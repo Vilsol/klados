@@ -369,7 +369,13 @@ export function squareTooltip(sq: ContainerSquare): string {
     lines.push(`running · ${ready}${suffix}`);
     if (info.since) lines.push(`Started at: ${info.since}`);
   } else if (info.kind === "terminated") {
-    lines.push(`terminated · ${exitSummary(info.exitCode ?? 0, info.label)}${suffix}`);
+    // A restartable init container SIGTERMed during pod shutdown is classified
+    // `completed`; reporting its non-zero exit as an error here would
+    // contradict the square it belongs to.
+    const stoppedWithPod = sq.state === "completed" && (info.exitCode ?? 0) !== 0;
+    lines.push(stoppedWithPod
+      ? `terminated · stopped with the pod (${info.exitCode})${suffix}`
+      : `terminated · ${exitSummary(info.exitCode ?? 0, info.label)}${suffix}`);
     const finishedAt = sq.status.state?.terminated?.finishedAt;
     if (finishedAt) lines.push(`Finished at: ${finishedAt}`);
   } else if (info.kind === "waiting") {

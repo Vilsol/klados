@@ -464,6 +464,25 @@ describe("squareTooltip", () => {
     expect(squareTooltip(containerSquares(obj).squares[0])).toContain("Error (5)");
   });
 
+  it("pins the decodeExitCode fallback that exitSummary's stutter guard relies on", () => {
+    // exitSummary suppresses the gloss when decodeExitCode has none, detected by
+    // comparing against this exact fallback. If this assertion fails, update the
+    // guard in exitSummary to match — do not just change the expectation.
+    expect(decodeExitCode(5)).toBe("exit 5");
+  });
+
+  it("does not call a sidecar shutdown an error", () => {
+    const obj = pod(
+      {initContainers: [{name: "sidecar", restartPolicy: "Always"}], containers: [{name: "job"}]},
+      {phase: "Succeeded",
+       initContainerStatuses: [terminated("sidecar", 143)],
+       containerStatuses: [terminated("job", 0)]},
+    );
+    const text = squareTooltip(containerSquares(obj).squares[0]);
+    expect(text).toContain("stopped with the pod (143)");
+    expect(text).not.toContain("Error");
+  });
+
   it("says not ready for a running container failing readiness", () => {
     const obj = pod({containers: [{name: "a"}]}, {containerStatuses: [running("a", false)]});
     expect(squareTooltip(containerSquares(obj).squares[0])).toContain("running · not ready");
