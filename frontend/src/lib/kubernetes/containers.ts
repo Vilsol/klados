@@ -242,9 +242,13 @@ export interface ContainerSquaresResult {
 // added by future kubelet releases — renders as a problem, deliberately.
 const BENIGN_WAITING = new Set(["ContainerCreating", "PodInitializing", ""]);
 
+function asArray(value: unknown): KubernetesResource[] {
+  return Array.isArray(value) ? (value as KubernetesResource[]) : [];
+}
+
 function statusesByName(list: KubernetesResource[] | undefined): Map<string, KubernetesResource> {
   const map = new Map<string, KubernetesResource>();
-  for (const s of list ?? []) {
+  for (const s of asArray(list)) {
     if (typeof s?.name === "string") map.set(s.name, s);
   }
   return map;
@@ -306,9 +310,9 @@ export function containerSquares(obj: KubernetesResource | undefined): Container
   };
 
   const groups: {group: SquareGroup; specs: KubernetesResource[]; statuses: Map<string, KubernetesResource>}[] = [
-    {group: "init", specs: spec.initContainers ?? [], statuses: statusesByName(status.initContainerStatuses)},
-    {group: "main", specs: spec.containers ?? [], statuses: statusesByName(status.containerStatuses)},
-    {group: "ephemeral", specs: spec.ephemeralContainers ?? [], statuses: statusesByName(status.ephemeralContainerStatuses)},
+    {group: "init", specs: asArray(spec.initContainers), statuses: statusesByName(status.initContainerStatuses)},
+    {group: "main", specs: asArray(spec.containers), statuses: statusesByName(status.containerStatuses)},
+    {group: "ephemeral", specs: asArray(spec.ephemeralContainers), statuses: statusesByName(status.ephemeralContainerStatuses)},
   ];
 
   const squares: ContainerSquare[] = [];

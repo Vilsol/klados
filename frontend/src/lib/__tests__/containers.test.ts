@@ -398,4 +398,18 @@ describe("containerSquares", () => {
     expect(squares[0].restarts).toBe(3);
     expect(squares[1].restarted).toBe(false);
   });
+
+  it("yields unscheduled for a status entry with no state field", () => {
+    const obj = pod({containers: [{name: "a"}]},
+      {containerStatuses: [{name: "a", ready: false, restartCount: 0}]});
+    expect(containerSquares(obj).squares[0].state).toBe("unscheduled");
+  });
+
+  it("coerces a string restartCount", () => {
+    const obj = pod({containers: [{name: "a"}]},
+      {containerStatuses: [running("a", true, {restartCount: "3"})]});
+    const [square] = containerSquares(obj).squares;
+    expect(square.restarts).toBe(3);
+    expect(square.restarted).toBe(true);
+  });
 });
