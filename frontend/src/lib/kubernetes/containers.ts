@@ -378,7 +378,7 @@ export function squareTooltip(sq: ContainerSquare): string {
     lines.push(`unknown${suffix}`);
   }
 
-  if (info.kind !== "terminated" && exit) {
+  if (sq.state === "crashloop" && exit) {
     lines.push(`Last exit: ${exitSummary(exit.exitCode, exit.reason)}`);
   }
   return lines.join("\n");

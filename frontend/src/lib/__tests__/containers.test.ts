@@ -463,4 +463,35 @@ describe("squareTooltip", () => {
       {containerStatuses: [terminated("a", 5)]});
     expect(squareTooltip(containerSquares(obj).squares[0])).toContain("Error (5)");
   });
+
+  it("says not ready for a running container failing readiness", () => {
+    const obj = pod({containers: [{name: "a"}]}, {containerStatuses: [running("a", false)]});
+    expect(squareTooltip(containerSquares(obj).squares[0])).toContain("running · not ready");
+  });
+
+  it("reports a blocked waiting reason without a last-exit line", () => {
+    const obj = pod({containers: [{name: "a"}]}, {containerStatuses: [
+      waiting("a", "ImagePullBackOff", {lastState: {terminated: {exitCode: 1, reason: "Error"}}}),
+    ]});
+    const text = squareTooltip(containerSquares(obj).squares[0]);
+    expect(text).toContain("waiting · ImagePullBackOff");
+    expect(text).not.toContain("Last exit:");
+  });
+
+  it("omits the last-exit line for a healthy container that restarted", () => {
+    const obj = pod({containers: [{name: "a"}]}, {containerStatuses: [
+      running("a", true, {restartCount: 3, lastState: {terminated: {exitCode: 1, reason: "Error"}}}),
+    ]});
+    const text = squareTooltip(containerSquares(obj).squares[0]);
+    expect(text).toContain("restarted ×3");
+    expect(text).not.toContain("Last exit:");
+  });
+
+  it("omits the timestamp line when there is none", () => {
+    const obj = pod({containers: [{name: "a"}]},
+      {containerStatuses: [{name: "a", ready: true, restartCount: 0, state: {running: {}}}]});
+    const text = squareTooltip(containerSquares(obj).squares[0]);
+    expect(text.split("\n")).toHaveLength(2);
+    expect(text).not.toContain("Started at:");
+  });
 });
