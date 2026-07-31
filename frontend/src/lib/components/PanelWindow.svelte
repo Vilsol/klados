@@ -23,6 +23,7 @@
     gvr: string;
     namespace: string;
     name: string;
+    container?: string;
     obj: Record<string, unknown>;
   }
 
@@ -80,7 +81,7 @@
   <div class="flex-1 overflow-hidden">
     {#if panelData}
       {#if panelData.kind === 'logs'}
-        <LogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
+        <LogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
       {:else if panelData.kind === 'terminal'}
         <TerminalPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
       {:else if panelData.kind === 'aggregate-logs'}

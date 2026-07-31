@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, waitFor} from "@testing-library/svelte";
+import {tick} from "svelte";
 
 const {mockOpenPanelWindow, mockClosePanelWindow} = vi.hoisted(() => ({
   mockOpenPanelWindow: vi.fn().mockResolvedValue(undefined),
@@ -95,5 +96,33 @@ describe("BottomPanel pop-in", () => {
 
     expect(bottomPanelStore.tabs.map((t) => t.id)).not.toContain(id);
     expect(mockClosePanelWindow).not.toHaveBeenCalled();
+  });
+
+  it("includes the container in the panel:init payload", async () => {
+    const emit = vi.mocked(Events.Emit);
+    emit.mockClear();
+
+    bottomPanelStore.addTab({
+      kind: "logs",
+      container: "sidecar",
+      resourceKind: "Pod",
+      resourceName: "mypod",
+      ctxName: "ctx",
+      gvr: "core.v1.pods",
+      namespace: "default",
+      name: "mypod",
+      obj: {},
+    });
+    const id = bottomPanelStore.tabs.at(-1)!.id;
+
+    render(BottomPanel);
+    await tick();
+
+    // The pop-out handshake replays panel:init when the window reports ready.
+    handlerFor("panel:ready")({data: id});
+    await tick();
+
+    const init = emit.mock.calls.find((c) => String(c[0]).startsWith("panel:init:"));
+    expect(init?.[1]).toMatchObject({container: "sidecar"});
   });
 });

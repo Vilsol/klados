@@ -66,6 +66,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
         gvr: tab.gvr,
         namespace: tab.namespace,
         name: tab.name,
+        container: tab.container,
         obj: tab.obj,
       });
     });
@@ -156,7 +157,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
         {#each visibleTabs as tab (tab.id)}
           <div class="absolute inset-0 overflow-hidden" style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
             {#if tab.kind === 'logs'}
-              <LogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} />
+              <LogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} initialContainer={tab.container ?? ''} />
             {:else if tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
               <TerminalPanel
                 tabId={tab.id}
