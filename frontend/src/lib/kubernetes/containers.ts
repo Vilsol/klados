@@ -259,6 +259,7 @@ interface StateCtx {
   terminal: boolean;
   shuttingDown: boolean;
   restartableInit: boolean;
+  runOnce: boolean;
 }
 
 function squareState(cs: KubernetesResource | undefined, ctx: StateCtx): SquareState {
@@ -272,6 +273,7 @@ function squareState(cs: KubernetesResource | undefined, ctx: StateCtx): SquareS
     const exit = Number(term.exitCode ?? 0);
     const settled =
       ctx.terminal ||
+      ctx.runOnce ||
       ctx.restartPolicy === "Never" ||
       (ctx.restartPolicy === "OnFailure" && exit === 0);
     if (!settled) return "creating";
@@ -332,7 +334,14 @@ export function containerSquares(obj: KubernetesResource | undefined): Container
         status: cs,
         state: unscheduled
           ? "unscheduled"
-          : squareState(cs, {...ctxBase, restartableInit: group === "init" && c?.restartPolicy === "Always"}),
+          : squareState(cs, {
+              ...ctxBase,
+              restartableInit: group === "init" && c?.restartPolicy === "Always",
+              // Successful init containers are never re-run, and ephemeral
+              // containers are never restarted at all — the pod's restartPolicy
+              // governs app containers only.
+              runOnce: group === "ephemeral" || (group === "init" && c?.restartPolicy !== "Always"),
+            }),
       });
     }
   }

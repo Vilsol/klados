@@ -363,6 +363,26 @@ describe("containerSquares", () => {
     expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["completed", "completed"]);
   });
 
+  it("treats a successful init container as completed in a Running pod", () => {
+    const obj = pod(
+      {initContainers: [{name: "init-a"}], containers: [{name: "app"}]},
+      {phase: "Running",
+       initContainerStatuses: [terminated("init-a", 0)],
+       containerStatuses: [running("app")]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["completed", "healthy"]);
+  });
+
+  it("treats a terminated ephemeral container as settled", () => {
+    const obj = pod(
+      {containers: [{name: "app"}], ephemeralContainers: [{name: "debug"}]},
+      {phase: "Running",
+       containerStatuses: [running("app")],
+       ephemeralContainerStatuses: [terminated("debug", 0)]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["healthy", "completed"]);
+  });
+
   it("yields creating for a clean exit under restartPolicy Always", () => {
     const obj = pod({containers: [{name: "a"}]}, {phase: "Running", containerStatuses: [terminated("a", 0)]});
     expect(containerSquares(obj).squares[0].state).toBe("creating");
