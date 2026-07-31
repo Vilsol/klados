@@ -373,6 +373,13 @@ export class GVRColumnPrefs {
              */
             this["pinned"] = undefined;
         }
+        if (!("knownColumns" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["knownColumns"] = [];
+        }
 
         Object.assign(this, $$source);
     }

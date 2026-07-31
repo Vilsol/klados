@@ -60,6 +60,11 @@ type GVRColumnPrefs struct {
 	Order   []string                  `json:"order"`
 	Sort    *SortPrefs                `json:"sort,omitempty"`
 	Pinned  []string                  `json:"pinned,omitempty"`
+	// KnownColumns is every column the descriptor offered when these prefs were
+	// saved. It lets the client tell "the user hid this" from "this did not
+	// exist yet", so newly added columns can appear without resurrecting ones
+	// the user deliberately removed.
+	KnownColumns []string `json:"knownColumns,omitempty"`
 }
 
 type ClusterPrefs struct {
