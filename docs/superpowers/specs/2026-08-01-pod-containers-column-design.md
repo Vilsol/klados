@@ -89,9 +89,11 @@ Two predicates:
 
 - **shutting down** — pod phase ∈ {`Succeeded`, `Failed`} or
   `metadata.deletionTimestamp` is set.
-- **settled** — pod phase ∈ {`Succeeded`, `Failed`}, or
-  `spec.restartPolicy == "Never"`, or
+- **settled** — pod phase ∈ {`Succeeded`, `Failed`}, or the container is
+  **run-once**, or `spec.restartPolicy == "Never"`, or
   (`spec.restartPolicy == "OnFailure"` && `exitCode == 0`).
+- **run-once** — an ephemeral container, or an init container whose own
+  `restartPolicy` is not `Always`.
 
 **Rule 6 needs `started`, not just `ready`.** With a `startupProbe` and no
 `readinessProbe`, kubelet computes the two independently: no readiness worker
@@ -106,10 +108,18 @@ containers are SIGTERM'd last during shutdown and terminate with exit 143 (or
 Succeeded Job pod that uses a sidecar. `pod_status.go:32` already guards the
 equivalent case when computing the Status column.
 
-**Rule 3 stops flicker under a restarting policy.** A container that exits 0 under
-`restartPolicy: Always` is not finished — kubelet restarts it, and CrashLoopBackOff
-applies to clean exits too, so the square would alternate hollow-green ↔ red.
-Between exit and restart it is in transition, which is what `creating` means.
+**Rule 3 stops flicker under a restarting policy.** An *app* container that exits
+0 under `restartPolicy: Always` is not finished — kubelet restarts it, and
+CrashLoopBackOff applies to clean exits too, so the square would alternate
+hollow-green ↔ red. Between exit and restart it is in transition, which is what
+`creating` means.
+
+**Which is why `settled` needs the run-once clause.** The pod's `restartPolicy`
+governs restart-after-exit for app containers only. A successful init container
+is never re-run by Kubernetes, and ephemeral containers are never restarted at
+all. Without the clause, rule 3 swallows every completed init container in an
+ordinary `restartPolicy: Always` pod and paints it a permanent amber `creating`
+square — which is most service-mesh and migration-init workloads in existence.
 
 **Rule 9 is an allowlist, deliberately, and rule 10 is its catch-all.**
 `state.waiting` carries both benign and fatal conditions, discriminated only by a
@@ -325,11 +335,11 @@ Started at: 2026-07-28T14:03:11Z
 ```
 csi-attacher
 waiting · CrashLoopBackOff · restarted ×7
-Last exit: OOMKilled (137 — out of memory)
+Last exit: OOMKilled (137) — SIGKILL (out of memory)
 ```
 ```
 init-migrate
-terminated · Completed (exit 0)
+terminated · Completed (0) — success
 Finished at: 2026-07-28T14:02:58Z
 ```
 
