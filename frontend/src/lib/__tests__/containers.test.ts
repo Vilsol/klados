@@ -11,6 +11,7 @@ import {
   envFromSources,
   mountSource,
   resourceSummary,
+  containerSquares,
 } from "$lib/kubernetes/containers";
 
 describe("groupContainers", () => {
@@ -281,5 +282,120 @@ describe("resolveLogContainer", () => {
 
   it("returns empty for a pod with no containers", () => {
     expect(resolveLogContainer("app", [])).toBe("");
+  });
+});
+
+const running = (name: string, ready = true, extra: Record<string, unknown> = {}) => ({
+  name, ready, restartCount: 0, state: {running: {startedAt: "2026-07-28T14:03:11Z"}}, ...extra,
+});
+const waiting = (name: string, reason: string, extra: Record<string, unknown> = {}) => ({
+  name, ready: false, restartCount: 0, state: {waiting: {reason}}, ...extra,
+});
+const terminated = (name: string, exitCode: number, extra: Record<string, unknown> = {}) => ({
+  name, ready: false, restartCount: 0,
+  state: {terminated: {exitCode, reason: exitCode === 0 ? "Completed" : "Error", finishedAt: "2026-07-28T14:02:58Z"}},
+  ...extra,
+});
+const pod = (spec: Record<string, unknown>, status: Record<string, unknown> = {}, metadata: Record<string, unknown> = {}) => ({
+  metadata, spec: {nodeName: "node-1", restartPolicy: "Always", ...spec}, status,
+});
+
+describe("containerSquares", () => {
+  it("derives healthy, starting, crashloop, blocked and creating", () => {
+    const obj = pod(
+      {containers: [{name: "a"}, {name: "b"}, {name: "c"}, {name: "d"}, {name: "e"}]},
+      {containerStatuses: [
+        running("a"), running("b", false),
+        waiting("c", "CrashLoopBackOff"), waiting("d", "ImagePullBackOff"), waiting("e", "ContainerCreating"),
+      ]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state))
+      .toEqual(["healthy", "starting", "crashloop", "blocked", "creating"]);
+  });
+
+  it("derives completed and failed when settled", () => {
+    const obj = pod(
+      {containers: [{name: "ok"}, {name: "bad"}], restartPolicy: "Never"},
+      {containerStatuses: [terminated("ok", 0), terminated("bad", 1)]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["completed", "failed"]);
+  });
+
+  it("treats an empty nodeName as unscheduled for every container", () => {
+    const obj = pod({nodeName: "", containers: [{name: "a"}, {name: "b"}]});
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["unscheduled", "unscheduled"]);
+  });
+
+  it("treats NodeLost as unscheduled despite running statuses", () => {
+    const obj = pod({containers: [{name: "a"}]}, {reason: "NodeLost", containerStatuses: [running("a")]});
+    const {squares} = containerSquares(obj);
+    expect(squares[0].state).toBe("unscheduled");
+    expect(squares[0].nodeLost).toBe(true);
+  });
+
+  it("flags terminating without changing states", () => {
+    const obj = pod({containers: [{name: "a"}]}, {phase: "Running", containerStatuses: [running("a")]},
+      {deletionTimestamp: "2026-07-28T14:05:00Z"});
+    const result = containerSquares(obj);
+    expect(result.terminating).toBe(true);
+    expect(result.squares[0].state).toBe("healthy");
+  });
+
+  it("yields creating when scheduled but no status has been written", () => {
+    const obj = pod({containers: [{name: "a"}]});
+    expect(containerSquares(obj).squares[0].state).toBe("creating");
+  });
+
+  it("yields starting when ready is true but started is false", () => {
+    const obj = pod({containers: [{name: "a"}]},
+      {containerStatuses: [running("a", true, {started: false})]});
+    expect(containerSquares(obj).squares[0].state).toBe("starting");
+  });
+
+  it("yields completed for a sidecar SIGTERMed during shutdown", () => {
+    const obj = pod(
+      {initContainers: [{name: "sidecar", restartPolicy: "Always"}], containers: [{name: "job"}]},
+      {phase: "Succeeded",
+       initContainerStatuses: [terminated("sidecar", 143)],
+       containerStatuses: [terminated("job", 0)]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["completed", "completed"]);
+  });
+
+  it("yields creating for a clean exit under restartPolicy Always", () => {
+    const obj = pod({containers: [{name: "a"}]}, {phase: "Running", containerStatuses: [terminated("a", 0)]});
+    expect(containerSquares(obj).squares[0].state).toBe("creating");
+  });
+
+  it("treats an unrecognised waiting reason as blocked", () => {
+    const obj = pod({containers: [{name: "a"}]},
+      {containerStatuses: [waiting("a", "SomeFutureKubeletReason")]});
+    expect(containerSquares(obj).squares[0].state).toBe("blocked");
+  });
+
+  it("follows spec order when kubelet sorted statuses alphabetically", () => {
+    const obj = pod(
+      {containers: [{name: "zebra"}, {name: "alpha"}]},
+      {containerStatuses: [running("alpha"), running("zebra", false)]},
+    );
+    const {squares} = containerSquares(obj);
+    expect(squares.map((s) => s.name)).toEqual(["zebra", "alpha"]);
+    expect(squares.map((s) => s.state)).toEqual(["starting", "healthy"]);
+  });
+
+  it("emits groups in init, main, ephemeral order", () => {
+    const obj = pod({
+      initContainers: [{name: "i"}], containers: [{name: "m"}], ephemeralContainers: [{name: "e"}],
+    });
+    expect(containerSquares(obj).squares.map((s) => s.group)).toEqual(["init", "main", "ephemeral"]);
+  });
+
+  it("marks restarted from restartCount", () => {
+    const obj = pod({containers: [{name: "a"}, {name: "b"}]},
+      {containerStatuses: [running("a", true, {restartCount: 3}), running("b")]});
+    const {squares} = containerSquares(obj);
+    expect(squares[0].restarted).toBe(true);
+    expect(squares[0].restarts).toBe(3);
+    expect(squares[1].restarted).toBe(false);
   });
 });

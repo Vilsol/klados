@@ -216,3 +216,122 @@ export function podDiagnosis(obj: KubernetesResource | undefined): PodDiagnosis 
   const show = Boolean(reason) || unhealthy > 0 || initFailed;
   return {show, reason, message: status.message, unhealthy, total: statuses.length};
 }
+
+export type SquareState =
+  | "unscheduled" | "creating" | "starting" | "healthy"
+  | "crashloop" | "failed" | "completed" | "blocked";
+
+export type SquareGroup = "init" | "main" | "ephemeral";
+
+export interface ContainerSquare {
+  name: string;
+  group: SquareGroup;
+  state: SquareState;
+  restarts: number;
+  restarted: boolean;
+  nodeLost: boolean;
+  status?: KubernetesResource;
+}
+
+export interface ContainerSquaresResult {
+  squares: ContainerSquare[];
+  terminating: boolean;
+}
+
+// Only these waiting reasons are benign. Everything else — including reasons
+// added by future kubelet releases — renders as a problem, deliberately.
+const BENIGN_WAITING = new Set(["ContainerCreating", "PodInitializing", ""]);
+
+function statusesByName(list: KubernetesResource[] | undefined): Map<string, KubernetesResource> {
+  const map = new Map<string, KubernetesResource>();
+  for (const s of list ?? []) {
+    if (typeof s?.name === "string") map.set(s.name, s);
+  }
+  return map;
+}
+
+interface StateCtx {
+  restartPolicy: string;
+  terminal: boolean;
+  shuttingDown: boolean;
+  restartableInit: boolean;
+}
+
+function squareState(cs: KubernetesResource | undefined, ctx: StateCtx): SquareState {
+  if (!cs) return "creating";
+
+  const term = cs.state?.terminated;
+  if (term) {
+    // Restartable init containers are SIGTERMed last, so a non-zero exit during
+    // shutdown is normal, not a failure.
+    if (ctx.restartableInit && ctx.shuttingDown) return "completed";
+    const exit = Number(term.exitCode ?? 0);
+    const settled =
+      ctx.terminal ||
+      ctx.restartPolicy === "Never" ||
+      (ctx.restartPolicy === "OnFailure" && exit === 0);
+    if (!settled) return "creating";
+    return exit === 0 ? "completed" : "failed";
+  }
+
+  if (cs.state?.running) {
+    // `started` is false while a startupProbe is still failing, even though
+    // kubelet sets ready=true when no readinessProbe is defined.
+    return cs.ready === true && cs.started !== false ? "healthy" : "starting";
+  }
+
+  const wait = cs.state?.waiting;
+  if (wait) {
+    const reason = String(wait.reason ?? "");
+    if (reason === "CrashLoopBackOff") return "crashloop";
+    return BENIGN_WAITING.has(reason) ? "creating" : "blocked";
+  }
+
+  return "unscheduled";
+}
+
+export function containerSquares(obj: KubernetesResource | undefined): ContainerSquaresResult {
+  const spec = obj?.spec ?? {};
+  const status = obj?.status ?? {};
+  const phase = String(status.phase ?? "");
+  const terminal = phase === "Succeeded" || phase === "Failed";
+  const deleting = Boolean(obj?.metadata?.deletionTimestamp);
+  const nodeLost = String(status.reason ?? "") === "NodeLost";
+  const unscheduled = !spec.nodeName || nodeLost;
+
+  const ctxBase = {
+    restartPolicy: String(spec.restartPolicy ?? "Always"),
+    terminal,
+    shuttingDown: terminal || deleting,
+  };
+
+  const groups: {group: SquareGroup; specs: KubernetesResource[]; statuses: Map<string, KubernetesResource>}[] = [
+    {group: "init", specs: spec.initContainers ?? [], statuses: statusesByName(status.initContainerStatuses)},
+    {group: "main", specs: spec.containers ?? [], statuses: statusesByName(status.containerStatuses)},
+    {group: "ephemeral", specs: spec.ephemeralContainers ?? [], statuses: statusesByName(status.ephemeralContainerStatuses)},
+  ];
+
+  const squares: ContainerSquare[] = [];
+  for (const {group, specs, statuses} of groups) {
+    // Iterate spec, not status: kubelet sorts main container statuses
+    // alphabetically, so status order is guaranteed to differ from the manifest.
+    for (const c of specs) {
+      const name = String(c?.name ?? "");
+      const cs = statuses.get(name);
+      const restarts = Number(cs?.restartCount ?? 0);
+      squares.push({
+        name,
+        group,
+        restarts,
+        restarted: restarts > 0,
+        nodeLost,
+        status: cs,
+        state: unscheduled
+          ? "unscheduled"
+          : squareState(cs, {...ctxBase, restartableInit: group === "init" && c?.restartPolicy === "Always"}),
+      });
+    }
+  }
+
+  return {squares, terminating: deleting && !terminal};
+}
