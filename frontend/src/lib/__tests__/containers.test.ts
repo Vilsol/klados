@@ -12,6 +12,7 @@ import {
   mountSource,
   resourceSummary,
   containerSquares,
+  squareTooltip,
 } from "$lib/kubernetes/containers";
 
 describe("groupContainers", () => {
@@ -411,5 +412,55 @@ describe("containerSquares", () => {
     const [square] = containerSquares(obj).squares;
     expect(square.restarts).toBe(3);
     expect(square.restarted).toBe(true);
+  });
+});
+
+describe("squareTooltip", () => {
+  const squareFor = (obj: ReturnType<typeof pod>, i = 0) => containerSquares(obj).squares[i];
+
+  it("names the container, state, readiness and start time", () => {
+    const obj = pod({containers: [{name: "longhorn-manager"}]},
+      {containerStatuses: [running("longhorn-manager", true, {restartCount: 3})]});
+    const text = squareTooltip(squareFor(obj));
+    expect(text.split("\n")[0]).toBe("longhorn-manager");
+    expect(text).toContain("running · ready · restarted ×3");
+    expect(text).toContain("Started at: 2026-07-28T14:03:11Z");
+  });
+
+  it("reports the waiting reason and decodes the last exit", () => {
+    const obj = pod({containers: [{name: "csi-attacher"}]}, {containerStatuses: [
+      waiting("csi-attacher", "CrashLoopBackOff", {
+        restartCount: 7,
+        lastState: {terminated: {exitCode: 137, reason: "OOMKilled"}},
+      }),
+    ]});
+    const text = squareTooltip(squareFor(obj));
+    expect(text).toContain("waiting · CrashLoopBackOff · restarted ×7");
+    expect(text).toContain("Last exit:");
+    expect(text).toContain("137");
+  });
+
+  it("reports terminated containers with their finish time", () => {
+    const obj = pod({containers: [{name: "init-migrate"}], restartPolicy: "Never"},
+      {containerStatuses: [terminated("init-migrate", 0)]});
+    const text = squareTooltip(squareFor(obj));
+    expect(text).toContain("terminated ·");
+    expect(text).toContain("Finished at: 2026-07-28T14:02:58Z");
+  });
+
+  it("says node unreachable when the node is lost", () => {
+    const obj = pod({containers: [{name: "a"}]}, {reason: "NodeLost", containerStatuses: [running("a")]});
+    expect(squareTooltip(squareFor(obj))).toContain("node unreachable");
+  });
+
+  it("says no node assigned when unscheduled", () => {
+    const obj = pod({nodeName: "", containers: [{name: "a"}]});
+    expect(squareTooltip(squareFor(obj))).toContain("no node assigned");
+  });
+
+  it("does not stutter for an exit code it has no gloss for", () => {
+    const obj = pod({containers: [{name: "a"}], restartPolicy: "Never"},
+      {containerStatuses: [terminated("a", 5)]});
+    expect(squareTooltip(containerSquares(obj).squares[0])).toContain("Error (5)");
   });
 });

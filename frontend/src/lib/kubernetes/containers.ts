@@ -339,3 +339,47 @@ export function containerSquares(obj: KubernetesResource | undefined): Container
 
   return {squares, terminating: deleting && !terminal};
 }
+
+function exitSummary(code: number, reason?: string): string {
+  const decoded = decodeExitCode(code, reason);
+  const head = reason ? `${reason} (${code})` : `exit ${code}`;
+  // decodeExitCode falls back to `exit N` for codes it has no gloss for;
+  // appending that to `exit N` would just stutter.
+  return decoded === `exit ${code}` ? head : `${head} — ${decoded}`;
+}
+
+export function squareTooltip(sq: ContainerSquare): string {
+  const suffix = sq.restarted ? ` · restarted ×${sq.restarts}` : "";
+  const lines = [sq.name];
+
+  if (sq.nodeLost) {
+    lines.push(`node unreachable${suffix}`);
+    return lines.join("\n");
+  }
+  if (!sq.status) {
+    lines.push(sq.state === "unscheduled" ? `no node assigned${suffix}` : `waiting · ContainerCreating${suffix}`);
+    return lines.join("\n");
+  }
+
+  const info = containerStateInfo(sq.status);
+  const exit = lastExit(sq.status);
+
+  if (info.kind === "running") {
+    const ready = sq.status.ready === true && sq.status.started !== false ? "ready" : "not ready";
+    lines.push(`running · ${ready}${suffix}`);
+    if (info.since) lines.push(`Started at: ${info.since}`);
+  } else if (info.kind === "terminated") {
+    lines.push(`terminated · ${exitSummary(info.exitCode ?? 0, info.label)}${suffix}`);
+    const finishedAt = sq.status.state?.terminated?.finishedAt;
+    if (finishedAt) lines.push(`Finished at: ${finishedAt}`);
+  } else if (info.kind === "waiting") {
+    lines.push(`waiting · ${info.label}${suffix}`);
+  } else {
+    lines.push(`unknown${suffix}`);
+  }
+
+  if (info.kind !== "terminated" && exit) {
+    lines.push(`Last exit: ${exitSummary(exit.exitCode, exit.reason)}`);
+  }
+  return lines.join("\n");
+}
