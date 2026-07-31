@@ -1,6 +1,8 @@
 # Pod Containers Column
 
 Date: 2026-08-01
+Revised: 2026-08-01, after review by four independent reviewers (Kubernetes
+semantics, codebase integration, CSS/rendering, adversarial UX).
 
 ## Problem
 
@@ -24,57 +26,106 @@ encoding has two gaps we want to close:
 - Distinguish actively-broken from already-failed from never-started.
 - Deterministic container order regardless of state.
 - Discoverable without a legend: hover any square for name, state and timing.
+- Click a square to open that container's logs.
 
 ## Non-goals
 
-- Encoding pod-level conditions (`Terminating`, eviction) in the squares.
+- Eviction and other pod-level conditions beyond Terminating and NodeLost.
 - Changing the existing `Ready` or `Status` columns.
 - Sorting by health or severity. The column sorts by container count only.
 - Styled tooltips. Native `title` for v1 (see Tooltips).
+- Deep-linking to a container's logs by URL.
 
 ## State model
 
-Eight distinct states, produced by ten rules. Derivation runs per container in
-this order; the first match wins. Two states are reachable by two rules each.
+Eight states. Three pod-level rules run first and apply to the whole row; the
+per-container rules then run in order, first match wins.
+
+### Pod-level
+
+| Rule | Effect | Condition |
+|---|---|---|
+| P1 | all squares `unscheduled` | `spec.nodeName == ""` |
+| P2 | all squares `unscheduled` | `status.reason == "NodeLost"` |
+| P3 | `terminating` modifier | `metadata.deletionTimestamp` set && phase ∉ {`Succeeded`, `Failed`} |
+
+P1 keys on `spec.nodeName`, **not** the `PodScheduled` condition. Pods bound
+directly — static pods before their first status, custom binders, scheduler
+extenders — can carry live `containerStatuses` with no `PodScheduled` condition
+yet, and keying on the condition would grey them out wrongly. Squares are still
+drawn, one per entry in the `spec` arrays, so the row shows how many containers
+to expect.
+
+P2 covers an unreachable node. The node lifecycle controller sets
+`status.reason = "NodeLost"`, and container statuses then freeze at their last
+reported values — typically `running`/`ready`. Without this rule a pod on a dead
+node renders entirely green. It reuses the `unscheduled` treatment because it
+means the same thing operationally: no kubelet is reporting, so we do not know
+what is running. Only the tooltip differs.
+
+P3 is a modifier, not a state: states derive normally and the whole strip renders
+at 60% opacity. During graceful shutdown the containers really are still running
+(up to `terminationGracePeriodSeconds`), so claiming otherwise would be wrong;
+the dimming exists for the pod wedged on a finalizer or a stuck volume detach,
+where a fully green row is actively misleading.
+
+### Per-container
 
 | Rule | State | Condition |
 |---|---|---|
-| 1 | `unscheduled` | pod's `PodScheduled` condition is not `True` |
-| 2 | `creating` | no status entry exists for this container yet |
-| 3 | `completed` | `state.terminated` && `exitCode == 0` |
-| 4 | `failed` | `state.terminated` && `exitCode != 0` |
-| 5 | `healthy` | `state.running` && `ready == true` |
-| 6 | `starting` | `state.running` (ready is false) |
-| 7 | `crashloop` | `state.waiting` && `reason == "CrashLoopBackOff"` |
-| 8 | `creating` | `state.waiting` && `reason` ∈ {`ContainerCreating`, `PodInitializing`, ``} |
-| 9 | `blocked` | `state.waiting`, any other reason |
-| 10 | `unscheduled` | no state field set at all (unknown) |
+| 1 | `creating` | no status entry exists for this container yet |
+| 2 | `completed` | restartable-init && pod is shutting down && `state.terminated` |
+| 3 | `creating` | `state.terminated` && not settled |
+| 4 | `completed` | `state.terminated` && `exitCode == 0` |
+| 5 | `failed` | `state.terminated` && `exitCode != 0` |
+| 6 | `healthy` | `state.running` && `ready == true` && `started !== false` |
+| 7 | `starting` | `state.running` |
+| 8 | `crashloop` | `state.waiting` && `reason == "CrashLoopBackOff"` |
+| 9 | `creating` | `state.waiting` && `reason` ∈ {`ContainerCreating`, `PodInitializing`, ``} |
+| 10 | `blocked` | `state.waiting`, any other reason |
+| 11 | `unscheduled` | no state field set at all |
 
-Rule 1 is pod-level and overrides everything: before a node is assigned no
-kubelet owns the pod, so no `containerStatuses` exist. Squares are still drawn —
-one per entry in the `spec` arrays — so the row shows how many containers to
-expect.
+Two predicates:
 
-Rule 2 covers the window after scheduling where the kubelet has not yet written
-a status entry.
+- **shutting down** — pod phase ∈ {`Succeeded`, `Failed`} or
+  `metadata.deletionTimestamp` is set.
+- **settled** — pod phase ∈ {`Succeeded`, `Failed`}, or
+  `spec.restartPolicy == "Never"`, or
+  (`spec.restartPolicy == "OnFailure"` && `exitCode == 0`).
 
-**Rule 8 is an allowlist, deliberately, and rule 9 is its catch-all.**
+**Rule 6 needs `started`, not just `ready`.** With a `startupProbe` and no
+`readinessProbe`, kubelet computes the two independently: no readiness worker
+exists so `ready` is set `true`, while `started` stays `false` until the startup
+probe passes. Testing `ready` alone paints a solid green square on a container
+the kubelet is still gating. `started` is a `*bool`; treat absent as true for
+older kubelets, hence `started !== false` rather than `started === true`.
+
+**Rule 2 stops native sidecars poisoning every completed Job.** Restartable init
+containers are SIGTERM'd last during shutdown and terminate with exit 143 (or
+137), which rule 5 would render as `failed` — a hollow red square on every
+Succeeded Job pod that uses a sidecar. `pod_status.go:32` already guards the
+equivalent case when computing the Status column.
+
+**Rule 3 stops flicker under a restarting policy.** A container that exits 0 under
+`restartPolicy: Always` is not finished — kubelet restarts it, and CrashLoopBackOff
+applies to clean exits too, so the square would alternate hollow-green ↔ red.
+Between exit and restart it is in transition, which is what `creating` means.
+
+**Rule 9 is an allowlist, deliberately, and rule 10 is its catch-all.**
 `state.waiting` carries both benign and fatal conditions, discriminated only by a
 free-text `reason`. Only three reasons are benign; the failure side is long and
-grows with each kubelet release
-(`ImagePullBackOff`, `ErrImagePull`, `InvalidImageName`, `CreateContainerError`,
-`CreateContainerConfigError`, `RunContainerError`, `StartError`,
-`ImageInspectError`, `ErrImageNeverPull`, `ContainerStatusUnknown`, …).
+grows with each kubelet release (`ImagePullBackOff`, `ErrImagePull`,
+`InvalidImageName`, `CreateContainerError`, `CreateContainerConfigError`,
+`RunContainerError`, `StartError`, `ImageInspectError`, `ErrImageNeverPull`, …).
 Enumerating the good ones means an unrecognised future reason renders as a
 problem. Enumerating the bad ones would mean it renders as healthy. Fail visible.
 
+(`ContainerStatusUnknown` is a *terminated* reason — kubelet writes
+`terminated{reason: ContainerStatusUnknown, exitCode: 137}` — so it reaches
+rule 5, not rule 10.)
+
 A separate boolean, `restarted`, is true when `restartCount > 0`. It composes
 with any of the eight states.
-
-Native sidecars (init containers with `restartPolicy: Always`) need no special
-handling. A finished init container is `terminated`/`exitCode 0` → `completed`;
-a running sidecar is `running`/`ready` → `healthy`. The encoding separates them
-because their actual states differ.
 
 ## Visual encoding
 
@@ -89,8 +140,8 @@ Two orthogonal channels carry the state:
 
 | State | Fill | Border | Reads as |
 |---|---|---|---|
-| `unscheduled` | hollow | dashed grey | no node yet |
-| `creating` | amber | — | pulling image / creating |
+| `unscheduled` | hollow | dashed grey | no node yet / node lost |
+| `creating` | amber | — | pulling image / creating / restarting |
 | `starting` | lime | — | up, not ready |
 | `healthy` | green | — | up and ready |
 | `crashloop` | red | — | thrashing right now |
@@ -106,6 +157,17 @@ ramp entirely.
 Filled red and hollow red are operationally different and worth the distinction:
 filled red is thrashing now, hollow red already ended badly or never started.
 
+**Known risk, accepted for v1.** A 1px dashed border on a 10×10 box with
+`border-radius: 3px` leaves ~4px of straight run per edge, so roughly one dash
+renders per side, and the result varies by rendering engine. Two reviewers
+independently predicted it will be indistinguishable from a lighter solid border,
+which would collapse `blocked`/`failed` and flatten `unscheduled`. The decision
+is to ship the encoding as designed and judge it on screen — pixel sizes and
+shades are cheap to adjust once the feature works. If dashes do fail, the escape
+hatch is to draw the square as inline SVG (`<rect rx="3" stroke-dasharray="2 2">`),
+which renders deterministically across engines, or to move "waiting" onto a
+non-border channel.
+
 ### Restarts
 
 `restarted` renders as a 1px amber ring outside the border box, via
@@ -114,13 +176,19 @@ so the ring composes with every row of the table above — filled or hollow,
 dashed or solid — without contending for the border channel, which is already
 carrying two dimensions here.
 
+The ring needs vertical and horizontal headroom or it is clipped away: the flex
+row carries `h-4` (16px) and `px-px` so the clip box exceeds square + ring, and
+the compression floor is 13px rather than 12px so two adjacent rings cannot
+consume the entire gap and merge into a blob.
+
 An amber ring on an amber `creating` fill merges visually. Accepted: the
 combination is rare and the tooltip states the restart count.
 
 ### Palette
 
-`theme.css` has no green, amber or lime. Three tokens are added, in both light
-and dark blocks:
+`theme.css` has no green, amber or lime. Three tokens are added to **all three**
+blocks — `:root` (l.2), `.dark` (l.15) and `@media (prefers-color-scheme: dark)`
+(l.29):
 
 ```css
 --color-state-creating: #f59e0b;  /* amber */
@@ -141,10 +209,19 @@ type. Out of scope here.
 ## Layout
 
 All three groups, in this order: init, main, ephemeral. Within a group,
-**iterate the `spec` array and look up status by container name.** Status array
-ordering is not contractually stable across kubelet versions; `spec` ordering is.
-Deriving position from `spec` is what makes order deterministic regardless of
-state, which is a hard requirement.
+**iterate the `spec` array and look up status by container name.**
+
+This is required, not merely prudent. Kubelet's `convertToAPIContainerStatuses`
+runs `sort.Sort(kubetypes.SortedContainerStatuses(...))`, which orders main
+container statuses **alphabetically by name**, while init statuses go through
+`SortStatusesOfInitContainers` (spec order). Iterating `status` would therefore
+produce an order guaranteed to differ from the manifest, and one that could shift
+as containers come and go.
+
+**Do not reuse `groupContainers()`.** It returns four buckets
+(`containers.ts:10-18`), splitting `initContainers` into init and sidecars by
+`restartPolicy`. That grouping serves the detail view; here it would break both
+the init→main→ephemeral order and the determinism requirement.
 
 Groups are separated by a 1px `border-l` divider, not by a wider gap. Gaps
 compress away under pressure (see below) and the boundary would vanish exactly
@@ -159,26 +236,63 @@ CSS `gap` is a fixed length and does not respond to flex pressure, so the slack
 lives inside a shrinkable wrapper instead:
 
 ```html
-<span class="flex items-center overflow-hidden">        <!-- cell, clips -->
-  <span style="flex: 0 1 14px; min-width: 12px">        <!-- 14px → 12px, then stops -->
-    <span class="w-2.5 h-2.5 rounded-[3px] shrink-0" /> <!-- 10px square, never shrinks -->
-  </span>
+<span class="flex items-center h-4 px-px overflow-hidden">  <!-- cell, clips -->
+  <button style="flex: 0 1 14px; min-width: 13px">          <!-- 14px → 13px, then stops -->
+    <span class="block w-2.5 h-2.5 rounded-[3px]" />        <!-- 10px square -->
+  </button>
 </span>
 ```
 
-Each wrapper rests at 14px (10px square + 4px slack) and compresses to a 12px
-floor (2px slack). Past that flexbox refuses to shrink further, the row overflows
-its cell, and `overflow: hidden` clips it. No JS, no measurement.
+Each wrapper rests at 14px (10px square + 4px slack) and compresses to a 13px
+floor. Past that flexbox refuses to shrink further, the row overflows its cell,
+and `overflow: hidden` clips it. No JS, no measurement.
 
-A permanent 8px fade mask sits on the cell's right edge:
+The square must be `display: block`. `w-2.5 h-2.5` on a default `inline` span
+does nothing — width and height do not apply to non-replaced inline boxes — and
+the square would collapse to zero width.
+
+A permanent 8px fade mask sits on the cell's right edge, **with the WebKit prefix
+emitted explicitly** — inline styles and Svelte `<style>` blocks bypass Tailwind's
+Lightning CSS prefixing, and unprefixed `mask-image` needs WebKitGTK ≥ 2.36:
 
 ```css
-mask-image: linear-gradient(to right, black calc(100% - 8px), transparent);
+-webkit-mask-image: linear-gradient(to right, black calc(100% - 8px), transparent);
+        mask-image: linear-gradient(to right, black calc(100% - 8px), transparent);
 ```
 
 When the squares do not reach the edge it is invisible. When they do, the last
 one fades rather than being cut mid-square, so "there is more here" stays legible
 without a cap or a chip.
+
+**Accepted cost:** with no cap and no count, a container past the right edge is
+invisible, and the fade says only *that* something is clipped, never *what*. At
+the default 140px width, minus padding and the mask, roughly nine squares fit.
+The column is user-resizable if that is not enough.
+
+## Interaction
+
+Clicking a square opens that container's logs in the bottom panel. `BottomPanel`
+is mounted globally (`Layout.svelte:41`), so this works from the list without
+navigating and without losing scroll position.
+
+```js
+bottomPanelStore.addTab({kind: "logs", container: square.name, ctxName, gvr,
+                         namespace, name, obj: item, resourceKind, resourceName});
+```
+
+`PanelTab` (`stores/bottom-panel.svelte.ts:5`) gains an optional
+`container?: string`, forwarded to `LogsPanel` as `initialContainer`. It must
+also be added to the `panel:init` payload at `BottomPanel.svelte:62-69`, which
+enumerates fields explicitly — otherwise a popped-out logs window silently loses
+the container selection.
+
+`addTab()` does not deduplicate (unlike `session.openTab()`), so clicking the
+same square twice opens two tabs. Matching existing behaviour rather than adding
+dedupe logic.
+
+The click target is the 14px wrapper rendered as a `<button>` with an
+`aria-label` — a 10px target is below any usable hit size — and the handler calls
+`stopPropagation()` so it does not also fire the row's navigate-to-detail.
 
 ## Tooltips
 
@@ -189,6 +303,11 @@ Native `title` attribute, not the shared `Tooltip.svelte`.
 In a virtualized pod list it is 50 visible rows × 4 containers = 200 provider
 trees, rebuilt on every scroll tick. `title` renders zero DOM, honours `\n`, and
 survives virtualization for free. The cost is a ~1s delay and OS-default styling.
+
+**Staleness caveat.** Rows are keyed by index (`DataTable.svelte:376`), so DOM
+nodes are reused with new data as you scroll, and WebKit only re-reads `title` on
+pointer movement — scrolling under a stationary cursor can show the previous
+pod's tooltip. Fix by keying rows on item identity.
 
 If styled tooltips are wanted later, the fix is one portal-mounted tooltip driven
 by a hover store — not 200 components.
@@ -216,26 +335,27 @@ where detail is the waiting/terminated reason, or `ready`/`not ready` for runnin
 containers. Line 3 is the relevant timestamp (`startedAt` for running,
 `finishedAt` for terminated) in RFC 3339, omitted when there is none. For
 `crashloop` and `failed`, `lastExit()` supplies an extra line decoded through
-`decodeExitCode()`.
+`decodeExitCode()`. Under P2 the second line reads `node unreachable`.
 
 ## Sorting
 
 The column sorts by total container count, ascending or descending. Nothing else.
 
-This needs a mechanism note. Sorting in `ResourceList.svelte:251` keys on the
-column's CEL expression, stringified:
+Sorting in `ResourceList.svelte:251` keys on the column's CEL expression,
+stringified:
 
 ```js
 const keyed = result.map((item) => ({item, key: String(evalExpr(col.expr, item) ?? "")}));
 const an = Number.parseFloat(a.key);
 ```
 
-A column whose `expr` returns an array sorts every row under `"[object Object]"` —
-a stable no-op. But the expr does not have to be the render input: the cell
-template already has the full object in scope (`<HealthBadge obj={item} />`,
-line 597), so the `containers` renderer ignores `value` and derives from `item`.
-That frees `expr` to be a plain number existing only to sort. `controlledBy`
-already sets the precedent for a renderer that interprets its own input.
+An array-returning expr would stringify via `Array.prototype.join` — `"a,b"`, not
+`"[object Object]"` — which is equally useless as an ordering. But the expr does
+not have to be the render input: the cell template already has the full object in
+scope (`{#snippet cell({item, column})}`, `ResourceList.svelte:591`), so the
+`containers` renderer ignores `value` and derives from `item`. That frees `expr`
+to be a plain number existing only to sort. `controlledBy` already sets the
+precedent for a renderer that ignores its own `value`.
 
 So `PodEnricher` writes one integer:
 
@@ -262,16 +382,20 @@ server versions can diverge. It would not even remove duplicate logic:
 `containerStateInfo()` already exists in TS and the detail view already uses it,
 so both implementations would exist regardless.
 
-**Why Svelte.** `groupContainers()`, `containerStateInfo()`, `lastExit()` and
-`decodeExitCode()` are already written and tested in
-`frontend/src/lib/kubernetes/containers.ts` from the pod-death-forensics work.
-`status.containerStatuses` is already on the wire, so payload is unchanged. The
-result is a pure array-in/array-out function, the cheapest thing in this codebase
-to test, and it shares a source of truth with the detail view rather than
-competing with it.
+**Why Svelte.** `containerStateInfo()`, `lastExit()` and `decodeExitCode()` are
+already written and tested in `frontend/src/lib/kubernetes/containers.ts` from
+the pod-death-forensics work. `status.containerStatuses` is already on the wire
+(only `managedFields` is pruned), so payload is unchanged. The result is a pure
+array-in/array-out function, the cheapest thing in this codebase to test, and it
+shares a source of truth with the detail view rather than competing with it.
 
 The trade accepted: derivation runs per visible row per render (bounded by
 virtualization, memoized with `$derived`), and it is invisible to plugins.
+
+**No proto change and no `buf generate`.** Descriptors ride as opaque JSON bytes
+(`proto/klados/v1/resource.proto:23`); there is no renderType enum in the proto,
+in `schemas/*.json`, or in Go — `Register()` only CEL-parses `Expr`
+(`descriptor.go:107-113`). Adding a render type is three edits.
 
 ## Files
 
@@ -291,13 +415,33 @@ virtualization, memoized with `$derived`), and it is invisible to plugins.
   `containerSquares(obj)`, and `squareTooltip(square)`.
 - `frontend/src/lib/__tests__/containers.test.ts` — extend.
 - `frontend/src/lib/components/ContainerSquares.svelte` — new; renders the flex
-  row, dividers, mask and `title` attributes.
+  row, dividers, mask, `title` attributes and click handlers.
 - `frontend/src/lib/components/ResourceList.svelte` — add a
   `{:else if col.renderType === 'containers'}` branch passing `item`.
 - `frontend/src/lib/registry/index.ts` — add `"containers"` to the `RenderType`
-  union.
+  union (l.13).
+- `frontend/src/lib/stores/bottom-panel.svelte.ts` — `container?: string` on
+  `PanelTab`.
+- `frontend/src/lib/components/BottomPanel.svelte` — forward `container` to
+  `LogsPanel` as `initialContainer`, and include it in the `panel:init` payload
+  (l.62-69).
+- `frontend/src/lib/stores/columns.svelte.ts` — merge newly-added descriptor
+  columns into a persisted `prefs.order` (see below).
+- `packages/ui/src/lib/DataTable.svelte` — exclude this column from double-click
+  auto-fit, or measure it from container count rather than `scrollWidth`.
 - `frontend/src/lib/__tests__/ContainerSquares.svelte.test.ts` — new.
-- `packages/ui/src/lib/theme.css` — three tokens, light and dark.
+- `packages/ui/src/lib/theme.css` — three tokens, in all three blocks.
+
+### Persisted column preferences
+
+`columns.svelte.ts:53-57` computes `visibleNames` by filtering the persisted
+`prefs.order`. Any user who has ever sorted, resized, pinned or reordered the pod
+list has a non-empty `prefs.order` that predates this column, so the Containers
+column would never appear for them — it would show up only in the column picker.
+"Visible by default" would hold for fresh installs alone.
+
+Fix: when loading prefs, append descriptor columns absent from `prefs.order` at
+their descriptor position rather than dropping them.
 
 ## Testing
 
@@ -312,13 +456,21 @@ Red-green throughout: failing test first, confirm red, then implement.
 **Frontend — `containerSquares()`** (vitest, pure function)
 
 - Each of the eight states derives from its fixture.
-- `unscheduled` overrides everything when `PodScheduled` is not `True`.
+- `unscheduled` overrides everything when `spec.nodeName` is empty.
+- `NodeLost` yields `unscheduled` for every container despite running statuses.
+- `deletionTimestamp` sets the `terminating` modifier without changing states.
 - A scheduled pod with no status entries yields `creating`, not `unscheduled`.
+- `running` + `ready: true` + `started: false` yields `starting`, not `healthy` —
+  the startup-probe regression test.
+- A restartable init container terminated with exit 143 in a `Succeeded` pod
+  yields `completed`, not `failed` — the native-sidecar regression test.
+- `terminated`/exit 0 under `restartPolicy: Always` yields `creating`, not
+  `completed`.
 - An unrecognised waiting reason yields `blocked`, not `creating` — the allowlist
   regression test.
 - `CrashLoopBackOff` yields `crashloop`, not `creating` — the Lens bug.
-- Order follows `spec` order when the status array is shuffled — the determinism
-  regression test.
+- Order follows `spec` order when the status array is alphabetically sorted —
+  the determinism regression test.
 - Groups emit in init → main → ephemeral order.
 - `restarted` is true iff `restartCount > 0`, across every state.
 
@@ -331,13 +483,23 @@ Red-green throughout: failing test first, confirm red, then implement.
   last.
 - `title` matches the three-line format for running, crashlooping and terminated
   containers.
+- Clicking a square calls `addTab` with `kind: "logs"` and the right `container`,
+  and does not propagate to the row handler.
+
+**Frontend — column preferences**
+
+- A persisted `prefs.order` predating the column still yields a visible
+  Containers column.
 
 ## Deferred
 
-- Pod-level `Terminating` state in the squares.
+- Eviction and other pod-level conditions.
 - Styled (non-native) tooltips.
 - Aligning `badgeClass()`'s blue `Running` with the green ramp.
-- A colourblind-safe palette variant. The amber/lime/green ramp is the classic
-  deuteranopia trap; it is mitigated here because `Ready` and `Status` sit in the
-  same row carrying the same information as text, but the ramp does not stand
-  alone for those users.
+- A colourblind-safe palette variant. Measured lightness of the ramp is amber
+  .42, lime .48, green .41 — non-monotonic and within 0.07, so under deuteranopia
+  or protanopia it collapses toward three similar mid-greys. Mitigated because
+  `Ready` and `Status` sit in the same row carrying the same information as text,
+  but the ramp does not stand alone for those users. A redundant channel (fill
+  *level* — 25/60/100%) is the likeliest fix if it proves a problem.
+- Dedupe in `addTab()` so repeat clicks reuse a tab.
