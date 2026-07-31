@@ -28,9 +28,16 @@ vi.mock("$lib/stores/streaming.svelte", () => ({
   streamingStore: {config: {port: 9999, token: "test-token"}},
 }));
 
+// Capture the props object Svelte hands the Combobox. `bind:value` installs a
+// real setter on it, so assigning through the capture simulates the user
+// picking an option without rendering the actual widget.
+const {comboboxProps} = vi.hoisted(() => ({comboboxProps: {current: null as Record<string, unknown> | null}}));
+
 vi.mock("@klados/ui", () => ({
   LogViewer: vi.fn(),
-  Combobox: vi.fn(),
+  Combobox: vi.fn((_anchor: unknown, props: Record<string, unknown>) => {
+    comboboxProps.current = props;
+  }),
 }));
 
 import LogsPanel from "$lib/components/panels/LogsPanel.svelte";
@@ -92,6 +99,39 @@ describe("LogsPanel", () => {
     });
     // "Connecting…" is shown while the stream is starting
     expect(screen.getByText("Connecting…")).toBeTruthy();
+  });
+
+  it("defaults to the pod's first container", async () => {
+    render(LogsPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
+    });
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "app"});
+  });
+
+  it("honours initialContainer over the default", async () => {
+    render(LogsPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod", initialContainer: "sidecar"},
+    });
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "sidecar"});
+  });
+
+  it('streams every container when "All" is selected', async () => {
+    render(LogsPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
+    });
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    mockStartLogStream.mockClear();
+
+    // "All" is the empty container name — the backend fans out over the pod's
+    // containers. Previously this was snapped back to the first container, so
+    // the option did nothing.
+    comboboxProps.current!.value = "";
+
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalled());
+    const lastCall = mockStartLogStream.mock.calls.at(-1);
+    expect(lastCall?.[3]).toMatchObject({container: ""});
   });
 
   it("shows error when StartLogStream rejects", async () => {

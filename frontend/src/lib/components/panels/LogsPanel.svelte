@@ -6,6 +6,7 @@
   import {sessionStore} from "$lib/stores/session.svelte";
   import {LogViewer, Combobox} from "@klados/ui";
   import {getLogger} from "$lib/logger";
+  import {resolveLogContainer} from "$lib/kubernetes/containers";
   import type {KubernetesResource} from "$lib/types";
 
   const log = getLogger("logs");
@@ -29,13 +30,10 @@
     ...(obj.spec?.initContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: true})),
   ]);
 
+  // "" means All: the backend streams every container, prefixing each line
+  // with [container].
   let selectedContainer = $state("");
 
-  $effect(() => {
-    if (initialContainer) {
-      selectedContainer = initialContainer;
-    }
-  });
   let timestamps = $state(false);
   let previous = $state(false);
 
@@ -46,7 +44,7 @@
   let downloadDropdownOpen = $state(false);
 
   // Validated container: always valid for the current pod's container list
-  const effectContainer = $derived(containers.some((c) => c.name === selectedContainer) ? selectedContainer : (containers[0]?.name ?? ""));
+  const effectContainer = $derived(resolveLogContainer(selectedContainer, containers));
 
   // Reactive readiness: true once the target container has produced (or is producing) logs.
   // - previous=false: container must be running or terminated at least once
@@ -67,11 +65,26 @@
   let tailLines = $state<number | undefined>(200);
   let scrollToTopOnLoad = $state(false);
 
-  // Keep selectedContainer UI state in sync when pod changes; reset load options
+  // Default to the pod's first container (or the explicitly requested one) and
+  // reset load options when the target changes. Keyed on the target's identity
+  // rather than on effectContainer: that would write the resolved container
+  // straight back into selectedContainer, so picking "All" ("") was undone on
+  // the next reactive pass and the option could never take effect.
+  let lastTarget = "";
   $effect(() => {
-    const c = effectContainer;
+    const target = `${ctxName}/${namespace}/${name}/${initialContainer}`;
+    const first = containers[0]?.name ?? "";
     untrack(() => {
-      selectedContainer = c;
+      if (target === lastTarget) {
+        return;
+      }
+      // The pod spec may not have arrived yet; latching now would leave the
+      // selection on "" (All) with no way back to the intended default.
+      if (!initialContainer && containers.length === 0) {
+        return;
+      }
+      lastTarget = target;
+      selectedContainer = initialContainer || first;
       tailLines = 200;
       scrollToTopOnLoad = false;
     });
@@ -85,7 +98,9 @@
     const _name = name;
     const _tail = tailLines;
     const ready = containerReady;
-    if (!(container && streamingStore.config && ready)) {
+    // container === "" is the All selection, not "nothing selected" — testing
+    // it for truthiness would skip the multi-container stream entirely.
+    if (containers.length === 0 || !streamingStore.config || !ready) {
       return;
     }
 
