@@ -91,6 +91,10 @@ vi.mock("@klados/ui", () => ({
   ConfirmDialog: vi.fn(),
 }));
 
+vi.mock("$lib/stores/bottom-panel.svelte", () => ({
+  bottomPanelStore: {addTab: vi.fn()},
+}));
+
 // Mock virtualizer to return all items (jsdom has no scroll/layout)
 vi.mock("@tanstack/svelte-virtual", () => ({
   createVirtualizer: ({count: initialCount}: {count: number}) => {
@@ -209,5 +213,32 @@ describe("ResourceList", () => {
     const nameCells = container.querySelectorAll('[data-col="Name"] span');
     const names = Array.from(nameCells).map((el) => el.textContent);
     expect(names).toEqual(["pod-c", "pod-b", "pod-a"]);
+  });
+
+  it("renders a square per container for the containers render type", () => {
+    const containersCol: ColumnDef = {
+      name: "Containers", expr: "status.containerCount", renderType: "containers", width: 80,
+    };
+    mockVisibleColumns.value = [textCol, containersCol];
+
+    const pod = {
+      metadata: {name: "my-pod", namespace: "default"},
+      spec: {nodeName: "node-1", restartPolicy: "Always", containers: [{name: "app"}, {name: "sidecar"}]},
+      status: {
+        phase: "Running",
+        containerCount: "2/2",
+        containerStatuses: [
+          {name: "app", ready: true, restartCount: 0, state: {running: {startedAt: "2026-07-28T14:03:11Z"}}},
+          {name: "sidecar", ready: true, restartCount: 0, state: {running: {startedAt: "2026-07-28T14:03:11Z"}}},
+        ],
+      },
+    };
+
+    const {container} = render(ResourceList, {
+      props: {items: [pod], contextName: "test-ctx", gvr: "core.v1.pods"},
+    });
+
+    const cell = container.querySelector('[data-col="Containers"]');
+    expect(cell?.querySelectorAll("button[data-container]")).toHaveLength(2);
   });
 });

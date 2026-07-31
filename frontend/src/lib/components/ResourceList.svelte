@@ -15,6 +15,7 @@
   import {columnStore} from "$lib/stores/columns.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {selectionStore} from "$lib/stores/selection.svelte";
+  import ContainerSquares from "./ContainerSquares.svelte";
   import ColumnPicker from "./ColumnPicker.svelte";
   import ViewOptionsMenu from "./ViewOptionsMenu.svelte";
   import {Eye} from "lucide-svelte";
@@ -619,6 +620,8 @@
             <span title="{ref.kind}/{ref.name}">{ref.kind}</span>
           {/if}
         {/if}
+      {:else if col.renderType === 'containers'}
+        <ContainerSquares obj={item} ctxName={contextName} {gvr} />
       {:else if col.renderType === 'badge'}
         <span class="px-1.5 py-0.5 text-xs rounded border {badgeClass(value)}" title={renderValue(value, col.renderType)}>
           {renderValue(value, col.renderType)}

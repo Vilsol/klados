@@ -10,7 +10,7 @@ import {evaluate, parse} from "cel-js";
 import type {CstNode} from "@chevrotain/types";
 import {setRegistryLoaded} from "./loaded.svelte";
 
-export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy";
+export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers";
 
 export type AlignType = "left" | "right" | "center";
 
