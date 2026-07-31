@@ -307,7 +307,10 @@ survives virtualization for free. The cost is a ~1s delay and OS-default styling
 **Staleness caveat.** Rows are keyed by index (`DataTable.svelte:376`), so DOM
 nodes are reused with new data as you scroll, and WebKit only re-reads `title` on
 pointer movement — scrolling under a stationary cursor can show the previous
-pod's tooltip. Fix by keying rows on item identity.
+row's tooltip. This is pre-existing and table-wide: `Name`, `badge` and the
+default cell branch all set `title` already, so the squares neither introduce nor
+worsen it. Deferred rather than fixed here — re-keying rows on item identity
+touches every resource list, which is out of proportion to a tooltip nicety.
 
 If styled tooltips are wanted later, the fix is one portal-mounted tooltip driven
 by a hover store — not 200 components.
@@ -503,3 +506,5 @@ Red-green throughout: failing test first, confirm red, then implement.
   but the ramp does not stand alone for those users. A redundant channel (fill
   *level* — 25/60/100%) is the likeliest fix if it proves a problem.
 - Dedupe in `addTab()` so repeat clicks reuse a tab.
+- Re-keying virtualized rows on item identity, which would fix `title` staleness
+  for every column at once.
