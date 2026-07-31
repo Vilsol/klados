@@ -4,6 +4,12 @@ tasks:
   go:mod:tidy:
     summary: Runs `go mod tidy`
     internal: true
+    # gen/ is gitignored, so on a fresh clone `internal/server`'s imports of
+    # github.com/Vilsol/klados/gen/... resolve to nothing on disk and tidy
+    # tries to fetch them as a remote module ("no matching versions for query
+    # latest"). Generate first.
+    deps:
+      - task: generate:bindings
     cmds:
       - go mod tidy
 
@@ -83,8 +89,6 @@ tasks:
   generate:bindings:
     label: generate:bindings
     summary: Generates the ConnectRPC transport code (Go + TypeScript) from proto/
-    deps:
-      - task: go:mod:tidy
     sources:
       - proto/**/*.proto
       - buf.yaml
