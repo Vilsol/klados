@@ -13,6 +13,7 @@
   import {untrack, type Snippet} from "svelte";
   import {dndzone, type DndEvent} from "svelte-dnd-action";
   import HeaderContextMenu from "./HeaderContextMenu.svelte";
+  import {measureColumnWidth} from "./autofit";
 
   let {
     items,
@@ -235,11 +236,7 @@
   function autoFit(name: string) {
     const cells = scrollContainer?.querySelectorAll(`[data-col="${name}"]`);
     if (!cells) return;
-    let max = 60;
-    for (const cell of cells) {
-      max = Math.max(max, (cell as HTMLElement).scrollWidth);
-    }
-    onresize?.(name, max);
+    onresize?.(name, measureColumnWidth(cells));
   }
 </script>
 

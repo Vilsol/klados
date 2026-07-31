@@ -8,6 +8,7 @@ vi.mock("$lib/stores/bottom-panel.svelte", () => ({
 }));
 
 import ContainerSquares from "$lib/components/ContainerSquares.svelte";
+import {measureColumnWidth} from "$lib/components/autofit";
 
 const podObj = {
   metadata: {name: "mypod", namespace: "default"},
@@ -112,5 +113,12 @@ describe("ContainerSquares", () => {
   it("publishes an autofit width hint", () => {
     const {container} = render(ContainerSquares, {props});
     expect(container.querySelector("[data-autofit-width]")?.getAttribute("data-autofit-width")).toBe("76");
+  });
+
+  // The hint only earns its keep if autoFit reads it. The strip clips itself, so
+  // the scrollWidth autoFit would otherwise measure is the collapsed width.
+  it("publishes a hint that measureColumnWidth actually picks up", () => {
+    const {container} = render(ContainerSquares, {props});
+    expect(measureColumnWidth([container])).toBe(76);
   });
 });
