@@ -1,12 +1,9 @@
-<script lang="ts">
+<script lang="ts" module>
   import {containerSquares, squareTooltip, type SquareState} from "$lib/kubernetes/containers";
-  import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
-  import type {KubernetesResource} from "$lib/types";
 
-  let {obj, ctxName, gvr}: {obj: KubernetesResource; ctxName: string; gvr: string} = $props();
-
-  const result = $derived(containerSquares(obj));
-
+  // Hoisted out of the instance script: one pod list renders thousands of these,
+  // and none of it varies per row.
+  //
   // Fill = a live process is expected right now; hollow = it is not.
   // Solid border = settled; dashed = still waiting on something external.
   const STATE_CLASS: Record<SquareState, string> = {
@@ -22,6 +19,15 @@
 
   const WRAPPER = 14;
   const DIVIDER = 5;
+</script>
+
+<script lang="ts">
+  import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+  import type {KubernetesResource} from "$lib/types";
+
+  let {obj, ctxName, gvr}: {obj: KubernetesResource; ctxName: string; gvr: string} = $props();
+
+  const result = $derived(containerSquares(obj));
 
   const groupCount = $derived(new Set(result.squares.map((s) => s.group)).size);
   const autofitWidth = $derived(result.squares.length * WRAPPER + Math.max(0, groupCount - 1) * DIVIDER + 10);
