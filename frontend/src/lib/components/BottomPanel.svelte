@@ -9,10 +9,13 @@
   import {YAMLEditor} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
-  import {OpenPanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
+  import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {getLogger} from "$lib/logger";
+
+  const log = getLogger("panels");
 
   const kindLabel: Record<PanelKind, string> = {
     logs: "Logs",
@@ -24,18 +27,28 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
 
   const visibleTabs = $derived(bottomPanelStore.visibleTabs);
 
+  // Pop-in closes the panel window ourselves. The desktop shell suppresses
+  // panel:closed for that close; the browser fallback can't, so swallow one
+  // panel:closed per pop-in rather than tearing down the tab we just restored.
+  const poppedIn = new Set<string>();
+
   async function popOutTab(id: string) {
     const tab = bottomPanelStore.tabs.find((t) => t.id === id);
     if (!tab) {
       return;
     }
     const title = `${kindLabel[tab.kind]}: ${tab.resourceName}`;
+    // Popping out again arms a real close for this tab.
+    poppedIn.delete(id);
     bottomPanelStore.popOut(id);
     await OpenPanelWindow(id, title);
   }
 
   onMount(() => {
     const unsubClosed = Events.On("panel:closed", (event: {data: string}) => {
+      if (poppedIn.delete(event.data)) {
+        return;
+      }
       bottomPanelStore.closeTab(event.data);
     });
 
@@ -58,7 +71,13 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
     });
 
     const unsubPopIn = Events.On("panel:pop-in", (event: {data: string}) => {
-      bottomPanelStore.popIn(event.data);
+      const id = event.data;
+      poppedIn.add(id);
+      bottomPanelStore.popIn(id);
+      ClosePanelWindow(id).catch((e: unknown) => {
+        poppedIn.delete(id);
+        log.warn("Failed to close panel window", {error: unwrapError(e)});
+      });
     });
 
     return () => {

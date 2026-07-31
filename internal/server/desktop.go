@@ -21,6 +21,10 @@ type Desktop interface {
 	// OpenPanelWindow opens (or focuses) a real OS window for a bottom-panel
 	// tab, loading the SPA with ?panel={id}.
 	OpenPanelWindow(panelID, title string) error
+	// ClosePanelWindow closes a popped-out window without emitting
+	// panel:closed — the tab is popping back into the bottom panel, not being
+	// dismissed, so the close must not take the tab down with it.
+	ClosePanelWindow(panelID string) error
 	// OpenURL opens a URL in the system default browser.
 	OpenURL(url string) error
 }
@@ -84,6 +88,16 @@ func (h *WindowHandler) OpenPanelWindow(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
 	}
 	if err := h.desktop.OpenPanelWindow(req.Msg.GetPanelId(), req.Msg.GetTitle()); err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err)
+	}
+	return connect.NewResponse(&kladosv1.EmptyResponse{}), nil
+}
+
+func (h *WindowHandler) ClosePanelWindow(ctx context.Context, req *connect.Request[kladosv1.WindowClosePanelRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+	if h.desktop == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+	}
+	if err := h.desktop.ClosePanelWindow(req.Msg.GetPanelId()); err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err)
 	}
 	return connect.NewResponse(&kladosv1.EmptyResponse{}), nil

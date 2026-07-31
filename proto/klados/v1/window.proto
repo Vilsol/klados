@@ -10,9 +10,16 @@ import "klados/v1/resource.proto";
 // pop-in/closed) rides the event hub in both modes.
 service WindowService {
   rpc OpenPanelWindow(WindowOpenPanelRequest) returns (EmptyResponse);
+  // Closes a popped-out window without emitting panel:closed — the tab is
+  // returning to the bottom panel, not being dismissed.
+  rpc ClosePanelWindow(WindowClosePanelRequest) returns (EmptyResponse);
 }
 
 message WindowOpenPanelRequest {
   string panel_id = 1;
   string title = 2;
+}
+
+message WindowClosePanelRequest {
+  string panel_id = 1;
 }

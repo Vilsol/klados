@@ -30,6 +30,33 @@ type wailsDesktop struct {
 	hub       *server.Hub
 	serverURL string
 	mu        sync.Mutex
+	// Panel IDs whose window we are closing ourselves (pop-in). The
+	// WindowClosing hook can't tell a programmatic close from the user
+	// clicking the X, and emitting panel:closed for a pop-in would close the
+	// tab we just restored to the bottom panel.
+	popIns map[string]struct{}
+}
+
+// suppressClose marks panelID's next window close as programmatic.
+func (d *wailsDesktop) suppressClose(panelID string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.popIns == nil {
+		d.popIns = make(map[string]struct{})
+	}
+	d.popIns[panelID] = struct{}{}
+}
+
+// consumeSuppressed reports whether panelID's close was programmatic, clearing
+// the mark so a later user-initiated close still emits panel:closed.
+func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.popIns[panelID]; !ok {
+		return false
+	}
+	delete(d.popIns, panelID)
+	return true
 }
 
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
@@ -82,10 +109,26 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 	})
 
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if d.consumeSuppressed(panelID) {
+			return
+		}
 		d.hub.Emit("panel:closed", panelID)
 	})
 
 	win.Show()
+	return nil
+}
+
+func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
+	win, ok := d.app.Window.GetByName(fmt.Sprintf("panel-%s", panelID))
+	if !ok {
+		return nil
+	}
+	// Mark before closing: Close may run the WindowClosing hook synchronously,
+	// and the mark must already be visible to it. Neither call may hold d.mu —
+	// the hook takes it too.
+	d.suppressClose(panelID)
+	win.Close()
 	return nil
 }
 

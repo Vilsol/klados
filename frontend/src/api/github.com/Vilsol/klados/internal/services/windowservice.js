@@ -7,12 +7,24 @@
 import { window as windowSvc } from "$lib/transport/clients";
 import { Code, ConnectError } from "@connectrpc/connect";
 
+// Browser-mode panel windows, kept so pop-in can close the one it opened.
+const browserPanels = new Map();
+
 function openBrowserPanel(panelID, title) {
     const url = new URL(globalThis.location.href);
     url.search = `?panel=${encodeURIComponent(panelID)}`;
     const win = globalThis.open(url.toString(), `klados-panel-${panelID}`, "width=1000,height=600");
     if (win) {
         win.document.title = title || "Klados";
+        browserPanels.set(panelID, win);
+    }
+}
+
+function closeBrowserPanel(panelID) {
+    const win = browserPanels.get(panelID);
+    browserPanels.delete(panelID);
+    if (win && !win.closed) {
+        win.close();
     }
 }
 
@@ -23,6 +35,19 @@ export function OpenPanelWindow(panelID, title) {
         .catch((err) => {
             if (err instanceof ConnectError && err.code === Code.Unimplemented) {
                 openBrowserPanel(panelID, title);
+                return;
+            }
+            throw err;
+        });
+}
+
+export function ClosePanelWindow(panelID) {
+    return windowSvc
+        .closePanelWindow({ panelId: panelID })
+        .then(() => undefined)
+        .catch((err) => {
+            if (err instanceof ConnectError && err.code === Code.Unimplemented) {
+                closeBrowserPanel(panelID);
                 return;
             }
             throw err;
