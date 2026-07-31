@@ -9,6 +9,13 @@
   --color-destructive: #ef4444;
   --color-surface: #f8fafc;
   --color-surface-hover: #f1f5f9;
+
+  /* Container-square ramp: grey -> amber -> lime -> green reads as one axis,
+     the square warming up as the container comes alive. Same hues in both
+     themes, so unlike the tokens above these need no light/dark override. */
+  --color-state-creating: #f59e0b;
+  --color-state-starting: #84cc16;
+  --color-state-healthy: #22c55e;
 }
 
 .dark {
