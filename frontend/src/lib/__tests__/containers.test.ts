@@ -373,6 +373,20 @@ describe("containerSquares", () => {
     expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["completed", "healthy"]);
   });
 
+  // The boundary of the test above: a plain init container is run once and is
+  // done, but a native sidecar (restartPolicy Always) is restarted, so a clean
+  // exit in a live pod is a gap before the restart -- not a completion. Widening
+  // runOnce to cover all init containers would turn this green square amber.
+  it("yields creating for a terminated native sidecar in a Running pod", () => {
+    const obj = pod(
+      {initContainers: [{name: "sidecar", restartPolicy: "Always"}], containers: [{name: "app"}]},
+      {phase: "Running",
+       initContainerStatuses: [terminated("sidecar", 0)],
+       containerStatuses: [running("app")]},
+    );
+    expect(containerSquares(obj).squares.map((s) => s.state)).toEqual(["creating", "healthy"]);
+  });
+
   it("treats a terminated ephemeral container as settled", () => {
     const obj = pod(
       {containers: [{name: "app"}], ephemeralContainers: [{name: "debug"}]},
