@@ -37,7 +37,15 @@ examples/plugin-node-annotator/dist/
 frontend/scroll-debug.log
 terminal.md
 coverage.out
+testlog*.log
+
+# Compiled output that has previously been committed by accident at the repo
+# root, where the `bin` rule doesn't reach. `git filter-repo` purged ~230MB of
+# these from history on 2026-07-31; keep them out.
 /klados
+/klados.exe
+/pluginpack
+/*.zip
 
 # Generated ConnectRPC code — run `buf generate` (buf is in mise.toml)
 /gen/
