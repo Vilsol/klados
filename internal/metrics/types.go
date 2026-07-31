@@ -45,6 +45,25 @@ type MetricsResponse struct {
 	Annotations []Annotation    `json:"annotations"`
 }
 
+// HasData reports whether any metric carries at least one sample. A range
+// query whose PromQL matches nothing still succeeds and still returns the
+// metric shells with nil series, so callers cannot treat a nil error as
+// "this source answered" — they must check for actual samples before
+// preferring the result over another source.
+func (r *MetricsResponse) HasData() bool {
+	if r == nil {
+		return false
+	}
+	for _, m := range r.Metrics {
+		for _, s := range m.Series {
+			if len(s.Points) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // MetricQuery is a PromQL template registered by built-in code or plugins.
 type MetricQuery struct {
 	Name   string            `json:"name"`

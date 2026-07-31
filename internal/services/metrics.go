@@ -48,9 +48,16 @@ func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name str
 
 	if rangeMinutes > 0 && cap.HasPrometheus {
 		resp, err := s.queryPrometheusRange(clusterCtx, gvr, namespace, name, rangeMinutes)
-		if err != nil {
+		switch {
+		case err != nil:
 			slox.Warn(s.ctx, "prometheus range query failed, falling back to metrics-server", "error", err)
-		} else {
+		case !resp.HasData():
+			// The query succeeded but matched nothing — usually the built-in
+			// PromQL's labels don't line up with how this cluster scrapes.
+			// Blank charts are worse than an instant value from metrics-server.
+			slox.Debug(s.ctx, "prometheus range query returned no series, falling back to metrics-server",
+				"gvr", gvr, "namespace", namespace, "name", name)
+		default:
 			return resp, nil
 		}
 	}
@@ -92,9 +99,12 @@ func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, range
 
 	if rangeMinutes > 0 && cap.HasPrometheus {
 		resp, err := s.queryPrometheusRange(clusterCtx, "namespace", namespace, "", rangeMinutes)
-		if err != nil {
+		switch {
+		case err != nil:
 			slox.Warn(s.ctx, "prometheus namespace query failed, falling back", "error", err)
-		} else {
+		case !resp.HasData():
+			slox.Debug(s.ctx, "prometheus namespace query returned no series, falling back", "namespace", namespace)
+		default:
 			return resp, nil
 		}
 	}
