@@ -81,6 +81,15 @@ describe("ContainerSquares", () => {
     expect(app?.getAttribute("aria-label")).toContain("app\nrunning · ready");
   });
 
+  // focus-visible rather than the repo's bare focus:, because a 10px square is a
+  // mouse-first target and a ring on every click would be noise.
+  it("shows a focus ring for keyboard users", () => {
+    const {container} = render(ContainerSquares, {props});
+    const button = container.querySelector("button[data-container]") as HTMLElement;
+    expect(button.className).toContain("focus-visible:ring-1");
+    expect(button.className).toContain("focus-visible:ring-accent");
+  });
+
   it("dims the strip while terminating", () => {
     const terminatingPod = {...podObj, metadata: {...podObj.metadata, deletionTimestamp: "2026-07-28T14:05:00Z"}};
     const {container} = render(ContainerSquares, {props: {...props, obj: terminatingPod}});
