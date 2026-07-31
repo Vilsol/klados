@@ -63,7 +63,7 @@
       type="button"
       data-container={sq.name}
       title={squareTooltip(sq)}
-      aria-label="{sq.name}: {sq.state}"
+      aria-label={squareTooltip(sq)}
       class="flex items-center justify-start bg-transparent p-0 cursor-pointer"
       style="flex: 0 1 {WRAPPER}px; min-width: 13px"
       onclick={(e) => openLogs(sq.name, e)}

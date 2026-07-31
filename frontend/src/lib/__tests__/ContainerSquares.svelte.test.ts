@@ -70,6 +70,17 @@ describe("ContainerSquares", () => {
     expect(app?.getAttribute("title")).toContain("app\nrunning · ready");
   });
 
+  // aria-label overrides title as the accessible name, so anything less than the
+  // full tooltip means screen-reader users get strictly less than sighted users.
+  it("gives the accessible name the whole tooltip, not a summary", () => {
+    const {container} = render(ContainerSquares, {props});
+    for (const button of container.querySelectorAll("button[data-container]")) {
+      expect(button.getAttribute("aria-label")).toBe(button.getAttribute("title"));
+    }
+    const app = container.querySelector('button[data-container="app"]');
+    expect(app?.getAttribute("aria-label")).toContain("app\nrunning · ready");
+  });
+
   it("dims the strip while terminating", () => {
     const terminatingPod = {...podObj, metadata: {...podObj.metadata, deletionTimestamp: "2026-07-28T14:05:00Z"}};
     const {container} = render(ContainerSquares, {props: {...props, obj: terminatingPod}});
