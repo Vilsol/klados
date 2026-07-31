@@ -76,23 +76,17 @@ describe("ContainerSquares", () => {
     expect((container.firstElementChild as HTMLElement).style.opacity).toBe("0.6");
   });
 
-  it("opens a logs tab for the clicked container without propagating", () => {
+  // Suppression of row activation is asserted in ResourceList.svelte.test.ts,
+  // which renders real rows -- standalone there is no ancestor to suppress.
+  it("opens a logs tab for the clicked container", () => {
     const {container} = render(ContainerSquares, {props});
     const button = container.querySelector('button[data-container="sidecar"]') as HTMLButtonElement;
-    // Svelte delegates click, so a native ancestor listener would fire during
-    // the real bubble before the delegated handler runs. The row's own onclick
-    // is a Svelte handler, and Svelte's parent walk breaks on cancelBubble --
-    // so stopPropagation being called is what actually keeps the row from
-    // navigating.
-    const event = new MouseEvent("click", {bubbles: true});
-    const stopPropagation = vi.spyOn(event, "stopPropagation");
-    button.dispatchEvent(event);
+    button.dispatchEvent(new MouseEvent("click", {bubbles: true}));
 
     expect(mockAddTab).toHaveBeenCalledOnce();
     expect(mockAddTab.mock.calls[0][0]).toMatchObject({
       kind: "logs", container: "sidecar", ctxName: "ctx", namespace: "default", name: "mypod",
     });
-    expect(stopPropagation).toHaveBeenCalled();
   });
 
   it("publishes an autofit width hint", () => {
