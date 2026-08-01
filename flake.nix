@@ -3,9 +3,16 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+    # Deliberately does NOT follow `nixpkgs`: pnpmDeps is a fixed-output
+    # derivation whose hash depends on the exact pnpm version, so tracking a
+    # consumer's nixpkgs breaks the build every time pnpm_10 is bumped there.
+    # A dependency flake's non-followed inputs resolve from its own lock, so
+    # this stays put until `nix flake update nixpkgs-pnpm` is run here.
+    nixpkgs-pnpm.url = "github:NixOS/nixpkgs/61b7c44c4073f0b827768aff0049561b5110ea5a";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, nixpkgs-pnpm }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forEachSystem = nixpkgs.lib.genAttrs systems;
@@ -15,14 +22,15 @@
       packages = forEachSystem (system:
         let
           pkgs = pkgsFor system;
+          # pnpm 10.34.5, pinned via nixpkgs-pnpm above.
+          pinnedPnpm = nixpkgs-pnpm.legacyPackages.${system}.pnpm_10;
         in
         rec {
           klados = pkgs.callPackage
             ({ lib
              , buildGoModule
              , fetchPnpmDeps
-             , pnpmConfigHook
-             , pnpm_10
+             , pnpm
              , nodejs
              , pkg-config
              , gtk3
@@ -56,8 +64,8 @@
                 overrideModAttrs = old: {
                   nativeBuildInputs = builtins.filter
                     (x: !(builtins.elem x [
-                      pnpm_10
-                      pnpmConfigHook
+                      pnpm
+                      pnpm.configHook
                       nodejs
                       wrapGAppsHook3
                       copyDesktopItems
@@ -70,21 +78,23 @@
                   preBuild = "";
                 };
 
-                # Pin pnpm to a specific version so the pnpmDeps hash is
-                # decoupled from the consumer's nixpkgs (different pnpm
-                # versions produce different `pnpm fetch` outputs).
+                # `pnpm` here is pinned by the nixpkgs-pnpm input, not taken
+                # from the consumer's nixpkgs -- see the input's comment. The
+                # fetch and the install hook must be the same pnpm, or the
+                # store layout pnpmDeps produced will not match what the hook
+                # expects.
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
+                  inherit pnpm;
                   hash = "sha256-ejCn/q4LIODO3UYqrHAc2qSIlaEWVJ30s7qTuMvHuOo=";
                   fetcherVersion = 3;
-                  pnpm = pnpm_10;
                 };
 
                 nativeBuildInputs = [
                   pkg-config
                   nodejs
-                  pnpm_10
-                  pnpmConfigHook
+                  pnpm
+                  pnpm.configHook
                   wrapGAppsHook3
                   copyDesktopItems
                   buf
@@ -136,7 +146,7 @@
                   platforms = lib.platforms.linux;
                 };
               }))
-            { };
+            { pnpm = pinnedPnpm; };
 
           default = klados;
         });
