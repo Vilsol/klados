@@ -10,11 +10,16 @@
   --color-surface: #f8fafc;
   --color-surface-hover: #f1f5f9;
 
-  /* Container-square ramp: grey -> amber -> lime -> green reads as one axis,
-     the square warming up as the container comes alive. Same hues in both
-     themes, so unlike the tokens above these need no light/dark override. */
+  /* Container-square states. Deliberately NOT a hue ramp: a ramp toward green
+     puts its midpoint at chartreuse, which is "nearly green" by construction and
+     unreadable next to it at 10px. These three are spread far apart in hue
+     instead -- amber 38deg, violet 275deg, green 145deg -- so no adjacent pair is
+     a near miss. Violet also avoids magenta's proximity to the red used for
+     crashloop, which would be the costliest confusion in this column.
+     Same hues in both themes, so unlike the tokens above these need no
+     light/dark override. */
   --color-state-creating: #f59e0b;
-  --color-state-starting: #84cc16;
+  --color-state-starting: #9575cd;
   --color-state-healthy: #22c55e;
 }
 

@@ -49,7 +49,14 @@ describe("ContainerSquares", () => {
     const squares = [...container.querySelectorAll("button[data-container] > span")];
     expect(squares[0].className).toContain("border-state-healthy"); // init-a completed
     expect(squares[1].className).toContain("bg-state-healthy"); // app healthy
-    expect(squares[3].className).toContain("border-destructive"); // debug blocked
+    // blocked is dashed, which CSS cannot draw legibly at 10px -- it comes from
+    // an SVG rect whose dash pattern is set explicitly.
+    const dashed = squares[3].querySelector("svg rect");
+    expect(dashed?.getAttribute("stroke-dasharray")).toBe("3.0 2.0");
+    expect(squares[3].querySelector("svg")?.getAttribute("class")).toContain("text-destructive");
+    // Solid and filled states use plain CSS and carry no SVG.
+    expect(squares[0].querySelector("svg")).toBeNull();
+    expect(squares[1].querySelector("svg")).toBeNull();
   });
 
   it("emits the restart ring only for restarted containers", () => {
@@ -65,7 +72,12 @@ describe("ContainerSquares", () => {
 
   it("renders a divider between groups but not at the ends", () => {
     const {container} = render(ContainerSquares, {props});
-    expect(container.querySelectorAll("[data-divider]")).toHaveLength(2);
+    const dividers = container.querySelectorAll("[data-divider]");
+    expect(dividers).toHaveLength(2);
+    // An arrow, not a rule: init containers run before the main ones, and the
+    // separator says so. Decorative, so it stays out of the accessibility tree.
+    expect(dividers[0].textContent).toBe("→");
+    expect(dividers[0].getAttribute("aria-hidden")).toBe("true");
   });
 
   it("puts the tooltip on the title attribute", () => {
@@ -115,14 +127,14 @@ describe("ContainerSquares", () => {
 
   it("publishes an autofit width hint", () => {
     const {container} = render(ContainerSquares, {props});
-    // 4 squares x 19px + 2 dividers x 7px + 20px padding.
-    expect(container.querySelector("[data-autofit-width]")?.getAttribute("data-autofit-width")).toBe("110");
+    // 4 squares x 19px + 2 arrows x 15px + 20px padding.
+    expect(container.querySelector("[data-autofit-width]")?.getAttribute("data-autofit-width")).toBe("126");
   });
 
   // The hint only earns its keep if autoFit reads it. The strip clips itself, so
   // the scrollWidth autoFit would otherwise measure is the collapsed width.
   it("publishes a hint that measureColumnWidth actually picks up", () => {
     const {container} = render(ContainerSquares, {props});
-    expect(measureColumnWidth([container])).toBe(110);
+    expect(measureColumnWidth([container])).toBe(126);
   });
 });
