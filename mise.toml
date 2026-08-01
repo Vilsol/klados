@@ -5,6 +5,10 @@
 "go:github.com/go-task/task/v3/cmd/task" = "latest"
 node = "25.8.1"
 buf = "latest"
+# buf.gen.yaml uses local plugins so codegen works in the Nix sandbox.
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "latest"
+"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "latest"
+"npm:@bufbuild/protoc-gen-es" = "latest"
 "aqua:tinygo-org/tinygo" = "latest"
 pnpm = "10"
 go = "1.26.0"

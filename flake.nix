@@ -30,6 +30,10 @@
              , wrapGAppsHook3
              , copyDesktopItems
              , makeDesktopItem
+             , buf
+             , protoc-gen-go
+             , protoc-gen-connect-go
+             , protoc-gen-es
              }:
 
               buildGoModule (finalAttrs: {
@@ -57,6 +61,10 @@
                       nodejs
                       wrapGAppsHook3
                       copyDesktopItems
+                      buf
+                      protoc-gen-go
+                      protoc-gen-connect-go
+                      protoc-gen-es
                     ]))
                     old.nativeBuildInputs;
                   preBuild = "";
@@ -79,6 +87,10 @@
                   pnpmConfigHook
                   wrapGAppsHook3
                   copyDesktopItems
+                  buf
+                  protoc-gen-go
+                  protoc-gen-connect-go
+                  protoc-gen-es
                 ];
 
                 buildInputs = [
@@ -90,9 +102,12 @@
                 tags = [ "production" ];
                 ldflags = [ "-s" "-w" ];
 
-                # Go's `//go:embed all:frontend/dist` requires the frontend to
+                # `gen/` and `frontend/src/gen/` are gitignored, so ConnectRPC
+                # code must be generated here before anything consumes it. Go's
+                # `//go:embed all:frontend/dist` then requires the frontend to
                 # be built before `go build` runs.
                 preBuild = ''
+                  buf generate
                   (cd frontend && pnpm run build)
                 '';
 

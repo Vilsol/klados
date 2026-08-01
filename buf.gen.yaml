@@ -5,14 +5,17 @@ managed:
   override:
     - file_option: go_package_prefix
       value: github.com/Vilsol/klados/gen
+# Local rather than remote plugins: the Nix build runs `buf generate` inside a
+# sandbox with no network, so BSR-hosted plugins are unreachable there. Nix
+# supplies these from nixpkgs; mise supplies them for local development.
 plugins:
-  - remote: buf.build/protocolbuffers/go
+  - local: protoc-gen-go
     out: gen
     opt: paths=source_relative
-  - remote: buf.build/connectrpc/go
+  - local: protoc-gen-connect-go
     out: gen
     opt: paths=source_relative
-  - remote: buf.build/bufbuild/es
+  - local: protoc-gen-es
     out: frontend/src/gen
     opt: target=ts
 inputs:
