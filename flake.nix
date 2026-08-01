@@ -67,7 +67,7 @@
                 # versions produce different `pnpm fetch` outputs).
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
-                  hash = "sha256-duoTavVxrB8evtOiq0ell+qwL1JPaimdicb4xmsG4L4=";
+                  hash = "sha256-ejCn/q4LIODO3UYqrHAc2qSIlaEWVJ30s7qTuMvHuOo=";
                   fetcherVersion = 3;
                   pnpm = pnpm_10;
                 };
