@@ -180,16 +180,33 @@ non-border channel.
 
 ### Restarts
 
-`restarted` renders as a 1px amber ring outside the border box, via
-`box-shadow: 0 0 0 1px`. `box-shadow` is a different CSS property from `border`,
-so the ring composes with every row of the table above — filled or hollow,
-dashed or solid — without contending for the border channel, which is already
-carrying two dimensions here.
+`restarted` renders as a 1.5px amber ring standing 2px clear of the square, via
+`outline: 1.5px solid` + `outline-offset: 2px`. Neither property is `border`, so
+the ring composes with every row of the table above — filled or hollow, dashed
+or solid — without contending for the border channel, which is already carrying
+two dimensions here.
 
-The ring needs vertical and horizontal headroom or it is clipped away: the flex
-row carries `h-4` (16px) and `px-px` so the clip box exceeds square + ring, and
-the compression floor is 13px rather than 12px so two adjacent rings cannot
-consume the entire gap and merge into a blob.
+**Why `outline` and not `box-shadow`.** The gap has to be transparent so the row
+shows through, including its hover and selected backgrounds. Layered box-shadows
+cannot do that: shadow layers paint back-to-front with the first on top, so a
+`transparent` inner ring simply reveals the amber one behind it, and an opaque
+one painted in `--color-bg` punches a visible hole on any row whose background
+is not the default. `outline-offset` leaves a genuinely empty gap.
+
+The ring needs headroom or it is clipped: it reaches 3.5px beyond the square
+(2px offset + 1.5px stroke), so the flex row carries `h-5` (20px) against a 10px
+square, slots are 19px wide with an 18px compression floor, and the row has
+`px-2.5` at each end. `h-4` was too short — the ring overran the 3px of vertical
+slack and `overflow: hidden`, which exists for the horizontal clip-and-fade,
+cropped it. The overflow cannot be limited to one axis: setting the other to
+`visible` promotes it to `auto` and makes the strip a scroll container. Two adjacent restarted squares then keep a visible gap
+between their rings instead of merging into one smear.
+
+**On the 2px offset.** 1px rendered lopsided — 2px on the top and right edges,
+1px on the bottom and left — under fractional display scaling, where the outline
+stroke straddles the offset path and each edge rounds to device pixels
+independently. The larger offset is both the preferred look and less sensitive to
+that rounding, since the error is a smaller fraction of the whole.
 
 An amber ring on an amber `creating` fill merges visually. Accepted: the
 combination is rare and the tooltip states the restart count.

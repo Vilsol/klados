@@ -55,9 +55,12 @@ describe("ContainerSquares", () => {
   it("emits the restart ring only for restarted containers", () => {
     const {container} = render(ContainerSquares, {props});
     const rings = [...container.querySelectorAll("button[data-container] > span")]
-      .map((s) => (s as HTMLElement).style.boxShadow);
+      .map((s) => (s as HTMLElement).style.outline);
     expect(rings[1]).toBe("");
     expect(rings[2]).not.toBe("");
+    // The offset is what makes it read as a halo rather than a fat border.
+    const restarted = container.querySelectorAll("button[data-container] > span")[2] as HTMLElement;
+    expect(restarted.style.outlineOffset).toBe("2px");
   });
 
   it("renders a divider between groups but not at the ends", () => {
@@ -112,13 +115,14 @@ describe("ContainerSquares", () => {
 
   it("publishes an autofit width hint", () => {
     const {container} = render(ContainerSquares, {props});
-    expect(container.querySelector("[data-autofit-width]")?.getAttribute("data-autofit-width")).toBe("76");
+    // 4 squares x 19px + 2 dividers x 7px + 20px padding.
+    expect(container.querySelector("[data-autofit-width]")?.getAttribute("data-autofit-width")).toBe("110");
   });
 
   // The hint only earns its keep if autoFit reads it. The strip clips itself, so
   // the scrollWidth autoFit would otherwise measure is the collapsed width.
   it("publishes a hint that measureColumnWidth actually picks up", () => {
     const {container} = render(ContainerSquares, {props});
-    expect(measureColumnWidth([container])).toBe(76);
+    expect(measureColumnWidth([container])).toBe(110);
   });
 });
