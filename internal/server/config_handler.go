@@ -152,3 +152,13 @@ func (h *ConfigHandler) SetVolumeBrowser(ctx context.Context, req *connect.Reque
 	}
 	return emptyResponse(h.svc.SetVolumeBrowser(vb))
 }
+
+func (h *ConfigHandler) SetContainerStateColors(ctx context.Context, req *connect.Request[kladosv1.ConfigSetContainerStateColorsRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+	var colors *config.ContainerStateColors
+	if len(req.Msg.GetColorsJson()) > 0 {
+		if err := json.Unmarshal(req.Msg.GetColorsJson(), &colors); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+	}
+	return emptyResponse(h.svc.SetContainerStateColors(colors))
+}

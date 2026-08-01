@@ -33,6 +33,31 @@ func TestResolveForCluster_HardcodedDefaults(t *testing.T) {
 	testza.AssertEqual(t, 0, r.FontSize)
 }
 
+func TestResolveForCluster_ContainerStateColors(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ContainerStateColors = &ContainerStateColors{
+		Creating: "#111111",
+		Starting: "#222222",
+		Healthy:  "#333333",
+	}
+
+	r := cfg.ResolveForCluster("prod")
+	testza.AssertNotNil(t, r.ContainerStateColors)
+	testza.AssertEqual(t, "#111111", r.ContainerStateColors.Creating)
+	testza.AssertEqual(t, "#222222", r.ContainerStateColors.Starting)
+	testza.AssertEqual(t, "#333333", r.ContainerStateColors.Healthy)
+
+	// Resolved prefs must not alias the stored struct.
+	r.ContainerStateColors.Healthy = "#999999"
+	testza.AssertEqual(t, "#333333", cfg.ContainerStateColors.Healthy)
+}
+
+func TestResolveForCluster_ContainerStateColorsUnset(t *testing.T) {
+	cfg := DefaultConfig()
+	r := cfg.ResolveForCluster("")
+	testza.AssertNil(t, r.ContainerStateColors)
+}
+
 func TestResolveForCluster_PerClusterOverride(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Theme = "dark"

@@ -308,6 +308,18 @@
   });
 
   $effect(() => {
+    const colors = preferencesStore.prefs.containerStateColors;
+    for (const state of ["creating", "starting", "healthy"] as const) {
+      const color = colors?.[state];
+      if (color) {
+        document.documentElement.style.setProperty(`--color-state-${state}`, color);
+      } else {
+        document.documentElement.style.removeProperty(`--color-state-${state}`);
+      }
+    }
+  });
+
+  $effect(() => {
     const size = preferencesStore.prefs.fontSize;
     if (size > 0) {
       document.documentElement.style.setProperty("font-size", `${size}px`);

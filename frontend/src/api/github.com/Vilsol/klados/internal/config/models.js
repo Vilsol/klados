@@ -284,6 +284,13 @@ export class Config {
              */
             this["volumeBrowser"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {ContainerStateColors | null | undefined}
+             */
+            this["containerStateColors"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -304,6 +311,7 @@ export class Config {
         const $$createField12_0 = $$createType18;
         const $$createField13_0 = $$createType8;
         const $$createField19_0 = $$createType9;
+        const $$createField20_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("kubeconfigPaths" in $$parsedSource) {
             $$parsedSource["kubeconfigPaths"] = $$createField1_0($$parsedSource["kubeconfigPaths"]);
@@ -335,7 +343,52 @@ export class Config {
         if ("volumeBrowser" in $$parsedSource) {
             $$parsedSource["volumeBrowser"] = $$createField19_0($$parsedSource["volumeBrowser"]);
         }
+        if ("containerStateColors" in $$parsedSource) {
+            $$parsedSource["containerStateColors"] = $$createField20_0($$parsedSource["containerStateColors"]);
+        }
         return new Config(/** @type {Partial<Config>} */($$parsedSource));
+    }
+}
+
+export class ContainerStateColors {
+    /**
+     * Creates a new ContainerStateColors instance.
+     * @param {Partial<ContainerStateColors>} [$$source = {}] - The source object to create the ContainerStateColors.
+     */
+    constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["creating"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["starting"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["healthy"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ContainerStateColors instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ContainerStateColors}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ContainerStateColors(/** @type {Partial<ContainerStateColors>} */($$parsedSource));
     }
 }
 
@@ -536,6 +589,13 @@ export class ResolvedPrefs {
              */
             this["volumeBrowser"] = (new VolumeBrowserConfig());
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {ContainerStateColors | null | undefined}
+             */
+            this["containerStateColors"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -552,6 +612,7 @@ export class ResolvedPrefs {
         const $$createField9_0 = $$createType18;
         const $$createField10_0 = $$createType8;
         const $$createField12_0 = $$createType9;
+        const $$createField13_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metrics" in $$parsedSource) {
             $$parsedSource["metrics"] = $$createField6_0($$parsedSource["metrics"]);
@@ -570,6 +631,9 @@ export class ResolvedPrefs {
         }
         if ("volumeBrowser" in $$parsedSource) {
             $$parsedSource["volumeBrowser"] = $$createField12_0($$parsedSource["volumeBrowser"]);
+        }
+        if ("containerStateColors" in $$parsedSource) {
+            $$parsedSource["containerStateColors"] = $$createField13_0($$parsedSource["containerStateColors"]);
         }
         return new ResolvedPrefs(/** @type {Partial<ResolvedPrefs>} */($$parsedSource));
     }
@@ -918,3 +982,5 @@ const $$createType23 = ResourceReqs.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
 const $$createType25 = $Create.Map($Create.Any, $Create.Any);
 const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = ContainerStateColors.createFrom;
+const $$createType28 = $Create.Nullable($$createType27);

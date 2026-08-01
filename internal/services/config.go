@@ -127,6 +127,26 @@ func (c *ConfigService) SetAccentColor(color string) error {
 	})
 }
 
+func (c *ConfigService) SetContainerStateColors(colors *config.ContainerStateColors) error {
+	if colors == nil {
+		colors = &config.ContainerStateColors{}
+	}
+	for _, v := range []string{colors.Creating, colors.Starting, colors.Healthy} {
+		if v != "" && !hexColorRe.MatchString(v) {
+			return fmt.Errorf("invalid hex color: %q", v)
+		}
+	}
+	cleared := *colors == config.ContainerStateColors{}
+	return c.config.Update(func(cfg *config.Config) {
+		if cleared {
+			cfg.ContainerStateColors = nil
+			return
+		}
+		cp := *colors
+		cfg.ContainerStateColors = &cp
+	})
+}
+
 func (c *ConfigService) SetFontSize(size int) error {
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.FontSize = size

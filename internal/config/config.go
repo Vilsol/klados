@@ -46,6 +46,16 @@ func defaultVolumeBrowser() VolumeBrowserConfig {
 	}
 }
 
+// ContainerStateColors overrides the hues of the container-square states.
+// Empty means "use the stylesheet default". Only the three positive states are
+// overridable: the failure and inactive states reuse the theme-wide destructive
+// and muted tokens, which are not this preference's to recolour.
+type ContainerStateColors struct {
+	Creating string `json:"creating,omitempty"`
+	Starting string `json:"starting,omitempty"`
+	Healthy  string `json:"healthy,omitempty"`
+}
+
 type ColumnSettings struct {
 	Width int `json:"width,omitempty"`
 }
@@ -119,6 +129,7 @@ type Config struct {
 	FontSize               int                           `json:"fontSize,omitempty"`
 	ContextualAutocomplete *bool                         `json:"contextualAutocomplete,omitempty"`
 	VolumeBrowser          VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
+	ContainerStateColors   *ContainerStateColors         `json:"containerStateColors,omitempty"`
 
 	mu   deadlock.Mutex
 	path string

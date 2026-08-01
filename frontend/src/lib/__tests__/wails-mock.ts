@@ -27,6 +27,7 @@ export const mockConfigService = {
     savedFilters: null,
   }),
   SetAccentColor: vi.fn().mockResolvedValue(undefined),
+  SetContainerStateColors: vi.fn().mockResolvedValue(undefined),
   SetFontSize: vi.fn().mockResolvedValue(undefined),
   SetStartupBehavior: vi.fn().mockResolvedValue(undefined),
   SetKeybinding: vi.fn().mockResolvedValue(undefined),

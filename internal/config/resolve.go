@@ -14,6 +14,7 @@ type ResolvedPrefs struct {
 	SavedFilters           map[string][]SavedFilter   `json:"savedFilters,omitempty"`
 	ContextualAutocomplete bool                       `json:"contextualAutocomplete"`
 	VolumeBrowser          VolumeBrowserConfig        `json:"volumeBrowser"`
+	ContainerStateColors   *ContainerStateColors      `json:"containerStateColors,omitempty"`
 }
 
 func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
@@ -31,6 +32,11 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 		Keybindings:   copyStringMap(c.Keybindings),
 		SavedFilters:  copySavedFilters(c.SavedFilters),
 		VolumeBrowser: cloneVolumeBrowser(c.VolumeBrowser),
+	}
+
+	if c.ContainerStateColors != nil {
+		cp := *c.ContainerStateColors
+		r.ContainerStateColors = &cp
 	}
 
 	if c.ContextualAutocomplete != nil {
