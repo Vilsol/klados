@@ -89,9 +89,11 @@ Two predicates:
 
 - **shutting down** — pod phase ∈ {`Succeeded`, `Failed`} or
   `metadata.deletionTimestamp` is set.
-- **settled** — pod phase ∈ {`Succeeded`, `Failed`}, or
-  `spec.restartPolicy == "Never"`, or
+- **settled** — pod phase ∈ {`Succeeded`, `Failed`}, or the container is
+  **run-once**, or `spec.restartPolicy == "Never"`, or
   (`spec.restartPolicy == "OnFailure"` && `exitCode == 0`).
+- **run-once** — an ephemeral container, or an init container whose own
+  `restartPolicy` is not `Always`.
 
 **Rule 6 needs `started`, not just `ready`.** With a `startupProbe` and no
 `readinessProbe`, kubelet computes the two independently: no readiness worker
@@ -106,10 +108,18 @@ containers are SIGTERM'd last during shutdown and terminate with exit 143 (or
 Succeeded Job pod that uses a sidecar. `pod_status.go:32` already guards the
 equivalent case when computing the Status column.
 
-**Rule 3 stops flicker under a restarting policy.** A container that exits 0 under
-`restartPolicy: Always` is not finished — kubelet restarts it, and CrashLoopBackOff
-applies to clean exits too, so the square would alternate hollow-green ↔ red.
-Between exit and restart it is in transition, which is what `creating` means.
+**Rule 3 stops flicker under a restarting policy.** An *app* container that exits
+0 under `restartPolicy: Always` is not finished — kubelet restarts it, and
+CrashLoopBackOff applies to clean exits too, so the square would alternate
+hollow-green ↔ red. Between exit and restart it is in transition, which is what
+`creating` means.
+
+**Which is why `settled` needs the run-once clause.** The pod's `restartPolicy`
+governs restart-after-exit for app containers only. A successful init container
+is never re-run by Kubernetes, and ephemeral containers are never restarted at
+all. Without the clause, rule 3 swallows every completed init container in an
+ordinary `restartPolicy: Always` pod and paints it a permanent amber `creating`
+square — which is most service-mesh and migration-init workloads in existence.
 
 **Rule 9 is an allowlist, deliberately, and rule 10 is its catch-all.**
 `state.waiting` carries both benign and fatal conditions, discriminated only by a
@@ -142,58 +152,107 @@ Two orthogonal channels carry the state:
 |---|---|---|---|
 | `unscheduled` | hollow | dashed grey | no node yet / node lost |
 | `creating` | amber | — | pulling image / creating / restarting |
-| `starting` | lime | — | up, not ready |
+| `starting` | violet | — | up, not ready |
 | `healthy` | green | — | up and ready |
 | `crashloop` | red | — | thrashing right now |
 | `failed` | hollow | solid red | ran, died, done |
 | `completed` | hollow | solid green | ran, exited 0 |
 | `blocked` | hollow | dashed red | never started, stuck |
 
-The happy path is a ramp — grey → amber → lime → green — so position on the ramp
-*is* progress. It is learnable without a legend because it reads as one axis: the
-square warms up and turns green as the container comes alive. Failures leave the
-ramp entirely.
+The happy path runs grey → amber → violet → green: nothing yet, the platform is
+working, your process is up but unproven, proven.
+
+**This started as a hue ramp and that was wrong.** The original grey → amber →
+lime → green was meant to read as one axis, the square warming up as the
+container comes alive. But a ramp from amber (38°) to green (145°) has its
+midpoint near 90° — chartreuse — and any colour on that path is "nearly green" by
+construction. At 10px `starting` and `healthy` were not reliably tellable apart,
+which defeats the one distinction the column exists to make. No re-shading fixes
+it; the premise demands proximity to the destination while legibility demands
+distance from it.
+
+The states are now spread far apart in hue instead. Violet is neutral rather than
+cautionary, which suits a container that is merely failing readiness during a
+rollout, and it stays clear of magenta — magenta sits ~40° from the crashloop red,
+making "wait a moment" and "something is on fire" the confusable pair.
 
 Filled red and hollow red are operationally different and worth the distinction:
 filled red is thrashing now, hollow red already ended badly or never started.
 
-**Known risk, accepted for v1.** A 1px dashed border on a 10×10 box with
-`border-radius: 3px` leaves ~4px of straight run per edge, so roughly one dash
-renders per side, and the result varies by rendering engine. Two reviewers
-independently predicted it will be indistinguishable from a lighter solid border,
-which would collapse `blocked`/`failed` and flatten `unscheduled`. The decision
-is to ship the encoding as designed and judge it on screen — pixel sizes and
-shades are cheap to adjust once the feature works. If dashes do fail, the escape
-hatch is to draw the square as inline SVG (`<rect rx="3" stroke-dasharray="2 2">`),
-which renders deterministically across engines, or to move "waiting" onto a
-non-border channel.
+**The dashed states are drawn as inline SVG, not with `border-style: dashed`.**
+Two reviewers predicted CSS dashes would fail at this size and they were right,
+though not for the reason given: the problem is not that dashes are too small but
+that CSS offers **no control over the dash pattern at all**. Every engine derives
+dash length from the border width, at roughly 2–3×, so a stroke thick enough to
+read at 10px produces about four long dashes — which stops looking dashed and
+collapses `blocked` into `failed`. Thicker and dashier are the same knob, pulling
+opposite ways.
+
+SVG separates them. `stroke-dasharray` sets the pattern independently of
+`stroke-width`, and renders identically across engines rather than leaving
+rounded-rect stroking to each:
+
+```svg
+<rect x="0.75" y="0.75" width="8.5" height="8.5" rx="2.25"
+      fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.0 2.0" />
+```
+
+The rounded rect's perimeter is ~30.1 units, so the 5-unit period draws **6
+dashes**. Dash length has to clear the stroke width by a wide margin or each
+segment comes out about as long as it is thick and reads as a dot — 10 dashes at
+`1.7 1.3` against a 1.5 stroke looked like a dotted ring, not a dashed one. At
+`3.0` the dash is twice the stroke, which is where it starts reading
+as a line again. `stroke="currentColor"` keeps the colour in Tailwind's hands
+(`text-muted` / `text-destructive`), so both themes and the configurable palette
+still apply.
+
+Only the two dashed states carry an SVG; filled and solid-bordered squares stay
+plain CSS. The `<span>` still carries the size, radius and restart ring either
+way, so the SVG is additive rather than a second rendering path.
 
 ### Restarts
 
-`restarted` renders as a 1px amber ring outside the border box, via
-`box-shadow: 0 0 0 1px`. `box-shadow` is a different CSS property from `border`,
-so the ring composes with every row of the table above — filled or hollow,
-dashed or solid — without contending for the border channel, which is already
-carrying two dimensions here.
+`restarted` renders as a 1.5px amber ring standing 2px clear of the square, via
+`outline: 1.5px solid` + `outline-offset: 2px`. Neither property is `border`, so
+the ring composes with every row of the table above — filled or hollow, dashed
+or solid — without contending for the border channel, which is already carrying
+two dimensions here.
 
-The ring needs vertical and horizontal headroom or it is clipped away: the flex
-row carries `h-4` (16px) and `px-px` so the clip box exceeds square + ring, and
-the compression floor is 13px rather than 12px so two adjacent rings cannot
-consume the entire gap and merge into a blob.
+**Why `outline` and not `box-shadow`.** The gap has to be transparent so the row
+shows through, including its hover and selected backgrounds. Layered box-shadows
+cannot do that: shadow layers paint back-to-front with the first on top, so a
+`transparent` inner ring simply reveals the amber one behind it, and an opaque
+one painted in `--color-bg` punches a visible hole on any row whose background
+is not the default. `outline-offset` leaves a genuinely empty gap.
+
+The ring needs headroom or it is clipped: it reaches 3.5px beyond the square
+(2px offset + 1.5px stroke), so the flex row carries `h-5` (20px) against a 10px
+square, slots are 19px wide with an 18px compression floor, and the row has
+`px-2.5` at each end. `h-4` was too short — the ring overran the 3px of vertical
+slack and `overflow: hidden`, which exists for the horizontal clip-and-fade,
+cropped it. The overflow cannot be limited to one axis: setting the other to
+`visible` promotes it to `auto` and makes the strip a scroll container. Two adjacent restarted squares then keep a visible gap
+between their rings instead of merging into one smear.
+
+**On the 2px offset.** 1px rendered lopsided — 2px on the top and right edges,
+1px on the bottom and left — under fractional display scaling, where the outline
+stroke straddles the offset path and each edge rounds to device pixels
+independently. The larger offset is both the preferred look and less sensitive to
+that rounding, since the error is a smaller fraction of the whole.
 
 An amber ring on an amber `creating` fill merges visually. Accepted: the
 combination is rare and the tooltip states the restart count.
 
 ### Palette
 
-`theme.css` has no green, amber or lime. Three tokens are added to **all three**
-blocks — `:root` (l.2), `.dark` (l.15) and `@media (prefers-color-scheme: dark)`
-(l.29):
+`theme.css` has no green, amber or violet. Three tokens are added to the `@theme`
+block only — the values are identical in light and dark, so unlike the tokens
+around them they need no `.dark` or `prefers-color-scheme` override:
 
 ```css
---color-state-creating: #f59e0b;  /* amber */
---color-state-starting: #84cc16;  /* lime  */
---color-state-healthy:  #22c55e;  /* green */
+--color-state-creating: #f59e0b;  /* amber  */
+--color-state-starting: #9575cd;  /* violet */
+--color-state-healthy:  #22c55e;  /* green  */
 ```
 
 Red reuses `--color-destructive` (#ef4444), grey reuses `--color-muted`, and the
@@ -325,11 +384,11 @@ Started at: 2026-07-28T14:03:11Z
 ```
 csi-attacher
 waiting · CrashLoopBackOff · restarted ×7
-Last exit: OOMKilled (137 — out of memory)
+Last exit: OOMKilled (137) — SIGKILL (out of memory)
 ```
 ```
 init-migrate
-terminated · Completed (exit 0)
+terminated · Completed (0) — success
 Finished at: 2026-07-28T14:02:58Z
 ```
 
@@ -498,13 +557,16 @@ Red-green throughout: failing test first, confirm red, then implement.
 
 - Eviction and other pod-level conditions.
 - Styled (non-native) tooltips.
-- Aligning `badgeClass()`'s blue `Running` with the green ramp.
-- A colourblind-safe palette variant. Measured lightness of the ramp is amber
-  .42, lime .48, green .41 — non-monotonic and within 0.07, so under deuteranopia
-  or protanopia it collapses toward three similar mid-greys. Mitigated because
-  `Ready` and `Status` sit in the same row carrying the same information as text,
-  but the ramp does not stand alone for those users. A redundant channel (fill
-  *level* — 25/60/100%) is the likeliest fix if it proves a problem.
+- Aligning `badgeClass()`'s blue `Running` with the green used here.
+- A colourblind-safe palette variant. Replacing lime with violet helped: under
+  deuteranopia and protanopia amber and green still collapse toward similar
+  yellow-browns, but violet stays distinct, so one of the three transitional
+  states survives where previously all three merged. Mitigated further because
+  `Ready` and `Status` sit in the same row carrying the same information as text.
+  A redundant channel (fill *level* — 25/60/100%) is the likeliest fix if the
+  remaining amber/green pair proves a problem.
+- A fourth transitional colour, if amber and green still prove too close for
+  deuteranopia in practice.
 - Dedupe in `addTab()` so repeat clicks reuse a tab.
 - Re-keying virtualized rows on item identity, which would fix `title` staleness
   for every column at once.

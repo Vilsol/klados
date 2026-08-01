@@ -11,6 +11,8 @@ export interface PanelTab {
   gvr: string;
   namespace: string;
   name: string;
+  /** Preselected container for logs/terminal panels. */
+  container?: string;
   obj: Record<string, unknown>;
   poppedOut: boolean;
   managedId?: string;

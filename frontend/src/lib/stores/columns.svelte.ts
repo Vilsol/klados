@@ -52,6 +52,19 @@ class ColumnStore {
     let visibleNames: string[];
     if (prefs?.order && prefs.order.length > 0) {
       visibleNames = prefs.order.filter((name) => poolMap.has(name));
+      // A column absent from `order` was either hidden by the user or did not
+      // exist when these prefs were saved. `knownColumns` tells them apart:
+      // anything the saved prefs never knew about is new, so splice it in after
+      // its nearest preceding descriptor neighbour. Prefs written before
+      // knownColumns existed know nothing, so every default-visible column is
+      // restored once — after which the set is persisted and this settles.
+      const known = new Set(prefs.knownColumns ?? []);
+      for (const [i, c] of pool.entries()) {
+        if (known.has(c.name) || c.hidden || visibleNames.includes(c.name)) continue;
+        const prev = pool.slice(0, i).reverse().find((p) => visibleNames.includes(p.name));
+        const at = prev ? visibleNames.indexOf(prev.name) + 1 : 0;
+        visibleNames.splice(at, 0, c.name);
+      }
     } else {
       visibleNames = pool.filter((c) => !c.hidden).map((c) => c.name);
     }
@@ -167,6 +180,7 @@ class ColumnStore {
       ),
       sort: this.sortState ? new SortPrefs({column: this.sortState.column, direction: this.sortState.direction}) : null,
       pinned: [...this.#pinnedSet],
+      knownColumns: this.allColumns.map(({col}) => col.name),
     });
   }
 

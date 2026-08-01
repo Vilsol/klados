@@ -41,5 +41,11 @@ func (e *PodEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, total), "status", "readyDisplay")
 	_ = unstructured.SetNestedField(obj.Object, restarts, "status", "restartCount")
 	_ = unstructured.SetNestedField(obj.Object, computePodStatus(obj), "status", "statusDisplay")
+
+	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
+	specMain, _, _ := unstructured.NestedSlice(obj.Object, "spec", "containers")
+	specEph, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ephemeralContainers")
+	count := int64(len(specInit) + len(specMain) + len(specEph))
+	_ = unstructured.SetNestedField(obj.Object, count, "status", "containerCount")
 	return nil
 }

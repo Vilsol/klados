@@ -34,6 +34,7 @@ service ConfigService {
   rpc SetSavedFilters(ConfigSetSavedFiltersRequest) returns (EmptyResponse);
   rpc SetClusterSavedFilters(ConfigSetClusterSavedFiltersRequest) returns (EmptyResponse);
   rpc SetVolumeBrowser(ConfigSetVolumeBrowserRequest) returns (EmptyResponse);
+  rpc SetContainerStateColors(ConfigSetContainerStateColorsRequest) returns (EmptyResponse);
 }
 
 message ConfigStringResponse {
@@ -102,4 +103,9 @@ message ConfigSetClusterSavedFiltersRequest {
 message ConfigSetVolumeBrowserRequest {
   // JSON-encoded *config.VolumeBrowserConfig.
   bytes config_json = 1;
+}
+
+message ConfigSetContainerStateColorsRequest {
+  // JSON-encoded *config.ContainerStateColors.
+  bytes colors_json = 1;
 }

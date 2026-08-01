@@ -21,6 +21,12 @@ export interface VolumeBrowserConfig {
   orphanCleanupOnStartup?: string;
 }
 
+export interface ContainerStateColors {
+  creating?: string;
+  starting?: string;
+  healthy?: string;
+}
+
 export interface ResolvedPrefs {
   theme: string;
   accentColor: string;
@@ -33,6 +39,7 @@ export interface ResolvedPrefs {
   favoriteNamespaces: string[] | null;
   contextualAutocomplete: boolean;
   volumeBrowser: VolumeBrowserConfig;
+  containerStateColors?: ContainerStateColors;
 }
 
 export interface SavedFilter {
@@ -59,6 +66,7 @@ class PreferencesStore {
       mountPath: "/mnt/volume",
       orphanCleanupOnStartup: "prompt",
     },
+    containerStateColors: undefined,
   });
 
   private activeContext = "";

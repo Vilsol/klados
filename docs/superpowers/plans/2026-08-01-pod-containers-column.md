@@ -455,6 +455,17 @@ Expected: FAIL — `squareTooltip is not a function`.
 Append to `frontend/src/lib/kubernetes/containers.ts`:
 
 ```ts
+// decodeExitCode returns only an explanation ("SIGKILL (out of memory)"), never
+// the code or the reason, but the numeric code is what people search for — so
+// compose all three here.
+function exitSummary(code: number, reason?: string): string {
+  const decoded = decodeExitCode(code, reason);
+  const head = reason ? `${reason} (${code})` : `exit ${code}`;
+  // decodeExitCode falls back to `exit N` for codes it has no gloss for;
+  // appending that to `exit N` would just stutter.
+  return decoded === `exit ${code}` ? head : `${head} — ${decoded}`;
+}
+
 export function squareTooltip(sq: ContainerSquare): string {
   const suffix = sq.restarted ? ` · restarted ×${sq.restarts}` : "";
   const lines = [sq.name];
@@ -476,7 +487,7 @@ export function squareTooltip(sq: ContainerSquare): string {
     lines.push(`running · ${ready}${suffix}`);
     if (info.since) lines.push(`Started at: ${info.since}`);
   } else if (info.kind === "terminated") {
-    lines.push(`terminated · ${decodeExitCode(info.exitCode ?? 0, info.label)}${suffix}`);
+    lines.push(`terminated · ${exitSummary(info.exitCode ?? 0, info.label)}${suffix}`);
     const finishedAt = sq.status.state?.terminated?.finishedAt;
     if (finishedAt) lines.push(`Finished at: ${finishedAt}`);
   } else if (info.kind === "waiting") {
@@ -486,7 +497,7 @@ export function squareTooltip(sq: ContainerSquare): string {
   }
 
   if (info.kind !== "terminated" && exit) {
-    lines.push(`Last exit: ${decodeExitCode(exit.exitCode, exit.reason)}`);
+    lines.push(`Last exit: ${exitSummary(exit.exitCode, exit.reason)}`);
   }
   return lines.join("\n");
 }

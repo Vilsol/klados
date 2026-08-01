@@ -14,6 +14,7 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Name", Expr: "metadata.name", RenderType: RenderText},
 			{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText, Width: 150},
 			{Name: "Ready", Expr: "status.readyDisplay", RenderType: RenderText, Width: 80},
+			{Name: "Containers", Expr: "status.containerCount", RenderType: RenderContainers, Width: 140},
 			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},

@@ -1,8 +1,8 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render} from "@testing-library/svelte";
+import {render, fireEvent} from "@testing-library/svelte";
 import type {ColumnDef} from "$lib/registry/index";
 
-const {mockSetNamespaces, mockSetSort, mockResizeColumn, mockAutoFitColumn, mockVisibleColumns, mockSortState, mockCompact} = vi.hoisted(
+const {mockSetNamespaces, mockSetSort, mockResizeColumn, mockAutoFitColumn, mockVisibleColumns, mockSortState, mockCompact, mockAddTab} = vi.hoisted(
   () => ({
     mockSetNamespaces: vi.fn(),
     mockSetSort: vi.fn(),
@@ -11,6 +11,7 @@ const {mockSetNamespaces, mockSetSort, mockResizeColumn, mockAutoFitColumn, mock
     mockVisibleColumns: {value: [] as ColumnDef[]},
     mockSortState: {value: null as {column: string; direction: "asc" | "desc"} | null},
     mockCompact: {value: false},
+    mockAddTab: vi.fn(),
   }),
 );
 
@@ -91,6 +92,10 @@ vi.mock("@klados/ui", () => ({
   ConfirmDialog: vi.fn(),
 }));
 
+vi.mock("$lib/stores/bottom-panel.svelte", () => ({
+  bottomPanelStore: {addTab: mockAddTab},
+}));
+
 // Mock virtualizer to return all items (jsdom has no scroll/layout)
 vi.mock("@tanstack/svelte-virtual", () => ({
   createVirtualizer: ({count: initialCount}: {count: number}) => {
@@ -129,6 +134,23 @@ const testItem = {
   metadata: {name: "my-pod", namespace: "default", creationTimestamp: "2024-01-01T00:00:00Z"},
   spec: {},
   status: {},
+};
+
+const containersCol: ColumnDef = {
+  name: "Containers", expr: "status.containerCount", renderType: "containers", width: 80,
+};
+
+const containerPod = {
+  metadata: {name: "my-pod", namespace: "default"},
+  spec: {nodeName: "node-1", restartPolicy: "Always", containers: [{name: "app"}, {name: "sidecar"}]},
+  status: {
+    phase: "Running",
+    containerCount: "2/2",
+    containerStatuses: [
+      {name: "app", ready: true, restartCount: 0, state: {running: {startedAt: "2026-07-28T14:03:11Z"}}},
+      {name: "sidecar", ready: true, restartCount: 0, state: {running: {startedAt: "2026-07-28T14:03:11Z"}}},
+    ],
+  },
 };
 
 describe("ResourceList", () => {
@@ -209,5 +231,39 @@ describe("ResourceList", () => {
     const nameCells = container.querySelectorAll('[data-col="Name"] span');
     const names = Array.from(nameCells).map((el) => el.textContent);
     expect(names).toEqual(["pod-c", "pod-b", "pod-a"]);
+  });
+
+  it("renders a square per container for the containers render type", () => {
+    mockVisibleColumns.value = [textCol, containersCol];
+
+    const {container} = render(ResourceList, {
+      props: {items: [containerPod], contextName: "test-ctx", gvr: "core.v1.pods"},
+    });
+
+    const cell = container.querySelector('[data-col="Containers"]');
+    expect(cell?.querySelectorAll("button[data-container]")).toHaveLength(2);
+  });
+
+  // Rendered inside a real row, so there genuinely is a row handler to suppress.
+  // Standalone the component has no ancestor and the question cannot be asked.
+  it("clicking a container square opens logs without activating the row", async () => {
+    mockVisibleColumns.value = [textCol, containersCol];
+    const onselect = vi.fn();
+
+    const {container} = render(ResourceList, {
+      props: {items: [containerPod], contextName: "test-ctx", gvr: "core.v1.pods", onselect},
+    });
+
+    const square = container.querySelector('[data-col="Containers"] button[data-container="sidecar"]');
+    await fireEvent.click(square as HTMLElement);
+
+    expect(mockAddTab).toHaveBeenCalledOnce();
+    expect(mockAddTab.mock.calls[0][0]).toMatchObject({kind: "logs", container: "sidecar"});
+    expect(onselect).not.toHaveBeenCalled();
+
+    // Positive control: the row does open when the click is not on a square,
+    // so the assertion above is about propagation and not about a dead handler.
+    await fireEvent.click(container.querySelector('[data-col="Name"]') as HTMLElement);
+    expect(onselect).toHaveBeenCalledOnce();
   });
 });

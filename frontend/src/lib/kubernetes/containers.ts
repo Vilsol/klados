@@ -216,3 +216,185 @@ export function podDiagnosis(obj: KubernetesResource | undefined): PodDiagnosis 
   const show = Boolean(reason) || unhealthy > 0 || initFailed;
   return {show, reason, message: status.message, unhealthy, total: statuses.length};
 }
+
+export type SquareState =
+  | "unscheduled" | "creating" | "starting" | "healthy"
+  | "crashloop" | "failed" | "completed" | "blocked";
+
+export type SquareGroup = "init" | "main" | "ephemeral";
+
+export interface ContainerSquare {
+  name: string;
+  group: SquareGroup;
+  state: SquareState;
+  restarts: number;
+  restarted: boolean;
+  nodeLost: boolean;
+  status?: KubernetesResource;
+}
+
+export interface ContainerSquaresResult {
+  squares: ContainerSquare[];
+  terminating: boolean;
+}
+
+// Only these waiting reasons are benign. Everything else — including reasons
+// added by future kubelet releases — renders as a problem, deliberately.
+const BENIGN_WAITING = new Set(["ContainerCreating", "PodInitializing", ""]);
+
+function asArray(value: unknown): KubernetesResource[] {
+  return Array.isArray(value) ? (value as KubernetesResource[]) : [];
+}
+
+function statusesByName(list: KubernetesResource[] | undefined): Map<string, KubernetesResource> {
+  const map = new Map<string, KubernetesResource>();
+  for (const s of asArray(list)) {
+    if (typeof s?.name === "string") map.set(s.name, s);
+  }
+  return map;
+}
+
+interface StateCtx {
+  restartPolicy: string;
+  terminal: boolean;
+  shuttingDown: boolean;
+  restartableInit: boolean;
+  runOnce: boolean;
+}
+
+function squareState(cs: KubernetesResource | undefined, ctx: StateCtx): SquareState {
+  if (!cs) return "creating";
+
+  const term = cs.state?.terminated;
+  if (term) {
+    // Restartable init containers are SIGTERMed last, so a non-zero exit during
+    // shutdown is normal, not a failure.
+    if (ctx.restartableInit && ctx.shuttingDown) return "completed";
+    const exit = Number(term.exitCode ?? 0);
+    const settled =
+      ctx.terminal ||
+      ctx.runOnce ||
+      ctx.restartPolicy === "Never" ||
+      (ctx.restartPolicy === "OnFailure" && exit === 0);
+    if (!settled) return "creating";
+    return exit === 0 ? "completed" : "failed";
+  }
+
+  if (cs.state?.running) {
+    // `started` is false while a startupProbe is still failing, even though
+    // kubelet sets ready=true when no readinessProbe is defined.
+    return cs.ready === true && cs.started !== false ? "healthy" : "starting";
+  }
+
+  const wait = cs.state?.waiting;
+  if (wait) {
+    const reason = String(wait.reason ?? "");
+    if (reason === "CrashLoopBackOff") return "crashloop";
+    return BENIGN_WAITING.has(reason) ? "creating" : "blocked";
+  }
+
+  return "unscheduled";
+}
+
+export function containerSquares(obj: KubernetesResource | undefined): ContainerSquaresResult {
+  const spec = obj?.spec ?? {};
+  const status = obj?.status ?? {};
+  const phase = String(status.phase ?? "");
+  const terminal = phase === "Succeeded" || phase === "Failed";
+  const deleting = Boolean(obj?.metadata?.deletionTimestamp);
+  const nodeLost = String(status.reason ?? "") === "NodeLost";
+  const unscheduled = !spec.nodeName || nodeLost;
+
+  const ctxBase = {
+    restartPolicy: String(spec.restartPolicy ?? "Always"),
+    terminal,
+    shuttingDown: terminal || deleting,
+  };
+
+  const groups: {group: SquareGroup; specs: KubernetesResource[]; statuses: Map<string, KubernetesResource>}[] = [
+    {group: "init", specs: asArray(spec.initContainers), statuses: statusesByName(status.initContainerStatuses)},
+    {group: "main", specs: asArray(spec.containers), statuses: statusesByName(status.containerStatuses)},
+    {group: "ephemeral", specs: asArray(spec.ephemeralContainers), statuses: statusesByName(status.ephemeralContainerStatuses)},
+  ];
+
+  const squares: ContainerSquare[] = [];
+  for (const {group, specs, statuses} of groups) {
+    // Iterate spec, not status: kubelet sorts main container statuses
+    // alphabetically, so status order is guaranteed to differ from the manifest.
+    for (const c of specs) {
+      const name = String(c?.name ?? "");
+      const cs = statuses.get(name);
+      const restarts = Number(cs?.restartCount ?? 0);
+      squares.push({
+        name,
+        group,
+        restarts,
+        restarted: restarts > 0,
+        nodeLost,
+        status: cs,
+        state: unscheduled
+          ? "unscheduled"
+          : squareState(cs, {
+              ...ctxBase,
+              restartableInit: group === "init" && c?.restartPolicy === "Always",
+              // Successful init containers are never re-run, and ephemeral
+              // containers are never restarted at all — the pod's restartPolicy
+              // governs app containers only.
+              runOnce: group === "ephemeral" || (group === "init" && c?.restartPolicy !== "Always"),
+            }),
+      });
+    }
+  }
+
+  return {squares, terminating: deleting && !terminal};
+}
+
+function exitSummary(code: number, reason?: string): string {
+  const decoded = decodeExitCode(code, reason);
+  const head = reason ? `${reason} (${code})` : `exit ${code}`;
+  // decodeExitCode falls back to `exit N` for codes it has no gloss for;
+  // appending that to `exit N` would just stutter.
+  return decoded === `exit ${code}` ? head : `${head} — ${decoded}`;
+}
+
+export function squareTooltip(sq: ContainerSquare): string {
+  const suffix = sq.restarted ? ` · restarted ×${sq.restarts}` : "";
+  const lines = [sq.name];
+
+  if (sq.nodeLost) {
+    lines.push(`node unreachable${suffix}`);
+    return lines.join("\n");
+  }
+  if (!sq.status) {
+    lines.push(sq.state === "unscheduled" ? `no node assigned${suffix}` : `waiting · ContainerCreating${suffix}`);
+    return lines.join("\n");
+  }
+
+  const info = containerStateInfo(sq.status);
+  const exit = lastExit(sq.status);
+
+  if (info.kind === "running") {
+    const ready = sq.status.ready === true && sq.status.started !== false ? "ready" : "not ready";
+    lines.push(`running · ${ready}${suffix}`);
+    if (info.since) lines.push(`Started at: ${info.since}`);
+  } else if (info.kind === "terminated") {
+    // A restartable init container SIGTERMed during pod shutdown is classified
+    // `completed`; reporting its non-zero exit as an error here would
+    // contradict the square it belongs to.
+    const stoppedWithPod = sq.state === "completed" && (info.exitCode ?? 0) !== 0;
+    lines.push(stoppedWithPod
+      ? `terminated · stopped with the pod (${info.exitCode})${suffix}`
+      : `terminated · ${exitSummary(info.exitCode ?? 0, info.label)}${suffix}`);
+    const finishedAt = sq.status.state?.terminated?.finishedAt;
+    if (finishedAt) lines.push(`Finished at: ${finishedAt}`);
+  } else if (info.kind === "waiting") {
+    lines.push(`waiting · ${info.label}${suffix}`);
+  } else {
+    lines.push(`unknown${suffix}`);
+  }
+
+  if (sq.state === "crashloop" && exit) {
+    lines.push(`Last exit: ${exitSummary(exit.exitCode, exit.reason)}`);
+  }
+  return lines.join("\n");
+}

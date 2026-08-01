@@ -304,6 +304,42 @@ func TestNewFieldsOmittedWhenEmpty(t *testing.T) {
 	testza.AssertFalse(t, strings.Contains(s, "startupBehavior"))
 	testza.AssertFalse(t, strings.Contains(s, "accentColor"))
 	testza.AssertFalse(t, strings.Contains(s, "fontSize"))
+	testza.AssertFalse(t, strings.Contains(s, "containerStateColors"))
+}
+
+func TestContainerStateColorsRoundTrip(t *testing.T) {
+	cfg := tempConfig(t)
+	cfg.ContainerStateColors = &ContainerStateColors{
+		Creating: "#111111",
+		Starting: "#222222",
+		Healthy:  "#333333",
+	}
+	testza.AssertNoError(t, cfg.Save())
+
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+
+	loaded := &Config{}
+	testza.AssertNoError(t, json.Unmarshal(data, loaded))
+	testza.AssertNotNil(t, loaded.ContainerStateColors)
+	testza.AssertEqual(t, "#111111", loaded.ContainerStateColors.Creating)
+	testza.AssertEqual(t, "#222222", loaded.ContainerStateColors.Starting)
+	testza.AssertEqual(t, "#333333", loaded.ContainerStateColors.Healthy)
+}
+
+// A partially-set struct must keep the unset hues empty so the stylesheet
+// default applies to those, rather than serializing zero-value hex.
+func TestContainerStateColorsPartialOmitsUnset(t *testing.T) {
+	cfg := tempConfig(t)
+	cfg.ContainerStateColors = &ContainerStateColors{Healthy: "#333333"}
+	testza.AssertNoError(t, cfg.Save())
+
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	s := string(data)
+	testza.AssertTrue(t, strings.Contains(s, "healthy"))
+	testza.AssertFalse(t, strings.Contains(s, "creating"))
+	testza.AssertFalse(t, strings.Contains(s, "starting"))
 }
 
 func TestDefaultConfig_VolumeBrowser(t *testing.T) {

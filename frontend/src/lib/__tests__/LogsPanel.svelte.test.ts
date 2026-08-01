@@ -61,6 +61,23 @@ const podObj = {
   },
 };
 
+// A pod with a `kubectl debug` ephemeral container. Kubelet reports its status
+// under ephemeralContainerStatuses, not containerStatuses.
+const podWithEphemeral = {
+  spec: {
+    containers: [{name: "app"}],
+    ephemeralContainers: [{name: "debugger"}],
+  },
+  status: {
+    containerStatuses: [
+      {name: "app", state: {running: {startedAt: "2026-01-01T00:00:00Z"}}},
+    ],
+    ephemeralContainerStatuses: [
+      {name: "debugger", state: {running: {startedAt: "2026-01-01T00:00:00Z"}}},
+    ],
+  },
+};
+
 describe("LogsPanel", () => {
   beforeEach(() => {
     mockStartLogStream.mockClear();
@@ -132,6 +149,25 @@ describe("LogsPanel", () => {
     await waitFor(() => expect(mockStartLogStream).toHaveBeenCalled());
     const lastCall = mockStartLogStream.mock.calls.at(-1);
     expect(lastCall?.[3]).toMatchObject({container: ""});
+  });
+
+  // Clicking an ephemeral container's square passes it as initialContainer. It
+  // was absent from the container list, so resolveLogContainer silently fell
+  // back to containers[0] and streamed a different container's logs.
+  it("streams an ephemeral container rather than falling back to the first", async () => {
+    render(LogsPanel, {
+      props: {obj: podWithEphemeral, ctxName: "ctx", namespace: "default", name: "mypod", initialContainer: "debugger"},
+    });
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "debugger"});
+  });
+
+  it("offers ephemeral containers in the selector", () => {
+    render(LogsPanel, {
+      props: {obj: podWithEphemeral, ctxName: "ctx", namespace: "default", name: "mypod"},
+    });
+    const options = comboboxProps.current?.options as {value: string}[] | undefined;
+    expect(options?.map((o) => o.value)).toContain("debugger");
   });
 
   it("shows error when StartLogStream rejects", async () => {

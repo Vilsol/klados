@@ -105,6 +105,10 @@ export function SetClusterSavedFilters(ctxName, gvr, filters) {
         .then(() => undefined);
 }
 
+export function SetContainerStateColors(colors) {
+    return configSvc.setContainerStateColors({ colorsJson: toJsonBytes(colors) }).then(() => undefined);
+}
+
 export function SetVolumeBrowser(vb) {
     return configSvc.setVolumeBrowser({ configJson: toJsonBytes(vb) }).then(() => undefined);
 }

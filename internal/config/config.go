@@ -46,6 +46,16 @@ func defaultVolumeBrowser() VolumeBrowserConfig {
 	}
 }
 
+// ContainerStateColors overrides the hues of the container-square states.
+// Empty means "use the stylesheet default". Only the three positive states are
+// overridable: the failure and inactive states reuse the theme-wide destructive
+// and muted tokens, which are not this preference's to recolour.
+type ContainerStateColors struct {
+	Creating string `json:"creating,omitempty"`
+	Starting string `json:"starting,omitempty"`
+	Healthy  string `json:"healthy,omitempty"`
+}
+
 type ColumnSettings struct {
 	Width int `json:"width,omitempty"`
 }
@@ -60,6 +70,11 @@ type GVRColumnPrefs struct {
 	Order   []string                  `json:"order"`
 	Sort    *SortPrefs                `json:"sort,omitempty"`
 	Pinned  []string                  `json:"pinned,omitempty"`
+	// KnownColumns is every column the descriptor offered when these prefs were
+	// saved. It lets the client tell "the user hid this" from "this did not
+	// exist yet", so newly added columns can appear without resurrecting ones
+	// the user deliberately removed.
+	KnownColumns []string `json:"knownColumns,omitempty"`
 }
 
 type ClusterPrefs struct {
@@ -114,6 +129,7 @@ type Config struct {
 	FontSize               int                           `json:"fontSize,omitempty"`
 	ContextualAutocomplete *bool                         `json:"contextualAutocomplete,omitempty"`
 	VolumeBrowser          VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
+	ContainerStateColors   *ContainerStateColors         `json:"containerStateColors,omitempty"`
 
 	mu   deadlock.Mutex
 	path string

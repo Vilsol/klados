@@ -274,3 +274,44 @@ func TestComputePodStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestPodEnricherContainerCount(t *testing.T) {
+	tests := []struct {
+		name     string
+		spec     map[string]any
+		expected int64
+	}{
+		{
+			name: "sums all three groups",
+			spec: map[string]any{
+				"initContainers":      []any{map[string]any{"name": "init-a"}},
+				"containers":          []any{map[string]any{"name": "app"}, map[string]any{"name": "sidecar"}},
+				"ephemeralContainers": []any{map[string]any{"name": "debug"}},
+			},
+			expected: 4,
+		},
+		{
+			name:     "absent init and ephemeral",
+			spec:     map[string]any{"containers": []any{map[string]any{"name": "app"}}},
+			expected: 1,
+		},
+		{
+			name:     "empty spec",
+			spec:     map[string]any{},
+			expected: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj := &unstructured.Unstructured{Object: map[string]any{"spec": tt.spec}}
+			e := &enrichers.PodEnricher{}
+			testza.AssertNoError(t, e.Enrich("ctx", obj))
+
+			got, found, err := unstructured.NestedInt64(obj.Object, "status", "containerCount")
+			testza.AssertNoError(t, err)
+			testza.AssertTrue(t, found)
+			testza.AssertEqual(t, tt.expected, got)
+		})
+	}
+}

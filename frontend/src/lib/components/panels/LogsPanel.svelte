@@ -25,9 +25,15 @@
     initialContainer?: string;
   } = $props();
 
+  // Ephemeral (debug) containers stream logs like any other, and the containers
+  // column links straight to them -- omitting them here made resolveLogContainer
+  // fall back to containers[0] and stream someone else's logs.
   const containers = $derived<KubernetesResource[]>([
     ...(obj.spec?.containers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false})),
     ...(obj.spec?.initContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: true})),
+    ...(obj.spec?.ephemeralContainers ?? []).map((c: KubernetesResource) => ({
+      name: c.name, init: false, ephemeral: true,
+    })),
   ]);
 
   // "" means All: the backend streams every container, prefixing each line
@@ -55,6 +61,7 @@
     const statuses = [
       ...(obj.status?.containerStatuses ?? []),
       ...(obj.status?.initContainerStatuses ?? []),
+      ...(obj.status?.ephemeralContainerStatuses ?? []),
     ] as KubernetesResource[];
     const cs = statuses.find((s) => s.name === effectContainer);
     if (!cs) return false;
@@ -215,7 +222,7 @@
     {value: "", label: "All"},
     ...containers.map((c) => ({
       value: c.name,
-      label: c.init ? `${c.name} (init)` : c.name,
+      label: c.ephemeral ? `${c.name} (ephemeral)` : c.init ? `${c.name} (init)` : c.name,
     })),
   ]);
 

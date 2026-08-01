@@ -57,11 +57,15 @@ describe("columnStore", () => {
     expect(columnStore.visibleColumns.map((c) => c.name)).toEqual(["Name", "Status", "Age"]);
   });
 
+  // knownColumns is what makes "the user hid Age" distinguishable from "Age did
+  // not exist yet". This fixture predates the field, so it has to declare that
+  // the user knew about Age and dropped it -- otherwise Age is now spliced back.
   it("merges saved prefs with descriptor", async () => {
     mockGetColumnPrefs.mockResolvedValue({
       order: ["Status", "Name"],
       columns: {Name: {width: 250}, Status: {width: 120}},
       sort: null,
+      knownColumns: ["Name", "Namespace", "Status", "Age"],
     });
 
     await columnStore.loadForGVR("core.v1.pods");
@@ -69,6 +73,52 @@ describe("columnStore", () => {
     expect(columnStore.visibleColumns.map((c) => c.name)).toEqual(["Status", "Name"]);
     expect(columnStore.visibleColumns.find((c) => c.name === "Name")?.width).toBe(250);
     expect(columnStore.visibleColumns.find((c) => c.name === "Status")?.width).toBe(120);
+  });
+
+  it("splices in descriptor columns added after prefs were saved", async () => {
+    mockGetColumnPrefs.mockResolvedValue({
+      order: ["Name", "Status"],
+      columns: {},
+      sort: null,
+      knownColumns: ["Name", "Namespace", "Status"], // saved before "Age" existed
+    });
+
+    await columnStore.loadForGVR("core.v1.pods");
+
+    expect(columnStore.visibleColumns.map((c) => c.name)).toEqual(["Name", "Status", "Age"]);
+  });
+
+  it("keeps user-hidden columns hidden", async () => {
+    mockGetColumnPrefs.mockResolvedValue({
+      order: ["Name", "Status"],
+      columns: {},
+      sort: null,
+      knownColumns: ["Name", "Namespace", "Status", "Age"], // user unchecked Age
+    });
+
+    await columnStore.loadForGVR("core.v1.pods");
+
+    expect(columnStore.visibleColumns.map((c) => c.name)).toEqual(["Name", "Status"]);
+  });
+
+  it("does not splice in columns hidden by the descriptor", async () => {
+    mockGetColumnPrefs.mockResolvedValue({
+      order: ["Name"], columns: {}, sort: null, knownColumns: ["Name"],
+    });
+
+    await columnStore.loadForGVR("core.v1.pods");
+
+    expect(columnStore.visibleColumns.map((c) => c.name)).not.toContain("Namespace");
+  });
+
+  it("persists the descriptor's column names as knownColumns", async () => {
+    mockGetColumnPrefs.mockResolvedValue(null);
+
+    await columnStore.loadForGVR("core.v1.pods");
+    columnStore.setColumnVisible("Namespace", true);
+
+    const saved = mockSetColumnPrefs.mock.calls.at(-1)?.[1];
+    expect(saved.knownColumns).toEqual(["Name", "Namespace", "Status", "Age"]);
   });
 
   it("hidden columns appear in allColumns but not visibleColumns", async () => {
@@ -134,6 +184,9 @@ describe("columnStore", () => {
       order: ["Status", "Name"],
       columns: {},
       sort: null,
+      // As above: without this, Age reads as new rather than user-hidden and is
+      // spliced back in, which is not what this test is about.
+      knownColumns: ["Name", "Namespace", "Status", "Age"],
     });
     await columnStore.loadForGVR("core.v1.pods");
     expect(columnStore.visibleColumns.map((c) => c.name)).toEqual(["Status", "Name"]);
