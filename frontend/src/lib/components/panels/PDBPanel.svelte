@@ -66,7 +66,7 @@
     <section>
       <SectionHeader>Conditions</SectionHeader>
       <DataTable columns={[{ label: 'Type' }, { label: 'Status' }, { label: 'Reason' }, { label: 'Message' }]} items={conditions}>
-        {#snippet row(cond)}
+        {#snippet row(cond: KubernetesResource)}
           <td class="px-2 py-1.5 font-mono">{cond.type}</td>
           <td class="px-2 py-1.5"><StatusBadge status={cond.status}>{cond.status}</StatusBadge></td>
           <td class="px-2 py-1.5 text-muted">{cond.reason ?? '—'}</td>

@@ -400,7 +400,7 @@
             sessionID={session.id}
             streamingConfig={streamingStore.config}
             fontSize={sessionStore.terminalFontSize}
-            onclear={(fn) => { sessions[i] = { ...sessions[i], clearFn: fn } }}
+            onclear={(fn: () => void) => { sessions[i] = { ...sessions[i], clearFn: fn } }}
             ondisconnect={() => removeSessionById(session.id)}
           />
         </div>

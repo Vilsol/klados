@@ -29,6 +29,7 @@
   import {isGrouped, type EventItem, type EventRow, type InvolvedObjectRef} from "$lib/event/event-types";
   import {formatAge} from "$lib/utils/age";
   import type {ControllerRef} from "$lib/utils/relationships";
+  import type {KubernetesResource} from "$lib/types";
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
 
   let {params = {}}: {params?: Record<string, string>} = $props();
@@ -395,9 +396,9 @@
         {ctxName}
         gvr={drawerGVR}
         onclose={closeDrawer}
-        onFetchResource={async (c, g, ns, n) => { try { return await GetResource(c, g, ns, n); } catch { return null; } }}
+        onFetchResource={async (c: string, g: string, ns: string, n: string) => { try { return await GetResource(c, g, ns, n); } catch { return null; } }}
       >
-        {#snippet children({obj, onrefresh})}
+        {#snippet children({obj, onrefresh}: {obj: Record<string, KubernetesResource>; onrefresh: () => void})}
           {#if selectedInvolvedItem && selectedDescriptor}
             <ResourceDetail
               {obj}

@@ -270,7 +270,7 @@
   {#if gvr === 'core.v1.persistentvolumeclaims'}
     {@const canBrowse = clusterStore.canMutate()}
     <Tooltip content={canBrowse ? '' : 'Read-only mode'}>
-      {#snippet trigger(props)}
+      {#snippet trigger(props: Record<string, unknown>)}
         <button
           type="button"
           {...props}
@@ -290,7 +290,7 @@
     {#if handler}
       {#if reason}
         <Tooltip content={reason}>
-          {#snippet trigger(props)}
+          {#snippet trigger(props: Record<string, unknown>)}
             <button
               type="button"
               {...props}
@@ -324,7 +324,7 @@
     {#if handler}
       {#if reason}
         <Tooltip content={reason}>
-          {#snippet trigger(props)}
+          {#snippet trigger(props: Record<string, unknown>)}
             {#if action.name === 'delete'}
               <button
                 type="button"

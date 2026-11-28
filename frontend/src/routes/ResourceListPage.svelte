@@ -17,6 +17,7 @@
   import type {MetricResult} from "$lib/components/charts/types";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import type {ControllerRef} from "$lib/utils/relationships";
+  import type {KubernetesResource} from "$lib/types";
   import {selectionStore} from "$lib/stores/selection.svelte";
 
   let {params = {}}: {params?: Record<string, string>} = $props();
@@ -255,11 +256,15 @@
           {ctxName}
           gvr={selectedGVR}
           onclose={() => { selectedItem = null; selectedGVR = gvr }}
-          onFetchResource={async (ctx, g, ns, n) => {
+          onFetchResource={async (ctx: string, g: string, ns: string, n: string) => {
             try { return await GetResource(ctx, g, ns, n) } catch { return null }
           }}
         >
-          {#snippet children({ obj, onrefresh, onupdate })}
+          {#snippet children({ obj, onrefresh, onupdate }: {
+            obj: Record<string, KubernetesResource>;
+            onrefresh: () => void;
+            onupdate: (updated: Record<string, KubernetesResource>) => void;
+          })}
             <ResourceDetail
               {obj}
               {onupdate}
