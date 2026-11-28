@@ -95,9 +95,9 @@ func unpackDir(layoutDir, pluginsDir string) error {
 		return data
 	}
 
-	manData := readBlob(index.Manifests[0].Digest)
-	if manData == nil {
-		return fmt.Errorf("manifest blob not found: %s", index.Manifests[0].Digest)
+	manData, err := verifiedBlob(readBlob, index.Manifests[0])
+	if err != nil {
+		return fmt.Errorf("manifest blob: %w", err)
 	}
 	var manifest ociManifest
 	if err := json.Unmarshal(manData, &manifest); err != nil {

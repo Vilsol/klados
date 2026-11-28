@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -21,6 +22,11 @@ const (
 	mediaTypeUI          = "application/vnd.klados.plugin.ui.v1+tar+gzip"
 	mediaTypeDescriptors = "application/vnd.klados.plugin.descriptors.v1+tar+gzip"
 	ociLayoutVersion     = "1.0.0"
+)
+
+var (
+	pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`)
+	digestPattern     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 )
 
 type ociLayout struct {
@@ -195,16 +201,17 @@ func Unpack(archivePath, pluginsDir string) error {
 		return fmt.Errorf("no manifests in index.json")
 	}
 
-	ociManData := blobData(entries, index.Manifests[0].Digest)
-	if ociManData == nil {
-		return fmt.Errorf("manifest blob not found: %s", index.Manifests[0].Digest)
+	blobs := func(d string) []byte { return blobData(entries, d) }
+	ociManData, err := verifiedBlob(blobs, index.Manifests[0])
+	if err != nil {
+		return fmt.Errorf("manifest blob: %w", err)
 	}
 	var ociMan ociManifest
 	if err := json.Unmarshal(ociManData, &ociMan); err != nil {
 		return fmt.Errorf("parsing OCI manifest: %w", err)
 	}
 
-	return extractPlugin(ociMan, func(d string) []byte { return blobData(entries, d) }, pluginsDir)
+	return extractPlugin(ociMan, blobs, pluginsDir)
 }
 
 // readArchiveEntries reads a .oci.tar or .oci.tar.gz into a name→bytes map.
@@ -253,11 +260,12 @@ func readArchiveEntries(archivePath string) (map[string][]byte, error) {
 	return entries, nil
 }
 
-// extractPlugin writes a plugin from a parsed manifest + blob-lookup function into pluginsDir.
+// extractPlugin stages a plugin from a parsed manifest + blob-lookup function and
+// moves it into pluginsDir/<name> only once every blob and path has been accepted.
 func extractPlugin(manifest ociManifest, blobs func(digest string) []byte, pluginsDir string) error {
-	configData := blobs(manifest.Config.Digest)
-	if configData == nil {
-		return fmt.Errorf("config blob not found: %s", manifest.Config.Digest)
+	configData, err := verifiedBlob(blobs, manifest.Config)
+	if err != nil {
+		return fmt.Errorf("config blob: %w", err)
 	}
 	var pluginMeta struct {
 		Name string `json:"name"`
@@ -265,22 +273,40 @@ func extractPlugin(manifest ociManifest, blobs func(digest string) []byte, plugi
 	if err := json.Unmarshal(configData, &pluginMeta); err != nil {
 		return fmt.Errorf("parsing plugin manifest: %w", err)
 	}
-	if pluginMeta.Name == "" {
-		return fmt.Errorf("plugin name empty in manifest")
+	if !pluginNamePattern.MatchString(pluginMeta.Name) {
+		return fmt.Errorf("invalid plugin name %q", pluginMeta.Name)
 	}
 
-	pluginDir := filepath.Join(pluginsDir, pluginMeta.Name)
-	if err := os.MkdirAll(pluginDir, 0o750); err != nil {
-		return fmt.Errorf("creating plugin dir: %w", err)
+	if err := os.MkdirAll(pluginsDir, 0o750); err != nil {
+		return fmt.Errorf("creating plugins dir: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "manifest.json"), configData, 0o640); err != nil {
+	staging, err := os.MkdirTemp(pluginsDir, ".install-*")
+	if err != nil {
+		return fmt.Errorf("creating staging dir: %w", err)
+	}
+	defer os.RemoveAll(staging)
+
+	if err := stagePlugin(manifest, blobs, configData, staging); err != nil {
+		return err
+	}
+	return activatePlugin(staging, filepath.Join(pluginsDir, pluginMeta.Name))
+}
+
+func stagePlugin(manifest ociManifest, blobs func(digest string) []byte, configData []byte, staging string) error {
+	root, err := os.OpenRoot(staging)
+	if err != nil {
+		return fmt.Errorf("opening staging dir: %w", err)
+	}
+	defer root.Close()
+
+	if err := root.WriteFile("manifest.json", configData, 0o640); err != nil {
 		return fmt.Errorf("writing manifest.json: %w", err)
 	}
 
 	for _, layer := range manifest.Layers {
-		data := blobs(layer.Digest)
-		if data == nil {
-			return fmt.Errorf("layer blob not found: %s", layer.Digest)
+		data, err := verifiedBlob(blobs, layer)
+		if err != nil {
+			return fmt.Errorf("layer blob: %w", err)
 		}
 		switch layer.MediaType {
 		case mediaTypeWasm:
@@ -288,21 +314,58 @@ func extractPlugin(manifest ociManifest, blobs func(digest string) []byte, plugi
 			if wasmPath == "" {
 				wasmPath = "plugin.wasm"
 			}
-			dest := filepath.Join(pluginDir, wasmPath)
-			if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
+			if !filepath.IsLocal(wasmPath) {
+				return fmt.Errorf("invalid wasm path %q", wasmPath)
+			}
+			if err := root.MkdirAll(filepath.Dir(wasmPath), 0o750); err != nil {
 				return fmt.Errorf("creating wasm parent dir: %w", err)
 			}
-			if err := os.WriteFile(dest, data, 0o640); err != nil {
+			if err := root.WriteFile(wasmPath, data, 0o640); err != nil {
 				return fmt.Errorf("writing wasm: %w", err)
 			}
 		case mediaTypeUI, mediaTypeDescriptors:
-			if err := extractTarGz(data, pluginDir); err != nil {
+			if err := extractTarGz(data, root); err != nil {
 				return fmt.Errorf("extracting layer %s: %w", layer.MediaType, err)
 			}
 		}
 	}
-
 	return nil
+}
+
+// activatePlugin swaps staging into dest, restoring the previous install if the swap fails.
+func activatePlugin(staging, dest string) error {
+	previous := ""
+	if _, err := os.Lstat(dest); err == nil {
+		previous = staging + ".old"
+		if err := os.Rename(dest, previous); err != nil {
+			return fmt.Errorf("moving previous install aside: %w", err)
+		}
+	}
+	if err := os.Rename(staging, dest); err != nil {
+		if previous != "" {
+			_ = os.Rename(previous, dest)
+		}
+		return fmt.Errorf("activating plugin: %w", err)
+	}
+	if previous != "" {
+		_ = os.RemoveAll(previous)
+	}
+	return nil
+}
+
+func verifiedBlob(blobs func(digest string) []byte, desc ociDescriptor) ([]byte, error) {
+	if !digestPattern.MatchString(desc.Digest) {
+		return nil, fmt.Errorf("unsupported digest %q", desc.Digest)
+	}
+	data := blobs(desc.Digest)
+	if data == nil {
+		return nil, fmt.Errorf("blob not found: %s", desc.Digest)
+	}
+	h := sha256.Sum256(data)
+	if "sha256:"+hex.EncodeToString(h[:]) != desc.Digest || int64(len(data)) != desc.Size {
+		return nil, fmt.Errorf("blob %s does not match its descriptor", desc.Digest)
+	}
+	return data, nil
 }
 
 func addBlob(blobs map[string][]byte, data []byte, mediaType string) ociDescriptor {
@@ -370,7 +433,7 @@ func writeTarEntry(tw *tar.Writer, name string, data []byte) error {
 	return nil
 }
 
-func extractTarGz(data []byte, destDir string) error {
+func extractTarGz(data []byte, root *os.Root) error {
 	gr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("creating gzip reader: %w", err)
@@ -386,26 +449,27 @@ func extractTarGz(data []byte, destDir string) error {
 		if err != nil {
 			return fmt.Errorf("reading tar: %w", err)
 		}
-		clean := filepath.Clean(hdr.Name)
-		if strings.HasPrefix(clean, "..") {
-			continue
+		if !filepath.IsLocal(hdr.Name) {
+			return fmt.Errorf("invalid tar entry path %q", hdr.Name)
 		}
-		dest := filepath.Join(destDir, clean)
-		if hdr.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(dest, 0o750); err != nil {
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(hdr.Name, 0o750); err != nil {
 				return err
 			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
-			return err
-		}
-		content, err := io.ReadAll(tr)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(dest, content, 0o640); err != nil {
-			return err
+		case tar.TypeReg:
+			if err := root.MkdirAll(filepath.Dir(hdr.Name), 0o750); err != nil {
+				return err
+			}
+			content, err := io.ReadAll(tr)
+			if err != nil {
+				return err
+			}
+			if err := root.WriteFile(hdr.Name, content, 0o640); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported tar entry type %q for %q", hdr.Typeflag, hdr.Name)
 		}
 	}
 	return nil

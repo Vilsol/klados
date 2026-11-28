@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/blang/semver/v4"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
@@ -63,7 +64,7 @@ func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 	var errs []error
 
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		dir := filepath.Join(l.pluginsDir, entry.Name())
