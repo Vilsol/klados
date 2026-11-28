@@ -71,8 +71,6 @@ func (c *ClusterService) Connect(contextName string) error {
 		ps.EmitClusterEvent("cluster:connected", clusterEventPayload(contextName))
 	}
 
-	go c.appService.PortForwardManager().ReconnectSaved(contextName)
-
 	if c.volumeBrowserSvc != nil {
 		c.volumeBrowserSvc.OnClusterConnected(contextName)
 	}

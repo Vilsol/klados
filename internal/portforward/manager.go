@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"github.com/sasha-s/go-deadlock"
+	"net"
+	"strconv"
 	"time"
 
 	"github.com/Vilsol/slox"
+	"github.com/sasha-s/go-deadlock"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -17,18 +20,30 @@ import (
 type TargetKind string
 
 const (
-	TargetKindPod         TargetKind = "pod"
+	// TargetKindPod is a pod with a generated name: it is never replaced by a
+	// pod of the same name, so once it is gone the forward stops for good.
+	TargetKindPod TargetKind = "pod"
+	// TargetKindStatefulPod is a pod with a stable name (StatefulSet member)
+	// that comes back under the same name after it is recreated.
 	TargetKindStatefulPod TargetKind = "statefulpod"
-	TargetKindSelector    TargetKind = "selector"
+	// TargetKindSelector is a Service or workload, re-resolved to its best pod
+	// on every connect.
+	TargetKindSelector TargetKind = "selector"
 )
 
 type ForwardStatus string
 
 const (
+	StatusConnecting   ForwardStatus = "connecting"
 	StatusActive       ForwardStatus = "active"
 	StatusReconnecting ForwardStatus = "reconnecting"
-	StatusFailed       ForwardStatus = "failed"
-	StatusStopped      ForwardStatus = "stopped"
+	// StatusWaiting: enabled, but its cluster is not connected.
+	StatusWaiting ForwardStatus = "waiting"
+	// StatusTargetGone: the generated-name pod it pointed at no longer exists.
+	StatusTargetGone ForwardStatus = "target-gone"
+	// StatusFailed: the forward cannot work as configured; not retried.
+	StatusFailed  ForwardStatus = "failed"
+	StatusStopped ForwardStatus = "stopped"
 )
 
 type ForwardSpec struct {
@@ -40,8 +55,10 @@ type ForwardSpec struct {
 	TargetGVR   string        `json:"targetGVR,omitempty"`
 	LocalPort   int           `json:"localPort"`
 	RemotePort  int           `json:"remotePort"`
+	Enabled     bool          `json:"enabled"`
 	Status      ForwardStatus `json:"status"`
 	PodName     string        `json:"podName,omitempty"`
+	PodPort     int           `json:"podPort,omitempty"`
 	Error       string        `json:"error,omitempty"`
 }
 
@@ -49,37 +66,150 @@ type ConnectionProvider interface {
 	GetConnection(contextName string) (*cluster.Connection, error)
 }
 
-// tunnelFunc is the function signature used to run a port-forward tunnel.
-// It calls onReady with the assigned local port once established,
-// then blocks until the tunnel drops or ctx is cancelled.
+// tunnelFunc runs one port-forward tunnel: it calls onReady with the bound
+// local port once listening, then blocks until the tunnel drops or ctx ends.
 type tunnelFunc func(ctx context.Context, conn *cluster.Connection, namespace, podName string, localPort, remotePort int, onReady func(uint16)) error
 
-type forwardEntry struct {
-	spec   ForwardSpec
+type supervisor struct {
 	cancel context.CancelFunc
+	done   chan struct{}
+	kick   chan struct{}
+}
+
+type forward struct {
+	spec        ForwardSpec
+	sup         *supervisor
+	attempt     int
+	activeSince time.Time
 }
 
 type Manager struct {
-	mu        deadlock.Mutex
-	forwards  map[string]*forwardEntry
+	mu       deadlock.Mutex
+	forwards map[string]*forward
+	// emitMu orders snapshot publication so subscribers never see an older
+	// snapshot after a newer one.
+	emitMu deadlock.Mutex
+
 	connMgr   ConnectionProvider
 	cfg       *config.Config
 	emitEvent func(string, any)
 	ctx       context.Context
-	tunnel    tunnelFunc
+
+	tunnel      tunnelFunc
+	checkPort   func(port int) error
+	backoffMin  time.Duration
+	backoffMax  time.Duration
+	stableAfter time.Duration
+	stopTimeout time.Duration
 }
 
 func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(string, any), ctx context.Context) *Manager {
 	return &Manager{
-		forwards:  make(map[string]*forwardEntry),
-		connMgr:   connMgr,
-		cfg:       cfg,
-		emitEvent: emitEvent,
-		ctx:       ctx,
-		tunnel:    defaultRunTunnel,
+		forwards:    make(map[string]*forward),
+		connMgr:     connMgr,
+		cfg:         cfg,
+		emitEvent:   emitEvent,
+		ctx:         ctx,
+		tunnel:      defaultRunTunnel,
+		checkPort:   localPortFree,
+		backoffMin:  time.Second,
+		backoffMax:  30 * time.Second,
+		stableAfter: 15 * time.Second,
+		stopTimeout: 3 * time.Second,
 	}
 }
 
+// Start creates a new saved, enabled forward and starts it.
+func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
+	conn, err := m.connMgr.GetConnection(spec.ContextName)
+	if err != nil {
+		return ForwardSpec{}, fmt.Errorf("getting connection: %w", err)
+	}
+	if err := validate(spec); err != nil {
+		return ForwardSpec{}, err
+	}
+	if spec.TargetKind == TargetKindPod || spec.TargetKind == TargetKindStatefulPod {
+		stable, err := classifyPodTarget(m.ctx, conn, spec.Namespace, spec.TargetName)
+		if err != nil {
+			return ForwardSpec{}, err
+		}
+		if stable {
+			spec.TargetKind = TargetKindStatefulPod
+		}
+	}
+	if spec.ID == "" {
+		if spec.ID, err = newForwardID(); err != nil {
+			return ForwardSpec{}, err
+		}
+	}
+	if spec.LocalPort != 0 {
+		if err := m.checkPort(spec.LocalPort); err != nil {
+			return ForwardSpec{}, err
+		}
+	}
+	if err := m.SaveForward(spec.ContextName, config.SavedPortForward{
+		ID:         spec.ID,
+		Namespace:  spec.Namespace,
+		Resource:   spec.TargetName,
+		TargetKind: string(spec.TargetKind),
+		TargetName: spec.TargetName,
+		TargetGVR:  spec.TargetGVR,
+		LocalPort:  spec.LocalPort,
+		RemotePort: spec.RemotePort,
+		Enabled:    true,
+	}); err != nil {
+		return ForwardSpec{}, fmt.Errorf("saving forward: %w", err)
+	}
+	return m.get(spec.ContextName, spec.ID), nil
+}
+
+// Enable marks a saved forward as wanted and starts it if its cluster is
+// connected. Enabling a forward that is already running is a no-op.
+func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
+	saved, ok := m.saved(ctxName, id)
+	if !ok {
+		return ForwardSpec{}, fmt.Errorf("saved forward %q not found", id)
+	}
+	if !m.running(id) && saved.LocalPort != 0 {
+		if _, err := m.connMgr.GetConnection(ctxName); err == nil {
+			if err := m.checkPort(saved.LocalPort); err != nil {
+				return ForwardSpec{}, err
+			}
+		}
+	}
+	if err := m.updateSaved(ctxName, id, func(f *config.SavedPortForward) { f.Enabled = true }); err != nil {
+		return ForwardSpec{}, err
+	}
+	m.ensure(ctxName, id)
+	m.publish(ctxName)
+	return m.get(ctxName, id), nil
+}
+
+// Disable marks a saved forward as not wanted and stops it. It stays saved.
+func (m *Manager) Disable(ctxName, id string) error {
+	if _, ok := m.saved(ctxName, id); !ok {
+		return fmt.Errorf("saved forward %q not found", id)
+	}
+	if err := m.updateSaved(ctxName, id, func(f *config.SavedPortForward) { f.Enabled = false }); err != nil {
+		return err
+	}
+	m.halt(id)
+	m.publish(ctxName)
+	return nil
+}
+
+// StopForward disables the forward with the given ID in whichever context
+// it belongs to.
+func (m *Manager) StopForward(id string) error {
+	ctxName, ok := m.contextOf(id)
+	if !ok {
+		return fmt.Errorf("forward %q not found", id)
+	}
+	return m.Disable(ctxName, id)
+}
+
+// SaveForward creates or replaces a saved forward and reconciles it: a
+// running supervisor is restarted with the new spec, or stopped if disabled.
 func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error {
 	if fwd.ID == "" {
 		id, err := newForwardID()
@@ -88,7 +218,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 		}
 		fwd.ID = id
 	}
-	return m.cfg.Update(func(c *config.Config) {
+	err := m.cfg.Update(func(c *config.Config) {
 		if c.PortForwards == nil {
 			c.PortForwards = make(map[string][]config.SavedPortForward)
 		}
@@ -96,16 +226,23 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 		for i, f := range forwards {
 			if f.ID == fwd.ID {
 				forwards[i] = fwd
-				c.PortForwards[ctxName] = forwards
 				return
 			}
 		}
 		c.PortForwards[ctxName] = append(forwards, fwd)
 	})
+	if err != nil {
+		return err
+	}
+	m.halt(fwd.ID)
+	m.ensure(ctxName, fwd.ID)
+	m.publish(ctxName)
+	return nil
 }
 
 func (m *Manager) RemoveSavedForward(ctxName, id string) error {
-	return m.cfg.Update(func(c *config.Config) {
+	m.halt(id)
+	err := m.cfg.Update(func(c *config.Config) {
 		forwards := c.PortForwards[ctxName]
 		filtered := forwards[:0]
 		for _, f := range forwards {
@@ -119,17 +256,16 @@ func (m *Manager) RemoveSavedForward(ctxName, id string) error {
 			c.PortForwards[ctxName] = filtered
 		}
 	})
+	m.publish(ctxName)
+	return err
 }
 
 func (m *Manager) SetForwardEnabled(ctxName, id string, enabled bool) error {
-	return m.cfg.Update(func(c *config.Config) {
-		for i, f := range c.PortForwards[ctxName] {
-			if f.ID == id {
-				c.PortForwards[ctxName][i].Enabled = enabled
-				return
-			}
-		}
-	})
+	if enabled {
+		_, err := m.Enable(ctxName, id)
+		return err
+	}
+	return m.Disable(ctxName, id)
 }
 
 func (m *Manager) ListSavedForwards(ctxName string) []config.SavedPortForward {
@@ -142,243 +278,457 @@ func (m *Manager) ListSavedForwards(ctxName string) []config.SavedPortForward {
 	return result
 }
 
-func (m *Manager) ReconnectSaved(ctxName string) {
-	var saved []config.SavedPortForward
-	m.cfg.Read(func(c *config.Config) {
-		forwards := c.PortForwards[ctxName]
-		saved = make([]config.SavedPortForward, len(forwards))
-		copy(saved, forwards)
-	})
+// ListForwards returns the live state of every enabled forward in the
+// context, in saved order. Disabled forwards are omitted.
+func (m *Manager) ListForwards(ctxName string) []ForwardSpec {
+	saved := m.ListSavedForwards(ctxName)
+	_, connErr := m.connMgr.GetConnection(ctxName)
 
-	for _, fwd := range saved {
-		if !fwd.Enabled {
-			continue
-		}
-		spec := ForwardSpec{
-			ID:          fwd.ID,
-			ContextName: ctxName,
-			Namespace:   fwd.Namespace,
-			TargetKind:  TargetKind(fwd.TargetKind),
-			TargetName:  fwd.TargetName,
-			TargetGVR:   fwd.TargetGVR,
-			LocalPort:   fwd.LocalPort,
-			RemotePort:  fwd.RemotePort,
-		}
-		if _, err := m.StartForward(spec); err != nil {
-			slox.Warn(m.ctx, "reconnect saved forward failed", "id", fwd.ID, "error", err)
-			errSpec := ForwardSpec{
-				ID:          fwd.ID,
-				ContextName: ctxName,
-				Namespace:   fwd.Namespace,
-				TargetKind:  TargetKind(fwd.TargetKind),
-				TargetName:  fwd.TargetName,
-				LocalPort:   fwd.LocalPort,
-				RemotePort:  fwd.RemotePort,
-				Status:      StatusFailed,
-				Error:       err.Error(),
-			}
-			m.emitEvent(fmt.Sprintf("portforward:%s:%s", ctxName, fwd.ID), errSpec)
-			m.emitEvent(fmt.Sprintf("portforward:%s:updated", ctxName), nil)
-		}
-	}
-}
-
-func (m *Manager) StartForward(spec ForwardSpec) (ForwardSpec, error) {
-	if _, err := m.connMgr.GetConnection(spec.ContextName); err != nil {
-		return ForwardSpec{}, fmt.Errorf("getting connection: %w", err)
-	}
-
-	if spec.ID == "" {
-		id, err := newForwardID()
-		if err != nil {
-			return ForwardSpec{}, err
-		}
-		spec.ID = id
-	}
-	spec.Status = StatusReconnecting
-
-	fwCtx, cancel := context.WithCancel(context.Background())
-	entry := &forwardEntry{spec: spec, cancel: cancel}
-
-	m.mu.Lock()
-	m.forwards[spec.ID] = entry
-	m.mu.Unlock()
-
-	slox.Info(m.ctx, "starting port forward", "id", spec.ID, "target", spec.TargetName, "namespace", spec.Namespace, "remotePort", spec.RemotePort)
-
-	go m.runLoop(fwCtx, entry)
-
-	return spec, nil
-}
-
-func (m *Manager) runLoop(ctx context.Context, entry *forwardEntry) {
-	backoff := time.Second
-	const maxBackoff = 30 * time.Second
-	// Only reset backoff if a tunnel stayed active for at least this long.
-	// Otherwise a flapping connection (onReady fires, tunnel drops immediately)
-	// would loop at 1s forever and spam reconnects.
-	const stableThreshold = 15 * time.Second
-
-	for {
-		conn, err := m.connMgr.GetConnection(entry.spec.ContextName)
-		if err != nil {
-			m.updateStatus(entry, StatusFailed, "", err.Error())
-			return
-		}
-
-		podName, err := resolvePodTarget(ctx, conn, &entry.spec)
-		if err != nil {
-			if ctx.Err() != nil {
-				m.updateStatus(entry, StatusStopped, "", "")
-				return
-			}
-			slox.Warn(m.ctx, "port-forward pod resolution failed", "id", entry.spec.ID, "target", entry.spec.TargetName, "error", err)
-			if entry.spec.TargetKind == TargetKindPod {
-				m.mu.Lock()
-				delete(m.forwards, entry.spec.ID)
-				m.mu.Unlock()
-				m.emitEvent(fmt.Sprintf("portforward:%s:updated", entry.spec.ContextName), nil)
-				return
-			}
-			m.updateStatus(entry, StatusFailed, "", err.Error())
-			select {
-			case <-ctx.Done():
-				m.updateStatus(entry, StatusStopped, "", "")
-				return
-			case <-time.After(backoff):
-				backoff = minDuration(backoff*2, maxBackoff)
-				continue
-			}
-		}
-
-		slox.Info(m.ctx, "port-forward connecting", "id", entry.spec.ID, "pod", podName, "remotePort", entry.spec.RemotePort)
-		m.updateStatus(entry, StatusReconnecting, podName, "")
-
-		var activeSince time.Time
-		tunnelErr := m.tunnel(ctx, conn, entry.spec.Namespace, podName, entry.spec.LocalPort, entry.spec.RemotePort,
-			func(assignedPort uint16) {
-				m.mu.Lock()
-				if entry.spec.LocalPort == 0 {
-					entry.spec.LocalPort = int(assignedPort)
-				}
-				m.mu.Unlock()
-				activeSince = time.Now()
-				slox.Info(m.ctx, "port-forward active", "id", entry.spec.ID, "pod", podName, "localPort", int(assignedPort), "remotePort", entry.spec.RemotePort)
-				m.updateStatus(entry, StatusActive, podName, "")
-			},
-		)
-
-		if ctx.Err() != nil {
-			m.updateStatus(entry, StatusStopped, "", "")
-			return
-		}
-
-		errMsg := ""
-		if tunnelErr != nil {
-			errMsg = tunnelErr.Error()
-			slox.Warn(m.ctx, "port-forward tunnel dropped", "id", entry.spec.ID, "pod", podName, "error", tunnelErr)
-		} else {
-			slox.Info(m.ctx, "port-forward tunnel closed", "id", entry.spec.ID, "pod", podName)
-		}
-
-		if entry.spec.TargetKind == TargetKindPod {
-			slox.Info(m.ctx, "port-forward not retrying (raw pod target)", "id", entry.spec.ID, "pod", podName)
-			m.mu.Lock()
-			delete(m.forwards, entry.spec.ID)
-			m.mu.Unlock()
-			m.emitEvent(fmt.Sprintf("portforward:%s:updated", entry.spec.ContextName), nil)
-			return
-		}
-
-		if !activeSince.IsZero() && time.Since(activeSince) >= stableThreshold {
-			backoff = time.Second
-		}
-
-		slox.Info(m.ctx, "port-forward reconnecting", "id", entry.spec.ID, "backoff", backoff)
-		m.updateStatus(entry, StatusReconnecting, podName, errMsg)
-		select {
-		case <-ctx.Done():
-			m.updateStatus(entry, StatusStopped, "", "")
-			return
-		case <-time.After(backoff):
-			backoff = minDuration(backoff*2, maxBackoff)
-		}
-	}
-}
-
-func (m *Manager) updateStatus(entry *forwardEntry, status ForwardStatus, podName, errMsg string) {
-	m.mu.Lock()
-	entry.spec.Status = status
-	if podName != "" {
-		entry.spec.PodName = podName
-	}
-	entry.spec.Error = errMsg
-	specCopy := entry.spec
-	m.mu.Unlock()
-
-	// When a forward goes active with an auto-assigned port, persist it so
-	// reconnects use the same port and the management page shows a real port.
-	if status == StatusActive && specCopy.LocalPort != 0 && m.cfg != nil {
-		_ = m.cfg.Update(func(c *config.Config) {
-			for i, f := range c.PortForwards[specCopy.ContextName] {
-				if f.ID == specCopy.ID && f.LocalPort == 0 {
-					c.PortForwards[specCopy.ContextName][i].LocalPort = specCopy.LocalPort
-					return
-				}
-			}
-		})
-	}
-
-	// Emit per-forward event and aggregate event for list subscribers.
-	m.emitEvent(fmt.Sprintf("portforward:%s:%s", specCopy.ContextName, specCopy.ID), specCopy)
-	m.emitEvent(fmt.Sprintf("portforward:%s:updated", specCopy.ContextName), nil)
-}
-
-func (m *Manager) StopForward(id string) error {
-	m.mu.Lock()
-	entry, ok := m.forwards[id]
-	if ok {
-		delete(m.forwards, id)
-	}
-	m.mu.Unlock()
-
-	if !ok {
-		return fmt.Errorf("forward %q not found", id)
-	}
-	slox.Info(m.ctx, "stopping port forward", "id", id)
-	entry.cancel()
-	return nil
-}
-
-func (m *Manager) ListForwards(contextName string) []ForwardSpec {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	var result []ForwardSpec
-	for _, entry := range m.forwards {
-		if contextName == "" || entry.spec.ContextName == contextName {
-			result = append(result, entry.spec)
+	result := []ForwardSpec{}
+	for _, s := range saved {
+		if !s.Enabled {
+			continue
 		}
-	}
-	if result == nil {
-		return []ForwardSpec{}
+		result = append(result, m.stateLocked(ctxName, s, connErr))
 	}
 	return result
+}
+
+func (m *Manager) stateLocked(ctxName string, s config.SavedPortForward, connErr error) ForwardSpec {
+	if f, ok := m.forwards[s.ID]; ok && f.spec.ContextName == ctxName {
+		spec := f.spec
+		spec.Enabled = s.Enabled
+		return spec
+	}
+	spec := specFromSaved(ctxName, s)
+	switch {
+	case !s.Enabled:
+		spec.Status = StatusStopped
+	case connErr != nil:
+		spec.Status = StatusWaiting
+		spec.Error = "cluster not connected"
+	default:
+		spec.Status = StatusConnecting
+	}
+	return spec
+}
+
+func (m *Manager) get(ctxName, id string) ForwardSpec {
+	s, _ := m.saved(ctxName, id)
+	_, connErr := m.connMgr.GetConnection(ctxName)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stateLocked(ctxName, s, connErr)
+}
+
+// ConnectContext starts a supervisor for every enabled saved forward of a
+// context that just connected.
+func (m *Manager) ConnectContext(ctxName string) {
+	for _, s := range m.ListSavedForwards(ctxName) {
+		if s.Enabled {
+			m.ensure(ctxName, s.ID)
+		}
+	}
+	m.publish(ctxName)
+}
+
+// DisconnectContext stops every supervisor of a context that disconnected.
+// Saved forwards keep their enabled flag so the next connect restores them.
+func (m *Manager) DisconnectContext(ctxName string) {
+	m.mu.Lock()
+	var ids []string
+	for id, f := range m.forwards {
+		if f.spec.ContextName == ctxName {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.halt(id)
+	}
+	m.publish(ctxName)
+}
+
+// KickContext makes every supervisor of a context that is waiting out a
+// backoff retry immediately (the cluster just recovered).
+func (m *Manager) KickContext(ctxName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, f := range m.forwards {
+		if f.spec.ContextName == ctxName && f.sup != nil {
+			select {
+			case f.sup.kick <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// StopAll stops every supervisor without touching saved state (shutdown).
+func (m *Manager) StopAll() {
+	slox.Info(m.ctx, "stopping all port forwards")
+	m.mu.Lock()
+	var ids []string
+	for id := range m.forwards {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.halt(id)
+	}
 }
 
 func (m *Manager) Cfg() *config.Config {
 	return m.cfg
 }
 
-func (m *Manager) StopAll() {
-	slox.Info(m.ctx, "stopping all port forwards")
+// ensure starts a supervisor for an enabled saved forward unless one is
+// already running for its ID, so it is safe to call any number of times.
+func (m *Manager) ensure(ctxName, id string) {
+	saved, ok := m.saved(ctxName, id)
+	if !ok || !saved.Enabled {
+		return
+	}
+	if _, err := m.connMgr.GetConnection(ctxName); err != nil {
+		return
+	}
+
+	m.mu.Lock()
+	if f, ok := m.forwards[id]; ok && f.sup != nil {
+		m.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	sup := &supervisor{cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1)}
+	spec := specFromSaved(ctxName, saved)
+	spec.Status = StatusConnecting
+	m.forwards[id] = &forward{spec: spec, sup: sup}
+	m.mu.Unlock()
+
+	slox.Info(m.ctx, "port-forward starting", "id", id, "context", ctxName, "kind", spec.TargetKind, "target", spec.TargetName)
+	go m.supervise(ctx, sup, id)
+}
+
+// halt stops the supervisor for id (if any) and forgets its live state.
+func (m *Manager) halt(id string) {
+	m.mu.Lock()
+	f, ok := m.forwards[id]
+	delete(m.forwards, id)
+	m.mu.Unlock()
+	if !ok || f.sup == nil {
+		return
+	}
+	slox.Info(m.ctx, "port-forward stopping", "id", id)
+	f.sup.cancel()
+	select {
+	case <-f.sup.done:
+	case <-time.After(m.stopTimeout):
+		slox.Warn(m.ctx, "port-forward did not stop in time", "id", id)
+	}
+}
+
+func (m *Manager) running(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	f, ok := m.forwards[id]
+	return ok && f.sup != nil
+}
 
-	for id, entry := range m.forwards {
-		entry.cancel()
-		delete(m.forwards, id)
+func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
+	defer close(sup.done)
+	backoff := m.backoffMin
+
+	for {
+		spec, attempt, ok := m.beginAttempt(sup, id)
+		if !ok {
+			return
+		}
+
+		var tgt target
+		conn, err := m.connMgr.GetConnection(spec.ContextName)
+		if err == nil {
+			tgt, err = resolveTarget(ctx, conn, spec)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			var gone *targetGoneError
+			var perm *permanentError
+			switch {
+			case errors.As(err, &gone):
+				slox.Warn(m.ctx, "port-forward target gone", "id", id, "error", err)
+				m.finish(sup, id, StatusTargetGone, err.Error())
+				return
+			case errors.As(err, &perm):
+				slox.Warn(m.ctx, "port-forward failed", "id", id, "error", err)
+				m.finish(sup, id, StatusFailed, err.Error())
+				return
+			}
+			slox.Warn(m.ctx, "port-forward target not resolved", "id", id, "error", err, "retryIn", backoff)
+			m.setStatus(sup, id, attempt, StatusReconnecting, err.Error())
+			if !m.wait(ctx, sup, backoff) {
+				return
+			}
+			backoff = min(backoff*2, m.backoffMax)
+			continue
+		}
+		if tgt.stable && spec.TargetKind == TargetKindPod {
+			m.upgradeToStatefulPod(sup, id)
+		}
+		m.setTarget(sup, id, attempt, tgt)
+
+		tunnelAttempt := attempt
+		tunnelErr := m.tunnel(ctx, conn, spec.Namespace, tgt.pod, spec.LocalPort, tgt.port, func(port uint16) {
+			m.markActive(sup, id, tunnelAttempt, int(port))
+		})
+		if ctx.Err() != nil {
+			return
+		}
+
+		activeFor, attempt := m.endAttempt(sup, id, attempt)
+		if activeFor >= m.stableAfter {
+			backoff = m.backoffMin
+		}
+		reason := "tunnel closed"
+		if tunnelErr != nil {
+			reason = tunnelErr.Error()
+		}
+		slox.Warn(m.ctx, "port-forward tunnel dropped", "id", id, "pod", tgt.pod, "error", reason, "retryIn", backoff)
+		m.setStatus(sup, id, attempt, StatusReconnecting, reason)
+		if !m.wait(ctx, sup, backoff) {
+			return
+		}
+		backoff = min(backoff*2, m.backoffMax)
 	}
+}
+
+func (m *Manager) wait(ctx context.Context, sup *supervisor, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+	case <-sup.kick:
+	}
+	return true
+}
+
+// current returns the forward if sup is still the supervisor of record for
+// id, so late callbacks from a replaced or stopped supervisor are dropped.
+func (m *Manager) current(sup *supervisor, id string) (*forward, bool) {
+	f, ok := m.forwards[id]
+	if !ok || f.sup != sup {
+		return nil, false
+	}
+	return f, true
+}
+
+func (m *Manager) beginAttempt(sup *supervisor, id string) (ForwardSpec, int, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.current(sup, id)
+	if !ok {
+		return ForwardSpec{}, 0, false
+	}
+	f.attempt++
+	f.activeSince = time.Time{}
+	return f.spec, f.attempt, true
+}
+
+// endAttempt closes the tunnel attempt: it returns how long the tunnel was
+// active and a new attempt number, so a late onReady from the dead tunnel
+// no longer matches and cannot mark the forward active.
+func (m *Manager) endAttempt(sup *supervisor, id string, attempt int) (time.Duration, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.current(sup, id)
+	if !ok || f.attempt != attempt {
+		return 0, attempt
+	}
+	var d time.Duration
+	if !f.activeSince.IsZero() {
+		d = time.Since(f.activeSince)
+	}
+	f.activeSince = time.Time{}
+	f.attempt++
+	return d, f.attempt
+}
+
+// mutate applies fn to the forward if sup is still its supervisor and, when
+// attempt > 0, that attempt is still the current one.
+func (m *Manager) mutate(sup *supervisor, id string, attempt int, fn func(f *forward)) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.current(sup, id)
+	if !ok || (attempt > 0 && f.attempt != attempt) {
+		return "", false
+	}
+	fn(f)
+	return f.spec.ContextName, true
+}
+
+func (m *Manager) setTarget(sup *supervisor, id string, attempt int, tgt target) {
+	if ctxName, ok := m.mutate(sup, id, attempt, func(f *forward) {
+		f.spec.PodName = tgt.pod
+		f.spec.PodPort = tgt.port
+	}); ok {
+		m.publish(ctxName)
+	}
+}
+
+func (m *Manager) setStatus(sup *supervisor, id string, attempt int, status ForwardStatus, reason string) {
+	if ctxName, ok := m.mutate(sup, id, attempt, func(f *forward) {
+		f.spec.Status = status
+		f.spec.Error = reason
+	}); ok {
+		m.publish(ctxName)
+	}
+}
+
+func (m *Manager) markActive(sup *supervisor, id string, attempt, localPort int) {
+	assigned := false
+	ctxName, ok := m.mutate(sup, id, attempt, func(f *forward) {
+		if f.spec.LocalPort == 0 && localPort != 0 {
+			f.spec.LocalPort = localPort
+			assigned = true
+		}
+		f.spec.Status = StatusActive
+		f.spec.Error = ""
+		f.activeSince = time.Now()
+	})
+	if !ok {
+		return
+	}
+	slox.Info(m.ctx, "port-forward active", "id", id, "localPort", localPort)
+	if assigned {
+		// Keep the auto-assigned port across reconnects and restarts.
+		_ = m.updateSaved(ctxName, id, func(s *config.SavedPortForward) {
+			if s.LocalPort == 0 {
+				s.LocalPort = localPort
+			}
+		})
+	}
+	m.publish(ctxName)
+}
+
+func (m *Manager) upgradeToStatefulPod(sup *supervisor, id string) {
+	if ctxName, ok := m.mutate(sup, id, 0, func(f *forward) {
+		f.spec.TargetKind = TargetKindStatefulPod
+	}); ok {
+		_ = m.updateSaved(ctxName, id, func(s *config.SavedPortForward) {
+			s.TargetKind = string(TargetKindStatefulPod)
+		})
+	}
+}
+
+// finish records a terminal status. The entry stays (without a supervisor)
+// so the UI keeps showing why the forward is not running.
+func (m *Manager) finish(sup *supervisor, id string, status ForwardStatus, reason string) {
+	if ctxName, ok := m.mutate(sup, id, 0, func(f *forward) {
+		f.spec.Status = status
+		f.spec.Error = reason
+		f.sup = nil
+	}); ok {
+		m.publish(ctxName)
+	}
+}
+
+func (m *Manager) publish(ctxName string) {
+	if m.emitEvent == nil {
+		return
+	}
+	m.emitMu.Lock()
+	defer m.emitMu.Unlock()
+	m.emitEvent(fmt.Sprintf("portforward:%s:updated", ctxName), m.ListForwards(ctxName))
+}
+
+func (m *Manager) saved(ctxName, id string) (config.SavedPortForward, bool) {
+	var out config.SavedPortForward
+	var found bool
+	m.cfg.Read(func(c *config.Config) {
+		for _, f := range c.PortForwards[ctxName] {
+			if f.ID == id {
+				out, found = f, true
+				return
+			}
+		}
+	})
+	return out, found
+}
+
+func (m *Manager) contextOf(id string) (string, bool) {
+	var ctxName string
+	var found bool
+	m.cfg.Read(func(c *config.Config) {
+		for name, forwards := range c.PortForwards {
+			for _, f := range forwards {
+				if f.ID == id {
+					ctxName, found = name, true
+					return
+				}
+			}
+		}
+	})
+	return ctxName, found
+}
+
+func (m *Manager) updateSaved(ctxName, id string, fn func(*config.SavedPortForward)) error {
+	return m.cfg.Update(func(c *config.Config) {
+		for i := range c.PortForwards[ctxName] {
+			if c.PortForwards[ctxName][i].ID == id {
+				fn(&c.PortForwards[ctxName][i])
+				return
+			}
+		}
+	})
+}
+
+func specFromSaved(ctxName string, s config.SavedPortForward) ForwardSpec {
+	return ForwardSpec{
+		ID:          s.ID,
+		ContextName: ctxName,
+		Namespace:   s.Namespace,
+		TargetKind:  TargetKind(s.TargetKind),
+		TargetName:  s.TargetName,
+		TargetGVR:   s.TargetGVR,
+		LocalPort:   s.LocalPort,
+		RemotePort:  s.RemotePort,
+		Enabled:     s.Enabled,
+	}
+}
+
+func validate(spec ForwardSpec) error {
+	if spec.TargetName == "" || spec.Namespace == "" {
+		return errors.New("target name and namespace are required")
+	}
+	if spec.RemotePort <= 0 || spec.RemotePort > 65535 {
+		return fmt.Errorf("invalid remote port %d", spec.RemotePort)
+	}
+	if spec.LocalPort < 0 || spec.LocalPort > 65535 {
+		return fmt.Errorf("invalid local port %d", spec.LocalPort)
+	}
+	switch spec.TargetKind {
+	case TargetKindPod, TargetKindStatefulPod:
+	case TargetKindSelector:
+		if _, err := parseGVR(spec.TargetGVR); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown target kind %q", spec.TargetKind)
+	}
+	return nil
+}
+
+func localPortFree(port int) error {
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("local port %d is not available: %w", port, err)
+	}
+	return l.Close()
 }
 
 func newForwardID() (string, error) {
@@ -387,11 +737,4 @@ func newForwardID() (string, error) {
 		return "", fmt.Errorf("generating id: %w", err)
 	}
 	return hex.EncodeToString(b), nil
-}
-
-func minDuration(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
-	}
-	return b
 }
