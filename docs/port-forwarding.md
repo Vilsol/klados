@@ -290,7 +290,11 @@ it:
 
 - **One supervisor per forward ID**, created by an idempotent `ensure`. Starting
   a forward that is already running is a no-op, so a repeated Connect can never
-  orphan a live tunnel.
+  orphan a live tunnel. Operations on one ID (start, stop, edit, remove) apply
+  their config change and the matching stop or start as one step, and `ensure`
+  checks the saved entry and the connection atomically with creating the
+  supervisor, so a Stop, Remove or disconnect racing a start never leaves a
+  tunnel that nothing lists or can stop.
 - **Lifecycle follows the cluster**, not RPCs: `cluster.Manager` hooks start
   supervisors on connect (`OnConnect`, which fires only for a new connection),
   stop them on disconnect (keeping `enabled`), and cut a pending backoff short on

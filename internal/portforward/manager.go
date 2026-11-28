@@ -86,6 +86,9 @@ type forward struct {
 type Manager struct {
 	mu       deadlock.Mutex
 	forwards map[string]*forward
+	// idLocks serialize "change the saved forward, then halt or ensure" per
+	// ID, so a concurrent operation never acts on a half-applied change.
+	idLocks map[string]*deadlock.Mutex
 	// emitMu orders snapshot publication so subscribers never see an older
 	// snapshot after a newer one.
 	emitMu deadlock.Mutex
@@ -106,6 +109,7 @@ type Manager struct {
 func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(string, any), ctx context.Context) *Manager {
 	return &Manager{
 		forwards:    make(map[string]*forward),
+		idLocks:     make(map[string]*deadlock.Mutex),
 		connMgr:     connMgr,
 		cfg:         cfg,
 		emitEvent:   emitEvent,
@@ -166,6 +170,7 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 // Enable marks a saved forward as wanted and starts it if its cluster is
 // connected. Enabling a forward that is already running is a no-op.
 func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
+	defer m.lockID(id)()
 	saved, ok := m.saved(ctxName, id)
 	if !ok {
 		return ForwardSpec{}, fmt.Errorf("saved forward %q not found", id)
@@ -187,6 +192,7 @@ func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
 
 // Disable marks a saved forward as not wanted and stops it. It stays saved.
 func (m *Manager) Disable(ctxName, id string) error {
+	defer m.lockID(id)()
 	if _, ok := m.saved(ctxName, id); !ok {
 		return fmt.Errorf("saved forward %q not found", id)
 	}
@@ -218,6 +224,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 		}
 		fwd.ID = id
 	}
+	defer m.lockID(fwd.ID)()
 	err := m.cfg.Update(func(c *config.Config) {
 		if c.PortForwards == nil {
 			c.PortForwards = make(map[string][]config.SavedPortForward)
@@ -241,7 +248,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 }
 
 func (m *Manager) RemoveSavedForward(ctxName, id string) error {
-	m.halt(id)
+	defer m.lockID(id)()
 	err := m.cfg.Update(func(c *config.Config) {
 		forwards := c.PortForwards[ctxName]
 		filtered := forwards[:0]
@@ -256,6 +263,7 @@ func (m *Manager) RemoveSavedForward(ctxName, id string) error {
 			c.PortForwards[ctxName] = filtered
 		}
 	})
+	m.halt(id)
 	m.publish(ctxName, id)
 	return err
 }
@@ -386,17 +394,21 @@ func (m *Manager) Cfg() *config.Config {
 
 // ensure starts a supervisor for an enabled saved forward unless one is
 // already running for its ID, so it is safe to call any number of times.
+// The saved entry and the connection are checked under m.mu, so a Disable,
+// Remove or DisconnectContext either sees the new supervisor or ensure sees
+// their change.
 func (m *Manager) ensure(ctxName, id string) {
+	m.mu.Lock()
+	if f, ok := m.forwards[id]; ok && f.sup != nil {
+		m.mu.Unlock()
+		return
+	}
 	saved, ok := m.saved(ctxName, id)
 	if !ok || !saved.Enabled {
+		m.mu.Unlock()
 		return
 	}
 	if _, err := m.connMgr.GetConnection(ctxName); err != nil {
-		return
-	}
-
-	m.mu.Lock()
-	if f, ok := m.forwards[id]; ok && f.sup != nil {
 		m.mu.Unlock()
 		return
 	}
@@ -427,6 +439,18 @@ func (m *Manager) halt(id string) {
 	case <-time.After(m.stopTimeout):
 		slox.Warn(m.ctx, "port-forward did not stop in time", "id", id)
 	}
+}
+
+func (m *Manager) lockID(id string) (unlock func()) {
+	m.mu.Lock()
+	l, ok := m.idLocks[id]
+	if !ok {
+		l = &deadlock.Mutex{}
+		m.idLocks[id] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 func (m *Manager) running(id string) bool {
