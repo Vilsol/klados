@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -232,7 +233,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 		fwd.ID = id
 	}
 	defer m.lockID(fwd.ID)()
-	err := m.cfg.Update(func(c *config.Config) {
+	err := m.writeSaved(ctxName, fwd.ID, func(c *config.Config) {
 		if c.PortForwards == nil {
 			c.PortForwards = make(map[string][]config.SavedPortForward)
 		}
@@ -256,23 +257,16 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 
 func (m *Manager) RemoveSavedForward(ctxName, id string) error {
 	defer m.lockID(id)()
-	err := m.cfg.Update(func(c *config.Config) {
-		forwards := c.PortForwards[ctxName]
-		filtered := forwards[:0]
-		for _, f := range forwards {
-			if f.ID != id {
-				filtered = append(filtered, f)
-			}
-		}
-		if len(filtered) == 0 {
-			delete(c.PortForwards, ctxName)
-		} else {
-			c.PortForwards[ctxName] = filtered
-		}
+	err := m.writeSaved(ctxName, id, func(c *config.Config) {
+		forwards := slices.DeleteFunc(c.PortForwards[ctxName], func(f config.SavedPortForward) bool { return f.ID == id })
+		setForwards(c, ctxName, forwards)
 	})
+	if err != nil {
+		return err
+	}
 	m.halt(id)
 	m.publish(ctxName, id)
-	return err
+	return nil
 }
 
 func (m *Manager) SetForwardEnabled(ctxName, id string, enabled bool) error {
@@ -791,7 +785,7 @@ func (m *Manager) contextOf(id string) (string, bool) {
 }
 
 func (m *Manager) updateSaved(ctxName, id string, fn func(*config.SavedPortForward)) error {
-	return m.cfg.Update(func(c *config.Config) {
+	return m.writeSaved(ctxName, id, func(c *config.Config) {
 		for i := range c.PortForwards[ctxName] {
 			if c.PortForwards[ctxName][i].ID == id {
 				fn(&c.PortForwards[ctxName][i])
@@ -799,6 +793,43 @@ func (m *Manager) updateSaved(ctxName, id string, fn func(*config.SavedPortForwa
 			}
 		}
 	})
+}
+
+// writeSaved applies fn to the config and saves it. config.Update mutates
+// before it saves, so on a failed save the forward's entry is put back as it
+// was: memory never holds a change the file does not.
+func (m *Manager) writeSaved(ctxName, id string, fn func(*config.Config)) error {
+	var prev config.SavedPortForward
+	idx := -1
+	err := m.cfg.Update(func(c *config.Config) {
+		idx = slices.IndexFunc(c.PortForwards[ctxName], func(f config.SavedPortForward) bool { return f.ID == id })
+		if idx >= 0 {
+			prev = c.PortForwards[ctxName][idx]
+		}
+		fn(c)
+	})
+	if err == nil {
+		return nil
+	}
+	_ = m.cfg.Update(func(c *config.Config) {
+		forwards := slices.DeleteFunc(c.PortForwards[ctxName], func(f config.SavedPortForward) bool { return f.ID == id })
+		if idx >= 0 {
+			forwards = slices.Insert(forwards, min(idx, len(forwards)), prev)
+		}
+		setForwards(c, ctxName, forwards)
+	})
+	return err
+}
+
+func setForwards(c *config.Config, ctxName string, forwards []config.SavedPortForward) {
+	if len(forwards) == 0 {
+		delete(c.PortForwards, ctxName)
+		return
+	}
+	if c.PortForwards == nil {
+		c.PortForwards = make(map[string][]config.SavedPortForward)
+	}
+	c.PortForwards[ctxName] = forwards
 }
 
 func specFromSaved(ctxName string, s config.SavedPortForward) ForwardSpec {
