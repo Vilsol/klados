@@ -58,3 +58,6 @@ frontend/src/gen/
 
 # Wails binding-generator output — unused (transport is ConnectRPC; see frontend/src/api)
 frontend/bindings/
+
+# Audit reports (contain exploit repro tests; keep out of history)
+/docs/audit/
