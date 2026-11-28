@@ -6,7 +6,7 @@
   import {getControllerRef, type ControllerRef} from "$lib/utils/relationships";
   import {DeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {formatAge} from "$lib/utils/age";
-  import {onMount, untrack} from "svelte";
+  import {onMount} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
@@ -29,7 +29,7 @@
   import {exportItems} from "$lib/utils/export";
   import type {KubernetesResource} from "$lib/types";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {fireShortcutAction, onShortcutAction} from "$lib/stores/shortcutActions";
   import HealthBadge from "./HealthBadge.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
 
@@ -54,7 +54,7 @@
       description: "Delete selected resources",
       category: "Resources",
       action: () => {
-        shortcutActions.deleteSelected++;
+        fireShortcutAction("deleteSelected");
       },
     });
     shortcutStore.register({
@@ -63,7 +63,7 @@
       description: "Select / deselect all",
       category: "Resources",
       action: () => {
-        shortcutActions.selectAll++;
+        toggleSelectAll();
       },
     });
     shortcutStore.register({
@@ -72,7 +72,7 @@
       description: "Copy selected resource names",
       category: "Resources",
       action: () => {
-        shortcutActions.copyResourceNames++;
+        copySelectedNames();
       },
     });
     return () => {
@@ -285,45 +285,32 @@
   const someVisibleSelected = $derived(!allVisibleSelected && filteredKeys.some((k) => selectionStore.isSelected(k)));
   const canMutate = $derived(clusterStore.canMutate());
 
-  // Action bus: select all / deselect all
-  $effect(() => {
-    shortcutActions.selectAll;
-    if (shortcutActions.selectAll > 0) {
-      untrack(() => {
-        if (allVisibleSelected) {
-          selectionStore.deselectAll();
-        } else {
-          selectionStore.selectAll(filteredKeys, filteredItemsByKey);
-        }
+  function toggleSelectAll() {
+    if (allVisibleSelected) {
+      selectionStore.deselectAll();
+    } else {
+      selectionStore.selectAll(filteredKeys, filteredItemsByKey);
+    }
+  }
+
+  onMount(() => onShortcutAction("refreshList", () => onrefresh?.()));
+
+  function copySelectedNames() {
+    if (selectionStore.count === 0) {
+      return;
+    }
+    const names = selectionStore.items()
+      .map((item) => {
+        const meta = item.metadata as Record<string, unknown> | undefined;
+        return (meta?.name as string) ?? "";
+      })
+      .filter(Boolean);
+    if (names.length > 0) {
+      navigator.clipboard.writeText(names.join("\n")).then(() => {
+        notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
       });
     }
-  });
-
-  // Action bus: refresh
-  $effect(() => {
-    shortcutActions.refreshList;
-    if (shortcutActions.refreshList > 0) {
-      onrefresh?.();
-    }
-  });
-
-  // Action bus: copy resource names
-  $effect(() => {
-    shortcutActions.copyResourceNames;
-    if (shortcutActions.copyResourceNames > 0 && selectionStore.count > 0) {
-      const names = selectionStore.items()
-        .map((item) => {
-          const meta = item.metadata as Record<string, unknown> | undefined;
-          return (meta?.name as string) ?? "";
-        })
-        .filter(Boolean);
-      if (names.length > 0) {
-        navigator.clipboard.writeText(names.join("\n")).then(() => {
-          notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
-        });
-      }
-    }
-  });
+  }
 
   const tooManyForSparklines = $derived(filtered.length > 200);
 

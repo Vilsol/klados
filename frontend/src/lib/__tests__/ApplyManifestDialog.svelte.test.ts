@@ -24,6 +24,16 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 }));
 
 import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
+import {ApplyManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {fireShortcutAction} from "$lib/stores/shortcutActions";
+import {flushSync} from "svelte";
+
+function pressConfirm() {
+  fireShortcutAction("confirmDialog");
+  flushSync();
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const APPLY_REGEX = /Apply/i;
 
@@ -78,5 +88,31 @@ describe("ApplyManifestDialog", () => {
     render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
     await tick();
     expect(screen.getByText("Cancel")).toBeTruthy();
+  });
+
+  it("applies once per Ctrl+Enter press", async () => {
+    vi.mocked(ApplyManifest).mockClear();
+    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+    await tick();
+
+    Object.defineProperty(navigator, "clipboard", {
+      value: {readText: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n")},
+      writable: true,
+      configurable: true,
+    });
+    await fireEvent.click(screen.getByText("Paste from Clipboard"));
+    await waitFor(() => {
+      const applyBtn = screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply"));
+      expect((applyBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    pressConfirm();
+    await waitFor(() => expect(screen.getByText("created")).toBeTruthy());
+    await settle();
+    expect(ApplyManifest).toHaveBeenCalledTimes(1);
+
+    pressConfirm();
+    await settle();
+    expect(ApplyManifest).toHaveBeenCalledTimes(2);
   });
 });

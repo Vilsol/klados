@@ -22,7 +22,7 @@
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ShortcutHelpDialog from "$lib/components/ShortcutHelpDialog.svelte";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {fireShortcutAction} from "$lib/stores/shortcutActions";
   import {push} from "svelte-spa-router";
   import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
   import VolumeBrowserCollisionDialog from "$lib/components/VolumeBrowserCollisionDialog.svelte";
@@ -148,7 +148,7 @@
         description: "Focus search / filter bar",
         category: "General",
         action: () => {
-          shortcutActions.focusSearch++;
+          fireShortcutAction("focusSearch");
         },
       });
 
@@ -159,7 +159,7 @@
         category: "General",
         hidden: true,
         action: () => {
-          shortcutActions.focusSearch++;
+          fireShortcutAction("focusSearch");
         },
       });
 
@@ -193,7 +193,7 @@
         modes: ["normal", "editor"],
         category: "General",
         action: () => {
-          shortcutActions.confirmDialog++;
+          fireShortcutAction("confirmDialog");
         },
       });
 
@@ -251,7 +251,7 @@
         description: "Refresh resource list",
         category: "Resources",
         action: () => {
-          shortcutActions.refreshList++;
+          fireShortcutAction("refreshList");
         },
       });
 

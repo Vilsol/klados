@@ -24,11 +24,16 @@ vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: mockNotificationPush},
 }));
 
-vi.mock("$lib/stores/shortcutActions.svelte", () => ({
-  shortcutActions: {confirmDialog: 0},
-}));
-
 import BulkDeleteDialog from "$lib/components/BulkDeleteDialog.svelte";
+import {fireShortcutAction} from "$lib/stores/shortcutActions";
+import {flushSync} from "svelte";
+
+function pressConfirm() {
+  fireShortcutAction("confirmDialog");
+  flushSync();
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const fakeItems = [
   {metadata: {namespace: "default", name: "pod-a"}},
@@ -90,5 +95,42 @@ describe("BulkDeleteDialog", () => {
     await fireEvent.click(checkbox);
 
     expect(screen.getByRole("button", {name: /^Force Delete 2 items$/i})).toBeTruthy();
+  });
+
+  it("deletes once when Ctrl+Enter is pressed in the open dialog", async () => {
+    renderDialog();
+    pressConfirm();
+
+    await waitFor(() => expect(mockDeleteResource).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mockDeleteResource).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not delete when Ctrl+Enter was pressed before the dialog opened", async () => {
+    pressConfirm();
+    const {rerender} = render(BulkDeleteDialog, {props: {open: false, contextName: "test-ctx"}});
+    await rerender({open: true});
+    await settle();
+
+    expect(screen.getByRole("button", {name: /Delete 2 items/i})).toBeTruthy();
+    expect(mockDeleteResource).not.toHaveBeenCalled();
+  });
+
+  it("does not delete when mounted open after an earlier Ctrl+Enter", async () => {
+    pressConfirm();
+    renderDialog();
+    await settle();
+
+    expect(mockDeleteResource).not.toHaveBeenCalled();
+  });
+
+  it("does not retry failed deletes", async () => {
+    mockDeleteResource.mockRejectedValue(new Error("forbidden"));
+    renderDialog();
+    pressConfirm();
+
+    await waitFor(() => expect(mockDeleteResource).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(mockDeleteResource).toHaveBeenCalledTimes(2);
   });
 });

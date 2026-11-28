@@ -4,7 +4,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {Check, X, Loader2} from "lucide-svelte";
   import {DeleteResource, ForceDeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {onShortcutAction} from "$lib/stores/shortcutActions";
 
   let {
     open = $bindable(false),
@@ -35,10 +35,14 @@
   }
 
   $effect(() => {
-    shortcutActions.confirmDialog;
-    if (shortcutActions.confirmDialog > 0 && open && !running) {
-      run();
+    if (!open) {
+      return;
     }
+    return onShortcutAction("confirmDialog", () => {
+      if (!running) {
+        run();
+      }
+    });
   });
 
   async function run() {

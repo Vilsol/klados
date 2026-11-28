@@ -8,7 +8,7 @@
   import {BrowseManifestFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {onShortcutAction} from "$lib/stores/shortcutActions";
 
   interface ApplyResult {
     gvr: string;
@@ -148,10 +148,14 @@
   }
 
   $effect(() => {
-    shortcutActions.confirmDialog;
-    if (shortcutActions.confirmDialog > 0 && open && !applying && !editorEmpty) {
-      applyManifest();
+    if (!open) {
+      return;
     }
+    return onShortcutAction("confirmDialog", () => {
+      if (!applying && !editorEmpty) {
+        applyManifest();
+      }
+    });
   });
 
   function actionClass(action: string, error: string): string {
