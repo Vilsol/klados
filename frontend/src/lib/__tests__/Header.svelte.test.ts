@@ -13,6 +13,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => 
   GetStatus: vi.fn().mockResolvedValue(0),
 }));
 
+vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
+  ListActive: vi.fn().mockResolvedValue([]),
+}));
+
 describe("Header", () => {
   beforeEach(() => {
     clusterStore.activeContext = null;
