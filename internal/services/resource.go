@@ -595,7 +595,10 @@ func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]reso
 				break
 			}
 			results = append(results, resource.ApplyResult{Error: fmt.Sprintf("decode YAML: %v", err)})
-			continue
+			if _, ok := err.(*yaml.TypeError); ok {
+				continue
+			}
+			break
 		}
 		if len(raw) == 0 {
 			continue
