@@ -204,3 +204,23 @@ func TestFindNewPluginDir_SkipsStagingLeftovers(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, filepath.Join(svc.pluginsDir, "test-plugin"), dir)
 }
+
+func TestReloadPlugin_KeepsPendingStorageWrites(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	dir := filepath.Join(svc.pluginsDir, "test-plugin")
+	testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
+	manifest := `{"schemaVersion":1,"name":"test-plugin","version":"0.1.0","displayName":"Test Plugin","minHostVersion":"1.0.0","permissions":{"storage":true}}`
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644))
+	p, err := svc.loader.LoadPlugin(dir)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, svc.registry.Register(p, svc.resourceSvc.Registry()))
+	svc.pluginDirs["test-plugin"] = dir
+	svc.initPluginRuntime(p, svc.resourceSvc.EnricherRegistry())
+
+	testza.AssertNoError(t, svc.SetPluginStorageKey("test-plugin", "k", "v"))
+	testza.AssertNoError(t, svc.ReloadPlugin("test-plugin"))
+
+	val, err := svc.GetPluginStorageKey("test-plugin", "k")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "v", val)
+}
