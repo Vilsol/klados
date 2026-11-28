@@ -6,6 +6,12 @@
   import {getFormatter} from "./units";
 
   const reThresholdLabel = /:(.*?)$/;
+  const reHtmlSpecial = /[&<>"']/g;
+  const HTML_ESCAPES: Record<string, string> = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"};
+
+  function escapeHtml(s: string): string {
+    return s.replace(reHtmlSpecial, (c) => HTML_ESCAPES[c]);
+  }
 
   interface ZoomRange {
     min: number;
@@ -205,7 +211,7 @@
                 const color = ANNOTATION_COLORS[a.severity] ?? "#3b82f6";
                 html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;padding-bottom:4px;border-bottom:1px solid ${borderColor}">`;
                 html += `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span>`;
-                html += `<span style="color:${color};font-weight:700">${a.label}</span>`;
+                html += `<span style="color:${color};font-weight:700">${escapeHtml(a.label)}</span>`;
                 html += `<span style="color:${mutedColor};font-family:monospace;font-size:10px">${new Date(a.t * 1000).toLocaleTimeString()}</span>`;
                 html += "</div>";
               }
@@ -217,7 +223,7 @@
               const isClosest = i === closestSeries;
               html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;opacity:${isClosest ? "1" : "0.75"}">`;
               html += `<span style="display:inline-block;width:12px;height:${isClosest ? "3" : "2"}px;border-radius:2px;background:${color};flex-shrink:0"></span>`;
-              html += `<span style="color:${color};font-weight:${isClosest ? "700" : "400"}">${s.label}</span>`;
+              html += `<span style="color:${color};font-weight:${isClosest ? "700" : "400"}">${escapeHtml(String(s.label))}</span>`;
               html += `<span style="color:${fgColor};font-family:monospace;margin-left:4px;font-weight:${isClosest ? "700" : "400"}">${val == null ? "—" : fmt(val)}</span>`;
               html += "</div>";
             }
@@ -238,7 +244,7 @@
                 }
                 const isLimit = t.label.toLowerCase().includes("limit");
                 const color = isLimit ? "#ef4444" : "#3b82f6";
-                const shortLabel = t.label.replace(reThresholdLabel, ` <span style="color:${mutedColor}">$1</span>`);
+                const shortLabel = escapeHtml(t.label).replace(reThresholdLabel, ` <span style="color:${mutedColor}">$1</span>`);
                 html += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;opacity:0.85">`;
                 html += `<span style="display:inline-block;width:12px;border-top:2px dashed ${color};flex-shrink:0"></span>`;
                 html += `<span style="color:${color}">${shortLabel}</span>`;

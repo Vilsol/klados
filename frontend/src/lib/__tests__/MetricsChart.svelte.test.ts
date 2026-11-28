@@ -15,6 +15,7 @@ vi.mock("uplot", () => {
     setSeries = mockSetSeries;
     setSize = mockSetSize;
     setScale = mockSetScale;
+    opts: unknown;
     data: unknown;
     series: unknown[];
     over = {addEventListener: vi.fn(), clientWidth: 400};
@@ -23,6 +24,7 @@ vi.mock("uplot", () => {
     scales = {x: {min: 0, max: 0}};
 
     constructor(_opts: unknown, _data: unknown, el: HTMLElement) {
+      this.opts = _opts;
       this.data = _data;
       this.series = (_opts as {series?: unknown[]})?.series ?? [];
       const canvas = document.createElement("canvas");
@@ -95,4 +97,35 @@ describe("MetricsChart", () => {
     });
     expect(container.querySelector(".animate-pulse")).toBeTruthy();
   });
+
+  it("renders cluster-controlled labels in the tooltip as text", async () => {
+    const payload = '<img src=x onerror="window.__xss=1">';
+    const {container} = render(MetricsChart, {
+      props: {
+        title: "CPU",
+        unit: "cores",
+        series: [{labels: {container: payload}, points: [{t: 1000, v: 0.1}]}],
+        thresholds: [{label: `${payload}: limit`, series: [{t: 1000, v: 1}]}],
+        annotations: [{t: 1000, label: payload, severity: "warning"}],
+      },
+    });
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThan(0));
+
+    const u = mockInstances[0] as {
+      opts: {hooks: {setCursor: ((u: unknown) => void)[]}};
+      cursor: {idx: number | null; left: number; top: number};
+      valToPos: (v: number) => number;
+      over: {getBoundingClientRect: () => DOMRect};
+    };
+    u.cursor = {idx: 0, left: 0, top: 0};
+    u.valToPos = () => 0;
+    u.over.getBoundingClientRect = () => container.getBoundingClientRect();
+    u.opts.hooks.setCursor[0](u);
+
+    const tooltip = container.querySelector(".pointer-events-none") as HTMLElement;
+    expect(tooltip.style.display).toBe("block");
+    expect(tooltip.querySelector("img")).toBeNull();
+    expect(tooltip.textContent?.split(payload).length).toBe(4);
+  });
 });
+
