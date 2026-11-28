@@ -61,8 +61,8 @@
     [ConnectionStatus.StatusError]: "error",
   };
 
-  function statusLabel(s: ConnectionStatus): string {
-    return statusLabels[s as number] ?? "unknown";
+  function statusLabel(s: number): string {
+    return statusLabels[s] ?? "unknown";
   }
 
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));

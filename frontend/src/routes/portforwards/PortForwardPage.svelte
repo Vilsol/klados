@@ -17,7 +17,8 @@
     SetPortForwardEnabled,
     RemoveSavedPortForward,
   } from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
-  import {TargetKind} from "$api/github.com/Vilsol/klados/internal/portforward/models.js";
+  import type {ForwardSpec} from "$api/github.com/Vilsol/klados/internal/portforward/models.js";
+  import type {SavedPortForward} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {KubernetesResource} from "$lib/types";
 
   const PF_GVR = "_internal.v1.portforwards";
@@ -60,7 +61,7 @@
     localPort: number;
     remotePort: number;
     enabled: boolean;
-    targetKind: TargetKind;
+    targetKind: string;
     targetName: string;
     targetGVR: string;
     status: string;
@@ -97,7 +98,7 @@
     try {
       do {
         refreshQueued = false;
-        const [saved, active] = await Promise.all([ListSavedPortForwards(ctxName), ListForwards(ctxName)]);
+        const [saved, active]: [SavedPortForward[], ForwardSpec[]] = await Promise.all([ListSavedPortForwards(ctxName), ListForwards(ctxName)]);
 
         const savedIds = new Set((saved ?? []).map((s) => s?.id).filter(Boolean));
         const activeMap = new Map<string, (typeof active)[number]>();
@@ -118,7 +119,7 @@
               localPort: live?.localPort || s?.localPort || 0,
               remotePort: s?.remotePort ?? 0,
               enabled: s?.enabled ?? false,
-              targetKind: (s?.targetKind ?? "") as TargetKind,
+              targetKind: s?.targetKind ?? "",
               targetName: s?.targetName ?? "",
               targetGVR: s?.targetGVR ?? "",
               status: live?.status ?? "stopped",
@@ -139,7 +140,7 @@
             localPort: f.localPort ?? 0,
             remotePort: f.remotePort ?? 0,
             enabled: false,
-            targetKind: (f.targetKind ?? "") as TargetKind,
+            targetKind: f.targetKind ?? "",
             targetName: f.targetName ?? "",
             targetGVR: f.targetGVR ?? "",
             status: f.status ?? "active",
