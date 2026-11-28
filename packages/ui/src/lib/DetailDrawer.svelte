@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte'
   import { X } from 'lucide-svelte'
   import CopyableValue from './CopyableValue.svelte'
+  import { confirmDiscardEdits } from './unsavedEdits'
 
   let {
     item,
@@ -36,8 +37,17 @@
     }
   }
 
+  function requestClose() {
+    if (confirmDiscardEdits(containerEl)) onclose()
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') onclose()
+    if (e.key !== 'Escape' || e.defaultPrevented) return
+    const target = e.target instanceof Element ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    const dialog = target?.closest('[role="dialog"], [role="alertdialog"]')
+    if (dialog && dialog !== containerEl) return
+    requestClose()
   }
 
   // Resize state
@@ -114,7 +124,7 @@
       <span class="text-xs text-muted border border-border rounded px-1.5 py-0.5 shrink-0">{namespace}</span>
     {/if}
     <button
-      onclick={onclose}
+      onclick={requestClose}
       class="p-1 rounded hover:bg-surface-hover transition-colors shrink-0"
       aria-label="Close"
     >

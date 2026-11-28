@@ -6,7 +6,7 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import {YAMLEditor} from "@klados/ui";
+  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
@@ -32,9 +32,28 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
   // panel:closed per pop-in rather than tearing down the tab we just restored.
   const poppedIn = new Set<string>();
 
+  let contentEl = $state<HTMLDivElement | undefined>();
+
+  function confirmDiscardTab(id: string): boolean {
+    const el = Array.from(contentEl?.children ?? []).find((c) => (c as HTMLElement).dataset.panelTab === id);
+    return confirmDiscardEdits(el);
+  }
+
+  function closeTab(id: string) {
+    if (confirmDiscardTab(id)) {
+      bottomPanelStore.closeTab(id);
+    }
+  }
+
+  function toggleCollapsed() {
+    if (bottomPanelStore.collapsed || confirmDiscardEdits(contentEl)) {
+      bottomPanelStore.toggleCollapsed();
+    }
+  }
+
   async function popOutTab(id: string) {
     const tab = bottomPanelStore.tabs.find((t) => t.id === id);
-    if (!tab) {
+    if (!tab || !confirmDiscardTab(id)) {
       return;
     }
     const title = `${kindLabel[tab.kind]}: ${tab.resourceName}`;
@@ -128,7 +147,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
             </button>
             <button
               type="button"
-              onclick={(e) => { e.stopPropagation(); bottomPanelStore.closeTab(tab.id) }}
+              onclick={(e) => { e.stopPropagation(); closeTab(tab.id) }}
               class="p-0.5 rounded hover:bg-border transition-colors"
               aria-label="Close tab"
             >
@@ -139,7 +158,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
       </div>
       <button
         type="button"
-        onclick={() => bottomPanelStore.toggleCollapsed()}
+        onclick={toggleCollapsed}
         class="p-1.5 mx-1 rounded hover:bg-surface-hover text-muted hover:text-fg transition-colors shrink-0"
         aria-label={bottomPanelStore.collapsed ? 'Expand panel' : 'Collapse panel'}
       >
@@ -153,9 +172,9 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
 
     <!-- Content area -->
     {#if !bottomPanelStore.collapsed}
-      <div class="flex-1 overflow-hidden relative">
+      <div class="flex-1 overflow-hidden relative" bind:this={contentEl}>
         {#each visibleTabs as tab (tab.id)}
-          <div class="absolute inset-0 overflow-hidden" style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
+          <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
             {#if tab.kind === 'logs'}
               <LogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} initialContainer={tab.container ?? ''} />
             {:else if tab.kind === 'terminal' || tab.kind === 'terminal-pending'}

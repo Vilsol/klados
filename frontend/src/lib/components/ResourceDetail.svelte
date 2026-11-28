@@ -57,7 +57,7 @@
   import { getLastAppliedConfig } from "../kubernetes/metadata";
   import ValidationWarningBanner from "./ValidationWarningBanner.svelte";
   import MetricsTab from "./charts/MetricsTab.svelte";
-  import {YAMLEditor} from "@klados/ui";
+  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
 
   type PanelComponent = Component<KubernetesResource>;
@@ -186,6 +186,14 @@
   const pluginTabs = $derived(slotRegistry.getDetailTabs(gvr));
   let activePanel = $state("");
   let panelContainer = $state("");
+  let panelHost = $state<HTMLDivElement | undefined>();
+
+  function switchPanel(panel: string) {
+    if (panel !== activePanel && activePanel === "yaml" && !confirmDiscardEdits(panelHost)) {
+      return;
+    }
+    activePanel = panel;
+  }
 
   function openContainer(panel: "logs" | "terminal", container: string) {
     panelContainer = container;
@@ -247,7 +255,7 @@
 
   <!-- Pod failure diagnosis -->
   {#if gvr === 'core.v1.pods'}
-    <PodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={(p) => (activePanel = p)} />
+    <PodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
   {/if}
 
   <!-- Panel tab bar -->
@@ -256,7 +264,7 @@
       <div class="flex items-center border-b-2 {activePanel === panel ? 'border-accent' : 'border-transparent'}">
         <button
           type="button"
-          onclick={() => activePanel = panel}
+          onclick={() => switchPanel(panel)}
           class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors
             {activePanel === panel
               ? 'text-accent'
@@ -280,7 +288,7 @@
     {#each pluginTabs as pt}
       <button
         type="button"
-        onclick={() => activePanel = pt.id}
+        onclick={() => switchPanel(pt.id)}
         class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors border-b-2
           {activePanel === pt.id
             ? 'border-accent text-accent'
@@ -292,7 +300,7 @@
   </div>
 
   <!-- Active panel -->
-  <div class="flex-1 overflow-hidden">
+  <div class="flex-1 overflow-hidden" bind:this={panelHost}>
     {#each pluginTabs as pt}
       {#if activePanel === pt.id}
         {#if basePluginURL}
@@ -335,7 +343,6 @@
               {namespace}
               {name}
               kind={descriptor.kind ?? ''}
-              {onrefresh}
               onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed)}
               onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
               onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}

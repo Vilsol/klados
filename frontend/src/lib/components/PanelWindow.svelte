@@ -5,7 +5,7 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import {YAMLEditor} from "@klados/ui";
+  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
@@ -55,8 +55,12 @@
     };
   });
 
+  let contentEl = $state<HTMLDivElement | undefined>();
+
   function popIn() {
-    Events.Emit("panel:pop-in", panelId);
+    if (confirmDiscardEdits(contentEl)) {
+      Events.Emit("panel:pop-in", panelId);
+    }
   }
 </script>
 
@@ -78,7 +82,7 @@
   </div>
 
   <!-- Panel content -->
-  <div class="flex-1 overflow-hidden">
+  <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
       {#if panelData.kind === 'logs'}
         <LogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />

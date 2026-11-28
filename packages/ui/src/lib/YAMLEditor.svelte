@@ -8,10 +8,11 @@
   import { stateExtensions, handleRefresh } from 'codemirror-json-schema'
   import { yamlSchemaCompletion } from 'codemirror-yaml-completion'
   import { yaml as yamlLang } from '@codemirror/lang-yaml'
-  import { stringify, parse } from 'yaml'
+  import { stringify, parse, parseDocument } from 'yaml'
   import DiffView from './DiffView.svelte'
   import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
   import { cmEditorTheme, cmYamlExtensions } from './cm-yaml-setup'
+  import { trackUnsavedEdits } from './unsavedEdits'
 
   let {
     obj,
@@ -21,7 +22,6 @@
     namespace,
     name,
     kind = '',
-    onrefresh,
     onSave,
     onGetResource,
     onGetSchema,
@@ -36,7 +36,6 @@
     namespace: string
     name: string
     kind?: string
-    onrefresh?: () => void
     onSave?: (ctx: string, gvr: string, ns: string, parsed: Record<string, any>) => Promise<Record<string, any> | null>
     onGetResource?: (ctx: string, gvr: string, ns: string, name: string) => Promise<Record<string, any> | null>
     onGetSchema?: (ctx: string, gvr: string, kind: string) => Promise<Record<string, any>>
@@ -60,6 +59,11 @@
   let schemaLoaded = $state(false)
   let schema: Record<string, any> | null = null
   let hideManagedFields = $state(true)
+  let editBase = ''
+
+  // Follows obj, but also takes the server's answer to a save or refresh so
+  // hosts that never pass a fresh obj back still edit the latest version.
+  let current = $derived(obj)
 
   function makeYaml(o: Record<string, any>): string {
     const stripped = JSON.parse(JSON.stringify(o))
@@ -68,7 +72,7 @@
   }
 
   // yamlContent tracks both obj (live updates) and hideManagedFields (toggle)
-  const yamlContent = $derived(makeYaml(obj))
+  const yamlContent = $derived(makeYaml(current))
 
   // Sync editor document whenever yamlContent changes.
   // yamlContent is read unconditionally so it's always tracked — the dispatch
@@ -147,7 +151,7 @@
       if (!container.contains(e.relatedTarget as Node)) onSetEditorMode?.('normal')
     })
 
-    initEditor(makeYaml(obj), true)
+    initEditor(makeYaml(current), true)
 
     // Load schema in background and append extensions to the live editor without rebuilding
     if (ctxName && gvr && kind) {
@@ -171,19 +175,24 @@
     }
   })
 
-  onMount(() => document.addEventListener('click', handleDocClick))
-  onDestroy(() => { view?.destroy(); document.removeEventListener('click', handleDocClick) })
+  let untrackEdits: (() => void) | undefined
+  onMount(() => {
+    document.addEventListener('click', handleDocClick)
+    untrackEdits = trackUnsavedEdits(container, () => editing && !!view && view.state.doc.toString() !== editBase)
+  })
+  onDestroy(() => { view?.destroy(); document.removeEventListener('click', handleDocClick); untrackEdits?.() })
 
   function startEdit() {
     conflictError = null
     editing = true
-    initEditor(makeYaml(obj), false)
+    editBase = makeYaml(current)
+    initEditor(editBase, false)
   }
 
   function cancelEdit() {
     editing = false
     conflictError = null
-    initEditor(makeYaml(obj), true)
+    initEditor(makeYaml(current), true)
   }
 
   async function save() {
@@ -195,6 +204,7 @@
       const parsed = parse(yamlText) as Record<string, any>
       const result = await onSave?.(ctxName, gvr, namespace, parsed)
       if (result) {
+        current = result
         onupdate?.(result)
         editing = false
         initEditor(makeYaml(result), true)
@@ -217,10 +227,10 @@
       const latest = await onGetResource?.(ctxName, gvr, namespace, name)
       if (latest) {
         const changed = (['spec', 'metadata', 'status'] as const).filter(
-          (k) => JSON.stringify(obj[k]) !== JSON.stringify(latest[k])
+          (k) => JSON.stringify(current[k]) !== JSON.stringify(latest[k])
         )
         const serverRV = latest.metadata?.resourceVersion ?? '?'
-        const ourRV = obj.metadata?.resourceVersion ?? '?'
+        const ourRV = current.metadata?.resourceVersion ?? '?'
         conflictError = `Conflict: resourceVersion ${ourRV} → ${serverRV}.`
         if (changed.length > 0) conflictError += ` Changed: ${changed.join(', ')}.`
       }
@@ -229,10 +239,23 @@
     }
   }
 
-  function refresh() {
+  // Keeps the user's text: only its resourceVersion moves to the latest
+  // object's, and the diff against the latest object is shown for review.
+  async function refresh() {
+    const latest = await onGetResource?.(ctxName, gvr, namespace, name).catch((e: unknown) => {
+      onNotify?.(e instanceof Error ? e.message : String(e), 'error')
+      return null
+    })
+    if (!latest || !view) return
     conflictError = null
-    cancelEdit()
-    onrefresh?.()
+    current = latest
+    onupdate?.(latest)
+    const doc = parseDocument(view.state.doc.toString())
+    if (doc.errors.length === 0) {
+      doc.setIn(['metadata', 'resourceVersion'], latest.metadata?.resourceVersion)
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc.toString({ indent: 2, indentSeq: true }) } })
+    }
+    openDiff()
   }
 
   function formatYaml() {
@@ -247,12 +270,12 @@
   }
 
   function openDiff() {
-    originalYaml = makeYaml(obj)
+    originalYaml = makeYaml(current)
     diffOpen = true
   }
 
   function exportYaml() {
-    const blob = new Blob([makeYaml(obj)], { type: 'text/yaml' })
+    const blob = new Blob([makeYaml(current)], { type: 'text/yaml' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -262,7 +285,7 @@
   }
 
   function copyYaml() {
-    navigator.clipboard.writeText(makeYaml(obj)).then(() => {
+    navigator.clipboard.writeText(makeYaml(current)).then(() => {
       onNotify?.('Copied YAML to clipboard', 'success')
     })
   }

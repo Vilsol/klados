@@ -3,7 +3,7 @@
   import {untrack} from "svelte";
   import ResourceList from "$lib/components/ResourceList.svelte";
   import ResourceDetail from "$lib/components/ResourceDetail.svelte";
-  import {DetailDrawer} from "@klados/ui";
+  import {DetailDrawer, confirmDiscardEdits} from "@klados/ui";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetListMetrics} from "$api/github.com/Vilsol/klados/internal/services/metricsservice.js";
   import {createResourceStore} from "$lib/stores/resource.svelte";
@@ -110,6 +110,15 @@
     selectedGVR = g;
     selectedDeleted = false;
   }
+
+  let drawerHost = $state<HTMLDivElement | undefined>();
+
+  function choose(item: K8sObject, g: string) {
+    if (selectedItem && selectedItem.metadata?.uid !== item.metadata?.uid && !confirmDiscardEdits(drawerHost)) {
+      return;
+    }
+    select(item, g);
+  }
   const selectedName = $derived<string | null>(
     selectedItem ? `${selectedItem.metadata?.name ?? ""}/${selectedItem.metadata?.namespace ?? ""}` : null,
   );
@@ -181,7 +190,7 @@
     try {
       const item = await GetResource(ctxName, g, namespace, name);
       if (item) {
-        select(item as K8sObject, g);
+        choose(item as K8sObject, g);
       }
     } catch {
       notificationStore.push("Resource not found", "error");
@@ -196,7 +205,7 @@
     try {
       const owner = await GetResource(ctxName, ownerGVR, namespace, ref.name);
       if (owner) {
-        select(owner as K8sObject, ownerGVR);
+        choose(owner as K8sObject, ownerGVR);
       }
     } catch {
       notificationStore.push("Owner resource not found", "error");
@@ -235,7 +244,7 @@
     </button>
   </div>
 
-  <div class="flex-1 overflow-hidden relative">
+  <div class="flex-1 overflow-hidden relative" bind:this={drawerHost}>
     {#if descriptor}
       <ResourceList
         items={store.items}
@@ -247,7 +256,7 @@
         {selectedName}
         bind:scrollContainer={listScrollContainer}
         onrefresh={refresh}
-        onselect={(item) => select(item, gvr)}
+        onselect={(item) => choose(item, gvr)}
         onopenowner={openOwnerDrawer}
         {sparklineGvrs}
         {sparklineData}

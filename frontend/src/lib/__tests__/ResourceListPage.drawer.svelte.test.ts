@@ -1,6 +1,7 @@
 import {describe, it, expect, beforeEach, afterEach, vi} from "vitest";
 import {render, screen, fireEvent, waitFor, cleanup} from "@testing-library/svelte";
 import {Events} from "@wailsio/runtime";
+import {EditorView} from "@codemirror/view";
 
 const rpc = vi.hoisted(() => ({
   ListResourcesWithVersion: vi.fn(),
@@ -124,5 +125,27 @@ describe("ResourceListPage detail drawer", () => {
     emit("DELETED", deployment);
 
     await waitFor(() => expect(screen.getByTestId("detail").textContent).toBe(`${DEPLOY_GVR}|Deployment/web@1|deleted`));
+  });
+
+  it("asks before switching rows discards unsaved YAML edits in the drawer", async () => {
+    const other = {kind: "Deployment", metadata: {name: "api", namespace: "default", uid: "api-uid", resourceVersion: "3"}};
+    rpc.ListResourcesWithVersion.mockResolvedValue({items: [deployment, other], resourceVersion: "1"});
+    const confirmSpy = vi.fn().mockReturnValue(false);
+    window.confirm = confirmSpy as unknown as typeof window.confirm;
+    await renderPage();
+    await fireEvent.click(screen.getByText("select Deployment/web"));
+
+    await fireEvent.click(await screen.findByText("Edit"));
+    const view = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement);
+    if (!view) {
+      throw new Error("no editor");
+    }
+    view.dispatch({changes: {from: view.state.doc.length, insert: "# unsaved\n"}});
+
+    await fireEvent.click(screen.getByText("select Deployment/api"));
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("detail").textContent).toBe(`${DEPLOY_GVR}|Deployment/web@1|live`);
+    expect(view.state.doc.toString()).toContain("# unsaved");
   });
 });
