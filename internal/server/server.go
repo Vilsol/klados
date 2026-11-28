@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,7 +55,14 @@ type Options struct {
 	// localhost on the bound port. Origin alone cannot stop DNS rebinding,
 	// where Origin and Host both carry the attacker's domain.
 	LoopbackOnly bool
+	// AuthToken, when set, is required on every request: as the TokenParam
+	// query parameter on a window's first load, which stores it in a cookie,
+	// or as that cookie on everything after.
+	AuthToken string
 }
+
+// TokenParam is the query parameter a desktop window's URL carries AuthToken in.
+const TokenParam = "token"
 
 // Deps carries the service singletons the handlers adapt.
 type Deps struct {
@@ -124,6 +132,9 @@ func (s *Server) Start(ctx context.Context) error {
 	})
 
 	handler := s.cors(mux)
+	if s.opts.AuthToken != "" {
+		handler = s.requireToken(handler)
+	}
 	if s.opts.LoopbackOnly {
 		handler = s.loopbackOnly(handler)
 	}
@@ -314,6 +325,34 @@ func (s *Server) loopbackOnly(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// requireToken keys the cookie by port because cookies ignore ports, and two
+// running instances share a cookie jar on some webview backends.
+func (s *Server) requireToken(next http.Handler) http.Handler {
+	name := fmt.Sprintf("klados_token_%d", s.port)
+	valid := func(v string) bool {
+		return subtle.ConstantTimeCompare([]byte(v), []byte(s.opts.AuthToken)) == 1
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if valid(r.URL.Query().Get(TokenParam)) {
+			http.SetCookie(w, &http.Cookie{
+				Name:     name,
+				Value:    s.opts.AuthToken,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+			})
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie(name); err == nil && valid(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		slox.Warn(s.ctx, "rejected request without auth token", "path", r.URL.Path)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	})
 }
 

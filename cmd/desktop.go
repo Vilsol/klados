@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -29,6 +30,7 @@ type wailsDesktop struct {
 	app       *application.App
 	hub       *server.Hub
 	serverURL string
+	token     string
 	mu        sync.Mutex
 	// Panel IDs whose window we are closing ourselves (pop-in). The
 	// WindowClosing hook can't tell a programmatic close from the user
@@ -105,7 +107,7 @@ func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
 		Title:  title,
 		Width:  800,
 		Height: 500,
-		URL:    fmt.Sprintf("%s/?panel=%s", d.serverURL, panelID),
+		URL:    fmt.Sprintf("%s/?panel=%s&%s=%s", d.serverURL, panelID, server.TokenParam, d.token),
 	})
 
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -167,13 +169,14 @@ func desktopMain(assets embed.FS) error {
 		},
 	})
 
-	desktop := &wailsDesktop{app: app, hub: hub}
+	desktop := &wailsDesktop{app: app, hub: hub, token: rand.Text()}
 
 	srv := server.New(ctx, hub, deps, server.Options{
 		Addr:         "127.0.0.1:0",
 		Assets:       staticAssets,
 		Desktop:      desktop,
 		LoopbackOnly: true,
+		AuthToken:    desktop.token,
 		// Set by `wails3 dev`; routes the frontend through Vite for HMR
 		// while the API stays same-origin on the local server.
 		DevServerURL: os.Getenv("FRONTEND_DEVSERVER_URL"),
@@ -199,7 +202,7 @@ func desktopMain(assets embed.FS) error {
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(27, 38, 54),
-		URL:              desktop.serverURL + "/",
+		URL:              fmt.Sprintf("%s/?%s=%s", desktop.serverURL, server.TokenParam, desktop.token),
 	}
 
 	if sess.Window.Width > 0 {

@@ -33,8 +33,14 @@ func startTestServer(t *testing.T, opts Options) *Server {
 	return srv
 }
 
+const testToken = "test-token"
+
 func desktopOptions() Options {
-	return Options{Assets: testAssets, LoopbackOnly: true}
+	return Options{Assets: testAssets, LoopbackOnly: true, AuthToken: testToken}
+}
+
+func tokenCookie(srv *Server) string {
+	return fmt.Sprintf("klados_token_%d=%s", srv.Port(), testToken)
 }
 
 func serveOptions() Options {
@@ -50,7 +56,7 @@ type probe struct {
 var httpProbes = []probe{
 	{http.MethodGet, "/healthz", ""},
 	{http.MethodPost, "/klados.v1.AppService/GetCapabilities", "{}"},
-	{http.MethodPost, "/klados.v1.EventService/Publish", `{"topic":"x"}`},
+	{http.MethodPost, "/klados.v1.EventService/Publish", `{"event":{"name":"x"}}`},
 	{http.MethodPost, "/log", "hello"},
 	{http.MethodGet, "/plugins/p/index.js", ""},
 	{http.MethodGet, "/", ""},
@@ -94,7 +100,7 @@ func foreignHost(srv *Server) string {
 
 func TestDesktop_RejectsForeignHost(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
-	header := http.Header{"Host": {foreignHost(srv)}}
+	header := http.Header{"Host": {foreignHost(srv)}, "Cookie": {tokenCookie(srv)}}
 
 	for _, p := range httpProbes {
 		resp := doRequest(t, srv, p, header)
@@ -112,6 +118,7 @@ func TestDesktop_RejectsDNSRebinding(t *testing.T) {
 	header := http.Header{
 		"Host":   {foreignHost(srv)},
 		"Origin": {"http://" + foreignHost(srv)},
+		"Cookie": {tokenCookie(srv)},
 	}
 
 	for _, p := range httpProbes {
@@ -127,7 +134,7 @@ func TestDesktop_RejectsDNSRebinding(t *testing.T) {
 
 func TestDesktop_RejectsLoopbackOnOtherPort(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
-	resp := doRequest(t, srv, httpProbes[0], http.Header{"Host": {"127.0.0.1:1"}})
+	resp := doRequest(t, srv, httpProbes[0], http.Header{"Host": {"127.0.0.1:1"}, "Cookie": {tokenCookie(srv)}})
 	testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode)
 }
 
@@ -135,7 +142,7 @@ func TestDesktop_AllowsOwnHost(t *testing.T) {
 	srv := startTestServer(t, desktopOptions())
 
 	for _, host := range []string{fmt.Sprintf("127.0.0.1:%d", srv.Port()), fmt.Sprintf("LocalHost:%d", srv.Port())} {
-		header := http.Header{"Host": {host}, "Origin": {"http://" + host}}
+		header := http.Header{"Host": {host}, "Origin": {"http://" + host}, "Cookie": {tokenCookie(srv)}}
 		for _, p := range []probe{httpProbes[0], httpProbes[1], httpProbes[5]} {
 			resp := doRequest(t, srv, p, header)
 			testza.AssertEqual(t, http.StatusOK, resp.StatusCode, host+" "+p.path)
@@ -161,13 +168,22 @@ func TestDesktop_DevProxyRejectsForeignHost(t *testing.T) {
 	opts.DevServerURL = vite.URL
 	srv := startTestServer(t, opts)
 
-	resp := doRequest(t, srv, probe{http.MethodGet, "/src/main.ts", ""}, http.Header{"Host": {foreignHost(srv)}})
+	resp := doRequest(t, srv, probe{http.MethodGet, "/src/main.ts", ""}, http.Header{"Host": {foreignHost(srv)}, "Cookie": {tokenCookie(srv)}})
 	testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode)
 	testza.AssertEqual(t, int32(0), proxied.Load())
 
 	resp = doRequest(t, srv, probe{http.MethodGet, "/src/main.ts", ""}, nil)
+	testza.AssertEqual(t, http.StatusUnauthorized, resp.StatusCode)
+	testza.AssertEqual(t, int32(0), proxied.Load())
+
+	resp = doRequest(t, srv, probe{http.MethodGet, "/?" + TokenParam + "=" + testToken, ""}, nil)
 	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	testza.AssertEqual(t, int32(1), proxied.Load())
+	testza.AssertEqual(t, 1, len(resp.Cookies()))
+
+	resp = doRequest(t, srv, probe{http.MethodGet, "/src/main.ts", ""}, http.Header{"Cookie": {tokenCookie(srv)}})
+	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
+	testza.AssertEqual(t, int32(2), proxied.Load())
 }
 
 // klados serve is reached through arbitrary public hostnames; its Host and
@@ -191,4 +207,64 @@ func TestServe_HostUnrestricted(t *testing.T) {
 
 	resp := doRequest(t, srv, httpProbes[1], http.Header{"Origin": {"http://other.example"}})
 	testza.AssertEqual(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestDesktop_RequiresToken(t *testing.T) {
+	srv := startTestServer(t, desktopOptions())
+
+	for _, header := range []http.Header{
+		nil,
+		{"Cookie": {fmt.Sprintf("klados_token_%d=wrong", srv.Port())}},
+		{"Cookie": {"klados_token_1=" + testToken}},
+	} {
+		for _, p := range httpProbes {
+			resp := doRequest(t, srv, p, header)
+			testza.AssertEqual(t, http.StatusUnauthorized, resp.StatusCode, p.method+" "+p.path)
+		}
+		for _, path := range wsPaths {
+			resp, err := dialWS(srv, path, header)
+			testza.AssertNotNil(t, err, path)
+			testza.AssertEqual(t, http.StatusUnauthorized, resp.StatusCode, path)
+		}
+	}
+
+	resp := doRequest(t, srv, probe{http.MethodGet, "/?" + TokenParam + "=wrong", ""}, nil)
+	testza.AssertEqual(t, http.StatusUnauthorized, resp.StatusCode)
+	testza.AssertEqual(t, 0, len(resp.Cookies()))
+}
+
+func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
+	srv := startTestServer(t, desktopOptions())
+
+	resp := doRequest(t, srv, probe{http.MethodGet, "/?panel=p1&" + TokenParam + "=" + testToken, ""}, nil)
+	testza.AssertEqual(t, http.StatusOK, resp.StatusCode)
+	cookies := resp.Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("want one cookie, got %d", len(cookies))
+	}
+	testza.AssertEqual(t, fmt.Sprintf("klados_token_%d", srv.Port()), cookies[0].Name)
+	testza.AssertEqual(t, testToken, cookies[0].Value)
+	testza.AssertEqual(t, "/", cookies[0].Path)
+	testza.AssertTrue(t, cookies[0].HttpOnly)
+	testza.AssertEqual(t, http.SameSiteLaxMode, cookies[0].SameSite)
+
+	header := http.Header{"Cookie": {tokenCookie(srv)}}
+	want := map[string]int{
+		"/healthz":                              http.StatusOK,
+		"/klados.v1.AppService/GetCapabilities": http.StatusOK,
+		"/klados.v1.EventService/Publish":       http.StatusOK,
+		"/log":                                  http.StatusNoContent,
+		"/plugins/p/index.js":                   http.StatusNotFound,
+		"/":                                     http.StatusOK,
+		"/c/ctx":                                http.StatusOK,
+	}
+	for _, p := range httpProbes {
+		resp := doRequest(t, srv, p, header)
+		testza.AssertEqual(t, want[p.path], resp.StatusCode, p.method+" "+p.path)
+	}
+	for _, path := range wsPaths {
+		resp, err := dialWS(srv, path, header)
+		testza.AssertNoError(t, err, path)
+		testza.AssertEqual(t, http.StatusSwitchingProtocols, resp.StatusCode, path)
+	}
 }
