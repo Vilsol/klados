@@ -92,6 +92,10 @@ func TestSupervisor(t *testing.T) {
 				testza.AssertLen(t, saved, 1)
 				testza.AssertTrue(t, saved[0].Enabled)
 				testza.AssertEqual(t, StatusTargetGone, h.lastSnapshot()[0].Status)
+				h.evMu.Lock()
+				perForward, _ := h.events["portforward:ctx1:f"].(ForwardSpec)
+				h.evMu.Unlock()
+				testza.AssertEqual(t, StatusTargetGone, perForward.Status)
 			},
 		},
 		{

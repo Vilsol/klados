@@ -181,7 +181,7 @@ func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
 		return ForwardSpec{}, err
 	}
 	m.ensure(ctxName, id)
-	m.publish(ctxName)
+	m.publish(ctxName, id)
 	return m.get(ctxName, id), nil
 }
 
@@ -194,7 +194,7 @@ func (m *Manager) Disable(ctxName, id string) error {
 		return err
 	}
 	m.halt(id)
-	m.publish(ctxName)
+	m.publish(ctxName, id)
 	return nil
 }
 
@@ -236,7 +236,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 	}
 	m.halt(fwd.ID)
 	m.ensure(ctxName, fwd.ID)
-	m.publish(ctxName)
+	m.publish(ctxName, fwd.ID)
 	return nil
 }
 
@@ -256,7 +256,7 @@ func (m *Manager) RemoveSavedForward(ctxName, id string) error {
 			c.PortForwards[ctxName] = filtered
 		}
 	})
-	m.publish(ctxName)
+	m.publish(ctxName, id)
 	return err
 }
 
@@ -576,7 +576,7 @@ func (m *Manager) setTarget(sup *supervisor, id string, attempt int, tgt target)
 		f.spec.PodName = tgt.pod
 		f.spec.PodPort = tgt.port
 	}); ok {
-		m.publish(ctxName)
+		m.publish(ctxName, id)
 	}
 }
 
@@ -585,7 +585,7 @@ func (m *Manager) setStatus(sup *supervisor, id string, attempt int, status Forw
 		f.spec.Status = status
 		f.spec.Error = reason
 	}); ok {
-		m.publish(ctxName)
+		m.publish(ctxName, id)
 	}
 }
 
@@ -612,7 +612,7 @@ func (m *Manager) markActive(sup *supervisor, id string, attempt, localPort int)
 			}
 		})
 	}
-	m.publish(ctxName)
+	m.publish(ctxName, id)
 }
 
 func (m *Manager) upgradeToStatefulPod(sup *supervisor, id string) {
@@ -633,16 +633,21 @@ func (m *Manager) finish(sup *supervisor, id string, status ForwardStatus, reaso
 		f.spec.Error = reason
 		f.sup = nil
 	}); ok {
-		m.publish(ctxName)
+		m.publish(ctxName, id)
 	}
 }
 
-func (m *Manager) publish(ctxName string) {
+// publish emits portforward:{ctx}:{id} for each changed forward, then the
+// context snapshot on portforward:{ctx}:updated.
+func (m *Manager) publish(ctxName string, ids ...string) {
 	if m.emitEvent == nil {
 		return
 	}
 	m.emitMu.Lock()
 	defer m.emitMu.Unlock()
+	for _, id := range ids {
+		m.emitEvent(fmt.Sprintf("portforward:%s:%s", ctxName, id), m.get(ctxName, id))
+	}
 	m.emitEvent(fmt.Sprintf("portforward:%s:updated", ctxName), m.ListForwards(ctxName))
 }
 
