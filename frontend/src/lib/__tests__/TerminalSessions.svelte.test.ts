@@ -1,0 +1,158 @@
+import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
+import {render, screen, waitFor, fireEvent, cleanup} from "@testing-library/svelte";
+
+const exec = vi.hoisted(() => ({
+  OpenExecSession: vi.fn(),
+  CloseExecSession: vi.fn(),
+}));
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/execservice.js", () => exec);
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
+  GetResource: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js", () => ({
+  Stop: vi.fn(),
+  Replace: vi.fn(),
+  Spawn: vi.fn(),
+  AttachTab: vi.fn(),
+}));
+
+vi.mock("$lib/stores/streaming.svelte", () => ({
+  streamingStore: {config: {port: 9999, token: "t", origin: "http://klados.test"}},
+}));
+
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    textarea = null;
+    element = null;
+    options = {};
+    open() {}
+    write() {}
+    writeln() {}
+    clear() {}
+    dispose() {}
+    loadAddon() {}
+    onData() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({FitAddon: class { fit() {} }}));
+vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: class {}}));
+
+import TerminalPanel from "$lib/components/panels/TerminalPanel.svelte";
+
+class FakeWebSocket {
+  static OPEN = 1;
+  static instances: FakeWebSocket[] = [];
+  readyState = 1;
+  binaryType = "";
+  closedByClient = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: {data: unknown}) => void) | null = null;
+  onclose: ((e: {code: number; reason: string}) => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor(public url: string) {
+    FakeWebSocket.instances.push(this);
+  }
+
+  send() {}
+
+  close() {
+    if (this.readyState === 3) {
+      return;
+    }
+    this.closedByClient = true;
+    this.readyState = 3;
+    queueMicrotask(() => this.onclose?.({code: 1000, reason: ""}));
+  }
+
+  serverClose(code = 1000, reason = "") {
+    this.readyState = 3;
+    this.onclose?.({code, reason});
+  }
+
+  receive(text: string) {
+    this.onmessage?.({data: new TextEncoder().encode(text).buffer});
+  }
+}
+
+function socketFor(id: string): FakeWebSocket {
+  const ws = FakeWebSocket.instances.find((w) => w.url.endsWith(`/ws/exec/${id}`));
+  if (!ws) {
+    throw new Error(`no socket for ${id}`);
+  }
+  return ws;
+}
+
+const podObj = {spec: {containers: [{name: "app"}], initContainers: []}};
+
+async function openTwoSessions() {
+  render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"}});
+  await fireEvent.click(screen.getByText("Connect"));
+  await waitFor(() => socketFor("A"));
+  await fireEvent.click(screen.getByLabelText("New terminal session"));
+  await waitFor(() => socketFor("B"));
+}
+
+function sessionTabs(): string[] {
+  return screen.getAllByLabelText("Remove session").map((x) => x.closest("button")?.textContent?.replace("×", "").trim() ?? "");
+}
+
+describe("TerminalPanel sessions", () => {
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    exec.OpenExecSession.mockReset();
+    exec.OpenExecSession.mockResolvedValueOnce("A").mockResolvedValueOnce("B");
+    exec.CloseExecSession.mockReset();
+    exec.CloseExecSession.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("removing one session leaves the other one's socket alone", async () => {
+    await openTwoSessions();
+
+    await fireEvent.click(screen.getAllByLabelText("Remove session")[0]);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(socketFor("A").closedByClient).toBe(true);
+    expect(socketFor("B").closedByClient).toBe(false);
+    expect(exec.CloseExecSession).toHaveBeenCalledTimes(1);
+    expect(exec.CloseExecSession).toHaveBeenCalledWith("A");
+    expect(sessionTabs()).toHaveLength(1);
+  });
+
+  it("a session that ends on the server stays open with a message and does not end the others", async () => {
+    await openTwoSessions();
+    socketFor("A").receive("$ ");
+
+    socketFor("A").serverClose();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(socketFor("B").closedByClient).toBe(false);
+    expect(sessionTabs()).toHaveLength(2);
+    expect(screen.getByRole("status").textContent).toMatch(/session ended/i);
+  });
+
+  it("a session that closes before any output explains the likely cause instead of vanishing", async () => {
+    exec.OpenExecSession.mockReset();
+    exec.OpenExecSession.mockResolvedValueOnce("A");
+    render(TerminalPanel, {props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"}});
+    await fireEvent.click(screen.getByText("Connect"));
+    await waitFor(() => socketFor("A"));
+
+    socketFor("A").serverClose(1011, "exec failed");
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/before any output/i));
+    expect(screen.getByRole("status").textContent).toContain("exec failed");
+    expect(sessionTabs()).toHaveLength(1);
+  });
+});

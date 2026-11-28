@@ -10,7 +10,7 @@
   let { sessionID, streamingConfig, ondisconnect, useWebGL, onSetShortcutMode, fontSize = 13, onclear }: {
     sessionID: string
     streamingConfig: StreamingConfig
-    ondisconnect?: () => void
+    ondisconnect?: (info: { code: number; reason: string; receivedData: boolean }) => void
     useWebGL?: boolean
     onSetShortcutMode?: (mode: string) => void
     fontSize?: number
@@ -85,15 +85,17 @@
     sendResizeRef = sendResize
     ws.onopen = () => sendResize()
 
+    let receivedData = false
     ws.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer) {
+        receivedData = true
         term.write(new Uint8Array(e.data))
       }
     }
 
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       term.writeln('\r\n[session closed]')
-      ondisconnect?.()
+      ondisconnect?.({ code: e.code, reason: e.reason, receivedData })
     }
 
     ws.onerror = () => term.writeln('\r\n[connection error]')

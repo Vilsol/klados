@@ -174,6 +174,7 @@
     container: string;
     shell: string;
     clearFn?: () => void;
+    closedMessage?: string;
   }
 
   const containers = $derived<KubernetesResource[]>([
@@ -209,7 +210,9 @@
     const _name = name;
     return () => {
       for (const s of sessions) {
-        CloseExecSession(s.id);
+        if (!s.closedMessage) {
+          CloseExecSession(s.id);
+        }
       }
       sessions = [];
       activeIdx = 0;
@@ -251,16 +254,35 @@
     if (idx < 0) {
       return;
     }
-    CloseExecSession(id);
+    if (!sessions[idx].closedMessage) {
+      CloseExecSession(id);
+    }
     sessions = sessions.filter((s) => s.id !== id);
     if (activeIdx >= sessions.length) {
       activeIdx = Math.max(0, sessions.length - 1);
     }
   }
 
+  function markClosed(id: string, info: {code: number; reason: string; receivedData: boolean}) {
+    const idx = sessions.findIndex((s) => s.id === id);
+    if (idx < 0) {
+      return;
+    }
+    let message = info.receivedData
+      ? "Session ended."
+      : "Session ended before any output. The shell may not exist in this container, or exec may not be permitted.";
+    if (info.reason) {
+      message += ` (${info.reason})`;
+    }
+    CloseExecSession(id);
+    sessions[idx] = {...sessions[idx], closedMessage: message};
+  }
+
   onDestroy(() => {
     for (const s of sessions) {
-      CloseExecSession(s.id);
+      if (!s.closedMessage) {
+        CloseExecSession(s.id);
+      }
     }
   });
 </script>
@@ -328,7 +350,7 @@
 
       <!-- Session tabs -->
       <div class="flex items-center gap-1 flex-1 overflow-x-auto">
-        {#each sessions as s, i}
+        {#each sessions as s, i (s.id)}
           <button
             type="button"
             onclick={() => activeIdx = i}
@@ -337,7 +359,7 @@
                 ? 'border-accent text-accent bg-accent/10'
                 : 'border-border text-muted hover:bg-surface-hover'}"
           >
-            <span>{s.shell}:{s.container}</span>
+            <span class:line-through={!!s.closedMessage}>{s.shell}:{s.container}</span>
             <span
               role="button"
               tabindex="0"
@@ -394,15 +416,22 @@
 
     <!-- Terminal layers: all mounted, active one visible -->
     <div class="relative flex-1 overflow-hidden">
-      {#each sessions as session, i}
-        <div class="absolute inset-0" class:invisible={i !== activeIdx}>
-          <Terminal
-            sessionID={session.id}
-            streamingConfig={streamingStore.config}
-            fontSize={sessionStore.terminalFontSize}
-            onclear={(fn: () => void) => { sessions[i] = { ...sessions[i], clearFn: fn } }}
-            ondisconnect={() => removeSessionById(session.id)}
-          />
+      {#each sessions as session, i (session.id)}
+        <div class="absolute inset-0 flex flex-col" class:invisible={i !== activeIdx}>
+          {#if session.closedMessage}
+            <div role="status" class="shrink-0 px-3 py-1.5 text-xs border-b border-border bg-surface text-muted">
+              {session.closedMessage}
+            </div>
+          {/if}
+          <div class="flex-1 min-h-0">
+            <Terminal
+              sessionID={session.id}
+              streamingConfig={streamingStore.config}
+              fontSize={sessionStore.terminalFontSize}
+              onclear={(fn: () => void) => { sessions = sessions.map((s) => (s.id === session.id ? {...s, clearFn: fn} : s)) }}
+              ondisconnect={(info: {code: number; reason: string; receivedData: boolean}) => markClosed(session.id, info)}
+            />
+          </div>
         </div>
       {/each}
     </div>
