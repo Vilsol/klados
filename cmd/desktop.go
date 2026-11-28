@@ -11,6 +11,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/Vilsol/slox"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
@@ -171,12 +172,18 @@ func desktopMain(assets embed.FS) error {
 
 	desktop := &wailsDesktop{app: app, hub: hub, token: rand.Text()}
 
+	authToken := desktop.token
+	if os.Getenv("KLADOS_DISABLE_AUTH_TOKEN") == "1" {
+		authToken = ""
+		slox.Warn(ctx, "KLADOS_DISABLE_AUTH_TOKEN=1: the loopback API accepts requests without the per-launch token; any local process can reach it")
+	}
+
 	srv := server.New(ctx, hub, deps, server.Options{
 		Addr:         "127.0.0.1:0",
 		Assets:       staticAssets,
 		Desktop:      desktop,
 		LoopbackOnly: true,
-		AuthToken:    desktop.token,
+		AuthToken:    authToken,
 		// Set by `wails3 dev`; routes the frontend through Vite for HMR
 		// while the API stays same-origin on the local server.
 		DevServerURL: os.Getenv("FRONTEND_DEVSERVER_URL"),
