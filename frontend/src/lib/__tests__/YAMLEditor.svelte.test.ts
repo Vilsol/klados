@@ -239,3 +239,43 @@ describe("hosts guard unsaved YAML edits", () => {
     bottomPanelStore.tabs = [];
   });
 });
+
+describe("YAMLEditor link handling", () => {
+  function click(el: Element): MouseEvent {
+    const ev = new MouseEvent("click", {bubbles: true, cancelable: true});
+    el.dispatchEvent(ev);
+    return ev;
+  }
+
+  it("leaves links elsewhere in the app alone", () => {
+    const onOpenUrl = vi.fn();
+    renderEditor({onOpenUrl});
+    const link = document.createElement("a");
+    link.href = "#/c/ctx/core.v1.pods";
+    link.textContent = "Pods";
+    document.body.appendChild(link);
+
+    const ev = click(link);
+
+    expect(ev.defaultPrevented).toBe(false);
+    expect(onOpenUrl).not.toHaveBeenCalled();
+    link.remove();
+  });
+
+  it("routes external links in editor tooltips through onOpenUrl", () => {
+    const onOpenUrl = vi.fn();
+    renderEditor({onOpenUrl});
+    const tooltip = document.createElement("div");
+    tooltip.className = "cm-tooltip";
+    const link = document.createElement("a");
+    link.href = "https://kubernetes.io/docs/";
+    tooltip.appendChild(link);
+    document.body.appendChild(tooltip);
+
+    const ev = click(link);
+
+    expect(ev.defaultPrevented).toBe(true);
+    expect(onOpenUrl).toHaveBeenCalledWith("https://kubernetes.io/docs/");
+    tooltip.remove();
+  });
+});

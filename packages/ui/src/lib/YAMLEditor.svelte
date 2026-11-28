@@ -139,7 +139,8 @@
 
   function handleDocClick(e: MouseEvent) {
     const a = (e.target as Element).closest('a')
-    if (a?.href) {
+    if (!a || !(a.closest('.cm-tooltip') || container.contains(a))) return
+    if (a.protocol === 'http:' || a.protocol === 'https:') {
       e.preventDefault()
       onOpenUrl?.(a.href)
     }
