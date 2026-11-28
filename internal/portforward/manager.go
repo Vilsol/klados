@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -353,9 +354,7 @@ func (m *Manager) DisconnectContext(ctxName string) {
 		}
 	}
 	m.mu.Unlock()
-	for _, id := range ids {
-		m.halt(id)
-	}
+	m.haltAll(ids)
 	m.publish(ctxName)
 }
 
@@ -383,9 +382,7 @@ func (m *Manager) StopAll() {
 		ids = append(ids, id)
 	}
 	m.mu.Unlock()
-	for _, id := range ids {
-		m.halt(id)
-	}
+	m.haltAll(ids)
 }
 
 func (m *Manager) Cfg() *config.Config {
@@ -439,6 +436,16 @@ func (m *Manager) halt(id string) {
 	case <-time.After(m.stopTimeout):
 		slox.Warn(m.ctx, "port-forward did not stop in time", "id", id)
 	}
+}
+
+// haltAll stops the supervisors in parallel, so stuck tunnels share one
+// stopTimeout instead of adding up.
+func (m *Manager) haltAll(ids []string) {
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Go(func() { m.halt(id) })
+	}
+	wg.Wait()
 }
 
 func (m *Manager) lockID(id string) (unlock func()) {

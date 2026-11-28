@@ -312,6 +312,10 @@ it:
   `waiting` (cluster not connected), `target-gone`, `failed` (cannot work as
   configured, e.g. a Service without a selector). Disabled forwards are
   `stopped`.
+- **Stopping is prompt**: `spdy.NewDialer` sends its upgrade request without a
+  context, so a dial hanging on a dead network ignored cancellation. The tunnel
+  uses its own dialer that binds the request to the tunnel's context, and
+  disconnect and shutdown stop all of a context's forwards in parallel.
 - **Stop disables** the saved forward; it stays stopped across reconnects and
   restarts until started again. Remove stops it and deletes it.
 
