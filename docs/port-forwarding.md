@@ -333,6 +333,20 @@ it:
 - **Stop disables** the saved forward; it stays stopped across reconnects and
   restarts until started again. Remove stops it and deletes it.
 
+Known limitations:
+
+- **Pods are re-resolved only when a tunnel drops.** Tilt watches pods; we
+  do not yet. A Service or workload forward that landed on a Running but not
+  Ready pod (the only candidate at the time) stays there after a Ready pod
+  appears, until the tunnel drops. Watching will build on the server-side
+  object cache.
+- **No per-tunnel liveness check.** A half-open tunnel is caught through the
+  cluster health monitor (see recovery above). One that dies while the probe
+  keeps passing, which needs the SPDY connection's path to fail but not the
+  probe's, stays `active` until the kernel times the socket out. client-go
+  offers no portable hook to the tunnel's connection: closing that gap means
+  a per-OS socket timeout (`TCP_USER_TIMEOUT` on Linux) on the SPDY dialer.
+
 ## Summary
 
 | Concern | Approach |
