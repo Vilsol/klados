@@ -7,7 +7,7 @@
   import {paths} from "$lib/paths";
   import {onDestroy} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {ListForwards, StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
+  import {StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
   import {portForwardStore} from "$lib/stores/portforward.svelte";
   import {statusTone} from "$lib/utils/portforward";
   import {GetPluginSidebarEntries} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
@@ -136,17 +136,6 @@
     expandedNodes = next;
   }
 
-  interface ForwardSpec {
-    id: string;
-    contextName: string;
-    targetName: string;
-    localPort: number;
-    remotePort: number;
-    status: string;
-    podName: string;
-    error: string;
-  }
-
   interface PluginSidebarEntry {
     category: string;
     label: string;
@@ -155,7 +144,6 @@
     plugin: string;
   }
 
-  let forwards = $state<ForwardSpec[]>([]);
   let pluginEntries = $state<PluginSidebarEntry[]>([]);
 
   async function loadPluginEntries() {
@@ -167,19 +155,10 @@
     }
   }
 
-  async function loadForwards() {
-    if (!ctx) {
-      return;
-    }
-    try {
-      const result = await ListForwards(ctx);
-      forwards = (result ?? []) as ForwardSpec[];
-    } catch {
-      // ignore
-    }
-  }
-
   const ctx = $derived(clusterStore.activeContext);
+  // Read from the store, which keys each list by its context: a list fetched
+  // here could land after a switch and overwrite the new context's forwards.
+  const forwards = $derived(ctx ? (portForwardStore.byContext[ctx] ?? []) : []);
 
   function handleDiscovery(resources: APIResource[]) {
     const gvrs = new Set(resources.map((r) => r.gvr));
@@ -244,24 +223,18 @@
         })
         .catch((e) => log.warn("ListAPIResources failed", {error: String(e)}));
 
-      loadForwards();
       const ctxAtSub = ctx;
-      const onUpdated = Events.On(`portforward:${ctx}:updated`, () => {
-        loadForwards();
-      });
-      // Reconcile on refocus as a safety net: the `updated` event is only a
-      // hint to re-list, so recover if one was missed while backgrounded.
+      // Reconcile on refocus as a safety net in case an event was missed
+      // while backgrounded.
       const onVisible = () => {
         if (document.visibilityState === "visible" && clusterStore.activeContext === ctxAtSub) {
-          loadForwards();
+          portForwardStore.reload(ctxAtSub);
         }
       };
       document.addEventListener("visibilitychange", onVisible);
-      // Keeps the store subscribed for the active context so it can toast when a forward ends.
       const releaseStore = portForwardStore.subscribe(ctx);
       unsubPF = () => {
         releaseStore.then((release) => release());
-        onUpdated();
         document.removeEventListener("visibilitychange", onVisible);
       };
     }
@@ -279,17 +252,10 @@
   });
 
   async function stopForward(id: string) {
-    // Optimistically remove from the sidebar so the click is visually
-    // immediate. A trailing `portforward:{ctx}:updated` event from the
-    // backend's StatusStopped emission would otherwise race with our
-    // post-stop refresh and momentarily re-add the entry.
-    forwards = forwards.filter((f) => f.id !== id);
     try {
       await StopForward(id);
-      await loadForwards();
       notificationStore.success("Port forward stopped");
     } catch (e: unknown) {
-      await loadForwards();
       notificationStore.error("Failed to stop port forward", unwrapError(e));
     }
   }
