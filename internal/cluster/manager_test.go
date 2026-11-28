@@ -341,6 +341,24 @@ func TestConcurrentAccess(t *testing.T) {
 	wg.Wait()
 }
 
+func TestManager_ConnectHookRunsOncePerConnection(t *testing.T) {
+	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+
+	var got []string
+	m.OnConnect(func(name string) { got = append(got, name) })
+
+	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+	testza.AssertEqual(t, []string{"test-context"}, got)
+
+	testza.AssertNoError(t, m.Disconnect("test-context"))
+	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+	testza.AssertEqual(t, []string{"test-context", "test-context"}, got)
+	testza.AssertNoError(t, m.DisconnectAll())
+}
+
 func TestManager_DisconnectHook(t *testing.T) {
 	m := NewManager(func(string, any) {}, nil, context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
