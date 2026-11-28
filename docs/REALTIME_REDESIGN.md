@@ -798,6 +798,14 @@ A synthetic Source (same package as the real one, fed by a generator instead of 
 
 These change the design; I have not assumed answers.
 
+**Answered by the owner on 2026-11-29:**
+
+- **Question 1:** yes, migrate to connect-go v2. The owner agreed to the recommendation as asked (depend on `connect-bidi-web`, pinned exactly, behind one seam, with contract tests); vendoring a fork was not requested.
+- **Question 2:** yes, change the plugin list column contract to `{value, inputs, ref, ctx}` with opt-in `needsObject`, now.
+- **Question 3:** yes, plugin enrichers become asynchronous and write to `plugins.<name>`. This supersedes the earlier "chain in load order, last writer wins" rule for enricher field collisions.
+
+Questions 4 to 12 are still open.
+
 1. **connect-go v2 and the dependency.** Migrating to connect-go v2 is required for any Connect bidi RPC over a WebSocket. Do you accept that? And do you prefer depending on `connect-bidi-web` pinned, or vendoring a fork into the repo from the start?
 2. **Plugin list columns.** May plugin column components switch from receiving the full `resource` to `{value, inputs, ref, ctx}` with an opt-in `needsObject` for visible rows? This breaks existing plugin columns.
 3. **Plugin enrichers.** Is it acceptable that they become asynchronous (their cells fill in after the row appears) and write to `plugins.<name>` instead of merging into the object?
