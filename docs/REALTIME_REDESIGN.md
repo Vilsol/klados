@@ -1,0 +1,847 @@
+# Realtime list and watch redesign
+
+Status: proposal for owner review. Nothing here is implemented.
+Date: 2026-11-29. Baseline: branch `audit/wave-3` (`c3758c4`, "Merge audit/phase-0: safety fixes and CI gate").
+
+This document replaces how klados gets Kubernetes objects from the cluster onto the screen and keeps them current. It is written for someone who has not read the audit in `docs/audit/` (which is gitignored). Section 1 restates the problem; everything after it is the proposal.
+
+Words used throughout:
+
+| Term | Meaning |
+|---|---|
+| Source | Something that keeps a set of objects current: a client-go reflector against the API server, or a virtual producer (Helm releases, port-forwards). |
+| Store | The server-side cache a Source fills: one compact Record per object. |
+| Record | What the server keeps per object: identity, the computed column values ("cells"), and the stripped object bytes. |
+| Projection | Turning an object into cells: Go enrichers, then CEL column expressions. |
+| View | One client's query over a Store: kind, namespaces, filter, sort. It owns an ordered index of matching Records. |
+| Window | The slice of a View the client can currently see (for example rows 4,800 to 5,000). |
+| Session | One bidirectional Connect stream per browser window or pop-out, carrying every view, object watch and topic subscription of that window. |
+
+---
+
+## Contents
+
+1. [The problem](#1-the-problem)
+2. [Fixed decisions and goals](#2-fixed-decisions-and-goals)
+3. [Scale: measurements and what breaks where](#3-scale-measurements-and-what-breaks-where)
+4. [The new shape](#4-the-new-shape)
+5. [Server-side cache](#5-server-side-cache)
+6. [Columns, enrichers, filtering and sorting on the server](#6-columns-enrichers-filtering-and-sorting-on-the-server)
+7. [The Session protocol](#7-the-session-protocol)
+8. [Transport: connect-bidi-web or our own adapter](#8-transport-connect-bidi-web-or-our-own-adapter)
+9. [Every other consumer of watch events](#9-every-other-consumer-of-watch-events)
+10. [Frontend consequences](#10-frontend-consequences)
+11. [Security and multi-client correctness](#11-security-and-multi-client-correctness)
+12. [What gets deleted](#12-what-gets-deleted)
+13. [Migration path](#13-migration-path)
+14. [Testing](#14-testing)
+15. [Limits of this design](#15-limits-of-this-design)
+16. [Alternatives considered and rejected](#16-alternatives-considered-and-rejected)
+17. [Risks and what I am least sure of](#17-risks-and-what-i-am-least-sure-of)
+18. [Questions for the owner](#18-questions-for-the-owner)
+19. [Implementation plan](#19-implementation-plan)
+20. [Appendix: how the numbers were measured](#20-appendix-how-the-numbers-were-measured)
+
+---
+
+## 1. The problem
+
+### 1.1 How a list works today
+
+```
+ResourceListPage
+  ResourceStore.start()
+    Events.On("watch:{ctx}:{gvr}:{ns}")      -> transport shim adds topic, reopens one Subscribe server-stream
+    ListResourcesWithVersion() unary RPC      -> whole list, every object, JSON
+    StartWatch(rv) unary RPC                  -> WatchManager starts a hand-rolled watch loop (or no-op if one exists)
+  WatchManager: Watch() loop, Go enrichers mutate each object, strip managedFields, Hub.Emit(topic, {type, object})
+  Hub: per-subscriber queue, 75 ms coalescing window, Connect server-stream EventService.Subscribe
+  wails-runtime.ts shim: one stream for all topics, swapped make-before-break when the topic set changes
+  ResourceStore.applyPending(): rebuild a Map of all items, new array per batch
+  ResourceList.svelte: filter, then evaluate the sort column's CEL per row, then TanStack Virtual
+```
+
+Files: `internal/watcher/manager.go`, `internal/server/hub.go`, `internal/server/events_handler.go`, `frontend/src/lib/transport/wails-runtime.ts`, `frontend/src/lib/stores/resource.svelte.ts`, `frontend/src/lib/components/ResourceList.svelte`.
+
+### 1.2 Why updates arrive "sometimes, chaotically" and deleted pods linger
+
+The audit found these defects. Each one is enough on its own to leave a deleted object on screen forever, because nothing ever sends another event for an object that is gone.
+
+| Defect | Mechanism | Where |
+|---|---|---|
+| Topic-set change drops events | Changing which topics a window listens to swaps the stream; whatever the old subscriber held in its 75 ms coalescing buffer is discarded. Measured in Chromium: 810 of 3,599 events lost with a topic change every 300 ms. Opening the pod drawer, switching rows and navigating all change the topic set. | `wails-runtime.ts:71-112`, `hub.go:182-236` |
+| List and watch are not ordered | The list and the watch are separate RPCs with no shared clock. If the watch for that key already runs (back-navigation within 30 s, Refresh, a second window), events newer than the list can arrive before the list response and get overwritten by it. A `DELETED` lost that way is lost for good. | `resource.svelte.ts:81-133`, `manager.go:125-131` |
+| Reconnects never re-list | Any stream interruption (sleep, Wi-Fi change, overflow) silently resubscribes; nothing re-lists. The `:resync` signal is emitted once and lost if nobody is subscribed at that instant. | `wails-runtime.ts:104-109`, `manager.go:227-244` |
+| Watches are not reference counted | One consumer's `StopWatch` tears the shared watch down 30 s later for everyone, including other windows. Closed tabs never stop theirs. | `manager.go:114-131`, `:312-339` |
+| A throwing callback breaks the stream | One exception in any subscriber callback (including plugin code) tears down the shared stream and leaks a connection; five of them exhaust HTTP/1.1's six connections and hang the app. | `wails-runtime.ts:90-109` |
+| Watch errors loop or go silent | Non-410 errors re-watch with zero backoff (86k to 129k `Watch()` calls in 500 ms measured); 403 or 404 retry every 5 s forever while the list looks live. | `manager.go:219-278` |
+
+There are more (no heartbeat, unbounded byte sizes, Helm's snapshot bracket having no consumer, watches started with resource version `""` never reconciling deletes), but the table is the core. These are not independent bugs to patch one by one. They all come from the same split: the snapshot (a list RPC), the deltas (a pub/sub topic), the lifetime (two more RPCs) and the client's copy (a store in the webview) each have their own timing and nothing ties them together.
+
+### 1.3 Why patching is not enough
+
+Even with every defect fixed, two structural limits remain:
+
+- **The webview holds every object.** Every list ships every full object as JSON to the webview, which keeps them in a Svelte `$state` array (deep-proxied), rebuilds a Map of all of them per event batch, and re-sorts all of them per batch when a sort is active. Section 3 shows that this stops being workable somewhere between 10k and 50k objects and is impossible at 100k.
+- **Columns are computed per cell in the webview by cel-js**, while descriptors are validated by cel-go on the server. The two engines disagree: three built-in expressions already render blank under cel-js (`spec.names.shortNames.join(', ')`, `string(spec.attachRequired)`, `involvedObject.kind + '/' + involvedObject.name`), and every failure is swallowed into an empty cell (`frontend/src/lib/registry/index.ts:343-366`). Sorting by a CEL column means evaluating it for every row on every batch.
+
+---
+
+## 2. Fixed decisions and goals
+
+Decided by the owner, not reopened here:
+
+1. Redesign rather than patch.
+2. Design for very large clusters; the webview cannot be where every object lives.
+3. No Kubernetes Table API for lists. Columns stay CEL expressions over the object, fed by Go and Wasm enrichers, rendered by frontend renderers, all plugin-extensible.
+4. The transport is a Connect bidirectional-streaming RPC defined in proto, carried over a WebSocket. No hand-rolled message protocol. Flow control is explicit because a WebSocket tells the server nothing about how fast the page is.
+5. Desktop is the primary product; `klados serve` is experimental. Pop-out windows are separate clients of the same server, so multi-client correctness matters. The new transport sits behind `requireToken` and `loopbackOnly`.
+6. Plugins run untrusted code and must not be able to stall or crash the list path.
+
+Goals that follow from these:
+
+- **Correct by construction.** A list on screen is always a state the server's cache actually had, never a merge of a list and some events. A reconnect is a fresh state, not a replay.
+- **Constant webview cost.** The webview holds the visible rows plus overscan, regardless of cluster size.
+- **One CEL engine.** cel-go on the server evaluates every list column, filter and sort key.
+- **Bounded everything.** Memory per cache, bytes in flight per window, time per plugin call, queue length per consumer.
+- **The ingest path never waits for a client or a plugin.** A slow window or a looping plugin cannot slow down how fast the server follows the cluster.
+- **Health is visible.** Each list knows whether it is live, syncing, relisting, forbidden, unsupported or disconnected, and says so.
+
+---
+
+## 3. Scale: measurements and what breaks where
+
+### 3.1 Measured numbers
+
+All measurements use a synthetic but realistic Deployment pod: 2 containers, env vars, probes, a projected service-account volume, 5 conditions, 2 container statuses and 3 `managedFields` entries. It is 7.9 KB of JSON as the API server returns it (real pods range roughly 4 to 15 KB). Go 1.26, `k8s.io/apimachinery` v0.36.1, `cel-go` v0.27.0, 12-core Linux machine. Method and caveats are in the [appendix](#20-appendix-how-the-numbers-were-measured).
+
+**Memory per pod in different forms** (Go heap after GC, 100,000 pods):
+
+| Form | Bytes per pod | 10k pods | 100k pods |
+|---|---:|---:|---:|
+| Raw JSON as received | 8,216 | 82 MB | 822 MB |
+| `unstructured.Unstructured`, full | 53,831 | 538 MB | 5.4 GB |
+| `unstructured`, managedFields stripped, enriched (what today's watch emits) | 29,815 | 298 MB | 3.0 GB |
+| Typed `corev1.Pod`, stripped | 10,899 | 109 MB | 1.1 GB |
+| Stripped object as JSON bytes | 4,888 | 49 MB | 489 MB |
+| Row record only (10 cells, labels, interned strings) | 878 | 9 MB | 88 MB |
+| **Row record + stripped JSON bytes (proposed default)** | **5,766** | **58 MB** | **577 MB** |
+| Row record + stripped JSON, deflate with a shared dictionary | 2,950 | 30 MB | 295 MB |
+
+The map-of-maps form costs 6.8 times the JSON it came from. Holding `unstructured` objects in a server cache, the obvious first idea, needs 3 GB for 100k pods. That alone decides the Record format.
+
+**CPU per pod:**
+
+| Step | Time per pod |
+|---|---:|
+| Decode JSON into `unstructured` (one goroutine) | 68 µs (103 µs with a large retained heap) |
+| Same, spread over 12 goroutines (effective) | 24 µs |
+| Decode typed `corev1.Pod` from protobuf, for comparison | 8 µs |
+| Strip `managedFields` | 0.5 µs |
+| Marshal stripped object back to JSON | 48 µs |
+| Pod enricher (equivalent of `PodEnricher`) | 17 µs |
+| cel-go, all 10 pod columns, compiled programs | 3.1 to 3.9 µs |
+| cel-go, one non-trivial expression (`filter`, map index) | 2.8 to 4.9 µs |
+| Inflate one dictionary-compressed object | 47 µs |
+
+**Operations over 100k rows:**
+
+| Operation | Time |
+|---|---:|
+| Full sort by name (string, UID tie-break) | 49 to 64 ms |
+| Full sort by restart count (int) | 35 to 54 ms |
+| Full sort by node (low-cardinality string) | 44 to 86 ms |
+| Move one changed row to its new sorted position | 8.5 µs |
+| Filter scan: label equality and name substring | 25 ms |
+| One window of 100 rows, 10 cells, as JSON | 20 KB |
+
+**Today's path, for contrast:**
+
+| Step | 10k pods | 50k pods | 100k pods |
+|---|---:|---:|---:|
+| Go: marshal the stripped list for `ListResources` | ~0.5 s (extrapolated) | ~2.7 s (extrapolated) | 5.4 s |
+| Bytes sent to the webview | 49 MB (extrapolated) | 245 MB (extrapolated) | 490 MB |
+| V8 `JSON.parse` of that list (Node 25, stand-in for the webview) | 132 ms | 877 ms | 2.55 s |
+| V8 heap for the parsed list | 18 MB | 88 MB | 177 MB |
+| Rebuild the keyed Map per event batch (today's `applyPending`) | 20 ms | 52 ms | 79 ms |
+
+The V8 heap figures are optimistic: the synthetic pods all share one shape, which V8 stores compactly, and Svelte's deep `$state` proxies are not included. WebKitGTK (JavaScriptCore), the Linux desktop webview, was not measured.
+
+### 3.2 What breaks at each size, today and after this design
+
+| Objects of one kind | Today | This design |
+|---|---|---|
+| 1k | Works, apart from the correctness defects in section 1. | Trivial. |
+| 10k | Each list is 49 MB of JSON and a 130 ms parse that blocks the main thread; each event batch costs 20 ms of Map rebuild plus a CEL re-sort, roughly 13 batches a second under churn. Usable but janky; the correctness defects get more likely as batches grow. | Server cache about 58 MB. Cold sync about 1 s and full re-sort 4 to 6 ms (both extrapolated from the 100k runs). Webview holds about 300 rows. |
+| 100k | Not usable: 5.4 s to marshal, 490 MB over loopback, 2.5 s main-thread parse, 80 ms per batch. The hub's per-subscriber backlog (16,384 events) overflows during any rollout and the store silently goes stale. | Server cache about 577 MB (88 MB in rows-only mode). Cold sync 7 to 10 s, dominated by single-goroutine JSON decode and by moving ~790 MB from the API server; the UI shows progress and partial rows meanwhile. Full re-sort 35 to 65 ms, only on query change or very large bursts; ordinary changes cost 8.5 µs each. Webview unchanged. |
+| 1M | Impossible. | At the edge. Rows-only mode about 0.9 GB plus 8 MB of index per open sort. The real limits move elsewhere: ~8 GB transferred from the API server per cold list, 70 to 100 s of decode, and a LIST that is itself a burden on the cluster. Supported only with explicit opt-in (section 15). |
+
+### 3.3 Memory budget
+
+Proposed defaults for the desktop build, all configurable:
+
+- **Per-object cost estimate** = Record overhead + cells + stored object bytes. The Store tracks the sum exactly (lengths of byte slices plus a fixed per-cell estimate).
+- **Global cache budget: 1 GiB** across all Stores of all clusters. 1 GiB holds roughly 180k pods in the default form, or 1.2M in rows-only form.
+- When a new or growing Store would exceed the budget: first evict Stores that have no subscribers (least recently used first), then switch the largest Stores to **rows-only mode** (drop stored object bytes; the drawer and detail page fall back to `GetResource`; adding a new column then needs a relist, see section 6.3). If still over budget, refuse new Stores with a `RESOURCE_EXHAUSTED` view status that the list shows as "Too large to cache; narrow the namespace selection".
+- Views add 8 bytes per matching row per sort index. Ten open sorted views over 100k rows is 8 MB.
+
+---
+
+## 4. The new shape
+
+```
+ Kubernetes API server
+        |  WatchList (sendInitialEvents) or paginated LIST, then WATCH with bookmarks
+        v
+ Source  (one per cluster x GVR x scope, shared by every window)
+   client-go cache.Reflector  ->  ingest pipeline:
+     decode (reflector goroutine) -> strip -> worker pool: Go enrichers, CEL cells, serialize
+        v
+ Store   (Records: identity + cells + stripped object bytes; Replace() diffs => deletes are never lost)
+        |  non-blocking "these keys changed" notifications
+        v
+ View    (per query: namespaces, filter, sort -> ordered index of Records; facets; total count)
+        |  coalescing tick (~50 ms) + byte credits from the client
+        v
+ Session (one Connect bidi stream per window, over WebSocket, behind requireToken + loopbackOnly)
+        |  window state: ordered row ids + changed rows + total + status
+        v
+ Frontend ViewStore  ->  TanStack Virtual (count = total, rows fetched by window)
+```
+
+The main changes from today, and why:
+
+1. **The server owns the snapshot.** A View is computed from the Store, and the Store is fed by a reflector that already serialises "list, then watch from that list's resource version" correctly. The frontend never lists and never starts a watch. The list/watch race cannot happen because there is only one copy of the data whose ordering matters.
+2. **State, not events, goes to the client.** The server sends "this is what rows 4,800 to 5,000 look like now", not "pod X was modified". State can be coalesced (only the newest matters), resent after a reconnect, and dropped while the client is slow, with no correctness cost. Event streams can do none of these.
+3. **Lifetime follows subscribers.** A Source runs while some View, object watch or internal consumer needs it, plus a grace period. Closing a window ends its Session, which releases its subscriptions. Nothing has to remember to call `StopWatch`.
+4. **One stream per window, with in-band subscribe and acknowledge.** Adding a view or topic is a message on the existing stream. There is no stream swap and therefore no gap.
+5. **Columns are computed once, on change, on the server.** Sorting and filtering use those precomputed cells.
+
+---
+
+## 5. Server-side cache
+
+### 5.1 What watches the cluster
+
+**Decision: client-go `cache.Reflector` (not a `SharedIndexInformer`), feeding a klados Store that implements `cache.ReflectorStore` and `cache.TransformingStore`.**
+
+What the reflector gives us, verified in `k8s.io/client-go@v0.36.1/tools/cache/reflector.go`:
+
+- **Streaming initial list (WatchList).** The `WatchListClient` client feature gate defaults to on from 1.35 (`features/known_features.go:141-144`). The reflector then opens a watch with `sendInitialEvents=true` and `resourceVersionMatch=NotOlderThan` (`reflector.go:851-857`), so a 100k-object collection arrives one object at a time instead of as one giant list response that would be decoded all at once. If the API server does not support it, the reflector falls back to a paginated list. The ListerWatcher has to be wrapped with `cache.ToListWatcherWithWatchListSemantics` (`listwatch.go:157`), otherwise the reflector disables WatchList (`reflector.go:361-367`).
+- **The transform runs during the initial stream too.** In WatchList mode the reflector collects objects into a temporary store and applies our store's transformer to each one (`reflector.go:831-835`). The full `unstructured` object never accumulates; only our compact Record does.
+- **Replace on (re)list.** After the initial sync and after every relist (including after `410 Gone`), the reflector calls `Store.Replace(allObjects, rv)`. Our Replace diffs against what it holds and removes every object that is no longer there. This is the fix for lingering pods: a delete missed for any reason is reconciled at the next relist.
+- Bookmarks (`AllowWatchBookmarks: true`), randomised watch timeouts (minimum 5 minutes), resume from the last seen resource version, relist on 410 or "too large resource version", jittered exponential backoff (configurable through `ReflectorOptions.Backoff`).
+
+Why not a `SharedIndexInformer`: its DeltaFIFO and per-handler processor queues duplicate what our Store and Views do, the per-handler buffers are unbounded, and the stored type must satisfy `meta.Accessor`. The raw reflector is the part we need. The cost: a raw `Reflector` has no public way to set a watch error handler (the field `watchErrorHandler` is unexported and only the informer sets it), so we observe errors by **wrapping the ListerWatcher**: our List and Watch functions see every 403, 404 and 410, and our wrapped `watch.Interface` sees every `watch.Error` event. That wrapper is where Source health (section 7.6) comes from. One detail: the temporary store in WatchList mode keys objects with `DeletionHandlingMetaNamespaceKeyFunc`, so the Record type must satisfy `metav1.ObjectMetaAccessor` (a small embedded `ObjectMeta` with name, namespace, UID and resource version is enough).
+
+**Ingest pipeline.** The reflector decodes on one goroutine, and decode is the largest per-object cost (68 µs). Everything after decode is moved off that goroutine:
+
+```
+reflector goroutine: decode JSON -> transform(): strip managedFields etc., wrap as a pending Record
+   -> bounded worker pool, sharded by object key (same key always on the same worker, so per-key order holds):
+        Go enrichers -> CEL cells -> serialize stripped bytes -> commit to Store
+   -> Store.Replace() waits for the pool to drain before diffing
+```
+
+At 100k pods this is about 7 s of serial decode plus about 0.6 s of parallel work, against roughly 6 s just to move 790 MB from the API server at 1 Gbit/s. When the pool's queue is full the transform blocks, which slows the reflector, which applies TCP backpressure to the API server. Memory during sync stays bounded.
+
+**Progressive first paint.** Because the transform sees every object during the initial stream, the Store can publish "provisional" Records to Views while the Source is still `SYNCING`. The list fills in as data arrives and shows "Syncing 43,120 objects..." instead of a blank page for 10 s. The final Replace reconciles. This is optional for the first implementation.
+
+**Later optimisation, not in scope:** typed protobuf decoding for the few hot built-in kinds (pods, events, nodes, replicasets) cuts decode from 68 µs to 8 µs per pod. CRDs stay JSON. This splits code paths, so it should wait until measurements on real clusters justify it.
+
+**Virtual Sources.** Helm releases (`internal/helm/watch.go`) already produce snapshot-plus-delta; they become a Source that calls the same Store methods (`Replace` for a snapshot, `Upsert` and `Delete` for changes) instead of emitting `SYNC_START`/`SYNC_END` topics that nobody consumes. Port-forwards can become a virtual Source the same way (section 9).
+
+### 5.2 Scope: what one Source covers
+
+A Source is keyed by `(context, GVR, namespace or "*", field selector)`.
+
+- **Single namespace selected:** one namespace-scoped Source.
+- **All namespaces:** one cluster-wide Source.
+- **Several namespaces selected:** if a cluster-wide Source for that GVR is already warm, use it with a namespace filter in the View. Otherwise, up to 5 selected namespaces get one namespace-scoped Source each, and the View merges them; more than that uses a cluster-wide Source. The threshold is a tunable.
+- **RBAC fallback:** if a cluster-wide list returns 403, the View falls back to namespace-scoped Sources for the namespaces the user may list (from the permissions klados already fetches, `cluster:{ctx}:permissions`) and reports status `PARTIAL`, for example "Showing 3 of 40 namespaces (no cluster-wide list permission)".
+- **Field selectors** are for internal consumers only, never for user filters (user filters run on the server against the cache). Examples: events for one object (`involvedObject.uid=...`, already what `GetEvents` uses in `internal/services/resource.go:192`), a single object (`metadata.name=...`) for a deep-linked detail page, pods on one node (`spec.nodeName=...`).
+
+### 5.3 What is kept per object, and what is stripped
+
+A Record holds:
+
+- Identity: UID, namespace, name, resource version (parsed to `uint64` for comparisons; the value stays opaque to everything except ordering of updates to the same object).
+- Labels and annotations as maps of interned strings (needed for the label and annotation filters and for search facets).
+- Owner reference UIDs (needed for the Related tab's owner index, section 9).
+- Cells: one typed value per column in the GVR's current column set (section 6).
+- Plugin enricher outputs: a small map per plugin (section 6.5).
+- The stripped object as JSON bytes, unless the Store is in rows-only mode.
+
+Stripped before storing:
+
+- `metadata.managedFields` (often 30 to 40 percent of an object, never shown in lists).
+- The `kubectl.kubernetes.io/last-applied-configuration` annotation (a full copy of the object).
+- `data` and `stringData` values of Secrets (key names are kept). The list never shows values, and keeping every Secret of the cluster in process memory for no reason is a liability. `binaryData` of ConfigMaps.
+
+The stored bytes are the object **before** klados enrichers ran. Enricher outputs live in cells, not in the object. Export and the detail view therefore show the real object, not one with klados fields injected into `status` (today they do). Re-running the Go enrichers costs 17 µs per pod, so recomputing from the stored bytes is cheap.
+
+The detail page's YAML editor still fetches the full object with `GetResource` (with managedFields, and a fresh resource version for conflict detection).
+
+### 5.4 When caches start and stop
+
+- A Source starts when the first subscriber needs it: a View, an object watch, or an internal consumer (plugin `k8s.watch`, the Related tab's child index).
+- Each subscription holds a reference. Session end (window closed, crashed, socket dropped) releases every reference that Session held. There is no client-side "stop" call to forget.
+- When the count reaches zero, a grace timer starts. Proposed: 2 minutes (today 30 s), so list, detail, back is free. If a subscriber returns within the grace period, the Source is reused with no API traffic.
+- Idle Sources beyond the grace period are stopped. The memory budget can evict idle Sources earlier (least recently used).
+- On cluster disconnect, all Sources of that context stop and their Views report `DISCONNECTED`; rows stay on screen, dimmed. On reconnect, Sources restart and resume from their last resource version if the server still has it, otherwise they relist, and `Replace` reconciles.
+- Grace timers are compared by identity, not by "is a timer set" (the audit found a race in today's version, `manager.go:327-338`).
+
+### 5.5 Load on the API server
+
+- **One Source per key, shared by every window and consumer.** Today, distinct watches are already shared by key; the difference is that the list is now shared too. Ten windows on the same pod list cost one WATCH, not ten LISTs.
+- **Initial sync:** WatchList where available. For the paginated fallback, the reflector lists with `resourceVersion="0"` first (`reflector.go:1126-1130`), which the API server may serve from its watch cache. Whether such a list is paginated depends on the server version; I could not verify this for every version we care about. If an old API server returns the whole collection unpaginated, decoding it all at once costs about 5.4 GB at 100k pods. Mitigation: our ListerWatcher's list function always sets `limit=500`, and if the server ignores the limit for `resourceVersion="0"`, it retries with `resourceVersion=""` (a consistent paginated read from etcd: more etcd load, bounded klados memory). **Marked unverified; needs a test against the oldest cluster version we support.**
+- **Resource versions** are only ever handed back to the API server, never compared across objects in the client. The reflector manages them.
+- **410 handling** is the reflector's relist, followed by our Replace diff. Today's frontend `:resync` dance disappears.
+- **Client rate limits.** `internal/cluster/manager.go:321-350` builds the `rest.Config` without setting `QPS` or `Burst`, so client-go defaults apply: 5 QPS, burst 10 (`rest/config.go:47-48`). Opening a page that starts eight Sources plus the usual GETs gets throttled client-side. Proposal: QPS 50, burst 100 for the interactive connection. Long-running watches only pass the rate limiter when they are opened. API Priority and Fairness still protects the server.
+- **Watches with errors that are not transient** (403, 404, method not supported) stop retrying and report a status. They retry only when the user asks or the cluster reconnects. No hot loops.
+
+---
+
+## 6. Columns, enrichers, filtering and sorting on the server
+
+### 6.1 One CEL engine: cel-go
+
+The Go side already validates descriptors with cel-go (`internal/resource/descriptor.go:94-104`). It now evaluates them too, and cel-js leaves the list path.
+
+**Environment.** Today's cel-go environment declares only `metadata`, `spec` and `status`, and cel-js exposes `metadata`, `spec`, `status` and `type`. But built-in descriptors also use top-level fields such as `provisioner`, `handler`, `value`, `volumeBindingMode` and `involvedObject`. The new compiler parses each expression, collects its free identifiers, declares each as `dyn`, and at evaluation binds each identifier to the object's top-level field of that name. Existing descriptors keep working unchanged. Add `ext.Strings()` for `join`, `split` and similar.
+
+I checked this approach in cel-go v0.27.0 against the three expressions that render blank today:
+
+| Expression | cel-js today | cel-go with free-identifier binding and `ext.Strings()` |
+|---|---|---|
+| `spec.names.shortNames.join(', ')` | blank (`Unknown method: join`) | `po, pods` |
+| `string(spec.attachRequired)` | blank | `true` |
+| `involvedObject.kind + '/' + involvedObject.name` | blank (identifier not in context) | `Pod/web-1` |
+
+A missing field is an evaluation error (`no such key`). It becomes a null cell, and the first failure per (column, error kind) is logged once, not swallowed silently.
+
+**Untrusted expressions** (plugin and user columns) compile with `cel.CostLimit` and `cel.InterruptCheckFrequency`, so an expensive expression is cut off instead of stalling ingest. Expressions are compiled once per (GVR, expression) and cached.
+
+**Plain dot paths** such as `metadata.name` (the majority) take a fast path that walks the map directly, like today's frontend does. In the benchmark, 10 compiled CEL programs per pod cost about the same as the fast path (3 to 4 µs versus 4 to 7 µs including row construction), so the fast path is a minor win, not a necessity.
+
+### 6.2 Cells and sort keys
+
+A cell is a typed value: null, string, int, double, bool, timestamp, or a small JSON value (for renderers that take structure, such as `containers` and `controlledBy`). Sorting compares typed values: numbers as numbers, timestamps as time, strings with a natural, case-insensitive comparison (so `web-2` sorts before `web-10`). The UID breaks ties, so the order is total and stable. Today's frontend sort converts everything to strings and guesses whether they are numbers (`ResourceList.svelte:249-266`).
+
+Descriptor columns gain three optional fields:
+
+- `id`: a stable identifier. Column preferences and views reference columns by id, not by display name. Defaults to the name for built-ins.
+- `sortExpr`: sort by a different expression than the one displayed. "Ready 2/3" can sort by ratio; "Age" sorts by the timestamp it already holds.
+- `inputs`: named extra expressions a renderer needs (section 6.6).
+
+### 6.3 When cells are computed, cached and invalidated
+
+- **On ingest**, for every object that is added or changed, the worker computes the cells for the GVR's **column set**: every column of the built-in descriptor (including hidden ones), plugin descriptor columns, and user-defined columns for that GVR. About 10 to 15 columns per kind at 3 to 6 µs per object; cheaper to compute them all than to track which window needs which.
+- **Cells are invalidated only by a change to that object**, or by a change to the column set.
+- **A new column at runtime** (a plugin loads, the user adds a custom column) bumps the column-set version and starts a **backfill**: decode the stored bytes, run the enrichers, evaluate the new column, using all cores. At 100k pods that is about 7 s of CPU, or under a second across 12 cores. Views show the column as "computing" until the backfill reaches them. In rows-only mode there are no stored bytes, so the Source relists instead.
+- **Enrichers that depend on state outside the object** (the node enricher reads drain state, `internal/resource/enrichers/node.go:76`) declare that dependency. The owning service calls `Store.Reproject(keys)` when the state changes, which re-runs projection for those objects. Today such changes show up only after the next unrelated update.
+
+### 6.4 Go enrichers
+
+They run in the worker, on the freshly decoded object that the worker owns, before CEL. Because nothing else holds that object, mutating it is safe. (With an informer, the stored object is shared and must not be mutated; the audit flagged this.) The `Enricher` interface stays as it is. The `EnricherRegistry` gets a lock or copy-on-write snapshot, because plugin reloads change it while workers read it (today it has no lock, `internal/resource/enricher.go`).
+
+### 6.5 Wasm plugin enrichers: untrusted, so asynchronous
+
+Today plugin enrichers run inline on every list and watch event, under one mutex per plugin, with no deadline (the audit reproduced a plugin hanging the whole process). In the new design they **never run on the ingest path**:
+
+- **Built-in cells first.** A Record is committed and visible as soon as the Go enrichers and the built-in cells are done. Plugin cells start as "pending".
+- **Per-plugin executor.** Each plugin instance gets one goroutine with a bounded queue. Queue entries are keys, not objects, and **latest wins**: an object that changes ten times while queued is enriched once, at its newest version. The executor reads the stored bytes when it picks up the key.
+- **Deadlines and limits.** Each call gets a timeout (proposed: 50 ms per object, or a batch call `plugin_enrich_batch` with a deadline per batch), wazero `WithCloseOnContextDone(true)` so a looping guest is actually stopped, `WithMemoryLimitPages`, and a cap on result size.
+- **Circuit breaker.** After N failures or timeouts in a window, the plugin's cells for that GVR become "unavailable", the plugin is marked degraded in the UI, and its queue is dropped. Retry happens on manual reload.
+- **Output goes to its own namespace.** A plugin enricher returns a small object that is stored as `plugins.<pluginName>` on the Record, instead of being deep-merged into the Kubernetes object (today's merge logs a warning per overwritten field and turns integers into floats). Plugin CEL columns reference it as `plugins.certManager.expiresIn`; `plugins` is an extra CEL variable.
+- **Re-entrancy is impossible by construction.** Host calls made from inside an enricher use non-enriching reads (`GetRaw`, `ListRaw`) and never call back into a guest.
+- **Permission.** A plugin receives objects only for GVRs it holds `get` permission for. Today enricher GVRs need no resource permission at all.
+
+Cost at scale: I did not measure Wasm call overhead. With JSON marshalling in and out it is probably 50 to 200 µs per object. Initial backfill for 100k pods would take 5 to 20 s of one core per plugin per GVR, running in the background while the list is already usable. A slow or trapping plugin delays its own cells, nothing else.
+
+### 6.6 Renderers, including plugin renderers
+
+The webview no longer has full objects, so renderers receive **cell values**.
+
+- Built-in renderers (`text`, `badge`, `age`, `progress`) take the cell value as they do now.
+- `containers` today receives the whole pod (`ContainerSquares.svelte:52`). It becomes a JSON cell computed by the pod enricher (a compact list of per-container state, about 50 bytes per container).
+- `controlledBy` becomes a JSON cell holding the controller owner reference (`{apiVersion, kind, name}`).
+- **Plugin list column components** get `{value, inputs, ref, ctx}` instead of `resource`. `value` is the column's expression result, `inputs` are the column's declared extra expressions, `ref` is `{context, gvr, namespace, name, uid}`, `ctx` is the plugin context. A plugin that truly needs the whole object declares `needsObject: true`. The frontend then fetches full objects **for visible rows only** through `Session.FetchObjects(keys)`, served from the Store's bytes, cached by `uid@resourceVersion`, at most window-plus-overscan objects. This is a breaking change for plugin authors (question 2 in section 18).
+- Overview fields and action `disabledWhen` in the drawer are evaluated server-side too and arrive with the single-object watch (section 9). With that, cel-js can be removed from the frontend entirely.
+
+### 6.7 Filtering and search
+
+- **Smart search terms** (free text, `name:`, `namespace:`, `label:`, `annotation:`, negation) are parsed in the frontend as today (`frontend/src/lib/search/parser.ts`) and sent as a structured `Filter` message. The server evaluates them against Record fields. Semantics stay the same as `frontend/src/lib/search/filter.ts`.
+- **Saved filters** (labels, annotations, a search string; `docs/saved-filters.md`) map onto the same `Filter` message. Their storage does not change.
+- **Optional CEL filter** (`where: status.restartCount > 5`), compiled with the cost limits above. Not required for the first version.
+- **Multi-namespace selection** is part of the View's scope, not a client-side filter.
+- **Autocomplete counts** (label keys and values, namespaces) currently scan all items in the webview (`frontend/src/lib/search/autocomplete.ts`). They become a `Facets` request on the View: the server counts over the View's scope, returning the top N.
+
+### 6.8 Sorting and the ordered index
+
+Each View keeps a slice of Record pointers sorted by `(sort key, UID)`.
+
+- On a query change: filter and sort from scratch (35 to 86 ms at 100k).
+- On Store changes, the View receives the changed keys and repositions each with two binary searches and a slice move (8.5 µs each at 100k). If a batch touches more than about 2 percent of the rows (a rollout storm), it re-sorts instead.
+- Views with an identical normalised query share one index across Sessions. Two windows on the same list cost one index.
+
+---
+
+## 7. The Session protocol
+
+### 7.1 One RPC
+
+```proto
+service RealtimeService {
+  // One Session per browser window or pop-out. Carries views, object
+  // watches and topic subscriptions. Ends when the window goes away.
+  rpc Session(stream ClientMessage) returns (stream ServerMessage);
+}
+```
+
+It is a normal Connect bidi RPC. In the browser it rides a WebSocket (section 8); Go tests can call it over the in-process transport or HTTP/2. Unary RPCs (`GetResource`, `DeleteResource`, mutations, config) stay where they are, over fetch.
+
+### 7.2 Messages (sketch)
+
+```proto
+message ClientMessage {
+  oneof msg {
+    Hello          hello          = 1;  // first message: protocol version, initial credit
+    OpenView       open_view      = 2;
+    UpdateView     update_view    = 3;  // any subset of scope/filter/sort/columns; bumps query_rev
+    SetWindow      set_window     = 4;  // scrolling: offset, limit, anchor row
+    CloseView      close_view     = 5;
+    WatchObject    watch_object   = 6;  // one object: drawer, detail page, terminal
+    Unwatch        unwatch        = 7;
+    SubscribeTopics subscribe_topics = 8;  // small UI events (section 9)
+    Unsubscribe    unsubscribe    = 9;
+    ResolveKeys    resolve_keys   = 10; // select-all, bulk actions, copy names
+    FetchObjects   fetch_objects  = 11; // full objects for visible rows (needsObject renderers)
+    GetFacets      get_facets     = 12;
+    Ack            ack            = 13; // flow control credit
+    Pong           pong           = 14;
+  }
+}
+
+message ServerMessage {
+  uint64 seq = 1;                       // per Session, strictly increasing
+  oneof msg {
+    Welcome        welcome        = 2;  // session id, limits, heartbeat interval
+    ViewStatus     view_status    = 3;
+    WindowState    window_state   = 4;
+    ObjectState    object_state   = 5;
+    TopicEvents    topic_events   = 6;
+    TopicOverflow  topic_overflow = 7;
+    KeysPage       keys_page      = 8;
+    ObjectsPage    objects_page   = 9;
+    Facets         facets         = 10;
+    SubError       sub_error      = 11; // a single subscription failed; the Session lives on
+    Ping           ping           = 12;
+  }
+}
+
+message OpenView {
+  uint32 view_id = 1;                   // chosen by the client, unique per Session
+  string context = 2;
+  string gvr = 3;
+  repeated string namespaces = 4;       // empty = all namespaces
+  Filter filter = 5;
+  Sort sort = 6;                        // column id + direction; UID always breaks ties
+  repeated string column_ids = 7;       // the cells this client wants in rows
+  Window window = 8;
+  uint32 query_rev = 9;
+}
+
+message Window {
+  uint32 offset = 1;
+  uint32 limit = 2;                     // server caps at 500
+  string anchor_uid = 3;                // optional: keep this row in place while data churns above it
+}
+
+message WindowState {
+  uint32 view_id = 1;
+  uint32 query_rev = 2;                 // client drops states for an older query
+  uint64 view_version = 3;              // increases with every Store batch the View applied
+  uint32 total = 4;                     // rows matching the query
+  uint32 offset = 5;                    // may differ from the request when anchored
+  repeated uint32 row_ids = 6;          // the window, in order
+  repeated Row rows = 7;                // only rows that are new to the client or changed
+  repeated uint32 forget_row_ids = 8;   // rows the client can drop from its row cache
+}
+
+message Row {
+  uint32 row_id = 1;                    // Session-scoped handle for a UID
+  string uid = 2;                       // sent once, when the row_id is first used
+  string namespace = 3;
+  string name = 4;
+  uint64 version = 5;                   // Record version, to skip unchanged rows
+  repeated Cell cells = 6;              // in column_ids order
+}
+
+message Cell {
+  oneof v {
+    string s = 1; int64 i = 2; double d = 3; bool b = 4;
+    google.protobuf.Timestamp t = 5;
+    bytes json = 6;                     // structured values for renderers
+    CellState state = 7;                // PENDING | UNAVAILABLE | ERROR
+  }
+}
+
+message ViewStatus {
+  uint32 view_id = 1;
+  enum State { SYNCING = 0; LIVE = 1; RELISTING = 2; PARTIAL = 3; FORBIDDEN = 4;
+               UNSUPPORTED = 5; POLLING = 6; DISCONNECTED = 7; TOO_LARGE = 8; ERROR = 9; }
+  State state = 2;
+  string message = 3;                   // human-readable detail
+  uint32 synced = 4;                    // objects received so far while SYNCING
+  google.protobuf.Timestamp since = 5;
+}
+
+message Ack {
+  uint64 processed_bytes = 1;           // cumulative bytes of ServerMessages the client has applied
+}
+```
+
+The exact field layout is for task 2 to finalise; the semantics below are what matters.
+
+### 7.3 How the client says what it is looking at
+
+- `OpenView` names the context, GVR, namespaces (empty for all, several for multi-select), filter, sort, the column ids it wants, and an initial window.
+- `UpdateView` changes any of those and bumps `query_rev`. The server drops work for the old revision and the client ignores any `WindowState` carrying an older one. This avoids today's class of "late response overwrites newer state".
+- `SetWindow` follows scrolling. It is cheap and is debounced to animation frames on the client.
+
+### 7.4 How the server answers
+
+- **State, not events.** Each `WindowState` describes the whole window: the ordered `row_ids`, plus the `rows` the client does not yet have in their current version. Applying a `WindowState` means "your window now looks exactly like this". Reapplying one is harmless and skipping an intermediate one is harmless. That is what makes coalescing and backpressure correct (section 7.5).
+- **Row identity.** The server gives each UID a Session-scoped `row_id` (`uint32`) and sends the UID once. The ordered window then costs 4 bytes per row. Row identity is the UID, not namespace/name: a pod deleted and recreated under the same name is a new row. That is correct, and today's store, keyed by `namespace/name`, cannot tell the difference.
+- **Stable ordering.** The order is a total order over `(sort key, UID)`, so two Records never swap places without a reason.
+- **Stable scroll while data churns.** If the client is scrolled away from the top and passes `anchor_uid` (the top visible row), the server computes the anchor's new index and returns a window `offset` that keeps it in the same place on screen. The client adjusts `scrollTop` by `(new offset − requested offset) × row height`. Rows inserted above the viewport no longer push what you are reading down. At the top of the list the client sends no anchor, so new rows appear. If the anchor row itself is deleted, the server anchors to its neighbour in the old order.
+- **Counts.** `total` comes with every window. The header shows it instead of `filtered.length`.
+- **Coalescing tick.** A View marks itself dirty when the Store reports changes in its scope. A per-Session tick (proposed 50 ms; adaptive, immediate after an idle period so a single change appears at once) recomputes each dirty window, compares row ids and row versions with what was last sent, and sends a `WindowState` only if something visible changed. Changes off-screen cost the client nothing except, possibly, a new `total`.
+- **Sequence numbers.** Every `ServerMessage` carries `seq`. Within one WebSocket nothing can be lost or reordered, so a gap means a bug and the client resets the Session. `seq` is mainly what `Ack` accounting and debugging rely on.
+
+### 7.5 Flow control
+
+A browser WebSocket accepts data as fast as the network delivers it, whether or not the page keeps up, so the server learns nothing from TCP. The protocol therefore uses **byte credits**:
+
+- `Hello` grants an initial credit, proposed 1 MiB. The server keeps `sent_bytes` and never lets `sent_bytes − processed_bytes` exceed the credit.
+- The client sends `Ack{processed_bytes}` (cumulative) **after it has applied messages to its stores, in a `requestAnimationFrame` callback**. If the main thread is busy, the acks are late and the server waits. If the window is hidden, browsers stop running animation frames, acks stop, and the server stops sending view data. A hidden pop-out costs nothing but heartbeats. When it becomes visible again, the server sends the current state of each window, not a backlog.
+- While out of credit, the server keeps marking Views dirty but sends nothing. Because sync is state-based, nothing is queued and nothing is lost; when credit returns, each View sends one `WindowState` with its current state.
+- `Ping`, `ViewStatus` and `SubError` may use a small reserve beyond the credit (64 KiB), so the client still learns about health while it is slow.
+- Object watches behave the same way (latest state of the object).
+- Topic events are the only real queue: bounded per Session by bytes (proposed 256 KiB). On overflow the server sends `TopicOverflow{sub_id}` once and drops further events for that subscription until the client re-subscribes. Topic consumers treat overflow and reconnects as "refetch" (section 9).
+- **The cache never waits on a Session.** Stores notify Views by appending keys to a mutex-protected set; if that set grows past a threshold (about 5 percent of the View's rows), the View drops it and marks itself for a full recompute. Memory is bounded and the Store never blocks.
+
+### 7.6 Heartbeats, health and reconnect
+
+- **Heartbeats.** The server sends `Ping` every 15 s. The client answers with `Pong` from its message handler (not from a timer, because browsers throttle timers in background windows). The server ends a Session after 45 s without any client message. The client treats 45 s without any server message as a dead connection and reconnects. Timer throttling in hidden windows can stretch the client's detection to about a minute, which is acceptable.
+- **Source health to the UI.** A Source's state comes from the wrapped ListerWatcher (section 5.1): `SYNCING` (with a progress count from the transform), `LIVE` once the first Replace has happened, `RELISTING` after a 410 or a reconnect until the next Replace, `FORBIDDEN` on 403, `UNSUPPORTED` on 404 or "method not supported" (CRD removed, API without watch), `POLLING` for list-only APIs (aggregated APIs such as `metrics.k8s.io`, listed every 30 s and diffed through Replace), `DISCONNECTED` when the cluster connection is down. A View over several Sources reports the worst state, and `PARTIAL` when some namespaces are forbidden. The list header shows a small status chip and dims rows when the state is not `LIVE`.
+- **Session health to the UI.** The client's connection state (`connecting`, `open`, `reconnecting`, `failed`) is a store. All lists show "Reconnecting..." while it is not `open`.
+- **Reconnect.** The client reconnects with jittered backoff (250 ms up to 5 s), sends `Hello`, then replays its current `OpenView`, `WatchObject` and `SubscribeTopics` messages with the same ids. The server answers with fresh `WindowState`s. There is no resume token and no replay of missed events, because nothing in the protocol depends on events. A server restart is handled the same way. A `401` (token cookie rejected) is not retried; the app shows an error asking to reopen the window.
+
+### 7.7 Limits per Session
+
+64 views, 256 object watches, 256 topics, 500 rows per window, 1 MiB per client message (set with `WithReadMaxBytes`; the library default is unbounded). Exceeding a limit fails that subscription with `SubError`; the Session continues.
+
+---
+
+## 8. Transport: connect-bidi-web or our own adapter
+
+### 8.1 What connect-bidi-web is
+
+I cloned the repository (github.com/sudorandom/connect-bidi-web) and read its Go and TypeScript sources; what follows is from that reading and from building it.
+
+- **Licence:** Apache-2.0, with a NOTICE that credits code derived from connect-go and connect-es. Fine to depend on or vendor.
+- **Maturity and maintenance:** first commit 2026-08-05, last commit 2026-08-11, 52 commits, one author. The npm packages are at 0.3.0 (published 2026-08-07); no release or commit since. The author's commit email is at buf.build, but the README says "Not an official ConnectRPC project". As of this writing it has been dormant for three and a half months.
+- **Go side:** `connectwebsocket.NewHandler(*connect.Server)` is an `http.Handler`. It requires **connect-go v2**: it pins a pseudo-version of the v2 branch from 2026-08-01. connect-go v2.0.0 was released on 2026-10-07 (v2.0.2 on 2026-10-21). I rebuilt the library against v2.0.2: it compiles, and its Go tests, including the end-to-end tests, pass. It uses `github.com/coder/websocket` v1.8.15 (klados already has coder/websocket as an indirect dependency; logs and exec use gorilla).
+- **TypeScript side:** `@sudorandom/connect-bidi-web` has peer dependencies `@connectrpc/connect ^2.1.0` and `@bufbuild/protobuf ^2.7.0`. This repo resolves 2.1.2 and 2.12.1, so it is compatible. ESM only, fine for Vite. It provides `createConnectWebSocketTransport` and a composite transport that sends unary calls over fetch and streams over the WebSocket. It builds on `@connectrpc/connect/protocol` helpers, which couples it to connect-es internals across minor versions. The WebSocket URL is hard-coded to `/websocket` under `baseUrl`.
+- **Multiplexing:** one WebSocket per transport, any number of RPCs, each frame prefixed with a 4-byte stream id. A headers frame (`0x06`) opens a stream and carries `:path` and metadata, end-stream (`0x02`) half-closes, reset (`0x07`) cancels one stream. A per-stream-connection option exists.
+- **Keepalive:** none on the Go side; no WebSocket ping, no idle timeout. Version 0.3.0 added idle timeouts only to the TypeScript server adapters (Node, Cloudflare). The browser client has none.
+- **Backpressure:** none, as the README says: "There is no per-stream flow control". Server to client, writes block on TCP, but the browser reads eagerly and the client enqueues into a `ReadableStream` without checking `desiredSize`. Client to server, `socket.send` ignores `bufferedAmount`. On the server, each stream has a 64-envelope inbox, and the shared read loop blocks when one is full (head-of-line blocking for the connection's other streams).
+- **Limits:** the server calls `conn.SetReadLimit(-1)` and `ReadMaxBytes` defaults to 0 (unbounded). We must pass `WithReadMaxBytes`.
+- **Origin:** `coder/websocket`'s `Accept` checks that Origin matches Host by default; `WithAcceptOptions` adds the Vite dev origin.
+- **Interceptors:** the handler dispatches through `(*connect.Server).Call`, so connect-go v2 interceptors registered on the server apply (from reading the code; not tested).
+
+### 8.2 Why an "own thin adapter" also means connect-go v2
+
+connect-go v1 (which klados uses, v1.20.0) cannot serve a bidi RPC over anything but HTTP/2: `handler.go:265` rejects bidi when `request.ProtoMajor < 2`, and v1 has no public way to dispatch an RPC into a handler with a custom stream. connect-go v2 adds exactly that: `(*connect.Server).Call(ctx, procedure, callInfo, stream)` (`connect.go:344` in v2.0.2). Any clean WebSocket adapter, ours or this library, sits on that API. On v1 an adapter would have to fake an HTTP/2 request with a piped body and a flushing response writer: fragile, and against "stay within Connect".
+
+So the v2 migration is a precondition either way. I ran the official migration tool (`connect-go-v2-migrate` v1.0.0) in dry-run mode on a copy of this repo: 15 files get automatic rewrites (all in `internal/server/`), 1 item needs a manual change (the `EventService.Subscribe` stream parameter, code this design deletes anyway), and 2 files need a second pass after regenerating stubs. The migration guide says v1 stays supported and that v1 and v2 can coexist in one module, so the move can be one mechanical commit. One open item: the Nix build takes `protoc-gen-connect-go` from nixpkgs (`flake.nix:43`), and I did not check whether nixpkgs has a v2 build. If not, the flake has to build the plugin from source.
+
+### 8.3 Cost of each option
+
+| | Depend on connect-bidi-web | Write our own adapter |
+|---|---|---|
+| Code we own | A seam file on each side (about 50 lines each) | About 600 to 900 lines: WebSocket framing, a `connect.ServerStream` implementation, a connect-es `Transport` |
+| Protocol | Connect envelopes plus a documented 4-byte stream id; Go-to-TS interop tested by its author | Same envelopes; we design and test the framing ourselves |
+| Missing pieces | Keepalive and flow control (we need them at the application level anyway); read limit (one option) | Same, plus everything else |
+| Risk | Young, one maintainer, dormant, 0.x; coupled to connect-es protocol internals | Our bugs, our maintenance |
+| Exit | Apache-2.0: vendor or fork if it stalls; the wire format is documented, so a replacement can be wire-compatible | Not applicable |
+
+### 8.4 Recommendation
+
+**Depend on connect-bidi-web, pinned exactly (Go module version, npm 0.3.0), behind one seam per side, after migrating klados to connect-go v2.**
+
+Main reason: it is already the protocol we would otherwise write, Connect envelopes over a WebSocket, tested for interop between a Go server and a TypeScript client, and it is small enough (about 2,000 lines of non-test Go including its shared protocol packages, about 600 lines of TypeScript for the WebSocket and composite transports) to vendor if the author stops maintaining it. What it lacks, keepalive and backpressure, are things a transport cannot do well for us anyway: whether the page is keeping up is only known after our store has applied a message, which is why heartbeats and credits are in the Session protocol (section 7) and not in the transport.
+
+Conditions that come with the recommendation:
+
+- Seams: server `realtime.Mount(mux, server)` mounts the handler at `/websocket`; client `createRealtimeTransport()` builds the WebSocket transport used **only** by the `RealtimeService` client. Every other client stays on the existing fetch transport, so the library's blast radius is one RPC.
+- Contract tests in CI: a Go client (the library's Go transport) against our server through the real middleware chain, and the TypeScript transport against a Go test server, so an upgrade or a fork is checked.
+- Set `WithReadMaxBytes(1 << 20)` and accept options with the dev origin.
+- If the owner prefers, vendor a fork into `third_party/` from day one instead of depending on it. Same code, no upstream risk, small maintenance cost (question 1).
+
+---
+
+## 9. Every other consumer of watch events
+
+| Consumer | Today | New | Notes |
+|---|---|---|---|
+| Resource list page | `ResourceStore`: list RPC + topic + `StartWatch`/`StopWatch` | View | Section 10 |
+| Port-forward page (`ResourceList` with a frontend-registered virtual descriptor) | Local array, refetched on `portforward:{ctx}:updated` | Preferred: port-forwards become a server-side virtual Source and a View. Interim: a local-rows adapter that implements the same `ViewStore` interface over an array. | Small data; either is fine |
+| Events page (`EventStreamPage`) | `ResourceStore` on `core.v1.events` | View on `core.v1.events`, default sort by last timestamp descending | Events are the highest-churn kind; the coalescing tick matters here |
+| Detail drawer | `store.items.find(...)` over all items on every change (`ResourceListPage.svelte:111-123`) | `WatchObject` → `ObjectState` (stripped object bytes, overview cells, action disabled flags) | Served from the list's Store, no extra API traffic |
+| Detail page | One-shot `GetResource`, not live | `WatchObject`; if no Store covers the object, a single-object Source (`fieldSelector metadata.name=...`) | Becomes live. YAML editing still uses `GetResource` for the full object |
+| Events tab and pod diagnosis banner | `StartWatch(events, ns, "")` + topic + `GetEvents`, client-side filter by `involvedObject.uid` | One shared Source on `core.v1.events` with `fieldSelector involvedObject.uid=<uid>`, as a small View | Tiny, exact; banner and tab share it. `GetEvents` can go |
+| Terminal panel pod status | `resourceCache.findByNamespaceName` plus 2 s `GetResource` polling | `WatchObject` | Polling goes |
+| Header namespace dropdown | `StartWatch(namespaces, "", "")` with replay as `ADDED`, never reconciles deletes | View on `core.v1.namespaces`, columns `[name, phase]`, limit up to 10,000 | Above that the dropdown switches to type-ahead using the View filter |
+| Related tab | `resourceCache.findByOwnerUID` scans whatever happens to be cached in the webview; incomplete and stale | Server-side related query: each Store keeps an owner-UID index; the query searches warm Stores in that context, and starts namespace-scoped Sources for the owner kind's known children (Deployment→ReplicaSet→Pod, CronJob→Job→Pod, StatefulSet and DaemonSet→Pod and ControllerRevision, Service→EndpointSlice); results are live views grouped by GVR | Changes semantics from "what you happened to have open" to "complete for known children" (question 9) |
+| Helm releases | Virtual watch source emitting `SYNC_START`/`SYNC_END` topics with no consumer | Virtual Source feeding the Store (`Replace` on snapshot) | Fixes releases lingering after a resync |
+| Plugin `k8s.watch` (Wasm host API) | `StartWatch` + `Hub.On` with a non-blocking channel that silently drops, unreferenced `StopWatch` on unload; delivery broken anyway because of the `plugin_on_event` ABI mismatch | Internal subscription API: `Store.Subscribe(ctx, key, consumer)` delivers a bracketed snapshot then changes as object bytes into the plugin's executor queue (bounded, latest wins per key, overflow triggers a fresh snapshot); requires `watch` permission; context passed explicitly | No working plugin depends on today's behaviour |
+| Plugin `ctx.k8s.watch` (frontend plugins) | `Events.On` + `StartWatch(..., "")` | Session subscription kind "object stream" (snapshot then full objects) with a hard cap (proposed 2,000 objects; above that the subscription fails and points plugins at views) | Question 10 |
+| Plugin `ctx.events.subscribe` and `events: true` (Wasm) | Any hub topic, including other resources' watch payloads | Topics on the Session, allow-listed to the lifecycle events the plugin spec names | Closes the audit's wildcard leak |
+| CRD watch in `internal/cluster/crd_watch.go` | Hand-rolled watch loop | Can become an internal consumer of a CRD Source later | Not required for this redesign |
+| Small UI events: `status:{ctx}:connection`, `cluster:{ctx}:health`, `cluster:{ctx}:permissions`, `metadata:{ctx}:cluster`, `discovery:{ctx}:resources`, `portforward:*`, `drain:*`, `volumebrowser:orphans:*`, `config:updated`, `kubeconfigs:updated`, `plugins:loaded`, `plugin:*`, `panel:*` | Hub topics over `EventService.Subscribe` with stream swapping | `SubscribeTopics` on the Session, acknowledged in-band (no gap between "subscribed" and the first event); `EventService.Publish` restricted to `panel:` | Contract: topic payloads are hints ("refetch"), not state. Consumers refetch on `TopicOverflow` and on reconnect |
+| Cluster overview | `GetClusterHealth` and metrics RPCs plus the health topic | Unchanged (topic moves to the Session) | No watch involved |
+| One-shot `ListResources` (panels, plugin `listResources`, aggregate logs) | Unary list | Unchanged. Optionally served from a warm Store later | Not a watch consumer |
+| Logs and exec WebSockets | Own WebSockets | Unchanged | Byte planes; out of scope |
+
+---
+
+## 10. Frontend consequences
+
+### 10.1 Transport client
+
+A `RealtimeClient` singleton per window (`frontend/src/lib/realtime/`) owns the Session:
+
+- Creates the `RealtimeService` client on the WebSocket transport (only this client uses it).
+- Runs the connection state machine (`connecting → open → reconnecting → open`, or `failed` on 401), with jittered backoff, `Hello` and replay of live subscriptions on every connect.
+- Dispatches messages by subscription id. **Every subscriber callback runs inside its own try/catch**; an exception is logged and affects only that subscriber. This fixes today's "one throwing callback breaks the stream".
+- Does credit accounting: counts applied bytes and sends `Ack` from a `requestAnimationFrame` callback.
+- Exposes `connectionState` as a reactive store.
+
+The existing `Events.On` shim (`wails-runtime.ts`) keeps its API for topics during migration and is re-implemented on top of `SubscribeTopics`.
+
+### 10.2 `ViewStore` replaces `ResourceStore`
+
+```ts
+class ViewStore {
+  status: ViewStatus           // live, syncing, ...
+  total: number
+  offset: number
+  rowIds: Uint32Array          // the current window, in order
+  rows: Map<number, Row>       // row cache, $state.raw, bounded to window + overscan
+  open(query); update(partialQuery); setWindow(offset, limit, anchorUid?); close()
+  rowAt(index): Row | undefined   // undefined = not loaded yet -> skeleton row
+}
+```
+
+No arrays of Kubernetes objects, no deep proxies, no per-batch rebuilds. Applying a `WindowState` replaces `rowIds` and upserts or forgets a few rows.
+
+### 10.3 The virtualized list
+
+TanStack Virtual gets `count = total`. On every change of the virtual range, the list calls `store.setWindow(start − overscan, end + overscan, anchorUid)` (debounced to an animation frame), with overscan of about two screens. Rows not yet loaded render as skeletons. On loopback a window round-trip is a few milliseconds, so skeletons appear only during fast scrolling of very large lists. When `offset` comes back different from the request (anchoring), the list adjusts `scrollTop` by the difference times the row height. Scroll position restore (`sessionStore` scroll position) keeps working because it is offset-based.
+
+### 10.4 Selection and "select all"
+
+The selection holds UIDs, not objects:
+
+- `{mode: "explicit", uids: Set<string>}` for clicks and shift-ranges. A shift-range across rows that are not loaded asks the server to resolve the range (`ResolveKeys` with an offset range).
+- `{mode: "allMatching", viewId, queryRev, except: Set<string>}` for "select all". The header shows "All 12,345 matching rows selected". A query change clears the selection, as a namespace change does today.
+
+### 10.5 Bulk actions
+
+`BulkActionBar` actions first call `ResolveKeys` to **freeze** the selection into an explicit list of `{uid, namespace, name}` at confirmation time. The dialog shows the exact count and a sample of names. Execution deletes exactly those, using `DeleteOptions.Preconditions{UID}` so an object that was deleted and recreated under the same name in the meantime is not touched. The server executes in bounded parallel batches and reports progress. A hard cap (proposed 5,000 objects per action) is applied unless the user confirms again (question 6).
+
+### 10.6 Export
+
+Export runs on the server, from the Store, for the current query. On desktop the server writes straight to a file chosen with the native save dialog (the `server.Desktop` interface already has file dialogs). In `klados serve` it streams a download over a plain HTTP GET behind the same middleware. The exported objects are the stored, stripped objects without klados-injected fields (question 8). Today export serialises the webview's enriched copies.
+
+### 10.7 Saved filters and smart search
+
+`SmartSearch` keeps its parser and UI. It sends structured terms in `UpdateView.filter`, and fetches suggestion counts with `GetFacets`. Saved filters apply by setting the filter. "Copy names" of the selection uses the loaded rows for explicit selections and `ResolveKeys` for `allMatching`.
+
+### 10.8 What else changes in the frontend
+
+- `resourceCache` goes away (Related tab and terminal move to server queries and object watches).
+- `columnStore` passes column ids to the View. Sorting is a View property, sent to the server.
+- Sparkline metrics polling uses the names of the window's rows, as now with `visibleKeys`.
+- cel-js and `evalExpr` are deleted once overview fields and `disabledWhen` arrive from the server.
+- Plugin list column components get `{value, inputs, ref, ctx}` (section 6.6). Each one renders inside a `<svelte:boundary>` so a throwing plugin component breaks only its own cell.
+
+---
+
+## 11. Security and multi-client correctness
+
+- **Middleware.** The WebSocket handler is mounted on the same `http.ServeMux` as everything else, so it is wrapped by `cors`, `requireToken` and `loopbackOnly` in that order (`internal/server/server.go:134-140`). The upgrade is a same-origin GET that carries the per-launch cookie, so the token check applies. The Host allowlist applies to the upgrade request like any other. Origin is checked a second time by `coder/websocket` itself.
+- **Isolation between windows.** Each window and pop-out has its own Session. Views, object watches and topic subscriptions belong to a Session and die with it. Sources and Stores are shared, with reference counts. No client call can affect another client's subscriptions; today's global `StopWatch` has no equivalent.
+- **Publish.** Clients may publish only `panel:*` topics (pop-out coordination). Server-originated topics can no longer be forged.
+- **Plugins.** Plugin code never runs on the ingest path or a Session writer. It sees objects only through permission-checked APIs, with explicit cluster context.
+- **Limits** per Session (section 7.7) bound what one client can make the server hold.
+- **Not addressed here:** authentication for `klados serve` (audit C1) and per-user RBAC. If `serve` later gains per-user identities with impersonation, Source keys must include the identity, because two users may see different objects (question 12).
+
+---
+
+## 12. What gets deleted
+
+At the end of the migration:
+
+- `internal/watcher/` entirely (`WatchManager`, grace timers, `VirtualWatchSource`, `SYNC_START`/`SYNC_END`, its go-deadlock mutex).
+- `ResourceService.StartWatch`, `StopWatch`, `ListResourcesWithVersion` RPCs and their handlers and facades; `GetEvents`.
+- `watch:{ctx}:{gvr}:{ns}` and `:resync` topics, and the 75 ms coalescing, per-event marshal and backlog machinery in `internal/server/hub.go` (the Hub stays as a small in-process bus for topics).
+- `EventService.Subscribe` and the stream-swapping multiplexer in `frontend/src/lib/transport/wails-runtime.ts`.
+- `frontend/src/lib/stores/resource.svelte.ts` (`ResourceStore`) and `resourceCache.svelte.ts`.
+- Client-side filter and sort in `ResourceList.svelte` (`filterItems`, the CEL sort), and the `items` prop carrying full objects.
+- `cel-js` and `evalExpr` in `frontend/src/lib/registry/index.ts`.
+- The plugin enricher deep-merge (`internal/plugin/enricher_adapter.go`) in favour of namespaced output.
+- Stale documentation: the stream description in `proto/klados/v1/event.proto`, the Events section and data-flow diagram in `CLAUDE.md`, and the watch parts of `docs/ARCHITECTURE.md`. These are updated in the last task.
+
+---
+
+## 13. Migration path
+
+Each step leaves the app working and can be merged on its own.
+
+1. **connect-go v2.** Run the migration tool, regenerate, fix the one manual item. No behaviour change. Update the Nix flake and the mise pins for the v2 plugin.
+2. **Contract and skeleton.** Add `proto/klados/v1/realtime.proto`, mount the WebSocket handler behind the middleware, implement `Hello`, `Ping`/`Pong`, `Ack` and reconnect on both sides, plus contract tests. Nothing uses it yet except a connection indicator in a debug view.
+3. **Server cache and views** behind the Session, with no UI consumer: Sources (reflector + ingest pipeline + health), Stores (Records, Replace diff, budget, lifetime), projection (cel-go, Go enrichers), Views (filter, sort, window, facets). Tested with fake ListerWatchers and the synthetic load generator.
+4. **Resource list on the new engine**, behind a setting ("new list engine") that defaults to on in development builds. `ResourceListPage`, `ResourceList`, selection, bulk actions, export, search and saved filters move to `ViewStore`. The old path stays for every other consumer and as a fallback.
+5. **Other consumers:** drawer and detail page, events tab and banner, namespace dropdown, Related tab, events page, Helm Source, terminal panel. Flip the setting's default to on.
+6. **Plugins:** asynchronous executor for Wasm enrichers, namespaced output, plugin column `inputs` and `needsObject`, internal subscription API for Wasm `k8s.watch`, capped object stream for frontend plugins.
+7. **Topics onto the Session.** Re-implement `Events.On` over `SubscribeTopics`, restrict `Publish`, delete `EventService.Subscribe` and the stream multiplexer.
+8. **Delete the old path** (section 12) and the setting; update documentation.
+
+Steps 3 and 4 can overlap once the contract from step 2 exists (see section 19).
+
+---
+
+## 14. Testing
+
+### 14.1 Without a cluster
+
+- **Store and Source:** drive a real `cache.Reflector` with a fake ListerWatcher (`cache.ListWatch` with functions returning synthetic lists, and `watch.NewRaceFreeFake()` for events). Cases: add, update, delete; a delete missed and then reconciled by a relist (the lingering-pod case); 410 mid-stream leading to relist and Replace; bookmarks; 403 and 404 leading to `FORBIDDEN` and `UNSUPPORTED` with bounded retries; reconnect after cluster disconnect; grace-period start and stop with timer identity; budget eviction and rows-only mode. Fake clients are reported as not supporting WatchList (`reflector.go:362-367`), so the paginated path is tested by default; a test ListerWatcher that implements `IsWatchListSemanticsUnSupported() false` covers WatchList (as client-go's own `reflector_watchlist_test.go` does).
+- **Projection:** a golden test that compiles every built-in descriptor expression with the new compiler and evaluates it against fixture objects for that kind. This catches the class of bug where an expression renders blank. Cost-limit tests with hostile expressions.
+- **Views:** property-based test. Random sequences of Store changes, query changes and window moves, compared against a naive reference (filter and sort the whole set, slice the window). The window, total and anchor behaviour must match the reference after every step.
+- **Session protocol:** in-process, using connect-go v2's `connectinprocess` transport (no network): credits respected, coalescing under a slow consumer (acks withheld), hidden-window behaviour (no acks → no view traffic, heartbeats only), reconnect yields fresh state, `query_rev` discards stale states, per-Session limits, topic overflow.
+- **Through the real stack:** an `httptest` server with the real middleware chain and the library's Go WebSocket client: token cookie required, foreign Host rejected, bad Origin rejected, oversized client message rejected.
+- **Frontend:** `RealtimeClient` against a scripted fake transport (connect-es `createRouterTransport`; I believe it supports bidi streams but did not verify): throwing callbacks are isolated, reconnect replays subscriptions, acks follow animation frames. `ViewStore` and the list component against canned `WindowState` sequences, including anchoring. Test setup should make any unmocked RPC throw instead of reaching a real server (the audit found tests that do real fetches).
+- **Plugins:** an enricher that loops, traps, returns huge output, or calls back into the host; the list stays live, the breaker opens, built-in cells are unaffected.
+
+### 14.2 Load test with synthetic objects
+
+A synthetic Source (same package as the real one, fed by a generator instead of a reflector) plus a `--fake-cluster` development flag that registers it, so both automated tests and the owner can run the app against 100k pods without a cluster.
+
+- **Generator:** N pods across 40 namespaces with realistic shape (the template from the appendix), and churn profiles: steady (1,000 updates/s), rollout storm (10% of pods replaced within 30 s), event flood (`core.v1.events` at 5,000/s).
+- **Clients:** K simulated Sessions (1 to 8) doing random scrolling, sort changes and filter changes; one deliberately slow client (acks delayed by 2 s); one that disappears without closing.
+- **Assertions:** heap per object within budget (fails if Record size regresses by more than 20%); ingest p99 latency; `WindowState` latency p99 under 200 ms at 100k with steady churn; no queue grows without bound (pending key sets, topic queues); the final window equals the reference after churn stops; no goroutine leak after Sessions close and grace periods expire.
+- **Where it runs:** a 10k variant in CI on every change to `internal/realtime`; 100k and 250k variants as a mise task (`mise run load:realtime`) run before releases. Results are written as a benchmark file so regressions show as diffs.
+- **Browser end to end:** Playwright with Chromium against the server running `--fake-cluster`: scroll to the middle of 100k rows, sort, delete a row while scrolled, select all and bulk-delete (against the fake), hide and show the window. WebKitGTK cannot be driven headless on this machine (the audit hit the same problem), so the desktop webview needs a manual check list.
+
+---
+
+## 15. Limits of this design
+
+- **Per kind, desktop:** comfortable to about 100k objects in the default form (about 580 MB), to about 250k in rows-only form. Beyond about 200k the list shows a warning and suggests namespace scoping. 1M is possible only in rows-only form and is gated behind an explicit "load anyway" because of the API server cost below.
+- **Cold sync time** is bounded by API transfer and single-goroutine JSON decode: about 7 to 10 s at 100k pods, about 70 to 100 s at 1M. Typed protobuf for hot kinds would cut decode about eightfold (section 5.1).
+- **API server cost** of a cold list is the same as `kubectl get pods -A`: about 790 MB at 100k pods in JSON. klados shares it across windows and keeps Sources warm, but cannot make it smaller.
+- **Churn:** roughly 140 µs of server CPU per changed object (decode, enrich, cells, serialize), so about 7,000 changes per second per core, spread over the worker pool except for the serial decode. The webview's cost does not grow with churn: at most one `WindowState` per View per tick.
+- **Plugin enrichers** are best effort: their cells can lag behind built-in cells by the plugin's queue depth.
+- **Cross-cluster views** (one list across several clusters) are not part of this design; a View is scoped to one context.
+- **Memory estimates** are based on a synthetic, homogeneous pod. CRDs with large status blocks, events and big ConfigMaps will vary. The budget accounting uses real byte counts, so the limits hold even where the estimates are off.
+
+---
+
+## 16. Alternatives considered and rejected
+
+- **Patch the current pipeline** (the audit's minimum set: no stream swapping, buffer-and-replay during lists, gap callbacks, reference counts, backoff). About three days of work and correct for small lists, but the webview still holds everything and list and watch stay split. The owner chose to redesign.
+- **Kubernetes Table API.** Rejected by the owner: it caps what plugins and users can put in columns.
+- **Keep full objects in the webview, but faster** (`$state.raw`, Web Worker parsing). It still moves 490 MB and parses it at 100k pods, and sorting by a CEL column still needs every object on the client.
+- **`SharedIndexInformer` instead of a raw reflector.** It works, but it duplicates our buffering with unbounded per-handler queues, and it constrains the stored type. Kept as a fallback if the raw reflector proves awkward.
+- **Store `unstructured` objects in the cache.** 30 to 54 KB per pod, 3 to 5.4 GB at 100k (measured).
+- **Typed informers or protobuf for all built-in kinds.** 8 µs instead of 68 µs to decode, but a second code path, and CRDs stay JSON. Deferred until real measurements justify it.
+- **Event-based deltas** ("insert at index 4,812") instead of window state. They cannot be coalesced or dropped safely, and need replay after reconnect, which is the failure mode we are leaving.
+- **Server-stream plus unary control RPCs** (no bidi). Workable, but the owner chose bidi, and over HTTP/1.1 it costs extra connections and loses ordering between "subscribed" and the first event.
+- **WebTransport.** Needs HTTP/3 over TLS end to end; webview support and loopback TLS make it a poor fit today.
+- **A hand-rolled JSON protocol over the WebSocket.** Rejected by the owner.
+- **An embedded database (SQLite, DuckDB) for sorting and filtering.** A heavy dependency; sorted slices handle 100k rows in tens of milliseconds.
+- **Evaluate CEL only for visible rows, on demand.** You cannot sort or filter by a column you have not evaluated for every row.
+- **Keep cel-js for single-object panels.** Two engines that disagree on what an expression means; one must go.
+
+---
+
+## 17. Risks and what I am least sure of
+
+1. **connect-bidi-web's future.** Dormant for three and a half months, one maintainer, 0.x, and it relies on connect-es protocol internals. Mitigations: the seam, contract tests, the option to vendor. Highest non-technical risk.
+2. **The connect-go v2 migration** has a small surface according to the tool, but I did not run the full two-pass migration and the test suite. Whether nixpkgs ships a v2 `protoc-gen-connect-go` is unverified.
+3. **Initial-list behaviour on older API servers** (whether `resourceVersion="0"` lists are paginated, and WatchList server support) is unverified for the cluster versions we care about. The fallback in section 5.5 covers it at the cost of etcd reads.
+4. **Serial decode in the reflector** dominates cold sync at 100k. If real clusters are slower than the synthetic numbers, progressive first paint becomes necessary rather than optional.
+5. **WebKitGTK** was not measured: WebSocket throughput, animation-frame behaviour in hidden windows (which the ack design relies on), and timer throttling. Needs a manual check on the Linux desktop build early, in task 2.
+6. **Scroll anchoring** is the least conventional part of the protocol and the most likely to feel wrong. It can be switched off (plain offsets) without changing the rest.
+7. **Wasm call cost** per object is estimated, not measured.
+8. **Breaking the plugin column contract** (`resource` → `{value, inputs}`) affects any plugin author who has shipped a list column.
+9. **Memory numbers** come from a homogeneous synthetic pod; V8 numbers come from Node, not JavaScriptCore.
+10. **`allMatching` bulk actions** have a large blast radius; the freeze-and-precondition design limits it but the UX needs care.
+
+---
+
+## 18. Questions for the owner
+
+These change the design; I have not assumed answers.
+
+1. **connect-go v2 and the dependency.** Migrating to connect-go v2 is required for any Connect bidi RPC over a WebSocket. Do you accept that? And do you prefer depending on `connect-bidi-web` pinned, or vendoring a fork into the repo from the start?
+2. **Plugin list columns.** May plugin column components switch from receiving the full `resource` to `{value, inputs, ref, ctx}` with an opt-in `needsObject` for visible rows? This breaks existing plugin columns.
+3. **Plugin enrichers.** Is it acceptable that they become asynchronous (their cells fill in after the row appears) and write to `plugins.<name>` instead of merging into the object?
+4. **User customization.** Should users be able to define their own CEL columns (and CEL filters) in the UI, or only show, hide, reorder and resize? If only the latter, the runtime backfill machinery can wait.
+5. **Memory and warmth.** Is a 1 GiB default cache budget right for the desktop, with rows-only mode beyond it? Is a 2-minute grace period plus LRU eviction the warm-cache policy you want?
+6. **Select all.** Should "select all" mean all rows matching the query, frozen at confirmation with UID preconditions? What is the maximum bulk size without a second confirmation?
+7. **Scrolling under churn.** Anchored (what you are reading stays put while rows are inserted above) or plain offset (the content shifts)?
+8. **Export.** Should export contain the real objects without klados-injected fields? Today it includes enriched fields.
+9. **Related tab.** May klados start namespace-scoped watches for the known child kinds on demand so the tab is complete, at the cost of extra watches?
+10. **Frontend plugin `ctx.k8s.watch`.** Should it deliver an initial snapshot, and is a cap (proposed 2,000 objects) acceptable?
+11. **Secrets in the cache.** OK to strip Secret `data` and `stringData` values from the cache (lists never show them; detail views fetch with `GetResource`)?
+12. **`klados serve` and identities.** Is per-user authentication with impersonation on the roadmap? If yes, cache keys should include the identity from the start.
+
+---
+
+## 19. Implementation plan
+
+Nine coarse tasks. The owner runs waves of about three parallel agents on disjoint files. Tasks 1 and 2 must come first and alone; after the proto and the Go interfaces in task 2 exist, tasks 3, 4 and 5 run in parallel, then 6, 7 and 8, then 9.
+
+| # | Task | Files (disjoint per wave) | Depends on | Wave |
+|---|---|---|---|---|
+| 1 | **Migrate to connect-go v2.** Run the tool, regenerate stubs, fix the manual item, update `mise.toml` and `flake.nix` for the v2 generator, all tests green. | `go.mod`, `internal/server/*_handler.go`, `buf.gen.yaml`, `mise.toml`, `flake.nix` | none | 1 (alone) |
+| 2 | **Contract and skeleton.** `realtime.proto` (complete messages from section 7), WebSocket mount behind the middleware via the connect-bidi-web seam, Session with `Hello`, heartbeat, credits and limits; frontend `RealtimeClient` with reconnect and callback isolation; Go interfaces for `Source`, `Store`, `View` so tasks 3 to 5 can work in parallel; contract tests; a quick WebKitGTK check. | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `internal/realtime/api.go`, `internal/server/server.go` (mount only), `frontend/src/lib/realtime/client.ts` | 1 | 2 (alone) |
+| 3 | **Sources and Stores.** Reflector plus ListerWatcher wrapper (health, WatchList, paging fallback), ingest pipeline with worker pool, Record format and stripping, `Replace` diff, budget and rows-only mode, reference counts and grace, Helm virtual Source, QPS and burst settings; fake-ListerWatcher tests. | `internal/realtime/source/`, `internal/realtime/store/`, `internal/helm/` (source adapter), `internal/cluster/manager.go` (QPS only) | 2 | 3 |
+| 4 | **Projection and Views.** cel-go compiler (free identifiers, `ext.Strings`, cost limits), Go enricher integration with the lock fix, cells and typed sort keys, descriptor `id`/`sortExpr`/`inputs`, filter, ordered index with incremental updates, windows with anchoring, facets, `ResolveKeys`; golden and property-based tests. | `internal/realtime/projection/`, `internal/realtime/view/`, `internal/resource/descriptor.go`, `internal/resource/enricher.go`, `internal/resource/builtin.go` (column ids and new JSON cells) | 2 | 3 |
+| 5 | **Frontend list on windows.** `ViewStore`, `ResourceList` and `DataTable` fed by windows with skeleton rows and anchoring, selection model, column store by id, status chip and stale dimming, SmartSearch with facets; built against a scripted fake transport; behind the "new list engine" setting. | `frontend/src/lib/realtime/view-store.svelte.ts`, `frontend/src/lib/components/ResourceList.svelte`, `DataTable`, `SmartSearch.svelte`, `frontend/src/lib/stores/selection.svelte.ts`, `columns.svelte.ts` | 2 | 3 |
+| 6 | **Session wiring and load harness.** Session handlers for views, object watches, `ResolveKeys`, `FetchObjects`, facets; coalescing tick and credit enforcement against real Stores and Views; synthetic Source, `--fake-cluster` flag, load test and mise task. | `internal/realtime/session/` (handlers), `internal/realtime/synthetic/`, `cmd/` (flag), `mise.toml` (task) | 3, 4 | 4 |
+| 7 | **Consumers and list features.** Switch `ResourceListPage` and `EventStreamPage`; drawer, detail page and terminal on `WatchObject`; events tab and banner on an `involvedObject.uid` Source; namespace dropdown; Related tab server query; bulk actions with freeze and UID preconditions; server-side export; saved filters. | `frontend/src/routes/`, `frontend/src/lib/components/panels/`, `BulkActionBar.svelte`, `frontend/src/lib/stores/cluster.svelte.ts`, `internal/realtime/related/`, `internal/services/` (bulk, export) | 5, 6 | 4 |
+| 8 | **Plugins on the new path.** Per-plugin executor with deadlines, `WithCloseOnContextDone`, memory limits, breaker, latest-wins queue; namespaced enricher output and the `plugins` CEL variable; plugin column `inputs` and `needsObject` with `<svelte:boundary>`; `Store.Subscribe` for Wasm `k8s.watch`; capped object stream for frontend plugins; permission checks for enricher GVRs. | `internal/plugin/`, `frontend/src/lib/plugins/`, `sdk/` | 3, 4 (and 2 for the frontend half) | 4 |
+| 9 | **Topics onto the Session and deletion.** `SubscribeTopics`, `Events.On` re-implemented on it, `Publish` restricted to `panel:`, then delete everything in section 12; update `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/PLUGIN_ARCHITECTURE.md` and the proto comments. | `frontend/src/lib/transport/`, `internal/server/hub.go`, `internal/server/events_handler.go`, `internal/watcher/` (delete), docs | 6, 7, 8 | 5 |
+
+Task 8 touches plugin code that task 4's enricher lock fix also touches (`internal/resource/enricher.go`). Task 4 owns that file; task 8 only consumes the new interface.
+
+---
+
+## 20. Appendix: how the numbers were measured
+
+Everything ran in a scratch directory outside the repository; nothing was added to the repo.
+
+- **Object.** A Deployment-owned pod built from a JSON template (2 containers with env, probes and resources, a projected service-account volume, anti-affinity, 2 tolerations, 5 conditions, 2 container statuses, 3 `managedFields` entries totalling about 3 KB), with unique name, UID, namespace (40 namespaces), node and IP per object. 7,888 bytes of JSON on average, 4,821 bytes after stripping `managedFields`.
+- **Memory.** One process per form, `runtime.GC()` twice before and after building 100,000 objects, difference of `HeapAlloc`. The "row" form holds UID, namespace, name, a parsed resource version, a label map and 10 typed cells, with repeated strings (namespaces, nodes, label keys and values, status values) interned. The pod enricher is an equivalent of `internal/resource/enrichers/pod.go` (same slice walks and writes; status precedence simplified).
+- **CPU.** Wall-clock timing of loops over 100,000 objects on a 12-core machine, single goroutine unless stated. The two decode figures (68 µs and 103 µs) come from an isolated loop over one object and from decoding while retaining all 100k decoded objects (GC pressure). cel-go programs compiled once with `cel.OptOptimize`, evaluated with a map activation of `metadata`, `spec` and `status`.
+- **Sorting.** `slices.SortFunc` over 100,000 row pointers with a UID tie-break; incremental update is binary-search delete plus binary-search insert on the sorted slice, averaged over 10,000 updates.
+- **Webview stand-in.** Node 25.8.1 (V8) with `--expose-gc`: `JSON.parse` of the stripped list as Go marshalled it, heap difference after GC, then the equivalent of today's per-batch Map rebuild and a dot-path sort. Not JavaScriptCore, and no Svelte proxies.
+- **CEL compatibility check.** cel-go v0.27.0 with `ext.Strings()`, free identifiers collected with `ast.PreOrderVisit`, declared as `dyn`, bound to the object's top-level fields; cost limit 10,000.
+- **connect-bidi-web.** Cloned at commit `32c8b96` (2026-08-11); `go build ./...` and `go test ./connectwebsocket/ ./internal/...` pass at its pinned connect-go v2 pseudo-version and after `go get connectrpc.com/connect/v2@v2.0.2`.
+- **Migration tool.** `connectrpc.com/connect/v2/cmd/connect-go-v2-migrate@v1.0.0`, dry run on a copy of this tree with generated stubs: 15 rewrites ready, 1 manual item, 2 files deferred until stubs are regenerated.
