@@ -36,6 +36,7 @@ type AppService struct {
 	ctx                  context.Context
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
+	noPortForwarding     bool
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -46,6 +47,12 @@ func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Contex
 		emit:    emit,
 		on:      on,
 	}
+}
+
+// DisablePortForwarding must be called before Startup: no port-forward
+// manager is created, so saved forwards never start on cluster connect.
+func (a *AppService) DisablePortForwarding() {
+	a.noPortForwarding = true
 }
 
 // Emit publishes an event on the hub this service graph is wired to.
@@ -70,7 +77,12 @@ func (a *AppService) Startup(ctx context.Context) error {
 	a.clusterMgr = cluster.NewManager(a.Emit, a.config, a.ctx)
 	a.logStreamer = logs.NewStreamer(a.clusterMgr, a.ctx)
 	a.execManager = exec.NewManager(a.clusterMgr, a.ctx)
-	a.portForwardManager = portforward.NewManager(a.clusterMgr, a.config, a.Emit, a.ctx)
+	if !a.noPortForwarding {
+		a.portForwardManager = portforward.NewManager(a.clusterMgr, a.config, a.Emit, a.ctx)
+		a.clusterMgr.OnConnect(a.portForwardManager.ConnectContext)
+		a.clusterMgr.OnDisconnect(a.portForwardManager.DisconnectContext)
+		a.clusterMgr.OnRecovery(a.portForwardManager.KickContext)
+	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString())
 
 	if err := a.clusterMgr.LoadKubeconfigs(a.config.KubeconfigPaths); err != nil {
@@ -117,7 +129,6 @@ func (a *AppService) Startup(ctx context.Context) error {
 				if err := a.clusterMgr.Activate(a.ctx, name); err != nil {
 					slox.Warn(a.ctx, "failed to activate cluster on startup", "context", name, "error", err)
 				}
-				a.portForwardManager.ReconnectSaved(name)
 				if a.volumeBrowserSvc != nil {
 					a.volumeBrowserSvc.OnClusterConnected(name)
 				}

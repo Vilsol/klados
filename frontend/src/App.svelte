@@ -2,7 +2,7 @@
   import Router from "svelte-spa-router";
   import {routes} from "./routes/routes";
   import Layout from "$lib/components/Layout.svelte";
-  import {Notification} from "@klados/ui";
+  import {Notification, confirmDiscardEdits} from "@klados/ui";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import {onMount} from "svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -24,6 +24,7 @@
   import ShortcutHelpDialog from "$lib/components/ShortcutHelpDialog.svelte";
   import {fireShortcutAction} from "$lib/stores/shortcutActions";
   import {push} from "svelte-spa-router";
+  import {paths, parseDetailPath} from "$lib/paths";
   import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
   import VolumeBrowserCollisionDialog from "$lib/components/VolumeBrowserCollisionDialog.svelte";
   import OrphanCleanupToast from "$lib/components/OrphanCleanupToast.svelte";
@@ -178,10 +179,12 @@
             createResourceStore.close();
           } else if (applyManifestStore.open) {
             applyManifestStore.close();
-          } else if (location.hash.match(/^#\/c\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/)) {
+          } else {
             // On detail page — navigate back to resource list
-            const parts = location.hash.slice(2).split("/");
-            push(`/c/${parts[1]}/${parts[2]}`);
+            const detail = parseDetailPath(location.hash.slice(1));
+            if (detail && confirmDiscardEdits(document.getElementById("main-content"))) {
+              push(paths.list(detail.ctx, detail.gvr));
+            }
           }
         },
       });

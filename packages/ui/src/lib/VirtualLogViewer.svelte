@@ -5,11 +5,13 @@
   import { AnsiUp } from 'ansi_up'
   import stripAnsi from 'strip-ansi'
 
-  let { lines, eofReached = false, eofHistory = false, historyLoading = false, showTimestamps = false, onLoadHistory, filename = 'logs', fontSize = 13 }: {
+  let { lines, eofReached = false, eofHistory = false, historyLoading = false, droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, filename = 'logs', fontSize = 13 }: {
     lines: string[]
     eofReached?: boolean
     eofHistory?: boolean
     historyLoading?: boolean
+    droppedLines?: number
+    maxLines?: number
     showTimestamps?: boolean
     onLoadHistory?: () => void
     filename?: string
@@ -124,12 +126,20 @@
   let ansiUp = new AnsiUp()
 
   let sticky = $state(true)
+  let appliedDrop = 0
 
   function setSticky(val: boolean) {
     sticky = val
   }
 
   $effect(() => {
+    if (droppedLines < appliedDrop) {
+      processedLines = []
+      appliedDrop = droppedLines
+    } else if (droppedLines > appliedDrop) {
+      processedLines.splice(0, droppedLines - appliedDrop)
+      appliedDrop = droppedLines
+    }
     if (lines.length < processedLines.length) {
       processedLines = []
       ansiUp = new AnsiUp()
@@ -192,6 +202,7 @@
       : []
   )
 
+  const matchSet = $derived(new Set(matchIndices))
   const visibleIndices = $derived(filterMode && searchPattern ? matchIndices : null)
   const visibleCount = $derived(visibleIndices ? visibleIndices.length : processedLines.length)
 
@@ -524,7 +535,9 @@
     class:overflow-x-hidden={wrap}
   >
     <div class="flex items-center gap-2 px-3 py-1.5 text-xs text-muted border-b border-border">
-      {#if eofHistory}
+      {#if droppedLines > 0}
+        <span class="italic">Older lines dropped — only the newest {maxLines.toLocaleString()} are kept</span>
+      {:else if eofHistory}
         <span class="italic">Beginning of log</span>
       {:else if historyLoading}
         <svg class="animate-spin h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none">
@@ -552,7 +565,7 @@
             style:min-width="100%"
             style:width="max-content"
             style:transform="translateY({row.start}px)"
-            class="log-row px-3 py-0 {highlight ? levelClass(line.plain) : ''} {!filterMode && matchIndices.includes(lineIdx) ? 'has-match' : ''}"
+            class="log-row px-3 py-0 {highlight ? levelClass(line.plain) : ''} {!filterMode && matchSet.has(lineIdx) ? 'has-match' : ''}"
             style:line-height="{rowHeight}px"
             class:whitespace-pre={!wrap}
             class:whitespace-pre-wrap={wrap}
@@ -587,6 +600,11 @@
         {processedLines.length.toLocaleString()} lines{eofReached ? '' : ' (live)'}
       {/if}
     </span>
+    {#if droppedLines > 0}
+      <span class="text-xs text-muted ml-2" title="Only the newest {maxLines.toLocaleString()} lines are kept in memory">
+        · {droppedLines.toLocaleString()} older lines dropped
+      </span>
+    {/if}
   </div>
 </div>
 

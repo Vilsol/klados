@@ -150,8 +150,14 @@ func desktopMain(assets embed.FS) error {
 		log.Fatal("failed to load session:", err)
 	}
 
+	caps := server.Capabilities{
+		PortForwarding: true,
+		OSWindows:      true,
+		NativeDialogs:  true,
+		Mode:           "desktop",
+	}
 	hub := server.NewHub(ctx)
-	deps, err := server.Bootstrap(ctx, hub, cfg, sess)
+	deps, err := server.Bootstrap(ctx, hub, cfg, sess, caps)
 	if err != nil {
 		return err
 	}
@@ -187,12 +193,7 @@ func desktopMain(assets embed.FS) error {
 		// Set by `wails3 dev`; routes the frontend through Vite for HMR
 		// while the API stays same-origin on the local server.
 		DevServerURL: os.Getenv("FRONTEND_DEVSERVER_URL"),
-		Capabilities: server.Capabilities{
-			PortForwarding: true,
-			OSWindows:      true,
-			NativeDialogs:  true,
-			Mode:           "desktop",
-		},
+		Capabilities: caps,
 	})
 	if err := srv.Start(ctx); err != nil {
 		return err

@@ -3,6 +3,7 @@
   import {getOwnerReferences, gvrFromAPIVersion} from "$lib/kubernetes/owners";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
 
   interface Props {
     contextName: string;
@@ -47,7 +48,7 @@
     if (onopenresource) {
       onopenresource(n.gvr, n.namespace, n.name);
     } else {
-      push(`/c/${encodeURIComponent(contextName)}/${n.gvr}/${encodeURIComponent(n.namespace)}/${encodeURIComponent(n.name)}`);
+      push(paths.detail(contextName, n.gvr, n.namespace, n.name));
     }
   }
 </script>

@@ -110,6 +110,7 @@ type Manager struct {
 	ctx                 context.Context
 	discoveredResources map[string][]APIResource
 	discoveryInFlight   map[string]bool
+	onConnect           []func(string)
 	onDisconnect        []func(string)
 	onRecovery          []func(string)
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
@@ -126,6 +127,14 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		discoveredResources: map[string][]APIResource{},
 		discoveryInFlight:   map[string]bool{},
 	}
+}
+
+// OnConnect registers fn to run synchronously after Connect creates a new
+// connection. It does not run when Connect finds the context already connected.
+func (m *Manager) OnConnect(fn func(contextName string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onConnect = append(m.onConnect, fn)
 }
 
 // OnDisconnect registers fn to run synchronously whenever a context is
@@ -384,9 +393,11 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 
 	m.mu.Lock()
 	m.connections[contextName] = conn
+	hooks := append([]func(string){}, m.onConnect...)
 	m.mu.Unlock()
 
 	m.emitStatus(contextName, StatusConnected)
+	m.runHooks(hooks, contextName)
 
 	return nil
 }

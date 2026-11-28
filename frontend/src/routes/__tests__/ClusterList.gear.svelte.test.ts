@@ -47,7 +47,7 @@ describe("ClusterList gear button", () => {
     const source: string = (src as { default: string }).default;
     expect(source).toContain('aria-label="Settings for {ctx.name}"');
     expect(source).toContain("Settings size={13}");
-    expect(source).toContain('/settings/clusters/${encodeURIComponent(ctx.name)}');
+    expect(source).toContain("paths.clusterSettings(ctx.name)");
   });
 
   it("gear button uses e.stopPropagation", async () => {

@@ -2,6 +2,7 @@
   import {ChevronRight} from "lucide-svelte";
   import type {CRDTreeNode as CRDTreeNodeType} from "$lib/utils/crdTree";
   import CRDTreeNode from "./CRDTreeNode.svelte";
+  import {paths} from "$lib/paths";
 
   interface Props {
     node: CRDTreeNodeType;
@@ -31,8 +32,8 @@
       {/each}
       {#each node.directGvrs as { gvr, kind }}
         <a
-          href="#/c/{ctxName}/{gvr}"
-          class="block px-3 py-1 text-sm transition-colors rounded-sm {activePath === `/c/${ctxName}/${gvr}` ? 'bg-surface-hover text-accent font-medium' : 'hover:bg-surface-hover'}"
+          href="#{paths.list(ctxName, gvr)}"
+          class="block px-3 py-1 text-sm transition-colors rounded-sm {activePath === paths.list(ctxName, gvr) ? 'bg-surface-hover text-accent font-medium' : 'hover:bg-surface-hover'}"
         >
           {kind}
         </a>

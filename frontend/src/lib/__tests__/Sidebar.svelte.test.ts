@@ -21,6 +21,21 @@ describe("Sidebar", () => {
     sessionStore.sidebarCollapsed = false;
   });
 
+  it("follows port forwards in every connected context, not only the active one", async () => {
+    const {clusterStore} = await import("$lib/stores/cluster.svelte");
+    const {ListForwards} = await import("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js");
+    clusterStore.connectionStatus = {a: "connected", b: "connected", c: "disconnected"};
+    const {unmount} = render(Sidebar);
+
+    await waitFor(() => {
+      expect(ListForwards).toHaveBeenCalledWith("a");
+      expect(ListForwards).toHaveBeenCalledWith("b");
+    });
+    expect(ListForwards).not.toHaveBeenCalledWith("c");
+    unmount();
+    clusterStore.connectionStatus = {};
+  });
+
   it("renders resource groups", () => {
     render(Sidebar);
 

@@ -292,6 +292,12 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 		delete(s.runtimes, name)
 	}
 
+	if st, ok := s.storages[name]; ok {
+		if err := st.Flush(); err != nil {
+			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
+		}
+	}
+
 	if s.watcher != nil {
 		if dir, ok := s.pluginDirs[name]; ok {
 			s.watcher.Unwatch(dir)

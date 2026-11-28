@@ -4,9 +4,12 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {Events} from "@wailsio/runtime";
   import {push, router} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {onDestroy} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {ListForwards, StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
+  import {portForwardStore} from "$lib/stores/portforward.svelte";
+  import {statusTone} from "$lib/utils/portforward";
   import {GetPluginSidebarEntries} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
@@ -19,6 +22,7 @@
   import SidebarResizeHandle from "./SidebarResizeHandle.svelte";
 
   const log = getLogger("sidebar");
+  const forwardDotClass = {ok: "text-green-500", pending: "text-yellow-500", error: "text-red-500"};
 
   const gvrGroups: Record<string, string[]> = {
     Workloads: [
@@ -199,6 +203,22 @@
   let unsubPF: (() => void) | null = null;
   let unsubPlugins: (() => void) | null = null;
 
+  // The store toasts when a forward ends; follow every connected context so
+  // that reaches the user for contexts not shown here too.
+  const connectedContexts = $derived(
+    Object.entries(clusterStore.connectionStatus)
+      .filter(([, status]) => status === "connected")
+      .map(([name]) => name),
+  );
+  $effect(() => {
+    const releases = connectedContexts.map((name) => portForwardStore.subscribe(name));
+    return () => {
+      for (const r of releases) {
+        r.then((release) => release());
+      }
+    };
+  });
+
   $effect(() => {
     if (unsub) {
       unsub();
@@ -237,7 +257,10 @@
         }
       };
       document.addEventListener("visibilitychange", onVisible);
+      // Keeps the store subscribed for the active context so it can toast when a forward ends.
+      const releaseStore = portForwardStore.subscribe(ctx);
       unsubPF = () => {
+        releaseStore.then((release) => release());
         onUpdated();
         document.removeEventListener("visibilitychange", onVisible);
       };
@@ -276,14 +299,14 @@
     return activePath === path;
   }
   function isGVRActive(gvr: string) {
-    return ctx ? activePath === `/c/${ctx}/${gvr}` : false;
+    return ctx ? activePath === paths.list(ctx, gvr) : false;
   }
 
   function navigate(gvr: string) {
     if (!ctx) {
       return;
     }
-    push(`/c/${ctx}/${gvr}`);
+    push(paths.list(ctx, gvr));
   }
 
   function toggleGroup(name: string) {
@@ -313,8 +336,8 @@
       {#if ctx}
         <button
           type="button"
-          onclick={() => push(`/c/${ctx}`)}
-          class="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 rounded-none hover:bg-surface-hover transition-colors border-b border-border mb-1 {isActive(`/c/${ctx}`) ? 'bg-surface-hover text-accent font-medium' : 'text-fg'}"
+          onclick={() => push(paths.cluster(ctx))}
+          class="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 rounded-none hover:bg-surface-hover transition-colors border-b border-border mb-1 {isActive(paths.cluster(ctx)) ? 'bg-surface-hover text-accent font-medium' : 'text-fg'}"
         >
           Overview
         </button>
@@ -400,8 +423,8 @@
         <div class="border-t border-border mt-1 pt-1">
           <button
             type="button"
-            onclick={() => push(`/c/${ctx}/events`)}
-            class="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium hover:bg-surface-hover transition-colors {isActive(`/c/${ctx}/events`) ? 'bg-surface-hover text-accent' : 'text-muted'}"
+            onclick={() => push(paths.events(ctx))}
+            class="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium hover:bg-surface-hover transition-colors {isActive(paths.events(ctx)) ? 'bg-surface-hover text-accent' : 'text-muted'}"
           >
             Event Stream
           </button>
@@ -436,7 +459,7 @@
         {#if ctx}
           <button
             type="button"
-            onclick={() => push(`/c/${ctx}/port-forwards`)}
+            onclick={() => push(paths.portForwards(ctx))}
             class="p-1 rounded hover:bg-surface-hover transition-colors text-muted hover:text-fg"
             title="Manage port forwards"
             aria-label="Manage port forwards"
@@ -452,12 +475,9 @@
             <div class="flex items-center gap-2 px-3 py-1 group">
               <Circle
                 size={8}
-                class="shrink-0 fill-current
-                  {fwd.status === 'active' ? 'text-green-500' :
-                   fwd.status === 'reconnecting' ? 'text-yellow-500' :
-                   'text-red-500'}"
+                class="shrink-0 fill-current {forwardDotClass[statusTone(fwd.status)]}"
               />
-              <div class="flex-1 min-w-0">
+              <div class="flex-1 min-w-0" title={fwd.error ? `${fwd.status}: ${fwd.error}` : fwd.status}>
                 <div class="text-xs font-mono truncate">{fwd.localPort}→{fwd.targetName}</div>
                 {#if fwd.podName && fwd.podName !== fwd.targetName}
                   <div class="text-xs text-muted truncate">{fwd.podName}</div>

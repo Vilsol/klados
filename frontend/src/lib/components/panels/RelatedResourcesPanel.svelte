@@ -1,6 +1,7 @@
 <script lang="ts">
   import {resourceCache} from "$lib/stores/resourceCache.svelte";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
 
   interface Props {
     contextName: string;
@@ -18,7 +19,7 @@
     if (onopenresource) {
       onopenresource(gvr, ns, name);
     } else {
-      push(`/c/${encodeURIComponent(contextName)}/${gvr}/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`);
+      push(paths.detail(contextName, gvr, ns, name));
     }
   }
 </script>

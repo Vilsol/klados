@@ -9,6 +9,7 @@
   import {Browser} from "@wailsio/runtime";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {unwrapError} from "$lib/utils/async.js";
+  import {podPortOf, statusTone} from "$lib/utils/portforward";
   import type {KubernetesResource} from "$lib/types";
 
   let {
@@ -45,8 +46,15 @@
   );
 
   function forwardForPort(containerPort: number) {
-    return activeForwards.find((f) => f.remotePort === containerPort);
+    return activeForwards.find((f) => podPortOf(f) === containerPort);
   }
+
+  const dotClass = {ok: "bg-green-500", pending: "bg-yellow-500", error: "bg-red-500"};
+  const badgeClass = {
+    ok: "bg-green-500/10 border-green-500/30 text-green-400 hover:bg-green-500/20",
+    pending: "bg-yellow-500/10 border-yellow-500/30 text-yellow-400",
+    error: "bg-red-500/10 border-red-500/30 text-red-400",
+  };
 
   async function stopForward(id: string) {
     try {
@@ -65,7 +73,7 @@
         {#each activeForwards as fwd (fwd.id)}
           <div class="flex items-center gap-2 bg-surface border border-border rounded px-2 py-1.5">
             <span
-              class="inline-block w-1.5 h-1.5 rounded-full {fwd.status === 'active' ? 'bg-green-500' : fwd.status === 'reconnecting' ? 'bg-yellow-500' : 'bg-red-500'}"
+              class="inline-block w-1.5 h-1.5 rounded-full {dotClass[statusTone(fwd.status)]}"
               aria-label={fwd.status}
             ></span>
             <span class="text-xs font-mono">localhost:{fwd.localPort} → :{fwd.remotePort}</span>
@@ -107,16 +115,10 @@
         <button
           type="button"
           onclick={() => { if (fwd.status === 'active' && fwd.localPort > 0) Browser.OpenURL(`http://localhost:${fwd.localPort}`); }}
-          class="inline-flex items-center gap-1 text-xs font-mono rounded px-1.5 py-0.5 border
-            {fwd.status === 'active' ? 'bg-green-500/10 border-green-500/30 text-green-400 hover:bg-green-500/20' :
-             fwd.status === 'reconnecting' ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400' :
-             'bg-red-500/10 border-red-500/30 text-red-400'}"
+          class="inline-flex items-center gap-1 text-xs font-mono rounded px-1.5 py-0.5 border {badgeClass[statusTone(fwd.status)]}"
           title="Forwarded to localhost:{fwd.localPort} ({fwd.status})"
         >
-          <span class="inline-block w-1.5 h-1.5 rounded-full
-            {fwd.status === 'active' ? 'bg-green-500' :
-             fwd.status === 'reconnecting' ? 'bg-yellow-500' :
-             'bg-red-500'}"></span>
+          <span class="inline-block w-1.5 h-1.5 rounded-full {dotClass[statusTone(fwd.status)]}"></span>
           :{fwd.localPort || '?'}
         </button>
       {/if}

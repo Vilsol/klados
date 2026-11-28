@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/portforward"
 )
 
+// PortForwardService exposes the port-forward manager. Saved forwards are
+// the desired state; supervisors follow cluster connect/disconnect through
+// hooks registered in AppService.Startup.
 type PortForwardService struct {
 	appService *AppService
 	manager    *portforward.Manager
@@ -31,8 +33,9 @@ func (s *PortForwardService) Shutdown() error {
 	return nil
 }
 
+// StartForward saves a new enabled forward and starts it.
 func (s *PortForwardService) StartForward(contextName, namespace string, targetKind portforward.TargetKind, targetName, targetGVR string, localPort, remotePort int) (portforward.ForwardSpec, error) {
-	spec, err := s.manager.StartForward(portforward.ForwardSpec{
+	return s.manager.Start(portforward.ForwardSpec{
 		ContextName: contextName,
 		Namespace:   namespace,
 		TargetKind:  targetKind,
@@ -41,54 +44,17 @@ func (s *PortForwardService) StartForward(contextName, namespace string, targetK
 		LocalPort:   localPort,
 		RemotePort:  remotePort,
 	})
-	if err != nil {
-		return portforward.ForwardSpec{}, err
-	}
-	_ = s.manager.SaveForward(contextName, config.SavedPortForward{
-		ID:         spec.ID,
-		Namespace:  namespace,
-		Resource:   targetName,
-		TargetKind: string(targetKind),
-		TargetName: targetName,
-		TargetGVR:  targetGVR,
-		LocalPort:  localPort,
-		RemotePort: remotePort,
-		Enabled:    true,
-	})
-	return spec, nil
 }
 
+// StopForward stops a forward and disables it, so it stays stopped across
+// reconnects and restarts until started again.
 func (s *PortForwardService) StopForward(forwardID string) error {
 	return s.manager.StopForward(forwardID)
 }
 
-// ConnectSavedForward starts a saved forward using its existing ID so it
-// doesn't create a duplicate saved entry.
+// ConnectSavedForward enables a saved forward and starts it if needed.
 func (s *PortForwardService) ConnectSavedForward(ctxName, savedID string) (portforward.ForwardSpec, error) {
-	var saved config.SavedPortForward
-	var found bool
-	s.manager.Cfg().Read(func(c *config.Config) {
-		for _, f := range c.PortForwards[ctxName] {
-			if f.ID == savedID {
-				saved = f
-				found = true
-				return
-			}
-		}
-	})
-	if !found {
-		return portforward.ForwardSpec{}, fmt.Errorf("saved forward %q not found", savedID)
-	}
-	return s.manager.StartForward(portforward.ForwardSpec{
-		ID:          savedID,
-		ContextName: ctxName,
-		Namespace:   saved.Namespace,
-		TargetKind:  portforward.TargetKind(saved.TargetKind),
-		TargetName:  saved.TargetName,
-		TargetGVR:   saved.TargetGVR,
-		LocalPort:   saved.LocalPort,
-		RemotePort:  saved.RemotePort,
-	})
+	return s.manager.Enable(ctxName, savedID)
 }
 
 func (s *PortForwardService) ListForwards(contextName string) []portforward.ForwardSpec {

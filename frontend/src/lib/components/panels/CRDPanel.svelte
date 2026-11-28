@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {SectionHeader, StatusBadge} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
 
@@ -15,7 +16,7 @@
       <button
         type="button"
         class="px-3 py-1.5 text-sm rounded border bg-accent/20 text-accent border-accent/30 hover:bg-accent/30 transition-colors"
-        onclick={() => push(`/c/${ctxName}/${storageGVR}`)}
+        onclick={() => push(paths.list(ctxName, storageGVR))}
       >
         View Instances →
       </button>

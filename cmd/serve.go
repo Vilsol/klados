@@ -41,8 +41,16 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 				return fmt.Errorf("loading session: %w", err)
 			}
 
+			caps := server.Capabilities{
+				// Port-forwarding binds the *server's* loopback — useless
+				// from a remote browser, so it's off.
+				PortForwarding: false,
+				OSWindows:      false,
+				NativeDialogs:  false,
+				Mode:           "server",
+			}
 			hub := server.NewHub(ctx)
-			deps, err := server.Bootstrap(ctx, hub, cfg, sess)
+			deps, err := server.Bootstrap(ctx, hub, cfg, sess, caps)
 			if err != nil {
 				return err
 			}
@@ -63,14 +71,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 				AllowedOrigins: allowedOrigins,
 				TLSCertFile:    tlsCert,
 				TLSKeyFile:     tlsKey,
-				Capabilities: server.Capabilities{
-					// Port-forwarding binds the *server's* loopback — useless
-					// from a remote browser, so it's advertised off.
-					PortForwarding: false,
-					OSWindows:      false,
-					NativeDialogs:  false,
-					Mode:           "server",
-				},
+				Capabilities:   caps,
 			})
 			if err := srv.Start(ctx); err != nil {
 				return err

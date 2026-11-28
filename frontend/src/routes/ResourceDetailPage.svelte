@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths, namespaceFromParam} from "$lib/paths";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
@@ -16,7 +17,7 @@
     }
   });
   const gvr = $derived(params.gvr ?? "");
-  const ns = $derived(params.ns ?? "");
+  const ns = $derived(namespaceFromParam(params.ns));
   const name = $derived(params.name ?? "");
 
   const resourceLabel = $derived(gvr.split(".").at(-1) ?? gvr);
@@ -54,9 +55,9 @@
 <div class="flex flex-col h-full overflow-hidden">
   <!-- Breadcrumb -->
   <div class="shrink-0 px-4 py-2 border-b border-border flex items-center gap-1.5 text-xs text-muted overflow-x-auto">
-    <button type="button" onclick={() => push(`/c/${ctxName}`)} class="hover:text-fg transition-colors whitespace-nowrap">{ctxName}</button>
+    <button type="button" onclick={() => push(paths.cluster(ctxName))} class="hover:text-fg transition-colors whitespace-nowrap">{ctxName}</button>
     <span>/</span>
-    <button type="button" onclick={() => push(`/c/${ctxName}/${gvr}`)} class="hover:text-fg transition-colors whitespace-nowrap">
+    <button type="button" onclick={() => push(paths.list(ctxName, gvr))} class="hover:text-fg transition-colors whitespace-nowrap">
       {resourceLabel}
     </button>
     {#if ns}
@@ -82,7 +83,7 @@
         namespace={ns}
         {name}
         onrefresh={load}
-        onopenresource={(g, n2, nm) => push(`/c/${encodeURIComponent(ctxName)}/${g}/${encodeURIComponent(n2)}/${encodeURIComponent(nm)}`)}
+        onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm))}
       />
     </div>
   {:else if obj}

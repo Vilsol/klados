@@ -8,6 +8,7 @@
   import {unwrapError} from "$lib/utils/async.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {getLogger} from "$lib/logger";
+  import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
   const log = getLogger("portforward");
 
@@ -53,19 +54,31 @@
   let submitting = $state(false);
   let openInBrowser = $state(true);
 
-  // Poll ListForwards until the given forward reports active with a real local
-  // port, then open it in the (system, on desktop) browser exactly once.
-  async function openWhenActive(ctx: string, id: string) {
+  // The tunnel comes up after StartForward returns. Poll (rather than
+  // subscribe, which can miss an early event) until it is active, then open
+  // the browser once; tell the user if it starts retrying instead. Ending is
+  // reported by portForwardStore.
+  async function followStartup(ctx: string, id: string, open: boolean) {
+    let warned = false;
     for (let i = 0; i < 50; i++) {
       try {
-        const forwards = (await ListForwards(ctx)) as Array<{id: string; status?: string; localPort?: number}>;
+        const forwards = (await ListForwards(ctx)) as ForwardSpec[];
         const fw = forwards.find((f) => f.id === id);
-        if (fw?.status === "active" && fw.localPort && fw.localPort > 0) {
-          Browser.OpenURL(`http://localhost:${fw.localPort}`);
+        if (!fw) {
           return;
         }
-        if (fw && (fw.status === "failed" || fw.status === "stopped")) {
+        if (fw.status === "active" && fw.localPort > 0) {
+          if (open) {
+            Browser.OpenURL(`http://localhost:${fw.localPort}`);
+          }
           return;
+        }
+        if (isTerminal(fw.status)) {
+          return;
+        }
+        if (fw.status === "reconnecting" && fw.error && !warned) {
+          warned = true;
+          notificationStore.push(`Port forward ${targetLabel(fw)} is retrying`, "info", {details: fw.error});
         }
       } catch {
         // transient — keep polling
@@ -97,13 +110,7 @@
       const spec = await StartForward(ctx, ns, kind, name, gvr, local, remote);
       log.info("Port forward started", {localPort: local, remotePort: remote});
       oncreated?.(spec);
-      if (openInBrowser) {
-        // Poll for the forward to go active (the tunnel establishes async and
-        // gets its real local port then) and open the browser once. Polling
-        // rather than listening avoids racing the `active` status event, which
-        // can fire before a freshly-registered event subscription goes live.
-        void openWhenActive(ctx, spec.id);
-      }
+      void followStartup(ctx, spec.id, openInBrowser);
       onclose();
     } catch (e: unknown) {
       notificationStore.error(unwrapError(e));
@@ -159,11 +166,17 @@
           <Combobox
             bind:value={targetKind}
             options={[
-              { value: 'pod', label: 'Pod (direct)' },
+              { value: 'pod', label: 'Pod' },
               { value: 'statefulpod', label: 'StatefulSet pod (stable name)' },
               { value: 'selector', label: 'Service / Workload (auto-select pod)' },
             ]}
           />
+          {#if targetKind === 'pod'}
+            <p class="text-xs text-muted">
+              Reconnects while the pod lives. A StatefulSet pod is followed when it is recreated; any other pod is not
+              replaced, so forward its Service or workload to survive restarts.
+            </p>
+          {/if}
         </div>
 
         <div class="flex flex-col gap-1">

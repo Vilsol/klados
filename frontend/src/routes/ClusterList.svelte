@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {Columns3, Unplug, Settings} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {KubeContext} from "$lib/stores/cluster.svelte";
@@ -152,7 +153,7 @@
     if (status !== "connected" && status !== "connecting") {
       clusterStore.connect(ctx.name);
     }
-    push(`/c/${encodeURIComponent(ctx.name)}`);
+    push(paths.cluster(ctx.name));
   }
 
   onMount(() => {
@@ -237,7 +238,7 @@
     <div class="flex items-center justify-end gap-1">
       <button
         type="button"
-        onclick={(e) => { e.stopPropagation(); push(`/settings/clusters/${encodeURIComponent(ctx.name)}`) }}
+        onclick={(e) => { e.stopPropagation(); push(paths.clusterSettings(ctx.name)) }}
         class="p-1 rounded text-muted hover:text-fg hover:bg-surface-hover transition-colors"
         title="Cluster settings"
         aria-label="Settings for {ctx.name}"

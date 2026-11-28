@@ -1,6 +1,7 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {ListPlugins, GetPluginSettingsSchema} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import {getLogger} from "$lib/logger";
 
@@ -60,7 +61,7 @@
         <button
           type="button"
           class="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface-hover transition-colors"
-          onclick={() => push(`/settings/plugins/${encodeURIComponent(plugin.name)}`)}
+          onclick={() => push(paths.pluginSettings(plugin.name))}
         >
           <span class="text-sm text-fg">{plugin.displayName}</span>
           <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">

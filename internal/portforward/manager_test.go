@@ -2,366 +2,416 @@ package portforward
 
 import (
 	"context"
-	"fmt"
-	"log/slog"
+	"errors"
 	"os"
-	"sync"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
-	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 )
 
-type fakeProvider struct {
-	mu   sync.Mutex
-	conn *cluster.Connection
-	err  error
-}
-
-func (f *fakeProvider) GetConnection(_ string) (*cluster.Connection, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.err != nil {
-		return nil, f.err
+func webService(targetPort intstr.IntOrString) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "default"},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{"app": "test"},
+			Ports:    []corev1.ServicePort{{Port: 80, TargetPort: targetPort}},
+		},
 	}
-	return f.conn, nil
 }
 
-// blockingTunnel blocks until ctx is cancelled, then calls onReady immediately.
-// Use this to simulate a live tunnel.
-func blockingTunnel(ctx context.Context, _ *cluster.Connection, _, _ string, localPort, _ int, onReady func(uint16)) error {
-	onReady(uint16(localPort))
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-// failingTunnel returns an error immediately — simulates a connection failure.
-func failingTunnel(_ context.Context, _ *cluster.Connection, _, _ string, _, _ int, _ func(uint16)) error {
-	return fmt.Errorf("connection refused")
-}
-
-func newTestManager(p ConnectionProvider) *Manager {
-	return newTestManagerWithConfig(p, config.DefaultConfig())
-}
-
-func newTestManagerWithConfig(p ConnectionProvider, cfg *config.Config) *Manager {
-	ctx := slox.Into(context.Background(), slog.Default())
-	m := NewManager(p, cfg, func(_ string, _ any) {}, ctx)
-	return m
-}
-
-func newTestManagerWithEvents(p ConnectionProvider, cfg *config.Config, emit func(string, any)) *Manager {
-	ctx := slox.Into(context.Background(), slog.Default())
-	return NewManager(p, cfg, emit, ctx)
-}
-
-func TestStartForward_UnknownContext(t *testing.T) {
-	m := newTestManager(&fakeProvider{err: fmt.Errorf("not connected")})
-	_, err := m.StartForward(ForwardSpec{
-		ContextName: "ctx1",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
-	})
-	testza.AssertNotNil(t, err)
-}
-
-func TestStartForward_UniqueIDs(t *testing.T) {
-	pod := makePod("my-pod", "Running", true, time.Now())
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods(pod)})
-	m.tunnel = blockingTunnel
-
-	spec := ForwardSpec{
-		ContextName: "ctx1",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
+func TestSupervisor(t *testing.T) {
+	release := make(chan struct{})
+	cases := []struct {
+		name  string
+		objs  []runtime.Object
+		fwd   config.SavedPortForward
+		steps []tunnelStep
+		// during runs once the first tunnel is up.
+		during func(h *harness)
+		check  func(t *testing.T, h *harness)
+	}{
+		{
+			name:  "transient drops reconnect with growing backoff",
+			objs:  []runtime.Object{makePod("api-7f9c-x2", "Running", true, time.Now())},
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "api-7f9c-x2"},
+			steps: []tunnelStep{{ready: true, err: errors.New("drop 1")}, {ready: true, err: errors.New("drop 2")}, {err: errors.New("drop 3")}},
+			check: func(t *testing.T, h *harness) {
+				h.waitCalls(4)
+				h.waitStatus("f", StatusActive)
+				gap1 := h.tun.call(1).at.Sub(h.tun.call(0).at)
+				gap3 := h.tun.call(3).at.Sub(h.tun.call(2).at)
+				testza.AssertTrue(t, gap1 >= h.m.backoffMin, "first retry before backoff: %s", gap1)
+				testza.AssertTrue(t, gap3 >= 4*h.m.backoffMin, "backoff did not grow: %s", gap3)
+				for i := range 4 {
+					testza.AssertEqual(t, "api-7f9c-x2", h.tun.call(i).pod)
+				}
+			},
+		},
+		{
+			name:  "reconnecting shows the drop reason",
+			objs:  []runtime.Object{makePod("api-7f9c-x2", "Running", true, time.Now())},
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "api-7f9c-x2"},
+			// The retry dials but never becomes ready.
+			steps: []tunnelStep{{ready: true, block: true, release: release, err: errors.New("connection reset by peer")}, {block: true}},
+			during: func(h *harness) {
+				release <- struct{}{}
+			},
+			check: func(t *testing.T, h *harness) {
+				h.waitStatus("f", StatusReconnecting)
+				testza.AssertEqual(t, "connection reset by peer", h.state("f").Error)
+			},
+		},
+		{
+			name:  "generated pod name gone: target gone, kept, not retried",
+			objs:  []runtime.Object{makePod("api-7f9c-x2", "Running", true, time.Now())},
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "api-7f9c-x2"},
+			steps: []tunnelStep{{ready: true, block: true, release: release, err: errors.New("pod deleted")}},
+			during: func(h *harness) {
+				h.deletePod("api-7f9c-x2")
+				h.createPod(makePod("api-7f9c-y8", "Running", true, time.Now()))
+				release <- struct{}{}
+			},
+			check: func(t *testing.T, h *harness) {
+				h.waitStatus("f", StatusTargetGone)
+				testza.AssertContains(t, h.state("f").Error, "no longer exists")
+				time.Sleep(10 * h.m.backoffMin)
+				testza.AssertEqual(t, 1, h.tun.callCount())
+				testza.AssertLen(t, h.m.ListForwards("ctx1"), 1)
+				saved := h.m.ListSavedForwards("ctx1")
+				testza.AssertLen(t, saved, 1)
+				testza.AssertTrue(t, saved[0].Enabled)
+				testza.AssertEqual(t, StatusTargetGone, h.lastSnapshot()[0].Status)
+				h.evMu.Lock()
+				perForward, _ := h.events["portforward:ctx1:f"].(ForwardSpec)
+				h.evMu.Unlock()
+				testza.AssertEqual(t, StatusTargetGone, perForward.Status)
+			},
+		},
+		{
+			name: "service re-resolves to the replacement pod and its named targetPort",
+			objs: []runtime.Object{
+				webService(intstr.FromString("http")),
+				withPort(makePod("web-a", "Running", true, time.Now()), "http", 8080),
+			},
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "selector", TargetGVR: "core.v1.services", TargetName: "web", RemotePort: 80},
+			steps: []tunnelStep{{ready: true, block: true, release: release, err: errors.New("pod went away")}},
+			during: func(h *harness) {
+				h.deletePod("web-a")
+				h.createPod(withPort(makePod("web-b", "Running", true, time.Now()), "http", 9090))
+				release <- struct{}{}
+			},
+			check: func(t *testing.T, h *harness) {
+				h.waitCalls(2)
+				h.waitStatus("f", StatusActive)
+				testza.AssertEqual(t, tunnelCall{pod: "web-a", remotePort: 8080}, stripTime(h.tun.call(0)))
+				testza.AssertEqual(t, tunnelCall{pod: "web-b", remotePort: 9090}, stripTime(h.tun.call(1)))
+				testza.AssertEqual(t, "web-b", h.state("f").PodName)
+				testza.AssertEqual(t, 9090, h.state("f").PodPort)
+				testza.AssertEqual(t, 80, h.state("f").RemotePort)
+			},
+		},
+		{
+			name: "statefulset pod reconnects to its recreated self",
+			objs: []runtime.Object{ownedBy(makePod("db-0", "Running", true, time.Now()), "StatefulSet", "db", "sts-uid")},
+			// Saved as a plain pod (what pod panels send); the owner reference upgrades it.
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "db-0"},
+			steps: []tunnelStep{{ready: true, block: true, release: release, err: errors.New("pod deleted")}},
+			during: func(h *harness) {
+				h.deletePod("db-0")
+				release <- struct{}{}
+				h.waitStatus("f", StatusReconnecting)
+				h.t.Logf("while absent: %s", h.state("f").Error)
+				h.createPod(ownedBy(makePod("db-0", "Running", true, time.Now()), "StatefulSet", "db", "sts-uid"))
+			},
+			check: func(t *testing.T, h *harness) {
+				h.waitCalls(2)
+				h.waitStatus("f", StatusActive)
+				testza.AssertEqual(t, "db-0", h.tun.call(1).pod)
+				testza.AssertEqual(t, TargetKindStatefulPod, h.state("f").TargetKind)
+				testza.AssertEqual(t, string(TargetKindStatefulPod), h.m.ListSavedForwards("ctx1")[0].TargetKind)
+			},
+		},
+		{
+			name: "service without selector fails permanently",
+			objs: []runtime.Object{&corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Name: "ext", Namespace: "default"},
+				Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 80}}},
+			}},
+			fwd: config.SavedPortForward{ID: "f", TargetKind: "selector", TargetGVR: "core.v1.services", TargetName: "ext"},
+			check: func(t *testing.T, h *harness) {
+				h.waitStatus("f", StatusFailed)
+				testza.AssertContains(t, h.state("f").Error, "no pod selector")
+				testza.AssertEqual(t, 0, h.tun.callCount())
+			},
+		},
+		{
+			name:  "auto-assigned local port is kept for reconnects",
+			objs:  []runtime.Object{makePod("p", "Running", true, time.Now())},
+			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p", LocalPort: 0},
+			steps: []tunnelStep{{ready: true, err: errors.New("drop")}},
+			check: func(t *testing.T, h *harness) {
+				h.waitCalls(2)
+				h.waitStatus("f", StatusActive)
+				testza.AssertEqual(t, 0, h.tun.call(0).localPort)
+				testza.AssertEqual(t, 40123, h.tun.call(1).localPort)
+				testza.AssertEqual(t, 40123, h.m.ListSavedForwards("ctx1")[0].LocalPort)
+			},
+		},
 	}
-	s1, err := m.StartForward(spec)
-	testza.AssertNoError(t, err)
-	s2, err := m.StartForward(spec)
-	testza.AssertNoError(t, err)
 
-	testza.AssertNotEqual(t, s1.ID, s2.ID)
-	testza.AssertLen(t, s1.ID, 32)
-	testza.AssertLen(t, s2.ID, 32)
-
-	m.StopAll()
-}
-
-func TestListForwards_Empty(t *testing.T) {
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods()})
-	result := m.ListForwards("ctx1")
-	testza.AssertNotNil(t, result)
-	testza.AssertLen(t, result, 0)
-}
-
-func TestListForwards_FiltersContext(t *testing.T) {
-	pod := makePod("my-pod", "Running", true, time.Now())
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods(pod)})
-	m.tunnel = blockingTunnel
-
-	_, err := m.StartForward(ForwardSpec{
-		ContextName: "ctx1",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
-	})
-	testza.AssertNoError(t, err)
-	_, err = m.StartForward(ForwardSpec{
-		ContextName: "ctx2",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
-	})
-	testza.AssertNoError(t, err)
-
-	ctx1 := m.ListForwards("ctx1")
-	testza.AssertLen(t, ctx1, 1)
-	testza.AssertEqual(t, "ctx1", ctx1[0].ContextName)
-
-	all := m.ListForwards("")
-	testza.AssertLen(t, all, 2)
-
-	m.StopAll()
-}
-
-func TestStopForward_Cleanup(t *testing.T) {
-	pod := makePod("my-pod", "Running", true, time.Now())
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods(pod)})
-	m.tunnel = blockingTunnel
-
-	spec, err := m.StartForward(ForwardSpec{
-		ContextName: "ctx1",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
-	})
-	testza.AssertNoError(t, err)
-
-	err = m.StopForward(spec.ID)
-	testza.AssertNoError(t, err)
-
-	testza.AssertLen(t, m.ListForwards("ctx1"), 0)
-}
-
-func TestStopForward_NonExistent(t *testing.T) {
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods()})
-	err := m.StopForward("nonexistent")
-	testza.AssertNotNil(t, err)
-}
-
-func TestStopAll_ClearsAll(t *testing.T) {
-	pod := makePod("my-pod", "Running", true, time.Now())
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods(pod)})
-	m.tunnel = blockingTunnel
-
-	for range 3 {
-		_, err := m.StartForward(ForwardSpec{
-			ContextName: "ctx1",
-			TargetKind:  TargetKindPod,
-			TargetName:  "my-pod",
-			Namespace:   "default",
-			RemotePort:  8080,
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.objs...)
+			h.script(tc.steps...)
+			h.save(tc.fwd)
+			h.m.ConnectContext("ctx1")
+			if tc.during != nil {
+				h.waitCalls(1)
+				tc.during(h)
+			}
+			tc.check(t, h)
 		})
-		testza.AssertNoError(t, err)
 	}
-
-	m.mu.Lock()
-	count := len(m.forwards)
-	m.mu.Unlock()
-	testza.AssertEqual(t, 3, count)
-
-	m.StopAll()
-
-	m.mu.Lock()
-	count = len(m.forwards)
-	m.mu.Unlock()
-	testza.AssertEqual(t, 0, count)
 }
 
-func TestStartForward_StatusSetToReconnecting(t *testing.T) {
-	pod := makePod("my-pod", "Running", true, time.Now())
-	m := newTestManager(&fakeProvider{conn: fakeConnWithPods(pod)})
-	m.tunnel = blockingTunnel
+func stripTime(c tunnelCall) tunnelCall {
+	c.at = time.Time{}
+	c.localPort = 0
+	return c
+}
 
-	spec, err := m.StartForward(ForwardSpec{
-		ContextName: "ctx1",
-		TargetKind:  TargetKindPod,
-		TargetName:  "my-pod",
-		Namespace:   "default",
-		RemotePort:  8080,
-	})
+func TestSecondStartForSameIDIsIdempotent(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p", LocalPort: 18080})
+
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusActive)
+	for range 3 {
+		h.m.ConnectContext("ctx1")
+		_, err := h.m.Enable("ctx1", "f")
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, h.m.SetForwardEnabled("ctx1", "f", true))
+	}
+
+	testza.AssertEqual(t, 1, h.tun.callCount())
+	live, maxLive := h.tun.liveCount()
+	testza.AssertEqual(t, 1, live)
+	testza.AssertEqual(t, 1, maxLive)
+	testza.AssertEqual(t, StatusActive, h.state("f").Status)
+}
+
+func TestClusterConnectDisconnectReconnect(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p", LocalPort: 18080})
+	h.prov.setConnected(false)
+
+	h.m.ConnectContext("ctx1")
+	testza.AssertEqual(t, StatusWaiting, h.state("f").Status)
+	testza.AssertEqual(t, 0, h.tun.callCount())
+
+	h.prov.setConnected(true)
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusActive)
+
+	h.prov.setConnected(false)
+	h.m.DisconnectContext("ctx1")
+	live, _ := h.tun.liveCount()
+	testza.AssertEqual(t, 0, live)
+	testza.AssertEqual(t, StatusWaiting, h.state("f").Status)
+	testza.AssertEqual(t, StatusWaiting, h.lastSnapshot()[0].Status)
+	testza.AssertTrue(t, h.m.ListSavedForwards("ctx1")[0].Enabled)
+
+	h.prov.setConnected(true)
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusActive)
+	testza.AssertEqual(t, 2, h.tun.callCount())
+	_, maxLive := h.tun.liveCount()
+	testza.AssertEqual(t, 1, maxLive)
+}
+
+func TestRecoveryKicksBackoff(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.m.backoffMin = time.Hour
+	h.script(tunnelStep{err: errors.New("apiserver unreachable")})
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
+
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusReconnecting)
+	h.m.KickContext("ctx1")
+	h.waitStatus("f", StatusActive)
+	testza.AssertEqual(t, 2, h.tun.callCount())
+}
+
+func TestLateReadyFromDeadTunnelIsIgnored(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.m.backoffMin = time.Hour
+	fired := make(chan struct{})
+	h.m.tunnel = func(_ context.Context, _ *cluster.Connection, _, _ string, _, _ int, onReady func(uint16)) error {
+		go func() {
+			time.Sleep(20 * time.Millisecond)
+			onReady(1234)
+			close(fired)
+		}()
+		return errors.New("dial failed")
+	}
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
+
+	h.m.ConnectContext("ctx1")
+	<-fired
+	testza.AssertEqual(t, StatusReconnecting, h.state("f").Status)
+	testza.AssertEqual(t, "dial failed", h.state("f").Error)
+}
+
+func TestStopDisablesAndSurvivesReconnect(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusActive)
+
+	testza.AssertNoError(t, h.m.StopForward("f"))
+	live, _ := h.tun.liveCount()
+	testza.AssertEqual(t, 0, live)
+	testza.AssertFalse(t, h.m.ListSavedForwards("ctx1")[0].Enabled)
+	testza.AssertLen(t, h.m.ListForwards("ctx1"), 0)
+	testza.AssertEqual(t, StatusStopped, h.state("f").Status)
+
+	h.m.DisconnectContext("ctx1")
+	h.m.ConnectContext("ctx1")
+	testza.AssertEqual(t, 1, h.tun.callCount())
+
+	_, err := h.m.Enable("ctx1", "f")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, StatusReconnecting, spec.Status)
+	h.waitStatus("f", StatusActive)
+	testza.AssertTrue(t, h.m.ListSavedForwards("ctx1")[0].Enabled)
+}
 
-	m.StopAll()
+func TestTargetGoneCanBeRetried(t *testing.T) {
+	h := newHarness(t)
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusTargetGone)
+
+	h.createPod(makePod("p", "Running", true, time.Now()))
+	_, err := h.m.Enable("ctx1", "f")
+	testza.AssertNoError(t, err)
+	h.waitStatus("f", StatusActive)
+}
+
+func TestRemoveStopsAndForgets(t *testing.T) {
+	h := newHarness(t, makePod("p", "Running", true, time.Now()))
+	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
+	h.m.ConnectContext("ctx1")
+	h.waitStatus("f", StatusActive)
+
+	testza.AssertNoError(t, h.m.RemoveSavedForward("ctx1", "f"))
+	live, _ := h.tun.liveCount()
+	testza.AssertEqual(t, 0, live)
+	testza.AssertLen(t, h.m.ListSavedForwards("ctx1"), 0)
+	testza.AssertLen(t, h.m.ListForwards("ctx1"), 0)
+	testza.AssertLen(t, h.lastSnapshot(), 0)
+}
+
+func TestStart(t *testing.T) {
+	sts := ownedBy(makePod("db-0", "Running", true, time.Now()), "StatefulSet", "db", "uid")
+	plain := makePod("api-x", "Running", true, time.Now())
+
+	cases := []struct {
+		name     string
+		spec     ForwardSpec
+		portErr  error
+		wantErr  string
+		wantKind TargetKind
+	}{
+		{name: "generated pod", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "api-x", RemotePort: 80}, wantKind: TargetKindPod},
+		{name: "statefulset pod is classified by owner", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "db-0", RemotePort: 5432}, wantKind: TargetKindStatefulPod},
+		{name: "missing pod", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "nope", RemotePort: 80}, wantErr: "not found"},
+		{name: "busy local port", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "api-x", LocalPort: 8080, RemotePort: 80}, portErr: errors.New("address already in use"), wantErr: "already in use"},
+		{name: "bad remote port", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "api-x"}, wantErr: "invalid remote port"},
+		{name: "bad gvr", spec: ForwardSpec{TargetKind: TargetKindSelector, TargetName: "web", RemotePort: 80}, wantErr: "invalid GVR"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, sts, plain)
+			if tc.portErr != nil {
+				h.m.checkPort = func(int) error { return tc.portErr }
+			}
+			tc.spec.ContextName = "ctx1"
+			tc.spec.Namespace = "default"
+			got, err := h.m.Start(tc.spec)
+			if tc.wantErr != "" {
+				testza.AssertNotNil(t, err)
+				testza.AssertContains(t, err.Error(), tc.wantErr)
+				testza.AssertLen(t, h.m.ListSavedForwards("ctx1"), 0)
+				return
+			}
+			testza.AssertNoError(t, err)
+			testza.AssertLen(t, got.ID, 32)
+			testza.AssertEqual(t, tc.wantKind, got.TargetKind)
+			testza.AssertTrue(t, got.Enabled)
+			h.waitStatus(got.ID, StatusActive)
+			saved := h.m.ListSavedForwards("ctx1")
+			testza.AssertLen(t, saved, 1)
+			testza.AssertEqual(t, string(tc.wantKind), saved[0].TargetKind)
+		})
+	}
+}
+
+func TestStart_NotConnected(t *testing.T) {
+	h := newHarness(t)
+	h.prov.setConnected(false)
+	_, err := h.m.Start(ForwardSpec{ContextName: "ctx1", Namespace: "default", TargetKind: TargetKindPod, TargetName: "p", RemotePort: 80})
+	testza.AssertNotNil(t, err)
+}
+
+func TestDeploymentFollowsOwnerChain(t *testing.T) {
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: "default", UID: "dep-uid"},
+		Spec:       appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "test"}}},
+	}
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-7f9c", Namespace: "default", UID: "rs-uid"}}
+	isController := true
+	rs.OwnerReferences = []metav1.OwnerReference{{Kind: "Deployment", Name: "api", UID: "dep-uid", Controller: &isController}}
+
+	own := ownedBy(makePod("api-7f9c-a", "Running", true, time.Now().Add(-time.Hour)), "ReplicaSet", "api-7f9c", "rs-uid")
+	// Same labels, newer, but belongs to some other workload.
+	foreign := ownedBy(makePod("other-1", "Running", true, time.Now()), "ReplicaSet", "other", "other-rs")
+
+	conn := fakeConn(dep, rs, own, foreign)
+	tgt, err := resolveTarget(context.Background(), conn, ForwardSpec{Namespace: "default", TargetKind: TargetKindSelector, TargetGVR: "apps.v1.deployments", TargetName: "api", RemotePort: 3000})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, target{pod: "api-7f9c-a", port: 3000}, tgt)
 }
 
 func TestSaveForward_PersistsToConfig(t *testing.T) {
-	cfg := config.DefaultConfig()
-	m := newTestManagerWithConfig(&fakeProvider{}, cfg)
-
-	fwd := config.SavedPortForward{
-		Namespace:  "default",
-		Resource:   "pods/my-pod",
-		TargetKind: "pod",
-		TargetName: "my-pod",
-		LocalPort:  8080,
-		RemotePort: 80,
-		Enabled:    true,
-	}
-	err := m.SaveForward("ctx1", fwd)
-	testza.AssertNoError(t, err)
-
-	saved := m.ListSavedForwards("ctx1")
+	h := newHarness(t)
+	h.prov.setConnected(false)
+	testza.AssertNoError(t, h.m.SaveForward("ctx1", config.SavedPortForward{Namespace: "default", TargetKind: "pod", TargetName: "p", RemotePort: 80}))
+	saved := h.m.ListSavedForwards("ctx1")
 	testza.AssertLen(t, saved, 1)
-	testza.AssertNotEqual(t, "", saved[0].ID)
-	testza.AssertEqual(t, "my-pod", saved[0].TargetName)
-	testza.AssertEqual(t, true, saved[0].Enabled)
-}
-
-func TestRemoveSavedForward_DeletesEntry(t *testing.T) {
-	cfg := config.DefaultConfig()
-	m := newTestManagerWithConfig(&fakeProvider{}, cfg)
-
-	fwd := config.SavedPortForward{
-		Namespace:  "default",
-		Resource:   "pods/my-pod",
-		TargetKind: "pod",
-		TargetName: "my-pod",
-		LocalPort:  8080,
-		RemotePort: 80,
-		Enabled:    true,
-	}
-	testza.AssertNoError(t, m.SaveForward("ctx1", fwd))
-	saved := m.ListSavedForwards("ctx1")
-	testza.AssertLen(t, saved, 1)
-
-	testza.AssertNoError(t, m.RemoveSavedForward("ctx1", saved[0].ID))
-	testza.AssertLen(t, m.ListSavedForwards("ctx1"), 0)
-}
-
-func TestSetForwardEnabled_SkippedByReconnect(t *testing.T) {
-	cfg := config.DefaultConfig()
-	var started []string
-	var mu sync.Mutex
-
-	// Track StartForward calls via a tunnel that records which pod was targeted
-	conn := fakeConnWithPods(makePod("my-pod", "Running", true, time.Now()))
-	m := newTestManagerWithConfig(&fakeProvider{conn: conn}, cfg)
-	m.tunnel = func(ctx context.Context, _ *cluster.Connection, _, podName string, _, _ int, onReady func(uint16)) error {
-		mu.Lock()
-		started = append(started, podName)
-		mu.Unlock()
-		onReady(0)
-		<-ctx.Done()
-		return ctx.Err()
-	}
-
-	fwd := config.SavedPortForward{
-		Namespace:  "default",
-		Resource:   "pods/my-pod",
-		TargetKind: "pod",
-		TargetName: "my-pod",
-		LocalPort:  18080,
-		RemotePort: 80,
-		Enabled:    true,
-	}
-	testza.AssertNoError(t, m.SaveForward("ctx1", fwd))
-	saved := m.ListSavedForwards("ctx1")
-
-	testza.AssertNoError(t, m.SetForwardEnabled("ctx1", saved[0].ID, false))
-
-	m.ReconnectSaved("ctx1")
-
-	// Give goroutines time to start (they shouldn't, but allow a moment)
-	time.Sleep(50 * time.Millisecond)
-	m.StopAll()
-
-	mu.Lock()
-	count := len(started)
-	mu.Unlock()
-	testza.AssertEqual(t, 0, count)
-}
-
-func TestReconnectSaved_EmitsErrorOnFailure(t *testing.T) {
-	cfg := config.DefaultConfig()
-
-	var events []string
-	var mu sync.Mutex
-	emit := func(name string, _ any) {
-		mu.Lock()
-		events = append(events, name)
-		mu.Unlock()
-	}
-
-	m := newTestManagerWithEvents(&fakeProvider{err: fmt.Errorf("not connected")}, cfg, emit)
-
-	fwd := config.SavedPortForward{
-		ID:         "test-id-1",
-		Namespace:  "default",
-		Resource:   "pods/my-pod",
-		TargetKind: "pod",
-		TargetName: "my-pod",
-		LocalPort:  18081,
-		RemotePort: 80,
-		Enabled:    true,
-	}
-	testza.AssertNoError(t, m.SaveForward("ctx1", fwd))
-
-	m.ReconnectSaved("ctx1")
-
-	mu.Lock()
-	evtCount := len(events)
-	mu.Unlock()
-	testza.AssertTrue(t, evtCount > 0)
+	testza.AssertLen(t, saved[0].ID, 32)
 }
 
 func TestConfigRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	xdg.Reload()
-	t.Cleanup(func() { xdg.Reload() })
+	m := NewManager(&fakeProvider{err: errors.New("offline")}, config.DefaultConfig(), nil, context.Background())
+	testza.AssertNoError(t, m.SaveForward("ctx1", config.SavedPortForward{Namespace: "default", TargetKind: "pod", TargetName: "p", LocalPort: 9090, RemotePort: 80, Enabled: true}))
 
-	cfg, err := config.Load()
-	testza.AssertNoError(t, err)
-
-	m := newTestManagerWithConfig(&fakeProvider{}, cfg)
-
-	fwd := config.SavedPortForward{
-		Namespace:  "default",
-		Resource:   "pods/my-pod",
-		TargetKind: "pod",
-		TargetName: "my-pod",
-		LocalPort:  9090,
-		RemotePort: 80,
-		Enabled:    true,
-	}
-	testza.AssertNoError(t, m.SaveForward("ctx1", fwd))
-
-	// Verify file was written
-	cfgPath := dir + "/klados/config.json"
-	_, statErr := os.Stat(cfgPath)
+	_, statErr := os.Stat(filepath.Join(xdg.ConfigHome, "klados", "config.json"))
 	testza.AssertNoError(t, statErr)
 
-	// Reload from disk
 	cfg2, err := config.Load()
 	testza.AssertNoError(t, err)
-
-	m2 := newTestManagerWithConfig(&fakeProvider{}, cfg2)
-	saved := m2.ListSavedForwards("ctx1")
+	saved := NewManager(&fakeProvider{}, cfg2, nil, context.Background()).ListSavedForwards("ctx1")
 	testza.AssertLen(t, saved, 1)
-	testza.AssertEqual(t, "my-pod", saved[0].TargetName)
 	testza.AssertEqual(t, 9090, saved[0].LocalPort)
 }
