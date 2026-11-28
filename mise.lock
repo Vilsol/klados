@@ -32,6 +32,52 @@ url = "https://github.com/tinygo-org/tinygo/releases/download/v0.40.1/tinygo0.40
 checksum = "sha256:7f839546df47e52a8ec9031437ae374a1facceb9adb15b94d514624fed9391b4"
 url = "https://github.com/tinygo-org/tinygo/releases/download/v0.40.1/tinygo0.40.1.windows-amd64.zip"
 
+[[tools.buf]]
+version = "1.73.0"
+backend = "aqua:bufbuild/buf"
+
+[tools.buf."platforms.linux-arm64"]
+checksum = "sha256:e928fa64061ddb5144d93df30fe48f3451231b0e77ea5ade684cb7b53037cc66"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280183"
+provenance = "minisign"
+
+[tools.buf."platforms.linux-arm64-musl"]
+checksum = "sha256:e928fa64061ddb5144d93df30fe48f3451231b0e77ea5ade684cb7b53037cc66"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280183"
+provenance = "minisign"
+
+[tools.buf."platforms.linux-x64"]
+checksum = "sha256:f8092c1be08d5606a8d22b4ae0e4079dd690154cebb4894dc5e24a5046093aff"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280270"
+provenance = "minisign"
+
+[tools.buf."platforms.linux-x64-musl"]
+checksum = "sha256:f8092c1be08d5606a8d22b4ae0e4079dd690154cebb4894dc5e24a5046093aff"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280270"
+provenance = "minisign"
+
+[tools.buf."platforms.macos-arm64"]
+checksum = "sha256:7eb1b167b729815b470e88d85cc1dbcb5d16bfbe73af248c9ed20cfbc4de060b"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280123"
+provenance = "minisign"
+
+[tools.buf."platforms.macos-x64"]
+checksum = "sha256:12ededc2a5b55eee89be6f35b5f290938eb4c710109d47746d29fb5fc6c4d66c"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Darwin-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280115"
+provenance = "minisign"
+
+[tools.buf."platforms.windows-x64"]
+checksum = "sha256:19afc9b22569c7c528c278eb5f3d6706581e1ba9b232f420e0d91ae246762566"
+url = "https://github.com/bufbuild/buf/releases/download/v1.73.0/buf-Windows-x86_64.zip"
+url_api = "https://api.github.com/repos/bufbuild/buf/releases/assets/557280369"
+provenance = "minisign"
+
 [[tools.go]]
 version = "1.26.0"
 backend = "core:go"
@@ -64,6 +110,10 @@ url = "https://dl.google.com/go/go1.26.0.darwin-amd64.tar.gz"
 checksum = "sha256:9bbe0fc64236b2b51f6255c05c4232532b8ecc0e6d2e00950bd3021d8a4d07d4"
 url = "https://dl.google.com/go/go1.26.0.windows-amd64.zip"
 
+[[tools."go:connectrpc.com/connect/cmd/protoc-gen-connect-go"]]
+version = "1.20.0"
+backend = "go:connectrpc.com/connect/cmd/protoc-gen-connect-go"
+
 [[tools."go:github.com/atombender/go-jsonschema"]]
 version = "0.22.0"
 backend = "go:github.com/atombender/go-jsonschema"
@@ -75,6 +125,10 @@ backend = "go:github.com/go-task/task/v3/cmd/task"
 [[tools."go:github.com/wailsapp/wails/v3/cmd/wails3"]]
 version = "v3.0.0-alpha.92"
 backend = "go:github.com/wailsapp/wails/v3/cmd/wails3"
+
+[[tools."go:google.golang.org/protobuf/cmd/protoc-gen-go"]]
+version = "1.36.12"
+backend = "go:google.golang.org/protobuf/cmd/protoc-gen-go"
 
 [[tools.jj]]
 version = "0.40.0"
@@ -139,6 +193,10 @@ url = "https://nodejs.org/dist/v25.8.1/node-v25.8.1-darwin-x64.tar.gz"
 [tools.node."platforms.windows-x64"]
 checksum = "sha256:09a5a0dbb2f4cefa800880012810e2dfaac0016a62e75f064c4ab7f3606b2d78"
 url = "https://nodejs.org/dist/v25.8.1/node-v25.8.1-win-x64.zip"
+
+[[tools."npm:@bufbuild/protoc-gen-es"]]
+version = "2.17.0"
+backend = "npm:@bufbuild/protoc-gen-es"
 
 [[tools.pnpm]]
 version = "10.33.0"
