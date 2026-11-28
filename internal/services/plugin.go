@@ -719,7 +719,7 @@ func (s *PluginService) findNewPluginDir() (string, error) {
 		return "", err
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		dir := filepath.Join(s.pluginsDir, e.Name())

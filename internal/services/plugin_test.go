@@ -186,3 +186,21 @@ func TestInstallPlugin_ReinstallKeepsHotReload(t *testing.T) {
 	awaitReload(t, svc, reloads)
 	testza.AssertEqual(t, "0.3.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
 }
+
+func TestFindNewPluginDir_SkipsStagingLeftovers(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	for _, leftover := range []string{".install-123", ".install-123.old"} {
+		dir := filepath.Join(svc.pluginsDir, leftover)
+		testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(minimalManifest), 0o644))
+	}
+
+	_, err := svc.findNewPluginDir()
+	testza.AssertNotNil(t, err)
+
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(svc.pluginsDir, "test-plugin"), 0o755))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(svc.pluginsDir, "test-plugin", "manifest.json"), []byte(minimalManifest), 0o644))
+	dir, err := svc.findNewPluginDir()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, filepath.Join(svc.pluginsDir, "test-plugin"), dir)
+}
