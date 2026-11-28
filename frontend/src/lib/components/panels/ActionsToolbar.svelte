@@ -253,7 +253,12 @@
       case "trigger":
         return confirmFirst(`Trigger ${name}`, "Creates a Job from this CronJob's template and runs it now.", "Trigger", doTriggerCronJob);
       case "suspend":
-        return doSuspendCronJob;
+        return confirmFirst(
+          `Suspend ${name}`,
+          "Stops this CronJob from creating new Jobs. Scheduled runs are skipped while it is suspended. Running Jobs are not affected.",
+          "Suspend",
+          doSuspendCronJob,
+        );
       case "expand":
         return openExpand;
     }

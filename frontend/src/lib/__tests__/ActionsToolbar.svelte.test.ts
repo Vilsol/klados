@@ -8,6 +8,8 @@ const rpc = vi.hoisted(() => ({
   DeleteJobCascade: vi.fn(),
   DeleteJobOrphan: vi.fn(),
   TriggerCronJob: vi.fn(),
+  SuspendCronJob: vi.fn(),
+  ResumeCronJob: vi.fn(),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
@@ -20,8 +22,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   DeleteJobCascade: rpc.DeleteJobCascade,
   DeleteJobOrphan: rpc.DeleteJobOrphan,
   TriggerCronJob: rpc.TriggerCronJob,
-  SuspendCronJob: vi.fn(),
-  ResumeCronJob: vi.fn(),
+  SuspendCronJob: rpc.SuspendCronJob,
+  ResumeCronJob: rpc.ResumeCronJob,
   GetResource: vi.fn(),
   ExpandPVC: vi.fn(),
   RollbackToRevision: vi.fn(),
@@ -57,6 +59,7 @@ const cases = [
   {action: "delete-cascade", label: "Delete (Cascade)", gvr: "batch.v1.jobs", namespace: "ns", fn: "DeleteJobCascade", args: ["ctx", "ns", "target"]},
   {action: "delete-orphan", label: "Delete (Orphan Pods)", gvr: "batch.v1.jobs", namespace: "ns", fn: "DeleteJobOrphan", args: ["ctx", "ns", "target"]},
   {action: "trigger", label: "Trigger Now", gvr: "batch.v1.cronjobs", namespace: "ns", fn: "TriggerCronJob", args: ["ctx", "ns", "target"]},
+  {action: "suspend", label: "Suspend", gvr: "batch.v1.cronjobs", namespace: "ns", fn: "SuspendCronJob", args: ["ctx", "ns", "target"]},
 ] as const;
 
 describe("ActionsToolbar confirmations", () => {
@@ -100,6 +103,22 @@ describe("ActionsToolbar confirmations", () => {
 
     expect(dialog.textContent).toMatch(/evict/i);
     expect(dialog.textContent).toMatch(/emptyDir data .*deleted/i);
+  });
+
+  it("suspend confirmation warns that scheduled runs are skipped", async () => {
+    renderToolbar("batch.v1.cronjobs", "ns", [{name: "suspend", label: "Suspend"}]);
+
+    await fireEvent.click(screen.getByRole("button", {name: "Suspend"}));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(dialog.textContent).toMatch(/scheduled runs .*skipped/i);
+  });
+
+  it("cronjob resume runs without confirmation", async () => {
+    renderToolbar("batch.v1.cronjobs", "ns", [{name: "resume", label: "Resume"}]);
+
+    await fireEvent.click(screen.getByRole("button", {name: "Resume"}));
+    await waitFor(() => expect(rpc.ResumeCronJob).toHaveBeenCalledTimes(1));
   });
 
   it("uncordon runs without confirmation", async () => {
