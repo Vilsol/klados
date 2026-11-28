@@ -1,0 +1,109 @@
+name: CI
+
+# Every check here is a mise task; `mise run ci` runs the same gate locally.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Superseded PR runs are cancelled; every push to main keeps its result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # mise.toml tools the gate never runs. wails3 compiles from source and tinygo
+  # is a large download, so skipping them keeps a cold install short.
+  MISE_DISABLE_TOOLS: go:github.com/wailsapp/wails/v3/cmd/wails3,go:github.com/atombender/go-jsonschema,go:github.com/go-task/task/v3/cmd/task,aqua:tinygo-org/tinygo
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The default build tag compiles the Wails desktop shell, whose cgo needs
+      # GTK/WebKit headers; same package set as the release workflow.
+      - name: Install GTK/WebKit headers (cached)
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+          version: 1.0
+
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.10.17
+          cache_key_prefix: mise-ci
+
+      - name: Resolve Go cache paths
+        id: go-paths
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules and build
+        id: setup
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-paths.outputs.build }}
+            ${{ steps.go-paths.outputs.mod }}
+          key: ci-go-${{ runner.os }}-${{ hashFiles('mise.lock', 'go.sum') }}
+          restore-keys: ci-go-${{ runner.os }}-
+
+      - name: go vet (desktop and headless tags)
+        run: mise run ci:go-vet
+
+      - name: go test -race
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:go-test
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.10.17
+          cache_key_prefix: mise-ci
+
+      - name: Resolve pnpm store path
+        id: pnpm-paths
+        run: echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-paths.outputs.store }}
+          key: ci-pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: ci-pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        id: setup
+        run: mise run install:frontend
+
+      # The remaining steps run even if an earlier check fails, so one PR run
+      # reports every broken check.
+      - name: Type check
+        run: mise run ci:frontend-check
+
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:frontend-test
+
+      - name: Production build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:frontend-build
