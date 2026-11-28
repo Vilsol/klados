@@ -32,6 +32,7 @@ describe("podPortOf", () => {
   });
 
   it("falls back to the remote port before the target is resolved", () => {
-    expect(podPortOf({...base, targetKind: "pod", status: "waiting"})).toBe(80);
+    const waiting: ForwardSpec = {...base, targetKind: "pod", status: "waiting"};
+    expect(podPortOf(waiting)).toBe(80);
   });
 });
