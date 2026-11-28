@@ -143,6 +143,23 @@ describe("ResourceDetail", () => {
     expect(screen.getByText("Delete")).toBeTruthy();
   });
 
+  it("hides actions and says so when the object was deleted", () => {
+    render(ResourceDetail, {
+      props: {
+        obj,
+        descriptor: deployDescriptor,
+        ctxName: "ctx",
+        gvr: "apps.v1.deployments",
+        namespace: "default",
+        name: "my-deploy",
+        onrefresh: vi.fn(),
+        deleted: true,
+      },
+    });
+    expect(screen.getByRole("status").textContent).toMatch(/no longer exists/);
+    expect(screen.queryByText("Delete")).toBeNull();
+  });
+
   it("does not crash with unknown panel keys", () => {
     const descWithUnknown: DescriptorDef = {
       ...deployDescriptor,

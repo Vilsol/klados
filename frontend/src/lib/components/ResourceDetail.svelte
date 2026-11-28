@@ -147,6 +147,7 @@
     onupdate,
     onopenowner,
     onopenresource,
+    deleted = false,
   }: {
     obj: Record<string, KubernetesResource>;
     descriptor: DescriptorDef;
@@ -158,6 +159,7 @@
     onupdate?: (updated: Record<string, KubernetesResource>) => void;
     onopenowner?: (ref: ControllerRef, namespace: string) => void;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
+    deleted?: boolean;
   } = $props();
 
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
@@ -232,8 +234,11 @@
 </script>
 
 <div class="flex flex-col h-full overflow-hidden">
-  <!-- Actions toolbar -->
-  {#if descriptor.actions.length > 0}
+  {#if deleted}
+    <div role="status" class="shrink-0 px-4 py-2 text-xs border-b border-destructive/30 bg-destructive/10 text-destructive">
+      This object no longer exists in the cluster. Actions are disabled.
+    </div>
+  {:else if descriptor.actions.length > 0}
     <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onrefresh} />
   {/if}
 

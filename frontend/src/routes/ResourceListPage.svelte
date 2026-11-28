@@ -94,32 +94,39 @@
   // Close drawer when GVR changes
   $effect(() => {
     void gvr;
-    selectedItem = null;
-    selectedGVR = gvr;
+    select(null, gvr);
   });
 
   interface K8sObject {
-    metadata?: {name?: string; namespace?: string; [k: string]: unknown};
+    metadata?: {name?: string; namespace?: string; uid?: string; [k: string]: unknown};
     [k: string]: unknown;
   }
 
   let selectedItem = $state<K8sObject | null>(null);
+  let selectedDeleted = $state(false);
+
+  function select(item: K8sObject | null, g: string) {
+    selectedItem = item;
+    selectedGVR = g;
+    selectedDeleted = false;
+  }
   const selectedName = $derived<string | null>(
     selectedItem ? `${selectedItem.metadata?.name ?? ""}/${selectedItem.metadata?.namespace ?? ""}` : null,
   );
 
-  // Keep selected item in sync with live watch updates
+  // Keep selected item in sync with live watch updates. The list store only
+  // holds the page's GVR, so drawers opened on other kinds are left alone.
   $effect(() => {
-    if (!selectedItem) {
+    const uid = selectedItem?.metadata?.uid;
+    if (!selectedItem || !uid || selectedGVR !== gvr || store.loading || store.error) {
       return;
     }
-    const name = selectedItem.metadata?.name;
-    const ns = selectedItem.metadata?.namespace;
-    const fresh = store.items.find(
-      (i) => (i.metadata as K8sObject["metadata"])?.name === name && (i.metadata as K8sObject["metadata"])?.namespace === ns,
-    );
+    const fresh = store.items.find((i) => (i.metadata as K8sObject["metadata"])?.uid === uid);
     if (fresh) {
       selectedItem = fresh;
+      selectedDeleted = false;
+    } else if (!watchNamespace || selectedItem.metadata?.namespace === watchNamespace) {
+      selectedDeleted = true;
     }
   });
 
@@ -174,8 +181,7 @@
     try {
       const item = await GetResource(ctxName, g, namespace, name);
       if (item) {
-        selectedItem = item as K8sObject;
-        selectedGVR = g;
+        select(item as K8sObject, g);
       }
     } catch {
       notificationStore.push("Resource not found", "error");
@@ -190,8 +196,7 @@
     try {
       const owner = await GetResource(ctxName, ownerGVR, namespace, ref.name);
       if (owner) {
-        selectedItem = owner as K8sObject;
-        selectedGVR = ownerGVR;
+        select(owner as K8sObject, ownerGVR);
       }
     } catch {
       notificationStore.push("Owner resource not found", "error");
@@ -242,7 +247,7 @@
         {selectedName}
         bind:scrollContainer={listScrollContainer}
         onrefresh={refresh}
-        onselect={(item) => { selectedItem = item; selectedGVR = gvr }}
+        onselect={(item) => select(item, gvr)}
         onopenowner={openOwnerDrawer}
         {sparklineGvrs}
         {sparklineData}
@@ -255,7 +260,7 @@
           item={selectedItem}
           {ctxName}
           gvr={selectedGVR}
-          onclose={() => { selectedItem = null; selectedGVR = gvr }}
+          onclose={() => select(null, gvr)}
           onFetchResource={async (ctx: string, g: string, ns: string, n: string) => {
             try { return await GetResource(ctx, g, ns, n) } catch { return null }
           }}
@@ -268,6 +273,7 @@
             <ResourceDetail
               {obj}
               {onupdate}
+              deleted={selectedDeleted}
               descriptor={selectedDescriptor ?? descriptor}
               {ctxName}
               gvr={selectedGVR}
