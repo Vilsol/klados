@@ -8,7 +8,7 @@
   import {unwrapError} from "$lib/utils/async.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {getLogger} from "$lib/logger";
-  import {type ForwardSpec, isTerminal, statusLabel, targetLabel} from "$lib/utils/portforward";
+  import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
   const log = getLogger("portforward");
 
@@ -56,7 +56,8 @@
 
   // The tunnel comes up after StartForward returns. Poll (rather than
   // subscribe, which can miss an early event) until it is active, then open
-  // the browser once; tell the user if it ends or starts retrying instead.
+  // the browser once; tell the user if it starts retrying instead. Ending is
+  // reported by portForwardStore.
   async function followStartup(ctx: string, id: string, open: boolean) {
     let warned = false;
     for (let i = 0; i < 50; i++) {
@@ -73,7 +74,6 @@
           return;
         }
         if (isTerminal(fw.status)) {
-          notificationStore.error(`Port forward ${targetLabel(fw)}: ${statusLabel(fw.status).toLowerCase()}`, fw.error);
           return;
         }
         if (fw.status === "reconnecting" && fw.error && !warned) {

@@ -66,7 +66,7 @@ class PortForwardStore {
     if (prev) {
       const before = new Map(prev.map((f) => [f.id, f.status]));
       for (const f of list) {
-        if (isTerminal(f.status) && before.has(f.id) && before.get(f.id) !== f.status) {
+        if (isTerminal(f.status) && before.get(f.id) !== f.status) {
           const what = f.status === "target-gone" ? "its target is gone" : "it failed";
           notificationStore.error(`Port forward ${targetLabel(f)} stopped: ${what}`, f.error);
         }

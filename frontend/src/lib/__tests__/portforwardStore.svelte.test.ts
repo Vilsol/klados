@@ -70,6 +70,16 @@ describe("portForwardStore", () => {
     release();
   });
 
+  it("notifies for a new forward that is already terminal in its first snapshot", async () => {
+    mockListForwards.mockResolvedValue([]);
+    const release = await portForwardStore.subscribe("ctx");
+
+    handler?.({data: [fwd("target-gone", {error: "pod api-7f9c-x2 no longer exists"})]});
+    release();
+
+    expect(notifyError).toHaveBeenCalledTimes(1);
+  });
+
   it("does not notify for a state that was already terminal when first loaded", async () => {
     mockListForwards.mockResolvedValue([fwd("failed", {error: "service ext has no pod selector"})]);
     const release = await portForwardStore.subscribe("ctx");

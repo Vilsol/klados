@@ -9,6 +9,7 @@
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {ListForwards, StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
   import {portForwardStore} from "$lib/stores/portforward.svelte";
+  import {statusTone} from "$lib/utils/portforward";
   import {GetPluginSidebarEntries} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
@@ -21,6 +22,7 @@
   import SidebarResizeHandle from "./SidebarResizeHandle.svelte";
 
   const log = getLogger("sidebar");
+  const forwardDotClass = {ok: "text-green-500", pending: "text-yellow-500", error: "text-red-500"};
 
   const gvrGroups: Record<string, string[]> = {
     Workloads: [
@@ -457,10 +459,7 @@
             <div class="flex items-center gap-2 px-3 py-1 group">
               <Circle
                 size={8}
-                class="shrink-0 fill-current
-                  {fwd.status === 'active' ? 'text-green-500' :
-                   fwd.status === 'reconnecting' || fwd.status === 'connecting' ? 'text-yellow-500' :
-                   'text-red-500'}"
+                class="shrink-0 fill-current {forwardDotClass[statusTone(fwd.status)]}"
               />
               <div class="flex-1 min-w-0" title={fwd.error ? `${fwd.status}: ${fwd.error}` : fwd.status}>
                 <div class="text-xs font-mono truncate">{fwd.localPort}→{fwd.targetName}</div>

@@ -61,13 +61,16 @@ describe("PortForwardDialog", () => {
     await waitFor(() => expect(openURL).toHaveBeenCalledWith("http://localhost:40123"));
   });
 
-  it("tells the user when the target is gone instead of failing silently", async () => {
+  it("leaves the target-gone notification to the store so it is not shown twice", async () => {
     mockList.mockResolvedValue([{...base, status: "target-gone", error: "pod api-x no longer exists"}]);
     renderQuick();
 
     await fireEvent.click(screen.getByText("Start"));
 
-    await waitFor(() => expect(notifyError).toHaveBeenCalledWith("Port forward pods/api-x: target gone", "pod api-x no longer exists"));
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 350));
+    expect(mockList).toHaveBeenCalledTimes(1);
+    expect(notifyError).not.toHaveBeenCalled();
     expect(openURL).not.toHaveBeenCalled();
   });
 
