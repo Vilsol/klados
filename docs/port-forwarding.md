@@ -297,8 +297,13 @@ it:
   tunnel that nothing lists or can stop.
 - **Lifecycle follows the cluster**, not RPCs: `cluster.Manager` hooks start
   supervisors on connect (`OnConnect`, which fires only for a new connection),
-  stop them on disconnect (keeping `enabled`), and cut a pending backoff short on
-  recovery (`OnRecovery`).
+  stop them on disconnect (keeping `enabled`), and on recovery (`OnRecovery`)
+  cut a pending backoff short and redial every tunnel in flight. A tunnel that
+  looks up after an outage (laptop sleep, VPN switch) may be half-open:
+  client-go sends SPDY pings but ignores their failures, so it only notices a
+  dead socket when the kernel gives up on it, many minutes later. The health
+  monitor's probe has a deadline (10s, every 15s), so recovery is the earliest
+  reliable signal that old tunnels should not be trusted.
 - **Two layers** per supervisor loop: discovery (`discovery.go`: which pod and
   pod port right now, with Deployment → ReplicaSet → Pod owner chains and
   selector fallback) and tunneling (`tunnel.go`). Backoff is 1s doubling to 30s,

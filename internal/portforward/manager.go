@@ -82,6 +82,8 @@ type forward struct {
 	sup         *supervisor
 	attempt     int
 	activeSince time.Time
+	// restart ends the tunnel attempt in flight, if any, so it is redialed.
+	restart context.CancelFunc
 }
 
 type Manager struct {
@@ -358,17 +360,24 @@ func (m *Manager) DisconnectContext(ctxName string) {
 	m.publish(ctxName)
 }
 
-// KickContext makes every supervisor of a context that is waiting out a
-// backoff retry immediately (the cluster just recovered).
+// KickContext runs when the cluster recovers from a failed health check.
+// Supervisors waiting out a backoff retry immediately, and tunnels in flight
+// are redialed: one that looks up may be half-open after the outage, and
+// client-go only notices that when the kernel gives up on the socket.
 func (m *Manager) KickContext(ctxName string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, f := range m.forwards {
-		if f.spec.ContextName == ctxName && f.sup != nil {
-			select {
-			case f.sup.kick <- struct{}{}:
-			default:
-			}
+		if f.spec.ContextName != ctxName || f.sup == nil {
+			continue
+		}
+		if f.restart != nil {
+			f.restart()
+			continue
+		}
+		select {
+		case f.sup.kick <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -511,10 +520,14 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 		}
 		m.setTarget(sup, id, attempt, tgt)
 
+		tunnelCtx, restart := context.WithCancel(ctx)
+		m.enterTunnel(sup, id, restart)
 		tunnelAttempt := attempt
-		tunnelErr := m.tunnel(ctx, conn, spec.Namespace, tgt.pod, spec.LocalPort, tgt.port, func(port uint16) {
+		tunnelErr := m.tunnel(tunnelCtx, conn, spec.Namespace, tgt.pod, spec.LocalPort, tgt.port, func(port uint16) {
 			m.markActive(sup, id, tunnelAttempt, int(port))
 		})
+		restarted := tunnelCtx.Err() != nil
+		restart()
 		if ctx.Err() != nil {
 			return
 		}
@@ -522,6 +535,11 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 		activeFor, attempt := m.endAttempt(sup, id, attempt)
 		if activeFor >= m.stableAfter {
 			backoff = m.backoffMin
+		}
+		if restarted {
+			slox.Info(m.ctx, "port-forward redialing after cluster recovery", "id", id, "pod", tgt.pod)
+			m.setStatus(sup, id, attempt, StatusReconnecting, "redialing after cluster recovery")
+			continue
 		}
 		reason := "tunnel closed"
 		if tunnelErr != nil {
@@ -570,6 +588,22 @@ func (m *Manager) beginAttempt(sup *supervisor, id string) (ForwardSpec, int, bo
 	return f.spec, f.attempt, true
 }
 
+// enterTunnel records how to restart the tunnel about to run and drops any
+// kick received since the last wait: it was for a wait that is over.
+func (m *Manager) enterTunnel(sup *supervisor, id string, restart context.CancelFunc) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.current(sup, id)
+	if !ok {
+		return
+	}
+	f.restart = restart
+	select {
+	case <-sup.kick:
+	default:
+	}
+}
+
 // endAttempt closes the tunnel attempt: it returns how long the tunnel was
 // active and a new attempt number, so a late onReady from the dead tunnel
 // no longer matches and cannot mark the forward active.
@@ -577,7 +611,11 @@ func (m *Manager) endAttempt(sup *supervisor, id string, attempt int) (time.Dura
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f, ok := m.current(sup, id)
-	if !ok || f.attempt != attempt {
+	if !ok {
+		return 0, attempt
+	}
+	f.restart = nil
+	if f.attempt != attempt {
 		return 0, attempt
 	}
 	var d time.Duration
