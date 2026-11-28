@@ -7,7 +7,7 @@ import {
   RenderType as BindingRenderType,
 } from "$api/github.com/Vilsol/klados/internal/resource/index.js";
 
-export type RenderType = BindingRenderType;
+export type RenderType = string;
 
 const UNIVERSAL_PANELS = [
   "overview",

@@ -198,7 +198,21 @@ func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, 
 	}
 }
 
-func (s *Streamer) HandleConn(streamID string, conn Conn) {
+// lockedConn serializes writes: gorilla allows only one concurrent writer and panics otherwise.
+type lockedConn struct {
+	Conn
+	mu sync.Mutex
+}
+
+func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Conn.WriteMessage(messageType, data)
+}
+
+func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
+	conn := &lockedConn{Conn: rawConn}
+
 	s.mu.Lock()
 	stream, ok := s.streams[streamID]
 	s.mu.Unlock()

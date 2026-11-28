@@ -1,4 +1,10 @@
-import {vi} from "vitest";
+import {afterAll, vi} from "vitest";
+
+// bits-ui resets body styles on a 24ms timer after the last dialog unmounts;
+// let it fire before jsdom is torn down, or it throws "document is not defined".
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+});
 
 // xterm uses HTMLCanvasElement which jsdom doesn't support
 vi.mock("@xterm/xterm", () => ({

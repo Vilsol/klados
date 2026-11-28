@@ -2,13 +2,14 @@ import {GetDescriptors} from "$api/github.com/Vilsol/klados/internal/services/re
 import {GetPluginDescriptors} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
+import type {Descriptor} from "$api/github.com/Vilsol/klados/internal/resource/index.js";
 import {generateDescriptor} from "./generator";
 
 const log = getLogger("registry");
-import {evaluate, parse} from "cel-js";
-// biome-ignore lint/correctness/noUndeclaredDependencies: transitive dep of cel-js
-import type {CstNode} from "@chevrotain/types";
+import {evaluate, parse, type Success} from "cel-js";
 import {setRegistryLoaded} from "./loaded.svelte";
+
+type CstNode = Success["cst"];
 
 export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers";
 
@@ -61,7 +62,7 @@ class DescriptorRegistry {
 
   async load() {
     try {
-      const defs = await GetDescriptors();
+      const defs: (Descriptor | null)[] | null = await GetDescriptors();
       this.builtins.clear();
       for (const d of defs ?? []) {
         if (!d) {
@@ -116,7 +117,7 @@ class DescriptorRegistry {
 
   private async mergePluginDescriptors() {
     try {
-      const pluginDefs = await GetPluginDescriptors();
+      const pluginDefs: (Descriptor | null)[] = await GetPluginDescriptors();
       for (const d of pluginDefs ?? []) {
         if (!d) {
           continue;

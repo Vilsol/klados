@@ -18,7 +18,7 @@
         columns={[{ label: 'Type' }, { label: 'Status', width: '5rem' }, { label: 'Reason', width: '8rem' }, { label: 'Message' }]}
         items={conditions}
       >
-        {#snippet row(cond)}
+        {#snippet row(cond: KubernetesResource)}
           <td class="px-3 py-2 font-medium">{cond.type ?? ''}</td>
           <td class="px-3 py-2"><StatusBadge status={cond.status} mode="pill">{cond.status ?? ''}</StatusBadge></td>
           <td class="px-3 py-2 text-muted">{cond.reason ?? ''}</td>

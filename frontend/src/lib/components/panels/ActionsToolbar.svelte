@@ -49,6 +49,8 @@
   let scaleOpen = $state(false);
   let restartOpen = $state(false);
   let rollbackOpen = $state(false);
+  let confirmOpen = $state(false);
+  let confirmSpec = $state({title: "", message: "", confirmLabel: "", onconfirm: () => {}});
   let scaleReplicas = $state<number>(1);
   $effect(() => {
     scaleReplicas = obj.spec?.replicas ?? 1;
@@ -198,6 +200,13 @@
       },
     );
 
+  function confirmFirst(title: string, message: string, confirmLabel: string, onconfirm: () => void): () => void {
+    return () => {
+      confirmSpec = {title, message, confirmLabel, onconfirm};
+      confirmOpen = true;
+    };
+  }
+
   const destructiveActions = new Set(["delete", "force-delete", "delete-cascade", "delete-orphan"]);
 
   function getHandler(actionName: string): (() => void) | null {
@@ -217,19 +226,39 @@
       case "resume":
         return gvr === "batch.v1.cronjobs" ? doResumeCronJob : doResume;
       case "cordon":
-        return doCordon;
+        return confirmFirst(
+          `Cordon ${name}`,
+          "Marks the node unschedulable. Running pods stay, but no new pods are scheduled on it until it is uncordoned.",
+          "Cordon",
+          doCordon,
+        );
       case "uncordon":
         return doUncordon;
       case "drain":
-        return doDrain;
+        return confirmFirst(
+          `Drain ${name}`,
+          "Cordons the node and evicts all of its pods except DaemonSet pods. The emptyDir data of evicted pods is deleted.",
+          "Drain",
+          doDrain,
+        );
       case "delete-cascade":
-        return doDeleteJobCascade;
+        return confirmFirst(`Delete ${name}`, "Deletes the Job and all of its pods. This action cannot be undone.", "Delete", doDeleteJobCascade);
       case "delete-orphan":
-        return doDeleteJobOrphan;
+        return confirmFirst(
+          `Delete ${name}`,
+          "Deletes the Job but leaves its pods running. This action cannot be undone.",
+          "Delete",
+          doDeleteJobOrphan,
+        );
       case "trigger":
-        return doTriggerCronJob;
+        return confirmFirst(`Trigger ${name}`, "Creates a Job from this CronJob's template and runs it now.", "Trigger", doTriggerCronJob);
       case "suspend":
-        return doSuspendCronJob;
+        return confirmFirst(
+          `Suspend ${name}`,
+          "Stops this CronJob from creating new Jobs. Scheduled runs are skipped while it is suspended. Running Jobs are not affected.",
+          "Suspend",
+          doSuspendCronJob,
+        );
       case "expand":
         return openExpand;
     }
@@ -241,7 +270,7 @@
   {#if gvr === 'core.v1.persistentvolumeclaims'}
     {@const canBrowse = clusterStore.canMutate()}
     <Tooltip content={canBrowse ? '' : 'Read-only mode'}>
-      {#snippet trigger(props)}
+      {#snippet trigger(props: Record<string, unknown>)}
         <button
           type="button"
           {...props}
@@ -261,7 +290,7 @@
     {#if handler}
       {#if reason}
         <Tooltip content={reason}>
-          {#snippet trigger(props)}
+          {#snippet trigger(props: Record<string, unknown>)}
             <button
               type="button"
               {...props}
@@ -295,7 +324,7 @@
     {#if handler}
       {#if reason}
         <Tooltip content={reason}>
-          {#snippet trigger(props)}
+          {#snippet trigger(props: Record<string, unknown>)}
             {#if action.name === 'delete'}
               <button
                 type="button"
@@ -374,6 +403,14 @@
   onconfirm={() => withBusy(setBusy,
     () => RollbackToRevision(ctxName, gvr, namespace, name, 0),
     `Rolled back ${name}`, 'Rollback failed', () => { rollbackOpen = false; onrefresh() })}
+/>
+
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={confirmSpec.title}
+  message={confirmSpec.message}
+  confirmLabel={confirmSpec.confirmLabel}
+  onconfirm={confirmSpec.onconfirm}
 />
 
 <!-- Scale dialog -->

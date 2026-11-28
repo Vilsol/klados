@@ -21,6 +21,9 @@ func CopyPluginDir(srcDir, pluginsDir string) (string, error) {
 	if err := json.Unmarshal(manifestData, &meta); err != nil {
 		return "", fmt.Errorf("parsing manifest.json: %w", err)
 	}
+	if !pluginNamePattern.MatchString(meta.Name) {
+		return "", fmt.Errorf("invalid plugin name %q", meta.Name)
+	}
 	destDir := filepath.Join(pluginsDir, meta.Name)
 	if err := os.MkdirAll(destDir, 0o750); err != nil {
 		return "", err

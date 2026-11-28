@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -126,6 +127,39 @@ metadata:
 	testza.AssertLen(t, results, 2)
 	testza.AssertNotEqual(t, "", results[0].Error) // first failed
 	// second was still attempted (may have error from fake client but was processed)
+}
+
+func applyWithTimeout(t *testing.T, svc *services.ResourceService, yaml string) []resource.ApplyResult {
+	t.Helper()
+	done := make(chan []resource.ApplyResult, 1)
+	go func() {
+		results, _ := svc.ApplyManifest("ctx", yaml)
+		done <- results
+	}()
+	select {
+	case results := <-done:
+		return results
+	case <-time.After(2 * time.Second):
+		t.Fatal("ApplyManifest did not return")
+		return nil
+	}
+}
+
+func TestApplyManifest_SyntaxErrorStopsDecoding(t *testing.T) {
+	svc := newApplyManifestService()
+	yaml := cmYAML + "\n---\n\tbad: [\n---\n" + cm2YAML
+	results := applyWithTimeout(t, svc, yaml)
+	testza.AssertLen(t, results, 1)
+	testza.AssertContains(t, results[0].Error, "decode YAML")
+}
+
+func TestApplyManifest_TypeErrorDoesNotAbort(t *testing.T) {
+	svc := newApplyManifestService()
+	yaml := "- not\n- a map\n---\n" + cmYAML
+	results := applyWithTimeout(t, svc, yaml)
+	testza.AssertLen(t, results, 2)
+	testza.AssertContains(t, results[0].Error, "decode YAML")
+	testza.AssertNotContains(t, results[1].Error, "decode YAML")
 }
 
 func TestApplyManifest_MissingApiVersion_ErrorInResult(t *testing.T) {

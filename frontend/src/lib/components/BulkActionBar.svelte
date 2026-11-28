@@ -1,7 +1,8 @@
 <script lang="ts">
+  import {onMount} from "svelte";
   import {Trash2, Tag, StickyNote, Scale, Download, X} from "lucide-svelte";
   import {selectionStore} from "$lib/stores/selection.svelte";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {exportItems} from "$lib/utils/export";
   import BulkDeleteDialog from "./BulkDeleteDialog.svelte";
   import BulkMetadataDialog from "./BulkMetadataDialog.svelte";
@@ -32,12 +33,13 @@
     };
   });
 
-  $effect(() => {
-    shortcutActions.deleteSelected;
-    if (shortcutActions.deleteSelected > 0 && selectionStore.count > 0) {
-      deleteOpen = true;
-    }
-  });
+  onMount(() =>
+    onShortcutAction("deleteSelected", () => {
+      if (selectionStore.count > 0) {
+        deleteOpen = true;
+      }
+    }),
+  );
 
   function doExport(format: "yaml" | "json") {
     exportItems(selectionStore.items(), gvr, format);

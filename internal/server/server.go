@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,7 +51,18 @@ type Options struct {
 	// reverse-proxies non-API requests to the Vite dev server instead of
 	// serving Assets — hot reload with the API staying same-origin.
 	DevServerURL string
+	// LoopbackOnly rejects every request whose Host is not 127.0.0.1 or
+	// localhost on the bound port. Origin alone cannot stop DNS rebinding,
+	// where Origin and Host both carry the attacker's domain.
+	LoopbackOnly bool
+	// AuthToken, when set, is required on every request: as the TokenParam
+	// query parameter on a window's first load, which stores it in a cookie,
+	// or as that cookie on everything after.
+	AuthToken string
 }
+
+// TokenParam is the query parameter a desktop window's URL carries AuthToken in.
+const TokenParam = "token"
 
 // Deps carries the service singletons the handlers adapt.
 type Deps struct {
@@ -119,6 +132,12 @@ func (s *Server) Start(ctx context.Context) error {
 	})
 
 	handler := s.cors(mux)
+	if s.opts.AuthToken != "" {
+		handler = s.requireToken(handler)
+	}
+	if s.opts.LoopbackOnly {
+		handler = s.loopbackOnly(handler)
+	}
 	useTLS := s.opts.TLSCertFile != "" && s.opts.TLSKeyFile != ""
 	if useTLS {
 		// net/http enables HTTP/2 automatically on TLS listeners (ALPN).
@@ -295,6 +314,46 @@ func (s *Server) originAllowed(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) loopbackOnly(next http.Handler) http.Handler {
+	allowed := []string{fmt.Sprintf("127.0.0.1:%d", s.port), fmt.Sprintf("localhost:%d", s.port)}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !slices.ContainsFunc(allowed, func(h string) bool { return strings.EqualFold(h, r.Host) }) {
+			slox.Warn(s.ctx, "rejected request for foreign host", "host", r.Host, "path", r.URL.Path)
+			http.Error(w, "host not allowed", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireToken keys the cookie by port because cookies ignore ports, and two
+// running instances share a cookie jar on some webview backends.
+func (s *Server) requireToken(next http.Handler) http.Handler {
+	name := fmt.Sprintf("klados_token_%d", s.port)
+	valid := func(v string) bool {
+		return subtle.ConstantTimeCompare([]byte(v), []byte(s.opts.AuthToken)) == 1
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if valid(r.URL.Query().Get(TokenParam)) {
+			http.SetCookie(w, &http.Cookie{
+				Name:     name,
+				Value:    s.opts.AuthToken,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+			})
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie(name); err == nil && valid(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		slox.Warn(s.ctx, "rejected request without auth token", "path", r.URL.Path)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	})
 }
 
 // cors handles preflights and reflects allowed origins so a cross-origin dev

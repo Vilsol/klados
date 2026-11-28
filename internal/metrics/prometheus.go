@@ -20,29 +20,48 @@ type PrometheusProvider struct {
 	httpClient *http.Client
 }
 
+// NewPrometheusProvider uses the cluster's credentials only when baseURL is on
+// the API server (the service-proxy form); any other URL gets a plain transport.
 func NewPrometheusProvider(baseURL string, restConfig *rest.Config) (*PrometheusProvider, error) {
 	baseURL = strings.TrimRight(baseURL, "/")
 
-	var transport http.RoundTripper
-	if restConfig != nil {
+	client := &http.Client{Timeout: 30 * time.Second}
+	if restConfig != nil && onAPIServer(baseURL, restConfig.Host) {
 		t, err := rest.TransportFor(restConfig)
 		if err != nil {
 			return nil, fmt.Errorf("building transport from rest config: %w", err)
 		}
-		transport = t
+		client.Transport = t
+		client.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+			if !onAPIServer(req.URL.String(), restConfig.Host) {
+				return fmt.Errorf("refusing redirect off the API server to %s", req.URL.Redacted())
+			}
+			return nil
+		}
 	} else {
-		transport = &http.Transport{
+		client.Transport = &http.Transport{
+			Proxy:       http.ProxyFromEnvironment,
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 		}
 	}
 
-	return &PrometheusProvider{
-		baseURL: baseURL,
-		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   30 * time.Second,
-		},
-	}, nil
+	return &PrometheusProvider{baseURL: baseURL, httpClient: client}, nil
+}
+
+func onAPIServer(target, apiServer string) bool {
+	t, err := url.Parse(target)
+	if err != nil {
+		return false
+	}
+	s, err := url.Parse(apiServer)
+	if err != nil || s.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(t.Scheme, s.Scheme) || !strings.EqualFold(t.Host, s.Host) || t.User != nil {
+		return false
+	}
+	prefix := strings.TrimRight(s.Path, "/")
+	return t.Path == prefix || strings.HasPrefix(t.Path, prefix+"/")
 }
 
 func (p *PrometheusProvider) Name() string { return "prometheus" }

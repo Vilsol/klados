@@ -15,6 +15,15 @@ import {getLogger} from "$lib/logger";
 const log = getLogger("plugins");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
 import type {PermsSummary} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
+import type {
+  CommandEntry,
+  ContextMenuEntry,
+  DetailTabEntry,
+  HeaderWidgetEntry,
+  ListColumnEntry,
+  OverviewFieldEntry,
+  StatusBarEntry,
+} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -139,7 +148,15 @@ class SlotRegistry {
 
   async initFromBackend(): Promise<void> {
     try {
-      const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets] = await Promise.all([
+      const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets]: [
+        DetailTabEntry[],
+        CommandEntry[],
+        OverviewFieldEntry[],
+        ListColumnEntry[],
+        ContextMenuEntry[],
+        HeaderWidgetEntry[],
+        StatusBarEntry[],
+      ] = await Promise.all([
         GetPluginDetailTabs(),
         GetPluginCommands(),
         GetPluginOverviewFields(""),

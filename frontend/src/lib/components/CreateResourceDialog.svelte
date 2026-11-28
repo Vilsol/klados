@@ -17,7 +17,7 @@
   } from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
-  import {shortcutActions} from "$lib/stores/shortcutActions.svelte";
+  import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {getLogger} from "$lib/logger";
 
   const log = getLogger("resources");
@@ -253,10 +253,14 @@
   }
 
   $effect(() => {
-    shortcutActions.confirmDialog;
-    if (shortcutActions.confirmDialog > 0 && open && !saving) {
-      apply();
+    if (!open) {
+      return;
     }
+    return onShortcutAction("confirmDialog", () => {
+      if (!saving) {
+        apply();
+      }
+    });
   });
 </script>
 

@@ -102,6 +102,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			Client:              conn.Clientset,
 			IgnoreAllDaemonSets: true,
 			DeleteEmptyDirData:  true,
+			GracePeriodSeconds:  -1,
 			Timeout:             5 * time.Minute,
 			Out:                 writer,
 			ErrOut:              writer,
@@ -165,10 +166,13 @@ func (s *DrainService) ListActive(contextName string) []string {
 
 type drainWriter struct {
 	emit func(string)
+	mu   deadlock.Mutex
 	buf  bytes.Buffer
 }
 
 func (w *drainWriter) Write(p []byte) (n int, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.buf.Write(p)
 	for {
 		line, err := w.buf.ReadString('\n')

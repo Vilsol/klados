@@ -77,7 +77,7 @@
                   columns={[{ label: 'Operations' }, { label: 'API Groups' }, { label: 'Resources' }, { label: 'Scope' }]}
                   items={wh.rules}
                 >
-                  {#snippet row(rule)}
+                  {#snippet row(rule: KubernetesResource)}
                     <td class="px-2 py-1.5">
                       <div class="flex flex-wrap gap-1">
                         {#each (rule.operations ?? []) as op}

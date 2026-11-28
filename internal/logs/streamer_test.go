@@ -3,7 +3,9 @@ package logs
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,4 +102,54 @@ func TestStopAll_ClearsAll(t *testing.T) {
 func TestStopStream_NonExistent(t *testing.T) {
 	s := newTestStreamer(&fakeProvider{conn: fakeConn()})
 	s.StopStream("nonexistent-id")
+}
+
+type overlapConn struct {
+	reads    chan []byte
+	inFlight atomic.Int32
+	overlaps atomic.Int32
+	writes   atomic.Int32
+}
+
+func (c *overlapConn) ReadMessage() (int, []byte, error) {
+	msg, ok := <-c.reads
+	if !ok {
+		return 0, nil, io.EOF
+	}
+	return textMessage, msg, nil
+}
+
+func (c *overlapConn) WriteMessage(_ int, _ []byte) error {
+	if c.inFlight.Add(1) > 1 {
+		c.overlaps.Add(1)
+	}
+	time.Sleep(200 * time.Microsecond)
+	c.inFlight.Add(-1)
+	c.writes.Add(1)
+	return nil
+}
+
+func TestHandleConn_SerializesWrites(t *testing.T) {
+	s := newTestStreamer(&fakeProvider{conn: fakeConn()})
+	stream := &logStream{ctxName: "ctx1", ns: "ns", podName: "pod", cancel: func() {}, buf: make(chan []byte, logBufSize)}
+	s.streams["id"] = stream
+
+	conn := &overlapConn{reads: make(chan []byte)}
+	go func() {
+		defer close(conn.reads)
+		for range 200 {
+			conn.reads <- []byte(`{"type":"load_history","count":10}`)
+		}
+	}()
+	go func() {
+		defer close(stream.buf)
+		for range 500 {
+			stream.buf <- []byte("line\n")
+		}
+	}()
+
+	s.HandleConn("id", conn)
+
+	testza.AssertEqual(t, int32(0), conn.overlaps.Load())
+	testza.AssertGreater(t, conn.writes.Load(), int32(500))
 }

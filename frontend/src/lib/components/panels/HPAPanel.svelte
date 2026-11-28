@@ -180,7 +180,7 @@
     <section>
       <SectionHeader>Metrics</SectionHeader>
       <DataTable columns={[{ label: 'Type' }, { label: 'Name' }, { label: 'Target' }, { label: 'Current' }]} items={specMetrics}>
-        {#snippet row(m)}
+        {#snippet row(m: KubernetesResource)}
           <td class="px-2 py-1.5">
             <span class="px-1.5 py-0.5 rounded text-xs font-medium bg-surface border border-border">{m.type ?? '—'}</span>
           </td>
@@ -234,7 +234,7 @@
     <section>
       <SectionHeader>Conditions</SectionHeader>
       <DataTable columns={[{ label: 'Type' }, { label: 'Status' }, { label: 'Reason' }, { label: 'Message' }]} items={conditions}>
-        {#snippet row(cond)}
+        {#snippet row(cond: KubernetesResource)}
           <td class="px-2 py-1.5 font-mono">{cond.type}</td>
           <td class="px-2 py-1.5"><StatusBadge status={cond.status}>{cond.status}</StatusBadge></td>
           <td class="px-2 py-1.5 text-muted">{cond.reason ?? '—'}</td>

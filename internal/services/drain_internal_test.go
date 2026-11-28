@@ -1,0 +1,126 @@
+package services
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	fakediscovery "k8s.io/client-go/discovery/fake"
+	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+)
+
+func TestDrainService_EvictionUsesPodGracePeriod(t *testing.T) {
+	controller := true
+	cs := kfake.NewSimpleClientset(
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}},
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "web",
+				Namespace: "default",
+				UID:       "web-uid",
+				OwnerReferences: []metav1.OwnerReference{
+					{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "web-rs", Controller: &controller},
+				},
+			},
+			Spec: corev1.PodSpec{NodeName: "node1"},
+		},
+	)
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{
+			GroupVersion: "v1",
+			APIResources: []metav1.APIResource{
+				{Name: "pods/eviction", Kind: "Eviction", Group: "policy", Version: "v1"},
+			},
+		},
+	}
+
+	var mu sync.Mutex
+	var evictions []*policyv1.Eviction
+	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		create := action.(k8stesting.CreateAction)
+		if create.GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		eviction := create.GetObject().(*policyv1.Eviction)
+		mu.Lock()
+		evictions = append(evictions, eviction)
+		mu.Unlock()
+		return true, nil, cs.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("pods"), eviction.Namespace, eviction.Name)
+	})
+
+	done := make(chan struct{})
+	var events []map[string]string
+	emit := func(name string, data any) {
+		if name != "drain:ctx:node1" {
+			return
+		}
+		ev := data.(map[string]string)
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+			close(done)
+		}
+	}
+
+	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, context.Background())
+	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+
+	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("drain did not complete")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, ev := range events {
+		testza.AssertNotEqual(t, "error", ev["type"], ev["message"])
+	}
+	testza.AssertLen(t, evictions, 1)
+	testza.AssertNotNil(t, evictions[0].DeleteOptions)
+	testza.AssertNil(t, evictions[0].DeleteOptions.GracePeriodSeconds)
+}
+
+func TestDrainWriter_ConcurrentWrites(t *testing.T) {
+	var mu sync.Mutex
+	var lines []string
+	w := &drainWriter{emit: func(msg string) {
+		mu.Lock()
+		lines = append(lines, msg)
+		mu.Unlock()
+	}}
+
+	const writers, perWriter = 16, 200
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range perWriter {
+				_, _ = fmt.Fprintf(w, "writer %d line %d\n", i, j)
+			}
+		}()
+	}
+	wg.Wait()
+
+	testza.AssertLen(t, lines, writers*perWriter)
+	for _, line := range lines {
+		testza.AssertTrue(t, strings.HasPrefix(line, "writer ") && strings.Count(line, "line") == 1, line)
+	}
+}

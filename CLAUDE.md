@@ -1,10 +1,3 @@
-# OpenWolf
-
-@.wolf/OPENWOLF.md
-
-This project uses OpenWolf for context management. Read and follow .wolf/OPENWOLF.md every session. Check .wolf/cerebrum.md before generating code. Check .wolf/anatomy.md before reading files.
-
-
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
@@ -54,6 +47,13 @@ cd frontend && pnpm check
 ## Test
 
 ```bash
+# The CI gate (.github/workflows/ci.yml) — codegen, go vet (both tags),
+# go test -race, pnpm check/test/build. Each CI step is one ci:* mise task.
+# Needs `mise install` once, plus GTK/WebKit dev headers for the desktop tag.
+mise run ci
+# ...and report every failure rather than stopping at the first:
+mise run --continue-on-error ci
+
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/watcher/ -v
 

@@ -44,6 +44,15 @@ func TestLoaderEmptyDir(t *testing.T) {
 	testza.AssertLen(t, errs, 0)
 }
 
+func TestLoaderSkipsStagingDirs(t *testing.T) {
+	loader, dir := makeLoader(t)
+	writeManifest(t, dir, ".install-123", validManifest())
+
+	plugins, errs := loader.Load()
+	testza.AssertLen(t, errs, 0)
+	testza.AssertLen(t, plugins, 0)
+}
+
 func TestLoaderNonExistentDir(t *testing.T) {
 	loader, err := NewLoader("/tmp/klados-nonexistent-plugins-dir-xyz")
 	testza.AssertNoError(t, err)

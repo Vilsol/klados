@@ -2,7 +2,6 @@
   import {X} from "lucide-svelte";
   import {Combobox} from "@klados/ui";
   import {StartForward, ListForwards} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
-  import {TargetKind} from "$api/github.com/Vilsol/klados/internal/portforward/models.js";
   import {Browser} from "@wailsio/runtime";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
@@ -95,7 +94,7 @@
         return;
       }
 
-      const spec = await StartForward(ctx, ns, kind as TargetKind, name, gvr, local, remote);
+      const spec = await StartForward(ctx, ns, kind, name, gvr, local, remote);
       log.info("Port forward started", {localPort: local, remotePort: remote});
       oncreated?.(spec);
       if (openInBrowser) {
