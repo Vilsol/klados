@@ -20,6 +20,7 @@
   import {ConfirmDialog, Tooltip} from "@klados/ui";
   import {withBusy} from "$lib/utils/async";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import type {ActionDef} from "$lib/registry/index";
   import {evalExpr} from "$lib/registry/index";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -98,7 +99,7 @@
       () => DeleteResource(ctxName, gvr, namespace, name),
       `Deleted ${name}`,
       "Delete failed",
-      () => push(`/c/${ctxName}/${gvr}`),
+      () => push(paths.list(ctxName, gvr)),
     );
 
   const doForceDelete = () =>
@@ -107,7 +108,7 @@
       () => ForceDeleteResource(ctxName, gvr, namespace, name),
       `Force deleted ${name}`,
       "Force delete failed",
-      () => push(`/c/${ctxName}/${gvr}`),
+      () => push(paths.list(ctxName, gvr)),
     );
 
   const doScale = () =>
@@ -141,7 +142,7 @@
       () => DeleteJobCascade(ctxName, namespace, name),
       `Deleted ${name} (cascade)`,
       "Delete failed",
-      () => push(`/c/${ctxName}/${gvr}`),
+      () => push(paths.list(ctxName, gvr)),
     );
 
   const doDeleteJobOrphan = () =>
@@ -150,7 +151,7 @@
       () => DeleteJobOrphan(ctxName, namespace, name),
       `Deleted ${name} (orphan)`,
       "Delete failed",
-      () => push(`/c/${ctxName}/${gvr}`),
+      () => push(paths.list(ctxName, gvr)),
     );
 
   const doTriggerCronJob = () => withBusy(setBusy, () => TriggerCronJob(ctxName, namespace, name), `Triggered ${name}`, "Trigger failed");

@@ -6,6 +6,7 @@ import EventStreamPage from "./EventStreamPage.svelte";
 import PluginManagement from "./PluginManagement.svelte";
 import PortForwardPage from "./portforwards/PortForwardPage.svelte";
 import SettingsPage from "./settings/SettingsPage.svelte";
+import {routePatterns} from "$lib/paths";
 
 export const routes = {
   "/": ClusterList,
@@ -13,10 +14,10 @@ export const routes = {
   "/plugins": PluginManagement,
   "/settings": SettingsPage,
   "/settings/*wild": SettingsPage,
-  "/c/:ctx/:gvr/:ns/:name": ResourceDetailPage,
-  "/c/:ctx/events": EventStreamPage,
-  "/c/:ctx/port-forwards": PortForwardPage,
-  "/c/:ctx/:gvr": ResourceListPage,
-  "/c/:ctx": ClusterOverview,
+  [routePatterns.detail]: ResourceDetailPage,
+  [routePatterns.events]: EventStreamPage,
+  [routePatterns.portForwards]: PortForwardPage,
+  [routePatterns.list]: ResourceListPage,
+  [routePatterns.cluster]: ClusterOverview,
   "/c/:ctx/*": ClusterOverview,
 };

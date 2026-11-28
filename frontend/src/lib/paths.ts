@@ -1,0 +1,47 @@
+// Kubernetes namespaces are DNS labels, so "_" can never collide with a real one.
+const NO_NAMESPACE = "_";
+
+const enc = encodeURIComponent;
+
+export const routePatterns = {
+  detail: "/c/:ctx/:gvr/:ns/:name",
+  events: "/c/:ctx/events",
+  portForwards: "/c/:ctx/port-forwards",
+  list: "/c/:ctx/:gvr",
+  cluster: "/c/:ctx",
+} as const;
+
+export const paths = {
+  cluster: (ctx: string) => `/c/${enc(ctx)}`,
+  events: (ctx: string) => `${paths.cluster(ctx)}/events`,
+  portForwards: (ctx: string) => `${paths.cluster(ctx)}/port-forwards`,
+  list: (ctx: string, gvr: string) => `${paths.cluster(ctx)}/${enc(gvr)}`,
+  detail: (ctx: string, gvr: string, namespace: string, name: string) =>
+    `${paths.list(ctx, gvr)}/${namespace ? enc(namespace) : NO_NAMESPACE}/${enc(name)}`,
+  clusterSettings: (ctx: string) => `/settings/clusters/${enc(ctx)}`,
+  pluginSettings: (plugin: string) => `/settings/plugins/${enc(plugin)}`,
+};
+
+export function namespaceFromParam(ns: string | null | undefined): string {
+  return !ns || ns === NO_NAMESPACE ? "" : ns;
+}
+
+export interface DetailRoute {
+  ctx: string;
+  gvr: string;
+  namespace: string;
+  name: string;
+}
+
+export function parseDetailPath(path: string): DetailRoute | null {
+  const m = path.match(/^\/c\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  if (!m) {
+    return null;
+  }
+  return {
+    ctx: decodeURIComponent(m[1]),
+    gvr: decodeURIComponent(m[2]),
+    namespace: namespaceFromParam(decodeURIComponent(m[3])),
+    name: decodeURIComponent(m[4]),
+  };
+}

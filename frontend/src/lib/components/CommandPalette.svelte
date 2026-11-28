@@ -1,6 +1,7 @@
 <script lang="ts">
   import {Dialog} from "bits-ui";
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {Search} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {descriptorRegistry} from "$lib/registry/index";
@@ -37,7 +38,7 @@
           subtitle: `${ctx} · ${desc.gvr}`,
           category: "Navigate",
           action: () => {
-            push(`/c/${encodeURIComponent(ctx)}/${desc.gvr}`);
+            push(paths.list(ctx, desc.gvr));
             open = false;
           },
         });
@@ -54,7 +55,7 @@
           subtitle: `${ctx} · ${groupLabel}/${version}`,
           category: "Custom Resources",
           action: () => {
-            push(`/c/${encodeURIComponent(ctx)}/${r.gvr}`);
+            push(paths.list(ctx, r.gvr));
             open = false;
           },
         });
@@ -66,7 +67,7 @@
         subtitle: ctx,
         category: "Navigate",
         action: () => {
-          push(`/c/${encodeURIComponent(ctx)}`);
+          push(paths.cluster(ctx));
           open = false;
         },
       });
@@ -77,7 +78,7 @@
         subtitle: ctx,
         category: "Navigate",
         action: () => {
-          push(`/c/${encodeURIComponent(ctx)}/events`);
+          push(paths.events(ctx));
           open = false;
         },
       });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {SectionHeader, EmptyState} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
 
@@ -10,9 +11,9 @@
 
   function roleRefURL(): string {
     if (roleRef.kind === "ClusterRole") {
-      return `/c/${ctxName}/rbac.authorization.k8s.io.v1.clusterroles/_/${roleRef.name}`;
+      return paths.detail(ctxName, "rbac.authorization.k8s.io.v1.clusterroles", "", roleRef.name);
     }
-    return `/c/${ctxName}/rbac.authorization.k8s.io.v1.roles/${obj.metadata?.namespace}/${roleRef.name}`;
+    return paths.detail(ctxName, "rbac.authorization.k8s.io.v1.roles", obj.metadata?.namespace ?? "", roleRef.name);
   }
 </script>
 
@@ -49,7 +50,7 @@
                   {#if subj.kind === 'ServiceAccount'}
                     <button
                       type="button"
-                      onclick={() => push(`/c/${ctxName}/core.v1.serviceaccounts/${subj.namespace}/${subj.name}`)}
+                      onclick={() => push(paths.detail(ctxName, "core.v1.serviceaccounts", subj.namespace ?? "", subj.name))}
                       class="text-accent hover:underline"
                     >
                       {subj.name ?? ''}

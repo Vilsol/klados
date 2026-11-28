@@ -4,6 +4,7 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {Events} from "@wailsio/runtime";
   import {push, router} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {onDestroy} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {ListForwards, StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
@@ -280,14 +281,14 @@
     return activePath === path;
   }
   function isGVRActive(gvr: string) {
-    return ctx ? activePath === `/c/${ctx}/${gvr}` : false;
+    return ctx ? activePath === paths.list(ctx, gvr) : false;
   }
 
   function navigate(gvr: string) {
     if (!ctx) {
       return;
     }
-    push(`/c/${ctx}/${gvr}`);
+    push(paths.list(ctx, gvr));
   }
 
   function toggleGroup(name: string) {
@@ -317,8 +318,8 @@
       {#if ctx}
         <button
           type="button"
-          onclick={() => push(`/c/${ctx}`)}
-          class="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 rounded-none hover:bg-surface-hover transition-colors border-b border-border mb-1 {isActive(`/c/${ctx}`) ? 'bg-surface-hover text-accent font-medium' : 'text-fg'}"
+          onclick={() => push(paths.cluster(ctx))}
+          class="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 rounded-none hover:bg-surface-hover transition-colors border-b border-border mb-1 {isActive(paths.cluster(ctx)) ? 'bg-surface-hover text-accent font-medium' : 'text-fg'}"
         >
           Overview
         </button>
@@ -404,8 +405,8 @@
         <div class="border-t border-border mt-1 pt-1">
           <button
             type="button"
-            onclick={() => push(`/c/${ctx}/events`)}
-            class="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium hover:bg-surface-hover transition-colors {isActive(`/c/${ctx}/events`) ? 'bg-surface-hover text-accent' : 'text-muted'}"
+            onclick={() => push(paths.events(ctx))}
+            class="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-medium hover:bg-surface-hover transition-colors {isActive(paths.events(ctx)) ? 'bg-surface-hover text-accent' : 'text-muted'}"
           >
             Event Stream
           </button>
@@ -440,7 +441,7 @@
         {#if ctx}
           <button
             type="button"
-            onclick={() => push(`/c/${ctx}/port-forwards`)}
+            onclick={() => push(paths.portForwards(ctx))}
             class="p-1 rounded hover:bg-surface-hover transition-colors text-muted hover:text-fg"
             title="Manage port forwards"
             aria-label="Manage port forwards"

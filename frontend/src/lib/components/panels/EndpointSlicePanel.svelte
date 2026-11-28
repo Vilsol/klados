@@ -1,6 +1,7 @@
 <script lang="ts">
   import {SectionHeader, StatusBadge} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {paths} from "$lib/paths";
 
   let {obj, ctxName}: {obj: Record<string, KubernetesResource>; ctxName: string} = $props();
 
@@ -71,7 +72,7 @@
               </td>
               <td class="px-2 py-1.5">
                 {#if ref?.kind === 'Pod'}
-                  <a href="/c/{ctxName}/core.v1.pods/{ref.namespace ?? ns}/{ref.name}" class="text-accent hover:underline font-mono"
+                  <a href="#{paths.detail(ctxName, 'core.v1.pods', ref.namespace ?? ns, ref.name)}" class="text-accent hover:underline font-mono"
                     >{ref.name}</a
                   >
                 {:else if ref}

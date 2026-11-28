@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {ListPlugins, GetPluginSettingsSchema} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 
   interface Props {
@@ -82,7 +83,7 @@
     {#each plugins as plugin}
       <button
         type="button"
-        onclick={() => push(`/settings/plugins/${plugin.name}`)}
+        onclick={() => push(paths.pluginSettings(plugin.name))}
         class="w-full text-left px-3 py-1.5 text-sm transition-colors rounded-none pl-6
           {isActive(`plugins/${plugin.name}`)
             ? 'bg-accent text-accent-foreground'

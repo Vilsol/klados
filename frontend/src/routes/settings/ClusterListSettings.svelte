@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {clusterStore} from "$lib/stores/cluster.svelte";
 </script>
 
@@ -14,7 +15,7 @@
         <button
           type="button"
           class="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface-hover transition-colors"
-          onclick={() => push(`/settings/clusters/${encodeURIComponent(ctx.name)}`)}
+          onclick={() => push(paths.clusterSettings(ctx.name))}
         >
           <span class="text-sm text-fg">{ctx.name}</span>
           <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">

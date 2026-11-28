@@ -1,5 +1,6 @@
 <script lang="ts">
   import {push} from "svelte-spa-router";
+  import {paths} from "$lib/paths";
   import {SectionHeader, StatusBadge, DataTable} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
 
@@ -29,8 +30,7 @@
     const group = slashIdx >= 0 ? apiVersion.slice(0, slashIdx) : "core";
     const version = slashIdx >= 0 ? apiVersion.slice(slashIdx + 1) : apiVersion;
     const plural = kindPluralMap[kind] ?? `${kind.toLowerCase()}s`;
-    const ns = obj.metadata?.namespace ?? "_";
-    return `/c/${ctxName}/${group}.${version}.${plural}/${ns}/${scaleTargetRef.name}`;
+    return paths.detail(ctxName, `${group}.${version}.${plural}`, obj.metadata?.namespace ?? "", scaleTargetRef.name);
   }
 
   const gaugePercent = $derived(() => {
