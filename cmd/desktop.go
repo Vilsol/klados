@@ -170,9 +170,10 @@ func desktopMain(assets embed.FS) error {
 	desktop := &wailsDesktop{app: app, hub: hub}
 
 	srv := server.New(ctx, hub, deps, server.Options{
-		Addr:    "127.0.0.1:0",
-		Assets:  staticAssets,
-		Desktop: desktop,
+		Addr:         "127.0.0.1:0",
+		Assets:       staticAssets,
+		Desktop:      desktop,
+		LoopbackOnly: true,
 		// Set by `wails3 dev`; routes the frontend through Vite for HMR
 		// while the API stays same-origin on the local server.
 		DevServerURL: os.Getenv("FRONTEND_DEVSERVER_URL"),

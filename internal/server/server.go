@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +50,10 @@ type Options struct {
 	// reverse-proxies non-API requests to the Vite dev server instead of
 	// serving Assets — hot reload with the API staying same-origin.
 	DevServerURL string
+	// LoopbackOnly rejects every request whose Host is not 127.0.0.1 or
+	// localhost on the bound port. Origin alone cannot stop DNS rebinding,
+	// where Origin and Host both carry the attacker's domain.
+	LoopbackOnly bool
 }
 
 // Deps carries the service singletons the handlers adapt.
@@ -119,6 +124,9 @@ func (s *Server) Start(ctx context.Context) error {
 	})
 
 	handler := s.cors(mux)
+	if s.opts.LoopbackOnly {
+		handler = s.loopbackOnly(handler)
+	}
 	useTLS := s.opts.TLSCertFile != "" && s.opts.TLSKeyFile != ""
 	if useTLS {
 		// net/http enables HTTP/2 automatically on TLS listeners (ALPN).
@@ -295,6 +303,18 @@ func (s *Server) originAllowed(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) loopbackOnly(next http.Handler) http.Handler {
+	allowed := []string{fmt.Sprintf("127.0.0.1:%d", s.port), fmt.Sprintf("localhost:%d", s.port)}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !slices.ContainsFunc(allowed, func(h string) bool { return strings.EqualFold(h, r.Host) }) {
+			slox.Warn(s.ctx, "rejected request for foreign host", "host", r.Host, "path", r.URL.Path)
+			http.Error(w, "host not allowed", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // cors handles preflights and reflects allowed origins so a cross-origin dev
