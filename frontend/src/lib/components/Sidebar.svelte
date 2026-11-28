@@ -203,6 +203,22 @@
   let unsubPF: (() => void) | null = null;
   let unsubPlugins: (() => void) | null = null;
 
+  // The store toasts when a forward ends; follow every connected context so
+  // that reaches the user for contexts not shown here too.
+  const connectedContexts = $derived(
+    Object.entries(clusterStore.connectionStatus)
+      .filter(([, status]) => status === "connected")
+      .map(([name]) => name),
+  );
+  $effect(() => {
+    const releases = connectedContexts.map((name) => portForwardStore.subscribe(name));
+    return () => {
+      for (const r of releases) {
+        r.then((release) => release());
+      }
+    };
+  });
+
   $effect(() => {
     if (unsub) {
       unsub();
