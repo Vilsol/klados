@@ -3,9 +3,11 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
@@ -128,4 +130,59 @@ func TestAddInsecureRegistry(t *testing.T) {
 
 	testza.AssertNoError(t, svc.AddInsecureRegistry("registry.internal"))
 	testza.AssertEqual(t, []string{"localhost:5000", "registry.internal"}, cfg.InsecureRegistries)
+}
+
+func testPluginManifest(version string) string {
+	return fmt.Sprintf(`{"schemaVersion":1,"name":"test-plugin","version":%q,"displayName":"Test Plugin","minHostVersion":"1.0.0"}`, version)
+}
+
+func packTestPlugin(t *testing.T, version string) string {
+	t.Helper()
+	src := t.TempDir()
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(src, "manifest.json"), []byte(testPluginManifest(version)), 0o644))
+	archive, err := plugin.Pack(src, true)
+	testza.AssertNoError(t, err)
+	return archive
+}
+
+// awaitReload runs ReloadPlugin on the test goroutine for each watcher callback
+// until the watcher has been quiet for settle.
+func awaitReload(t *testing.T, svc *PluginService, reloads <-chan string) {
+	t.Helper()
+	select {
+	case name := <-reloads:
+		testza.AssertNoError(t, svc.ReloadPlugin(name))
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher did not trigger a reload")
+	}
+	for {
+		select {
+		case name := <-reloads:
+			testza.AssertNoError(t, svc.ReloadPlugin(name))
+		case <-time.After(500 * time.Millisecond):
+			return
+		}
+	}
+}
+
+func TestInstallPlugin_ReinstallKeepsHotReload(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	reloads := make(chan string, 64)
+	w, err := plugin.NewPluginWatcher(t.Context(), func(name string) { reloads <- name })
+	testza.AssertNoError(t, err)
+	svc.watcher = w
+	w.Start()
+	t.Cleanup(w.Stop)
+
+	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.1.0")))
+	testza.AssertEqual(t, "0.1.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
+
+	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.2.0")))
+	awaitReload(t, svc, reloads)
+	testza.AssertEqual(t, "0.2.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
+
+	manifestPath := filepath.Join(svc.pluginsDir, "test-plugin", "manifest.json")
+	testza.AssertNoError(t, os.WriteFile(manifestPath, []byte(testPluginManifest("0.3.0")), 0o644))
+	awaitReload(t, svc, reloads)
+	testza.AssertEqual(t, "0.3.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
 }
