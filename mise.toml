@@ -4,13 +4,16 @@
 "go:github.com/atombender/go-jsonschema" = "latest"
 "go:github.com/go-task/task/v3/cmd/task" = "latest"
 node = "25.8.1"
-buf = "latest"
+# Exact pins for everything the CI gate uses, so local and CI resolve the same
+# versions. Keep the protoc plugins in step with their runtimes: connect in
+# go.mod, @bufbuild/protobuf in frontend/package.json.
+buf = "1.73.0"
 # buf.gen.yaml uses local plugins so codegen works in the Nix sandbox.
-"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "latest"
-"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "latest"
-"npm:@bufbuild/protoc-gen-es" = "latest"
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.20.0"
+"npm:@bufbuild/protoc-gen-es" = "2.17.0"
 "aqua:tinygo-org/tinygo" = "latest"
-pnpm = "10"
+pnpm = "10.33.0"
 go = "1.26.11"
 
 [tasks."generate:plugin-types"]
@@ -20,3 +23,63 @@ run = [
   "node_modules/.bin/json2ts -i schemas/manifest.v1.json -o frontend/src/lib/plugins/types/manifest.d.ts",
   "node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o frontend/src/lib/plugins/types/context.d.ts",
 ]
+
+[tasks."generate:proto"]
+description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"
+run = "buf generate"
+
+[tasks."install:frontend"]
+description = "Install pnpm workspace dependencies exactly as locked"
+run = "pnpm install --frozen-lockfile"
+
+# The CI gate. `mise run ci` runs every check that .github/workflows/ci.yml
+# runs; each step there calls one of the ci:* tasks below. Add
+# --continue-on-error to see every failure instead of stopping at the first.
+[tasks.ci]
+description = "Run the full CI gate locally"
+depends = [
+  "ci:frontend-check",
+  "ci:frontend-build",
+  "ci:frontend-test",
+  "ci:go-vet",
+  "ci:go-test",
+]
+
+# main.go embeds frontend/dist, so the root package does not compile until the
+# frontend is built. The CI Go job skips that build; give it something to embed.
+# Under `mise run ci` it waits for the real build instead of racing it.
+[tasks."ci:embed-placeholder"]
+hide = true
+wait_for = ["ci:frontend-build"]
+run = "mkdir -p frontend/dist && [ -n \"$(ls -A frontend/dist)\" ] || touch frontend/dist/.placeholder"
+
+[tasks."ci:go-vet"]
+description = "go vet with the default (desktop) and headless build tags"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = [
+  "go vet ./...",
+  "go vet -tags headless ./...",
+]
+
+[tasks."ci:go-test"]
+description = "Go unit tests with the race detector"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = "go test -race ./..."
+
+[tasks."ci:frontend-check"]
+description = "Frontend type check"
+depends = ["generate:proto", "install:frontend"]
+dir = "frontend"
+run = "pnpm check"
+
+[tasks."ci:frontend-test"]
+description = "Frontend unit tests"
+depends = ["generate:proto", "install:frontend"]
+dir = "frontend"
+run = "pnpm test"
+
+[tasks."ci:frontend-build"]
+description = "Production frontend build"
+depends = ["generate:proto", "install:frontend"]
+dir = "frontend"
+run = "pnpm build"
