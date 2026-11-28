@@ -1,19 +1,30 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { MAX_LOG_LINES } from './logLimits'
   import VirtualLogViewer from './VirtualLogViewer.svelte'
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
-  let { streamID, streamingConfig, showTimestamps = false, filename = 'logs', scrollToTopOnLoad = false, fontSize = 13 }: {
+  let { streamID, streamingConfig, showTimestamps = false, filename = 'logs', scrollToTopOnLoad = false, fontSize = 13, maxLines = MAX_LOG_LINES }: {
     streamID: string
     streamingConfig: StreamingConfig
     showTimestamps?: boolean
     filename?: string
     scrollToTopOnLoad?: boolean
     fontSize?: number
+    maxLines?: number
   } = $props()
 
   let lines: string[] = $state([])
+  let droppedLines = $state(0)
+
+  // Trims to 90% of the cap so the splice runs once per burst, not per line.
+  function enforceLimit() {
+    if (lines.length <= maxLines) return
+    const drop = lines.length - Math.floor(maxLines * 0.9)
+    lines.splice(0, drop)
+    droppedLines += drop
+  }
   let eofReached = $state(false)
   let eofHistory = $state(false)
   let lineBuffer = ''
@@ -56,13 +67,17 @@
   function ingestChunk(chunk: string) {
     const parts = (lineBuffer + chunk).split('\n')
     lineBuffer = parts.pop() ?? ''
-    if (parts.length > 0) lines.push(...parts)
+    if (parts.length > 0) {
+      lines.push(...parts)
+      enforceLimit()
+    }
     scheduleReady()
   }
 
   export function loadHistory() {
     const now = Date.now()
     if (historyLoading || eofHistory || !ws || ws.readyState !== WebSocket.OPEN) return
+    if (droppedLines > 0 || lines.length >= maxLines) return
     if (now - lastHistoryLoad < 500) return
     lastHistoryLoad = now
     historyLoading = true
@@ -74,6 +89,7 @@
     if (!sid) return
 
     lines = []
+    droppedLines = 0
     lineBuffer = ''
     eofReached = false
     eofHistory = false
@@ -123,6 +139,8 @@
     {eofReached}
     {eofHistory}
     {historyLoading}
+    {droppedLines}
+    {maxLines}
     {showTimestamps}
     {filename}
     {fontSize}
