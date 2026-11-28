@@ -24,6 +24,10 @@ const (
 	ociLayoutVersion     = "1.0.0"
 )
 
+const storageFile = "storage.json"
+
+var rename = os.Rename
+
 var (
 	pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`)
 	digestPattern     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -329,27 +333,50 @@ func stagePlugin(manifest ociManifest, blobs func(digest string) []byte, configD
 			}
 		}
 	}
+	if _, err := root.Lstat(storageFile); err == nil {
+		return fmt.Errorf("archive must not contain host-managed %s", storageFile)
+	}
 	return nil
 }
 
-// activatePlugin swaps staging into dest, restoring the previous install if the swap fails.
+// activatePlugin swaps staging into dest, carrying the previous install's
+// host-managed storage file over and restoring both if the swap fails.
+// The directory moves before the storage file so a debounced storage flush
+// racing the swap fails on the missing dest instead of landing in the
+// directory about to be deleted.
 func activatePlugin(staging, dest string) error {
-	previous := ""
-	if _, err := os.Lstat(dest); err == nil {
-		previous = staging + ".old"
-		if err := os.Rename(dest, previous); err != nil {
-			return fmt.Errorf("moving previous install aside: %w", err)
+	info, err := os.Lstat(dest)
+	if err != nil {
+		if err := rename(staging, dest); err != nil {
+			return fmt.Errorf("activating plugin: %w", err)
+		}
+		return nil
+	}
+
+	previous := staging + ".old"
+	if err := rename(dest, previous); err != nil {
+		return fmt.Errorf("moving previous install aside: %w", err)
+	}
+
+	carried := false
+	if info.IsDir() {
+		if st, err := os.Lstat(filepath.Join(previous, storageFile)); err == nil && st.Mode().IsRegular() {
+			if err := rename(filepath.Join(previous, storageFile), filepath.Join(staging, storageFile)); err != nil {
+				_ = rename(previous, dest)
+				return fmt.Errorf("carrying over %s: %w", storageFile, err)
+			}
+			carried = true
 		}
 	}
-	if err := os.Rename(staging, dest); err != nil {
-		if previous != "" {
-			_ = os.Rename(previous, dest)
+
+	if err := rename(staging, dest); err != nil {
+		if carried {
+			_ = rename(filepath.Join(staging, storageFile), filepath.Join(previous, storageFile))
 		}
+		_ = rename(previous, dest)
 		return fmt.Errorf("activating plugin: %w", err)
 	}
-	if previous != "" {
-		_ = os.RemoveAll(previous)
-	}
+	_ = os.RemoveAll(previous)
 	return nil
 }
 

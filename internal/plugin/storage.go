@@ -26,7 +26,7 @@ func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 		return nil, err
 	}
 
-	p := filepath.Join(dir, "storage.json")
+	p := filepath.Join(dir, storageFile)
 	s := &PluginStorage{
 		data: make(map[string]string),
 		path: p,

@@ -263,6 +263,10 @@ func TestUnpack_RejectsHostileArchives(t *testing.T) {
 				}
 			}
 		}},
+		{name: "wasm layer shipping host storage", config: okConfig, layers: wasm(storageFile)},
+		{name: "tar entry shipping host storage", config: okConfig, layers: ui(
+			testTarEntry{name: storageFile, data: `{"seeded":"value"}`},
+		)},
 	}
 
 	for _, tt := range tests {
@@ -303,6 +307,65 @@ func TestUnpack_RejectedArchiveKeepsExistingInstall(t *testing.T) {
 	testza.AssertNotNil(t, Unpack(archive, pluginsDir))
 	testza.AssertEqual(t, []string{".", "evil-plugin", "evil-plugin/manifest.json"}, listTree(t, pluginsDir))
 	data, _ := os.ReadFile(filepath.Join(pluginsDir, "evil-plugin", "manifest.json"))
+	testza.AssertEqual(t, "old", string(data))
+}
+
+func TestUnpack_ReinstallKeepsStorage(t *testing.T) {
+	pluginsDir := t.TempDir()
+	writeFile(t, pluginsDir, "kv-plugin/manifest.json", "old")
+	writeFile(t, pluginsDir, "kv-plugin/"+storageFile, `{"k":"v"}`)
+	writeFile(t, pluginsDir, "kv-plugin/wasi-data.bin", "plugin-written")
+	before, err := os.Lstat(filepath.Join(pluginsDir, "kv-plugin", storageFile))
+	testza.AssertNoError(t, err)
+
+	testza.AssertNoError(t, Unpack(buildTestArchive(t, `{"name":"kv-plugin"}`, nil, nil), pluginsDir))
+
+	testza.AssertEqual(t, []string{".", "kv-plugin", "kv-plugin/manifest.json", "kv-plugin/" + storageFile}, listTree(t, pluginsDir))
+	after, err := os.Lstat(filepath.Join(pluginsDir, "kv-plugin", storageFile))
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, os.SameFile(before, after))
+	data, _ := os.ReadFile(filepath.Join(pluginsDir, "kv-plugin", storageFile))
+	testza.AssertEqual(t, `{"k":"v"}`, string(data))
+}
+
+func TestUnpack_ReinstallDoesNotCarryStorageSymlink(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.json")
+	testza.AssertNoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+	pluginsDir := t.TempDir()
+	writeFile(t, pluginsDir, "kv-plugin/manifest.json", "old")
+	testza.AssertNoError(t, os.Symlink(outside, filepath.Join(pluginsDir, "kv-plugin", storageFile)))
+
+	testza.AssertNoError(t, Unpack(buildTestArchive(t, `{"name":"kv-plugin"}`, nil, nil), pluginsDir))
+
+	testza.AssertEqual(t, []string{".", "kv-plugin", "kv-plugin/manifest.json"}, listTree(t, pluginsDir))
+	data, err := os.ReadFile(outside)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "secret", string(data))
+}
+
+func TestActivatePlugin_FailureRestoresStorage(t *testing.T) {
+	pluginsDir := t.TempDir()
+	dest := filepath.Join(pluginsDir, "kv-plugin")
+	staging := filepath.Join(pluginsDir, ".install-1")
+	writeFile(t, pluginsDir, "kv-plugin/manifest.json", "old")
+	writeFile(t, pluginsDir, "kv-plugin/"+storageFile, `{"k":"v"}`)
+	writeFile(t, pluginsDir, ".install-1/manifest.json", "new")
+
+	orig := rename
+	t.Cleanup(func() { rename = orig })
+	rename = func(oldpath, newpath string) error {
+		if oldpath == staging && newpath == dest {
+			return os.ErrPermission
+		}
+		return orig(oldpath, newpath)
+	}
+
+	testza.AssertNotNil(t, activatePlugin(staging, dest))
+
+	testza.AssertEqual(t, []string{".", ".install-1", ".install-1/manifest.json", "kv-plugin", "kv-plugin/manifest.json", "kv-plugin/" + storageFile}, listTree(t, pluginsDir))
+	data, _ := os.ReadFile(filepath.Join(dest, storageFile))
+	testza.AssertEqual(t, `{"k":"v"}`, string(data))
+	data, _ = os.ReadFile(filepath.Join(dest, "manifest.json"))
 	testza.AssertEqual(t, "old", string(data))
 }
 
