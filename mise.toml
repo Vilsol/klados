@@ -11,7 +11,7 @@ buf = "latest"
 "npm:@bufbuild/protoc-gen-es" = "latest"
 "aqua:tinygo-org/tinygo" = "latest"
 pnpm = "10"
-go = "1.26.0"
+go = "1.26.11"
 
 [tasks."generate:plugin-types"]
 description = "Generate Go + TypeScript types from JSON Schemas"
