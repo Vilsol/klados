@@ -2,15 +2,15 @@ import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 import type {ColumnDef} from "$lib/registry/index";
 
-const {mockListSaved, mockListForwards, mockSetEnabled, mockRemove, mockSavePortForward, mockStartForward} = vi.hoisted(() => ({
+const {mockListSaved, mockListForwards, mockSetEnabled, mockRemove, mockConnectSaved, mockStartForward} = vi.hoisted(() => ({
   mockListSaved: vi.fn().mockResolvedValue([]),
   mockListForwards: vi.fn().mockResolvedValue([]),
   mockSetEnabled: vi.fn().mockResolvedValue(undefined),
   mockRemove: vi.fn().mockResolvedValue(undefined),
-  mockSavePortForward: vi.fn().mockResolvedValue(undefined),
+  mockConnectSaved: vi.fn().mockResolvedValue(undefined),
   mockStartForward: vi.fn().mockResolvedValue({
     id: "new-id",
-    status: "reconnecting",
+    status: "connecting",
     localPort: 8080,
     remotePort: 80,
     namespace: "default",
@@ -29,9 +29,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js",
   ListForwards: mockListForwards,
   SetPortForwardEnabled: mockSetEnabled,
   RemoveSavedPortForward: mockRemove,
-  SavePortForward: mockSavePortForward,
+  ConnectSavedForward: mockConnectSaved,
   StartForward: mockStartForward,
-  StopForward: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/config/models.js", () => {
@@ -183,84 +182,134 @@ vi.mock("@tanstack/svelte-virtual", () => ({
 }));
 
 import PortForwardPage from "../../routes/portforwards/PortForwardPage.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
 
-const savedFwd = {
-  id: "fwd-1",
-  resource: "pods/my-pod",
-  namespace: "default",
-  targetKind: "pod",
-  targetName: "my-pod",
-  targetGVR: "",
-  localPort: 8080,
-  remotePort: 80,
-  enabled: true,
-};
+function saved(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    resource: "my-pod",
+    namespace: "default",
+    targetKind: "pod",
+    targetName: "my-pod",
+    targetGVR: "",
+    localPort: 8080,
+    remotePort: 80,
+    enabled: true,
+    ...extra,
+  };
+}
+
+function live(id: string, status: string, extra: Record<string, unknown> = {}) {
+  return {...saved(id), contextName: "test-ctx", status, ...extra};
+}
+
+async function renderPage() {
+  render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+  await waitFor(() => expect(mockListForwards).toHaveBeenCalledWith("test-ctx"));
+}
 
 describe("PortForwardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockVisibleColumns.value = [
-      {name: "Resource", expr: "resource", renderType: "text"},
-      {name: "Local Port", expr: "localPort", renderType: "text"},
-      {name: "Status", expr: "status", renderType: "badge"},
-      {name: "Enabled", expr: "enabled", renderType: "text"},
+      {name: "Target", expr: "target", renderType: "text"},
+      {name: "Remote Port", expr: "remotePortDisplay", renderType: "text"},
+      {name: "Status", expr: "statusLabel", renderType: "badge"},
+      {name: "Message", expr: "error", renderType: "text"},
     ];
     mockSortState.value = null;
+    mockListSaved.mockResolvedValue([]);
     mockListForwards.mockResolvedValue([]);
   });
 
-  it("renders saved forwards in ResourceList", async () => {
-    mockListSaved.mockResolvedValue([savedFwd]);
+  it("shows each forward's real state and reason", async () => {
+    mockListSaved.mockResolvedValue([
+      saved("gone"),
+      saved("retrying", {targetName: "api"}),
+      saved("off", {enabled: false, targetName: "db"}),
+    ]);
+    mockListForwards.mockResolvedValue([
+      live("gone", "target-gone", {error: "pod my-pod no longer exists"}),
+      live("retrying", "reconnecting", {targetName: "api", error: "connection refused"}),
+    ]);
 
-    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+    await renderPage();
 
-    await waitFor(() => {
-      expect(mockListSaved).toHaveBeenCalledWith("test-ctx");
-    });
+    await waitFor(() => expect(screen.getByText("Target gone")).toBeTruthy());
+    expect(screen.getByText("pod my-pod no longer exists")).toBeTruthy();
+    expect(screen.getByText("Reconnecting")).toBeTruthy();
+    expect(screen.getByText("connection refused")).toBeTruthy();
+    expect(screen.getByText("Stopped")).toBeTruthy();
   });
 
-  it("renders New Port Forward button", () => {
-    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
-    expect(screen.getByText("New Port Forward")).toBeTruthy();
+  it("shows the resolved pod port of a Service forward", async () => {
+    mockListSaved.mockResolvedValue([saved("svc", {targetKind: "selector", targetGVR: "core.v1.services", targetName: "web"})]);
+    mockListForwards.mockResolvedValue([live("svc", "active", {targetKind: "selector", podPort: 8080, podName: "web-a"})]);
+
+    await renderPage();
+
+    await waitFor(() => expect(screen.getByText("services/web")).toBeTruthy());
+    expect(screen.getByText("80 → 8080")).toBeTruthy();
   });
 
-  it("Enable/Disable action calls SetPortForwardEnabled", async () => {
-    mockListSaved.mockResolvedValue([savedFwd]);
+  it("Stop disables a running forward", async () => {
+    mockListSaved.mockResolvedValue([saved("f1")]);
+    mockListForwards.mockResolvedValue([live("f1", "active")]);
+    await renderPage();
 
-    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+    await fireEvent.click(await screen.findByTitle("Stop"));
 
-    await waitFor(() => expect(mockListSaved).toHaveBeenCalled());
-
-    // Trigger disable action directly via row actions
-    const page = (await import("../../routes/portforwards/PortForwardPage.svelte")).default;
-    expect(page).toBeDefined();
-
-    await mockSetEnabled("test-ctx", "fwd-1", false);
-    expect(mockSetEnabled).toHaveBeenCalledWith("test-ctx", "fwd-1", false);
+    expect(mockSetEnabled).toHaveBeenCalledWith("test-ctx", "f1", false);
   });
 
-  it("Remove action calls RemoveSavedPortForward", async () => {
-    mockListSaved.mockResolvedValue([savedFwd]);
+  it("Start enables a stopped forward", async () => {
+    mockListSaved.mockResolvedValue([saved("f1", {enabled: false})]);
+    await renderPage();
 
-    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+    await fireEvent.click(await screen.findByTitle("Start"));
 
-    await waitFor(() => expect(mockListSaved).toHaveBeenCalled());
+    expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
+  });
 
-    await mockRemove("test-ctx", "fwd-1");
-    expect(mockRemove).toHaveBeenCalledWith("test-ctx", "fwd-1");
+  it("offers Retry and Stop for a forward whose target is gone", async () => {
+    mockListSaved.mockResolvedValue([saved("f1")]);
+    mockListForwards.mockResolvedValue([live("f1", "target-gone", {error: "pod my-pod no longer exists"})]);
+    await renderPage();
+
+    await fireEvent.click(await screen.findByTitle("Retry"));
+    expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
+    expect(screen.getByTitle("Stop")).toBeTruthy();
+  });
+
+  it("Remove deletes the saved forward and drops the row", async () => {
+    mockListSaved.mockResolvedValue([saved("f1")]);
+    mockListForwards.mockResolvedValue([live("f1", "active")]);
+    await renderPage();
+    await screen.findByText("Active");
+
+    mockListSaved.mockResolvedValue([]);
+    mockListForwards.mockResolvedValue([]);
+    await fireEvent.click(screen.getByTitle("Remove"));
+
+    expect(mockRemove).toHaveBeenCalledWith("test-ctx", "f1");
+    await waitFor(() => expect(screen.queryByText("Active")).toBeNull());
+  });
+
+  it("reports a failed action", async () => {
+    mockListSaved.mockResolvedValue([saved("f1", {enabled: false})]);
+    mockConnectSaved.mockRejectedValueOnce(new Error("local port 8080 is not available"));
+    await renderPage();
+
+    await fireEvent.click(await screen.findByTitle("Start"));
+
+    await waitFor(() => expect(notificationStore.error).toHaveBeenCalledWith("Failed to start port forward", expect.stringContaining("8080")));
   });
 
   it("New Port Forward button opens dialog", async () => {
     render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
 
-    const btn = screen.getByText("New Port Forward");
-    await fireEvent.click(btn);
+    await fireEvent.click(screen.getByText("New Port Forward"));
 
-    // Dialog renders a form or cancel button
-    await waitFor(() => {
-      // Dialog opened — PortForwardDialog renders with cancel button
-      const cancelBtns = screen.queryAllByText("Cancel");
-      expect(cancelBtns.length).toBeGreaterThan(0);
-    });
+    await waitFor(() => expect(screen.queryAllByText("Cancel").length).toBeGreaterThan(0));
   });
 });

@@ -7,6 +7,7 @@
   import {onDestroy} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {ListForwards, StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
+  import {portForwardStore} from "$lib/stores/portforward.svelte";
   import {GetPluginSidebarEntries} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
@@ -237,7 +238,10 @@
         }
       };
       document.addEventListener("visibilitychange", onVisible);
+      // Keeps the store subscribed for the active context so it can toast when a forward ends.
+      const releaseStore = portForwardStore.subscribe(ctx);
       unsubPF = () => {
+        releaseStore.then((release) => release());
         onUpdated();
         document.removeEventListener("visibilitychange", onVisible);
       };
@@ -454,10 +458,10 @@
                 size={8}
                 class="shrink-0 fill-current
                   {fwd.status === 'active' ? 'text-green-500' :
-                   fwd.status === 'reconnecting' ? 'text-yellow-500' :
+                   fwd.status === 'reconnecting' || fwd.status === 'connecting' ? 'text-yellow-500' :
                    'text-red-500'}"
               />
-              <div class="flex-1 min-w-0">
+              <div class="flex-1 min-w-0" title={fwd.error ? `${fwd.status}: ${fwd.error}` : fwd.status}>
                 <div class="text-xs font-mono truncate">{fwd.localPort}→{fwd.targetName}</div>
                 {#if fwd.podName && fwd.podName !== fwd.targetName}
                   <div class="text-xs text-muted truncate">{fwd.podName}</div>

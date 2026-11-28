@@ -1,25 +1,24 @@
 <script lang="ts">
-  import {onMount, onDestroy} from "svelte";
+  import {onMount} from "svelte";
   import {Events} from "@wailsio/runtime";
-  import {Plus, Play, Square, ToggleLeft, ToggleRight, Copy, Trash2} from "lucide-svelte";
+  import {Plus, Play, Square, RotateCw, Copy, Trash2} from "lucide-svelte";
   import ResourceList from "$lib/components/ResourceList.svelte";
   import PortForwardDialog from "$lib/components/PortForwardDialog.svelte";
   import {descriptorRegistry, type DescriptorDef} from "$lib/registry/index";
   import {columnStore} from "$lib/stores/columns.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {unwrapError} from "$lib/utils/async.js";
   import {
     ListSavedPortForwards,
     ListForwards,
     ConnectSavedForward,
-    StartForward,
-    StopForward,
     SetPortForwardEnabled,
     RemoveSavedPortForward,
   } from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
-  import type {ForwardSpec} from "$api/github.com/Vilsol/klados/internal/portforward/models.js";
   import type {SavedPortForward} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {KubernetesResource} from "$lib/types";
+  import {type ForwardSpec, isTerminal, statusLabel, targetLabel} from "$lib/utils/portforward";
 
   const PF_GVR = "_internal.v1.portforwards";
 
@@ -30,12 +29,13 @@
     kind: "PortForward",
     gvr: PF_GVR,
     columns: [
-      {name: "Resource", expr: "resource", renderType: "text"},
+      {name: "Target", expr: "target", renderType: "text"},
       {name: "Namespace", expr: "namespace", renderType: "text"},
-      {name: "Local Port", expr: "localPort", renderType: "text"},
-      {name: "Remote Port", expr: "remotePort", renderType: "text"},
-      {name: "Status", expr: "status", renderType: "badge"},
-      {name: "Enabled", expr: "enabled", renderType: "text"},
+      {name: "Local Port", expr: "localPortDisplay", renderType: "text"},
+      {name: "Remote Port", expr: "remotePortDisplay", renderType: "text"},
+      {name: "Pod", expr: "podName", renderType: "text"},
+      {name: "Status", expr: "statusLabel", renderType: "badge"},
+      {name: "Message", expr: "error", renderType: "text"},
       // Hidden sentinel so withControlledBy() skips adding its column
       {name: "Controlled By", expr: "", renderType: "controlledBy", hidden: true},
     ],
@@ -56,18 +56,16 @@
 
   interface PortForwardItem {
     id: string;
-    resource: string;
+    target: string;
     namespace: string;
     localPort: number;
-    remotePort: number;
-    enabled: boolean;
-    targetKind: string;
-    targetName: string;
-    targetGVR: string;
-    status: string;
-    error: string;
+    localPortDisplay: string;
+    remotePortDisplay: string;
     podName: string;
-    isSaved: boolean;
+    enabled: boolean;
+    status: string;
+    statusLabel: string;
+    error: string;
     metadata: {name: string; namespace: string};
   }
 
@@ -75,15 +73,29 @@
   let loading = $state(false);
   let dialogOpen = $state(false);
 
-  // Tombstone for just-deleted IDs. The backend emits `updated` events from
-  // the runloop's StatusStopped after StopForward, which can race with our
-  // RemoveSavedPortForward call — without this, a refresh that lands between
-  // the two would resurrect the row.
-  const recentlyDeleted = new Set<string>();
-  // Serialize refresh runs so a burst of `updated` events from a flapping
-  // forward can't produce overlapping writes to `items`.
+  // Serialize refreshes so a burst of `updated` events can't interleave writes.
   let refreshQueued = false;
   let refreshRunning = false;
+
+  function toItem(s: SavedPortForward, live: ForwardSpec | undefined): PortForwardItem {
+    const status = s.enabled ? (live?.status ?? "connecting") : "stopped";
+    const localPort = live?.localPort || s.localPort || 0;
+    const podPort = live?.podPort;
+    return {
+      id: s.id,
+      target: targetLabel(s),
+      namespace: s.namespace,
+      localPort,
+      localPortDisplay: localPort ? String(localPort) : "auto",
+      remotePortDisplay: podPort && podPort !== s.remotePort ? `${s.remotePort} → ${podPort}` : String(s.remotePort),
+      podName: s.enabled ? (live?.podName ?? "") : "",
+      enabled: s.enabled,
+      status,
+      statusLabel: statusLabel(status),
+      error: s.enabled ? (live?.error ?? "") : "",
+      metadata: {name: s.id, namespace: s.namespace},
+    };
+  }
 
   async function refresh() {
     if (!ctxName) {
@@ -98,172 +110,86 @@
     try {
       do {
         refreshQueued = false;
-        const [saved, active]: [SavedPortForward[], ForwardSpec[]] = await Promise.all([ListSavedPortForwards(ctxName), ListForwards(ctxName)]);
-
-        const savedIds = new Set((saved ?? []).map((s) => s?.id).filter(Boolean));
-        const activeMap = new Map<string, (typeof active)[number]>();
-        for (const f of active ?? []) {
-          if (f?.id) {
-            activeMap.set(f.id, f);
-          }
-        }
-
-        const savedItems = (saved ?? [])
-          .filter((s) => s?.id && !recentlyDeleted.has(s.id))
-          .map((s) => {
-            const live = activeMap.get(s?.id);
-            return {
-              id: s?.id ?? "",
-              resource: s?.resource ?? "",
-              namespace: s?.namespace ?? "",
-              localPort: live?.localPort || s?.localPort || 0,
-              remotePort: s?.remotePort ?? 0,
-              enabled: s?.enabled ?? false,
-              targetKind: s?.targetKind ?? "",
-              targetName: s?.targetName ?? "",
-              targetGVR: s?.targetGVR ?? "",
-              status: live?.status ?? "stopped",
-              error: live?.error ?? "",
-              podName: live?.podName ?? "",
-              isSaved: true,
-              metadata: {name: s?.id ?? "", namespace: s?.namespace ?? ""},
-            };
-          });
-
-        // Include active forwards not yet in saved list (e.g. created before auto-save).
-        const unsavedActive = (active ?? [])
-          .filter((f) => f?.id && !savedIds.has(f.id) && !recentlyDeleted.has(f.id))
-          .map((f) => ({
-            id: f.id,
-            resource: f.targetName ?? "",
-            namespace: f.namespace ?? "",
-            localPort: f.localPort ?? 0,
-            remotePort: f.remotePort ?? 0,
-            enabled: false,
-            targetKind: f.targetKind ?? "",
-            targetName: f.targetName ?? "",
-            targetGVR: f.targetGVR ?? "",
-            status: f.status ?? "active",
-            error: f.error ?? "",
-            podName: f.podName ?? "",
-            isSaved: false,
-            metadata: {name: f.id, namespace: f.namespace ?? ""},
-          }));
-
-        items = [...savedItems, ...unsavedActive];
+        const [saved, live]: [SavedPortForward[], ForwardSpec[]] = await Promise.all([ListSavedPortForwards(ctxName), ListForwards(ctxName)]);
+        const liveById = new Map((live ?? []).map((f) => [f.id, f]));
+        items = (saved ?? []).filter((s) => s?.id).map((s) => toItem(s, liveById.get(s.id)));
       } while (refreshQueued);
+    } catch (e: unknown) {
+      notificationStore.error("Failed to load port forwards", unwrapError(e));
     } finally {
       refreshRunning = false;
       loading = false;
     }
   }
 
-  async function handleCreated(_spec: unknown) {
-    // StartForward auto-saves; just refresh
+  async function run(action: () => Promise<unknown>, failure: string) {
+    try {
+      await action();
+    } catch (e: unknown) {
+      notificationStore.error(failure, unwrapError(e));
+    }
     await refresh();
   }
 
   function rowActions(item: PortForwardItem) {
-    const isActive = item.status === "active" || item.status === "reconnecting";
-    return [
-      {
-        label: isActive ? "Disconnect" : "Connect",
-        icon: isActive ? Square : Play,
-        onClick: async () => {
-          try {
-            if (isActive) {
-              await StopForward(item.id);
-            } else if (item.isSaved) {
-              // Saved forward — reconnect using existing ID to avoid duplicate entry
-              await ConnectSavedForward(ctxName, item.id);
-            } else {
-              await StartForward(
-                ctxName,
-                item.namespace,
-                item.targetKind,
-                item.targetName,
-                item.targetGVR,
-                item.localPort,
-                item.remotePort,
-              );
-            }
-          } catch (e: unknown) {
-            notificationStore.error(e instanceof Error ? e.message : String(e));
-          }
-          await refresh();
-        },
-      },
-      {
-        label: item.enabled ? "Disable" : "Enable",
-        icon: item.enabled ? ToggleRight : ToggleLeft,
-        onClick: async () => {
-          try {
-            await SetPortForwardEnabled(ctxName, item.id, !item.enabled);
-          } catch (e: unknown) {
-            notificationStore.error(e instanceof Error ? e.message : String(e));
-          }
-          await refresh();
-        },
-      },
-      {
+    const start = () => run(() => ConnectSavedForward(ctxName, item.id), "Failed to start port forward");
+    const stop = () => run(() => SetPortForwardEnabled(ctxName, item.id, false), "Failed to stop port forward");
+    const actions = [];
+    if (!item.enabled) {
+      actions.push({label: "Start", icon: Play, onClick: start});
+    } else if (isTerminal(item.status)) {
+      actions.push({label: "Retry", icon: RotateCw, onClick: start}, {label: "Stop", icon: Square, onClick: stop});
+    } else {
+      actions.push({label: "Stop", icon: Square, onClick: stop});
+    }
+    if (item.localPort > 0) {
+      actions.push({
         label: "Copy URL",
         icon: Copy,
-        onClick: () => {
-          navigator.clipboard.writeText(`http://localhost:${item.localPort}`);
+        onClick: async () => {
+          await navigator.clipboard.writeText(`http://localhost:${item.localPort}`);
           notificationStore.push("URL copied", "success");
         },
+      });
+    }
+    actions.push({
+      label: "Remove",
+      icon: Trash2,
+      variant: "destructive" as const,
+      onClick: () => {
+        items = items.filter((i) => i.id !== item.id);
+        return run(() => RemoveSavedPortForward(ctxName, item.id), "Failed to remove port forward");
       },
-      {
-        label: "Remove",
-        icon: Trash2,
-        variant: "destructive" as const,
-        onClick: async () => {
-          recentlyDeleted.add(item.id);
-          items = items.filter((i) => i.id !== item.id);
-          try {
-            if (isActive) {
-              await StopForward(item.id).catch(() => {
-                /* empty */
-              });
-            }
-            await RemoveSavedPortForward(ctxName, item.id);
-          } catch (e: unknown) {
-            notificationStore.error(e instanceof Error ? e.message : String(e));
-          } finally {
-            // Hold the tombstone briefly so any in-flight `updated` events
-            // from the runloop's StatusStopped emission can't resurrect the row.
-            setTimeout(() => recentlyDeleted.delete(item.id), 2000);
-          }
-        },
-      },
-    ];
+    });
+    return actions;
   }
 
   const rowActionsForList = rowActions as (item: Record<string, KubernetesResource>) => ReturnType<typeof rowActions>;
 
-  let unsub: (() => void) | undefined;
-
   onMount(async () => {
     descriptorRegistry.registerVirtual(PF_GVR, pfDescriptor);
     await columnStore.loadForGVR(PF_GVR);
-    await refresh();
   });
 
   $effect(() => {
     if (!ctxName) {
       return;
     }
-    unsub?.();
-    unsub = Events.On(`portforward:${ctxName}:updated`, () => {
+    refresh();
+    const unsub = Events.On(`portforward:${ctxName}:updated`, () => {
       refresh();
     });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
-      unsub?.();
-      unsub = undefined;
+      unsub();
+      document.removeEventListener("visibilitychange", onVisible);
     };
   });
-
-  onDestroy(() => unsub?.());
 </script>
 
 <div class="flex flex-col h-full">
@@ -285,5 +211,5 @@
 </div>
 
 {#if dialogOpen}
-  <PortForwardDialog onclose={() => { dialogOpen = false }} oncreated={handleCreated} prefillContext={ctxName} />
+  <PortForwardDialog onclose={() => { dialogOpen = false }} oncreated={() => refresh()} prefillContext={ctxName} />
 {/if}
