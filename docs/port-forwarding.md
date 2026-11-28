@@ -317,6 +317,11 @@ it:
   `waiting` (cluster not connected), `target-gone`, `failed` (cannot work as
   configured, e.g. a Service without a selector). Disabled forwards are
   `stopped`.
+- **A taken local port** (another forward or program holds it) is `failed`
+  with the reason, not `reconnecting`: client-go dials the API server before
+  it listens, so retrying the tunnel would redial the cluster every backoff.
+  The supervisor instead rechecks the port locally with backoff and resumes
+  once it is free; Retry rechecks at once.
 - **Stopping is prompt**: `spdy.NewDialer` sends its upgrade request without a
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and

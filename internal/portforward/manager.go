@@ -42,7 +42,9 @@ const (
 	StatusWaiting ForwardStatus = "waiting"
 	// StatusTargetGone: the generated-name pod it pointed at no longer exists.
 	StatusTargetGone ForwardStatus = "target-gone"
-	// StatusFailed: the forward cannot work as configured; not retried.
+	// StatusFailed: the forward cannot work as configured; not retried. A
+	// taken local port is the exception: it is rechecked locally, without
+	// contacting the cluster, and the forward resumes once the port is free.
 	StatusFailed  ForwardStatus = "failed"
 	StatusStopped ForwardStatus = "stopped"
 )
@@ -171,7 +173,8 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 }
 
 // Enable marks a saved forward as wanted and starts it if its cluster is
-// connected. Enabling a forward that is already running is a no-op.
+// connected. Enabling a forward that is already running only cuts a pending
+// backoff short, so Retry on a forward waiting for its local port rechecks it.
 func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
 	defer m.lockID(id)()
 	saved, ok := m.saved(ctxName, id)
@@ -189,6 +192,7 @@ func (m *Manager) Enable(ctxName, id string) (ForwardSpec, error) {
 		return ForwardSpec{}, err
 	}
 	m.ensure(ctxName, id)
+	m.retryNow(id)
 	m.publish(ctxName, id)
 	return m.get(ctxName, id), nil
 }
@@ -375,10 +379,23 @@ func (m *Manager) KickContext(ctxName string) {
 			f.restart()
 			continue
 		}
-		select {
-		case f.sup.kick <- struct{}{}:
-		default:
-		}
+		nudge(f.sup)
+	}
+}
+
+// retryNow cuts a pending backoff short; a tunnel in flight is left alone.
+func (m *Manager) retryNow(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if f, ok := m.forwards[id]; ok && f.sup != nil && f.restart == nil {
+		nudge(f.sup)
+	}
+}
+
+func nudge(sup *supervisor) {
+	select {
+	case sup.kick <- struct{}{}:
+	default:
 	}
 }
 
@@ -479,11 +496,34 @@ func (m *Manager) running(id string) bool {
 func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 	defer close(sup.done)
 	backoff := m.backoffMin
+	portBusy := false
 
 	for {
 		spec, attempt, ok := m.beginAttempt(sup, id)
 		if !ok {
 			return
+		}
+
+		// A taken local port is not transient: client-go dials the API server
+		// before it listens, so wait for the port locally instead of redialing.
+		if spec.LocalPort != 0 {
+			if err := m.checkPort(spec.LocalPort); err != nil {
+				if !portBusy {
+					slox.Warn(m.ctx, "port-forward local port in use", "id", id, "port", spec.LocalPort, "error", err)
+				}
+				portBusy = true
+				m.setStatus(sup, id, attempt, StatusFailed, err.Error()+"; waiting for it to be free")
+				if !m.wait(ctx, sup, backoff) {
+					return
+				}
+				backoff = min(backoff*2, m.backoffMax)
+				continue
+			}
+			if portBusy {
+				portBusy = false
+				backoff = m.backoffMin
+				m.setStatus(sup, id, attempt, StatusConnecting, "")
+			}
 		}
 
 		var tgt target
