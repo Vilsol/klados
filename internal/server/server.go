@@ -198,7 +198,7 @@ func (s *Server) registerConnect(mux *http.ServeMux) {
 	register(kladosv1connect.NewSchemaServiceHandler(NewSchemaHandler(s.deps.Schema)))
 	register(kladosv1connect.NewLogServiceHandler(NewLogHandler(s.deps.Log)))
 	register(kladosv1connect.NewExecServiceHandler(NewExecHandler(s.deps.Exec)))
-	register(kladosv1connect.NewPortForwardServiceHandler(NewPortForwardHandler(s.deps.PortForward)))
+	register(kladosv1connect.NewPortForwardServiceHandler(NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding)))
 	register(kladosv1connect.NewVolumeBrowserServiceHandler(NewVolumeBrowserHandler(s.deps.VolumeBrowser)))
 	register(kladosv1connect.NewDrainServiceHandler(NewDrainHandler(s.deps.Drain)))
 	register(kladosv1connect.NewMetricsServiceHandler(NewMetricsHandler(s.deps.Metrics)))

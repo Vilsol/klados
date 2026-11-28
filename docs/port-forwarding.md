@@ -326,6 +326,10 @@ it:
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and
   disconnect and shutdown stop all of a context's forwards in parallel.
+- **Off in `klados serve`**: a forward would bind the server's loopback, which
+  a remote browser cannot reach. The server creates no manager, so saved
+  forwards never start on connect, and the port-forward RPCs refuse changes
+  with `CodeUnimplemented` and list nothing.
 - **Stop disables** the saved forward; it stays stopped across reconnects and
   restarts until started again. Remove stops it and deletes it.
 
