@@ -130,9 +130,10 @@ works against **pods**. You need a resolution layer.
 
 ### Direct Pod Target
 
-Trivial — use the pod name as-is. But consider: when that pod dies, the forward
-is dead with no way to recover. This is fine for debugging; it's bad for a
-persistent tool.
+Trivial — use the pod name as-is. But consider: when a pod with a generated
+name (a Deployment's `api-7f9c-x2`) dies, no pod of that name ever comes back.
+A StatefulSet pod (`db-0`) is the exception: it is recreated under the same
+name. Follow the pod's controller owner reference to tell the two apart.
 
 ### Selector-Based Resolution (Services, Deployments, StatefulSets)
 
@@ -170,13 +171,20 @@ beyond a one-shot debug tool, you need reconnection logic.
 
 ### When to Reconnect
 
-Not all forwards should reconnect:
+Separate a *tunnel drop* (the connection broke, the target still exists) from
+the *target going away*:
 
-- **Selector-based targets** (Services, Deployments): yes. The selector can
-  resolve to a new pod. The user's intent is "forward to this service," not
-  "forward to this specific pod."
-- **Direct pod targets**: no. The pod is gone; there's nothing to reconnect to.
-  Clean up and notify the caller.
+- **Tunnel drops**: always retry with backoff, for every kind of target.
+  client-go tears down the whole SPDY tunnel when any single forwarded
+  connection errors (an app resetting one connection is enough), so drops are
+  routine, not exceptional.
+- **Selector-based targets** (Services, Deployments): re-resolve on every
+  reconnect; the selector can resolve to a new pod. The user's intent is
+  "forward to this service," not "forward to this specific pod."
+- **StatefulSet pods**: wait for the pod to be recreated under the same name.
+- **Generated-name pods**: once the pod is gone (404, terminating, or
+  terminated), stop retrying. Keep the forward visible in a "target gone"
+  state and notify the user; do not delete what they saved.
 
 ### Exponential Backoff
 
@@ -215,6 +223,14 @@ the pod name — it may have been replaced. The sequence is:
 2. Open tunnel.
 3. Tunnel drops.
 4. Go to 1 (not 2 — the old pod may be gone).
+
+### Services: forward to the `targetPort`
+
+A Service's `port` is not what listens in the pod. Like
+`kubectl port-forward svc/x 8080:80`, look up the ServicePort whose `port`
+matches, take its `targetPort`, and if that is a name, resolve it against the
+chosen pod's container ports. Do this on every reconnect: the replacement pod
+may use a different number for the same named port.
 
 ## Gotchas and Hard-Won Lessons
 
@@ -266,6 +282,35 @@ Tests can provide a fake that simulates success, failure, or delayed readiness
 without any network I/O. Test the SPDY layer separately with integration tests
 against a real cluster (or `envtest`).
 
+## How Klados Does It (`internal/portforward`)
+
+Saved forwards in `config.json` are the desired state: `enabled` means "keep
+this running whenever its cluster is connected". The manager reconciles toward
+it:
+
+- **One supervisor per forward ID**, created by an idempotent `ensure`. Starting
+  a forward that is already running is a no-op, so a repeated Connect can never
+  orphan a live tunnel.
+- **Lifecycle follows the cluster**, not RPCs: `cluster.Manager` hooks start
+  supervisors on connect (`OnConnect`, which fires only for a new connection),
+  stop them on disconnect (keeping `enabled`), and cut a pending backoff short on
+  recovery (`OnRecovery`).
+- **Two layers** per supervisor loop: discovery (`discovery.go`: which pod and
+  pod port right now, with Deployment → ReplicaSet → Pod owner chains and
+  selector fallback) and tunneling (`tunnel.go`). Backoff is 1s doubling to 30s,
+  reset after a tunnel stayed up for 15s.
+- **Intent** is the saved `targetKind`: `pod` (generated name), `statefulpod`
+  (stable name), `selector` (Service or workload). A `pod` forward is upgraded
+  to `statefulpod` when its controller is a StatefulSet.
+- **Status lives in the manager** and is published on
+  `portforward:{ctx}:updated` as the full snapshot of the context's enabled
+  forwards: `connecting`, `active`, `reconnecting` (with the reason),
+  `waiting` (cluster not connected), `target-gone`, `failed` (cannot work as
+  configured, e.g. a Service without a selector). Disabled forwards are
+  `stopped`.
+- **Stop disables** the saved forward; it stays stopped across reconnects and
+  restarts until started again. Remove stops it and deletes it.
+
 ## Summary
 
 | Concern | Approach |
@@ -274,6 +319,6 @@ against a real cluster (or `envtest`).
 | Library | `k8s.io/client-go/tools/portforward` + `transport/spdy` |
 | Local port | Pass `0` to auto-assign, read from `GetPorts()` after ready |
 | Pod resolution | Extract selector from parent resource, rank matching pods |
-| Reconnection | Exponential backoff, re-resolve pod each iteration, only for selector targets |
+| Reconnection | Exponential backoff for every tunnel drop, re-resolve pod each iteration; a gone generated-name pod ends the forward visibly |
 | Lifecycle | One goroutine per tunnel, `stopCh`/context bridge, registry with mutex |
 | Testing | Inject the tunnel function, test lifecycle logic in isolation |
