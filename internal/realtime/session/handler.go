@@ -390,6 +390,9 @@ func (s *session) flush() error {
 	s.lastFlush = time.Now()
 	s.collectNotes()
 	s.queueStatuses()
+	for _, id := range s.topics.overflows() {
+		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_TopicOverflow{TopicOverflow: &kladosv1.TopicOverflow{SubId: id}}})
+	}
 	for _, msg := range s.control {
 		if err := s.sendControl(msg); err != nil {
 			return err

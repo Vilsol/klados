@@ -157,18 +157,29 @@ func (q *topicQueue) closeAll() {
 	}
 }
 
-// take removes up to maxBytes of queued events for id, reporting an overflow
-// the client has not been told about yet.
-func (q *topicQueue) take(id uint32, maxBytes int) (events []realtime.TopicEvent, overflowed bool) {
+// overflows returns the subscriptions that overflowed since the client was
+// last told, and marks them told.
+func (q *topicQueue) overflows() []uint32 {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var ids []uint32
+	for id, sub := range q.subs {
+		if sub.overflow && !sub.notified {
+			sub.notified = true
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// take removes up to maxBytes of queued events for id.
+func (q *topicQueue) take(id uint32, maxBytes int) []realtime.TopicEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	sub := q.subs[id]
 	if sub == nil {
-		return nil, false
-	}
-	if sub.overflow && !sub.notified {
-		sub.notified = true
-		return nil, true
+		return nil
 	}
 	n, bytes := 0, 0
 	for n < len(sub.events) {
@@ -179,11 +190,11 @@ func (q *topicQueue) take(id uint32, maxBytes int) (events []realtime.TopicEvent
 		bytes += size
 		n++
 	}
-	events = sub.events[:n:n]
+	events := sub.events[:n:n]
 	sub.events = sub.events[n:]
 	sub.bytes -= bytes
 	q.bytes -= bytes
-	return events, false
+	return events
 }
 
 // putBack returns events take handed out that could not be sent.
@@ -212,14 +223,7 @@ func (q *topicQueue) ids() []uint32 {
 func (s *session) flushTopics() (blocked bool, err error) {
 	for _, id := range s.topics.ids() {
 		for {
-			events, overflowed := s.topics.take(id, topicBatchBytes)
-			if overflowed {
-				err := s.sendControl(&kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_TopicOverflow{TopicOverflow: &kladosv1.TopicOverflow{SubId: id}}})
-				if err != nil {
-					return false, err
-				}
-				break
-			}
+			events := s.topics.take(id, topicBatchBytes)
 			if len(events) == 0 {
 				break
 			}

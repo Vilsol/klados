@@ -78,7 +78,8 @@ type Stores interface {
 	// Acquire returns the Store for key, starting its Source if it is not
 	// running. release drops this reference; when none remain the Source
 	// stops after the grace period unless the key is acquired again.
-	// The Store may still be SYNCING when Acquire returns.
+	// Acquire never waits for the API server: the Store may still be
+	// SYNCING when it returns, and Source failures arrive as Status.
 	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
 }
 
@@ -265,6 +266,8 @@ type Views interface {
 	// its Stores if no View for q exists. release drops this reference.
 	// Errors are *Error with CodeInvalidArgument for a bad query (GVR, CEL,
 	// field selector), CodePermissionDenied, or CodeResourceExhausted.
+	// Sessions call it on their own goroutine, so it must not wait for the
+	// API server; a View that cannot sync reports it through Status.
 	Acquire(ctx context.Context, q Query) (view View, release func(), err error)
 }
 
@@ -375,6 +378,7 @@ type ObjectRef struct {
 // Objects serves single-object watches from Stores, starting a
 // single-object Source when no warm Store covers the object.
 type Objects interface {
+	// Watch must not wait for the API server, like Views.Acquire.
 	Watch(ctx context.Context, ref ObjectRef) (watch ObjectWatch, release func(), err error)
 }
 
