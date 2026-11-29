@@ -3,6 +3,7 @@ package source_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
 // watchBody is a watch stream with every event type, numbers of every
@@ -137,4 +139,67 @@ func TestWatchEndsOnBadFramesAndStop(t *testing.T) {
 	testza.AssertNoError(t, err)
 	w.Stop()
 	testza.AssertEqual(t, 0, len(collectEvents(t, w)))
+}
+
+// BenchmarkWatchDecode streams 20,000 appendix pods (synthetic, about 7.6 KB
+// each) through client-go's watch decoder and through RESTAPI's, end to end
+// over HTTP, and reports events per second for one watch.
+func BenchmarkWatchDecode(b *testing.B) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 1, synthetic.GVRNodes: 1}, Namespaces: 1})
+	podSrv := httptest.NewServer(c.Handler())
+	defer podSrv.Close()
+	resp, err := http.Get(podSrv.URL + "/api/v1/namespaces/ns-000/pods/pod-0000000")
+	if err != nil {
+		b.Fatal(err)
+	}
+	pod, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	const n = 20_000
+	var body strings.Builder
+	for range n {
+		body.WriteString(`{"type":"MODIFIED","object":`)
+		body.Write(pod)
+		body.WriteString("}\n")
+	}
+	payload := body.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, payload)
+	}))
+	defer srv.Close()
+	cfg := &rest.Config{Host: srv.URL}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	api, err := source.NewRESTAPI(cfg, realtime.SourceKey{GVR: "core.v1.pods"}, "Pod")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, d := range []struct {
+		name  string
+		watch func() (watch.Interface, error)
+	}{
+		{"client-go", func() (watch.Interface, error) {
+			return dyn.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}).Watch(context.Background(), metav1.ListOptions{})
+		}},
+		{"klados", func() (watch.Interface, error) { return api.Watch(context.Background(), metav1.ListOptions{}) }},
+	} {
+		b.Run(d.name, func(b *testing.B) {
+			for b.Loop() {
+				w, err := d.watch()
+				if err != nil {
+					b.Fatal(err)
+				}
+				got := 0
+				for range w.ResultChan() {
+					got++
+				}
+				if got != n {
+					b.Fatalf("%d events", got)
+				}
+			}
+			b.ReportMetric(float64(n*b.N)/b.Elapsed().Seconds(), "events/s")
+		})
+	}
 }
