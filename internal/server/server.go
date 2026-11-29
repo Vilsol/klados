@@ -260,6 +260,15 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		s.saveText(w, r, s.opts.Desktop)
 	})
 
+	var views realtime.Views
+	if s.deps.Realtime != nil {
+		views = s.deps.Realtime.Views
+	}
+	export := NewViewExport(s.ctx, views, s.opts.Desktop)
+	mux.HandleFunc("GET /download/view", export.Download)
+	mux.HandleFunc("POST /save/view", export.Save)
+	mux.Handle("POST /bulk/{op}", NewBulkHandler(services.NewBulkForApp(s.deps.App)))
+
 	mux.HandleFunc("GET /ws/exec/{sessionID}", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
