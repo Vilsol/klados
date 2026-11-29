@@ -11,7 +11,10 @@ import (
 // Every window and internal consumer asking for an equal key shares it.
 type SourceKey struct {
 	Context string
-	// Dot-separated GVR as in ParseGVR: "core.v1.pods".
+	// Dot-separated GVR as in ParseGVR: "core.v1.pods". Only the spelling
+	// discovery uses is well-formed: group ("core" for the empty group),
+	// version and resource in lowercase DNS syntax, so one resource has one
+	// key. Stores refuse any other with CodeInvalidArgument.
 	GVR string
 	// Empty for all namespaces, and always empty for cluster-scoped kinds.
 	Namespace string

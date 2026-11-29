@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -62,9 +63,16 @@ func (s *RefStores) Close() {
 	}
 }
 
+// validGVR accepts the one spelling of a resource: group ("core" for the
+// empty group), version and resource in lowercase DNS syntax.
 func validGVR(gvr string) bool {
-	parts := strings.Split(gvr, ".")
-	return len(parts) >= 3 && !slices.Contains(parts, "")
+	i := strings.LastIndexByte(gvr, '.')
+	if i < 0 {
+		return false
+	}
+	j := strings.LastIndexByte(gvr[:i], '.')
+	return j >= 0 && len(validation.IsDNS1123Subdomain(gvr[:j])) == 0 &&
+		len(validation.IsDNS1123Label(gvr[j+1:i])) == 0 && len(validation.IsDNS1123Label(gvr[i+1:])) == 0
 }
 
 func (s *RefStores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), error) {

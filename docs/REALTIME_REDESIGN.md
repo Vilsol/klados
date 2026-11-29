@@ -278,6 +278,7 @@ Stripped before storing:
 - `metadata.managedFields` (often 30 to 40 percent of an object, never shown in lists).
 - The `kubectl.kubernetes.io/last-applied-configuration` annotation (a full copy of the object).
 - `data` and `stringData` values of Secrets (key names are kept). The list never shows values, and keeping every Secret of the cluster in process memory for no reason is a liability. `binaryData` of ConfigMaps.
+- What counts as a Secret (or ConfigMap) is decided per object from its own `apiVersion` and `kind` as the API server sent them, or from the Store's parsed group and resource in any version, never from how the request spelled the GVR. Stores also accept only the spelling discovery uses (group, `core` for the empty group, version and resource, each in lowercase DNS syntax) and refuse any other with `INVALID_ARGUMENT`, because client-go lowercases the resource and path-joins the version: before this rule `core.v1.Secrets` and `core.v1/.secrets` reached `/api/v1/secrets` under Stores of their own, unstripped (review wave 7).
 
 The stored bytes are the object **before** klados enrichers ran. Enricher outputs live in cells, not in the object. Export and the detail view therefore show the real object, not one with klados fields injected into `status` (today they do). Re-running the Go enrichers costs 17 µs per pod, so recomputing from the stored bytes is cheap.
 

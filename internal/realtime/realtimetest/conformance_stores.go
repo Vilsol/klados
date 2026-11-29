@@ -615,9 +615,15 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 
 	t.Run("scope: malformed requests are the only errors", func(t *testing.T) {
 		f := fixture(t)
-		for _, s := range []realtime.Scope{{Context: "c", GVR: "pods"}, {Context: "c", GVR: "core..pods"}} {
-			if _, _, err := f.Stores.AcquireScope(context.Background(), s); codeOf(err) != realtime.CodeInvalidArgument {
-				t.Fatalf("%q: %v", s.GVR, err)
+		// Only the canonical spelling of a resource is well-formed, so no
+		// resource is cached twice under two keys.
+		for _, gvr := range []string{"pods", "core..pods", "v1.pods", ".v1.pods", "core.v1.Pods", "Core.v1.pods",
+			"core.V1.pods", "core.v1/.pods", "core.v1.pods/", "core.v1.pods/status", " core.v1.pods"} {
+			if _, _, err := f.Stores.AcquireScope(context.Background(), realtime.Scope{Context: "c", GVR: gvr}); codeOf(err) != realtime.CodeInvalidArgument {
+				t.Fatalf("scope %q: %v", gvr, err)
+			}
+			if _, _, err := f.Stores.Acquire(context.Background(), realtime.SourceKey{Context: "c", GVR: gvr}); codeOf(err) != realtime.CodeInvalidArgument {
+				t.Fatalf("key %q: %v", gvr, err)
 			}
 		}
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true})

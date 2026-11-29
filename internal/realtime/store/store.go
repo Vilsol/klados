@@ -267,6 +267,7 @@ func (st *Store) worker(in chan job) {
 	intern := newInterner()
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
+	gr := parseGroupResource(gvr)
 	for {
 		var j job
 		select {
@@ -276,7 +277,7 @@ func (st *Store) worker(in chan job) {
 		}
 		switch j.kind {
 		case jobUpsert:
-			j.rec = build(st.key, j.obj, proj.Columns(gvr), proj, intern)
+			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern)
 			j.obj = nil
 		case jobReproject:
 			j.rec = st.reprojected(j.base, j.full, intern)

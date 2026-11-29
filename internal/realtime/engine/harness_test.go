@@ -14,8 +14,8 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
-	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -37,6 +37,14 @@ const ctxName = "fake"
 func newStack(t *testing.T, cfg synthetic.Config) *stack {
 	t.Helper()
 	c := synthetic.New(cfg)
+	s := newStackOver(t, c.Connector())
+	s.cluster = c
+	return s
+}
+
+// newStackOver is the stack over any cluster connection.
+func newStackOver(t *testing.T, conn source.Connector) *stack {
+	t.Helper()
 	info := realtimetest.NewClusterInfo()
 	info.SetClusterScoped(synthetic.GVRNodes)
 	info.SetClusterScoped(synthetic.GVRNamespaces)
@@ -46,7 +54,7 @@ func newStack(t *testing.T, cfg synthetic.Config) *stack {
 	reg, enr := builtins(t)
 	eng := engine.New(context.Background(), engine.Config{
 		Info:       info,
-		Sources:    source.NewFactory(c.Connector(), opts, nil),
+		Sources:    source.NewFactory(conn, opts, nil),
 		Descriptor: descriptorsOf(reg),
 		Enrichers:  enr,
 		Grace:      time.Minute,
@@ -66,7 +74,7 @@ func newStack(t *testing.T, cfg synthetic.Config) *stack {
 	backend := eng.Backend(nil)
 	backend.ObjectStreams = testStreams{stores: eng.Stores}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfgSession))
-	return &stack{t: t, cluster: c, eng: eng, server: server}
+	return &stack{t: t, eng: eng, server: server}
 }
 
 // view is a client's copy of one view, kept the way RealtimeClient and
@@ -111,15 +119,19 @@ type client struct {
 	cancel func()
 	ack    bool
 
-	mu       sync.Mutex
-	views    map[uint32]*view
-	objects  map[uint32]*kladosv1.ObjectState
-	streams  map[uint32]*objectStream
-	welcome  *kladosv1.Welcome
-	data     int
-	lastSeq  uint64
-	ended    error
-	received chan struct{}
+	mu      sync.Mutex
+	views   map[uint32]*view
+	objects map[uint32]*kladosv1.ObjectState
+	streams map[uint32]*objectStream
+	fetched []*kladosv1.FetchedObject
+	// Object watch failures are recorded here when set, instead of failing
+	// the test.
+	watchErrs map[uint32]*kladosv1.SubError
+	welcome   *kladosv1.Welcome
+	data      int
+	lastSeq   uint64
+	ended     error
+	received  chan struct{}
 }
 
 // dial opens a Session. An acking client acknowledges every message as it
@@ -228,9 +240,15 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 				st.objects[e.GetUid()] = e
 			}
 		}
+	case msg.GetObjectsPage() != nil:
+		c.fetched = append(c.fetched, msg.GetObjectsPage().GetObjects()...)
 	case msg.GetSubError() != nil:
 		if st := c.streams[msg.GetSubError().GetId()]; st != nil && msg.GetSubError().GetKind() == kladosv1.SubKind_SUB_KIND_OBJECT_STREAM {
 			st.err = msg.GetSubError()
+			return
+		}
+		if c.watchErrs != nil && msg.GetSubError().GetKind() == kladosv1.SubKind_SUB_KIND_OBJECT_WATCH {
+			c.watchErrs[msg.GetSubError().GetId()] = msg.GetSubError()
 			return
 		}
 		c.t.Errorf("sub error %v", msg.GetSubError())
