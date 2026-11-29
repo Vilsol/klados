@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -20,8 +21,9 @@ type member struct {
 	reqErr     error
 	releaseReq func()
 
-	// Guarded by Views.mu.
+	// Guarded by Views.mu. idle runs while refs is zero within the grace.
 	refs int
+	idle *time.Timer
 
 	// Owned by the family goroutine.
 	celCheck bool
