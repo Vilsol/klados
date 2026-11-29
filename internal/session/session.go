@@ -3,10 +3,12 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	"github.com/sasha-s/go-deadlock"
@@ -78,7 +80,12 @@ func Load() (*Session, error) {
 
 	s := defaultSession()
 	if err := json.Unmarshal(data, s); err != nil {
-		return nil, err
+		aside, moveErr := statefile.SetAside(p)
+		if moveErr != nil {
+			return nil, fmt.Errorf("session %s is corrupt (%w) and could not be moved aside: %w", p, err, moveErr)
+		}
+		slox.Warn(context.Background(), "session file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
+		s = defaultSession()
 	}
 	s.path = p
 	slox.Debug(context.Background(), "session loaded", "path", p)
@@ -109,7 +116,7 @@ func (s *Session) saveLocked() error {
 		return err
 	}
 
-	if err := os.WriteFile(s.path, data, 0o644); err != nil {
+	if err := statefile.Write(s.path, data, 0o644); err != nil {
 		slox.Error(context.Background(), "session save failed", "path", s.path, "error", err)
 		return err
 	}

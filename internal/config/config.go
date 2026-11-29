@@ -3,9 +3,11 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	"github.com/sasha-s/go-deadlock"
@@ -167,7 +169,12 @@ func Load() (*Config, error) {
 
 	cfg := &Config{}
 	if err := json.Unmarshal(data, cfg); err != nil {
-		return nil, err
+		aside, moveErr := statefile.SetAside(p)
+		if moveErr != nil {
+			return nil, fmt.Errorf("config %s is corrupt (%w) and could not be moved aside: %w", p, err, moveErr)
+		}
+		slox.Error(context.Background(), "config file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
+		cfg = DefaultConfig()
 	}
 	cfg.path = p
 	slox.Debug(context.Background(), "config loaded", "path", p)
@@ -198,7 +205,7 @@ func (c *Config) saveLocked() error {
 		return err
 	}
 
-	if err := os.WriteFile(c.path, data, 0o644); err != nil {
+	if err := statefile.Write(c.path, data, 0o644); err != nil {
 		slox.Error(context.Background(), "config save failed", "path", c.path, "error", err)
 		return err
 	}

@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -113,16 +114,55 @@ func TestLoad_ExistingFile_RestoresState(t *testing.T) {
 	testza.AssertEqual(t, 99.5, loaded.OpenTabs[0].ScrollPosition)
 }
 
-func TestLoad_CorruptFile_ReturnsError(t *testing.T) {
+func TestLoad_CorruptFile_SetAsideAndDefaults(t *testing.T) {
 	withTempXDG(t)
 
 	p, err := sessionPath()
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-	testza.AssertNoError(t, os.WriteFile(p, []byte(`{bad json`), 0o644))
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"lastActiveContext": "a", bad json`), 0o644))
 
-	_, err = Load()
-	testza.AssertNotNil(t, err)
+	s, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "", s.LastActiveContext)
+	testza.AssertEqual(t, defaultSession().Window, s.Window)
+
+	_, err = os.Stat(p)
+	testza.AssertTrue(t, os.IsNotExist(err))
+	aside, err := filepath.Glob(p + ".corrupt-*")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, len(aside))
+	data, err := os.ReadFile(aside[0])
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"lastActiveContext": "a", bad json`, string(data))
+
+	testza.AssertNoError(t, s.Save())
+	data, err = os.ReadFile(aside[0])
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"lastActiveContext": "a", bad json`, string(data))
+}
+
+func TestSave_ReplacesFileAtomically(t *testing.T) {
+	s := tempSession(t)
+	s.LastActiveContext = "old"
+	testza.AssertNoError(t, s.Save())
+	before, err := os.ReadFile(s.path)
+	testza.AssertNoError(t, err)
+
+	f, err := os.Open(s.path)
+	testza.AssertNoError(t, err)
+	defer f.Close()
+
+	s.LastActiveContext = "new"
+	testza.AssertNoError(t, s.Save())
+
+	held, err := io.ReadAll(f)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, string(before), string(held))
+
+	entries, err := os.ReadDir(filepath.Dir(s.path))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, len(entries))
 }
 
 func TestLoad_FileNotExist(t *testing.T) {

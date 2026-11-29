@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +97,74 @@ func TestUpdateConcurrency(t *testing.T) {
 	testza.AssertEqual(t, "dark", cfg.Theme)
 }
 
+func TestLoad_CorruptFile_SetAsideAndDefaults(t *testing.T) {
+	withTempXDG(t)
+
+	p, err := configPath()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	corrupt := `{"theme": "dark", "kubeconfigPaths": [`
+	testza.AssertNoError(t, os.WriteFile(p, []byte(corrupt), 0o644))
+
+	cfg, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "system", cfg.Theme)
+	testza.AssertEqual(t, defaultVolumeBrowser(), cfg.VolumeBrowser)
+
+	_, err = os.Stat(p)
+	testza.AssertTrue(t, os.IsNotExist(err))
+	aside, err := filepath.Glob(p + ".corrupt-*")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, len(aside))
+	data, err := os.ReadFile(aside[0])
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, corrupt, string(data))
+
+	testza.AssertNoError(t, cfg.Save())
+	data, err = os.ReadFile(aside[0])
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, corrupt, string(data))
+}
+
+func TestLoad_CorruptFileThatCannotBeMovedFails(t *testing.T) {
+	withTempXDG(t)
+
+	p, err := configPath()
+	testza.AssertNoError(t, err)
+	dir := filepath.Dir(p)
+	testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
+	testza.AssertNoError(t, os.WriteFile(p, []byte(`{bad json`), 0o644))
+	testza.AssertNoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	_, err = Load()
+	testza.AssertNotNil(t, err)
+	data, err := os.ReadFile(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{bad json`, string(data))
+}
+
+func TestSave_ReplacesFileAtomically(t *testing.T) {
+	cfg := tempConfig(t)
+	testza.AssertNoError(t, cfg.Save())
+	before, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+
+	f, err := os.Open(cfg.path)
+	testza.AssertNoError(t, err)
+	defer f.Close()
+
+	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Theme = "dark" }))
+
+	held, err := io.ReadAll(f)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, string(before), string(held))
+
+	entries, err := os.ReadDir(filepath.Dir(cfg.path))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, len(entries))
+}
+
 func TestLoad_NoFile_ReturnsDefaults(t *testing.T) {
 	withTempXDG(t)
 
@@ -187,18 +256,6 @@ func TestMissingColumnPrefsDefaultsGracefully(t *testing.T) {
 func TestCompactRowsDefault(t *testing.T) {
 	cfg := DefaultConfig()
 	testza.AssertFalse(t, cfg.CompactRows)
-}
-
-func TestLoad_CorruptFile_ReturnsError(t *testing.T) {
-	withTempXDG(t)
-
-	p, err := configPath()
-	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-	testza.AssertNoError(t, os.WriteFile(p, []byte(`{bad json`), 0o644))
-
-	_, err = Load()
-	testza.AssertNotNil(t, err)
 }
 
 func TestReadOnly_RoundTrip(t *testing.T) {
