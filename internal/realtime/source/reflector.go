@@ -133,6 +133,9 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			case <-changed:
 			}
 			continue
+		case apierrors.IsResourceExpired(failure) || apierrors.IsGone(failure):
+			// The history moved past the watch: an ordinary relist, not an error.
+			h.set(realtime.StateRelisting, "")
 		default:
 			h.set(realtime.StateError, message(failure))
 			slox.Warn(ctx, "realtime source: list and watch failed", "key", r.key, "error", failure)

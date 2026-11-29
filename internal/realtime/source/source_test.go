@@ -71,6 +71,7 @@ func TestGoneRelistsAndReconciles(t *testing.T) {
 	waitState(t, st, realtime.StateLive)
 	testza.AssertEqual(t, int32(2), fc.lists.Load())
 	testza.AssertNotNil(t, st.Get("a"))
+	testza.AssertFalse(t, states.saw(realtime.StateError), "a 410 is a relist, not an error")
 }
 
 type stateRecorder struct {
