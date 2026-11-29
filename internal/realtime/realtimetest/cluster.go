@@ -36,10 +36,11 @@ type ClusterInfo struct {
 	access     map[string]realtime.ListAccess
 	changes    fanout[string]
 	namespaced map[string]bool
+	learned    map[string]bool
 }
 
 func NewClusterInfo() *ClusterInfo {
-	return &ClusterInfo{cluster: map[string]bool{}, access: map[string]realtime.ListAccess{}, namespaced: map[string]bool{}}
+	return &ClusterInfo{cluster: map[string]bool{}, access: map[string]realtime.ListAccess{}, namespaced: map[string]bool{}, learned: map[string]bool{}}
 }
 
 var _ realtime.ClusterInfo = (*ClusterInfo)(nil)
@@ -49,6 +50,15 @@ func (c *ClusterInfo) SetClusterScoped(gvr string) {
 	c.mu.Lock()
 	c.cluster[gvr] = true
 	c.mu.Unlock()
+}
+
+// Learn makes discovery know an "unknown." GVR (a CRD was installed) and
+// announces the change.
+func (c *ClusterInfo) Learn(context, gvr string) {
+	c.mu.Lock()
+	c.learned[gvr] = true
+	c.mu.Unlock()
+	c.changes.Publish(context)
 }
 
 // SetAccess sets list access for (context, gvr) and announces the change.
@@ -62,7 +72,7 @@ func (c *ClusterInfo) SetAccess(context, gvr string, a realtime.ListAccess) {
 func (c *ClusterInfo) Namespaced(_, gvr string) (bool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(gvr) > 8 && gvr[:8] == "unknown." {
+	if len(gvr) > 8 && gvr[:8] == "unknown." && !c.learned[gvr] {
 		return false, false
 	}
 	return !c.cluster[gvr], true

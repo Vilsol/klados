@@ -1,11 +1,15 @@
 package realtimetest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +79,44 @@ func podQuery(ns ...string) realtime.Query {
 	return realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: ns}}
 }
 
+// anchoredMatches checks an anchored Window against WindowOf over want, with
+// the anchors a Session would pass: a row of the previous order and its
+// neighbours.
+func anchoredMatches(v realtime.View, st realtime.Store, want, prev []string) bool {
+	if len(prev) < 4 {
+		return true
+	}
+	var anchors []realtime.Anchor
+	for j, u := range prev[2:] {
+		anchors = append(anchors, realtime.Anchor{UID: u, Pos: 1 + j})
+	}
+	req := realtime.WindowRequest{Offset: 0, Limit: 3, Anchors: anchors}
+	order := make([]*realtime.Record, len(want))
+	index := make(map[string]int, len(want))
+	for i, u := range want {
+		order[i], index[u] = st.Get(u), i
+	}
+	exp := WindowOf(order, index, 0, req)
+	got := v.Window(req)
+	return got.Offset == exp.Offset && got.AnchorUID == exp.AnchorUID && slices.Equal(uidsOf(got.Records), uidsOf(exp.Records))
+}
+
+// getMatches checks Get for every UID: the Store's Record when it matches,
+// nil otherwise.
+func getMatches(v realtime.View, st realtime.Store, all, want []string) bool {
+	for _, u := range all {
+		got := v.Get(u)
+		if slices.Contains(want, u) {
+			if got != st.Get(u) {
+				return false
+			}
+		} else if got != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func window(v realtime.View) []string {
 	return uidsOf(v.Window(realtime.WindowRequest{Limit: 1000}).Records)
 }
@@ -108,6 +150,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 			all = append(all, fmt.Sprintf("u%02d", i))
 		}
 		names := []string{"web-1", "web-10", "web-2", "db", "Web-3"}
+		prev := make([][]string, len(queries))
 		for step := range 25 {
 			f.Push(Key(""), func(s realtime.Sink) {
 				for range 8 {
@@ -125,8 +168,10 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 			})
 			for i, q := range queries {
 				Eventually(t, fmt.Sprintf("step %d query %d", step, i), func() bool {
-					return slices.Equal(window(views[i]), Expect(cluster, all, q, nil))
+					want := Expect(cluster, all, q, nil)
+					return slices.Equal(window(views[i]), want) && anchoredMatches(views[i], cluster, want, prev[i]) && getMatches(views[i], cluster, all, want)
 				})
+				prev[i] = Expect(cluster, all, q, nil)
 			}
 		}
 		for i, v := range views {
@@ -141,6 +186,67 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 			if len(want) > 0 && (v.Get(want[0]) == nil || v.Get("absent") != nil) {
 				t.Fatalf("query %d: Get", i)
 			}
+		}
+	})
+
+	t.Run("a blocked View subscriber never blocks its Store", func(t *testing.T) {
+		f := NewViewsFixture(t, newViews)
+		cluster, _ := f.Acquire(Key(""))
+		f.Live(Key(""))
+		v, _ := f.View(podQuery())
+		Eventually(t, "settled", func() bool { return v.Status().State == realtime.StateLive })
+		gate := make(chan struct{})
+		defer close(gate)
+		var armed atomic.Bool
+		armed.Store(true)
+		cancel := v.Subscribe(func() {
+			if armed.Load() {
+				<-gate
+			}
+		})
+		defer func() {
+			armed.Store(false)
+			cancel()
+		}()
+		rec := NewRecorder(t)
+		_, cancelRec := cluster.Subscribe(rec)
+		defer cancelRec()
+		pushed := make(chan struct{})
+		go func() {
+			f.Push(Key(""), func(s realtime.Sink) { s.Upsert(Obj("x", "a", "x", "1", 0)) })
+			f.Push(Key(""), func(s realtime.Sink) { s.Upsert(Obj("y", "a", "y", "1", 0)) })
+			close(pushed)
+		}()
+		select {
+		case <-pushed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the Store waited for a View subscriber")
+		}
+		Eventually(t, "another listener got both batches", func() bool { return rec.Batches() >= 2 })
+	})
+
+	t.Run("a View does its work on its own goroutine", func(t *testing.T) {
+		f := NewViewsFixture(t, newViews)
+		f.Acquire(Key(""))
+		f.Live(Key(""))
+		v, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: realtime.Sort{ColumnID: "spec.n"}})
+		Eventually(t, "settled", func() bool { return v.Status().State == realtime.StateLive })
+		var committer atomic.Int64
+		var called, onCommitter atomic.Bool
+		cancel := v.Subscribe(func() {
+			called.Store(true)
+			if goroutineID() == committer.Load() {
+				onCommitter.Store(true)
+			}
+		})
+		defer cancel()
+		f.Push(Key(""), func(s realtime.Sink) {
+			committer.Store(goroutineID())
+			s.Upsert(Obj("x", "a", "x", "1", 0))
+		})
+		Eventually(t, "callback", called.Load)
+		if onCommitter.Load() {
+			t.Fatal("the View applied the batch and notified on the Store's committer goroutine")
 		}
 	})
 
@@ -332,4 +438,12 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 			t.Fatalf("facets %+v", res)
 		}
 	})
+}
+
+func goroutineID() int64 {
+	buf := make([]byte, 64)
+	buf = buf[:runtime.Stack(buf, false)]
+	buf = bytes.TrimPrefix(buf, []byte("goroutine "))
+	id, _ := strconv.ParseInt(string(buf[:bytes.IndexByte(buf, ' ')]), 10, 64)
+	return id
 }

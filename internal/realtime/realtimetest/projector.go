@@ -17,10 +17,13 @@ import (
 // object it projects. A Store must not let it into Record.Object.
 const EnricherField = "kladosInjected"
 
-// Projector is a scriptable realtime.Projector. A cell id is a dot path into
-// the object ("metadata.name", "spec.n"); "sort:<id>" evaluates <id>'s path;
-// "cel:<expr>" evaluates a function registered with DefineCEL, and an
-// unregistered expression does not compile. The cell "gen" holds the
+// Projector is a scriptable realtime.Projector that follows the Projector
+// contract (RunProjectorConformance checks it). A column id is a dot path
+// into the object ("metadata.name", "spec.n"); every column also answers
+// "sort:<id>" as an alias. Ids offered with Offer are computed on demand
+// once required; "cel:<expr>" evaluates a function registered with
+// DefineCEL, and an unregistered expression does not compile; any other id
+// is unknown and Require leaves it out. The cell "gen" holds the
 // Projector's generation (Reproject bumps it), so tests can see a
 // reprojection.
 type Projector struct {
@@ -29,6 +32,7 @@ type Projector struct {
 	sets    map[string]*realtime.ColumnSet
 	need    map[string]map[string]int
 	cel     map[string]func(*unstructured.Unstructured) realtime.Cell
+	offered map[string]map[string]bool
 	gates   map[string]chan struct{}
 	version uint64
 	gen     atomic.Int64
@@ -45,11 +49,12 @@ type reprojectEvent struct {
 
 func NewProjector() *Projector {
 	return &Projector{
-		base:  map[string][]string{},
-		sets:  map[string]*realtime.ColumnSet{},
-		need:  map[string]map[string]int{},
-		cel:   map[string]func(*unstructured.Unstructured) realtime.Cell{},
-		gates: map[string]chan struct{}{},
+		base:    map[string][]string{},
+		sets:    map[string]*realtime.ColumnSet{},
+		need:    map[string]map[string]int{},
+		cel:     map[string]func(*unstructured.Unstructured) realtime.Cell{},
+		offered: map[string]map[string]bool{},
+		gates:   map[string]chan struct{}{},
 	}
 }
 
@@ -65,6 +70,19 @@ func (p *Projector) SetColumns(gvr string, ids []string) {
 	p.rebuild(gvr)
 	p.mu.Unlock()
 	p.columns.Publish(gvr)
+}
+
+// Offer makes ids computable on demand for gvr (like a descriptor's
+// overview fields): Require adds them, nothing else does.
+func (p *Projector) Offer(gvr string, ids ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.offered[gvr] == nil {
+		p.offered[gvr] = map[string]bool{}
+	}
+	for _, id := range ids {
+		p.offered[gvr][id] = true
+	}
 }
 
 // DefineCEL makes expr compile, evaluating to fn's result.
@@ -111,19 +129,50 @@ func (p *Projector) Required(gvr, id string) int {
 	return p.need[gvr][id]
 }
 
-func (p *Projector) rebuild(gvr string) {
-	ids, ok := p.base[gvr]
-	if !ok {
-		ids = DefaultColumns
+func (p *Projector) declared(gvr string) []string {
+	if ids, ok := p.base[gvr]; ok {
+		return ids
 	}
-	ids = slices.Clone(ids)
+	return DefaultColumns
+}
+
+// addable reports whether a required id joins the set: offered ids and
+// defined cel: ids. Columns and their sort: aliases are always there;
+// anything else is unknown.
+func (p *Projector) addable(gvr, id string) bool {
+	if expr, ok := strings.CutPrefix(id, "cel:"); ok {
+		return p.cel[expr] != nil
+	}
+	return p.offered[gvr][id] && !slices.Contains(p.declared(gvr), id)
+}
+
+func (p *Projector) wanted(gvr string) []string {
+	ids := slices.Clone(p.declared(gvr))
 	for _, id := range slices.Sorted(maps.Keys(p.need[gvr])) {
-		if !slices.Contains(ids, id) {
+		if p.addable(gvr, id) {
 			ids = append(ids, id)
 		}
 	}
+	return ids
+}
+
+func (p *Projector) rebuild(gvr string) {
+	ids := p.wanted(gvr)
+	aliases := map[string]string{}
+	for _, id := range p.declared(gvr) {
+		aliases[realtime.SortCellID(id)] = id
+	}
 	p.version++
-	p.sets[gvr] = realtime.NewColumnSet(p.version, ids)
+	p.sets[gvr] = realtime.NewAliasedColumnSet(p.version, ids, aliases)
+}
+
+// changes rebuilds gvr's set if the wanted ids differ from the current set.
+func (p *Projector) changes(gvr string) bool {
+	if cur := p.sets[gvr]; cur != nil && slices.Equal(cur.IDs, p.wanted(gvr)) {
+		return false
+	}
+	p.rebuild(gvr)
+	return true
 }
 
 func (p *Projector) Columns(gvr string) *realtime.ColumnSet {
@@ -194,16 +243,13 @@ func (p *Projector) Require(gvr string, ids []string) (func(), error) {
 	if p.need[gvr] == nil {
 		p.need[gvr] = map[string]int{}
 	}
-	changed := false
-	for _, id := range ids {
-		if p.need[gvr][id] == 0 {
-			changed = true
-		}
-		p.need[gvr][id]++
-	}
-	if changed {
+	if p.sets[gvr] == nil {
 		p.rebuild(gvr)
 	}
+	for _, id := range ids {
+		p.need[gvr][id]++
+	}
+	changed := p.changes(gvr)
 	p.mu.Unlock()
 	if changed {
 		p.columns.Publish(gvr)
@@ -212,17 +258,13 @@ func (p *Projector) Require(gvr string, ids []string) (func(), error) {
 	return func() {
 		once.Do(func() {
 			p.mu.Lock()
-			changed := false
 			for _, id := range ids {
 				p.need[gvr][id]--
 				if p.need[gvr][id] == 0 {
 					delete(p.need[gvr], id)
-					changed = true
 				}
 			}
-			if changed {
-				p.rebuild(gvr)
-			}
+			changed := p.changes(gvr)
 			p.mu.Unlock()
 			if changed {
 				p.columns.Publish(gvr)

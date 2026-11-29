@@ -79,11 +79,12 @@ func RunObjectsConformance(t *testing.T, newObjects func(*testing.T, ObjectsDeps
 		Eventually(t, "gone", func() bool { r, _ := w.Current(); return r == nil })
 	})
 
-	t.Run("requires its cells for its lifetime", func(t *testing.T) {
+	t.Run("requires its cells for its lifetime; bad ids never fail it", func(t *testing.T) {
 		f, o := setup(t)
 		f.Acquire(Key(""))
 		f.Live(Key(""), [4]string{"u1", "a", "web", "1"})
-		w, release := watch(t, o, "metadata.uid")
+		f.Proj.Offer("core.v1.pods", "metadata.uid")
+		w, release := watch(t, o, "metadata.uid", "no.such.column", "cel:does not compile")
 		if f.Proj.Required("core.v1.pods", "metadata.uid") != 1 {
 			t.Fatal("cells not required")
 		}
@@ -95,6 +96,9 @@ func RunObjectsConformance(t *testing.T, newObjects func(*testing.T, ObjectsDeps
 			c, ok := r.Cell("metadata.uid")
 			return ok && c.Str() == "u1"
 		})
+		if f.Proj.Columns("core.v1.pods").Has("no.such.column") {
+			t.Fatal("an unknown id joined the column set")
+		}
 		release()
 		if f.Proj.Required("core.v1.pods", "metadata.uid") != 0 {
 			t.Fatal("cells not released")

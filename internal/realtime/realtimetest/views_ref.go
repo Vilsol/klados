@@ -179,28 +179,34 @@ func (v *refView) run() {
 			return
 		case <-v.wake:
 		}
-		v.pendMu.Lock()
-		pending, rebind := v.pending, v.rebind
-		v.pending, v.rebind = nil, false
-		v.pendMu.Unlock()
-		if rebind {
-			v.bind()
-		}
-		for _, p := range pending {
-			if p.gen != v.gen {
-				continue
-			}
-			for _, ch := range p.changes {
-				if ch.Old != nil {
-					delete(v.recs[p.store], ch.Old.UID)
-				}
-				if ch.New != nil {
-					v.recs[p.store][ch.New.UID] = ch.New
-				}
-			}
-		}
-		v.recompute()
+		v.step()
 	}
+}
+
+// step applies what the listeners queued and recomputes. Only the View's
+// goroutine runs it.
+func (v *refView) step() {
+	v.pendMu.Lock()
+	pending, rebind := v.pending, v.rebind
+	v.pending, v.rebind = nil, false
+	v.pendMu.Unlock()
+	if rebind {
+		v.bind()
+	}
+	for _, p := range pending {
+		if p.gen != v.gen {
+			continue
+		}
+		for _, ch := range p.changes {
+			if ch.Old != nil {
+				delete(v.recs[p.store], ch.Old.UID)
+			}
+			if ch.New != nil {
+				v.recs[p.store][ch.New.UID] = ch.New
+			}
+		}
+	}
+	v.recompute()
 }
 
 func (v *refView) bind() {

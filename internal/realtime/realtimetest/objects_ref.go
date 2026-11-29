@@ -38,18 +38,10 @@ func (o *RefObjects) Watch(ctx context.Context, ref realtime.ObjectRef, cellIDs 
 			break
 		}
 	}
-	var releaseReq func()
-	if len(cellIDs) > 0 {
-		var err error
-		if releaseReq, err = o.deps.Projector.Require(ref.GVR, cellIDs); err != nil {
-			return nil, nil, err
-		}
-	}
+	releaseReq := o.require(ref.GVR, cellIDs)
 	store, releaseStore, err := o.deps.Stores.Acquire(ctx, key)
 	if err != nil {
-		if releaseReq != nil {
-			releaseReq()
-		}
+		releaseReq()
 		return nil, nil, err
 	}
 	w := &refWatch{store: store, ref: ref}
@@ -59,11 +51,27 @@ func (o *RefObjects) Watch(ctx context.Context, ref realtime.ObjectRef, cellIDs 
 		once.Do(func() {
 			cancel()
 			releaseStore()
-			if releaseReq != nil {
-				releaseReq()
-			}
+			releaseReq()
 		})
 	}, nil
+}
+
+// require holds cellIDs, leaving out the ones the Projector refuses.
+func (o *RefObjects) require(gvr string, cellIDs []string) func() {
+	if release, err := o.deps.Projector.Require(gvr, cellIDs); err == nil {
+		return release
+	}
+	var releases []func()
+	for _, id := range cellIDs {
+		if release, err := o.deps.Projector.Require(gvr, []string{id}); err == nil {
+			releases = append(releases, release)
+		}
+	}
+	return func() {
+		for _, r := range releases {
+			r()
+		}
+	}
 }
 
 type refWatch struct {

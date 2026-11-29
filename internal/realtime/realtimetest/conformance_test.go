@@ -33,3 +33,19 @@ func TestRefObjectsConformance(t *testing.T) {
 		return realtimetest.NewRefObjects(deps)
 	})
 }
+
+func TestFakeProjectorConformance(t *testing.T) {
+	realtimetest.RunProjectorConformance(t, realtimetest.FakeProjectorHarness)
+}
+
+// opaque hides the scripted Projector's type, so the Stores suite runs the
+// way it does for a real Projector.
+type opaque struct{ realtime.Projector }
+
+func TestRefStoresConformanceWithOpaqueProjector(t *testing.T) {
+	realtimetest.RunStoresConformanceWithProjector(t, newRefStores, func(t *testing.T) realtimetest.ProjectorHarness {
+		h := realtimetest.FakeProjectorHarness(t)
+		h.Projector = opaque{h.Projector}
+		return h
+	})
+}

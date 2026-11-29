@@ -18,16 +18,31 @@ const conformanceGrace = 50 * time.Millisecond
 type StoresFixture struct {
 	T       *testing.T
 	Info    *ClusterInfo
+	Harness ProjectorHarness
+	// The scripted Projector; nil when the fixture runs a real one.
 	Proj    *Projector
 	Sources *Sources
 	Stores  realtime.Stores
 }
 
-// NewStoresFixture builds fresh fakes and the Stores under test.
+// NewStoresFixture builds fresh fakes, the scripted Projector, and the
+// Stores under test.
 func NewStoresFixture(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores) *StoresFixture {
-	f := &StoresFixture{T: t, Info: NewClusterInfo(), Proj: NewProjector(), Sources: NewSources()}
-	f.Stores = newStores(t, StoresDeps{Info: f.Info, Projector: f.Proj, Sources: f.Sources.Factory, Grace: conformanceGrace})
+	return NewStoresFixtureWith(t, newStores, FakeProjectorHarness(t))
+}
+
+// NewStoresFixtureWith is NewStoresFixture with the Projector of h.
+func NewStoresFixtureWith(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores, h ProjectorHarness) *StoresFixture {
+	f := &StoresFixture{T: t, Info: NewClusterInfo(), Harness: h, Sources: NewSources()}
+	f.Proj, _ = h.Projector.(*Projector)
+	f.Stores = newStores(t, StoresDeps{Info: f.Info, Projector: h.Projector, Sources: f.Sources.Factory, Grace: conformanceGrace})
 	return f
+}
+
+func (f *StoresFixture) needScripted(t *testing.T) {
+	if f.Proj == nil {
+		t.Skip("needs the scripted Projector")
+	}
 }
 
 // Key is a pod key in context "c".
@@ -88,10 +103,19 @@ func codeOf(err error) realtime.ErrorCode {
 // newStores builds one from the fakes in deps; it is called once per
 // subtest.
 func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores) {
+	RunStoresConformanceWithProjector(t, newStores, FakeProjectorHarness)
+}
+
+// RunStoresConformanceWithProjector runs the Stores suite with the Projector
+// newHarness builds, so a real Projector can be checked against a Store
+// (and a Store against it). Cases that script the Projector (gating a
+// projection, counting generations) skip unless it is the fake.
+func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores, newHarness func(*testing.T) ProjectorHarness) {
 	key := Key("")
+	fixture := func(t *testing.T) *StoresFixture { return NewStoresFixtureWith(t, newStores, newHarness(t)) }
 
 	t.Run("snapshot streams and reconciles deletes", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
@@ -119,7 +143,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("unchanged resourceVersion keeps the Record", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		f.Live(key, [4]string{"a", "ns", "a", "7"})
 		Eventually(t, "a", func() bool { return st.Get("a") != nil })
@@ -132,14 +156,14 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("object without UID is dropped", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("", "ns", "x", "1", 0)) })
 		Never(t, "a record without UID", 30*time.Millisecond, func() bool { return st.GetByName("ns", "x") != nil })
 	})
 
 	t.Run("same name with a new UID replaces the old one", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		f.Live(key, [4]string{"old", "ns", "web", "1"})
 		rec := NewRecorder(t)
@@ -154,7 +178,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("versions are process-wide and increasing", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		a, _ := f.Acquire(Key("a"))
 		b, releaseB := f.Acquire(Key("b"))
 		f.Push(Key("a"), func(s realtime.Sink) { s.Upsert(Obj("x", "a", "x", "1", 0)) })
@@ -184,7 +208,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("Subscribe is atomic with concurrent commits", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		done := make(chan struct{})
 		go func() {
@@ -241,7 +265,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("callbacks may read the Store and cancel themselves", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		reader := NewRecorder(t)
 		read := make(chan *realtime.Record, 10)
@@ -280,7 +304,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("no callback starts after cancel returns", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
@@ -293,8 +317,29 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 		Never(t, "a callback after cancel", 30*time.Millisecond, func() bool { return rec.Batches() > 0 || rec.LastStatus().State != 0 })
 	})
 
+	t.Run("at most one callback after cancel returns", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		rec := NewRecorder(t)
+		_, cancel := st.Subscribe(rec)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := range 300 {
+				f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("a", "ns", "a", fmt.Sprint(i), int64(i))) })
+			}
+		}()
+		Eventually(t, "some batches", func() bool { return rec.Batches() > 20 })
+		cancel()
+		atCancel := rec.Batches()
+		<-done
+		if late := rec.Batches() - atCancel; late > 1 {
+			t.Fatalf("%d callbacks after cancel returned", late)
+		}
+	})
+
 	t.Run("callbacks are serialised in commit order", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
@@ -309,7 +354,9 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 		})
 		wg.Go(func() {
 			for range 20 {
-				f.Proj.Reproject(key.GVR, nil)
+				if f.Harness.Reproject != nil {
+					f.Harness.Reproject()
+				}
 				time.Sleep(time.Millisecond)
 			}
 		})
@@ -330,7 +377,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("the Acquire ctx does not bound the Source", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		_, release, err := f.Stores.Acquire(ctx, key)
 		must(t, err)
@@ -342,7 +389,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("grace keeps an unreferenced Source, then stops it", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		_, release := f.Acquire(key)
 		f.Live(key)
 		release()
@@ -360,7 +407,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("Lookup starts nothing and needs a LIVE Store", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		if f.Stores.Lookup(key) != nil || f.Sources.Started(key) != 0 {
 			t.Fatal("Lookup of an unknown key returned or started a Store")
 		}
@@ -372,19 +419,21 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("cells come from the Projector; stored bytes stay unenriched", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		f.Live(key, [4]string{"a", "ns", "web-1", "1"})
 		Eventually(t, "a", func() bool { return st.Get("a") != nil })
 		r := st.Get("a")
-		if c, ok := r.Cell("metadata.name"); !ok || c.Str() != "web-1" {
-			t.Fatalf("name cell %v %v", c, ok)
-		}
-		if r.Columns != f.Proj.Columns(key.GVR) {
+		if r.Columns != f.Harness.Projector.Columns(key.GVR) || len(r.Cells) != len(r.Columns.IDs) {
 			t.Fatal("Record not computed against the current column set")
 		}
-		if strings.Contains(string(r.Object), EnricherField) {
-			t.Fatal("Record.Object carries enricher output")
+		if f.Proj != nil {
+			if c, ok := r.Cell("metadata.name"); !ok || c.Str() != "web-1" {
+				t.Fatalf("name cell %v %v", c, ok)
+			}
+			if strings.Contains(string(r.Object), EnricherField) {
+				t.Fatal("Record.Object carries enricher output")
+			}
 		}
 		if r.Name != "web-1" || r.Namespace != "ns" || r.ResourceVersion != "1" {
 			t.Fatalf("identity %q/%q@%q", r.Namespace, r.Name, r.ResourceVersion)
@@ -392,18 +441,22 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("a column-set change backfills every Record", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		var objs [][4]string
 		for i := range 30 {
 			objs = append(objs, [4]string{fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1"})
 		}
 		f.Live(key, objs...)
-		f.Proj.SetColumns(key.GVR, []string{"metadata.name", "metadata.namespace"})
+		before := f.Harness.Projector.Columns(key.GVR)
+		f.Harness.ChangeColumns()
+		if f.Harness.Projector.Columns(key.GVR) == before {
+			t.Fatal("ChangeColumns did not change the column set")
+		}
 		Eventually(t, "backfill", func() bool {
+			cur := f.Harness.Projector.Columns(key.GVR)
 			for i := range 30 {
-				r := st.Get(fmt.Sprintf("u%d", i))
-				if c, ok := r.Cell("metadata.namespace"); !ok || c.Str() != "ns" {
+				if r := st.Get(fmt.Sprintf("u%d", i)); r.Columns != cur || len(r.Cells) != len(cur.IDs) {
 					return false
 				}
 			}
@@ -412,7 +465,8 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("a commit that raced a column-set change is reprojected", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
+		f.needScripted(t)
 		st, _ := f.Acquire(key)
 		f.Live(key, [4]string{"other", "ns", "other", "1"})
 		open := f.Proj.Gate("slow")
@@ -441,7 +495,8 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("Projector.OnReproject redoes cells", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
+		f.needScripted(t)
 		st, _ := f.Acquire(key)
 		f.Live(key, [4]string{"a", "ns", "a", "1"}, [4]string{"b", "ns", "b", "1"})
 		gen := func(u string) int64 {
@@ -459,7 +514,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 
 	t.Run("Source status passes through", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
@@ -470,7 +525,7 @@ func RunStoresConformance(t *testing.T, newStores func(*testing.T, StoresDeps) r
 		})
 	})
 
-	runScopeConformance(t, newStores)
+	runScopeConformance(t, fixture)
 }
 
 func coverage(t *testing.T, f *StoresFixture, s realtime.Scope) (realtime.Coverage, func()) {
@@ -490,13 +545,13 @@ func keysOf(c realtime.Coverage) []realtime.SourceKey {
 	return out
 }
 
-func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores) {
+func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) {
 	pods := func(ns ...string) realtime.Scope {
 		return realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: ns}
 	}
 
 	t.Run("scope: malformed requests are the only errors", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		for _, s := range []realtime.Scope{{Context: "c", GVR: "pods"}, {Context: "c", GVR: "core..pods"}} {
 			if _, _, err := f.Stores.AcquireScope(context.Background(), s); codeOf(err) != realtime.CodeInvalidArgument {
 				t.Fatalf("%q: %v", s.GVR, err)
@@ -509,7 +564,7 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: cluster-scoped kinds drop namespaces", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		f.Info.SetClusterScoped("core.v1.nodes")
 		s := realtime.Scope{Context: "c", GVR: "core.v1.nodes", Namespaces: []string{"b", "a"}}
 		if n := f.Stores.Normalize(s); len(n.Namespaces) != 0 {
@@ -524,16 +579,28 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 		}
 	})
 
-	t.Run("scope: unknown kinds are UNSUPPORTED", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+	t.Run("scope: unknown kinds are UNSUPPORTED until discovery knows them", func(t *testing.T) {
+		f := fixture(t)
 		c, _ := coverage(t, f, realtime.Scope{Context: "c", GVR: "unknown.v1.things"})
 		if cs := c.Current(); len(cs.Stores) != 0 || cs.Status.State != realtime.StateUnsupported {
 			t.Fatalf("%+v", cs)
 		}
+		changed := make(chan struct{}, 10)
+		cancel := c.Subscribe(func() { changed <- struct{}{} })
+		defer cancel()
+		f.Info.Learn("c", "unknown.v1.things")
+		select {
+		case <-changed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a kind discovery learned was not re-resolved")
+		}
+		if cs := c.Current(); len(cs.Stores) != 1 || cs.Status.State != realtime.StateUnspecified {
+			t.Fatalf("after discovery: %+v", cs)
+		}
 	})
 
 	t.Run("scope: few namespaces get one Store each", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		c, _ := coverage(t, f, pods("b", "a"))
 		if k := keysOf(c); len(k) != 2 || k[0].Namespace != "a" || k[1].Namespace != "b" || c.Current().Filter != nil {
 			t.Fatalf("keys %v filter %v", k, c.Current().Filter)
@@ -541,7 +608,7 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: many namespaces use the cluster-wide Store", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		ns := []string{"a", "b", "c", "d", "e", "f"}
 		c, _ := coverage(t, f, pods(ns...))
 		if k := keysOf(c); len(k) != 1 || k[0].Namespace != "" || !slices.Equal(c.Current().Filter, ns) {
@@ -550,7 +617,7 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: a warm cluster-wide Store is reused", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		f.Acquire(Key(""))
 		f.Live(Key(""))
 		c, _ := coverage(t, f, pods("a"))
@@ -567,7 +634,7 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: without cluster-wide access, permitted namespaces and PARTIAL", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true, Namespaces: []string{"a", "b"}})
 		c, _ := coverage(t, f, pods())
 		if k := keysOf(c); len(k) != 2 || c.Current().Partial == "" {
@@ -584,7 +651,7 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: a cluster-wide 403 re-resolves to namespaces", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a", "b"}})
 		c, _ := coverage(t, f, pods())
 		changed := make(chan struct{}, 10)
@@ -605,14 +672,14 @@ func runScopeConformance(t *testing.T, newStores func(*testing.T, StoresDeps) re
 	})
 
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		c, _ := coverage(t, f, pods())
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true, Namespaces: []string{"a"}})
 		Eventually(t, "re-resolved", func() bool { k := keysOf(c); return len(k) == 1 && k[0].Namespace == "a" })
 	})
 
 	t.Run("scope: release drops the Coverage's Stores", func(t *testing.T) {
-		f := NewStoresFixture(t, newStores)
+		f := fixture(t)
 		_, release := coverage(t, f, pods("a"))
 		src, err := f.Sources.Latest(Key("a"))
 		must(t, err)
