@@ -5,7 +5,7 @@
   import { AnsiUp } from 'ansi_up'
   import stripAnsi from 'strip-ansi'
 
-  let { lines, eofReached = false, eofHistory = false, historyLoading = false, droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, filename = 'logs', fontSize = 13 }: {
+  let { lines, eofReached = false, eofHistory = false, historyLoading = false, droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
     lines: string[]
     eofReached?: boolean
     eofHistory?: boolean
@@ -14,7 +14,6 @@
     maxLines?: number
     showTimestamps?: boolean
     onLoadHistory?: () => void
-    filename?: string
     fontSize?: number
   } = $props()
 
@@ -461,14 +460,8 @@
     e.preventDefault()
   }
 
-  export function downloadVisible() {
-    const text = processedLines.map(l => (l.ts ? l.ts + ' ' : '') + l.plain).join('\n')
-    const blob = new Blob([text], { type: 'text/plain' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `${filename}.log`
-    a.click()
-    URL.revokeObjectURL(a.href)
+  export function visibleText(): string {
+    return processedLines.map(l => (showTimestamps && l.ts ? l.ts + ' ' : '') + l.plain).join('\n')
   }
 </script>
 

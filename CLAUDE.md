@@ -122,7 +122,7 @@ API same-origin.
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
 | `watcher/` | `WatchManager`: start/stop per `(ctx, gvr, namespace)` key; 30s grace period before actually stopping; emits `watch:{ctx}:{gvr}:{ns}` events with `{type, object}` payload (managedFields stripped) |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
-| `logs/` | `LogStreamer`: per-container log streaming over WebSocket, 1024-item buffered channel for backpressure |
+| `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
 | `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames |
 | `portforward/` | `Manager`: port-forward lifecycle, emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |

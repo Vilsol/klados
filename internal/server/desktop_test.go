@@ -12,14 +12,22 @@ import (
 
 // fakeDesktop records what the shell was asked to do.
 type fakeDesktop struct {
-	opened []string
-	closed []string
+	opened    []string
+	closed    []string
+	suggested string
+	// savePath is what the save dialog returns; "" is a cancel.
+	savePath string
 }
 
 func (f *fakeDesktop) BrowseKubeconfigFile() (string, error) { return "", nil }
 func (f *fakeDesktop) BrowseManifestFile() (string, error)   { return "", nil }
 func (f *fakeDesktop) BrowsePluginFile() (string, error)     { return "", nil }
 func (f *fakeDesktop) OpenURL(string) error                  { return nil }
+
+func (f *fakeDesktop) SaveFile(suggestedName string) (string, error) {
+	f.suggested = suggestedName
+	return f.savePath, nil
+}
 
 func (f *fakeDesktop) OpenPanelWindow(panelID, _ string) error {
 	f.opened = append(f.opened, panelID)

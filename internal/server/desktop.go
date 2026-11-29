@@ -27,6 +27,9 @@ type Desktop interface {
 	ClosePanelWindow(panelID string) error
 	// OpenURL opens a URL in the system default browser.
 	OpenURL(url string) error
+	// SaveFile asks where to save a file, offering suggestedName; "" means
+	// the user cancelled.
+	SaveFile(suggestedName string) (string, error)
 }
 
 var errDesktopOnly = errors.New("only available in the desktop app")

@@ -88,6 +88,13 @@ func (d *wailsDesktop) BrowseManifestFile() (string, error) {
 	return string(data), nil
 }
 
+func (d *wailsDesktop) SaveFile(suggestedName string) (string, error) {
+	return d.app.Dialog.SaveFile().
+		SetFilename(suggestedName).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
+}
+
 func (d *wailsDesktop) OpenURL(url string) error {
 	return d.app.Browser.OpenURL(url)
 }

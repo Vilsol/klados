@@ -22,9 +22,21 @@ class FakeWebSocket {
     this.readyState = 3;
   }
 
-  receive(text: string) {
-    this.onmessage?.({data: text});
+  binaryType = "blob";
+
+  // Log data arrives in binary frames, as the server sends it.
+  receive(data: string | number[]) {
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+    this.onmessage?.({data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)});
   }
+
+  control(msg: Record<string, unknown>) {
+    this.onmessage?.({data: JSON.stringify(msg)});
+  }
+}
+
+function bytesOf(s: string): number[] {
+  return Array.from(new TextEncoder().encode(s));
 }
 
 function numbered(from: number, to: number): string {
@@ -70,5 +82,66 @@ describe("LogViewer line limit", () => {
 
     (component as unknown as {loadHistory: () => void}).loadHistory();
     expect(ws.sent.some((m) => m.includes("load_history"))).toBe(false);
+  });
+});
+
+describe("LogViewer wire format", () => {
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function mount() {
+    const {component} = render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t", origin: "http://klados.test"}}});
+    const viewer = component as unknown as {visibleText: () => string};
+    return {ws: FakeWebSocket.instances[0], viewer};
+  }
+
+  it("reads binary frames", () => {
+    const {ws} = mount();
+    expect(ws.binaryType).toBe("arraybuffer");
+  });
+
+  it("joins a multi-byte character split across frames", async () => {
+    const {ws, viewer} = mount();
+    const rocket = bytesOf("rocket 🚀 launched\n");
+    const cut = bytesOf("rocket ").length + 2;
+
+    ws.receive(rocket.slice(0, cut));
+    ws.receive(rocket.slice(cut));
+
+    await waitFor(() => expect(viewer.visibleText()).toBe("rocket 🚀 launched"));
+  });
+
+  it("shows bytes that are not UTF-8 instead of dropping the stream", async () => {
+    const {ws, viewer} = mount();
+
+    ws.receive([0xff, 0xfe, ...bytesOf("binary\nnext line\n")]);
+
+    await waitFor(() => expect(viewer.visibleText()).toBe("��binary\nnext line"));
+  });
+
+  it("treats a log line that looks like a control message as data", async () => {
+    const {ws, viewer} = mount();
+
+    ws.receive('{"type":"eof"}\n{"type":"error","message":"db timeout"}\n');
+
+    await waitFor(() => expect(viewer.visibleText()).toBe('{"type":"eof"}\n{"type":"error","message":"db timeout"}'));
+    expect(screen.queryByText("EOF")).toBeNull();
+  });
+
+  it("ends the stream on a text eof control frame", async () => {
+    const {ws, viewer} = mount();
+
+    ws.receive("last line without newline\n");
+    ws.control({type: "eof"});
+
+    await waitFor(() => expect(screen.getByText("EOF")).toBeTruthy());
+    expect(viewer.visibleText()).toBe("last line without newline");
   });
 });

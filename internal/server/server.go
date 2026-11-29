@@ -230,6 +230,24 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		}
 	})
 
+	withLogs := func(handle func(http.ResponseWriter, *http.Request, logOpener)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			streamer := s.deps.App.LogStreamer()
+			if streamer == nil {
+				http.Error(w, "log streaming unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			handle(w, r, streamer)
+		}
+	}
+	mux.HandleFunc("GET /download/logs", withLogs(s.downloadLogs))
+	mux.HandleFunc("POST /save/logs", withLogs(func(w http.ResponseWriter, r *http.Request, src logOpener) {
+		s.saveLogs(w, r, src, s.opts.Desktop)
+	}))
+	mux.HandleFunc("POST /save/text", func(w http.ResponseWriter, r *http.Request) {
+		s.saveText(w, r, s.opts.Desktop)
+	})
+
 	mux.HandleFunc("GET /ws/exec/{sessionID}", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
