@@ -574,6 +574,22 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 
 `examples/plugin-node-annotator` was migrated this way.
 
+Rebuilding and reinstalling the examples from the repository root (Go 1.26 and Node from `mise.toml`; TinyGo is not needed). Archive installs replace `$XDG_DATA_HOME/klados/plugins/<manifest name>` wholesale, keeping its `storage.json`; run them with the app closed:
+
+```bash
+mise install
+(cd frontend && pnpm install --frozen-lockfile && pnpm build)
+mise exec -- go build -tags headless -o bin/klados .
+(cd examples/plugin-node-annotator && mise trust && mise run build)
+(cd examples/hello-plugin && mise exec -- npm ci && mise exec -- npm run build)
+for p in plugin-node-annotator hello-plugin plugin-cert-manager; do bin/klados plugin pack examples/$p; done
+bin/klados plugin install examples/plugin-node-annotator/node-annotator-0.1.0.oci.tar.gz
+bin/klados plugin install examples/hello-plugin/hello-plugin-0.1.0.oci.tar.gz
+bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.0.0.oci.tar.gz
+```
+
+An old copy in a directory not named after its manifest (`plugins/plugin-cert-manager` for `cert-manager`) is not replaced and would register twice; remove it.
+
 ## Example Plugin
 
 `examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it, a list column with an input, a detail tab, a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
