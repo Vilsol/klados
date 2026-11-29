@@ -112,3 +112,12 @@ export function SetContainerStateColors(colors) {
 export function SetVolumeBrowser(vb) {
     return configSvc.setVolumeBrowser({ configJson: toJsonBytes(vb) }).then(() => undefined);
 }
+
+// ConfigService.SetNewListEngine is not in the proto yet (the config field
+// experimental.newListEngine is); until it exists the setting rides localStorage.
+export function SetNewListEngine(enabled) {
+    if (typeof configSvc.setNewListEngine !== "function") {
+        return Promise.reject(new Error("ConfigService.SetNewListEngine is not available"));
+    }
+    return configSvc.setNewListEngine({ enabled }).then(() => undefined);
+}

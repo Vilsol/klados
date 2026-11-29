@@ -35,6 +35,24 @@ describe("ResourceListRoute", () => {
     expect(data.has("klados:experiments:newListEngine")).toBe(false);
   });
 
+  it("adopts experimental.newListEngine from the server config over the mirrored value", async () => {
+    vi.resetModules();
+    vi.doMock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+      GetConfig: vi.fn().mockResolvedValue({experimental: {newListEngine: true}}),
+      SetNewListEngine: vi.fn().mockResolvedValue(undefined),
+    }));
+    const fresh = await import("$lib/stores/experiments.svelte");
+    const config = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+    expect(fresh.experiments.newListEngine).toBe(false);
+    await fresh.experiments.load();
+    expect(fresh.experiments.newListEngine).toBe(true);
+    expect(data.get("klados:experiments:newListEngine")).toBe("1");
+    fresh.experiments.setNewListEngine(false);
+    expect(config.SetNewListEngine).toHaveBeenCalledWith(false);
+    vi.doUnmock("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+    data.clear();
+  });
+
   it("reads the setting back on the next load", async () => {
     data.set("klados:experiments:newListEngine", "1");
     vi.resetModules();
