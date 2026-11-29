@@ -209,15 +209,17 @@ func desktopMain(assets embed.FS) error {
 		URL:              fmt.Sprintf("%s/?%s=%s", desktop.serverURL, server.TokenParam, desktop.token),
 	}
 
-	if sess.Window.Width > 0 {
-		winOpts.Width = sess.Window.Width
+	var saved session.WindowState
+	sess.Read(func(s *session.Session) { saved = s.Window })
+	if saved.Width > 0 {
+		winOpts.Width = saved.Width
 	}
-	if sess.Window.Height > 0 {
-		winOpts.Height = sess.Window.Height
+	if saved.Height > 0 {
+		winOpts.Height = saved.Height
 	}
-	if sess.Window.X > 0 || sess.Window.Y > 0 {
-		winOpts.X = sess.Window.X
-		winOpts.Y = sess.Window.Y
+	if saved.X > 0 || saved.Y > 0 {
+		winOpts.X = saved.X
+		winOpts.Y = saved.Y
 	}
 
 	win := app.Window.NewWithOptions(winOpts)
@@ -226,7 +228,7 @@ func desktopMain(assets embed.FS) error {
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		w, h := win.Size()
 		x, y := win.Position()
-		sess.Window = session.WindowState{X: x, Y: y, Width: w, Height: h}
+		sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
 		_ = sess.Save()
 	})
 

@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/config"
 )
 
 func writeTestKubeconfig(t *testing.T) string {
@@ -357,6 +360,82 @@ func TestManager_ConnectHookRunsOncePerConnection(t *testing.T) {
 	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
 	testza.AssertEqual(t, []string{"test-context", "test-context"}, got)
 	testza.AssertNoError(t, m.DisconnectAll())
+}
+
+func TestManager_ConcurrentConnectCreatesOneConnection(t *testing.T) {
+	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+
+	var mu sync.Mutex
+	hooks := 0
+	m.OnConnect(func(string) {
+		mu.Lock()
+		hooks++
+		mu.Unlock()
+	})
+
+	for round := range 20 {
+		hooks = 0
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				<-start
+				testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+				_, err := m.GetConnection("test-context")
+				testza.AssertNoError(t, err)
+			})
+		}
+		close(start)
+		wg.Wait()
+
+		mu.Lock()
+		testza.AssertEqual(t, 1, hooks, "round %d", round)
+		mu.Unlock()
+
+		conn, err := m.GetConnection("test-context")
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, m.Disconnect("test-context"))
+		testza.AssertNotNil(t, conn.Context().Err())
+	}
+}
+
+func TestManager_ConcurrentConnectSharesFailure(t *testing.T) {
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			testza.AssertNotNil(t, m.Connect(context.Background(), "missing"))
+		})
+	}
+	wg.Wait()
+	_, err := m.GetConnection("missing")
+	testza.AssertNotNil(t, err)
+}
+
+func TestManager_ConnectReadsConfigUnderLock(t *testing.T) {
+	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	xdg.Reload()
+	t.Cleanup(xdg.Reload)
+	cfg := config.DefaultConfig()
+	m := NewManager(func(string, any) {}, cfg, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range 20 {
+			_ = cfg.Update(func(c *config.Config) { c.InsecureSkipTLSVerify = i%2 == 0 })
+		}
+	})
+	wg.Go(func() {
+		for range 20 {
+			testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+			testza.AssertNoError(t, m.Disconnect("test-context"))
+		}
+	})
+	wg.Wait()
 }
 
 func TestManager_DisconnectHook(t *testing.T) {

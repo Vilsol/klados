@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -64,8 +65,9 @@ func (c *ClusterService) Connect(contextName string) error {
 		return err
 	}
 
-	c.session.ConnectedClusters = appendUnique(c.session.ConnectedClusters, contextName)
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = appendUnique(s.ConnectedClusters, contextName)
+	})
 
 	if ps := c.appService.PluginService(); ps != nil {
 		ps.EmitClusterEvent("cluster:connected", clusterEventPayload(contextName))
@@ -87,8 +89,9 @@ func (c *ClusterService) Disconnect(contextName string) error {
 		return err
 	}
 
-	c.session.ConnectedClusters = removeString(c.session.ConnectedClusters, contextName)
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = removeString(s.ConnectedClusters, contextName)
+	})
 
 	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
 		if err := vbm.StopForContext(c.ctx, contextName); err != nil {
@@ -125,11 +128,12 @@ func (c *ClusterService) ListNamespaces(contextName string) ([]string, error) {
 }
 
 func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
-	if c.session.ActiveNamespaces == nil {
-		c.session.ActiveNamespaces = make(map[string]string)
-	}
-	c.session.ActiveNamespaces[contextName] = namespace
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		if s.ActiveNamespaces == nil {
+			s.ActiveNamespaces = make(map[string]string)
+		}
+		s.ActiveNamespaces[contextName] = namespace
+	})
 
 	if ps := c.appService.PluginService(); ps != nil {
 		payload, _ := json.Marshal(map[string]string{"context": contextName, "namespace": namespace})
@@ -139,12 +143,9 @@ func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
 }
 
 func (c *ClusterService) GetActiveNamespace(contextName string) string {
-	if c.session.ActiveNamespaces != nil {
-		if ns, ok := c.session.ActiveNamespaces[contextName]; ok {
-			return ns
-		}
-	}
-	return ""
+	var ns string
+	c.session.Read(func(s *session.Session) { ns = s.ActiveNamespaces[contextName] })
+	return ns
 }
 
 func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus {
@@ -167,18 +168,16 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("cannot read file: %w", err)
 	}
-	cfg := c.appService.Config()
-	if err := cfg.Update(func(cfg *config.Config) {
-		for _, p := range cfg.KubeconfigPaths {
-			if p == path {
-				return
-			}
+	var paths []string
+	if err := c.appService.Config().Update(func(cfg *config.Config) {
+		if !slices.Contains(cfg.KubeconfigPaths, path) {
+			cfg.KubeconfigPaths = append(cfg.KubeconfigPaths, path)
 		}
-		cfg.KubeconfigPaths = append(cfg.KubeconfigPaths, path)
+		paths = slices.Clone(cfg.KubeconfigPaths)
 	}); err != nil {
 		return nil, err
 	}
-	if err := c.manager().LoadKubeconfigs(cfg.KubeconfigPaths); err != nil {
+	if err := c.manager().LoadKubeconfigs(paths); err != nil {
 		return nil, err
 	}
 	return c.manager().ListContexts(), nil
@@ -329,6 +328,7 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	}
 
 	cfg := c.appService.Config()
+	var paths []string
 	if err := cfg.Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
 		for _, p := range cfg.KubeconfigPaths {
@@ -337,11 +337,12 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 			}
 		}
 		cfg.KubeconfigPaths = append([]string(nil), filtered...)
+		paths = slices.Clone(cfg.KubeconfigPaths)
 	}); err != nil {
 		return nil, err
 	}
 
-	if err := c.manager().LoadKubeconfigs(cfg.KubeconfigPaths); err != nil {
+	if err := c.manager().LoadKubeconfigs(paths); err != nil {
 		return nil, err
 	}
 

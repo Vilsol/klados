@@ -13,6 +13,7 @@
   import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
   import { cmEditorTheme, cmYamlExtensions } from './cm-yaml-setup'
   import { trackUnsavedEdits } from './unsavedEdits'
+  import { copyText } from './clipboard'
 
   let {
     obj,
@@ -28,6 +29,7 @@
     onNotify,
     onSetEditorMode,
     onOpenUrl,
+    onExport,
   }: {
     obj: Record<string, any>
     onupdate?: (updated: Record<string, any>) => void
@@ -42,6 +44,7 @@
     onNotify?: (msg: string, type: 'info' | 'success' | 'error') => void
     onSetEditorMode?: (mode: string) => void
     onOpenUrl?: (url: string) => void
+    onExport?: (filename: string, text: string) => void
   } = $props()
 
   let container: HTMLDivElement
@@ -123,6 +126,7 @@
     const extensions = [
       ...baseExtensions(schema ?? null),
       EditorView.editable.of(!readonly),
+      ...(readonly ? [EditorView.contentAttributes.of({ tabindex: '-1' })] : []),
     ]
     // Create new editor before destroying old one so a failed init leaves content intact
     try {
@@ -275,18 +279,9 @@
     diffOpen = true
   }
 
-  function exportYaml() {
-    const blob = new Blob([makeYaml(current)], { type: 'text/yaml' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${name}.yaml`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
 
   function copyYaml() {
-    navigator.clipboard.writeText(makeYaml(current)).then(() => {
+    copyText(makeYaml(current)).then(() => {
       onNotify?.('Copied YAML to clipboard', 'success')
     })
   }
@@ -340,10 +335,12 @@
       Word wrap
     </label>
 
-    <button
-      onclick={exportYaml}
-      class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
-    >Export</button>
+    {#if onExport}
+      <button
+        onclick={() => onExport(`${name}.yaml`, makeYaml(current))}
+        class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
+      >Export</button>
+    {/if}
     <button
       onclick={copyYaml}
       class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
@@ -354,7 +351,7 @@
     {/if}
   </div>
 
-  <div bind:this={container} class="flex-1 overflow-hidden"></div>
+  <div bind:this={container} class="flex-1 overflow-hidden" data-focus-mode="editor"></div>
 </div>
 
 <Dialog.Root bind:open={diffOpen}>

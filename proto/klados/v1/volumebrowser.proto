@@ -35,3 +35,10 @@ message VolumeBrowserAttachTabRequest {
   string id = 1;
   string tab_id = 2;
 }
+
+// Error detail on the AlreadyExists error Spawn and Replace return when the
+// PVC already has a managed browser pod.
+message VolumeBrowserCollision {
+  string existing_pod_name = 1;
+  string existing_id = 2;
+}

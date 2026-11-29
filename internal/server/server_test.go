@@ -66,7 +66,7 @@ var httpProbes = []probe{
 	{http.MethodPost, "/save/text?filename=x.log", "x"},
 }
 
-var wsPaths = []string{"/ws/logs/stream-1", "/ws/exec/session-1"}
+var wsPaths = []string{"/ws/logs/stream-1", "/ws/exec/session-1", "/websocket"}
 
 func doRequest(t *testing.T, srv *Server, p probe, header http.Header) *http.Response {
 	t.Helper()

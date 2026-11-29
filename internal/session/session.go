@@ -3,10 +3,12 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	"github.com/sasha-s/go-deadlock"
@@ -78,7 +80,12 @@ func Load() (*Session, error) {
 
 	s := defaultSession()
 	if err := json.Unmarshal(data, s); err != nil {
-		return nil, err
+		aside, moveErr := statefile.SetAside(p)
+		if moveErr != nil {
+			return nil, fmt.Errorf("session %s is corrupt (%w) and could not be moved aside: %w", p, err, moveErr)
+		}
+		slox.Warn(context.Background(), "session file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
+		s = defaultSession()
 	}
 	s.path = p
 	slox.Debug(context.Background(), "session loaded", "path", p)
@@ -109,17 +116,47 @@ func (s *Session) saveLocked() error {
 		return err
 	}
 
-	if err := os.WriteFile(s.path, data, 0o644); err != nil {
+	if err := statefile.Write(s.path, data, 0o644); err != nil {
 		slox.Error(context.Background(), "session save failed", "path", s.path, "error", err)
 		return err
 	}
 	return nil
 }
 
-func (s *Session) SaveDebounced() {
+// Update applies fn under the lock and schedules a debounced save. It is the
+// only way to change a Session that other goroutines can see.
+func (s *Session) Update(fn func(*Session)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fn(s)
+	s.saveDebouncedLocked()
+}
 
+func (s *Session) Read(fn func(*Session)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s)
+}
+
+// Snapshot is a deep copy of a Session for readers. It has none of Session's
+// methods, so it can never be saved over the real file.
+type Snapshot Session
+
+func (s *Session) Snapshot() (*Snapshot, error) {
+	s.mu.Lock()
+	data, err := json.Marshal(s)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{}
+	if err := json.Unmarshal(data, snap); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}
+
+func (s *Session) saveDebouncedLocked() {
 	if s.debounce != nil {
 		s.debounce.Stop()
 	}

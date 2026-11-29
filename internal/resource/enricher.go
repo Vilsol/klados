@@ -1,27 +1,44 @@
 package resource
 
-import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+import (
+	"maps"
+	"sync/atomic"
+
+	"github.com/sasha-s/go-deadlock"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
 
 type Enricher interface {
 	Enrich(contextName string, obj *unstructured.Unstructured) error
 }
 
+// EnricherRegistry is copy-on-write: writers build a new map and new slices
+// under mu and publish them atomically, so GetAll is lock-free and the slice
+// it returns is never modified afterwards.
 type EnricherRegistry struct {
-	enrichers map[string][]Enricher
+	mu        deadlock.Mutex
+	enrichers atomic.Pointer[map[string][]Enricher]
 }
 
 func NewEnricherRegistry() *EnricherRegistry {
-	return &EnricherRegistry{
-		enrichers: make(map[string][]Enricher),
-	}
+	r := &EnricherRegistry{}
+	r.enrichers.Store(&map[string][]Enricher{})
+	return r
 }
 
 func (r *EnricherRegistry) Register(gvr string, enricher Enricher) {
-	r.enrichers[gvr] = append(r.enrichers[gvr], enricher)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := maps.Clone(*r.enrichers.Load())
+	existing := next[gvr]
+	updated := make([]Enricher, len(existing), len(existing)+1)
+	copy(updated, existing)
+	next[gvr] = append(updated, enricher)
+	r.enrichers.Store(&next)
 }
 
 func (r *EnricherRegistry) GetAll(gvr string) []Enricher {
-	return r.enrichers[gvr]
+	return (*r.enrichers.Load())[gvr]
 }
 
 // NamedEnricher is an Enricher that can identify its owning plugin.
@@ -32,7 +49,11 @@ type NamedEnricher interface {
 
 // UnregisterPlugin removes all enrichers belonging to the named plugin.
 func (r *EnricherRegistry) UnregisterPlugin(name string) {
-	for gvr, enrichers := range r.enrichers {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current := *r.enrichers.Load()
+	next := make(map[string][]Enricher, len(current))
+	for gvr, enrichers := range current {
 		var filtered []Enricher
 		for _, e := range enrichers {
 			if ne, ok := e.(NamedEnricher); ok && ne.GetPluginName() == name {
@@ -40,6 +61,7 @@ func (r *EnricherRegistry) UnregisterPlugin(name string) {
 			}
 			filtered = append(filtered, e)
 		}
-		r.enrichers[gvr] = filtered
+		next[gvr] = filtered
 	}
+	r.enrichers.Store(&next)
 }

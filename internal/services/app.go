@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -85,55 +86,52 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString())
 
-	if err := a.clusterMgr.LoadKubeconfigs(a.config.KubeconfigPaths); err != nil {
-		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
-	}
-
-	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
+	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
+		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
+	}
+
+	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
-	if last := a.session.LastActiveContext; last != "" {
-		known := false
-		for _, name := range a.session.ConnectedClusters {
-			if name == last {
-				known = true
-				break
+	var last string
+	var known bool
+	a.session.Read(func(s *session.Session) {
+		last = s.LastActiveContext
+		known = slices.Contains(s.ConnectedClusters, last)
+	})
+	if last != "" && known {
+		go func(name string) {
+			backoff := 2 * time.Second
+			for attempt := 1; ; attempt++ {
+				err := a.clusterMgr.Connect(a.ctx, name)
+				if err == nil {
+					break
+				}
+				slox.Warn(a.ctx, "startup reconnect failed", "context", name, "attempt", attempt, "error", err)
+				if attempt >= 5 {
+					return
+				}
+				select {
+				case <-a.ctx.Done():
+					return
+				case <-time.After(backoff):
+				}
+				backoff *= 2
 			}
-		}
-		if known {
-			go func(name string) {
-				backoff := 2 * time.Second
-				for attempt := 1; ; attempt++ {
-					err := a.clusterMgr.Connect(a.ctx, name)
-					if err == nil {
-						break
-					}
-					slox.Warn(a.ctx, "startup reconnect failed", "context", name, "attempt", attempt, "error", err)
-					if attempt >= 5 {
-						return
-					}
-					select {
-					case <-a.ctx.Done():
-						return
-					case <-time.After(backoff):
-					}
-					backoff *= 2
-				}
-				if err := a.clusterMgr.Activate(a.ctx, name); err != nil {
-					slox.Warn(a.ctx, "failed to activate cluster on startup", "context", name, "error", err)
-				}
-				if a.volumeBrowserSvc != nil {
-					a.volumeBrowserSvc.OnClusterConnected(name)
-				}
-			}(last)
-		}
+			if err := a.clusterMgr.Activate(a.ctx, name); err != nil {
+				slox.Warn(a.ctx, "failed to activate cluster on startup", "context", name, "error", err)
+			}
+			if a.volumeBrowserSvc != nil {
+				a.volumeBrowserSvc.OnClusterConnected(name)
+			}
+		}(last)
 	}
 
 	return nil
@@ -203,17 +201,18 @@ func (a *AppService) PluginService() *PluginService {
 	return a.pluginSvc
 }
 
-func (a *AppService) GetSession() *session.Session {
-	return a.session
+func (a *AppService) GetSession() (*session.Snapshot, error) {
+	return a.session.Snapshot()
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
-	a.session.OpenTabs = openTabs
-	a.session.ActiveTab = activeTab
-	a.session.SidebarCollapsed = sidebarCollapsed
-	a.session.TerminalFontSize = terminalFontSize
-	a.session.SidebarWidth = sidebarWidth
-	a.session.SaveDebounced()
+	a.session.Update(func(s *session.Session) {
+		s.OpenTabs = openTabs
+		s.ActiveTab = activeTab
+		s.SidebarCollapsed = sidebarCollapsed
+		s.TerminalFontSize = terminalFontSize
+		s.SidebarWidth = sidebarWidth
+	})
 }
 
 func (a *AppService) LogFrontend(level, message, attrsJSON string) {
@@ -248,8 +247,7 @@ func (a *AppService) SetLastActiveContext(name string) {
 	if a.session == nil {
 		return
 	}
-	a.session.LastActiveContext = name
-	a.session.SaveDebounced()
+	a.session.Update(func(s *session.Session) { s.LastActiveContext = name })
 }
 
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Copy, Check } from 'lucide-svelte'
+  import { copyText } from './clipboard'
 
   import type { Snippet } from 'svelte'
 
@@ -19,7 +20,7 @@
   let flashing = $state(false)
 
   async function copy() {
-    await navigator.clipboard.writeText(rawValue ?? value)
+    await copyText(rawValue ?? value)
     copied = true
     flashing = true
     setTimeout(() => flashing = false, 300)

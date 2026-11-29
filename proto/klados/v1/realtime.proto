@@ -1,0 +1,696 @@
+syntax = "proto3";
+
+package klados.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// RealtimeService carries everything a window keeps live: list views, object
+// watches and topic subscriptions. Design: docs/REALTIME_REDESIGN.md, section 7.
+//
+// Transport: in the browser the Session rides a WebSocket (connect-bidi-web,
+// mounted at /websocket behind the same middleware as every other route), the
+// only network path to it; Go tests use connectinprocess. Unary RPCs stay on
+// fetch.
+service RealtimeService {
+  // One Session per browser window or pop-out. It ends when the window goes
+  // away; every subscription it holds ends with it.
+  //
+  // Session-level failures end the RPC with a Connect error:
+  //   invalid_argument     first message was not Hello, a second Hello, an Ack
+  //                        for a seq that was never sent or that goes backwards
+  //   failed_precondition  unsupported protocol_version (the client reloads)
+  //   resource_exhausted   a client message larger than
+  //                        Limits.max_client_message_bytes
+  //   deadline_exceeded    no client message for Welcome.heartbeat_timeout
+  //   unavailable          the server is shutting down
+  // A client reconnects after any of these except failed_precondition, and
+  // after a transport failure, with jittered backoff. A rejected token is not
+  // visible on a WebSocket upgrade; the client probes with a plain fetch and
+  // stops retrying on HTTP 401.
+  //
+  // Failures of one subscription or request never end the Session; they arrive
+  // as SubError.
+  rpc Session(stream ClientMessage) returns (stream ServerMessage);
+}
+
+// ---------------------------------------------------------------------------
+// Envelopes
+// ---------------------------------------------------------------------------
+
+// The first ClientMessage of a Session must be Hello. The client may send
+// further messages before Welcome arrives; the server processes them in order
+// after Hello. A message whose kind the server does not know (a newer
+// client) is ignored, not an error; clients check Welcome.features before
+// relying on an additive kind.
+//
+// Ids: view_id, watch_id, sub_id and request_id are chosen by the client.
+// view_id, watch_id and sub_id are unique among the client's live
+// subscriptions of that kind; request_id is unique among in-flight requests.
+// Ids are Session-scoped: on reconnect the client replays its subscriptions
+// with the same ids.
+message ClientMessage {
+  oneof msg {
+    Hello hello = 1;
+    OpenView open_view = 2;
+    UpdateView update_view = 3;
+    SetWindow set_window = 4;
+    CloseView close_view = 5;
+    WatchObject watch_object = 6;
+    Unwatch unwatch = 7;
+    SubscribeTopics subscribe_topics = 8;
+    Unsubscribe unsubscribe = 9;
+    ResolveKeys resolve_keys = 10;
+    FetchObjects fetch_objects = 11;
+    GetFacets get_facets = 12;
+    Ack ack = 13;
+    Pong pong = 14;
+  }
+}
+
+// Every ServerMessage carries seq. Within a Session seq starts at 1 and
+// increases by exactly one per message, so a gap or repeat is a bug; the
+// client then drops the Session and reconnects.
+//
+// Credit classes (section 7.5): data messages (WindowState, ObjectState,
+// TopicEvents, KeysPage, ObjectsPage, Facets) consume credit. Control messages
+// (Welcome, ViewStatus, TopicsSubscribed, TopicOverflow, SubError, Ping) do
+// not; each is bounded by rate or by the client's own requests instead.
+message ServerMessage {
+  uint64 seq = 1;
+  oneof msg {
+    Welcome welcome = 2;
+    ViewStatus view_status = 3;
+    WindowState window_state = 4;
+    ObjectState object_state = 5;
+    TopicEvents topic_events = 6;
+    TopicOverflow topic_overflow = 7;
+    KeysPage keys_page = 8;
+    ObjectsPage objects_page = 9;
+    Facets facets = 10;
+    SubError sub_error = 11;
+    Ping ping = 12;
+    TopicsSubscribed topics_subscribed = 13;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Session setup, flow control and heartbeats
+// ---------------------------------------------------------------------------
+
+message Hello {
+  // The protocol this client speaks. The server accepts exactly the versions
+  // it implements; this file defines version 1.
+  uint32 protocol_version = 1;
+  // Requested credit in bytes; 0 asks for the server default (1 MiB). The
+  // server clamps it and reports the granted value in Welcome.
+  uint64 credit_bytes = 2;
+  // Free-form label for server logs, e.g. "main" or "panel:<id>".
+  string client_label = 3;
+}
+
+message Welcome {
+  // Opaque, for logs and debugging only.
+  string session_id = 1;
+  uint32 protocol_version = 2;
+  // Bytes of data messages that may be in flight (sent, not yet covered by an
+  // Ack). The server sends a data message only while
+  //   in_flight_bytes == 0 || in_flight_bytes + size <= credit_bytes
+  // where size is the serialized size of that ServerMessage, so a single
+  // message larger than the credit is still delivered once the client has
+  // caught up.
+  uint64 credit_bytes = 3;
+  // The server sends Ping at this interval.
+  google.protobuf.Duration heartbeat_interval = 4;
+  // The server ends the Session when no client message (of any kind) arrives
+  // for this long. The client applies the same timeout to server messages.
+  google.protobuf.Duration heartbeat_timeout = 5;
+  Limits limits = 6;
+  // Additive capabilities beyond protocol_version 1, by name. None are
+  // defined yet; candidates are "object_stream" (question 10) and
+  // "cancel_request".
+  repeated string features = 7;
+}
+
+// Per-Session limits (section 7.7). Exceeding a count limit fails only the
+// subscription or request that would exceed it, with a SubError of code
+// RESOURCE_EXHAUSTED.
+message Limits {
+  uint32 max_views = 1;
+  uint32 max_object_watches = 2;
+  // Total topic names across all of the Session's topic subscriptions.
+  uint32 max_topics = 3;
+  // Window.limit above this is clamped, not rejected.
+  uint32 max_window_rows = 4;
+  // Serialized ClientMessage size; a larger message ends the Session.
+  uint32 max_client_message_bytes = 5;
+  // Queued, unsent TopicEvents bytes per Session before TopicOverflow.
+  uint32 max_topic_queue_bytes = 6;
+  // ResolveKeys, FetchObjects and GetFacets in flight at once.
+  uint32 max_inflight_requests = 7;
+  // row_ids per FetchObjects.
+  uint32 max_fetch_objects = 8;
+  // Keys one ResolveKeys may return before failing with RESOURCE_EXHAUSTED.
+  uint32 max_resolve_keys = 9;
+}
+
+// Acknowledges that every ServerMessage up to and including applied_seq has
+// been applied to the client's stores. Cumulative; must not go backwards and
+// must not exceed the highest seq sent.
+//
+// Changed from the design's processed_bytes: connect-es does not expose the
+// size of a received message, and re-encoding to measure it would cost what
+// flow control is meant to save. The server keeps the size of each message it
+// sent and derives in-flight bytes from the seq.
+//
+// The browser client sends Ack from a requestAnimationFrame callback, so a
+// busy main thread acks late and a hidden window that runs no animation frames
+// does not ack. Clients that must keep receiving while hidden may ack from a
+// timer instead (section 7.5).
+message Ack {
+  uint64 applied_seq = 1;
+}
+
+// Sent every Welcome.heartbeat_interval, whatever the credit.
+message Ping {}
+
+// Sent by the client in response to each Ping, from its message handler
+// rather than a timer (browsers throttle timers in background windows).
+// Any client message resets the server's heartbeat timeout; Pong is the one
+// sent when the client has nothing else to say.
+message Pong {
+  // The seq of the Ping being answered.
+  uint64 ping_seq = 1;
+}
+
+// A single subscription or request failed or was refused. After a SubError
+// the server holds nothing for (kind, id): a view, watch or topic
+// subscription with that id is closed, a request is finished. The client may
+// reuse the id. Closing an id the server does not know is not an error.
+message SubError {
+  SubKind kind = 1;
+  uint32 id = 2;
+  ErrorCode code = 3;
+  // Human-readable, shown to the user where the subscription is displayed.
+  string message = 4;
+}
+
+enum SubKind {
+  SUB_KIND_UNSPECIFIED = 0;
+  SUB_KIND_VIEW = 1;
+  SUB_KIND_OBJECT_WATCH = 2;
+  SUB_KIND_TOPICS = 3;
+  // ResolveKeys, FetchObjects and GetFacets share one request_id space.
+  SUB_KIND_REQUEST = 4;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The request can never succeed as sent: malformed GVR, a field selector
+  // that is not allowed, a non-increasing query_rev. Anything that depends
+  // on the cluster, the budget or a query that does not compile is a
+  // ViewStatus instead, and the view stays open.
+  ERROR_CODE_INVALID_ARGUMENT = 1;
+  // A per-Session limit (Limits) was reached.
+  ERROR_CODE_RESOURCE_EXHAUSTED = 2;
+  // UpdateView or SetWindow for a view_id the server does not hold.
+  ERROR_CODE_NOT_FOUND = 3;
+  // The id is already in use; the existing subscription is closed too.
+  ERROR_CODE_ALREADY_EXISTS = 4;
+  // A request named a query_rev that is no longer the view's current one.
+  ERROR_CODE_FAILED_PRECONDITION = 5;
+  ERROR_CODE_PERMISSION_DENIED = 6;
+  // The server does not implement this subscription kind yet.
+  ERROR_CODE_UNIMPLEMENTED = 7;
+  ERROR_CODE_UNAVAILABLE = 8;
+  ERROR_CODE_INTERNAL = 9;
+}
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+
+// What a view lists. Two views with equal queries (after the server sorts and
+// de-duplicates namespaces) share one server-side index; column_ids are not
+// part of that identity.
+message ViewQuery {
+  string context = 1;
+  // Dot-separated GVR, e.g. "apps.v1.deployments", "core.v1.pods".
+  string gvr = 2;
+  // Empty means all namespaces. Ignored for cluster-scoped kinds.
+  repeated string namespaces = 3;
+  // A Kubernetes field selector that scopes the view to a dedicated Source,
+  // for narrow internal consumers such as the events of one object
+  // ("involvedObject.uid=<uid>"). The server allow-lists selector fields per
+  // GVR and fails the view with INVALID_ARGUMENT otherwise. User search
+  // never goes here; it goes in filter and runs against the cache.
+  string field_selector = 4;
+  Filter filter = 5;
+  // Unset: namespace, then name (natural order), then UID.
+  Sort sort = 6;
+  // The cells each Row carries, in this order. See Cell for the id syntax.
+  // An id the server does not know yields CELL_STATE_UNAVAILABLE cells, never
+  // an error, so a column whose plugin is unloaded degrades in place.
+  repeated string column_ids = 7;
+}
+
+// Terms are ANDed. Semantics match frontend/src/lib/search/filter.ts.
+message Filter {
+  repeated FilterTerm terms = 1;
+  // Optional CEL predicate over the enriched object (question 4: allowed by
+  // the protocol, no UI yet). The server computes it as a derived cell for
+  // every object of the scope at ingest and in a background backfill, never
+  // per query by decoding objects; while the backfill runs, the view reports
+  // SOURCE_STATE_SYNCING and rows appear as they are evaluated. A UI applies
+  // it on submit, not per keystroke, since each new expression costs one
+  // backfill. An expression that does not compile gives
+  // SOURCE_STATE_INVALID_QUERY with the compiler's message; the view stays
+  // open with zero rows until an UpdateView fixes it.
+  string cel = 2;
+}
+
+message FilterTerm {
+  enum Field {
+    FIELD_UNSPECIFIED = 0;
+    // Case-insensitive substring of metadata.name. Free text and phrases map
+    // here too.
+    FIELD_NAME = 1;
+    // Exact metadata.namespace.
+    FIELD_NAMESPACE = 2;
+    // value "key" matches objects that have the label; "key=value" matches
+    // that exact value. Split at the first "=".
+    FIELD_LABEL = 3;
+    // Same syntax as FIELD_LABEL, over annotations.
+    FIELD_ANNOTATION = 4;
+    // Objects with an ownerReference whose uid equals value. Backs the
+    // Related tab (section 9).
+    FIELD_OWNER_UID = 5;
+  }
+  Field field = 1;
+  string value = 2;
+  bool negated = 3;
+}
+
+// Rows are ordered by the sort key, then by UID ascending (bytewise, in both
+// directions), which makes the order total and stable.
+//
+// Sort keys compare as typed values: ints and doubles numerically together,
+// timestamps by time, bools false before true, strings naturally and
+// case-insensitively ("web-2" before "web-10"), JSON bytewise. Values of
+// different kinds rank number < timestamp < string < bool < json. Null and
+// CellState cells sort after every value, in both directions.
+message Sort {
+  // A column id from ViewQuery.column_ids' namespace. The server sorts by the
+  // derived cell "sort:<column_id>": the column's sortExpr when its
+  // descriptor declares one, else its expr. An unknown column sorts every
+  // row last, leaving UID order.
+  string column_id = 1;
+  bool descending = 2;
+}
+
+// The slice of the ordered rows the client wants. offset and limit index the
+// full ordered result.
+//
+// Anchoring (section 7.4): when the client is scrolled away from the top it
+// names its top visible row as anchor_uid and the absolute index at which it
+// currently displays that row as anchor_index. The server then returns the
+// window that keeps the anchor at the same position relative to the window:
+//   offset' = max(0, current_index(anchor) - (anchor_index - offset))
+// and keeps doing so on every later WindowState until the next SetWindow.
+// If the anchor row is gone, the server anchors on its nearest surviving
+// neighbour from the last window it sent. WindowState.anchor_row_id names
+// the row actually used. The client computes its scroll correction from that
+// row's index before and after applying the state, never from offsets alone,
+// so in-flight SetWindows cannot double-correct.
+// At the top of the list the client sends no anchor and new rows appear.
+message Window {
+  uint32 offset = 1;
+  // Clamped to Limits.max_window_rows.
+  uint32 limit = 2;
+  string anchor_uid = 3;
+  uint32 anchor_index = 4;
+}
+
+message OpenView {
+  uint32 view_id = 1;
+  ViewQuery query = 2;
+  Window window = 3;
+  // Chosen by the client, strictly increasing per view_id across OpenView and
+  // UpdateView. Replays after a reconnect reuse the current value.
+  uint32 query_rev = 4;
+}
+
+// Replaces the view's whole query (not a patch: repeated fields cannot say
+// "unchanged", and an empty namespaces list means all). Any field may change,
+// including context and gvr. The server stops work for the old revision.
+// The first WindowState for the new revision resends every row.
+message UpdateView {
+  uint32 view_id = 1;
+  ViewQuery query = 2;
+  uint32 query_rev = 3;
+  // Unset keeps the current window, minus its anchor.
+  Window window = 4;
+}
+
+// Follows scrolling. The client debounces it to animation frames.
+message SetWindow {
+  uint32 view_id = 1;
+  Window window = 2;
+}
+
+message CloseView {
+  uint32 view_id = 1;
+}
+
+// "Your window now looks exactly like this." Applying one twice or skipping
+// an intermediate one is harmless, which is what makes coalescing and flow
+// control correct.
+//
+// The client keeps a row cache per view, keyed by row_id. Invariant: after
+// applying a WindowState, every id in row_ids is in that cache. The cache
+// holds exactly the rows received for the current query_rev minus those named
+// in forget_row_ids; a WindowState with a newer query_rev than the cache's
+// replaces the cache (the server resends every row of that window). States
+// with an older query_rev than the client's current one are dropped.
+message WindowState {
+  uint32 view_id = 1;
+  // The query revision this state was computed for.
+  uint32 query_rev = 2;
+  // Increases with every Store batch the view applied; equal versions mean
+  // equal results. For debugging and tests.
+  uint64 view_version = 3;
+  // Rows matching the query.
+  uint32 total = 4;
+  // Index of row_ids[0] in the full order. May differ from the requested
+  // offset when anchored.
+  uint32 offset = 5;
+  // The window, in order. Shorter than the limit at the end of the list.
+  repeated uint32 row_ids = 6;
+  // Rows the client does not have in their current version: new to the
+  // client, or changed since last sent.
+  repeated Row rows = 7;
+  // Rows the client must drop from its cache; they are no longer in the
+  // window. If one reappears it is resent in full.
+  repeated uint32 forget_row_ids = 8;
+  // The anchor row the window was positioned on; 0 when unanchored.
+  uint32 anchor_row_id = 9;
+}
+
+message Row {
+  // Handle for one UID, unique within the view for the view's lifetime
+  // (including across UpdateView). Never 0, never reused within the view.
+  // A pod deleted and recreated under the same name is a new UID and a new
+  // row_id.
+  uint32 row_id = 1;
+  // Sent every time the row is (re)sent, so the client never needs a
+  // separate uid table.
+  string uid = 2;
+  string namespace = 3;
+  string name = 4;
+  // Record version: changes whenever any cell of the object changes.
+  uint64 version = 5;
+  // One per ViewQuery.column_ids entry, in that order.
+  repeated Cell cells = 6;
+}
+
+// A computed value. No oneof set means null: the expression has no value for
+// this object (for example a missing field).
+//
+// Cell ids (ViewQuery.column_ids, WatchObject.cell_ids) name what the server
+// evaluates:
+//   "<column id>"          a descriptor, plugin or user column
+//   "<column id>:<input>"  a renderer input the column declares (section 6.6)
+//   "overview:<label>"     a descriptor overview field
+//   "action:<name>"        bool, true when the action's disabledWhen holds
+// and two derived forms:
+//   "sort:<column id>"     the column's sort key (Sort), kept for every column
+//   "cel:<expression>"     a CEL expression's value (Filter.cel), on demand
+// Column ids are the descriptor column's id, which defaults to its name.
+message Cell {
+  oneof v {
+    string s = 1;
+    int64 i = 2;
+    double d = 3;
+    bool b = 4;
+    google.protobuf.Timestamp t = 5;
+    // Structured value for renderers that take structure (containers,
+    // controlledBy, plugin columns).
+    bytes json = 6;
+    CellState state = 7;
+  }
+}
+
+enum CellState {
+  CELL_STATE_UNSPECIFIED = 0;
+  // Not computed yet: a plugin enricher has not run, or a new column is
+  // being backfilled.
+  CELL_STATE_PENDING = 1;
+  // Will not be computed: unknown id, plugin unloaded or circuit-broken,
+  // rows-only Store for a column that needs a relist.
+  CELL_STATE_UNAVAILABLE = 2;
+  // Evaluation failed for this object (cost limit, type error).
+  CELL_STATE_ERROR = 3;
+}
+
+// Health of the Sources behind a view. Every failure that depends on the
+// cluster, the cache budget or the query's content arrives here, never as a
+// SubError: the view stays open (with zero rows when nothing can be shown)
+// and recovers by itself as SourceState describes, or on UpdateView. Sent
+// once after OpenView and UpdateView, then whenever state or message
+// changes; progress (synced) alone is sent at most once a second.
+message ViewStatus {
+  uint32 view_id = 1;
+  uint32 query_rev = 2;
+  // A view over several Sources reports the worst state.
+  SourceState state = 3;
+  // Human-readable detail, e.g. "Showing 3 of 40 namespaces".
+  string message = 4;
+  // Objects received so far while syncing.
+  uint32 synced = 5;
+  // When the view entered state.
+  google.protobuf.Timestamp since = 6;
+}
+
+enum SourceState {
+  SOURCE_STATE_UNSPECIFIED = 0;
+  SOURCE_STATE_SYNCING = 1;
+  SOURCE_STATE_LIVE = 2;
+  // After a 410 or a reconnect, until the next Replace.
+  SOURCE_STATE_RELISTING = 3;
+  // Some namespaces are forbidden; message says which part is shown.
+  SOURCE_STATE_PARTIAL = 4;
+  // Retried when permissions refresh or the cluster reconnects.
+  SOURCE_STATE_FORBIDDEN = 5;
+  // Unknown kind, 404 or watch not supported (CRD removed, list-only API without polling).
+  SOURCE_STATE_UNSUPPORTED = 6;
+  // List-only API, re-listed periodically.
+  SOURCE_STATE_POLLING = 7;
+  // The cluster connection is down; rows are the last known state.
+  SOURCE_STATE_DISCONNECTED = 8;
+  // Refused by the cache budget; retried when the budget frees.
+  SOURCE_STATE_TOO_LARGE = 9;
+  // An API error the Source retries with backoff.
+  SOURCE_STATE_ERROR = 10;
+  // The query cannot be evaluated (a CEL filter that does not compile);
+  // message says why. Only an UpdateView recovers.
+  SOURCE_STATE_INVALID_QUERY = 11;
+}
+
+// ---------------------------------------------------------------------------
+// Object watches (drawer, detail page, terminal)
+// ---------------------------------------------------------------------------
+
+// Watches one object by name. If it is deleted and recreated under the same
+// name, the watch follows the name and ObjectState.uid changes.
+message WatchObject {
+  uint32 watch_id = 1;
+  string context = 2;
+  string gvr = 3;
+  // Empty for cluster-scoped kinds.
+  string namespace = 4;
+  string name = 5;
+  // Send the stripped object (section 5.3). False keeps updates to the cells.
+  bool include_object = 6;
+  // Cells to evaluate, same id syntax as Cell.
+  repeated string cell_ids = 7;
+}
+
+message Unwatch {
+  uint32 watch_id = 1;
+}
+
+// The object's current state; latest wins, like WindowState.
+message ObjectState {
+  uint32 watch_id = 1;
+  // False while syncing, and when the object does not exist (status says
+  // which).
+  bool exists = 2;
+  string uid = 3;
+  string resource_version = 4;
+  // Record version, as in Row.version.
+  uint64 version = 5;
+  // Stripped object JSON when requested and the Store keeps object bytes;
+  // empty otherwise (rows-only Store: fall back to GetResource).
+  bytes object_json = 6;
+  bool object_unavailable = 7;
+  // One per WatchObject.cell_ids entry.
+  repeated Cell cells = 8;
+  // Health of the Source serving this object.
+  SourceState state = 9;
+  string message = 10;
+}
+
+// ---------------------------------------------------------------------------
+// Topics: small UI events (section 9). Payloads are hints ("refetch"), not
+// state; consumers refetch after TopicOverflow and after every reconnect.
+// ---------------------------------------------------------------------------
+
+// Subscribes to exact topic names. An existing sub_id has its topic set
+// replaced atomically (topics in both sets see no gap) and its overflow
+// cleared.
+message SubscribeTopics {
+  uint32 sub_id = 1;
+  repeated string topics = 2;
+}
+
+message Unsubscribe {
+  uint32 sub_id = 1;
+}
+
+// Added to the design's message set: the subscription is active, and every
+// event published from now on is delivered after this message. A client that
+// refetches state on subscribe does so after receiving it, so no event can
+// fall between its fetch and its subscription.
+message TopicsSubscribed {
+  uint32 sub_id = 1;
+}
+
+message TopicEvents {
+  uint32 sub_id = 1;
+  // In publish order.
+  repeated TopicEvent events = 2;
+}
+
+message TopicEvent {
+  string name = 1;
+  // Exactly what the Hub payload marshals to; empty for nil payloads.
+  bytes payload_json = 2;
+}
+
+// The Session's topic queue exceeded Limits.max_topic_queue_bytes. Sent once;
+// events for this subscription are dropped until the client subscribes the
+// sub_id again.
+message TopicOverflow {
+  uint32 sub_id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Requests over a view: select-all and bulk actions, visible full objects,
+// search suggestions. Each answers with one or more pages; the last has
+// last = true. A view's requests end when the view closes or changes
+// query_rev.
+// ---------------------------------------------------------------------------
+
+// Resolves a range of the view's order to object keys, as of one view_version
+// (the bulk-action freeze, section 10.5).
+message ResolveKeys {
+  uint32 request_id = 1;
+  uint32 view_id = 2;
+  // Must be the view's current query_rev, else FAILED_PRECONDITION.
+  uint32 query_rev = 3;
+  uint32 offset = 4;
+  // 0 resolves to the end. More than Limits.max_resolve_keys fails with
+  // RESOURCE_EXHAUSTED.
+  uint32 limit = 5;
+}
+
+message KeysPage {
+  uint32 request_id = 1;
+  uint64 view_version = 2;
+  // Rows matching at that version.
+  uint32 total = 3;
+  repeated ObjectKey keys = 4;
+  bool last = 5;
+}
+
+message ObjectKey {
+  string uid = 1;
+  string namespace = 2;
+  string name = 3;
+}
+
+// Full stripped objects for rows the view has sent (needsObject renderers,
+// section 6.6).
+message FetchObjects {
+  uint32 request_id = 1;
+  uint32 view_id = 2;
+  // At most Limits.max_fetch_objects. Ids the client still shows but the
+  // server has since forgotten (a WindowState in flight) come back as
+  // unavailable, never as an error.
+  repeated uint32 row_ids = 3;
+}
+
+message ObjectsPage {
+  uint32 request_id = 1;
+  repeated FetchedObject objects = 2;
+  bool last = 3;
+}
+
+message FetchedObject {
+  uint32 row_id = 1;
+  string uid = 2;
+  // Record version; cache by uid@version.
+  uint64 version = 3;
+  string resource_version = 4;
+  bytes object_json = 5;
+  // The row is no longer in the view, or the Store is rows-only. Objects
+  // are read when each page is sent, not when the request arrives.
+  bool unavailable = 6;
+}
+
+// Suggestion counts over the view's scope (context, gvr, namespaces,
+// field_selector), not its filter (section 6.7).
+message GetFacets {
+  uint32 request_id = 1;
+  uint32 view_id = 2;
+  repeated FacetRequest facets = 3;
+}
+
+message FacetRequest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_LABEL_KEY = 1;
+    // Values of the label named by key.
+    KIND_LABEL_VALUE = 2;
+    KIND_ANNOTATION_KEY = 3;
+    KIND_ANNOTATION_VALUE = 4;
+    KIND_NAMESPACE = 5;
+  }
+  Kind kind = 1;
+  string key = 2;
+  // Case-insensitive prefix of the value.
+  string prefix = 3;
+  // Values to return, highest count first; 0 means the server default (50).
+  uint32 limit = 4;
+}
+
+message Facets {
+  uint32 request_id = 1;
+  // One per FacetRequest, in request order.
+  repeated FacetResult results = 2;
+  bool last = 3;
+}
+
+message FacetResult {
+  FacetRequest.Kind kind = 1;
+  string key = 2;
+  // Count descending, then value ascending.
+  repeated FacetValue values = 3;
+  // More values matched than were returned.
+  bool truncated = 4;
+}
+
+message FacetValue {
+  string value = 1;
+  uint32 count = 2;
+}

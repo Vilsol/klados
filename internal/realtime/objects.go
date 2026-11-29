@@ -1,0 +1,50 @@
+package realtime
+
+import "context"
+
+// ObjectRef names one object by name (section 9). A watch follows the name:
+// if the object is deleted and recreated, the Record's UID changes.
+type ObjectRef struct {
+	Context   string
+	GVR       string
+	Namespace string
+	Name      string
+}
+
+// Objects serves single-object watches (drawer, detail page, terminal); the
+// store side implements it. Watch serves from a warm Store covering the
+// object (Stores.Lookup of the cluster-wide key, then of the namespace key,
+// both without field selector) and otherwise acquires a single-object Store
+// keyed with the field selector "metadata.name=<name>". It holds a reference
+// to whichever Store it uses, and requires cellIDs from the Projector for
+// the watch's lifetime so the Record carries them. cellIDs come from the
+// client and never make Watch fail: when Require refuses them (a cel: id
+// that does not compile), Watch requires the ids one by one and leaves the
+// refused ones out, so their cells are UNAVAILABLE.
+type Objects interface {
+	// Watch never waits for the API server (package rule 7). Errors only
+	// with CodeInvalidArgument.
+	Watch(ctx context.Context, ref ObjectRef, cellIDs []string) (watch ObjectWatch, release func(), err error)
+}
+
+type ObjectWatch interface {
+	// Current returns the object's Record (nil while syncing or when it does
+	// not exist) and the health of the Store serving it.
+	Current() (*Record, Status)
+	// Subscribe calls fn after Current changes, and only then. Calls may be
+	// coalesced.
+	Subscribe(fn func()) (cancel func())
+}
+
+// Topics is the in-process bus for small UI events (section 9).
+type Topics interface {
+	// Subscribe delivers every event published on one of names after
+	// Subscribe returns, in publish order, to fn.
+	Subscribe(names []string, fn func(TopicEvent)) (cancel func())
+}
+
+type TopicEvent struct {
+	Name string
+	// The payload marshalled as JSON; nil for nil payloads.
+	Payload []byte
+}

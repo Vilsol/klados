@@ -10,6 +10,7 @@ import (
 	"github.com/sasha-s/go-deadlock"
 	"io"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
@@ -19,6 +20,38 @@ import (
 )
 
 const logBufSize = 1024
+
+// maxLineBytes bounds the memory one log line can take where logs are read
+// line by line (multi-container streams, history). A longer line is cut into
+// pieces of at most this size, each passed on as its own line.
+const maxLineBytes = 1 << 20
+
+func newLineScanner(r io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64<<10), maxLineBytes)
+	scanner.Split(scanBoundedLines)
+	return scanner
+}
+
+// scanBoundedLines is bufio.ScanLines that, once a line fills maxLineBytes,
+// emits that much of it instead of failing, leaving a rune the cut would
+// split for the next piece.
+func scanBoundedLines(data []byte, atEOF bool) (int, []byte, error) {
+	advance, token, err := bufio.ScanLines(data, atEOF)
+	if advance > 0 || token != nil || err != nil || len(data) < maxLineBytes {
+		return advance, token, err
+	}
+	cut := maxLineBytes
+	for i := cut - 1; i >= cut-utf8.UTFMax; i-- {
+		if utf8.RuneStart(data[i]) {
+			if !utf8.FullRune(data[i:cut]) {
+				cut = i
+			}
+			break
+		}
+	}
+	return cut, data[:cut], nil
+}
 
 // Conn is the subset of a websocket connection the log plane needs. Both
 // gofiber/websocket and gorilla/websocket conns satisfy it, keeping this
@@ -194,7 +227,7 @@ func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, 
 			}
 		}
 	} else {
-		scanner := bufio.NewScanner(rc)
+		scanner := newLineScanner(rc)
 		for scanner.Scan() {
 			if ctx.Err() != nil {
 				return
@@ -379,7 +412,7 @@ func (s *Streamer) fetchHistory(stream *logStream, count, alreadyHave int) ([]st
 
 	var lines []string
 	totalScanned := 0
-	scanner := bufio.NewScanner(rc)
+	scanner := newLineScanner(rc)
 	for scanner.Scan() {
 		if totalScanned < count {
 			lines = append(lines, scanner.Text())

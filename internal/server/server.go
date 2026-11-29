@@ -24,6 +24,9 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/session"
+	"github.com/Vilsol/klados/internal/realtime/transport"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -188,7 +191,9 @@ func (s *Server) Stop() error {
 }
 
 func (s *Server) registerConnect(mux *http.ServeMux) {
-	connecthttp.Mount(mux, s.connectServer(), connecthttp.WithReadMaxBytes(0))
+	server := s.connectServer()
+	connecthttp.Mount(transport.WithoutRealtime(mux), server, connecthttp.WithReadMaxBytes(0))
+	transport.Mount(mux, server, s.opts.AllowedOrigins)
 }
 
 func (s *Server) connectServer() *connect.Server {
@@ -208,6 +213,7 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
 	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))
 	kladosv1connect.RegisterHelmServiceHandler(server, NewHelmHandler(s.deps.Helm))
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, realtime.Backend{}, session.DefaultConfig()))
 	return server
 }
 

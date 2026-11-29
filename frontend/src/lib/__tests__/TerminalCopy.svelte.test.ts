@@ -77,11 +77,27 @@ function press(target: Element, init: KeyboardEventInit & {keyCode: number}): Ke
 
 const ctrlC = {key: "c", code: "KeyC", keyCode: 67, ctrlKey: true};
 const ctrlShiftC = {key: "C", code: "KeyC", keyCode: 67, ctrlKey: true, shiftKey: true};
+const ctrlV = {key: "v", code: "KeyV", keyCode: 86, ctrlKey: true};
+const ctrlShiftV = {key: "V", code: "KeyV", keyCode: 86, ctrlKey: true, shiftKey: true};
+const shiftInsert = {key: "Insert", code: "Insert", keyCode: 45, shiftKey: true};
 
-describe("Terminal copy", () => {
+// What a webview does when a paste shortcut is left to it: fire a paste
+// event at the focused element carrying the clipboard text.
+function nativePaste(target: Element, text: string) {
+  const event = new Event("paste", {bubbles: true, cancelable: true});
+  Object.defineProperty(event, "clipboardData", {value: {getData: (type: string) => (type === "text/plain" ? text : "")}});
+  target.dispatchEvent(event);
+}
+
+function nextTask() {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
+describe("Terminal clipboard", () => {
   let term: XTerm;
   let clipboard: {text: string | null};
   let writeText: ReturnType<typeof vi.fn>;
+  let readText: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     FakeWebSocket.instances = [];
@@ -90,7 +106,8 @@ describe("Terminal copy", () => {
     clipboard = {text: null};
     document.execCommand = emulateCopyCommand(clipboard);
     writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {value: {writeText}, configurable: true});
+    readText = vi.fn().mockResolvedValue("ls -la\nexit");
+    Object.defineProperty(navigator, "clipboard", {value: {writeText, readText}, configurable: true});
 
     const open = XTerm.prototype.open;
     vi.spyOn(XTerm.prototype, "open").mockImplementation(function (this: XTerm, parent: HTMLElement) {
@@ -171,5 +188,52 @@ describe("Terminal copy", () => {
     press(term.textarea!, ctrlShiftC);
 
     expect(writeText).toHaveBeenCalledWith(term.getSelection());
+  });
+
+  it("leaves Ctrl+V to the shell", async () => {
+    const ws = await mount();
+
+    press(term.textarea!, ctrlV);
+    await nextTask();
+
+    expect(ws.sent).toEqual(["\x16"]);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Ctrl+Shift+V", ctrlShiftV],
+    ["Shift+Insert", shiftInsert],
+  ])("%s lets the webview paste, bracketed when the shell asks for it", async (_name, keys) => {
+    const ws = await mount();
+    await new Promise<void>((resolve) => term.write("\x1b[?2004h", resolve));
+
+    const event = press(term.textarea!, keys);
+    expect(event.defaultPrevented).toBe(false);
+    nativePaste(term.textarea!, "ls -la\nexit");
+    await nextTask();
+
+    expect(ws.sent).toEqual(["\x1b[200~ls -la\rexit\x1b[201~"]);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Ctrl+Shift+V", ctrlShiftV],
+    ["Shift+Insert", shiftInsert],
+  ])("%s reads the clipboard itself when the webview does not paste", async (_name, keys) => {
+    const ws = await mount();
+    await new Promise<void>((resolve) => term.write("\x1b[?2004h", resolve));
+
+    press(term.textarea!, keys);
+
+    await waitFor(() => expect(ws.sent).toEqual(["\x1b[200~ls -la\rexit\x1b[201~"]));
+    expect(readText).toHaveBeenCalledTimes(1);
+  });
+
+  it("pastes unbracketed when the shell has not enabled bracketed paste", async () => {
+    const ws = await mount();
+
+    press(term.textarea!, ctrlShiftV);
+
+    await waitFor(() => expect(ws.sent).toEqual(["ls -la\rexit"]));
   });
 });

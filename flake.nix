@@ -65,7 +65,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-CSlku6HJb5X1TktwZPREBW1UFSbxiZo+y+/UBL7oiwM=";
+                vendorHash = "sha256-87fmwNi3YZPxDn9C1q0AjYpVblW5LPa3u+3nA9SH1lQ=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -101,7 +101,7 @@
                 pnpmDeps = fetchPnpmDeps {
                   inherit (finalAttrs) pname version src;
                   inherit pnpm;
-                  hash = "sha256-ejCn/q4LIODO3UYqrHAc2qSIlaEWVJ30s7qTuMvHuOo=";
+                  hash = "sha256-fDeTNCw3vG34k7OGR5WUbl/YzpBCLsX30fqVxnV2ENo=";
                   fetcherVersion = 3;
                 };
 

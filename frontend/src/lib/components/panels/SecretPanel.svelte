@@ -1,6 +1,6 @@
 <script lang="ts">
   import {Eye, EyeOff, Copy, Check} from "lucide-svelte";
-  import {SectionHeader} from "@klados/ui";
+  import {SectionHeader, copyText} from "@klados/ui";
   import {toggleSet} from "$lib/utils/collections";
   import type {KubernetesResource} from "$lib/types";
 
@@ -23,7 +23,7 @@
 
   async function copyDecoded(key: string, b64: string) {
     try {
-      await navigator.clipboard.writeText(decode(b64));
+      await copyText(decode(b64));
       copied = key;
       setTimeout(() => {
         copied = null;

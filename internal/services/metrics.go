@@ -276,10 +276,11 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	}
 
 	var manualURL string
-	cfg := s.appService.Config()
-	if mc, ok := cfg.Metrics[clusterCtx]; ok && mc != nil {
-		manualURL = mc.PrometheusURL
-	}
+	s.appService.Config().Read(func(c *config.Config) {
+		if mc, ok := c.Metrics[clusterCtx]; ok && mc != nil {
+			manualURL = mc.PrometheusURL
+		}
+	})
 
 	if promURL, found := metrics.DetectPrometheus(s.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, manualURL); found {
 		cap.HasPrometheus = true

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {Trash2, RefreshCw, Columns3, Check, Minus, Download} from "lucide-svelte";
-  import {ConfirmDialog} from "@klados/ui";
+  import {ConfirmDialog, copyText} from "@klados/ui";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {evalExpr, defaultAlign, type ColumnDef, type RenderType} from "$lib/registry/index";
   import {getControllerRef, type ControllerRef} from "$lib/utils/relationships";
@@ -307,7 +307,7 @@
       })
       .filter(Boolean);
     if (names.length > 0) {
-      navigator.clipboard.writeText(names.join("\n")).then(() => {
+      copyText(names.join("\n")).then(() => {
         notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
       });
     }
@@ -700,7 +700,7 @@
         if (ctxMenu) {
           const name = ctxMenu.item.metadata?.name as string | undefined;
           if (name) {
-            navigator.clipboard.writeText(name);
+            copyText(name);
             notificationStore.push("Copied name", "info");
           }
           ctxMenu = null;
@@ -712,7 +712,7 @@
       class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
       onclick={() => {
         if (ctxMenu) {
-          navigator.clipboard.writeText(itemToYaml(ctxMenu.item as unknown as Record<string, unknown>));
+          copyText(itemToYaml(ctxMenu.item as unknown as Record<string, unknown>));
           notificationStore.push("Copied YAML", "info");
           ctxMenu = null;
         }

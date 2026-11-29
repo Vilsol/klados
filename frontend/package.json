@@ -9,7 +9,7 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "check": "svelte-check-native --tsconfig ./tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.contract.config.ts",
     "lint": "biome lint",
     "format": "biome format --write"
   },
@@ -32,6 +32,7 @@
     "@bufbuild/protobuf": "^2.2.0",
     "@connectrpc/connect": "^2.0.0",
     "@connectrpc/connect-web": "^2.0.0",
+    "@sudorandom/connect-bidi-web": "0.3.0",
     "@tanstack/svelte-virtual": "^3.13.23",
     "@xterm/addon-clipboard": "^0.2.0",
     "@xterm/addon-fit": "^0.11.0",

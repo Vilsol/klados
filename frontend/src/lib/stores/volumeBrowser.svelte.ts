@@ -12,6 +12,8 @@ import type {
   SpawnResult,
 } from "$api/github.com/Vilsol/klados/internal/services/models.js";
 import {getLogger} from "$lib/logger";
+import {ConnectError} from "@connectrpc/connect";
+import {type VolumeBrowserCollision, VolumeBrowserCollisionSchema} from "../../gen/klados/v1/volumebrowser_pb";
 
 const log = getLogger("volume-browser");
 
@@ -34,14 +36,11 @@ export interface SpawnOptions {
   shiftHeld?: boolean;
 }
 
-function isCollisionError(e: unknown): e is {existingPodName: string; existingId: string; error?: string} {
-  return (
-    typeof e === "object" &&
-    e !== null &&
-    "existingPodName" in e &&
-    typeof (e as {existingPodName: unknown}).existingPodName === "string" &&
-    (e as {existingPodName: string}).existingPodName !== ""
-  );
+function collisionOf(e: unknown): VolumeBrowserCollision | undefined {
+  if (!(e instanceof ConnectError)) {
+    return undefined;
+  }
+  return e.findDetails(VolumeBrowserCollisionSchema).find((c) => c.existingPodName !== "");
 }
 
 function errorMessage(e: unknown): string {
@@ -183,15 +182,16 @@ class VolumeBrowserStore {
         log.error("volume-browser replace failed", {error: errorMessage(e)});
         return;
       }
-      if (isCollisionError(e)) {
-        const choice = await this.promptCollision(e.existingPodName, e.existingId, pvcName);
+      const collision = collisionOf(e);
+      if (collision) {
+        const choice = await this.promptCollision(collision.existingPodName, collision.existingId, pvcName);
         if (choice === "cancel") {
           return;
         }
         if (choice === "attach") {
-          result = {id: e.existingId, namespace, podName: e.existingPodName} as SpawnResult;
+          result = {id: collision.existingId, namespace, podName: collision.existingPodName} as SpawnResult;
         } else {
-          await this.performSpawn(ctxName, namespace, pvcName, overrides, e.existingId);
+          await this.performSpawn(ctxName, namespace, pvcName, overrides, collision.existingId);
           return;
         }
       } else {

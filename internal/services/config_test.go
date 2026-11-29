@@ -16,6 +16,13 @@ func setupConfigService(t *testing.T) *ConfigService {
 	return NewConfigService(context.Background(), config.DefaultConfig())
 }
 
+func containerColors(t *testing.T, svc *ConfigService) *config.ContainerStateColors {
+	t.Helper()
+	cfg, err := svc.GetConfig()
+	testza.AssertNoError(t, err)
+	return cfg.ContainerStateColors
+}
+
 func TestSetContainerStateColors(t *testing.T) {
 	svc := setupConfigService(t)
 
@@ -25,7 +32,7 @@ func TestSetContainerStateColors(t *testing.T) {
 		Healthy:  "#333333",
 	}))
 
-	got := svc.GetConfig().ContainerStateColors
+	got := containerColors(t, svc)
 	testza.AssertNotNil(t, got)
 	testza.AssertEqual(t, "#111111", got.Creating)
 	testza.AssertEqual(t, "#222222", got.Starting)
@@ -38,7 +45,7 @@ func TestSetContainerStateColors_RejectsInvalidHex(t *testing.T) {
 	testza.AssertNotNil(t, svc.SetContainerStateColors(&config.ContainerStateColors{Creating: "red"}))
 	testza.AssertNotNil(t, svc.SetContainerStateColors(&config.ContainerStateColors{Starting: "#fff"}))
 	testza.AssertNotNil(t, svc.SetContainerStateColors(&config.ContainerStateColors{Healthy: "#12345g"}))
-	testza.AssertNil(t, svc.GetConfig().ContainerStateColors)
+	testza.AssertNil(t, containerColors(t, svc))
 }
 
 // Clearing every hue must drop the struct entirely so the config stays clean
@@ -47,14 +54,14 @@ func TestSetContainerStateColors_AllEmptyClears(t *testing.T) {
 	svc := setupConfigService(t)
 
 	testza.AssertNoError(t, svc.SetContainerStateColors(&config.ContainerStateColors{Healthy: "#333333"}))
-	testza.AssertNotNil(t, svc.GetConfig().ContainerStateColors)
+	testza.AssertNotNil(t, containerColors(t, svc))
 
 	testza.AssertNoError(t, svc.SetContainerStateColors(&config.ContainerStateColors{}))
-	testza.AssertNil(t, svc.GetConfig().ContainerStateColors)
+	testza.AssertNil(t, containerColors(t, svc))
 
 	testza.AssertNoError(t, svc.SetContainerStateColors(&config.ContainerStateColors{Healthy: "#333333"}))
 	testza.AssertNoError(t, svc.SetContainerStateColors(nil))
-	testza.AssertNil(t, svc.GetConfig().ContainerStateColors)
+	testza.AssertNil(t, containerColors(t, svc))
 }
 
 // A partial set keeps the other two on the stylesheet default rather than
@@ -63,7 +70,7 @@ func TestSetContainerStateColors_PartialLeavesOthersEmpty(t *testing.T) {
 	svc := setupConfigService(t)
 
 	testza.AssertNoError(t, svc.SetContainerStateColors(&config.ContainerStateColors{Starting: "#222222"}))
-	got := svc.GetConfig().ContainerStateColors
+	got := containerColors(t, svc)
 	testza.AssertNotNil(t, got)
 	testza.AssertEqual(t, "", got.Creating)
 	testza.AssertEqual(t, "#222222", got.Starting)

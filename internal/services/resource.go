@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,12 +13,15 @@ import (
 
 	"github.com/Vilsol/slox"
 	"gopkg.in/yaml.v3"
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	errors "k8s.io/apimachinery/pkg/api/errors"
 	apiresource "k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	appsv1client "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -352,97 +356,174 @@ func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name st
 	return nil, fmt.Errorf("rollback not supported for %s", gvr)
 }
 
+// rollbackPreservedAnnotations are kept from the Deployment rather than taken
+// from the target ReplicaSet, as kubectl rollout undo does.
+var rollbackPreservedAnnotations = map[string]bool{
+	corev1.LastAppliedConfigAnnotation:          true,
+	"deployment.kubernetes.io/revision":         true,
+	"deployment.kubernetes.io/revision-history": true,
+	"deployment.kubernetes.io/desired-replicas": true,
+	"deployment.kubernetes.io/max-replicas":     true,
+	appsv1.DeprecatedRollbackTo:                 true,
+}
+
 func (s *ResourceService) RollbackToRevision(contextName, gvr, namespace, name string, revision int64) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
 	}
+	apps := conn.Clientset.AppsV1()
 
 	switch gvr {
 	case "apps.v1.deployments":
-		if revision == 0 {
-			history, err := s.GetRolloutHistory(contextName, gvr, namespace, name)
-			if err != nil {
-				return err
-			}
-			var current int64
-			for _, r := range history {
-				if r.Revision > current {
-					current = r.Revision
-				}
-			}
-			revision = current - 1
-		}
-		rsList, err := conn.Clientset.AppsV1().ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
-		if err != nil {
-			return err
-		}
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
-		if err != nil {
-			return err
-		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-		for _, rs := range rsList.Items {
-			revStr := rs.Annotations["deployment.kubernetes.io/revision"]
-			rev, _ := strconv.ParseInt(revStr, 10, 64)
-			if rev != revision {
-				continue
-			}
-			owned := false
-			for _, ref := range rs.OwnerReferences {
-				if ref.UID == types.UID(uid) {
-					owned = true
-					break
-				}
-			}
-			if !owned {
-				continue
-			}
-			templateData, err := json.Marshal(rs.Spec.Template)
-			if err != nil {
-				return err
-			}
-			patch := fmt.Sprintf(`{"spec":{"template":%s}}`, string(templateData))
-			_, err = s.engine.Patch(s.ctx, contextName, gvr, namespace, name, types.StrategicMergePatchType, []byte(patch))
-			return err
-		}
-		return fmt.Errorf("revision %d not found", revision)
+		return s.rollbackDeployment(apps, namespace, name, revision)
 
-	case "apps.v1.statefulsets", "apps.v1.daemonsets":
-		obj, err := s.engine.Get(s.ctx, contextName, gvr, namespace, name)
+	case "apps.v1.statefulsets":
+		sts, err := apps.StatefulSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
 		if err != nil {
 			return err
 		}
-		uid, _, _ := nestedString(obj, "metadata", "uid")
-		crList, err := conn.Clientset.AppsV1().ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, revision)
 		if err != nil {
 			return err
 		}
-		for _, cr := range crList.Items {
-			if cr.Revision != revision {
-				continue
-			}
-			owned := false
-			for _, ref := range cr.OwnerReferences {
-				if ref.UID == types.UID(uid) {
-					owned = true
-					break
-				}
-			}
-			if !owned {
-				continue
-			}
-			patchData, err := cr.Data.MarshalJSON()
-			if err != nil {
-				return err
-			}
-			_, err = s.engine.Patch(s.ctx, contextName, gvr, namespace, name, types.MergePatchType, patchData)
+		_, err = apps.StatefulSets(namespace).Patch(s.ctx, name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+		return err
+
+	case "apps.v1.daemonsets":
+		ds, err := apps.DaemonSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
+		if err != nil {
 			return err
 		}
-		return fmt.Errorf("revision %d not found", revision)
+		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, revision)
+		if err != nil {
+			return err
+		}
+		_, err = apps.DaemonSets(namespace).Patch(s.ctx, name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+		return err
 	}
 
 	return fmt.Errorf("rollback not supported for %s", gvr)
+}
+
+// rollbackDeployment replaces the pod template with the target ReplicaSet's
+// (minus pod-template-hash) and takes its annotations, as kubectl rollout undo
+// does. A strategic merge would keep anything added since that revision.
+func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, namespace, name string, revision int64) error {
+	deploy, err := apps.Deployments(namespace).Get(s.ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if deploy.Spec.Paused {
+		return fmt.Errorf("cannot roll back a paused deployment; resume it first")
+	}
+
+	rsList, err := apps.ReplicaSets(namespace).List(s.ctx, metav1.ListOptions{})
+	if err != nil {
+		return err
+	}
+	var owned []*appsv1.ReplicaSet
+	var revs []int64
+	for i := range rsList.Items {
+		rs := &rsList.Items[i]
+		if !ownedBy(rs.OwnerReferences, deploy.UID) {
+			continue
+		}
+		rev, err := strconv.ParseInt(rs.Annotations["deployment.kubernetes.io/revision"], 10, 64)
+		if err != nil {
+			continue
+		}
+		owned = append(owned, rs)
+		revs = append(revs, rev)
+	}
+	idx := pickRevision(revs, revision)
+	if idx < 0 {
+		return revisionNotFound(revision)
+	}
+	target := owned[idx]
+
+	template := target.Spec.Template.DeepCopy()
+	delete(template.Labels, appsv1.DefaultDeploymentUniqueLabelKey)
+
+	annotations := map[string]string{}
+	for k := range rollbackPreservedAnnotations {
+		if v, ok := deploy.Annotations[k]; ok {
+			annotations[k] = v
+		}
+	}
+	for k, v := range target.Annotations {
+		if !rollbackPreservedAnnotations[k] {
+			annotations[k] = v
+		}
+	}
+
+	patch, err := json.Marshal([]map[string]any{
+		{"op": "replace", "path": "/spec/template", "value": template},
+		{"op": "add", "path": "/metadata/annotations", "value": annotations},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = apps.Deployments(namespace).Patch(s.ctx, name, types.JSONPatchType, patch, metav1.PatchOptions{})
+	return err
+}
+
+// controllerRevisionData returns the strategic merge patch stored in the
+// owner's ControllerRevision. Its template carries "$patch": "replace", which
+// only a strategic merge patch honours.
+func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, revision int64) ([]byte, error) {
+	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var owned []*appsv1.ControllerRevision
+	var revs []int64
+	for i := range crList.Items {
+		cr := &crList.Items[i]
+		if ownedBy(cr.OwnerReferences, owner) {
+			owned = append(owned, cr)
+			revs = append(revs, cr.Revision)
+		}
+	}
+	idx := pickRevision(revs, revision)
+	if idx < 0 {
+		return nil, revisionNotFound(revision)
+	}
+	return owned[idx].Data.MarshalJSON()
+}
+
+func ownedBy(refs []metav1.OwnerReference, uid types.UID) bool {
+	for _, ref := range refs {
+		if ref.UID == uid {
+			return true
+		}
+	}
+	return false
+}
+
+// pickRevision returns the index of want in revs, or for want == 0 the
+// second-highest revision (the one before the current), or -1.
+func pickRevision(revs []int64, want int64) int {
+	if want != 0 {
+		return slices.Index(revs, want)
+	}
+	latest, previous := -1, -1
+	for i, r := range revs {
+		switch {
+		case latest < 0 || r > revs[latest]:
+			previous, latest = latest, i
+		case previous < 0 || r > revs[previous]:
+			previous = i
+		}
+	}
+	return previous
+}
+
+func revisionNotFound(revision int64) error {
+	if revision == 0 {
+		return fmt.Errorf("no previous revision to roll back to")
+	}
+	return fmt.Errorf("revision %d not found", revision)
 }
 
 func (s *ResourceService) DeleteJobCascade(contextName, namespace, name string) error {

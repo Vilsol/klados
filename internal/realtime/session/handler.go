@@ -1,0 +1,478 @@
+// Package session serves the RealtimeService Session RPC: one bidirectional
+// stream per window carrying views, object watches, topic subscriptions and
+// requests, with byte credits and heartbeats (docs/REALTIME_REDESIGN.md,
+// section 7). Data comes from a realtime.Backend.
+package session
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"github.com/Vilsol/slox"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// ProtocolVersion is the Hello.protocol_version this server speaks.
+const ProtocolVersion = 1
+
+type Config struct {
+	HeartbeatInterval time.Duration
+	HeartbeatTimeout  time.Duration
+	// Coalescing tick for changes coming from the Backend. Changes after an
+	// idle tick, and everything a client message causes, go out at once.
+	Tick          time.Duration
+	DefaultCredit uint64
+	MinCredit     uint64
+	MaxCredit     uint64
+	// Concurrent Sessions per remote address; more are refused with
+	// resource_exhausted (the client retries with backoff). Per address, so
+	// in klados serve one client cannot lock others out; on the desktop
+	// every window shares the loopback address and the cap is a leak guard.
+	MaxSessionsPerPeer int
+	Limits             Limits
+}
+
+type Limits struct {
+	MaxViews            int
+	MaxObjectWatches    int
+	MaxTopics           int
+	MaxWindowRows       int
+	MaxTopicQueueBytes  int
+	MaxInflightRequests int
+	MaxFetchObjects     int
+	MaxResolveKeys      int
+}
+
+func DefaultConfig() Config {
+	return Config{
+		HeartbeatInterval:  15 * time.Second,
+		HeartbeatTimeout:   45 * time.Second,
+		Tick:               50 * time.Millisecond,
+		DefaultCredit:      1 << 20,
+		MinCredit:          64 << 10,
+		MaxCredit:          16 << 20,
+		MaxSessionsPerPeer: 64,
+		Limits: Limits{
+			MaxViews:            64,
+			MaxObjectWatches:    256,
+			MaxTopics:           256,
+			MaxWindowRows:       500,
+			MaxTopicQueueBytes:  256 << 10,
+			MaxInflightRequests: 16,
+			MaxFetchObjects:     1000,
+			MaxResolveKeys:      100_000,
+		},
+	}
+}
+
+// Handler implements kladosv1connect.RealtimeServiceHandler.
+type Handler struct {
+	ctx      context.Context
+	backend  realtime.Backend
+	cfg      Config
+	peersMu  sync.Mutex
+	sessions map[string]int
+}
+
+// NewHandler serves Sessions from backend until ctx ends, which closes every
+// Session with unavailable.
+func NewHandler(ctx context.Context, backend realtime.Backend, cfg Config) *Handler {
+	return &Handler{ctx: ctx, backend: backend, cfg: cfg, sessions: map[string]int{}}
+}
+
+var _ kladosv1connect.RealtimeServiceHandler = (*Handler)(nil)
+
+// peerOf is the remote host of the call, without its port; empty for
+// in-process calls.
+func peerOf(ctx context.Context) string {
+	info, ok := connect.CallInfoForServerContext(ctx)
+	if !ok {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(info.PeerAddr); err == nil {
+		return host
+	}
+	return info.PeerAddr
+}
+
+func (h *Handler) admit(peer string) bool {
+	h.peersMu.Lock()
+	defer h.peersMu.Unlock()
+	if h.sessions[peer] >= h.cfg.MaxSessionsPerPeer {
+		return false
+	}
+	h.sessions[peer]++
+	return true
+}
+
+func (h *Handler) leave(peer string) {
+	h.peersMu.Lock()
+	defer h.peersMu.Unlock()
+	if h.sessions[peer]--; h.sessions[peer] <= 0 {
+		delete(h.sessions, peer)
+	}
+}
+
+func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) error {
+	peer := peerOf(ctx)
+	if !h.admit(peer) {
+		return protocolError(connect.CodeResourceExhausted, "too many realtime sessions from this address")
+	}
+	defer h.leave(peer)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	in := make(chan *kladosv1.ClientMessage, 16)
+	recvErr := make(chan error, 1)
+	go func() {
+		for {
+			msg, err := stream.Receive()
+			if err != nil {
+				recvErr <- err
+				return
+			}
+			select {
+			case in <- msg:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	s := newSession(ctx, h, stream)
+	defer s.closeAll()
+	err := s.run(in, recvErr)
+	slox.Debug(h.ctx, "realtime session ended", "session", s.id, "label", s.label, "error", err)
+	return err
+}
+
+type sentData struct {
+	seq  uint64
+	size uint64
+}
+
+type session struct {
+	ctx    context.Context
+	h      *Handler
+	cfg    Config
+	stream kladosv1connect.RealtimeServiceSessionServerStream
+	id     string
+	label  string
+
+	seq      uint64
+	acked    uint64
+	credit   uint64
+	inFlight []sentData
+	inBytes  uint64
+	lastRecv time.Time
+	lastPing time.Time
+
+	lastFlush time.Time
+	flushAt   *time.Timer
+	pending   bool
+
+	notes *notifier
+
+	views      map[uint32]*viewSub
+	viewCursor uint32
+	classTurn  int
+
+	unknownLogged bool
+	watches       map[uint32]*watchSub
+	topics        *topicQueue
+	requests      map[uint32]*request
+	control       []*kladosv1.ServerMessage
+}
+
+func newSession(ctx context.Context, h *Handler, stream kladosv1connect.RealtimeServiceSessionServerStream) *session {
+	idBytes := make([]byte, 8)
+	_, _ = rand.Read(idBytes)
+	notes := newNotifier()
+	return &session{
+		ctx:      ctx,
+		h:        h,
+		cfg:      h.cfg,
+		stream:   stream,
+		id:       hex.EncodeToString(idBytes),
+		notes:    notes,
+		views:    map[uint32]*viewSub{},
+		watches:  map[uint32]*watchSub{},
+		topics:   newTopicQueue(h.cfg.Limits.MaxTopicQueueBytes, notes.poke),
+		requests: map[uint32]*request{},
+	}
+}
+
+func protocolError(code connect.Code, msg string) error {
+	return connect.NewError(code, msg)
+}
+
+func (s *session) run(in <-chan *kladosv1.ClientMessage, recvErr <-chan error) error {
+	hello, err := s.awaitHello(in, recvErr)
+	if err != nil {
+		return err
+	}
+	if hello.GetProtocolVersion() != ProtocolVersion {
+		return protocolError(connect.CodeFailedPrecondition, "unsupported protocol version")
+	}
+	s.label = hello.GetClientLabel()
+	s.credit = s.grantCredit(hello.GetCreditBytes())
+	if err := s.sendWelcome(); err != nil {
+		return err
+	}
+	s.lastPing = time.Now()
+	slox.Debug(s.h.ctx, "realtime session started", "session", s.id, "label", s.label, "credit", s.credit)
+
+	check := min(s.cfg.HeartbeatInterval, s.cfg.HeartbeatTimeout/4)
+	ticker := time.NewTicker(check)
+	defer ticker.Stop()
+	s.flushAt = time.NewTimer(time.Hour)
+	s.flushAt.Stop()
+	defer s.flushAt.Stop()
+
+	for {
+		immediate := false
+		select {
+		case <-s.h.ctx.Done():
+			return protocolError(connect.CodeUnavailable, "server shutting down")
+		case <-s.ctx.Done():
+			return nil
+		case err := <-recvErr:
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		case msg := <-in:
+			s.lastRecv = time.Now()
+			if err := s.handle(msg); err != nil {
+				return err
+			}
+			immediate = true
+		case now := <-ticker.C:
+			if now.Sub(s.lastRecv) >= s.cfg.HeartbeatTimeout {
+				return protocolError(connect.CodeDeadlineExceeded, "heartbeat timeout")
+			}
+			if now.Sub(s.lastPing) >= s.cfg.HeartbeatInterval {
+				s.lastPing = now
+				s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_Ping{Ping: &kladosv1.Ping{}}})
+				immediate = true
+			}
+		case <-s.notes.wake:
+			s.pending = true
+		case <-s.flushAt.C:
+			immediate = true
+		}
+		if s.pending && !immediate {
+			if wait := s.cfg.Tick - time.Since(s.lastFlush); wait > 0 {
+				s.flushAt.Reset(wait)
+				continue
+			}
+		}
+		if err := s.flush(); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *session) awaitHello(in <-chan *kladosv1.ClientMessage, recvErr <-chan error) (*kladosv1.Hello, error) {
+	timer := time.NewTimer(s.cfg.HeartbeatTimeout)
+	defer timer.Stop()
+	select {
+	case msg := <-in:
+		s.lastRecv = time.Now()
+		if err := checkSize(msg); err != nil {
+			return nil, err
+		}
+		hello := msg.GetHello()
+		if hello == nil {
+			return nil, protocolError(connect.CodeInvalidArgument, "first message must be Hello")
+		}
+		return hello, nil
+	case err := <-recvErr:
+		if errors.Is(err, io.EOF) {
+			return nil, protocolError(connect.CodeInvalidArgument, "session closed before Hello")
+		}
+		return nil, err
+	case <-timer.C:
+		return nil, protocolError(connect.CodeDeadlineExceeded, "no Hello")
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	case <-s.h.ctx.Done():
+		return nil, protocolError(connect.CodeUnavailable, "server shutting down")
+	}
+}
+
+func (s *session) grantCredit(requested uint64) uint64 {
+	if requested == 0 {
+		return s.cfg.DefaultCredit
+	}
+	return min(max(requested, s.cfg.MinCredit), s.cfg.MaxCredit)
+}
+
+func (s *session) sendWelcome() error {
+	l := s.cfg.Limits
+	return s.sendControl(&kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_Welcome{Welcome: &kladosv1.Welcome{
+		SessionId:         s.id,
+		ProtocolVersion:   ProtocolVersion,
+		CreditBytes:       s.credit,
+		HeartbeatInterval: durationpb.New(s.cfg.HeartbeatInterval),
+		HeartbeatTimeout:  durationpb.New(s.cfg.HeartbeatTimeout),
+		Limits: &kladosv1.Limits{
+			MaxViews:              uint32(l.MaxViews),
+			MaxObjectWatches:      uint32(l.MaxObjectWatches),
+			MaxTopics:             uint32(l.MaxTopics),
+			MaxWindowRows:         uint32(l.MaxWindowRows),
+			MaxClientMessageBytes: realtime.MaxClientMessageBytes,
+			MaxTopicQueueBytes:    uint32(l.MaxTopicQueueBytes),
+			MaxInflightRequests:   uint32(l.MaxInflightRequests),
+			MaxFetchObjects:       uint32(l.MaxFetchObjects),
+			MaxResolveKeys:        uint32(l.MaxResolveKeys),
+		},
+	}}})
+}
+
+// checkSize applies the client message limit on transports that do not
+// (HTTP/2, in-process); the WebSocket transport rejects earlier.
+func checkSize(msg *kladosv1.ClientMessage) error {
+	if proto.Size(msg) > realtime.MaxClientMessageBytes {
+		return protocolError(connect.CodeResourceExhausted, "client message exceeds the size limit")
+	}
+	return nil
+}
+
+func (s *session) handle(msg *kladosv1.ClientMessage) error {
+	if err := checkSize(msg); err != nil {
+		return err
+	}
+	switch m := msg.GetMsg().(type) {
+	case *kladosv1.ClientMessage_Hello:
+		return protocolError(connect.CodeInvalidArgument, "duplicate Hello")
+	case *kladosv1.ClientMessage_Ack:
+		return s.ack(m.Ack.GetAppliedSeq())
+	case *kladosv1.ClientMessage_Pong:
+	case *kladosv1.ClientMessage_OpenView:
+		s.openView(m.OpenView)
+	case *kladosv1.ClientMessage_UpdateView:
+		s.updateView(m.UpdateView)
+	case *kladosv1.ClientMessage_SetWindow:
+		s.setWindow(m.SetWindow)
+	case *kladosv1.ClientMessage_CloseView:
+		s.closeView(m.CloseView.GetViewId())
+	case *kladosv1.ClientMessage_WatchObject:
+		s.watchObject(m.WatchObject)
+	case *kladosv1.ClientMessage_Unwatch:
+		s.unwatch(m.Unwatch.GetWatchId())
+	case *kladosv1.ClientMessage_SubscribeTopics:
+		s.subscribeTopics(m.SubscribeTopics)
+	case *kladosv1.ClientMessage_Unsubscribe:
+		s.topics.remove(m.Unsubscribe.GetSubId())
+	case *kladosv1.ClientMessage_ResolveKeys:
+		s.resolveKeys(m.ResolveKeys)
+	case *kladosv1.ClientMessage_FetchObjects:
+		s.fetchObjects(m.FetchObjects)
+	case *kladosv1.ClientMessage_GetFacets:
+		s.getFacets(m.GetFacets)
+	default:
+		if !s.unknownLogged {
+			s.unknownLogged = true
+			slox.Warn(s.h.ctx, "ignoring unknown realtime client message", "session", s.id, "label", s.label)
+		}
+	}
+	return nil
+}
+
+func (s *session) ack(applied uint64) error {
+	if applied > s.seq || applied < s.acked {
+		return protocolError(connect.CodeInvalidArgument, "ack outside the sent range")
+	}
+	s.acked = applied
+	n := 0
+	for n < len(s.inFlight) && s.inFlight[n].seq <= applied {
+		s.inBytes -= s.inFlight[n].size
+		n++
+	}
+	s.inFlight = s.inFlight[n:]
+	return nil
+}
+
+func (s *session) subError(kind kladosv1.SubKind, id uint32, err error) {
+	s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_SubError{SubError: &kladosv1.SubError{
+		Kind:    kind,
+		Id:      id,
+		Code:    kladosv1.ErrorCode(realtime.CodeOf(err)),
+		Message: err.Error(),
+	}}})
+}
+
+func (s *session) sendControl(msg *kladosv1.ServerMessage) error {
+	s.seq++
+	msg.Seq = s.seq
+	return s.stream.Send(msg)
+}
+
+// sendData sends msg if the credit allows it. sent is false when it does
+// not; msg is then left untouched so the caller can retry with fresher state.
+func (s *session) sendData(msg *kladosv1.ServerMessage) (sent bool, err error) {
+	msg.Seq = s.seq + 1
+	size := uint64(proto.Size(msg))
+	if s.inBytes > 0 && s.inBytes+size > s.credit {
+		return false, nil
+	}
+	s.seq++
+	s.inFlight = append(s.inFlight, sentData{seq: s.seq, size: size})
+	s.inBytes += size
+	return true, s.stream.Send(msg)
+}
+
+// flush sends queued control messages, then as much data as the credit
+// allows. Anything left stays dirty and goes out after the next Ack.
+func (s *session) flush() error {
+	s.pending = false
+	s.lastFlush = time.Now()
+	s.collectNotes()
+	s.queueStatuses()
+	for _, id := range s.topics.overflows() {
+		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_TopicOverflow{TopicOverflow: &kladosv1.TopicOverflow{SubId: id}}})
+	}
+	for _, msg := range s.control {
+		if err := s.sendControl(msg); err != nil {
+			return err
+		}
+	}
+	s.control = s.control[:0]
+	if s.inBytes > 0 && s.inBytes >= s.credit {
+		return nil
+	}
+	// The class that goes first rotates, so a busy view cannot starve object
+	// watches, topics or requests of the credit an Ack frees.
+	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests}
+	s.classTurn = (s.classTurn + 1) % len(classes)
+	for i := range classes {
+		blocked, err := classes[(s.classTurn+i)%len(classes)]()
+		if err != nil || blocked {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *session) closeAll() {
+	for id := range s.views {
+		s.closeView(id)
+	}
+	for id := range s.watches {
+		s.unwatch(id)
+	}
+	s.topics.closeAll()
+}

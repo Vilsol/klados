@@ -1,6 +1,7 @@
 import {stringify} from "yaml";
+import {exportText} from "$lib/utils/download";
 
-export function exportItems(items: Record<string, unknown>[], gvr: string, format: "yaml" | "json") {
+export async function exportItems(items: Record<string, unknown>[], gvr: string, format: "yaml" | "json") {
   if (items.length === 0) {
     return;
   }
@@ -17,11 +18,5 @@ export function exportItems(items: Record<string, unknown>[], gvr: string, forma
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const filename = `${gvr}-${timestamp}.${ext}`;
-  const blob = new Blob([content], {type: "text/plain"});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  await exportText(filename, content);
 }

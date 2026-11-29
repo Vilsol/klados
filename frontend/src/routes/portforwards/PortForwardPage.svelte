@@ -8,6 +8,7 @@
   import {columnStore} from "$lib/stores/columns.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {copyText} from "@klados/ui";
   import {unwrapError} from "$lib/utils/async.js";
   import {
     ListSavedPortForwards,
@@ -151,7 +152,7 @@
         label: "Copy URL",
         icon: Copy,
         onClick: async () => {
-          await navigator.clipboard.writeText(`http://localhost:${item.localPort}`);
+          await copyText(`http://localhost:${item.localPort}`);
           notificationStore.push("URL copied", "success");
         },
       });
