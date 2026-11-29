@@ -192,7 +192,7 @@ func (s *Server) Stop() error {
 
 func (s *Server) registerConnect(mux *http.ServeMux) {
 	server := s.connectServer()
-	connecthttp.Mount(mux, server, connecthttp.WithReadMaxBytes(0))
+	connecthttp.Mount(transport.WithoutRealtime(mux), server, connecthttp.WithReadMaxBytes(0))
 	transport.Mount(mux, server, s.opts.AllowedOrigins)
 }
 

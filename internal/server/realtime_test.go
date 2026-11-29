@@ -35,8 +35,9 @@ func realtimeHello(t *testing.T, tr connect.Transport) (*kladosv1.Welcome, error
 	return msg.GetWelcome(), nil
 }
 
-// The Session through the real middleware chain: over the WebSocket the
-// browser uses, and over h2c for Go callers.
+// The Session through the real middleware chain over the WebSocket the
+// browser uses; plain HTTP (h2c) does not serve it, because it would read
+// messages without the WebSocket's size bound.
 func TestRealtimeSessionBehindMiddleware(t *testing.T) {
 	srv := bootstrapServer(t)
 	testza.AssertNoError(t, srv.Start(srv.ctx))
@@ -51,9 +52,11 @@ func TestRealtimeSessionBehindMiddleware(t *testing.T) {
 	h2c := new(http.Protocols)
 	h2c.SetUnencryptedHTTP2(true)
 	httpClient := &http.Client{Transport: headerTransport{&http.Transport{Protocols: h2c}, allowed}}
-	welcome, err = realtimeHello(t, connecthttp.NewTransport(httpClient, fmt.Sprintf("http://127.0.0.1:%d", srv.Port())))
-	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, welcome)
+	_, err = realtimeHello(t, connecthttp.NewTransport(httpClient, fmt.Sprintf("http://127.0.0.1:%d", srv.Port())))
+	testza.AssertNotNil(t, err, "the Session is reachable over h2c")
+	_, err = kladosv1connect.NewAppServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, fmt.Sprintf("http://127.0.0.1:%d", srv.Port())))).
+		GetCapabilities(context.Background(), &kladosv1.EmptyRequest{})
+	testza.AssertNoError(t, err, "other RPCs still work over h2c")
 
 	for name, header := range map[string]http.Header{
 		"no token":       {"Origin": {devOrigin}},

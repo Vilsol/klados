@@ -10,7 +10,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"sync/atomic"
+	"net"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -35,10 +36,12 @@ type Config struct {
 	DefaultCredit uint64
 	MinCredit     uint64
 	MaxCredit     uint64
-	// Concurrent Sessions per Handler; more are refused with
-	// resource_exhausted (the client retries with backoff).
-	MaxSessions int
-	Limits      Limits
+	// Concurrent Sessions per remote address; more are refused with
+	// resource_exhausted (the client retries with backoff). Per address, so
+	// in klados serve one client cannot lock others out; on the desktop
+	// every window shares the loopback address and the cap is a leak guard.
+	MaxSessionsPerPeer int
+	Limits             Limits
 }
 
 type Limits struct {
@@ -54,13 +57,13 @@ type Limits struct {
 
 func DefaultConfig() Config {
 	return Config{
-		HeartbeatInterval: 15 * time.Second,
-		HeartbeatTimeout:  45 * time.Second,
-		Tick:              50 * time.Millisecond,
-		DefaultCredit:     1 << 20,
-		MinCredit:         64 << 10,
-		MaxCredit:         16 << 20,
-		MaxSessions:       64,
+		HeartbeatInterval:  15 * time.Second,
+		HeartbeatTimeout:   45 * time.Second,
+		Tick:               50 * time.Millisecond,
+		DefaultCredit:      1 << 20,
+		MinCredit:          64 << 10,
+		MaxCredit:          16 << 20,
+		MaxSessionsPerPeer: 64,
 		Limits: Limits{
 			MaxViews:            64,
 			MaxObjectWatches:    256,
@@ -79,23 +82,55 @@ type Handler struct {
 	ctx      context.Context
 	backend  realtime.Backend
 	cfg      Config
-	sessions atomic.Int32
+	peersMu  sync.Mutex
+	sessions map[string]int
 }
 
 // NewHandler serves Sessions from backend until ctx ends, which closes every
 // Session with unavailable.
 func NewHandler(ctx context.Context, backend realtime.Backend, cfg Config) *Handler {
-	return &Handler{ctx: ctx, backend: backend, cfg: cfg}
+	return &Handler{ctx: ctx, backend: backend, cfg: cfg, sessions: map[string]int{}}
 }
 
 var _ kladosv1connect.RealtimeServiceHandler = (*Handler)(nil)
 
-func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) error {
-	if h.sessions.Add(1) > int32(h.cfg.MaxSessions) {
-		h.sessions.Add(-1)
-		return protocolError(connect.CodeResourceExhausted, "too many realtime sessions")
+// peerOf is the remote host of the call, without its port; empty for
+// in-process calls.
+func peerOf(ctx context.Context) string {
+	info, ok := connect.CallInfoForServerContext(ctx)
+	if !ok {
+		return ""
 	}
-	defer h.sessions.Add(-1)
+	if host, _, err := net.SplitHostPort(info.PeerAddr); err == nil {
+		return host
+	}
+	return info.PeerAddr
+}
+
+func (h *Handler) admit(peer string) bool {
+	h.peersMu.Lock()
+	defer h.peersMu.Unlock()
+	if h.sessions[peer] >= h.cfg.MaxSessionsPerPeer {
+		return false
+	}
+	h.sessions[peer]++
+	return true
+}
+
+func (h *Handler) leave(peer string) {
+	h.peersMu.Lock()
+	defer h.peersMu.Unlock()
+	if h.sessions[peer]--; h.sessions[peer] <= 0 {
+		delete(h.sessions, peer)
+	}
+}
+
+func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) error {
+	peer := peerOf(ctx)
+	if !h.admit(peer) {
+		return protocolError(connect.CodeResourceExhausted, "too many realtime sessions from this address")
+	}
+	defer h.leave(peer)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

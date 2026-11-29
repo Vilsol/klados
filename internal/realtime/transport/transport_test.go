@@ -224,3 +224,35 @@ func TestWritesToAStalledPeerTimeOut(t *testing.T) {
 	testza.AssertNotNil(t, err)
 	testza.AssertTrue(t, time.Since(start) < 2*time.Second)
 }
+
+// A ping frame in the middle of a fragmented message must not feed the
+// stream-id probe: otherwise it can show the guard the first stream's id
+// while the library reads a new one from the continuation.
+func TestFrameGuardIgnoresInterleavedControlFrames(t *testing.T) {
+	key := [4]byte{9, 8, 7, 6}
+	frame := func(b0 byte, payload []byte) []byte {
+		out := []byte{b0, 0x80 | byte(len(payload)), key[0], key[1], key[2], key[3]}
+		for i, v := range payload {
+			out = append(out, v^key[i%4])
+		}
+		return out
+	}
+	c := &guardedConn{limit: 1 << 20}
+	testza.AssertNoError(t, c.scan(frame(0x82, []byte{0, 0, 0, 1, 6, 0, 0, 0, 0})))
+	var attack []byte
+	attack = append(attack, frame(0x02, []byte{0})...)
+	attack = append(attack, frame(0x89, []byte{0, 0, 1, 6})...)
+	attack = append(attack, frame(0x80, []byte{0, 0, 2, 6, 0, 0, 0, 0})...)
+	testza.AssertEqual(t, errSecondStream, c.scan(attack))
+}
+
+func TestSessionCapUsesTheRemoteAddress(t *testing.T) {
+	cfg := session.DefaultConfig()
+	cfg.MaxSessionsPerPeer = 1
+	f := serve(t, cfg, nil)
+	first := open(t, NewClientTransport(f.url, nil, nil))
+	hello(t, first)
+	second := open(t, NewClientTransport(f.url, nil, nil))
+	_ = second.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
+	testza.AssertEqual(t, connect.CodeResourceExhausted, codeOf(receiveError(second)))
+}

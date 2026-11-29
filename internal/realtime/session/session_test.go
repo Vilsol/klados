@@ -635,7 +635,7 @@ func TestUnknownClientMessageIsIgnored(t *testing.T) {
 
 func TestSessionLimit(t *testing.T) {
 	cfg := testConfig()
-	cfg.MaxSessions = 1
+	cfg.MaxSessionsPerPeer = 1
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	server := connect.NewServer()

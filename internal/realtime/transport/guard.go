@@ -70,6 +70,7 @@ type guardedConn struct {
 	frameOff int64  // payload offset within the current frame
 	probe    []byte // first bytes of the current message, unmasked
 	probing  bool
+	control  bool // the current frame is a control frame, whose payload is not the message's
 	stream   uint32
 	streamOK bool
 }
@@ -98,7 +99,7 @@ func (c *guardedConn) scan(b []byte) error {
 	for len(b) > 0 {
 		if c.payload > 0 {
 			skip := min(int64(len(b)), c.payload)
-			if c.probing {
+			if c.probing && !c.control {
 				if err := c.probeBytes(b[:skip]); err != nil {
 					return err
 				}
@@ -116,6 +117,7 @@ func (c *guardedConn) scan(b []byte) error {
 		}
 		opcode := c.head[0] & 0x0f
 		c.masked = c.head[1]&0x80 != 0
+		c.control = opcode >= 0x8
 		if c.masked {
 			copy(c.mask[:], c.head[size-4:size])
 		}

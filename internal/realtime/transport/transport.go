@@ -11,11 +11,14 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/coder/websocket"
 	"github.com/sudorandom/connect-bidi-web/connectwebsocket"
 
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -52,6 +55,20 @@ func Mount(mux *http.ServeMux, server *connect.Server, allowedOrigins []string) 
 	mux.Handle("GET "+Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(&guardedWriter{ResponseWriter: w, limit: limit}, r)
 	}))
+}
+
+// WithoutRealtime wraps mux for connecthttp.Mount so the RealtimeService is
+// not served over plain HTTP: there connect-go reads a message without the
+// WebSocket path's bound, so the Session is only reachable through Mount.
+func WithoutRealtime(mux connecthttp.ServeMux) connecthttp.ServeMux { return withoutRealtime{mux} }
+
+type withoutRealtime struct{ connecthttp.ServeMux }
+
+func (m withoutRealtime) Handle(pattern string, h http.Handler) {
+	if strings.HasPrefix(pattern, "/"+kladosv1connect.RealtimeServiceName+"/") {
+		return
+	}
+	m.ServeMux.Handle(pattern, h)
 }
 
 // NewClientTransport returns a Go client transport for url (ws:// or wss://
