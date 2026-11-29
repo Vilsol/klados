@@ -1,0 +1,198 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// resolution is the answer of resolveScope.
+type resolution struct {
+	keys    []realtime.SourceKey
+	filter  []string
+	partial string
+	status  realtime.Status
+}
+
+func (r resolution) equal(o resolution) bool {
+	return slices.Equal(r.keys, o.keys) && slices.Equal(r.filter, o.filter) && r.partial == o.partial &&
+		r.status.State == o.status.State && r.status.Message == o.status.Message
+}
+
+// resolveScope applies the policy documented on realtime.Stores.AcquireScope,
+// plus what the Stores learned from 403s since the last permissions refresh:
+// a cluster-wide 403 makes the scope namespace-only, and a namespace whose
+// own list was refused is left out.
+func (s *Stores) resolveScope(sc realtime.Scope) resolution {
+	key := func(ns string) realtime.SourceKey {
+		return realtime.SourceKey{Context: sc.Context, GVR: sc.GVR, Namespace: ns, FieldSelector: sc.FieldSelector}
+	}
+	namespaced, known := s.cfg.Info.Namespaced(sc.Context, sc.GVR)
+	if !known {
+		return resolution{status: realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}}
+	}
+	if !namespaced {
+		return resolution{keys: []realtime.SourceKey{key("")}}
+	}
+	access := s.cfg.Info.ListAccess(sc.Context, sc.GVR)
+	cg := contextGVR{sc.Context, sc.GVR}
+	s.mu.Lock()
+	clusterDenied := s.denied[cg]
+	nsDenied := maps.Clone(s.deniedNS[cg])
+	s.mu.Unlock()
+	clusterWide := !clusterDenied && (!access.Known || access.ClusterWide)
+	// Only a known ListAccess names every namespace the user may list; after
+	// a cluster-wide 403 under unknown access, an explicitly selected
+	// namespace is tried and reports its own 403.
+	permitted := func(ns string) bool {
+		if nsDenied[ns] {
+			return false
+		}
+		return clusterWide || !access.Known || slices.Contains(access.Namespaces, ns)
+	}
+
+	if len(sc.Namespaces) > 0 && sc.FieldSelector == "" && clusterWide && s.Lookup(key("")) != nil {
+		return resolution{keys: []realtime.SourceKey{key("")}, filter: sc.Namespaces}
+	}
+	if len(sc.Namespaces) == 0 {
+		if clusterWide {
+			return resolution{keys: []realtime.SourceKey{key("")}}
+		}
+		var allowed []string
+		for _, ns := range access.Namespaces {
+			if !nsDenied[ns] {
+				allowed = append(allowed, ns)
+			}
+		}
+		slices.Sort(allowed)
+		allowed = slices.Compact(allowed)
+		if len(allowed) == 0 {
+			return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " cluster-wide or in any known namespace"}}
+		}
+		r := resolution{partial: fmt.Sprintf("Showing %d namespaces (no cluster-wide list permission)", len(allowed))}
+		for _, ns := range allowed {
+			r.keys = append(r.keys, key(ns))
+		}
+		return r
+	}
+	var r resolution
+	var allowed []string
+	for _, ns := range sc.Namespaces {
+		if permitted(ns) {
+			allowed = append(allowed, ns)
+		}
+	}
+	if len(allowed) < len(sc.Namespaces) {
+		r.partial = fmt.Sprintf("Showing %d of %d selected namespaces (no list permission for the others)", len(allowed), len(sc.Namespaces))
+	}
+	if len(allowed) == 0 {
+		return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " in the selected namespaces"}}
+	}
+	if len(allowed) > realtime.NamespacedSourceLimit && clusterWide {
+		r.keys, r.filter = []realtime.SourceKey{key("")}, allowed
+		return r
+	}
+	for _, ns := range allowed {
+		r.keys = append(r.keys, key(ns))
+	}
+	return r
+}
+
+// coverage is the live realtime.Coverage of one AcquireScope.
+type coverage struct {
+	parent *Stores
+	scope  realtime.Scope
+	subs   fanout[struct{}]
+
+	// resolveMu serialises resolutions so an older answer never replaces a
+	// newer one.
+	resolveMu sync.Mutex
+
+	mu       sync.Mutex
+	resolved bool
+	closed   bool
+	res      resolution
+	state    realtime.CoverageState
+	releases []func()
+}
+
+var _ realtime.Coverage = (*coverage)(nil)
+
+func (c *coverage) resolve() {
+	c.resolveMu.Lock()
+	r := c.parent.resolveScope(c.scope)
+	c.mu.Lock()
+	if c.closed || (c.resolved && r.equal(c.res)) {
+		c.mu.Unlock()
+		c.resolveMu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	// Make before break: the new Stores are referenced before the old ones
+	// are released, so a Store both answers use keeps running.
+	stores := make([]realtime.Store, 0, len(r.keys))
+	releases := make([]func(), 0, len(r.keys))
+	for _, k := range r.keys {
+		st, release, err := c.parent.Acquire(context.Background(), k)
+		if err != nil {
+			continue
+		}
+		stores = append(stores, st)
+		releases = append(releases, release)
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		c.resolveMu.Unlock()
+		for _, rel := range releases {
+			rel()
+		}
+		return
+	}
+	announce := c.resolved
+	old := c.releases
+	c.resolved, c.res, c.releases = true, r, releases
+	c.state = realtime.CoverageState{Scope: c.scope, Stores: stores, Filter: r.filter, Partial: r.partial, Status: r.status}
+	c.mu.Unlock()
+	c.resolveMu.Unlock()
+	for _, rel := range old {
+		rel()
+	}
+	if announce {
+		c.subs.Publish(struct{}{})
+	}
+}
+
+func (c *coverage) uses(key realtime.SourceKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.res.keys, key)
+}
+
+func (c *coverage) close() {
+	c.mu.Lock()
+	c.closed = true
+	releases := c.releases
+	c.releases = nil
+	c.mu.Unlock()
+	for _, rel := range releases {
+		rel()
+	}
+}
+
+func (c *coverage) Current() realtime.CoverageState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.state
+	st.Stores = slices.Clone(st.Stores)
+	st.Filter = slices.Clone(st.Filter)
+	return st
+}
+
+func (c *coverage) Subscribe(fn func()) func() {
+	return c.subs.Subscribe(func(struct{}) { fn() })
+}

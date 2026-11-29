@@ -1,0 +1,354 @@
+// Package store implements the server-side cache of the realtime list engine
+// (docs/REALTIME_REDESIGN.md, section 5): realtime.Stores with scope
+// resolution, the Store and its streaming Sink, and realtime.Objects.
+package store
+
+import (
+	"context"
+	"maps"
+	"runtime"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Vilsol/slox"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+const (
+	DefaultGrace  = 2 * time.Minute
+	DefaultBudget = 1 << 30
+)
+
+// Config builds Stores. Zero values take the defaults.
+type Config struct {
+	Info      realtime.ClusterInfo
+	Projector realtime.Projector
+	Sources   realtime.SourceFactory
+	// How long an unreferenced Store stays warm (section 5.4).
+	Grace time.Duration
+	// Global memory budget across all Stores, in estimated bytes (section
+	// 3.3). Negative disables it.
+	Budget int64
+	// Ingest workers per Store; default min(GOMAXPROCS, 8).
+	Workers int
+	// Length of each worker's queue and of the commit queue.
+	QueueSize int
+}
+
+// Stores is the realtime.Stores of the app: shared, reference-counted Stores
+// with a grace period, a global memory budget, and scope resolution.
+type Stores struct {
+	ctx    context.Context
+	cfg    Config
+	budget *budget
+
+	mu        sync.Mutex
+	stores    map[realtime.SourceKey]*Store
+	denied    map[contextGVR]bool
+	deniedNS  map[contextGVR]map[string]bool
+	coverages map[*coverage]struct{}
+	closed    bool
+
+	cancels []func()
+	wg      sync.WaitGroup
+	stop    chan struct{}
+}
+
+var _ realtime.Stores = (*Stores)(nil)
+
+// New starts Stores. ctx carries the logger only; Close stops everything.
+func New(ctx context.Context, cfg Config) *Stores {
+	if cfg.Grace == 0 {
+		cfg.Grace = DefaultGrace
+	}
+	if cfg.Budget == 0 {
+		cfg.Budget = DefaultBudget
+	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = min(runtime.GOMAXPROCS(0), 8)
+	}
+	if cfg.QueueSize <= 0 {
+		cfg.QueueSize = 256
+	}
+	s := &Stores{
+		ctx:       context.WithoutCancel(ctx),
+		cfg:       cfg,
+		stores:    map[realtime.SourceKey]*Store{},
+		denied:    map[contextGVR]bool{},
+		deniedNS:  map[contextGVR]map[string]bool{},
+		coverages: map[*coverage]struct{}{},
+		stop:      make(chan struct{}),
+	}
+	s.budget = newBudget(cfg.Budget)
+	s.cancels = append(s.cancels,
+		cfg.Projector.OnColumnsChanged(func(gvr string) {
+			for _, st := range s.storesOf(func(k realtime.SourceKey) bool { return k.GVR == gvr }) {
+				st.requestBackfill(true, false, nil)
+			}
+		}),
+		cfg.Projector.OnReproject(func(gvr string, keys []realtime.ObjectKey) {
+			for _, st := range s.storesOf(func(k realtime.SourceKey) bool { return k.GVR == gvr }) {
+				st.requestBackfill(false, keys == nil, keys)
+			}
+		}),
+		cfg.Info.OnChange(func(context string) { go s.infoChanged(context) }),
+	)
+	s.wg.Go(s.enforceLoop)
+	return s
+}
+
+// Close stops every Store and Source.
+func (s *Stores) Close() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	list := slices.Collect(maps.Values(s.stores))
+	s.stores = map[realtime.SourceKey]*Store{}
+	for _, st := range list {
+		st.removed = true
+		if st.grace != nil {
+			st.grace.Stop()
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range s.cancels {
+		c()
+	}
+	close(s.stop)
+	s.wg.Wait()
+	var wg sync.WaitGroup
+	for _, st := range list {
+		wg.Go(st.shutdown)
+	}
+	wg.Wait()
+}
+
+func (s *Stores) storesOf(match func(realtime.SourceKey) bool) []*Store {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*Store
+	for k, st := range s.stores {
+		if match(k) {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func (s *Stores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), error) {
+	if err := validateKey(key.GVR, key.FieldSelector); err != nil {
+		return nil, nil, err
+	}
+	st := s.acquire(key)
+	var once sync.Once
+	return st, func() { once.Do(func() { s.release(st) }) }, nil
+}
+
+func (s *Stores) acquire(key realtime.SourceKey) *Store {
+	s.mu.Lock()
+	st := s.stores[key]
+	fresh := st == nil
+	if fresh {
+		st = newStore(s, key)
+		if s.closed {
+			st.removed = true
+		} else {
+			s.stores[key] = st
+		}
+	}
+	st.refs++
+	if st.grace != nil {
+		st.grace.Stop()
+		st.grace = nil
+	}
+	closed := s.closed
+	s.mu.Unlock()
+	if fresh {
+		if closed {
+			go st.shutdown()
+		} else {
+			st.startSource()
+		}
+	}
+	return st
+}
+
+func (s *Stores) release(st *Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st.refs--
+	st.lastUsed = time.Now()
+	if st.refs > 0 || st.removed {
+		return
+	}
+	// Timers are compared by identity: a release, re-acquire and release
+	// within the grace period must not let the first timer stop the Store.
+	var timer *time.Timer
+	timer = time.AfterFunc(s.cfg.Grace, func() {
+		s.mu.Lock()
+		if st.grace != timer || st.refs > 0 || st.removed {
+			s.mu.Unlock()
+			return
+		}
+		st.grace = nil
+		s.removeLocked(st)
+		s.mu.Unlock()
+		st.shutdown()
+	})
+	st.grace = timer
+}
+
+// removeLocked takes st out of the map; the caller shuts it down after
+// unlocking. Callers hold mu.
+func (s *Stores) removeLocked(st *Store) {
+	st.removed = true
+	if st.grace != nil {
+		st.grace.Stop()
+		st.grace = nil
+	}
+	if s.stores[st.key] == st {
+		delete(s.stores, st.key)
+	}
+}
+
+func (s *Stores) Lookup(key realtime.SourceKey) realtime.Store {
+	s.mu.Lock()
+	st := s.stores[key]
+	s.mu.Unlock()
+	if st == nil || st.Status().State != realtime.StateLive {
+		return nil
+	}
+	return st
+}
+
+func (s *Stores) Normalize(sc realtime.Scope) realtime.Scope {
+	ns := slices.Clone(sc.Namespaces)
+	slices.Sort(ns)
+	ns = slices.Compact(ns)
+	if namespaced, known := s.cfg.Info.Namespaced(sc.Context, sc.GVR); (known && !namespaced) || len(ns) == 0 {
+		ns = nil
+	}
+	sc.Namespaces = ns
+	return sc
+}
+
+// storeStateChanged reacts to a Source's new state: a 403 on a list that is
+// not narrowed by a field selector marks that scope as denied, and every
+// Coverage using the Store is resolved again (section 5.2).
+func (s *Stores) storeStateChanged(st *Store, state realtime.SourceState) {
+	if state != realtime.StateForbidden || st.key.FieldSelector != "" {
+		return
+	}
+	cg := contextGVR{st.key.Context, st.key.GVR}
+	s.mu.Lock()
+	if s.stores[st.key] != st {
+		s.mu.Unlock()
+		return
+	}
+	if st.key.Namespace == "" {
+		s.denied[cg] = true
+	} else {
+		if s.deniedNS[cg] == nil {
+			s.deniedNS[cg] = map[string]bool{}
+		}
+		s.deniedNS[cg][st.key.Namespace] = true
+	}
+	s.mu.Unlock()
+	slox.Info(s.ctx, "realtime store: list forbidden, resolving scopes again", "context", cg.context, "gvr", cg.gvr, "namespace", st.key.Namespace)
+	s.reresolve(func(c *coverage) bool { return c.uses(st.key) })
+}
+
+// infoChanged handles a discovery or permissions refresh of context: the
+// 403 marks are forgotten, Stores that gave up (forbidden, unsupported, no
+// Source) retry, and every Coverage of the context resolves again.
+func (s *Stores) infoChanged(context string) {
+	s.mu.Lock()
+	for cg := range s.denied {
+		if cg.context == context {
+			delete(s.denied, cg)
+		}
+	}
+	for cg := range s.deniedNS {
+		if cg.context == context {
+			delete(s.deniedNS, cg)
+		}
+	}
+	var retry []*Store
+	for k, st := range s.stores {
+		if k.Context != context || st.tooLarge {
+			continue
+		}
+		switch st.Status().State {
+		case realtime.StateForbidden, realtime.StateUnsupported, realtime.StateError:
+			retry = append(retry, st)
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range retry {
+		st.restartSource()
+	}
+	s.reresolve(func(c *coverage) bool { return c.scope.Context == context })
+}
+
+func (s *Stores) reresolve(match func(*coverage) bool) {
+	s.mu.Lock()
+	list := slices.Collect(maps.Keys(s.coverages))
+	s.mu.Unlock()
+	for _, c := range list {
+		if match(c) {
+			c.resolve()
+		}
+	}
+}
+
+func (s *Stores) AcquireScope(_ context.Context, sc realtime.Scope) (realtime.Coverage, func(), error) {
+	if err := validateKey(sc.GVR, sc.FieldSelector); err != nil {
+		return nil, nil, err
+	}
+	c := &coverage{parent: s, scope: s.Normalize(sc)}
+	s.mu.Lock()
+	s.coverages[c] = struct{}{}
+	s.mu.Unlock()
+	c.resolve()
+	var once sync.Once
+	return c, func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.coverages, c)
+			s.mu.Unlock()
+			c.close()
+		})
+	}, nil
+}
+
+// Stats is a snapshot of the cache for diagnostics and tests.
+type Stats struct {
+	Stores   int
+	Records  int
+	Bytes    int64
+	Budget   int64
+	RowsOnly int
+	TooLarge int
+}
+
+func (s *Stores) Stats() Stats {
+	s.mu.Lock()
+	list := slices.Collect(maps.Values(s.stores))
+	s.mu.Unlock()
+	out := Stats{Stores: len(list), Bytes: s.budget.used(), Budget: s.budget.limit}
+	for _, st := range list {
+		out.Records += st.Len()
+		if st.RowsOnly() {
+			out.RowsOnly++
+		}
+		if st.Status().State == realtime.StateTooLarge {
+			out.TooLarge++
+		}
+	}
+	return out
+}
