@@ -1,4 +1,6 @@
 import {httpUrl} from "$lib/transport/base";
+import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
 
 // Desktop webviews do not save anchor downloads, so on desktop (native
 // dialogs) the server asks where to save and writes the file itself; in a
@@ -59,4 +61,19 @@ export function saveLogs(t: LogTarget): Promise<string | null> {
 
 export function saveText(filename: string, text: string): Promise<string | null> {
   return save(`/save/text?${new URLSearchParams({filename})}`, text);
+}
+
+export async function exportText(filename: string, text: string): Promise<void> {
+  if (!capabilitiesStore.nativeDialogs) {
+    downloadText(filename, text);
+    return;
+  }
+  try {
+    const path = await saveText(filename, text);
+    if (path) {
+      notificationStore.success(`Saved ${filename} to ${path}`);
+    }
+  } catch (e) {
+    notificationStore.error(`Failed to save ${filename}`, e instanceof Error ? e.message : String(e));
+  }
 }

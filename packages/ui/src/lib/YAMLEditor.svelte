@@ -28,6 +28,7 @@
     onNotify,
     onSetEditorMode,
     onOpenUrl,
+    onExport,
   }: {
     obj: Record<string, any>
     onupdate?: (updated: Record<string, any>) => void
@@ -42,6 +43,7 @@
     onNotify?: (msg: string, type: 'info' | 'success' | 'error') => void
     onSetEditorMode?: (mode: string) => void
     onOpenUrl?: (url: string) => void
+    onExport?: (filename: string, text: string) => void
   } = $props()
 
   let container: HTMLDivElement
@@ -275,15 +277,6 @@
     diffOpen = true
   }
 
-  function exportYaml() {
-    const blob = new Blob([makeYaml(current)], { type: 'text/yaml' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${name}.yaml`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
 
   function copyYaml() {
     navigator.clipboard.writeText(makeYaml(current)).then(() => {
@@ -340,10 +333,12 @@
       Word wrap
     </label>
 
-    <button
-      onclick={exportYaml}
-      class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
-    >Export</button>
+    {#if onExport}
+      <button
+        onclick={() => onExport(`${name}.yaml`, makeYaml(current))}
+        class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
+      >Export</button>
+    {/if}
     <button
       onclick={copyYaml}
       class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors shrink-0"
