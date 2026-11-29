@@ -60,12 +60,20 @@ type OverviewFieldEntry struct {
 	Component  string `json:"component"`
 }
 
+// ListColumnEntry is a plugin list column. ColumnID names its cells in the
+// realtime Projector's set ("<plugin>/<id>", inputs "<plugin>/<id>:<name>").
 type ListColumnEntry struct {
-	PluginName string `json:"pluginName"`
-	GVR        string `json:"gvr"`
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	Component  string `json:"component"`
+	PluginName  string            `json:"pluginName"`
+	GVR         string            `json:"gvr"`
+	ID          string            `json:"id"`
+	ColumnID    string            `json:"columnId"`
+	Label       string            `json:"label"`
+	Component   string            `json:"component"`
+	Expr        string            `json:"expr"`
+	SortExpr    string            `json:"sortExpr,omitempty"`
+	Inputs      map[string]string `json:"inputs,omitempty"`
+	NeedsObject bool              `json:"needsObject,omitempty"`
+	Width       int               `json:"width,omitempty"`
 }
 
 type ContextMenuEntry struct {
@@ -155,6 +163,21 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			return fmt.Errorf("plugin %q descriptor %s: %w", name, d.GVR(), err)
 		}
 	}
+	var listColumns []ListColumnEntry
+	if p.Manifest.Extensions != nil {
+		seen := map[string]bool{}
+		for _, lc := range p.Manifest.Extensions.ListColumns {
+			entry := toListColumnEntry(name, lc)
+			if seen[entry.GVR+"\x00"+entry.ID] {
+				return fmt.Errorf("plugin %q declares list column %q twice for %s", name, lc.Id, entry.GVR)
+			}
+			seen[entry.GVR+"\x00"+entry.ID] = true
+			if err := descReg.Validate(&resource.Descriptor{Columns: []resource.Column{entry.Column()}}); err != nil {
+				return fmt.Errorf("plugin %q list column %q: %w", name, lc.Id, err)
+			}
+			listColumns = append(listColumns, entry)
+		}
+	}
 
 	if p.Manifest.Extensions != nil {
 		for _, se := range p.Manifest.Extensions.Sidebar {
@@ -190,14 +213,8 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 				PluginName: name, GVR: gvr, ID: of.Id, Label: of.Label, Component: of.Component,
 			})
 		}
-		for _, lc := range p.Manifest.Extensions.ListColumns {
-			gvr := ""
-			if lc.Gvr != nil {
-				gvr = *lc.Gvr
-			}
-			r.listColumns = append(r.listColumns, ListColumnEntry{
-				PluginName: name, GVR: gvr, ID: lc.Id, Label: lc.Label, Component: lc.Component,
-			})
+		for _, lc := range listColumns {
+			r.listColumns = append(r.listColumns, lc)
 		}
 		for _, cm := range p.Manifest.Extensions.ContextMenu {
 			gvr := ""

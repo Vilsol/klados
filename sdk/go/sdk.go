@@ -1,59 +1,84 @@
 //go:build wasip1
 
-// Package sdk provides a high-level API for klados plugin authors.
-// Import this package in your plugin's main package to register enrichers
-// and interact with the host via K8s, Storage, Log, and event subscriptions.
+// Package sdk is the Go SDK for klados Wasm plugins (docs/PLUGIN_ARCHITECTURE.md).
 //
-// Example:
+// Build a plugin as a WASI reactor with standard Go:
 //
-//	import sdk "github.com/Vilsol/klados-plugin-sdk"
+//	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o dist/plugin.wasm .
+//
+// or with TinyGo (-target=wasip1 -buildmode=c-shared). Register handlers in
+// init(); main is never called.
 //
 //	func init() {
-//	    sdk.RegisterEnricher("core.v1.pods", func(obj map[string]any) map[string]any {
-//	        obj["status"].(map[string]any)["myField"] = "hello"
-//	        return obj
+//	    sdk.RegisterEnricher("core.v1.pods", func(req sdk.EnrichRequest) (any, error) {
+//	        return map[string]any{"restarts": countRestarts(req.Object)}, nil
 //	    })
 //	}
+//
+// An enricher returns a small value that the host stores as
+// plugins.<pluginKey> next to the object; descriptor and list columns read it
+// as plugins.<pluginKey>.<field>. It never modifies the object itself.
 package sdk
 
 import (
 	"encoding/json"
-	"unsafe"
+	"strconv"
 
 	"github.com/Vilsol/klados-plugin-sdk/internal"
 )
 
-// enricherFn is the type for enricher functions.
-type enricherFn func(obj map[string]any) map[string]any
+// EnrichRequest is one object handed to an enricher.
+type EnrichRequest struct {
+	// Cluster context the object comes from.
+	Context string `json:"context"`
+	// Dot-separated GVR, e.g. "core.v1.pods".
+	GVR    string         `json:"gvr"`
+	Object map[string]any `json:"object"`
+}
 
-var enrichers = map[string]enricherFn{}
+// Enricher computes a plugin's output for one object. A nil result means no
+// output; an error is logged by the host and leaves the plugin's cells empty
+// for that object.
+type Enricher func(req EnrichRequest) (any, error)
 
-// RegisterEnricher registers a function that enriches objects for the given GVR.
-// The function receives the full unstructured k8s object and should return it (modified).
-func RegisterEnricher(gvr string, fn func(obj map[string]any) map[string]any) {
+var enrichers = map[string]Enricher{}
+
+// RegisterEnricher registers fn for gvr. The host calls it for every object of
+// gvr it holds, asynchronously, with a deadline; the plugin needs the get
+// permission on gvr to receive any.
+func RegisterEnricher(gvr string, fn Enricher) {
 	enrichers[gvr] = fn
 }
 
-var commandHandlers = map[string]func(){}
+// CommandRequest is one command invocation.
+type CommandRequest struct {
+	ID string `json:"id"`
+	// Cluster context the user invoked the command in; may be empty.
+	Context string `json:"context"`
+}
 
-// OnCommand registers a handler for the given command ID.
-func OnCommand(id string, fn func()) {
+var commandHandlers = map[string]func(CommandRequest){}
+
+// OnCommand registers a handler for the command id declared in the manifest.
+func OnCommand(id string, fn func(CommandRequest)) {
 	commandHandlers[id] = fn
 }
 
-// DispatchCommand delivers a command invocation to the registered handler.
-func DispatchCommand(idPtr, idLen uint32) {
-	id := string(ReadGuestBytes(idPtr, idLen))
-	if fn, ok := commandHandlers[id]; ok {
-		fn()
-	}
+var eventHandlers = map[string][]func(payload []byte){}
+
+// OnEvent registers a callback for a lifecycle event (cluster:connected,
+// cluster:disconnected, cluster:activated, cluster:deactivated,
+// namespace:changed). Requires the events permission.
+func OnEvent(event string, fn func(payload []byte)) {
+	eventHandlers[event] = append(eventHandlers[event], fn)
 }
 
-var eventHandlers = map[string][]func([]byte){}
+var initHandlers []func() error
 
-// OnEvent registers a callback for a specific event type.
-func OnEvent(eventType string, fn func(payload []byte)) {
-	eventHandlers[eventType] = append(eventHandlers[eventType], fn)
+// OnInit registers fn to run when the host initialises the plugin, after every
+// init() function. A returned error fails the load.
+func OnInit(fn func() error) {
+	initHandlers = append(initHandlers, fn)
 }
 
 // --- K8s client ---
@@ -62,65 +87,90 @@ var K8s = &k8sClient{}
 
 type k8sClient struct{}
 
+// Ref selects the cluster context of a K8s call. Empty means the context of
+// the enricher or command being handled.
+type Ref struct {
+	Context string
+}
+
 func (k *k8sClient) List(gvr, ns string) ([]map[string]any, error) {
-	req, _ := json.Marshal(map[string]any{"gvr": gvr, "namespace": ns})
-	resp := internal.Call("k8s.list", req)
+	return k.ListIn(Ref{}, gvr, ns)
+}
+
+func (k *k8sClient) ListIn(ref Ref, gvr, ns string) ([]map[string]any, error) {
 	var result struct {
 		Items []map[string]any `json:"items"`
-		Error string           `json:"error"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
-		return nil, err
-	}
-	return result.Items, nil
+	err := call("k8s.list", map[string]any{"context": ref.Context, "gvr": gvr, "namespace": ns}, &result)
+	return result.Items, err
 }
 
 func (k *k8sClient) Get(gvr, ns, name string) (map[string]any, error) {
-	req, _ := json.Marshal(map[string]any{"gvr": gvr, "namespace": ns, "name": name})
-	resp := internal.Call("k8s.get", req)
+	return k.GetIn(Ref{}, gvr, ns, name)
+}
+
+func (k *k8sClient) GetIn(ref Ref, gvr, ns, name string) (map[string]any, error) {
 	var result struct {
 		Object map[string]any `json:"object"`
-		Error  string         `json:"error"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
-		return nil, err
-	}
-	return result.Object, nil
+	err := call("k8s.get", map[string]any{"context": ref.Context, "gvr": gvr, "namespace": ns, "name": name}, &result)
+	return result.Object, err
 }
 
 func (k *k8sClient) Create(gvr, ns string, obj map[string]any) (map[string]any, error) {
-	req, _ := json.Marshal(map[string]any{"gvr": gvr, "namespace": ns, "object": obj})
-	resp := internal.Call("k8s.create", req)
 	var result struct {
 		Object map[string]any `json:"object"`
-		Error  string         `json:"error"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
-		return nil, err
-	}
-	return result.Object, nil
+	err := call("k8s.create", map[string]any{"gvr": gvr, "namespace": ns, "object": obj}, &result)
+	return result.Object, err
 }
 
 func (k *k8sClient) Update(gvr, ns string, obj map[string]any) (map[string]any, error) {
-	req, _ := json.Marshal(map[string]any{"gvr": gvr, "namespace": ns, "object": obj})
-	resp := internal.Call("k8s.update", req)
 	var result struct {
 		Object map[string]any `json:"object"`
-		Error  string         `json:"error"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
-		return nil, err
-	}
-	return result.Object, nil
+	err := call("k8s.update", map[string]any{"gvr": gvr, "namespace": ns, "object": obj}, &result)
+	return result.Object, err
 }
 
 func (k *k8sClient) Delete(gvr, ns, name string) error {
-	req, _ := json.Marshal(map[string]any{"gvr": gvr, "namespace": ns, "name": name})
-	resp := internal.Call("k8s.delete", req)
+	return call("k8s.delete", map[string]any{"gvr": gvr, "namespace": ns, "name": name}, nil)
+}
+
+// WatchEvent is one delivery of a watch. A watch starts with SNAPSHOT_BEGIN,
+// one ADDED per existing object and SNAPSHOT_END, then ADDED, MODIFIED and
+// DELETED as objects change. Deliveries are latest-wins per object: an object
+// that changes several times while the plugin is busy arrives once, at its
+// newest state. After an overflow the host sends a fresh snapshot.
+type WatchEvent struct {
+	Type      string         `json:"type"`
+	UID       string         `json:"uid,omitempty"`
+	Namespace string         `json:"namespace,omitempty"`
+	Name      string         `json:"name,omitempty"`
+	Object    map[string]any `json:"object,omitempty"`
+}
+
+var watchHandlers = map[int64]func(WatchEvent){}
+
+// Watch delivers gvr objects in ns (empty for all) to fn until stop is
+// called. Requires the watch permission on gvr.
+func (k *k8sClient) Watch(gvr, ns string, fn func(WatchEvent)) (stop func(), err error) {
+	return k.WatchIn(Ref{}, gvr, ns, fn)
+}
+
+func (k *k8sClient) WatchIn(ref Ref, gvr, ns string, fn func(WatchEvent)) (stop func(), err error) {
 	var result struct {
-		Error string `json:"error"`
+		WatchID int64 `json:"watchId"`
 	}
-	return unmarshalResponse(resp, &result)
+	if err := call("k8s.watch", map[string]any{"context": ref.Context, "gvr": gvr, "namespace": ns}, &result); err != nil {
+		return nil, err
+	}
+	id := result.WatchID
+	watchHandlers[id] = fn
+	return func() {
+		delete(watchHandlers, id)
+		_ = call("k8s.unwatch", map[string]any{"watchId": id}, nil)
+	}, nil
 }
 
 // --- Storage client ---
@@ -130,14 +180,11 @@ var Storage = &storageClient{}
 type storageClient struct{}
 
 func (s *storageClient) Get(key string) (string, bool, error) {
-	req, _ := json.Marshal(map[string]any{"key": key})
-	resp := internal.Call("storage.get", req)
 	var result struct {
 		Value *string `json:"value"`
 		Found bool    `json:"found"`
-		Error string  `json:"error"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
+	if err := call("storage.get", map[string]any{"key": key}, &result); err != nil {
 		return "", false, err
 	}
 	if result.Value == nil {
@@ -147,33 +194,19 @@ func (s *storageClient) Get(key string) (string, bool, error) {
 }
 
 func (s *storageClient) Set(key, value string) error {
-	req, _ := json.Marshal(map[string]any{"key": key, "value": value})
-	resp := internal.Call("storage.set", req)
-	var result struct {
-		Error string `json:"error"`
-	}
-	return unmarshalResponse(resp, &result)
+	return call("storage.set", map[string]any{"key": key, "value": value}, nil)
 }
 
 func (s *storageClient) Delete(key string) error {
-	req, _ := json.Marshal(map[string]any{"key": key})
-	resp := internal.Call("storage.delete", req)
-	var result struct {
-		Error string `json:"error"`
-	}
-	return unmarshalResponse(resp, &result)
+	return call("storage.delete", map[string]any{"key": key}, nil)
 }
 
 func (s *storageClient) List() ([]string, error) {
-	resp := internal.Call("storage.list", nil)
 	var result struct {
-		Keys  []string `json:"keys"`
-		Error string   `json:"error"`
+		Keys []string `json:"keys"`
 	}
-	if err := unmarshalResponse(resp, &result); err != nil {
-		return nil, err
-	}
-	return result.Keys, nil
+	err := call("storage.list", nil, &result)
+	return result.Keys, err
 }
 
 // --- Logging ---
@@ -187,84 +220,117 @@ func (l *logger) Info(msg string)  { internal.Log(1, msg) }
 func (l *logger) Warn(msg string)  { internal.Log(2, msg) }
 func (l *logger) Error(msg string) { internal.Log(3, msg) }
 
-// --- Shared helper for reading guest memory ---
+// --- Host calls ---
 
-// ReadGuestBytes copies a slice from guest linear memory into a new Go slice.
-func ReadGuestBytes(ptr, length uint32) []byte {
-	if length == 0 {
-		return nil
-	}
-	src := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(ptr))), int(length))
-	out := make([]byte, length)
-	copy(out, src)
-	return out
-}
+// HostError is an error the host returned for a call, such as a missing
+// permission ("method not available: logs.stream") or an API error.
+type HostError struct{ Msg string }
 
-// WriteGuestBytes writes data to the given guest pointer.
-func WriteGuestBytes(ptr uint32, data []byte) {
-	if len(data) == 0 {
-		return
-	}
-	dst := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(ptr))), len(data))
-	copy(dst, data)
-}
+func (e *HostError) Error() string { return e.Msg }
 
-// EnrichDispatch implements the plugin_enrich logic for use by both Go and TinyGo builds.
-// gvrPtr/gvrLen: GVR string in guest memory. objPtr/objLen: JSON object in guest memory.
-// Returns packed (outputPtr << 32 | outputLen).
-func EnrichDispatch(allocFn func(uint32) uint32, gvrPtr, gvrLen, objPtr, objLen uint32) uint64 {
-	if objLen == 0 {
-		return 0
+func call(method string, req any, out any) error {
+	var body []byte
+	if req != nil {
+		var err error
+		if body, err = json.Marshal(req); err != nil {
+			return err
+		}
 	}
-	gvr := string(ReadGuestBytes(gvrPtr, gvrLen))
-	fn, ok := enrichers[gvr]
-	if !ok {
-		// No enricher — echo unchanged
-		out := allocFn(objLen)
-		WriteGuestBytes(out, ReadGuestBytes(objPtr, objLen))
-		return uint64(out)<<32 | uint64(objLen)
-	}
-
-	var obj map[string]any
-	if err := json.Unmarshal(ReadGuestBytes(objPtr, objLen), &obj); err != nil {
-		return 0
-	}
-	enriched := fn(obj)
-	outBytes, err := json.Marshal(enriched)
-	if err != nil {
-		return 0
-	}
-
-	out := allocFn(uint32(len(outBytes)))
-	WriteGuestBytes(out, outBytes)
-	return uint64(out)<<32 | uint64(len(outBytes))
-}
-
-// DispatchOnEvent delivers an event to all registered handlers.
-func DispatchOnEvent(typePtr, typeLen, payloadPtr, payloadLen uint32) {
-	eventType := string(ReadGuestBytes(typePtr, typeLen))
-	payload := ReadGuestBytes(payloadPtr, payloadLen)
-	for _, fn := range eventHandlers[eventType] {
-		fn(payload)
-	}
-}
-
-func unmarshalResponse(resp []byte, out any) error {
+	resp := internal.Call(method, body)
 	if len(resp) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(resp, out); err != nil {
+	var envelope struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(resp, &envelope); err != nil {
 		return err
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(resp, &raw); err == nil {
-		if errMsg, ok := raw["error"].(string); ok && errMsg != "" {
-			return &hostError{msg: errMsg}
-		}
+	if envelope.Error != "" {
+		return &HostError{Msg: envelope.Error}
 	}
-	return nil
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(resp, out)
 }
 
-type hostError struct{ msg string }
+// --- Export implementations, shared by the Go and TinyGo export files ---
 
-func (e *hostError) Error() string { return e.msg }
+func dispatchInit() int32 {
+	for _, fn := range initHandlers {
+		if err := fn(); err != nil {
+			internal.Log(3, "plugin init: "+err.Error())
+			return 1
+		}
+	}
+	return 0
+}
+
+func dispatchEnrich(ptr, length uint32) uint64 {
+	var req EnrichRequest
+	if err := json.Unmarshal(internal.Take(ptr, length), &req); err != nil {
+		internal.Log(3, "enrich: decoding request: "+err.Error())
+		return 0
+	}
+	fn, ok := enrichers[req.GVR]
+	if !ok {
+		return 0
+	}
+	out, err := fn(req)
+	if err != nil {
+		internal.Log(2, "enrich "+req.GVR+": "+err.Error())
+		return 0
+	}
+	if out == nil {
+		return 0
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		internal.Log(3, "enrich: encoding output: "+err.Error())
+		return 0
+	}
+	return internal.Return(raw)
+}
+
+func dispatchEvent(ptr, length uint32) {
+	var ev struct {
+		Event   string          `json:"event"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(internal.Take(ptr, length), &ev); err != nil {
+		internal.Log(3, "event: decoding: "+err.Error())
+		return
+	}
+	if ev.Event == "k8s.watch" {
+		var w struct {
+			WatchID int64 `json:"watchId"`
+			WatchEvent
+		}
+		if err := json.Unmarshal(ev.Payload, &w); err != nil {
+			internal.Log(3, "watch: decoding: "+err.Error())
+			return
+		}
+		if fn, ok := watchHandlers[w.WatchID]; ok {
+			fn(w.WatchEvent)
+		}
+		return
+	}
+	for _, fn := range eventHandlers[ev.Event] {
+		fn(ev.Payload)
+	}
+}
+
+func dispatchCommand(ptr, length uint32) {
+	var req CommandRequest
+	if err := json.Unmarshal(internal.Take(ptr, length), &req); err != nil {
+		internal.Log(3, "command: decoding: "+err.Error())
+		return
+	}
+	fn, ok := commandHandlers[req.ID]
+	if !ok {
+		internal.Log(2, "command "+strconv.Quote(req.ID)+" has no handler")
+		return
+	}
+	fn(req)
+}
