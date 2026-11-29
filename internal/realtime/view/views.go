@@ -325,6 +325,17 @@ type family struct {
 	qNS       map[string]bool
 	sortCheck bool
 	bound     bool
+	// The Stores' statuses as they delivered them with their batches, one
+	// per stores entry.
+	stStatus []realtime.Status
+	// Per Store, the last status with progress (realtime.KeepProgress).
+	stLast []realtime.Status
+	// settled is set once the first load completed and sorter applies;
+	// until then cur is arrival order (realtime.View). It never clears.
+	settled bool
+	nextSeq uint64
+	// The arrival order is known not to match sorter.
+	outOfOrder bool
 
 	// Debug logging only; nil otherwise.
 	d *famDiag
@@ -336,6 +347,9 @@ type family struct {
 	base        *order
 	sortPending int
 	facets      facets
+	// The order in use: arrival until settled, then sorter.
+	cur         sorter
+	provisional bool
 }
 
 func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realtime.Sort, key string) (*family, error) {
@@ -347,7 +361,7 @@ func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realti
 		views: v, key: key, scope: scope, sorter: newSorter(sort), sortID: newSorter(sort).id,
 		cov: cov, releaseCov: releaseCov, members: map[string]*member{},
 		limit: pendingFloor, wake: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{}),
-		rebind: true, scoped: map[string]*realtime.Record{},
+		rebind: true, scoped: map[string]*realtime.Record{}, cur: arrivalSorter(map[string]uint64{}),
 	}
 	f.list.Store(&[]*member{})
 	if v.dbg {
@@ -443,29 +457,39 @@ var pendingFloor = 8192
 type batch struct {
 	gen     int
 	changes []realtime.Change
+	// A status store delivered after the batches before it.
+	store  int
+	status *realtime.Status
 }
 
 type listener struct {
-	f   *family
-	gen int
+	f     *family
+	gen   int
+	store int
 }
 
 func (l listener) OnChanges(changes []realtime.Change) {
+	l.queue(batch{gen: l.gen, changes: slices.Clone(changes)}, len(changes))
+}
+
+func (l listener) OnStatus(s realtime.Status) {
+	l.queue(batch{gen: l.gen, store: l.store, status: &s}, 1)
+}
+
+func (l listener) queue(b batch, n int) {
 	f := l.f
 	f.pendMu.Lock()
 	if l.gen == f.listenGen && !f.resync {
-		f.npending += len(changes)
+		f.npending += n
 		if f.npending > f.limit {
 			f.pending, f.npending, f.resync = nil, 0, true
 		} else {
-			f.pending = append(f.pending, batch{gen: l.gen, changes: slices.Clone(changes)})
+			f.pending = append(f.pending, b)
 		}
 	}
 	f.pendMu.Unlock()
 	f.poke()
 }
-
-func (l listener) OnStatus(realtime.Status) { l.f.poke() }
 
 func (f *family) inScope(r *realtime.Record) bool {
 	if f.covFilter != nil && !f.covFilter[r.Namespace] {
@@ -518,7 +542,12 @@ func (f *family) step() {
 	default:
 		var changes []realtime.Change
 		for _, b := range batches {
-			if b.gen == f.gen {
+			switch {
+			case b.gen != f.gen:
+			case b.status != nil:
+				f.stStatus[b.store] = *b.status
+				realtime.KeepProgress(&f.stLast[b.store], *b.status)
+			default:
 				changes = append(changes, b.changes...)
 			}
 		}
@@ -542,6 +571,11 @@ func (f *family) step() {
 			f.recount(members)
 			s.recounts++
 		}
+	}
+	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
+		// The first load completed: Sort applies, once.
+		f.settled = true
+		f.rebuild(f.scoped, f.sorter, members, "settle")
 	}
 	var t time.Time
 	if f.d != nil {
@@ -596,9 +630,14 @@ func (f *family) bind(rebind bool, members []*member) {
 	f.pendMu.Unlock()
 	gen := f.gen
 	scoped := map[string]*realtime.Record{}
-	for _, st := range f.stores {
-		snap, cancel := st.Subscribe(listener{f: f, gen: gen})
+	f.stStatus = make([]realtime.Status, len(f.stores))
+	f.stLast = make([]realtime.Status, len(f.stores))
+	for i, st := range f.stores {
+		snap, cancel := st.Subscribe(listener{f: f, gen: gen, store: i})
 		f.cancels = append(f.cancels, cancel)
+		// After Subscribe: a later status reaches the listener too.
+		f.stStatus[i] = st.Status()
+		realtime.KeepProgress(&f.stLast[i], f.stStatus[i])
 		for _, r := range snap {
 			if _, dup := scoped[r.UID]; !dup && f.inScope(r) {
 				scoped[r.UID] = r
@@ -606,6 +645,11 @@ func (f *family) bind(rebind bool, members []*member) {
 		}
 	}
 	f.bound = true
+	f.settled = f.settled || realtime.LoadComplete(f.covState, f.stStatus)
+	s := f.sorter
+	if !f.settled {
+		s = f.arrivals(scoped)
+	}
 	var subscribed time.Duration
 	if f.d != nil {
 		subscribed = time.Since(t)
@@ -617,7 +661,27 @@ func (f *family) bind(rebind bool, members []*member) {
 			"cov_state", realtime.StateName(f.covState.Status.State), "partial", f.covState.Partial,
 			"subscribe_ms", realtime.Ms(subscribed))
 	}
-	f.rebuild(scoped, members, "bind")
+	f.rebuild(scoped, s, members, "bind")
+}
+
+// arrivals returns an arrival sorter over scoped: Records that already have
+// a number keep it, the others follow in commit order (Record.Version).
+func (f *family) arrivals(scoped map[string]*realtime.Record) sorter {
+	seq := make(map[string]uint64, len(scoped))
+	var fresh []*realtime.Record
+	for uid, r := range scoped {
+		if n, ok := f.cur.seq[uid]; ok {
+			seq[uid] = n
+		} else {
+			fresh = append(fresh, r)
+		}
+	}
+	slices.SortFunc(fresh, func(a, b *realtime.Record) int { return cmp.Compare(a.Version, b.Version) })
+	for _, r := range fresh {
+		f.nextSeq++
+		seq[r.UID] = f.nextSeq
+	}
+	return arrivalSorter(seq)
 }
 
 func setOf(xs []string) map[string]bool {
@@ -628,9 +692,9 @@ func setOf(xs []string) map[string]bool {
 	return out
 }
 
-// rebuild replaces every order with one computed from scoped, building off
-// the lock and swapping under it. cause is for the debug log.
-func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, cause string) {
+// rebuild replaces every order with one computed from scoped by s, building
+// off the lock and swapping under it. cause is for the debug log.
+func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members []*member, cause string) {
 	var rs rebuildStats
 	var t0, t time.Time
 	if f.d != nil {
@@ -646,15 +710,22 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, 
 	entries := make([]entry, 0, len(scoped))
 	sortPending := 0
 	for _, r := range scoped {
-		entries = append(entries, f.sorter.entry(r))
+		entries = append(entries, s.entry(r))
 		if f.sortIsPending(r) {
 			sortPending++
 		}
 	}
 	lap(&rs.collect)
-	sortEntries(entries, f.sorter)
-	base := newOrder(f.sorter)
+	sortEntries(entries, s)
+	base := newOrder(s)
 	base.build(entries)
+	f.outOfOrder = false
+	if s.seq != nil {
+		for i := 1; i < len(entries) && !f.outOfOrder; i++ {
+			f.outOfOrder = f.sortedAfter(entries[i-1].rec, entries[i].rec)
+		}
+	}
+	provisional := s.seq != nil && f.outOfOrder
 	lap(&rs.sort)
 
 	type built struct {
@@ -667,7 +738,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, 
 		if m.all || m.reqErr != nil {
 			continue
 		}
-		idx, pending := m.filterFrom(chunks, len(entries))
+		idx, pending := m.filterFrom(chunks, len(entries), s)
 		next[m] = built{idx, pending}
 	}
 	lap(&rs.filter)
@@ -683,17 +754,19 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, 
 
 	f.mu.Lock()
 	oldBase := f.base
+	flipped := provisional != f.provisional
 	f.scoped, f.base, f.sortPending = scoped, base, sortPending
+	f.cur, f.provisional = s, provisional
 	f.facets.tables = tables
 	for _, m := range members {
 		switch {
 		case m.reqErr != nil:
 			m.changed = m.changed || !m.built
 		case m.all:
-			m.changed = m.changed || !m.built || !sameRecords(oldBase, base)
+			m.changed = m.changed || !m.built || flipped || !sameRecords(oldBase, base)
 		default:
 			b := next[m]
-			m.changed = m.changed || !m.built || !sameRecords(m.idx, b.idx)
+			m.changed = m.changed || !m.built || flipped || !sameRecords(m.idx, b.idx)
 			m.idx, m.celPending = b.idx, b.pending
 		}
 		m.built = true
@@ -701,6 +774,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, 
 	f.mu.Unlock()
 	if f.d != nil {
 		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", len(keys),
+			"provisional", provisional, "settled", f.settled,
 			"sort_pending", sortPending, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
 			"filter_ms", realtime.Ms(rs.filter), "facets_ms", realtime.Ms(rs.facetTime), "total_ms", realtime.Ms(time.Since(t0)))
 	}
@@ -710,6 +784,10 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, 
 // and a full rebuild, so readers keep the old version until the swap.
 func (f *family) bulk(changes []realtime.Change, members []*member) {
 	scoped := maps.Clone(f.scoped)
+	s := f.cur
+	if s.seq != nil {
+		s = arrivalSorter(maps.Clone(s.seq))
+	}
 	for _, ch := range changes {
 		if ch.Old != nil {
 			delete(scoped, ch.Old.UID)
@@ -721,8 +799,25 @@ func (f *family) bulk(changes []realtime.Change, members []*member) {
 				delete(scoped, ch.New.UID)
 			}
 		}
+		if s.seq == nil {
+			continue
+		}
+		if ch.New != nil && scoped[ch.New.UID] != nil {
+			if _, ok := s.seq[ch.New.UID]; !ok {
+				f.nextSeq++
+				s.seq[ch.New.UID] = f.nextSeq
+			}
+		} else if ch.Old != nil {
+			delete(s.seq, ch.Old.UID)
+		}
 	}
-	f.rebuild(scoped, members, "bulk")
+	f.rebuild(scoped, s, members, "bulk")
+}
+
+// sortedAfter reports whether a sorts after b by the requested sort.
+func (f *family) sortedAfter(a, b *realtime.Record) bool {
+	ea, eb := f.sorter.entry(a), f.sorter.entry(b)
+	return f.sorter.cmp(&ea, &eb) > 0
 }
 
 // apply moves each changed Record to its new place in every order.
@@ -752,13 +847,16 @@ func (f *family) apply(changes []realtime.Change, members []*member) {
 func (f *family) move(old, nw *realtime.Record, members []*member) {
 	var oe, ne entry
 	if old != nil {
-		oe = f.sorter.entry(old)
+		oe = f.cur.entry(old)
 		if f.sortIsPending(old) {
 			f.sortPending--
 		}
 	}
 	if nw != nil {
-		ne = f.sorter.entry(nw)
+		if f.cur.seq != nil {
+			f.arrive(old, nw)
+		}
+		ne = f.cur.entry(nw)
 		f.scoped[nw.UID] = nw
 		if f.sortIsPending(nw) {
 			f.sortPending++
@@ -766,8 +864,17 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 	} else {
 		delete(f.scoped, old.UID)
 	}
-	same := old != nil && nw != nil && f.sorter.sameKey(&oe, &ne)
+	same := old != nil && nw != nil && f.cur.sameKey(&oe, &ne)
 	moveIn(f.base, old != nil, nw != nil, same, &oe, ne)
+	if nw == nil && f.cur.seq != nil {
+		delete(f.cur.seq, old.UID)
+	}
+	if provisional := f.cur.seq != nil && f.outOfOrder; provisional != f.provisional {
+		f.provisional = provisional
+		for _, m := range members {
+			m.changed = m.changed || m.built
+		}
+	}
 	f.facets.update(old, nw)
 	for _, m := range members {
 		switch {
@@ -787,6 +894,24 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 			moveIn(m.idx, om, nm, same, &oe, ne)
 			m.changed = m.changed || om || nm
 		}
+	}
+}
+
+// arrive numbers nw when it is new to the arrival order and notes when that
+// order stops matching sorter: a new row that sorts before the last one, or
+// a row whose sort key changed. f.mu held.
+func (f *family) arrive(old, nw *realtime.Record) {
+	if _, ok := f.cur.seq[nw.UID]; !ok {
+		if last := f.base.last(); last != nil && f.sortedAfter(last.rec, nw) {
+			f.outOfOrder = true
+		}
+		f.nextSeq++
+		f.cur.seq[nw.UID] = f.nextSeq
+		return
+	}
+	if old != nil && f.base.Len() > 1 {
+		eo, en := f.sorter.entry(old), f.sorter.entry(nw)
+		f.outOfOrder = f.outOfOrder || !f.sorter.sameKey(&eo, &en)
 	}
 }
 
@@ -854,7 +979,7 @@ func (f *family) buildNew(members []*member) {
 		if f.d != nil {
 			t = time.Now()
 		}
-		idx, pending := m.filterFrom(parent.blocks, parent.Len())
+		idx, pending := m.filterFrom(parent.blocks, parent.Len(), f.cur)
 		f.mu.Lock()
 		m.idx, m.celPending, m.built, m.changed = idx, pending, true, true
 		f.mu.Unlock()
@@ -890,18 +1015,19 @@ func implies(a, b realtime.Filter) bool {
 // many it notified.
 func (f *family) publish(members []*member) int {
 	worst := realtime.Status{State: realtime.StateLive}
-	for _, s := range f.stores {
-		ss := s.Status()
+	for _, ss := range f.stStatus {
 		if realtime.Worst(worst.State, ss.State) != worst.State {
 			worst = ss
 		}
 	}
+	worst.Loaded, worst.Expected = realtime.LoadProgress(f.stStatus, f.stLast)
 	now := time.Now()
 	var notify []*member
 	f.mu.Lock()
 	for _, m := range members {
 		st := f.statusOf(m, worst)
-		changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced
+		changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced ||
+			st.Loaded != m.status.Loaded || st.Expected != m.status.Expected
 		if changed {
 			if st.State != m.status.State || m.status.Since.IsZero() {
 				st.Since = now

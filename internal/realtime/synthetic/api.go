@@ -1,9 +1,10 @@
 package synthetic
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -76,14 +77,28 @@ func parseContinue(token string) (rv uint64, start int, err error) {
 	return rv, start, nil
 }
 
-// listPage renders one page as an API server's list body.
-func (c *Cluster) listPage(q query, opts metav1.ListOptions) ([]byte, error) {
+// listing is one page of a list, read at one resourceVersion; its objects
+// are rendered only as it is written.
+type listing struct {
+	c    *Cluster
+	q    query
+	objs []object
+	rv   uint64
+	next int
+}
+
+// list reads one page. Like an API server's watch cache, it ignores the
+// limit of a first-page list at resourceVersion "0" and returns every
+// object.
+func (c *Cluster) list(q query, opts metav1.ListOptions) (*listing, error) {
 	start, listRV := 0, uint64(0)
 	if opts.Continue != "" {
 		var err error
 		if listRV, start, err = parseContinue(opts.Continue); err != nil {
 			return nil, err
 		}
+	} else if opts.ResourceVersion == "0" {
+		opts.Limit = 0
 	}
 	objs, rv, next, err := c.page(q, start, int(opts.Limit))
 	if err != nil {
@@ -92,34 +107,49 @@ func (c *Cluster) listPage(q query, opts metav1.ListOptions) ([]byte, error) {
 	if listRV == 0 {
 		listRV = rv
 	}
-	k := kinds[q.kind]
-	b := make([]byte, 0, 1024+len(objs)*8192)
+	return &listing{c: c, q: q, objs: objs, rv: listRV, next: next}, nil
+}
+
+// writeTo writes the page as an API server's list body, rendering one
+// object at a time, so a list of every object never sits in memory.
+func (l *listing) writeTo(w io.Writer) error {
+	k := kinds[l.q.kind]
+	bw := bufio.NewWriterSize(w, 64<<10)
+	b := make([]byte, 0, 16<<10)
 	b = append(b, `{"kind":"`+k.kind+`List","apiVersion":"`+k.apiVersion()+`","metadata":{"resourceVersion":"`...)
-	b = strconv.AppendUint(b, listRV, 10)
+	b = strconv.AppendUint(b, l.rv, 10)
 	b = append(b, '"')
-	if next >= 0 {
+	if l.next >= 0 {
 		b = append(b, `,"continue":"`...)
-		b = strconv.AppendUint(b, listRV, 10)
+		b = strconv.AppendUint(b, l.rv, 10)
 		b = append(b, ':')
-		b = strconv.AppendInt(b, int64(next), 10)
+		b = strconv.AppendInt(b, int64(l.next), 10)
 		b = append(b, '"')
 	}
 	b = append(b, `},"items":[`...)
+	if _, err := bw.Write(b); err != nil {
+		return err
+	}
 	n := 0
-	for _, o := range objs {
-		mark := len(b)
+	for _, o := range l.objs {
+		b = b[:0]
 		if n > 0 {
 			b = append(b, ',')
 		}
 		at := len(b)
-		b = c.render(b, o)
-		if !q.labelsMatch(b[at:]) {
-			b = b[:mark]
+		b = l.c.render(b, o)
+		if !l.q.labelsMatch(b[at:]) {
 			continue
 		}
 		n++
+		if _, err := bw.Write(b); err != nil {
+			return err
+		}
 	}
-	return append(b, "]}"...), nil
+	if _, err := bw.WriteString("]}"); err != nil {
+		return err
+	}
+	return bw.Flush()
 }
 
 // labelsMatch reports whether a rendered object carries the query's labels.
@@ -139,12 +169,15 @@ func (q query) labelsMatch(rendered []byte) bool {
 }
 
 func (a api) List(_ context.Context, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
-	body, err := a.c.listPage(a.q, opts)
+	l, err := a.c.list(a.q, opts)
 	if err != nil {
 		return metav1.ListMeta{}, err
 	}
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() { pw.CloseWithError(l.writeTo(pw)) }()
 	k := kinds[a.q.kind]
-	return source.DecodeList(bytes.NewReader(body), k.apiVersion(), k.kind, each)
+	return source.DecodeList(pr, k.apiVersion(), k.kind, each)
 }
 
 func (a api) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {

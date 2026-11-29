@@ -207,6 +207,9 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	namespaced, known := s.deps.Info.Namespaced(sc.Context, sc.GVR)
 	if !known {
+		if !s.deps.Info.Discovered(sc.Context, sc.GVR) {
+			return nil, nil, "", realtime.Status{State: realtime.StateSyncing, Message: "Waiting for API discovery"}
+		}
 		return nil, nil, "", realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}
 	}
 	if !namespaced {
@@ -614,6 +617,14 @@ func (s sinkOf) SetStatus(status realtime.Status) {
 	st.commitMu.Lock()
 	defer st.commitMu.Unlock()
 	st.mu.Lock()
+	expected := status.Expected
+	status.Loaded, status.Expected = 0, 0
+	if st.replacing {
+		status.Loaded = int64(len(st.seen))
+		if expected > 0 {
+			status.Expected = max(expected, status.Loaded)
+		}
+	}
 	st.status = status
 	e := st.event(nil, &status)
 	st.mu.Unlock()

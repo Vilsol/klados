@@ -2,7 +2,7 @@ import {Code, ConnectError} from "@connectrpc/connect";
 import {afterEach, describe, expect, it} from "vitest";
 import {ErrorCode, SourceState, SubKind} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
-import {type ListQuery, ViewStore} from "../view-store.svelte";
+import {type ListQuery, SETTLE_MS, ViewStore} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {ScriptedView, row, rows} from "./scripted-view";
 
@@ -219,6 +219,9 @@ describe("ViewStore", () => {
     await flush(env.scheduler);
     expect(env.store.connection).toBe("reconnecting");
     expect(env.store.listStatus.phase).toBe("reconnecting");
+    // Drawn, and dimmed, only once it held (a quick reconnect never flashes).
+    expect(env.store.stale).toBe(false);
+    await env.scheduler.advance(SETTLE_MS);
     expect(env.store.stale).toBe(true);
     await env.scheduler.advance(1_000);
     const next = await env.server.session(1);
@@ -292,5 +295,125 @@ describe("ViewStore", () => {
     await flush(env.scheduler);
     expect(env.store.error?.message).toBe("views");
     expect(env.session.of("openView")).toHaveLength(2);
+  });
+
+  describe("while a list loads", () => {
+    const status = (env: {session: FakeSession; view: ScriptedView}, state: SourceState, extra: {message?: string; loaded?: number; expected?: number; queryRev?: number} = {}) => {
+      env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: extra.queryRev ?? 1, state, message: extra.message ?? "", loaded: extra.loaded ?? 0, expected: extra.expected ?? 0}});
+    };
+
+    it("shows syncing, never the empty message, until the view is live", async () => {
+      const env = await setup([]);
+      expect(env.store.body).toBe("skeleton");
+      expect(env.store.shownStatus.phase).toBe("syncing");
+      status(env, SourceState.SYNCING);
+      env.view.push();
+      await flush(env.scheduler);
+      await env.scheduler.advance(10 * SETTLE_MS);
+      expect([env.store.body, env.store.loaded, env.store.total]).toEqual(["skeleton", true, 0]);
+      status(env, SourceState.LIVE);
+      await flush(env.scheduler);
+      expect(env.store.body).toBe("empty");
+    });
+
+    it("draws nothing for a state that is replaced within the settle time, and errors at once", async () => {
+      const env = await setup([]);
+      const seen = new Set<string>();
+      const sample = () => seen.add(`${env.store.shownStatus.phase}/${env.store.body}`);
+      status(env, SourceState.UNSUPPORTED, {message: "unknown resource core.v1.pods"});
+      env.view.push();
+      await flush(env.scheduler);
+      sample();
+      await env.scheduler.advance(SETTLE_MS - 50);
+      sample();
+      status(env, SourceState.SYNCING);
+      await flush(env.scheduler);
+      await env.scheduler.advance(SETTLE_MS);
+      sample();
+      expect([...seen]).toEqual(["syncing/skeleton"]);
+
+      status(env, SourceState.FORBIDDEN);
+      await flush(env.scheduler);
+      expect(env.store.body).toBe("skeleton");
+      await env.scheduler.advance(SETTLE_MS);
+      expect([env.store.shownStatus.phase, env.store.body]).toEqual(["forbidden", "status"]);
+
+      status(env, SourceState.INVALID_QUERY, {message: "undeclared reference to 'x'"});
+      await flush(env.scheduler);
+      expect([env.store.shownStatus.phase, env.store.body]).toEqual(["invalid-query", "status"]);
+    });
+
+    it("shows a filter's empty answer on a loaded list without a skeleton in between", async () => {
+      const env = await setup(rows(5));
+      env.view.push();
+      status(env, SourceState.LIVE);
+      await flush(env.scheduler);
+      expect(env.store.body).toBe("rows");
+      env.store.update(query({terms: [{field: 1, value: "nothing", negated: false}]}));
+      await env.session.waitFor("updateView");
+      env.view.rows = [];
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.store.body).toBe("empty");
+    });
+
+    it("reports load progress and the provisional order, and when the sort is applied", async () => {
+      const env = await setup(rows(3));
+      status(env, SourceState.SYNCING, {loaded: 3, expected: 1159});
+      env.view.provisional = true;
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.store.shownStatus).toMatchObject({label: `Syncing 3 of ${(1159).toLocaleString()}`, progress: 3 / 1159});
+      expect([env.store.provisional, env.store.sortApplied]).toEqual([true, 0]);
+      env.view.rows = [...env.view.rows].reverse();
+      env.view.provisional = false;
+      env.view.push();
+      status(env, SourceState.LIVE);
+      await flush(env.scheduler);
+      expect([env.store.provisional, env.store.sortApplied, env.store.shownStatus.phase]).toEqual([false, 1, "live"]);
+
+      // A new query that starts out sorted is no re-sort.
+      env.store.update(query({sort: {columnId: "Name", descending: true}}));
+      await env.session.waitFor("updateView");
+      env.view.provisional = true;
+      env.view.push();
+      await flush(env.scheduler);
+      env.store.update(query({sort: {columnId: "Name", descending: false}}));
+      await env.session.waitFor("updateView", 2);
+      env.view.provisional = false;
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.store.sortApplied).toBe(1);
+    });
+
+    it("anchors the pinned row, also at the top of the list, and only while it is on screen", async () => {
+      const env = await setup(rows(50));
+      env.view.push();
+      await flush(env.scheduler);
+      // Like ViewTable's pin, the index follows the shift.
+      let pinned = 3;
+      env.store.setPin(() => pinned);
+      const shifts: number[] = [];
+      env.store.onAnchorShift((n) => {
+        shifts.push(n);
+        pinned += n;
+      });
+      await scrollTo(env, 0, 10);
+      expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({offset: 0, anchorUid: "uid-0000003", anchorIndex: 3});
+
+      env.view.rows = [...rows(2, "new"), ...env.view.rows];
+      env.view.push();
+      await flush(env.scheduler);
+      expect(shifts).toEqual([2]);
+      expect(env.store.rowAt(5)?.uid).toBe("uid-0000003");
+      const sent = env.session.of("setWindow").length;
+
+      // Off screen: the first visible row anchors instead.
+      pinned = 40;
+      env.store.pinChanged();
+      env.scheduler.runFrames();
+      await env.session.waitFor("setWindow", sent + 1);
+      expect(env.session.of("setWindow").at(-1)?.window?.anchorUid).toBe("uid-0000000");
+    });
   });
 });

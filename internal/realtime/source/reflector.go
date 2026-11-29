@@ -29,23 +29,30 @@ type Options struct {
 	ResetAfter time.Duration
 	// How often a list-only API (no watch verb) is listed again.
 	PollInterval time.Duration
-	// Stream initial lists through a watch with sendInitialEvents when the
-	// API server supports it; otherwise list in pages.
+	// Stream initial lists through a watch with sendInitialEvents
+	// (WatchList) when the API server supports it. Off by default: the
+	// initial snapshot is then a LIST with resourceVersion "0", which the
+	// API server answers from its watch cache without waiting for etcd and
+	// gzip-compresses, and the watch starts from its resourceVersion. A
+	// WatchList snapshot is consistent (as fresh as etcd) but waits for the
+	// watch cache to catch up first, and watch responses are never
+	// compressed (docs/REALTIME_REDESIGN.md, section 5.5).
 	WatchList bool
 	// How often a syncing Source reports its progress.
 	ProgressInterval time.Duration
-	// Page size of paginated lists.
+	// Page size of a polling Source's lists. (The reflector's own lists ask
+	// for client-go's default of 500; a resourceVersion "0" list served from
+	// the watch cache ignores it.)
 	PageSize int64
 }
 
 // DefaultOptions are the reflector's own defaults (800 ms doubling to 30 s,
-// reset after 2 minutes), with WatchList on.
+// reset after 2 minutes), with WatchList off.
 func DefaultOptions() Options {
 	return Options{
 		Backoff:          wait.Backoff{Duration: 800 * time.Millisecond, Factor: 2, Jitter: 1, Steps: math.MaxInt32, Cap: 30 * time.Second},
 		ResetAfter:       2 * time.Minute,
 		PollInterval:     30 * time.Second,
-		WatchList:        true,
 		ProgressInterval: time.Second,
 		PageSize:         500,
 	}
@@ -324,6 +331,7 @@ type health struct {
 	cur          realtime.Status
 	snapshot     bool
 	synced       int
+	expected     int64
 	lastProgress time.Time
 }
 
@@ -337,7 +345,7 @@ func (h *health) setLocked(state realtime.SourceState, msg string) {
 	if h.cur.State == state && h.cur.Message == msg {
 		return
 	}
-	h.cur = realtime.Status{State: state, Message: msg, Synced: h.synced, Since: time.Now()}
+	h.cur = realtime.Status{State: state, Message: msg, Synced: h.synced, Expected: h.expected, Since: time.Now()}
 	h.sink.SetStatus(h.cur)
 }
 
@@ -355,7 +363,7 @@ func (h *health) cycle() {
 func (h *health) begin() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.snapshot, h.synced, h.lastProgress = true, 0, time.Now()
+	h.snapshot, h.synced, h.expected, h.lastProgress = true, 0, 0, time.Now()
 }
 
 func (h *health) upserted() {
@@ -368,12 +376,29 @@ func (h *health) upserted() {
 	if h.synced%256 != 0 || time.Since(h.lastProgress) < h.interval {
 		return
 	}
+	h.progressLocked()
+}
+
+// paged takes a list page's remainingItemCount: the snapshot then expects
+// what it has plus what remains, reported with each page. Servers send it on
+// paginated lists only (not from the watch cache, not with selectors).
+func (h *health) paged(remaining *int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.snapshot || remaining == nil || *remaining < 0 {
+		return
+	}
+	h.expected = int64(h.synced) + *remaining
+	h.progressLocked()
+}
+
+func (h *health) progressLocked() {
 	h.lastProgress = time.Now()
 	state := realtime.StateSyncing
 	if h.everLive {
 		state = realtime.StateRelisting
 	}
-	h.cur = realtime.Status{State: state, Synced: h.synced, Since: h.cur.Since}
+	h.cur = realtime.Status{State: state, Synced: h.synced, Expected: h.expected, Since: h.cur.Since}
 	h.sink.SetStatus(h.cur)
 }
 
@@ -480,12 +505,19 @@ func (lw *listerWatcher) upsert(u *unstructured.Unstructured) {
 // listPage is api.List, measured into a page line while debug logging is on.
 func (lw *listerWatcher) listPage(ctx context.Context, api API, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
 	if lw.d == nil {
-		return api.List(ctx, opts, each)
+		meta, err := api.List(ctx, opts, each)
+		if err == nil && meta.Continue != "" {
+			lw.h.paged(meta.RemainingItemCount)
+		}
+		return meta, err
 	}
 	st := &reqStats{}
 	t := time.Now()
 	meta, err := api.List(withReqStats(ctx, st), opts, each)
 	lw.d.pageDone(st, st.ttfb, time.Since(t), meta.Continue != "", meta.RemainingItemCount, meta.ResourceVersion, err)
+	if err == nil && meta.Continue != "" {
+		lw.h.paged(meta.RemainingItemCount)
+	}
 	return meta, err
 }
 
@@ -512,7 +544,7 @@ func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 		lw.sink.BeginReplace()
 		lw.h.begin()
 		if lw.d != nil {
-			lw.d.begin("paged", opts.ResourceVersion, string(opts.ResourceVersionMatch), opts.Limit)
+			lw.d.begin("list", opts.ResourceVersion, string(opts.ResourceVersionMatch), opts.Limit)
 		}
 	}
 	meta, err := lw.listPage(ctx, api, opts, func(u *unstructured.Unstructured) {

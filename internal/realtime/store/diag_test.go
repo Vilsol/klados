@@ -54,10 +54,13 @@ func TestDebugLogOfASecretLoad(t *testing.T) {
 		return &resource.Descriptor{Columns: []resource.Column{{Name: "Name", Expr: "metadata.name"}, {Name: "Missing", Expr: "spec.nothing"}}}
 	}})
 	api := realtimetest.NewSecretAPI(t)
+	// SecretAPI answers every watch with the initial events of a WatchList.
+	opts := source.DefaultOptions()
+	opts.WatchList = true
 	stores := store.New(ctx, store.Config{
 		Info:      realtimetest.NewClusterInfo(),
 		Projector: proj,
-		Sources:   source.NewFactory(api.Connector(), source.DefaultOptions(), nil),
+		Sources:   source.NewFactory(api.Connector(), opts, nil),
 		Budget:    -1,
 	})
 	t.Cleanup(stores.Close)

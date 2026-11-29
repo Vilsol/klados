@@ -64,7 +64,7 @@
     namespaces?: string[];
     clusterScoped?: boolean;
     client?: RealtimeClient;
-    scheduler?: Pick<Scheduler, "frame">;
+    scheduler?: Pick<Scheduler, "frame" | "setTimeout">;
     searchDebounceMs?: number;
     selectedUid?: string | null;
     onselect?: (row: Row, fetchObject: () => Promise<K8sObject | undefined>) => void;
@@ -109,7 +109,24 @@
   const isPod = $derived(gvr === "core.v1.pods");
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
-  const status = $derived(store.listStatus);
+  const status = $derived(store.shownStatus);
+  const sortName = $derived(columns.sort ? (columns.visible.find((c) => c.id === columns.sort?.columnId)?.name ?? columns.sort.columnId) : "namespace and name");
+
+  // "Sorted" for a moment once the requested sort replaces the load order.
+  let sortCue = $state(false);
+  let lastSortApplied = untrack(() => store.sortApplied);
+  $effect(() => {
+    const n = store.sortApplied;
+    if (n === lastSortApplied) {
+      return;
+    }
+    lastSortApplied = n;
+    sortCue = true;
+    const t = setTimeout(() => {
+      sortCue = false;
+    }, 2500);
+    return () => clearTimeout(t);
+  });
 
   onMount(() => {
     const id = setInterval(() => {
@@ -390,6 +407,11 @@
     <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
     <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
     <ViewStatusChip {status} />
+    {#if store.provisional && store.total > 0}
+      <span class="text-xs text-muted italic" data-provisional title="Rows are shown in the order they load, so new ones only appear below. Sorted by {sortName} when loading finishes.">in load order</span>
+    {:else if sortCue}
+      <span class="text-xs text-accent" data-sort-applied>sorted by {sortName}</span>
+    {/if}
     <span class="sr-only" role="status" aria-live="polite">{announcement}</span>
     <div class="relative">
       <button

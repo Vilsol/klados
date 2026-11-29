@@ -179,3 +179,44 @@ func TestFamilyOutlivesItsLastReferenceByTheGrace(t *testing.T) {
 	releaseAgain()
 	realtimetest.Eventually(t, "family closed after the grace", func() bool { return family() == nil })
 }
+
+// A burst past the bulk threshold during the first load is rebuilt in one
+// go, and still lands in arrival order below the rows already shown.
+func TestBurstDuringTheLoadKeepsArrivalOrder(t *testing.T) {
+	old := bulkFloor
+	bulkFloor = 1
+	t.Cleanup(func() { bulkFloor = old })
+	f := fixture(t)
+	cluster, _ := f.Acquire(realtimetest.Key(""))
+	q := realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n", Descending: true}}
+	v, _ := f.View(q)
+	f.Push(realtimetest.Key(""), func(s realtime.Sink) {
+		s.BeginReplace()
+		s.Upsert(realtimetest.Obj("first", "a", "a", "1", 0))
+	})
+	want := []string{"first"}
+	realtimetest.Eventually(t, "first row", func() bool { return v.Get("first") != nil })
+	f.Push(realtimetest.Key(""), func(s realtime.Sink) {
+		for i := range 40 {
+			u := fmt.Sprintf("u%02d", 39-i)
+			s.Upsert(realtimetest.Obj(u, "b", u, "1", int64(i)))
+			want = append(want, u)
+		}
+	})
+	window := func() []string {
+		var out []string
+		for _, r := range v.Window(realtime.WindowRequest{Limit: 100}).Records {
+			out = append(out, r.UID)
+		}
+		return out
+	}
+	realtimetest.Eventually(t, "arrival order", func() bool { return slices.Equal(window(), want) })
+	testza.AssertTrue(t, v.Window(realtime.WindowRequest{Limit: 1}).Provisional)
+	f.Push(realtimetest.Key(""), func(s realtime.Sink) {
+		s.EndReplace("1")
+		s.SetStatus(realtime.Status{State: realtime.StateLive})
+	})
+	realtimetest.Eventually(t, "sorted", func() bool {
+		return slices.Equal(window(), realtimetest.Expect(cluster, want, q, nil)) && !v.Window(realtime.WindowRequest{Limit: 1}).Provisional
+	})
+}

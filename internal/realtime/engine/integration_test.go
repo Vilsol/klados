@@ -170,9 +170,10 @@ func TestASessionThatStopsAckingStallsNothing(t *testing.T) {
 	s := newStack(t, small())
 	stuck := s.dial(false, 1)
 	stuck.open(1, podsQuery(), 500)
-	// Control messages still flow: it learns the view is live, though the
-	// one window its credit allowed may predate the data.
-	stuck.wait(1, "status", live)
+	// Control messages still flow, but LIVE waits with the rows it vouches
+	// for (proto ViewStatus), and the one window its credit allowed may
+	// predate them.
+	stuck.wait(1, "status", func(v *view) bool { return v.state != kladosv1.SourceState_SOURCE_STATE_UNSPECIFIED })
 
 	healthy := s.dial(true, 0)
 	healthy.open(1, podsQuery(), 500)
@@ -198,7 +199,7 @@ func TestASessionThatStopsAckingStallsNothing(t *testing.T) {
 	testza.AssertEqual(t, 1, data, "no data past the credit")
 
 	stuck.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Ack{Ack: &kladosv1.Ack{AppliedSeq: stuck.lastSeqLocked()}}})
-	stuck.wait(1, "one fresh state once it acks again", func(v *view) bool { return v.total == 119 })
+	stuck.wait(1, "one fresh state once it acks again", func(v *view) bool { return v.total == 119 && live(v) })
 }
 
 func (c *client) lastSeqLocked() uint64 {

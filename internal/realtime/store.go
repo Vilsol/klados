@@ -29,7 +29,9 @@ type Source interface {
 	// Run fills sink until ctx is cancelled. It reports health through
 	// sink.SetStatus rather than returning errors; it returns only after ctx
 	// is done, and never calls sink after returning. All Sink calls come from
-	// the goroutine running Run.
+	// the goroutine running Run, in the order the data arrived: a list's
+	// items and a watch's events reach Upsert and Delete in the order the
+	// server sent them, however many goroutines decode them.
 	Run(ctx context.Context, sink Sink)
 }
 
@@ -45,6 +47,12 @@ type SourceFactory func(key SourceKey) (Source, error)
 // A snapshot streams: BeginReplace, any number of Upserts, EndReplace. The
 // Store never needs the whole list in memory, and Records upserted during an
 // open snapshot are visible at once (progressive first paint, section 5.1).
+//
+// Order: the Store commits Upserts and Deletes in the order they were called
+// (across objects too, not only per object), and listeners see the changes
+// in that order, batch after batch and within a batch. Together with the
+// Source rule this is arrival order end to end: the first load of a kind
+// appears in the order the server lists it.
 type Sink interface {
 	// BeginReplace opens a snapshot. A BeginReplace while one is open
 	// restarts it.
@@ -66,7 +74,10 @@ type Sink interface {
 	// SetStatus publishes the Source's health. The Store reports the last
 	// status set, except StateTooLarge, which the Store sets itself, and
 	// reports it only once every Sink call made before it is committed: a
-	// LIVE after a snapshot means the snapshot is visible.
+	// LIVE after a snapshot means the snapshot is visible. While a snapshot
+	// is open, the Store sets Loaded to the distinct objects upserted since
+	// BeginReplace and keeps the Source's Expected (raised to Loaded if
+	// below it); otherwise it sets both to 0.
 	SetStatus(Status)
 }
 
@@ -96,6 +107,11 @@ type ClusterInfo interface {
 	// Namespaced reports whether gvr is namespaced; known is false when
 	// discovery has no entry for it (yet).
 	Namespaced(context, gvr string) (namespaced, known bool)
+	// Discovered reports whether discovery of context has finished for
+	// gvr's group and version, so that a gvr Namespaced does not know is
+	// not served. False until the first discovery of the context completes,
+	// and while discovery of that group and version keeps failing.
+	Discovered(context, gvr string) bool
 	// ListAccess reports where the user may list gvr.
 	ListAccess(context, gvr string) ListAccess
 	// OnChange calls fn after discovery or permissions of context change.
@@ -139,7 +155,8 @@ type Stores interface {
 	// AcquireScope resolves s to the Stores that cover it and keeps that
 	// answer current (Coverage). The policy, all from ClusterInfo and the
 	// set of warm Stores:
-	//   - Unknown GVR: no Stores, StateUnsupported; re-resolved when
+	//   - Unknown GVR: no Stores; StateSyncing while ClusterInfo.Discovered
+	//     is false, StateUnsupported once it is true; re-resolved when
 	//     ClusterInfo changes.
 	//   - Cluster-scoped kind: the one cluster-wide Store.
 	//   - Any namespace selection, no field selector: a warm (Lookup)
@@ -183,9 +200,10 @@ type CoverageState struct {
 	// namespaces (no cluster-wide list permission)". The consumer reports
 	// StatePartial with this message while its Stores are otherwise LIVE.
 	Partial string
-	// Set when the Coverage itself has a state (StateUnsupported for an
-	// unknown GVR); zero otherwise, and consumers take the worst state of
-	// the Stores.
+	// Set when the Coverage itself has a state (StateSyncing for a GVR
+	// discovery has not reached yet, StateUnsupported for one it finished
+	// without); zero otherwise, and consumers take the worst state of the
+	// Stores.
 	Status Status
 }
 
@@ -201,7 +219,8 @@ type Store interface {
 	// Subscribe registers l and returns the Store's contents at that instant,
 	// atomically: every commit after the snapshot reaches l, none before it
 	// does. The snapshot is in no particular order; the caller owns the
-	// slice.
+	// slice. Versions are taken at commit, so sorting it by Record.Version
+	// gives the order of each Record's commit.
 	Subscribe(l StoreListener) (snapshot []*Record, cancel func())
 }
 

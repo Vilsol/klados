@@ -44,12 +44,13 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		helm.VirtualGVR: {Namespaced: true, Backing: "core.v1.secrets"},
 	})
 	conn := mgr.RealtimeConnector()
+	settings := cfg.RealtimeSettings()
 	opts := source.DefaultOptions()
+	opts.WatchList = settings.WatchList
 	sources := source.NewFactory(conn, opts, map[string]realtime.SourceFactory{
 		helm.VirtualGVR: helm.SourceFactory(conn, opts),
 	})
 	reg := deps.Resource.Registry()
-	settings := cfg.RealtimeSettings()
 	enrichment := deps.Plugin.Enrichment()
 	eng := engine.New(ctx, engine.Config{
 		Info:    info,

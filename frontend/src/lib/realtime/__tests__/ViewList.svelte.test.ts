@@ -4,6 +4,7 @@ import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
 import {FacetRequest_Kind, FilterTerm_Field, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
+import {SETTLE_MS} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {ScriptedView, rows} from "./scripted-view";
 
@@ -213,6 +214,7 @@ describe("ViewList", () => {
 
     env.session.end(new ConnectError("dropped", Code.Unavailable));
     await flush(env.scheduler);
+    await env.scheduler.advance(SETTLE_MS);
     expect(env.container.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("reconnecting");
     expect(env.container.querySelector("[data-dimmed=true]")).not.toBeNull();
     expect(screenY(env, "uid-0001202")).toBe(before);
@@ -223,6 +225,7 @@ describe("ViewList", () => {
     await next.waitFor("openView");
     const view = new ScriptedView(next, next.of("openView")[0]?.viewId ?? 0, [...rows(4, "away"), ...rows(3_000)]);
     view.push();
+    next.send({case: "viewStatus", value: {viewId: view.viewId, queryRev: 1, state: SourceState.LIVE}});
     await flush(env.scheduler);
     expect(screenY(env, "uid-0001202")).toBe(before);
     expect(env.container.querySelector("[data-dimmed=true]")).toBeNull();
@@ -233,6 +236,7 @@ describe("ViewList", () => {
     const status = async (state: SourceState, message = "") => {
       env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: 1, state, message}});
       await flush(env.scheduler);
+      await env.scheduler.advance(SETTLE_MS);
     };
     const phase = () => env.container.querySelector("[data-phase]")?.getAttribute("data-phase");
     const panel = () => env.container.querySelector("[data-status-message]")?.textContent ?? "";
@@ -396,5 +400,131 @@ describe("ViewList", () => {
     await fireEvent.keyDown(env.grid, {key: " "});
     await flush(env.scheduler);
     expect(rowEl(env, "uid-0000099")?.querySelector("[role=checkbox]")?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  // The server side of these is the View's provisional order and the
+  // Session's status ordering (internal/realtime); here the scripted view
+  // plays it: rows in arrival order with provisional_order set, statuses
+  // after their rows, the sort applied in one state at the end.
+  describe("a slow load", () => {
+    const status = (env: Env, state: SourceState, extra: {loaded?: number; expected?: number; message?: string} = {}) =>
+      env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: 1, state, message: extra.message ?? "", loaded: extra.loaded ?? 0, expected: extra.expected ?? 0}});
+
+    function hover(env: Env, index: number) {
+      env.grid.dispatchEvent(new MouseEvent("pointermove", {bubbles: true, clientY: index * ROW + ROW / 2}));
+    }
+
+    /** Screen positions of every rendered row. */
+    function positions(env: Env): Map<string, number> {
+      const out = new Map<string, number>();
+      for (const el of env.container.querySelectorAll<HTMLElement>("[data-uid]")) {
+        out.set(el.dataset.uid ?? "", top(el) - env.grid.scrollTop);
+      }
+      return out;
+    }
+
+    function noAlarm(env: Env) {
+      expect(env.container.textContent).not.toMatch(/No resources found|Unsupported/);
+      expect(env.container.querySelector("[data-status-message]")).toBeNull();
+      expect(env.container.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("syncing");
+    }
+
+    it("never shows the empty message or a passing status while it syncs", async () => {
+      const env = await mount(0);
+      status(env, SourceState.UNSUPPORTED, {message: "unknown resource core.v1.pods"});
+      await flush(env.scheduler);
+      noAlarm(env);
+      await env.scheduler.advance(SETTLE_MS / 2);
+      status(env, SourceState.SYNCING);
+      for (let i = 0; i < 20; i++) {
+        env.view.push();
+        await flush(env.scheduler);
+        await env.scheduler.advance(500);
+        noAlarm(env);
+        expect(env.container.querySelector("[data-skeleton]")).not.toBeNull();
+      }
+      env.view.rows = rows(3);
+      env.view.push();
+      status(env, SourceState.SYNCING, {loaded: 3, expected: 10});
+      await flush(env.scheduler);
+      noAlarm(env);
+      expect(env.container.querySelector("[data-phase]")?.textContent).toMatch(/Syncing 3 of 10/);
+      expect(rowEl(env, "uid-0000000")).not.toBeNull();
+    });
+
+    it("only appends below the rows shown, opens the row clicked, then sorts once keeping the hovered row in place", async () => {
+      const env = await mount(0);
+      env.view.provisional = true;
+      status(env, SourceState.SYNCING);
+      hover(env, 6);
+      for (let batch = 1; batch <= 6; batch++) {
+        const before = positions(env);
+        env.view.rows = rows(batch * 10);
+        env.view.push();
+        status(env, SourceState.SYNCING, {loaded: batch * 10, expected: 60});
+        await flush(env.scheduler);
+        for (const [uid, y] of before) {
+          expect(positions(env).get(uid)).toBe(y);
+        }
+        noAlarm(env);
+        expect(env.container.querySelector("[data-provisional]")).not.toBeNull();
+        if (batch === 2) {
+          const target = rowEl(env, "uid-0000004");
+          if (!target) {
+            throw new Error("row 4 not rendered");
+          }
+          await fireEvent.click(target);
+          expect(env.onselect).toHaveBeenLastCalledWith(expect.objectContaining({uid: "uid-0000004"}), expect.any(Function));
+        }
+      }
+      expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({anchorUid: "uid-0000006", anchorIndex: 6});
+      expect(screenY(env, "uid-0000006")).toBe(6 * ROW);
+
+      // The load completes: the requested sort (newest first here) in one state, then LIVE.
+      env.view.rows = [...env.view.rows].reverse();
+      env.view.provisional = false;
+      env.view.push();
+      status(env, SourceState.LIVE);
+      await flush(env.scheduler);
+      expect(screenY(env, "uid-0000006")).toBe(6 * ROW);
+      expect(rowEl(env, "uid-0000006")?.getAttribute("aria-rowindex")).toBe(String(53 + 2));
+      expect(env.container.querySelector("[data-provisional]")).toBeNull();
+      expect(env.container.querySelector("[data-sort-applied]")).not.toBeNull();
+      expect(env.container.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("live");
+    });
+
+    it("keeps the focused row in place for keyboard users, also at the top", async () => {
+      const env = await mount(50);
+      env.grid.focus();
+      for (let i = 0; i < 4; i++) {
+        await fireEvent.keyDown(env.grid, {key: "ArrowDown"});
+      }
+      await flush(env.scheduler);
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({anchorUid: "uid-0000004", anchorIndex: 4});
+      env.view.rows = [...rows(3, "new"), ...env.view.rows];
+      env.view.push();
+      await flush(env.scheduler);
+      expect(screenY(env, "uid-0000004")).toBe(4 * ROW);
+      const active = env.grid.getAttribute("aria-activedescendant") ?? "";
+      expect(document.getElementById(active)?.dataset.uid).toBe("uid-0000004");
+    });
+
+    it("does not hold the list off its top for a row that was only clicked", async () => {
+      const env = await mount(50);
+      const row = rowEl(env, "uid-0000004");
+      if (!row) {
+        throw new Error("row 4 not rendered");
+      }
+      await fireEvent.pointerDown(row);
+      await fireEvent.click(row);
+      await flush(env.scheduler);
+      env.view.rows = [...rows(3, "new"), ...env.view.rows];
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.grid.scrollTop).toBe(0);
+      expect(screenY(env, "new-0000000")).toBe(0);
+    });
   });
 });

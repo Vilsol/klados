@@ -88,8 +88,69 @@
   const layout = $derived(scrollLayout(total, rowHeight, viewport, scrollCap));
   const range = $derived(visibleRange(total, rowHeight, viewport, virtualTop));
   const indices = $derived(Array.from({length: range.count}, (_, i) => range.first + i));
-  const status = $derived(store.listStatus);
+  const status = $derived(store.shownStatus);
   const dimmed = $derived(store.stale);
+
+  // The row to keep in place while rows move above it or the sort is applied:
+  // the one under the pointer, else the active row while the grid has focus
+  // and was last moved by the keyboard (a click's focus outlives the pointer
+  // and would hold the list off its top), else the selected row on screen.
+  let pointerY: number | undefined;
+  let focused = false;
+  let keyboard = false;
+
+  function pinIndex(): number | undefined {
+    if (pointerY !== undefined) {
+      const i = Math.floor((pointerY + virtualTop) / rowHeight);
+      return i < total ? i : undefined;
+    }
+    if (focused && keyboard && store.rowAt(activeIndex)) {
+      return activeIndex;
+    }
+    if (selectedRow) {
+      return indices.find((i) => {
+        const row = store.rowAt(i);
+        return row !== undefined && selectedRow(row);
+      });
+    }
+    return undefined;
+  }
+
+  onMount(() => {
+    store.setPin(pinIndex);
+    return () => store.setPin(undefined);
+  });
+
+  function onPointerMove(e: PointerEvent) {
+    const el = scrollEl;
+    if (!el) {
+      return;
+    }
+    const y = e.clientY - el.getBoundingClientRect().top - (headerEl?.offsetHeight ?? 0);
+    pointerY = y >= 0 && y < viewport ? y : undefined;
+    store.pinChanged();
+  }
+
+  function onPointerLeave() {
+    pointerY = undefined;
+    store.pinChanged();
+  }
+
+  // A short highlight on the sorted column when the requested sort is applied at the end of a load.
+  let sortFlash = $state(false);
+  let lastSortApplied = untrack(() => store.sortApplied);
+  $effect(() => {
+    const n = store.sortApplied;
+    if (n === lastSortApplied) {
+      return;
+    }
+    lastSortApplied = n;
+    sortFlash = true;
+    const t = setTimeout(() => {
+      sortFlash = false;
+    }, 1500);
+    return () => clearTimeout(t);
+  });
 
   function measure() {
     if (!scrollEl) {
@@ -219,6 +280,8 @@
       return;
     }
     activeIndex = Math.min(total - 1, Math.max(0, index));
+    keyboard = true;
+    store.pinChanged();
     const top = activeIndex * rowHeight;
     if (top < virtualTop) {
       pendingVirtual = top;
@@ -380,6 +443,7 @@
 </script>
 
 {#snippet headerCell(col: ViewColumn, isLast: boolean)}
+  {@const sorted = sort?.columnId === col.id}
   <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={ariaSort(col.id)}>
     <!-- div rather than button: native drag-and-drop does not start from a <button>. -->
     <div
@@ -388,14 +452,17 @@
       onclick={() => toggleSort(col.id)}
       onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.id); } }}
       oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, id: col.id, name: col.name}; }}
-      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full cursor-grab active:cursor-grabbing select-none {compact ? 'py-1' : 'py-2'}"
+      class="flex items-center gap-1 px-1 hover:text-fg transition-colors duration-700 text-left w-full cursor-grab active:cursor-grabbing select-none
+        {compact ? 'py-1' : 'py-2'} {sorted && sortFlash ? 'text-accent' : ''}"
+      title={sorted && store.provisional ? `Rows are in load order; sorted by ${col.name} when loading finishes` : undefined}
+      data-sort-pending={sorted && store.provisional ? "" : undefined}
     >
       {col.name}
-      {#if sort?.columnId === col.id}
+      {#if sort && sorted}
         {#if sort.descending}
-          <ArrowDown size={10} />
+          <ArrowDown size={10} class={store.provisional ? "opacity-40" : ""} />
         {:else}
-          <ArrowUp size={10} />
+          <ArrowUp size={10} class={store.provisional ? "opacity-40" : ""} />
         {/if}
       {:else}
         <ArrowUpDown size={10} class="opacity-30" />
@@ -457,6 +524,11 @@
     tabindex="0"
     onscroll={onScroll}
     onkeydown={onKeydown}
+    onpointermove={onPointerMove}
+    onpointerleave={onPointerLeave}
+    onpointerdown={() => { keyboard = false; }}
+    onfocusin={() => { focused = true; store.pinChanged(); }}
+    onfocusout={() => { focused = false; store.pinChanged(); }}
   >
     <div
       bind:this={headerEl}
@@ -488,20 +560,20 @@
       </div>
     </div>
 
-    {#if total === 0 && status.blocking}
+    {#if store.body === "status"}
       <div class="flex flex-col items-center justify-center py-12 gap-2" role="row" aria-rowindex={2}>
         <div role="gridcell" class="text-sm text-muted text-center max-w-md" data-status-message>
           <div class="font-medium text-fg">{status.label}</div>
           {#if status.message}<div>{status.message}</div>{/if}
         </div>
       </div>
-    {:else if total === 0 && !store.loaded}
+    {:else if store.body === "skeleton"}
       <div class="relative" style="height: {8 * rowHeight}px">
         {#each Array(8) as _, i}
           {@render skeletonRow(i, i * rowHeight)}
         {/each}
       </div>
-    {:else if total === 0}
+    {:else if store.body === "empty"}
       <div class="flex flex-col items-center justify-center py-12 gap-3" role="row" aria-rowindex={2}>
         <div role="gridcell" class="text-sm text-muted">{emptyMessage}</div>
         {#if emptyAction}

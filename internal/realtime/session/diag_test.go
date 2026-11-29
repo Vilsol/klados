@@ -80,8 +80,8 @@ func TestDebugLogFollowsAView(t *testing.T) {
 	testza.AssertTrue(t, slices.Contains(welcome.GetFeatures(), session.FeatureDebugLog))
 
 	c.send(openView(3, "pods", 0, 10))
-	c.next()
 	testza.AssertEqual(t, 10, len(c.next().GetWindowState().GetRows()))
+	testza.AssertNotNil(t, c.next().GetViewStatus())
 	// Out of credit: changes wait for the ack.
 	view.Set(recs(20, 2)...)
 	time.Sleep(30 * time.Millisecond)

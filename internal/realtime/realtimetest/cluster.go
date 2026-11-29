@@ -29,18 +29,36 @@ func Obj(uid, namespace, name, rv string, n int64) *unstructured.Unstructured {
 
 // ClusterInfo is a scriptable realtime.ClusterInfo. GVRs are namespaced and
 // listable cluster-wide unless set otherwise; GVRs starting with "unknown."
-// are not in discovery.
+// are not in discovery. Discovery has finished for every context unless
+// SetDiscovering says otherwise.
 type ClusterInfo struct {
-	mu         sync.Mutex
-	cluster    map[string]bool
-	access     map[string]realtime.ListAccess
-	changes    fanout[string]
-	namespaced map[string]bool
-	learned    map[string]bool
+	mu          sync.Mutex
+	cluster     map[string]bool
+	access      map[string]realtime.ListAccess
+	changes     fanout[string]
+	namespaced  map[string]bool
+	learned     map[string]bool
+	discovering map[string]bool
 }
 
 func NewClusterInfo() *ClusterInfo {
-	return &ClusterInfo{cluster: map[string]bool{}, access: map[string]realtime.ListAccess{}, namespaced: map[string]bool{}, learned: map[string]bool{}}
+	return &ClusterInfo{cluster: map[string]bool{}, access: map[string]realtime.ListAccess{}, namespaced: map[string]bool{},
+		learned: map[string]bool{}, discovering: map[string]bool{}}
+}
+
+// SetDiscovering marks discovery of context as still running (or finished)
+// and announces the change.
+func (c *ClusterInfo) SetDiscovering(context string, running bool) {
+	c.mu.Lock()
+	c.discovering[context] = running
+	c.mu.Unlock()
+	c.changes.Publish(context)
+}
+
+func (c *ClusterInfo) Discovered(context, _ string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.discovering[context]
 }
 
 var _ realtime.ClusterInfo = (*ClusterInfo)(nil)

@@ -15,7 +15,7 @@ import {
   type WindowInit,
 } from "./client";
 import {type Shown, ViewDiag, visibleChange} from "./diag";
-import {type ListStatus, listStatus} from "./list-status";
+import {type ListPhase, type ListStatus, listStatus} from "./list-status";
 import type {FilterTermInit} from "./search";
 import {WindowModel} from "./window-model";
 
@@ -88,9 +88,28 @@ function sameWindow(a: RequestedWindow | undefined, b: RequestedWindow): boolean
 
 export interface ViewStoreOptions {
   client: RealtimeClient;
-  /** SetWindow is sent from animation frames; tests pass FakeScheduler. */
-  scheduler?: Pick<Scheduler, "frame">;
+  /** SetWindow is sent from animation frames, statuses settle on timers; tests pass FakeScheduler. */
+  scheduler?: Pick<Scheduler, "frame" | "setTimeout">;
 }
+
+/** How long a status must hold before the list draws it, unless it is drawn at once. */
+export const SETTLE_MS = 400;
+
+/**
+ * Drawn at once: the way towards rows and the rows' own health, and errors
+ * the user has to act on (a failed view, a refused connection, a query that
+ * does not compile). Everything else (connecting, reconnecting, relisting,
+ * forbidden, unsupported, too large, a retrying error, disconnected) is drawn
+ * only once it has held for SETTLE_MS, so a state that is about to change is
+ * never put on screen.
+ */
+const AT_ONCE = new Set<ListPhase>(["syncing", "computing", "live", "partial", "polling", "failed", "invalid-query"]);
+
+const LIVE_PHASES = new Set<ListPhase>(["live", "partial", "polling"]);
+/** A list that completed a load stays known through these; its empty message stays too. */
+const KNOWN_PHASES = new Set<ListPhase>(["relisting", "reconnecting", "disconnected", "error"]);
+
+const PLACEHOLDER: ListStatus = {phase: "syncing", label: "Syncing…", message: "", stale: false, blocking: false};
 
 export class ViewStore {
   /** Rows matching the query. */
@@ -113,9 +132,21 @@ export class ViewStore {
   scopeKey = $state("");
   /** Bumped when a query change moves the window back to the top; the list scrolls with it. */
   positionRev = $state(0);
+  /** The status the list draws: listStatus once it settled (SETTLE_MS), or at once for the phases in AT_ONCE. */
+  shownStatus = $state.raw<ListStatus>(PLACEHOLDER);
+  /** What the list body draws. "empty" only once the current query is live with no rows. */
+  body = $state<Shown>("skeleton");
+  /** The rows are in load order, not the requested sort: the first load still runs (WindowState.provisional_order). */
+  provisional = $state(false);
+  /** Bumped when the requested sort was applied at the end of a load. */
+  sortApplied = $state(0);
 
   readonly #client: RealtimeClient;
-  readonly #scheduler: Pick<Scheduler, "frame">;
+  readonly #scheduler: Pick<Scheduler, "frame" | "setTimeout">;
+  #settle: {phase: ListPhase; cancel: () => void} | undefined;
+  /** A load of the current scope completed: its rows are known even while a relist or reconnect runs. */
+  #scopeLoaded = false;
+  #pin: (() => number | undefined) | undefined;
   readonly #model = new WindowModel();
   readonly #shiftListeners = new Set<(rows: number) => void>();
   readonly #revQueries = new Map<number, ListQuery>();
@@ -144,7 +175,24 @@ export class ViewStore {
 
   /** True while the rows on screen may not be what the server has now. */
   get stale(): boolean {
-    return this.listStatus.stale || this.pendingQuery;
+    return this.shownStatus.stale || this.pendingQuery;
+  }
+
+  /**
+   * pin returns the index of the row to keep in place on screen while rows
+   * move (the hovered, focused or selected row), or undefined; it is read
+   * when a window is requested. Without a pin the first visible row anchors
+   * once the list is scrolled.
+   */
+  setPin(pin: (() => number | undefined) | undefined): void {
+    this.#pin = pin;
+  }
+
+  /** The pinned row may have changed; the window follows on the next frame. */
+  pinChanged(): void {
+    if (this.#pin) {
+      this.#scheduleWindow();
+    }
   }
 
   get maxWindowRows(): number {
@@ -186,7 +234,7 @@ export class ViewStore {
       this.connection = this.#client.state;
       this.#unsubscribeState = this.#client.onState((s) => {
         this.connection = s;
-        this.#noteDisplay();
+        this.#refresh();
       });
     }
     this.#query = query;
@@ -201,7 +249,7 @@ export class ViewStore {
         reset: () => this.#onReset(),
         status: (s) => {
           this.status = s;
-          this.#noteDisplay();
+          this.#refresh();
         },
         window: (w) => this.#onWindow(w),
         error: (e) => this.#onError(e),
@@ -216,6 +264,7 @@ export class ViewStore {
     this.pendingQuery = true;
     this.loaded = false;
     this.#startDiag("reopened");
+    this.#refresh();
   }
 
   /** Replaces the query. Anything but a change of cells starts again from the top. */
@@ -249,6 +298,7 @@ export class ViewStore {
     this.#setRev(handle.queryRev, query);
     this.pendingQuery = true;
     this.#startDiag("query_changed");
+    this.#refresh();
   }
 
   /** The list's visible rows changed; the window follows on the next animation frame. */
@@ -277,6 +327,8 @@ export class ViewStore {
     this.#unsubscribeState?.();
     this.#unsubscribeState = undefined;
     this.#shiftListeners.clear();
+    this.#settle?.cancel();
+    this.#settle = undefined;
   }
 
   resolveKeys(offset = 0, limit = 0): Promise<ObjectKey[]> {
@@ -302,6 +354,9 @@ export class ViewStore {
     this.#revQueries.set(rev, query);
     this.queryRev = rev;
     this.matchKey = matchKey(query);
+    if (this.scopeKey !== scopeKey(query)) {
+      this.#scopeLoaded = false;
+    }
     this.scopeKey = scopeKey(query);
   }
 
@@ -326,7 +381,12 @@ export class ViewStore {
     const limit = Math.min(max, viewport.first - offset + visible + overscan);
     let anchorUid = "";
     let anchorIndex = 0;
-    if (viewport.first > 0) {
+    const pinned = this.#pin?.();
+    const pinnedRow = pinned !== undefined && pinned >= viewport.first && pinned < viewport.first + visible ? this.rowAt(pinned) : undefined;
+    if (pinned !== undefined && pinnedRow) {
+      anchorUid = pinnedRow.uid;
+      anchorIndex = pinned;
+    } else if (viewport.first > 0) {
       for (let i = viewport.first; i < viewport.first + visible; i++) {
         const row = this.rowAt(i);
         if (row) {
@@ -383,20 +443,67 @@ export class ViewStore {
     return out;
   }
 
-  /** What ViewTable's body shows for this state, for the debug log. */
+  /** Brings shownStatus and body up to date with the view's state. */
+  #refresh(): void {
+    const raw = this.listStatus;
+    const own = this.status?.queryRev === this.queryRev;
+    if (own && LIVE_PHASES.has(raw.phase)) {
+      this.#scopeLoaded = true;
+    }
+    if (AT_ONCE.has(raw.phase) || raw.phase === this.shownStatus.phase) {
+      this.#settle?.cancel();
+      this.#settle = undefined;
+      this.shownStatus = raw;
+    } else if (this.#settle?.phase !== raw.phase) {
+      this.#settle?.cancel();
+      const phase = raw.phase;
+      this.#settle = {
+        phase,
+        cancel: this.#scheduler.setTimeout(() => {
+          this.#settle = undefined;
+          const now = this.listStatus;
+          if (now.phase === phase) {
+            this.shownStatus = now;
+          }
+          this.#refresh();
+        }, SETTLE_MS),
+      };
+    }
+    this.body = this.#bodyNow();
+    this.#noteDisplay();
+  }
+
+  #bodyNow(): Shown {
+    if (this.total > 0) {
+      return "rows";
+    }
+    if (this.shownStatus.blocking) {
+      return "status";
+    }
+    return this.loaded && this.#knownEmpty() ? "empty" : "skeleton";
+  }
+
+  /** The current query has no rows, as opposed to none having arrived yet. */
+  #knownEmpty(): boolean {
+    if (this.status?.queryRev !== this.queryRev) {
+      // A new query over a scope that already loaded: its window is the answer.
+      return this.#scopeLoaded;
+    }
+    const phase = this.listStatus.phase;
+    return LIVE_PHASES.has(phase) || (this.#scopeLoaded && KNOWN_PHASES.has(phase));
+  }
+
+  /** What the list draws, for the debug log. */
   #noteDisplay(): void {
     const diag = this.#diag;
     if (!diag || !this.#client.debugLog) {
       return;
     }
-    const ls = this.listStatus;
-    let shown: Shown = "rows";
-    if (this.total === 0) {
-      shown = ls.blocking ? "status" : this.loaded ? "empty" : "skeleton";
-    }
-    diag.display(shown, ls.label, ls.message, ls.phase);
-    if ((ls.phase === "live" || ls.phase === "partial" || ls.phase === "polling") && this.status?.queryRev === diag.rev) {
-      diag.reachedLive(ls.phase);
+    const ls = this.shownStatus;
+    diag.display(this.body, ls.label, ls.message, ls.phase);
+    const raw = this.listStatus;
+    if (LIVE_PHASES.has(raw.phase) && this.status?.queryRev === diag.rev) {
+      diag.reachedLive(raw.phase);
     }
   }
 
@@ -404,9 +511,15 @@ export class ViewStore {
     const stale = this.#stale;
     const diag = this.#client.debugLog && this.#diag?.rev === state.queryRev ? this.#diag : undefined;
     const seen = diag ? this.#visibleUids() : undefined;
+    const sameRev = state.queryRev === this.#model.queryRev;
+    const resorted = sameRev && this.provisional && !state.provisionalOrder;
     const result = this.#model.apply(state);
     if (!result.applied) {
       return;
+    }
+    this.provisional = state.provisionalOrder;
+    if (resorted) {
+      this.sortApplied++;
     }
     let shift = result.scrollRows;
     if (stale && state.anchorRowId !== 0) {
@@ -459,14 +572,15 @@ export class ViewStore {
     if (diag && seen) {
       // After the anchor shift: these are the rows the list now shows.
       const after = this.#visibleUids();
-      diag.window(state.total, visibleChange(seen, after), after.some((u) => u !== undefined), (cb) => this.#scheduler.frame(cb));
-      this.#noteDisplay();
+      diag.window(state.total, visibleChange(seen, after), after.some((u) => u !== undefined), (cb) => this.#scheduler.frame(cb), resorted);
     }
+    this.#refresh();
+    // The row under the pointer may be another one now (the pinned row went).
+    this.pinChanged();
   }
 
   #onError(error: SubError): void {
     this.#dead = true;
-    this.#noteDisplay();
     // A view that exhausted its row ids is closed by the server and reopened
     // by the client (section 7.8); once, so a Session at its view limit does not loop.
     if (error.code === ErrorCode.RESOURCE_EXHAUSTED && this.loaded && !this.#reopened && this.#query) {
@@ -476,5 +590,6 @@ export class ViewStore {
       return;
     }
     this.error = error;
+    this.#refresh();
   }
 }

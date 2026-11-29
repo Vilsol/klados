@@ -13,6 +13,10 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
+// discoveryPending is the SYNCING message of a scope whose kind
+// discovery has not reached yet.
+const discoveryPending = "Waiting for API discovery"
+
 // resolution is the answer of resolveScope.
 type resolution struct {
 	keys    []realtime.SourceKey
@@ -38,6 +42,9 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 	}
 	namespaced, known := s.cfg.Info.Namespaced(sc.Context, sc.GVR)
 	if !known {
+		if !s.cfg.Info.Discovered(sc.Context, sc.GVR) {
+			return resolution{status: realtime.Status{State: realtime.StateSyncing, Message: discoveryPending}, why: "discovery_pending"}
+		}
 		return resolution{status: realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}, why: "not_in_discovery"}
 	}
 	if !namespaced {

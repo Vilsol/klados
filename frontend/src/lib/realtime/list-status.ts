@@ -30,6 +30,8 @@ export interface ListStatus {
   stale: boolean;
   /** The view can show no rows until something changes (permissions, budget, query). */
   blocking: boolean;
+  /** Share of the load done, 0 to 1, when the server knows how many objects the load brings. */
+  progress?: number;
 }
 
 const COMPUTING = /^computing (\d+) rows?$/;
@@ -76,7 +78,20 @@ export function listStatus(
       if (computing !== undefined) {
         return {phase: "computing", label: `Computing ${computing.toLocaleString()} rows…`, message: "Evaluating the filter for every object", stale: false, blocking: false};
       }
-      const label = status.synced > 0 ? `Syncing ${status.synced.toLocaleString()} objects…` : "Syncing…";
+      // An older server sends only synced; expected 0 means the size is not known.
+      const loaded = status.loaded || status.synced;
+      if (status.expected > 0) {
+        const done = Math.min(loaded, status.expected);
+        return {
+          phase: "syncing",
+          label: `Syncing ${done.toLocaleString()} of ${status.expected.toLocaleString()}`,
+          message: m || `${done.toLocaleString()} of ${status.expected.toLocaleString()} objects loaded`,
+          stale: false,
+          blocking: false,
+          progress: done / status.expected,
+        };
+      }
+      const label = loaded > 0 ? `Syncing ${loaded.toLocaleString()} objects…` : "Syncing…";
       return {phase: "syncing", label, message: m, stale: false, blocking: false};
     }
     case SourceState.LIVE:

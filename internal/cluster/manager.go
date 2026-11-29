@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/sasha-s/go-deadlock"
 	"os"
@@ -111,7 +112,12 @@ type Manager struct {
 	config              *config.Config
 	ctx                 context.Context
 	discoveredResources map[string][]APIResource
-	discoveryInFlight   map[string]bool
+	// A context is in discoveryFailed once a discovery round finished for
+	// it, with the group/versions ("core.v1", "metrics.k8s.io.v1beta1")
+	// that round could not read; kinds of other group/versions that
+	// discovery does not list are not served.
+	discoveryFailed   map[string]map[string]bool
+	discoveryInFlight map[string]bool
 	connecting          map[string]*connectCall
 	onConnect           []func(string)
 	onDisconnect        []func(string)
@@ -131,6 +137,7 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		config:              cfg,
 		ctx:                 ctx,
 		discoveredResources: map[string][]APIResource{},
+		discoveryFailed:     map[string]map[string]bool{},
 		discoveryInFlight:   map[string]bool{},
 		connecting:          map[string]*connectCall{},
 		qps:                 DefaultQPS,
@@ -851,10 +858,42 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 		m.discoveredResources = map[string][]APIResource{}
 	}
 	m.discoveredResources[contextName] = primary
+	if failed, ok := discoveryFailures(err); ok {
+		if m.discoveryFailed == nil {
+			m.discoveryFailed = map[string]map[string]bool{}
+		}
+		m.discoveryFailed[contextName] = failed
+	}
 	m.mu.Unlock()
 	m.infoChanged(contextName)
 
 	return primary, err
+}
+
+// discoveryFailures reads the group/versions a discovery round could not
+// read from its error; ok is false when the error does not say which (the
+// round then does not count as finished).
+func discoveryFailures(err error) (map[string]bool, bool) {
+	failed := map[string]bool{}
+	if err == nil {
+		return failed, true
+	}
+	var groups *discovery.ErrGroupDiscoveryFailed
+	if !errors.As(err, &groups) {
+		return nil, false
+	}
+	for gv := range groups.Groups {
+		failed[groupVersionKey(gv.Group, gv.Version)] = true
+	}
+	return failed, true
+}
+
+// groupVersionKey is the group/version prefix of a dot-separated GVR.
+func groupVersionKey(group, version string) string {
+	if group == "" {
+		group = "core"
+	}
+	return group + "." + version
 }
 
 // HasScaleSubresource returns true when the given GVR declared a scale

@@ -13,6 +13,15 @@ type Status struct {
 	Message string
 	// Objects received so far while syncing.
 	Synced int
+	// Progress of a Store's open snapshot (a first load or a relist), set
+	// by the Store on every status it publishes while one is open: Loaded is
+	// how many distinct objects the snapshot has delivered so far, all of
+	// them committed when the status arrives; Expected is how many the
+	// server announced in all, 0 when not known, and never below Loaded when
+	// known. Both are 0 when no snapshot is open. A Source sets Expected and
+	// leaves Loaded to the Store (see Sink.SetStatus).
+	Loaded   int64
+	Expected int64
 	// When State was entered.
 	Since time.Time
 }
@@ -65,6 +74,62 @@ func Worst(a, b SourceState) SourceState {
 		return b
 	}
 	return a
+}
+
+// LoadComplete reports whether the first load of a View over cov, whose
+// Stores last reported stores (one per cov.Stores entry), has completed:
+// the Coverage has Stores and no state of its own, every Store has loaded
+// (Live, Polling, Relisting) or cannot load until something changes
+// (Forbidden, Unsupported, TooLarge), and at least one has loaded. Syncing,
+// Error and Disconnected Stores are still loading: they retry.
+func LoadComplete(cov CoverageState, stores []Status) bool {
+	if cov.Status.State != StateUnspecified || len(stores) == 0 {
+		return false
+	}
+	loaded := false
+	for _, s := range stores {
+		switch s.State {
+		case StateLive, StatePolling, StateRelisting:
+			loaded = true
+		case StateForbidden, StateUnsupported, StateTooLarge:
+		default:
+			return false
+		}
+	}
+	return loaded
+}
+
+// LoadProgress sums the progress of a View's Stores: Expected is 0 when a
+// Store that is still loading does not know its own. A Store reports no
+// progress once its snapshot closed (Status.Loaded); last, when not nil,
+// holds per Store the last status that had progress (see KeepProgress), and
+// such a Store counts as complete at that size.
+func LoadProgress(stores, last []Status) (loaded, expected int64) {
+	known := true
+	for i, s := range stores {
+		loading := s.State == StateSyncing || s.State == StateUnspecified || s.State == StateError || s.State == StateDisconnected
+		if s.Loaded == 0 && s.Expected == 0 && !loading && i < len(last) {
+			loaded += last[i].Loaded
+			expected += last[i].Loaded
+			continue
+		}
+		loaded += s.Loaded
+		expected += s.Expected
+		if s.Expected == 0 && loading {
+			known = false
+		}
+	}
+	if !known {
+		expected = 0
+	}
+	return loaded, expected
+}
+
+// KeepProgress updates *last with s when s carries progress.
+func KeepProgress(last *Status, s Status) {
+	if s.Loaded > 0 || s.Expected > 0 {
+		*last = s
+	}
 }
 
 // Query is what a View indexes. Column ids are not part of it: Rows read
@@ -135,6 +200,30 @@ type Views interface {
 // matching the filter and sorts last, and the View reports StateSyncing with
 // a message until none are pending. Filter terms run on Record fields; the
 // filter's namespaces include Coverage.Filter.
+//
+// Status follows each Store's statuses in the order the Store delivered them
+// with its batches (StoreListener): the View reports a Store's state only
+// once it has applied every batch that Store committed before it, so a Live
+// View already holds the rows that made its Stores Live. Loaded and Expected
+// are LoadProgress over the Stores.
+//
+// Provisional order (section 6.8): until the first load completes
+// (LoadComplete over the Coverage and its Stores' statuses), rows are in
+// arrival order, whatever Sort says. The Records the View holds when it
+// binds come first, in commit order (Record.Version, see Store.Subscribe),
+// which is the order a View that saw them arrive shows while none of them
+// has changed since; every Record the View
+// sees for the first time after that goes after all of them, in the order
+// its Stores delivered them (interleaved as delivered when several Stores
+// feed it). A Record keeps its place while it changes; one that leaves
+// closes its gap. New rows therefore only ever land below every row already
+// in the order. When the first load completes, Sort is applied once, in the
+// same Version that clears WindowResult.Provisional, and the View never
+// returns to arrival order: later relists, Coverage changes and Store
+// restarts move rows by Sort. A View whose Stores have all loaded when it is
+// created (a second window on a warm list, a new sort or filter over warm
+// Stores) is in Sort order from its first Version. A sort or filter change
+// during the load is a View of its own and follows the same rules.
 type View interface {
 	// Version increases only when the View's result changes: the order, the
 	// total, or any matching Record. Batches that touch no matching Record
@@ -188,6 +277,11 @@ type WindowResult struct {
 	Records []*Record
 	// The anchor actually used; empty when unanchored.
 	AnchorUID string
+	// Provisional is set while the order is arrival order and may differ
+	// from Sort (see View). False means Records are in Sort order: arrival
+	// order that happens to equal Sort (already sorted arrivals, such as the
+	// default sort over one Store) is not provisional.
+	Provisional bool
 }
 
 type ObjectKey struct {

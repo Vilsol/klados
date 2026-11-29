@@ -116,12 +116,25 @@ func (s *sink) EndReplace(string) {
 	})
 }
 
+// progress is Status.Loaded and Expected for a status set while a snapshot
+// with loaded objects is open, or not.
+func progress(open bool, loaded int, expected int64) (int64, int64) {
+	if !open {
+		return 0, 0
+	}
+	if expected > 0 {
+		expected = max(expected, int64(loaded))
+	}
+	return int64(loaded), expected
+}
+
 func (s *sink) SetStatus(status realtime.Status) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stale() {
 		return
 	}
+	status.Loaded, status.Expected = progress(s.open, len(s.seen), status.Expected)
 	st := s.st
 	st.barrier(func(t *tx) {
 		if st.status.State == realtime.StateTooLarge {

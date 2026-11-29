@@ -170,6 +170,8 @@ func (c *fakeCluster) list(_ context.Context, opts metav1.ListOptions) (runtime.
 	if c.pageLimit > 0 && opts.Limit > 0 && start+c.pageLimit < end {
 		end = start + c.pageLimit
 		list.SetContinue(strconv.Itoa(end))
+		remaining := int64(len(uids) - end)
+		list.SetRemainingItemCount(&remaining)
 	}
 	for _, uid := range uids[start:end] {
 		list.Items = append(list.Items, *c.objs[uid].DeepCopy())

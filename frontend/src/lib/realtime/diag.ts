@@ -76,6 +76,8 @@ export class ViewDiag {
   private insertedAbove = 0;
   private moved = 0;
   private replaced = 0;
+  private resorts = 0;
+  private resortMoved = 0;
   private shown: string | undefined;
   private shownAt = 0;
   private displays = 0;
@@ -94,14 +96,22 @@ export class ViewDiag {
     diagLog(msg, {...this.ids(), rev: this.rev, since_open_ms: this.since(), ...attrs});
   }
 
-  /** One applied WindowState; frame runs a callback after the next paint. */
-  window(total: number, change: VisibleChange | undefined, rowsOnScreen: boolean, frame: (cb: () => void) => void): void {
+  /**
+   * One applied WindowState; frame runs a callback after the next paint.
+   * resorted marks the one state that applied the requested sort at the end
+   * of a load: its moves are counted apart (resorts, resort_moved), not as
+   * disturbances of the load.
+   */
+  window(total: number, change: VisibleChange | undefined, rowsOnScreen: boolean, frame: (cb: () => void) => void, resorted = false): void {
     this.updates++;
     const loading = this.live < 0;
-    if (loading) {
+    if (resorted) {
+      this.resorts++;
+      this.resortMoved += change?.moved ?? 0;
+    } else if (loading) {
       this.loadingUpdates++;
     }
-    if (change && (change.moved > 0 || change.insertedAbove > 0 || change.replaced)) {
+    if (!resorted && change && (change.moved > 0 || change.insertedAbove > 0 || change.replaced)) {
       this.disturbed++;
       if (loading) {
         this.loadingDisturbed++;
@@ -169,6 +179,8 @@ export class ViewDiag {
       inserted_above: this.insertedAbove,
       moved: this.moved,
       replaced: this.replaced,
+      resorts: this.resorts,
+      resort_moved: this.resortMoved,
       displays: this.displays,
     };
   }

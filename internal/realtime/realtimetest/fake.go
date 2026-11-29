@@ -85,9 +85,10 @@ func (v *Views) Acquire(_ context.Context, q realtime.Query) (realtime.View, fun
 type View struct {
 	windows atomic.Int64
 	mu      sync.Mutex
-	records []*realtime.Record
-	status  realtime.Status
-	version uint64
+	records     []*realtime.Record
+	status      realtime.Status
+	provisional bool
+	version     uint64
 	subs    map[int]func()
 	nextSub int
 }
@@ -111,6 +112,18 @@ func (v *View) Set(records ...*realtime.Record) {
 func (v *View) SetStatus(st realtime.Status) {
 	v.mu.Lock()
 	v.status = st
+	v.version++
+	subs := v.callbacks()
+	v.mu.Unlock()
+	for _, fn := range subs {
+		fn()
+	}
+}
+
+// SetProvisional sets WindowResult.Provisional and notifies subscribers.
+func (v *View) SetProvisional(p bool) {
+	v.mu.Lock()
+	v.provisional = p
 	v.version++
 	subs := v.callbacks()
 	v.mu.Unlock()
@@ -153,7 +166,7 @@ func (v *View) Window(req realtime.WindowRequest) realtime.WindowResult {
 	v.windows.Add(1)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	res := realtime.WindowResult{Version: v.version, Total: len(v.records), Offset: req.Offset}
+	res := realtime.WindowResult{Version: v.version, Total: len(v.records), Offset: req.Offset, Provisional: v.provisional}
 	for _, a := range req.Anchors {
 		i := slices.IndexFunc(v.records, func(r *realtime.Record) bool { return r.UID == a.UID })
 		if i >= 0 {

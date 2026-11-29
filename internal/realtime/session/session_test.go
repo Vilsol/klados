@@ -239,11 +239,12 @@ func TestViewWindowState(t *testing.T) {
 	c.hello(0)
 
 	c.send(openView(7, "pods", 2, 3))
+	// LIVE follows the rows it vouches for.
+	ws := c.next().GetWindowState()
 	st := c.next().GetViewStatus()
 	testza.AssertEqual(t, uint32(7), st.GetViewId())
 	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_LIVE, st.GetState())
 
-	ws := c.next().GetWindowState()
 	testza.AssertEqual(t, uint32(10), ws.GetTotal())
 	testza.AssertEqual(t, uint32(2), ws.GetOffset())
 	testza.AssertEqual(t, []uint32{1, 2, 3}, ws.GetRowIds())
@@ -288,8 +289,8 @@ func TestUpdateViewResendsRows(t *testing.T) {
 	c := dial(t, realtime.Backend{Views: views}, testConfig())
 	c.hello(0)
 	c.send(openView(1, "pods", 0, 10))
-	c.next()
 	testza.AssertEqual(t, []uint32{1, 2, 3}, c.next().GetWindowState().GetRowIds())
+	c.next()
 
 	update := func(rev uint32) {
 		c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdateView{UpdateView: &kladosv1.UpdateView{
@@ -297,9 +298,9 @@ func TestUpdateViewResendsRows(t *testing.T) {
 		}}})
 	}
 	update(2)
+	ws := c.next().GetWindowState()
 	st := c.next().GetViewStatus()
 	testza.AssertEqual(t, uint32(2), st.GetQueryRev())
-	ws := c.next().GetWindowState()
 	testza.AssertEqual(t, uint32(2), ws.GetQueryRev())
 	testza.AssertEqual(t, []uint32{4, 5}, ws.GetRowIds())
 	testza.AssertEqual(t, 2, len(ws.GetRows()))
@@ -322,8 +323,8 @@ func TestAnchoredWindowFollowsRow(t *testing.T) {
 		ViewId: 1, QueryRev: 1, Query: &kladosv1.ViewQuery{Gvr: "pods"},
 		Window: &kladosv1.Window{Offset: 8, Limit: 5, AnchorUid: "uid-010", AnchorIndex: 10},
 	}}})
-	c.next()
 	ws := c.next().GetWindowState()
+	c.next()
 	testza.AssertEqual(t, uint32(8), ws.GetOffset())
 	anchor := ws.GetAnchorRowId()
 	testza.AssertEqual(t, "uid-010", ws.GetRows()[2].GetUid())
@@ -350,6 +351,76 @@ func TestAnchoredWindowFollowsRow(t *testing.T) {
 	testza.AssertEqual(t, uint32(10), ws.GetOffset())
 }
 
+// A status that says the rows are complete never overtakes them: while the
+// client is out of credit LIVE waits with the rows, other states go at once.
+func TestCompleteStatusFollowsTheRowsItVouchesFor(t *testing.T) {
+	views := realtimetest.NewViews()
+	view := views.View("pods")
+	view.SetStatus(realtime.Status{State: realtime.StateSyncing})
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(1)
+	c.send(openView(1, "pods", 0, 10))
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_SYNCING, c.next().GetViewStatus().GetState())
+	testza.AssertEqual(t, uint32(0), c.next().GetWindowState().GetTotal())
+
+	// Out of credit now. A status that is not about completeness goes out.
+	view.SetStatus(realtime.Status{State: realtime.StateError, Message: "retrying"})
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_ERROR, c.next().GetViewStatus().GetState())
+
+	view.Set(recs(3, 1)...)
+	view.SetStatus(realtime.Status{State: realtime.StateLive})
+	c.quiet(50 * time.Millisecond)
+	c.ack()
+	ws := c.next().GetWindowState()
+	testza.AssertEqual(t, uint32(3), ws.GetTotal())
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_LIVE, c.next().GetViewStatus().GetState())
+	c.ack()
+
+	// With credit, in the same flush: the rows first.
+	view.SetStatus(realtime.Status{State: realtime.StateSyncing})
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_SYNCING, c.next().GetViewStatus().GetState())
+	view.Set(recs(5, 1)...)
+	view.SetStatus(realtime.Status{State: realtime.StateLive})
+	for {
+		msg := c.next()
+		if st := msg.GetViewStatus(); st != nil {
+			t.Fatalf("status %v before the rows", st.GetState())
+		}
+		if msg.GetWindowState().GetTotal() == 5 {
+			break
+		}
+	}
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_LIVE, c.next().GetViewStatus().GetState())
+}
+
+func TestProvisionalOrderAndProgressReachTheClient(t *testing.T) {
+	views := realtimetest.NewViews()
+	view := views.View("pods")
+	view.Set(recs(3, 1)...)
+	view.SetProvisional(true)
+	view.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 3, Loaded: 3, Expected: 1159})
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(openView(1, "pods", 0, 10))
+	st := c.next().GetViewStatus()
+	testza.AssertEqual(t, uint32(3), st.GetLoaded())
+	testza.AssertEqual(t, uint32(1159), st.GetExpected())
+	ws := c.next().GetWindowState()
+	testza.AssertTrue(t, ws.GetProvisionalOrder())
+	c.ack()
+
+	// Progress alone waits out its interval.
+	view.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 3, Loaded: 4, Expected: 1159})
+	c.quiet(50 * time.Millisecond)
+
+	// The flag alone is a visible change: same rows, nothing resent.
+	view.SetProvisional(false)
+	ws = c.next().GetWindowState()
+	testza.AssertFalse(t, ws.GetProvisionalOrder())
+	testza.AssertEqual(t, 0, len(ws.GetRows()))
+	testza.AssertEqual(t, []uint32{1, 2, 3}, ws.GetRowIds())
+}
+
 // A client that stops acking stops getting view data, but keeps getting
 // heartbeats; one Ack brings exactly the current state, not a backlog.
 func TestCreditExhaustion(t *testing.T) {
@@ -362,9 +433,9 @@ func TestCreditExhaustion(t *testing.T) {
 	c.hello(1)
 
 	c.send(openView(1, "pods", 0, 50))
-	c.next()
 	first := c.next().GetWindowState()
 	testza.AssertEqual(t, 50, len(first.GetRows()))
+	testza.AssertNotNil(t, c.next().GetViewStatus())
 
 	for v := range uint64(5) {
 		view.Set(recs(50, v+2)...)
@@ -483,8 +554,8 @@ func TestRequests(t *testing.T) {
 	c := dial(t, realtime.Backend{Views: views}, testConfig())
 	c.hello(0)
 	c.send(openView(1, "pods", 0, 2))
-	c.next()
 	ws := c.next().GetWindowState()
+	c.next()
 
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_ResolveKeys{ResolveKeys: &kladosv1.ResolveKeys{RequestId: 1, ViewId: 1, QueryRev: 1}}})
 	keys := 0
@@ -630,7 +701,7 @@ func TestUnknownClientMessageIsIgnored(t *testing.T) {
 	c.hello(0)
 	c.send(&kladosv1.ClientMessage{})
 	c.send(openView(1, "pods", 0, 1))
-	testza.AssertNotNil(t, c.next().GetViewStatus())
+	testza.AssertNotNil(t, c.next().GetWindowState())
 }
 
 func TestSessionLimit(t *testing.T) {
