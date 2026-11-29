@@ -789,7 +789,7 @@ function logAttrs(log, msg, gvr) {
 async function slowLoadChecks(browser) {
   let server;
   try {
-    server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=150000", env: {KLADOS_LOG_LEVEL: "debug"}});
+    server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=20000", env: {KLADOS_LOG_LEVEL: "debug"}});
   } catch (e) {
     // Until the fake cluster can throttle, these cannot run here; the same
     // assertions run through the scripted Session in the contract suite
@@ -855,7 +855,7 @@ async function slowLoadChecks(browser) {
       });
       const mid = await until("rows after scrolling", async () => {
         const f = (await frames()).at(-1);
-        return f.rows.length > 5 && f.rows.every(([u]) => u) && f;
+        return f.scroll >= 299 * 36 && f.rows.length > 5 && f;
       });
       const [uid2] = mid.rows[4];
       const box = await page.locator(`[role=grid] [data-uid="${uid2}"]`).boundingBox();
