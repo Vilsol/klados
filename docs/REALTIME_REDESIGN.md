@@ -670,6 +670,22 @@ Conditions that come with the recommendation:
 | One-shot `ListResources` (panels, plugin `listResources`, aggregate logs) | Unary list | Unchanged. Optionally served from a warm Store later | Not a watch consumer |
 | Logs and exec WebSockets | Own WebSockets | Unchanged | Byte planes; out of scope |
 
+### 9.1 As built (task 7)
+
+Every consumer below is reached only with the "new list engine" setting on; with it off the old components run unchanged. Switch points: `routes/ResourceListRoute.svelte`, `ResourceDetailRoute.svelte` and `EventStreamRoute.svelte` (route level); `liveDetail()` context reads in `ResourceDetail.svelte` (events and Related panels, pod banner), `OverviewPanel.svelte` and `ActionsToolbar.svelte`; one branch each in `BottomPanel.svelte` and `PanelWindow.svelte` (logs and terminal tabs), `cluster.svelte.ts` (`startNamespaceWatch`) and `ClusterOverview.svelte` (health topic). `realtime/__tests__/old-pipeline-guard.svelte.test.ts` fails if any of them reaches a `watch:` topic, `StartWatch`, `StopWatch`, a list RPC or `GetEvents`.
+
+- **Drawer, detail page:** `ObjectStore` over `WatchObject` with the object and the descriptor's `overview:<label>` and `action:<name>` cells; `LiveResourceDetail` provides them to the panels through `live-detail.ts`, so cel-js is not used for them. The watch follows the name, so a recreated object replaces the shown one; a deleted one stays on screen with the "no longer exists" banner. Rows-only Stores fall back to `GetResource`.
+- **Events tab, pod banner:** `ViewObjects`, a small view (`involvedObject.uid=<uid>`, the object's namespace) whose window rows are fetched as objects with `FetchObjects` and cached by `uid@version`. The banner opens its view only while the pod is unhealthy.
+- **Related tab:** one owner-UID view per known child kind (`components/detail/related.ts`, at most four, namespace-scoped, closed with the tab), rows only. Warm Stores of other kinds are not searched: the `Store` interface has no owner index or enumeration, so owners outside the table show "no known child kinds". `internal/realtime/related/` was not needed.
+- **Event stream page:** the newest `Limits.max_window_rows` events of a view sorted by `Last seen` descending; a single-severity toggle becomes a `cel:` filter (`type == 'Warning'`), kinds, reasons, search, grouping and the timeline work on the loaded rows, and the header says "Newest N of M" when more match.
+- **Namespace dropdown:** a rows-only view on `core.v1.namespaces`; above one window the names come from `ResolveKeys`, re-read on every window the view sends.
+- **Logs and terminal tabs** follow their pod through an object watch (`LivePodPanel`); the volume browser's pending terminal no longer polls.
+- **Cluster overview:** the health topic rides `SubscribeTopics`, refetching on `TopicsSubscribed` and when the server refuses topics.
+- **Bulk actions:** `ViewSelection.resolve()` runs when the dialog opens, which shows the exact count and a sample; execution posts that frozen list to `POST /bulk/{op}` (500 targets per request, `internal/server/bulk_handler.go`, `internal/services/bulk.go`) with UID preconditions: a delete precondition, and `metadata.uid` in label, annotation and scale merge patches. Objects replaced meanwhile come back `replaced` and are listed. Above 5,000 objects the dialog asks for a second confirmation; above `max_resolve_keys` it refuses and asks to narrow the filter. Bulk export of an explicit selection is gone; the list's Export covers the filtered view.
+- **Export:** `GET /download/view` and `POST /save/view` (desktop save dialog) carry the whole `ViewQuery` as protojson, wait for the view to settle, and stream the stored objects in view order (`internal/server/download.go`); rows-only objects are skipped and counted.
+- **Setting:** `experiments.load()` adopts `experimental.newListEngine` from `GetConfig` before the first list opens; localStorage mirrors it for first paint and pop-outs. Writing it needs `ConfigService.SetNewListEngine`, which the proto does not have yet; the facade calls it once it exists.
+- **Protocol wishes from task 5:** none was needed. Bulk counts come from the resolved keys, so `KeysPage.view_version`/`total` stay unused; above the 100k key cap a bulk action is refused rather than frozen in several reads; export does not go through `ResolveKeys`; the remaining three (a structured "computing" signal, facets under the filter, cancellation) affect no consumer here.
+
 ---
 
 ## 10. Frontend consequences
