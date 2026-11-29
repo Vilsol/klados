@@ -459,6 +459,20 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		Never(t, "Source stopped with the acquirer's ctx", 100*time.Millisecond, src.Stopped)
 	})
 
+	t.Run("a single-object Store has no grace period", func(t *testing.T) {
+		f := fixture(t)
+		key := realtime.SingleObjectKey(realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "a", Name: "web"})
+		_, release := f.Acquire(key)
+		first, err := f.Sources.Latest(key)
+		must(t, err)
+		release()
+		f.Acquire(key)
+		if n := f.Sources.Started(key); n != 2 {
+			t.Fatalf("the released single-object Store was kept warm (%d Sources)", n)
+		}
+		Eventually(t, "first Source stopped", first.Stopped)
+	})
+
 	t.Run("AcquireExisting takes a reference only to a Store that exists", func(t *testing.T) {
 		f := fixture(t)
 		_, release := f.Acquire(Key(""))

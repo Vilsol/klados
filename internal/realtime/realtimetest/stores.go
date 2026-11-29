@@ -108,6 +108,11 @@ func (s *RefStores) release(st *refStore) {
 	if st.refs > 0 {
 		return
 	}
+	if st.key.IsSingleObject() {
+		delete(s.stores, st.key)
+		st.stop()
+		return
+	}
 	var timer *time.Timer
 	timer = time.AfterFunc(s.deps.Grace, func() {
 		s.mu.Lock()

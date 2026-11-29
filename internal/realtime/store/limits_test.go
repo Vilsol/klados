@@ -41,7 +41,8 @@ func TestOneScopeStartsABoundedNumberOfSources(t *testing.T) {
 }
 
 // Review wave 7: 5,000 watch-then-release cycles, never holding more than one
-// watch, left 5,000 live Stores and API watches for the 2-minute grace.
+// watch, left 5,000 live Stores and API watches for the 2-minute grace. A
+// single-object Store now stops with its last watch, so none stays warm.
 func TestChurnKeepsAtMostMaxIdleWarmStores(t *testing.T) {
 	srcs := realtimetest.NewSources()
 	stores := store.New(context.Background(), store.Config{Info: realtimetest.NewClusterInfo(), Projector: realtimetest.NewProjector(), Sources: srcs.Factory, Budget: -1})
@@ -52,8 +53,8 @@ func TestChurnKeepsAtMostMaxIdleWarmStores(t *testing.T) {
 		testza.AssertNoError(t, err)
 		release()
 	}
-	testza.AssertTrue(t, stores.Stats().Stores <= store.DefaultMaxIdle, stores.Stats().Stores)
-	realtimetest.Eventually(t, "evicted Sources stopped", func() bool { return srcs.Running() <= store.DefaultMaxIdle })
+	testza.AssertEqual(t, 0, stores.Stats().Stores)
+	realtimetest.Eventually(t, "released Sources stopped", func() bool { return srcs.Running() == 0 })
 }
 
 // Idle Stores go least recently used first, and only idle ones: a client

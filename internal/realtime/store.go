@@ -150,7 +150,9 @@ type Stores interface {
 	// not running. release drops this reference; when none remain the Source
 	// stops after the grace period unless the key is acquired again. An
 	// implementation may stop an unreferenced Store earlier (a bound on warm
-	// Stores, the memory budget), never a referenced one.
+	// Stores, the memory budget), never a referenced one. A single-object
+	// Store (IsSingleObject) has no grace period: it stops as soon as its
+	// last reference goes, so object watches cannot pile them up.
 	// Acquire never waits for the API server.
 	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
 	// AcquireExisting is Acquire for a key whose Store exists (referenced or

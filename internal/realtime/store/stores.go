@@ -226,11 +226,24 @@ func (s *Stores) release(st *Store) {
 	st.refs--
 	st.lastUsed = time.Now()
 	if s.dbg {
+		grace := s.cfg.Grace
+		if st.key.IsSingleObject() {
+			grace = 0
+		}
 		slox.Debug(s.ctx, "rt.store.release", "store", realtime.LogKey(st.key), "refs", st.refs, "removed", st.removed,
-			"grace_s", s.cfg.Grace.Seconds())
+			"grace_s", grace.Seconds())
 	}
 	if st.refs > 0 || st.removed {
 		s.mu.Unlock()
+		return
+	}
+	if st.key.IsSingleObject() {
+		s.removeLocked(st)
+		s.mu.Unlock()
+		if s.dbg {
+			slox.Debug(s.ctx, "rt.store.expire", "store", realtime.LogKey(st.key), "idle_ms", 0, "reason", "single_object")
+		}
+		go st.shutdown()
 		return
 	}
 	// Timers are compared by identity: a release, re-acquire and release

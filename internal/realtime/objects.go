@@ -47,7 +47,9 @@ type ObjectRef struct {
 //     covering Store's (SYNCING, with its progress).
 //
 // So a watch over an object that a list already shows (from a Store that
-// keeps objects) never starts a Source.
+// keeps objects) never starts a Source, and the single-object Stores in
+// existence are at most the open watches that need one: Stores stop them
+// when the last reference goes (Stores.Acquire).
 //
 // Watch requires cellIDs from the Projector for the watch's lifetime so the
 // Record carries them. cellIDs come from the client and never make Watch
