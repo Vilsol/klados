@@ -132,8 +132,9 @@ message Welcome {
   google.protobuf.Duration heartbeat_timeout = 5;
   Limits limits = 6;
   // Additive capabilities beyond protocol_version 1, by name:
-  // "object_stream" (WatchObjects, question 10). A candidate is
-  // "cancel_request".
+  // "object_stream" (WatchObjects, question 10); "debug_log": the server logs
+  // at debug level, so the client sends its rt.fe.* diagnostics (not a
+  // protocol capability). A candidate is "cancel_request".
   repeated string features = 7;
 }
 

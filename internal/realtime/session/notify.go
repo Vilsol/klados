@@ -59,6 +59,10 @@ func (s *session) collectNotes() {
 	}
 	for _, id := range views {
 		if v := s.views[id]; v != nil {
+			if v.diag != nil {
+				v.diag.marks++
+				v.diag.markDirty(v.dirty)
+			}
 			v.dirty = true
 		}
 	}
