@@ -100,28 +100,29 @@ func (s *session) fetchObjects(m *kladosv1.FetchObjects) {
 		s.subError(kladosv1.SubKind_SUB_KIND_REQUEST, id, realtime.Errorf(realtime.CodeResourceExhausted, "at most %d objects per request", s.cfg.Limits.MaxFetchObjects))
 		return
 	}
-	objects := make([]*kladosv1.FetchedObject, 0, len(m.GetRowIds()))
-	for _, rowID := range m.GetRowIds() {
-		h, ok := v.held[rowID]
-		if !ok {
-			s.subError(kladosv1.SubKind_SUB_KIND_REQUEST, id, realtime.Errorf(realtime.CodeInvalidArgument, "row %d is not in view %d", rowID, v.id))
-			return
-		}
-		obj := &kladosv1.FetchedObject{RowId: rowID, Uid: h.uid, Unavailable: true}
-		if rec := v.view.Get(h.uid); rec != nil && rec.Object != nil {
-			obj.Version, obj.ResourceVersion, obj.ObjectJson, obj.Unavailable = rec.Version, rec.ResourceVersion, rec.Object, false
-		}
-		objects = append(objects, obj)
+	type wanted struct {
+		rowID uint32
+		uid   string
 	}
+	rows := make([]wanted, len(m.GetRowIds()))
+	for i, rowID := range m.GetRowIds() {
+		rows[i] = wanted{rowID: rowID, uid: v.held[rowID].uid}
+	}
+	view := v.view
 	s.requests[id] = &request{viewID: v.id, pages: func() (*kladosv1.ServerMessage, bool) {
-		n, bytes := 0, 0
-		for n < len(objects) && (n == 0 || bytes+len(objects[n].ObjectJson) <= objectPageBytes) {
-			bytes += len(objects[n].ObjectJson)
-			n++
+		page := &kladosv1.ObjectsPage{RequestId: id}
+		bytes := 0
+		for len(rows) > 0 && (len(page.Objects) == 0 || bytes < objectPageBytes) {
+			row := rows[0]
+			rows = rows[1:]
+			obj := &kladosv1.FetchedObject{RowId: row.rowID, Uid: row.uid, Unavailable: true}
+			if rec := view.Get(row.uid); row.uid != "" && rec != nil && rec.Object != nil {
+				obj.Version, obj.ResourceVersion, obj.ObjectJson, obj.Unavailable = rec.Version, rec.ResourceVersion, rec.Object, false
+				bytes += len(rec.Object)
+			}
+			page.Objects = append(page.Objects, obj)
 		}
-		page := &kladosv1.ObjectsPage{RequestId: id, Objects: objects[:n]}
-		objects = objects[n:]
-		page.Last = len(objects) == 0
+		page.Last = len(rows) == 0
 		return &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ObjectsPage{ObjectsPage: page}}, page.Last
 	}}
 }

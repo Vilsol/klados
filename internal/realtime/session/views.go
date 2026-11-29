@@ -2,7 +2,9 @@ package session
 
 import (
 	"maps"
+	"math"
 	"slices"
+	"time"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -46,10 +48,19 @@ type viewSub struct {
 	lastAnchor uint32
 
 	statusSent    bool
+	statusAt      time.Time
 	statusRev     uint32
 	lastStatus    realtime.Status
 	statusPending bool
 }
+
+// progressInterval bounds ViewStatus updates that only change synced, which
+// cost no credit and would otherwise reach a hidden window every tick.
+const progressInterval = time.Second
+
+// maxRowID leaves headroom below the uint32 limit; a view that reaches it
+// (weeks of heavy churn) is closed and the client reopens it.
+var maxRowID uint64 = math.MaxUint32 - 1<<16
 
 var errNoViews = realtime.Errorf(realtime.CodeUnimplemented, "views are not available")
 
@@ -156,12 +167,13 @@ func (s *session) queueStatuses() {
 		v := s.views[id]
 		st := v.view.Status()
 		changed := !v.statusSent || v.statusRev != v.rev || st.State != v.lastStatus.State ||
-			st.Message != v.lastStatus.Message || st.Synced != v.lastStatus.Synced
-		if !changed && !v.statusPending {
+			st.Message != v.lastStatus.Message
+		progress := st.Synced != v.lastStatus.Synced && time.Since(v.statusAt) >= progressInterval
+		if !changed && !progress && !v.statusPending {
 			continue
 		}
 		v.statusPending = false
-		v.statusSent, v.statusRev, v.lastStatus = true, v.rev, st
+		v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
 		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
 			ViewId:   id,
 			QueryRev: v.rev,
@@ -204,11 +216,12 @@ func (v *viewSub) anchors() []realtime.Anchor {
 	if at < 0 {
 		return out
 	}
-	for j := at + 1; j < len(v.lastUIDs); j++ {
-		out = append(out, realtime.Anchor{UID: v.lastUIDs[j], Pos: v.win.anchorPos + j - at})
-	}
-	for j := at - 1; j >= 0; j-- {
-		out = append(out, realtime.Anchor{UID: v.lastUIDs[j], Pos: v.win.anchorPos + j - at})
+	for d := 1; at+d < len(v.lastUIDs) || at-d >= 0; d++ {
+		for _, j := range []int{at + d, at - d} {
+			if j >= 0 && j < len(v.lastUIDs) {
+				out = append(out, realtime.Anchor{UID: v.lastUIDs[j], Pos: v.win.anchorPos + j - at})
+			}
+		}
 	}
 	return out
 }
@@ -219,6 +232,11 @@ func (v *viewSub) anchors() []realtime.Anchor {
 func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	res := v.view.Window(realtime.WindowRequest{Offset: v.win.offset, Limit: v.win.limit, Anchors: v.anchors()})
 	reset := !v.sentAny || v.cacheRev != v.rev
+	if uint64(v.nextRow)+uint64(len(res.Records)) > maxRowID {
+		s.closeView(v.id)
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, v.id, realtime.Errorf(realtime.CodeResourceExhausted, "view %d used up its row ids; reopen it", v.id))
+		return true, nil
+	}
 
 	nextRow := v.nextRow
 	ids := make([]uint32, len(res.Records))

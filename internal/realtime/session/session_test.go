@@ -506,8 +506,18 @@ func TestRequests(t *testing.T) {
 	testza.AssertTrue(t, objs.GetLast())
 	testza.AssertEqual(t, `{"metadata":{"name":"pod-000","uid":"uid-000"}}`, string(objs.GetObjects()[0].GetObjectJson()))
 
-	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_FetchObjects{FetchObjects: &kladosv1.FetchObjects{RequestId: 4, ViewId: 1, RowIds: []uint32{999}}}})
-	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, c.next().GetSubError().GetCode())
+	// A row the server already forgot (the client has not applied the newer
+	// WindowState yet) is unavailable, not an error.
+	c.ack()
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SetWindow{SetWindow: &kladosv1.SetWindow{ViewId: 1, Window: &kladosv1.Window{Offset: 100, Limit: 2}}}})
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_FetchObjects{FetchObjects: &kladosv1.FetchObjects{RequestId: 4, ViewId: 1, RowIds: []uint32{ws.GetRowIds()[0], 999}}}})
+	var page *kladosv1.ObjectsPage
+	for page == nil {
+		page = c.next().GetObjectsPage()
+	}
+	testza.AssertEqual(t, 2, len(page.GetObjects()))
+	testza.AssertTrue(t, page.GetObjects()[0].GetUnavailable())
+	testza.AssertTrue(t, page.GetObjects()[1].GetUnavailable())
 
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_GetFacets{GetFacets: &kladosv1.GetFacets{RequestId: 5, ViewId: 1, Facets: []*kladosv1.FacetRequest{{Kind: kladosv1.FacetRequest_KIND_NAMESPACE}}}}})
 	facets := c.next().GetFacets()
@@ -528,4 +538,150 @@ func TestServerShutdownEndsSessions(t *testing.T) {
 	cancel()
 	_, err = stream.Receive()
 	testza.AssertEqual(t, connect.CodeUnavailable, code(err))
+}
+
+// Reproduces review finding S3: with views churning and a client that acks
+// at frame rate, topic events must still get their turn.
+func TestBusyViewsDoNotStarveTopics(t *testing.T) {
+	views := realtimetest.NewViews()
+	topics := realtimetest.NewTopics()
+	c := dial(t, realtime.Backend{Views: views, Topics: topics}, testConfig())
+	c.hello(1)
+	for i := range 8 {
+		views.View(fmt.Sprint(i)).Set(recs(50, 1)...)
+		c.send(openView(uint32(i+1), fmt.Sprint(i), 0, 50))
+	}
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{SubId: 99, Topics: []string{"t"}}}})
+
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for v := uint64(2); ; v++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			for i := range 8 {
+				views.View(fmt.Sprint(i)).Set(recs(50, v)...)
+			}
+		}
+	}()
+	go func() {
+		for i := range 100 {
+			select {
+			case <-stop:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			topics.Publish("t", []byte(fmt.Sprint(i)))
+		}
+	}()
+
+	windows, events := 0, 0
+	deadline := time.After(1500 * time.Millisecond)
+	tick := time.NewTicker(16 * time.Millisecond)
+	defer tick.Stop()
+	for events < 100 {
+		select {
+		case msg := <-c.msgs:
+			c.seq = msg.GetSeq()
+			if msg.GetWindowState() != nil {
+				windows++
+			}
+			events += len(msg.GetTopicEvents().GetEvents())
+		case <-tick.C:
+			c.ack()
+		case <-deadline:
+			t.Fatalf("%d topic events of 100 delivered next to %d window states", events, windows)
+		}
+	}
+	testza.AssertTrue(t, windows > 8)
+}
+
+// Reproduces review finding S4: a Session with no credit must not rebuild
+// windows it cannot send.
+func TestNoWindowWorkWithoutCredit(t *testing.T) {
+	views := realtimetest.NewViews()
+	view := views.View("pods")
+	view.Set(recs(50, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(1)
+	c.send(openView(1, "pods", 0, 50))
+	c.next()
+	c.next()
+	calls := view.WindowCalls()
+	stop := time.After(500 * time.Millisecond)
+	for v := uint64(2); ; v++ {
+		select {
+		case <-stop:
+			testza.AssertTrue(t, view.WindowCalls()-calls <= 2, view.WindowCalls()-calls)
+			return
+		case <-time.After(time.Millisecond):
+			view.Set(recs(50, v)...)
+		}
+	}
+}
+
+func TestUnknownClientMessageIsIgnored(t *testing.T) {
+	views := realtimetest.NewViews()
+	views.View("pods").Set(recs(1, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(&kladosv1.ClientMessage{})
+	c.send(openView(1, "pods", 0, 1))
+	testza.AssertNotNil(t, c.next().GetViewStatus())
+}
+
+func TestSessionLimit(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxSessions = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := connect.NewServer()
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{}, cfg))
+	rt := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(connectinprocess.New(server)))
+	hello := &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}}
+
+	first, err := rt.Session(ctx)
+	testza.AssertNoError(t, err)
+	defer first.Close()
+	testza.AssertNoError(t, first.Send(hello))
+	_, err = first.Receive()
+	testza.AssertNoError(t, err)
+
+	second, err := rt.Session(ctx)
+	testza.AssertNoError(t, err)
+	defer second.Close()
+	_ = second.Send(hello)
+	_, err = second.Receive()
+	testza.AssertEqual(t, connect.CodeResourceExhausted, code(err))
+}
+
+func TestObjectWatch(t *testing.T) {
+	f := realtimetest.NewStoresFixture(t, func(t *testing.T, deps realtimetest.StoresDeps) realtime.Stores {
+		s := realtimetest.NewRefStores(deps)
+		t.Cleanup(s.Close)
+		return s
+	})
+	objects := realtimetest.NewRefObjects(realtimetest.ObjectsDeps{Stores: f.Stores, Projector: f.Proj})
+	f.Acquire(realtimetest.Key(""))
+	f.Live(realtimetest.Key(""), [4]string{"u1", "a", "web", "1"})
+	c := dial(t, realtime.Backend{Objects: objects}, testConfig())
+	c.hello(0)
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObject{WatchObject: &kladosv1.WatchObject{
+		WatchId: 3, Context: "c", Gvr: "core.v1.pods", Namespace: "a", Name: "web", IncludeObject: true, CellIds: []string{"metadata.name", "nope"},
+	}}})
+	st := c.next().GetObjectState()
+	testza.AssertEqual(t, uint32(3), st.GetWatchId())
+	testza.AssertTrue(t, st.GetExists())
+	testza.AssertEqual(t, "u1", st.GetUid())
+	testza.AssertEqual(t, "web", st.GetCells()[0].GetS())
+	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, st.GetCells()[1].GetState())
+	testza.AssertTrue(t, len(st.GetObjectJson()) > 0)
+	c.ack()
+
+	f.Push(realtimetest.Key(""), func(s realtime.Sink) { s.Delete("u1") })
+	st = c.next().GetObjectState()
+	testza.AssertFalse(t, st.GetExists())
 }

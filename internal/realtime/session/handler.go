@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -34,7 +35,10 @@ type Config struct {
 	DefaultCredit uint64
 	MinCredit     uint64
 	MaxCredit     uint64
-	Limits        Limits
+	// Concurrent Sessions per Handler; more are refused with
+	// resource_exhausted (the client retries with backoff).
+	MaxSessions int
+	Limits      Limits
 }
 
 type Limits struct {
@@ -56,6 +60,7 @@ func DefaultConfig() Config {
 		DefaultCredit:     1 << 20,
 		MinCredit:         64 << 10,
 		MaxCredit:         16 << 20,
+		MaxSessions:       64,
 		Limits: Limits{
 			MaxViews:            64,
 			MaxObjectWatches:    256,
@@ -71,9 +76,10 @@ func DefaultConfig() Config {
 
 // Handler implements kladosv1connect.RealtimeServiceHandler.
 type Handler struct {
-	ctx     context.Context
-	backend realtime.Backend
-	cfg     Config
+	ctx      context.Context
+	backend  realtime.Backend
+	cfg      Config
+	sessions atomic.Int32
 }
 
 // NewHandler serves Sessions from backend until ctx ends, which closes every
@@ -85,6 +91,11 @@ func NewHandler(ctx context.Context, backend realtime.Backend, cfg Config) *Hand
 var _ kladosv1connect.RealtimeServiceHandler = (*Handler)(nil)
 
 func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) error {
+	if h.sessions.Add(1) > int32(h.cfg.MaxSessions) {
+		h.sessions.Add(-1)
+		return protocolError(connect.CodeResourceExhausted, "too many realtime sessions")
+	}
+	defer h.sessions.Add(-1)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -141,10 +152,13 @@ type session struct {
 
 	views      map[uint32]*viewSub
 	viewCursor uint32
-	watches    map[uint32]*watchSub
-	topics     *topicQueue
-	requests   map[uint32]*request
-	control    []*kladosv1.ServerMessage
+	classTurn  int
+
+	unknownLogged bool
+	watches       map[uint32]*watchSub
+	topics        *topicQueue
+	requests      map[uint32]*request
+	control       []*kladosv1.ServerMessage
 }
 
 func newSession(ctx context.Context, h *Handler, stream kladosv1connect.RealtimeServiceSessionServerStream) *session {
@@ -335,7 +349,10 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 	case *kladosv1.ClientMessage_GetFacets:
 		s.getFacets(m.GetFacets)
 	default:
-		return protocolError(connect.CodeInvalidArgument, "empty client message")
+		if !s.unknownLogged {
+			s.unknownLogged = true
+			slox.Warn(s.h.ctx, "ignoring unknown realtime client message", "session", s.id, "label", s.label)
+		}
 	}
 	return nil
 }
@@ -399,8 +416,15 @@ func (s *session) flush() error {
 		}
 	}
 	s.control = s.control[:0]
-	for _, flushData := range []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests} {
-		blocked, err := flushData()
+	if s.inBytes > 0 && s.inBytes >= s.credit {
+		return nil
+	}
+	// The class that goes first rotates, so a busy view cannot starve object
+	// watches, topics or requests of the credit an Ack frees.
+	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests}
+	s.classTurn = (s.classTurn + 1) % len(classes)
+	for i := range classes {
+		blocked, err := classes[(s.classTurn+i)%len(classes)]()
 		if err != nil || blocked {
 			return err
 		}
