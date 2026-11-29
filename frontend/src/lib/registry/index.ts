@@ -11,7 +11,7 @@ import {setRegistryLoaded} from "./loaded.svelte";
 
 type CstNode = Success["cst"];
 
-export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers";
+export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin";
 
 export type AlignType = "left" | "right" | "center";
 

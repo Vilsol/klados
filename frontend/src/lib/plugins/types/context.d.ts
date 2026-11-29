@@ -38,7 +38,7 @@ export interface K8SContext {
   /** Get a single resource by GVR, namespace, and name */
   get: (gvr: string, ns: string, name: string) => Promise<unknown>;
   /** Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED. Fails above 2,000 objects. Returns the unsubscribe function */
-  watch: (gvr: string, ns: string, callback: (event: unknown) => void) => () => void;
+  watch: (gvr: string, ns: string, callback: (event: unknown) => void, onError?: (error: Error) => void) => () => void;
   [k: string]: unknown;
 }
 /**

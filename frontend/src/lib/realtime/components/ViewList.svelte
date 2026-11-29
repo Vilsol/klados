@@ -11,6 +11,8 @@
   import ViewOptionsMenu from "$lib/components/ViewOptionsMenu.svelte";
   import Sparkline from "$lib/components/charts/Sparkline.svelte";
   import type {MetricResult} from "$lib/components/charts/types";
+  import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
+  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {rowActionsTrack} from "$lib/components/rowActions";
   import type {Suggestion} from "$lib/search/autocomplete";
   import type {SearchTerm} from "$lib/search/parser";
@@ -116,8 +118,10 @@
     return () => clearInterval(id);
   });
 
-  onMount(() => {
-    void columns.load(gvr);
+  const pluginColumnKey = $derived(slotRegistry.getListColumns(gvr).map((c) => c.columnId).join("\n"));
+  $effect(() => {
+    void pluginColumnKey;
+    untrack(() => void columns.load(gvr));
   });
 
   onDestroy(() => store.close());
@@ -134,6 +138,9 @@
     const ids = columns.visible.map((c) => c.id).sort();
     if (ids.includes(NAME_COLUMN)) {
       ids.push(`${NAME_COLUMN}:health`);
+    }
+    for (const c of columns.visible) {
+      ids.push(...Object.keys(c.plugin?.inputs ?? {}).map((name) => `${c.id}:${name}`));
     }
     return ids;
   });
@@ -517,6 +524,7 @@
       onowner={onopenowner ? (ref) => onOwner(row, ref) : undefined}
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
+      pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
     />
   {/snippet}
 
@@ -578,6 +586,13 @@
     {#if canOpenTerminal}
       <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "terminal") }}>Open terminal</button>
     {/if}
+    <PluginMenuItems
+      {gvr}
+      ref={{context: contextName, gvr, namespace: menuRow.namespace, name: menuRow.name, uid: menuRow.uid}}
+      onclose={() => { ctxMenu = null }}
+      fetchObject={() => fetchObject(menuRow)}
+      divider
+    />
     {#if canMutate && gvr === "core.v1.persistentvolumeclaims"}
       <div class="border-t border-border my-1"></div>
       <button

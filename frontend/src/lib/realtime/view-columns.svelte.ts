@@ -12,6 +12,7 @@ import {
 } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {ColumnSettings, GVRColumnPrefs, SortPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import {type AlignType, type ColumnDef, defaultAlign, descriptorRegistry, type RenderType} from "../registry/index";
+import {type RegisteredListColumn, slotRegistry} from "../plugins/slots.svelte.js";
 import type {ListSort} from "./view-store.svelte";
 
 export interface ViewColumn {
@@ -21,6 +22,7 @@ export interface ViewColumn {
   align: AlignType;
   width?: number;
   hidden?: boolean;
+  plugin?: RegisteredListColumn;
 }
 
 /** The descriptor column's id. Descriptors do not carry one yet; it defaults to the name. */
@@ -139,6 +141,9 @@ export class ViewColumns {
       width: c.width,
       hidden: c.hidden,
     }));
+    for (const p of slotRegistry.getListColumns(this.#gvr)) {
+      pool.push({id: p.columnId, name: p.label, renderType: "plugin", align: "left", width: p.width, plugin: p});
+    }
     const byId = new Map(pool.map((c) => [c.id, c]));
     for (const [id, settings] of Object.entries(prefs?.columns ?? {})) {
       const col = byId.get(id);

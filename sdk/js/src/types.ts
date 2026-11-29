@@ -21,7 +21,7 @@ export interface K8sContext {
   // Delivers SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END,
   // then changes. Fails when the scope holds more than 2,000 objects; use a
   // list column instead. Returns the unsubscribe function.
-  watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void): () => void
+  watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void, onError?: (error: Error) => void): () => void
 }
 
 export interface LogsContext {

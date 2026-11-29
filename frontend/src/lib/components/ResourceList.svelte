@@ -8,8 +8,9 @@
   import {formatAge} from "$lib/utils/age";
   import {onMount} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
-  import {loadPluginComponent} from "$lib/plugins/loader.js";
-  import {streamingStore} from "$lib/stores/streaming.svelte.js";
+  import LegacyPluginCell from "$lib/plugins/LegacyPluginCell.svelte";
+  import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
+  import {objectRef} from "$lib/plugins/object-ref";
   import Sparkline from "./charts/Sparkline.svelte";
   import type {MetricResult} from "./charts/types";
   import {columnStore} from "$lib/stores/columns.svelte";
@@ -158,8 +159,6 @@
   }
 
   const pluginColumns = $derived(slotRegistry.getListColumns(gvr));
-  const pluginMenuItems = $derived(slotRegistry.getContextMenuItems(gvr));
-  const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
 
   $effect(() => {
     if (!ctxMenu) {
@@ -629,13 +628,7 @@
   {#snippet rowSuffix({ item })}
     {#each pluginColumns as pcol (pcol.id)}
       <div class="px-1 flex items-center overflow-hidden text-sm">
-        {#if basePluginURL}
-          {#await loadPluginComponent(pcol.pluginName, pcol.component, basePluginURL) then Cmp}
-            {#if Cmp}
-              <Cmp resource={item} />
-            {/if}
-          {/await}
-        {/if}
+        <LegacyPluginCell entry={pcol} item={item as Record<string, unknown>} {gvr} context={contextName} />
       </div>
     {/each}
     {#each sparklineColumns as scol}
@@ -784,16 +777,7 @@
       >Open terminal</button>
     {/if}
     <div class="border-t border-border my-1"></div>
-    {#each pluginMenuItems as mi (mi.id)}
-      {#if basePluginURL}
-        {#await loadPluginComponent(mi.pluginName, mi.component, basePluginURL) then Cmp}
-          {#if Cmp}
-            {@const menuItem = ctxMenu}
-            <Cmp resource={menuItem.item} onclose={() => { ctxMenu = null }} />
-          {/if}
-        {/await}
-      {/if}
-    {/each}
+    <PluginMenuItems {gvr} ref={objectRef(contextName, gvr, ctxMenu.item)} onclose={() => { ctxMenu = null }} fetchObject={() => Promise.resolve(ctxMenu?.item)} />
     {#if canMutate && gvr === 'core.v1.persistentvolumeclaims'}
       <button
         type="button"
