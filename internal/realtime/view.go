@@ -100,13 +100,22 @@ func LoadComplete(cov CoverageState, stores []Status) bool {
 }
 
 // LoadProgress sums the progress of a View's Stores: Expected is 0 when a
-// Store that is still loading does not know its own.
-func LoadProgress(stores []Status) (loaded, expected int64) {
+// Store that is still loading does not know its own. A Store reports no
+// progress once its snapshot closed (Status.Loaded); last, when not nil,
+// holds per Store the last status that had progress (see KeepProgress), and
+// such a Store counts as complete at that size.
+func LoadProgress(stores, last []Status) (loaded, expected int64) {
 	known := true
-	for _, s := range stores {
+	for i, s := range stores {
+		loading := s.State == StateSyncing || s.State == StateUnspecified || s.State == StateError || s.State == StateDisconnected
+		if s.Loaded == 0 && s.Expected == 0 && !loading && i < len(last) {
+			loaded += last[i].Loaded
+			expected += last[i].Loaded
+			continue
+		}
 		loaded += s.Loaded
 		expected += s.Expected
-		if s.Expected == 0 && (s.State == StateSyncing || s.State == StateUnspecified || s.State == StateError || s.State == StateDisconnected) {
+		if s.Expected == 0 && loading {
 			known = false
 		}
 	}
@@ -114,6 +123,13 @@ func LoadProgress(stores []Status) (loaded, expected int64) {
 		expected = 0
 	}
 	return loaded, expected
+}
+
+// KeepProgress updates *last with s when s carries progress.
+func KeepProgress(last *Status, s Status) {
+	if s.Loaded > 0 || s.Expected > 0 {
+		*last = s
+	}
 }
 
 // Query is what a View indexes. Column ids are not part of it: Rows read
@@ -194,7 +210,9 @@ type Views interface {
 // Provisional order (section 6.8): until the first load completes
 // (LoadComplete over the Coverage and its Stores' statuses), rows are in
 // arrival order, whatever Sort says. The Records the View holds when it
-// binds come first, in namespace, name, UID order; every Record the View
+// binds come first, in commit order (Record.Version, see Store.Subscribe),
+// which is the order a View that saw them arrive shows while none of them
+// has changed since; every Record the View
 // sees for the first time after that goes after all of them, in the order
 // its Stores delivered them (interleaved as delivered when several Stores
 // feed it). A Record keeps its place while it changes; one that leaves

@@ -791,7 +791,8 @@ func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, View
 			push(i)
 		}
 		Eventually(t, "first rows", func() bool { return len(window(first)) == 4 })
-		bySort := realtime.Sort{ColumnID: "spec.n"}
+		// By name: arrival (spec.n rising) is not that order.
+		bySort := realtime.Sort{ColumnID: "metadata.name"}
 		resorted, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: bySort})
 		filtered, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: byN, Filter: realtime.Filter{Terms: []realtime.FilterTerm{{Field: realtime.FilterName, Value: "p1"}}}})
 		ws := watchLoad(t, resorted, bySort)
@@ -802,6 +803,11 @@ func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, View
 			push(i)
 		}
 		Eventually(t, "all rows", func() bool { return len(window(resorted)) == 9 && len(window(filtered)) == 8 })
+		// Rows present before a View existed are in commit order: what the
+		// first View showed.
+		if !slices.Equal(window(resorted), window(first)) || !slices.Equal(window(filtered), window(first)[1:]) {
+			t.Fatalf("arrival orders differ: %v, %v, %v", window(first), window(resorted), window(filtered))
+		}
 		if !provisional(resorted) || !provisional(filtered) {
 			t.Fatal("Views made during the load are not provisional")
 		}
@@ -816,31 +822,38 @@ func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, View
 		wf.check(t, "filter changed during the load")
 	})
 
-	t.Run("progress sums the Stores", func(t *testing.T) {
+	t.Run("progress sums the Stores, a loaded Store at its size", func(t *testing.T) {
 		f := NewViewsFixtureWith(t, newViews, newStores)
 		v, _ := f.View(podQuery("a", "b"))
 		a, _ := f.Acquire(Key("a"))
 		b, _ := f.Acquire(Key("b"))
-		// Whatever the Stores make of their Sources' progress, the View sums it.
-		matches := func(sa, sb realtime.Status) func() bool {
+		progress := func(state realtime.SourceState, loaded, expected int64) func() bool {
 			return func() bool {
-				if a.Status().State != sa.State || b.Status().State != sb.State {
-					return false
-				}
-				loaded, expected := realtime.LoadProgress([]realtime.Status{a.Status(), b.Status()})
 				st := v.Status()
-				return st.State == realtime.StateSyncing && st.Loaded == loaded && st.Expected == expected
+				return st.State == state && st.Loaded == loaded && st.Expected == expected
 			}
 		}
-		sa := realtime.Status{State: realtime.StateSyncing, Loaded: 3, Expected: 10, Since: time.Unix(1, 0)}
-		sb := realtime.Status{State: realtime.StateSyncing, Loaded: 2, Since: time.Unix(1, 0)}
-		f.Push(Key("a"), func(s realtime.Sink) { s.SetStatus(sa) })
-		f.Push(Key("b"), func(s realtime.Sink) { s.SetStatus(sb) })
-		Eventually(t, "one Store does not know its size", matches(sa, sb))
-		sb = realtime.Status{State: realtime.StateSyncing, Loaded: 4, Expected: 4, Since: time.Unix(1, 0)}
-		f.Push(Key("b"), func(s realtime.Sink) { s.SetStatus(sb) })
-		Eventually(t, "both known", matches(sa, sb))
-		if loaded, expected := realtime.LoadProgress([]realtime.Status{sa, sb}); loaded != 7 || expected != 14 {
+		// Sources announce Expected; Stores count Loaded (realtime.Status).
+		open := func(key realtime.SourceKey, st realtime.Store, prefix string, n int, expected int64) {
+			f.Push(key, func(s realtime.Sink) { s.BeginReplace() })
+			for i := range n {
+				f.pushOne(st, key, Obj(fmt.Sprintf("%s%d", prefix, i), key.Namespace, fmt.Sprintf("p%d", i), "1", int64(i)))
+			}
+			f.Push(key, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: expected}) })
+		}
+		open(Key("a"), a, "a", 3, 10)
+		open(Key("b"), b, "b", 2, 0)
+		Eventually(t, "one Store does not know its size", progress(realtime.StateSyncing, 5, 0))
+		f.Push(Key("b"), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: 4}) })
+		Eventually(t, "both known", progress(realtime.StateSyncing, 5, 14))
+		f.Push(Key("a"), func(s realtime.Sink) {
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "a loaded counts at its size", progress(realtime.StateSyncing, 5, 7))
+		if loaded, expected := realtime.LoadProgress([]realtime.Status{
+			{State: realtime.StateLive}, {State: realtime.StateSyncing, Loaded: 4, Expected: 4},
+		}, []realtime.Status{{Loaded: 3}, {}}); loaded != 7 || expected != 7 {
 			t.Fatalf("LoadProgress %d of %d", loaded, expected)
 		}
 	})

@@ -328,6 +328,8 @@ type family struct {
 	// The Stores' statuses as they delivered them with their batches, one
 	// per stores entry.
 	stStatus []realtime.Status
+	// Per Store, the last status with progress (realtime.KeepProgress).
+	stLast []realtime.Status
 	// settled is set once the first load completed and sorter applies;
 	// until then cur is arrival order (realtime.View). It never clears.
 	settled bool
@@ -544,6 +546,7 @@ func (f *family) step() {
 			case b.gen != f.gen:
 			case b.status != nil:
 				f.stStatus[b.store] = *b.status
+				realtime.KeepProgress(&f.stLast[b.store], *b.status)
 			default:
 				changes = append(changes, b.changes...)
 			}
@@ -628,11 +631,13 @@ func (f *family) bind(rebind bool, members []*member) {
 	gen := f.gen
 	scoped := map[string]*realtime.Record{}
 	f.stStatus = make([]realtime.Status, len(f.stores))
+	f.stLast = make([]realtime.Status, len(f.stores))
 	for i, st := range f.stores {
 		snap, cancel := st.Subscribe(listener{f: f, gen: gen, store: i})
 		f.cancels = append(f.cancels, cancel)
 		// After Subscribe: a later status reaches the listener too.
 		f.stStatus[i] = st.Status()
+		realtime.KeepProgress(&f.stLast[i], f.stStatus[i])
 		for _, r := range snap {
 			if _, dup := scoped[r.UID]; !dup && f.inScope(r) {
 				scoped[r.UID] = r
@@ -660,22 +665,21 @@ func (f *family) bind(rebind bool, members []*member) {
 }
 
 // arrivals returns an arrival sorter over scoped: Records that already have
-// a number keep it, the others follow in namespace, name, UID order.
+// a number keep it, the others follow in commit order (Record.Version).
 func (f *family) arrivals(scoped map[string]*realtime.Record) sorter {
 	seq := make(map[string]uint64, len(scoped))
-	var fresh []entry
-	natural := sorter{}
+	var fresh []*realtime.Record
 	for uid, r := range scoped {
 		if n, ok := f.cur.seq[uid]; ok {
 			seq[uid] = n
 		} else {
-			fresh = append(fresh, natural.entry(r))
+			fresh = append(fresh, r)
 		}
 	}
-	sortEntries(fresh, natural)
-	for _, e := range fresh {
+	slices.SortFunc(fresh, func(a, b *realtime.Record) int { return cmp.Compare(a.Version, b.Version) })
+	for _, r := range fresh {
 		f.nextSeq++
-		seq[e.rec.UID] = f.nextSeq
+		seq[r.UID] = f.nextSeq
 	}
 	return arrivalSorter(seq)
 }
@@ -1016,7 +1020,7 @@ func (f *family) publish(members []*member) int {
 			worst = ss
 		}
 	}
-	worst.Loaded, worst.Expected = realtime.LoadProgress(f.stStatus)
+	worst.Loaded, worst.Expected = realtime.LoadProgress(f.stStatus, f.stLast)
 	now := time.Now()
 	var notify []*member
 	f.mu.Lock()

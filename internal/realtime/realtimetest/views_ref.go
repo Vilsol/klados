@@ -108,6 +108,7 @@ type refView struct {
 	covState realtime.CoverageState
 	// The Stores' statuses as delivered with their batches.
 	stStatus []realtime.Status
+	stLast   []realtime.Status
 	// Arrival numbers while the first load runs; nil once Sort applies.
 	seq     map[string]uint64
 	nextSeq uint64
@@ -214,6 +215,7 @@ func (v *refView) step() {
 		}
 		if p.status != nil {
 			v.stStatus[p.store] = *p.status
+			realtime.KeepProgress(&v.stLast[p.store], *p.status)
 			continue
 		}
 		for _, ch := range p.changes {
@@ -258,6 +260,7 @@ func (v *refView) bind() {
 	v.cancels = nil
 	v.recs = nil
 	v.stStatus = nil
+	v.stLast = nil
 	var fresh []*realtime.Record
 	for i, st := range v.stores {
 		snap, cancel := st.Subscribe(viewListener{v: v, gen: v.gen, store: i})
@@ -271,10 +274,12 @@ func (v *refView) bind() {
 		v.recs = append(v.recs, m)
 		v.cancels = append(v.cancels, cancel)
 		v.stStatus = append(v.stStatus, st.Status())
+		v.stLast = append(v.stLast, realtime.Status{})
+		realtime.KeepProgress(&v.stLast[i], v.stStatus[i])
 	}
-	// Records the View did not see arrive go after the ones it has, in
-	// namespace, name, UID order.
-	slices.SortFunc(fresh, func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, realtime.Sort{}) })
+	// Records the View did not see arrive go after the ones it has, in the
+	// order they were committed.
+	slices.SortFunc(fresh, func(a, b *realtime.Record) int { return cmp.Compare(a.Version, b.Version) })
 	for _, r := range fresh {
 		v.arrived(r.UID)
 	}
@@ -384,7 +389,7 @@ func (v *refView) computeStatus(pending int) realtime.Status {
 			st = ss
 		}
 	}
-	st.Loaded, st.Expected = realtime.LoadProgress(v.stStatus)
+	st.Loaded, st.Expected = realtime.LoadProgress(v.stStatus, v.stLast)
 	if st.State == realtime.StateLive && v.covState.Partial != "" {
 		st = realtime.Status{State: realtime.StatePartial, Message: v.covState.Partial}
 	}
