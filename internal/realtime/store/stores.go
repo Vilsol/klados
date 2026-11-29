@@ -340,7 +340,7 @@ func (s *Stores) Stats() Stats {
 	s.mu.Lock()
 	list := slices.Collect(maps.Values(s.stores))
 	s.mu.Unlock()
-	out := Stats{Stores: len(list), Bytes: s.budget.used(), Budget: s.budget.limit}
+	out := Stats{Stores: len(list), Bytes: s.budget.used(), Budget: s.budget.limit()}
 	for _, st := range list {
 		out.Records += st.Len()
 		if st.RowsOnly() {

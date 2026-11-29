@@ -14,21 +14,31 @@ const tooLargeMessage = "Too large to cache; narrow the namespace selection"
 // budget is the global estimate of cache memory (section 3.3). Committers add
 // to it; the enforcement loop acts when it is exceeded and when it frees up.
 type budget struct {
-	limit int64
-	bytes atomic.Int64
-	kick  chan struct{}
+	limitB atomic.Int64
+	bytes  atomic.Int64
+	kick   chan struct{}
 }
 
 func newBudget(limit int64) *budget {
-	return &budget{limit: limit, kick: make(chan struct{}, 1)}
+	b := &budget{kick: make(chan struct{}, 1)}
+	b.limitB.Store(limit)
+	return b
 }
 
-func (b *budget) used() int64 { return b.bytes.Load() }
+func (b *budget) used() int64  { return b.bytes.Load() }
+func (b *budget) limit() int64 { return b.limitB.Load() }
 
 func (b *budget) add(delta int64) {
-	if b.bytes.Add(delta) > b.limit && b.limit > 0 {
+	if limit := b.limit(); b.bytes.Add(delta) > limit && limit > 0 {
 		b.signal()
 	}
+}
+
+// SetBudget changes the cache budget at runtime (a settings change); a
+// negative limit disables it.
+func (s *Stores) SetBudget(limit int64) {
+	s.budget.limitB.Store(limit)
+	s.budget.signal()
 }
 
 func (b *budget) signal() {
@@ -47,7 +57,7 @@ func (s *Stores) enforceLoop() {
 			return
 		case <-s.budget.kick:
 		}
-		if s.budget.limit > 0 {
+		if s.budget.limit() > 0 {
 			s.enforce()
 		}
 	}
@@ -58,7 +68,7 @@ func (s *Stores) enforceLoop() {
 // largest Stores (rows-only mode); then refuse the newest Stores with
 // TOO_LARGE. Afterwards Stores refused earlier retry if they now fit.
 func (s *Stores) enforce() {
-	for s.budget.used() > s.budget.limit {
+	for s.budget.used() > s.budget.limit() {
 		if st := s.pick(func(st *Store) bool { return st.refs == 0 }, func(a, b *Store) bool { return a.lastUsed.Before(b.lastUsed) }); st != nil {
 			slox.Info(s.ctx, "realtime cache over budget: evicting an idle store", "key", st.key, "bytes", st.Bytes())
 			s.mu.Lock()
@@ -129,7 +139,7 @@ func (s *Stores) retryTooLarge() {
 		}
 	}
 	slices.SortFunc(refused, func(a, b *Store) int { return int(a.cutSize - b.cutSize) })
-	free := s.budget.limit - s.budget.used()
+	free := s.budget.limit() - s.budget.used()
 	var retry []*Store
 	for _, st := range refused {
 		need := st.cutSize + st.cutSize/2

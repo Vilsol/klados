@@ -45,6 +45,7 @@ type Store struct {
 	shards   []chan job
 	commitCh chan job
 	events   chan event
+	wake     chan struct{}
 	seed     maphash.Seed
 
 	// srcMu serialises Source starts, stops and restarts.
@@ -53,7 +54,8 @@ type Store struct {
 	srcDone   chan struct{}
 	srcGen    atomic.Uint64
 
-	rowsOnly atomic.Bool
+	rowsOnly      atomic.Bool
+	relistPending atomic.Bool
 
 	// mu guards the index. Only the committer writes under it.
 	mu       sync.RWMutex
@@ -61,6 +63,8 @@ type Store struct {
 	byName   map[nsName]*realtime.Record
 	status   realtime.Status
 	seq      uint64
+	open     []realtime.Change
+	ready    []event
 	bytes    int64
 	objBytes int64
 
@@ -116,7 +120,9 @@ type event struct {
 
 const (
 	maxBatch    = 1024
-	eventsQueue = 256
+	maxOpen     = 8192
+	eventsQueue = 64
+	openDelay   = 2 * time.Millisecond
 )
 
 func newStore(parent *Stores, key realtime.SourceKey) *Store {
@@ -128,6 +134,7 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		quit:      make(chan struct{}),
 		commitCh:  make(chan job, parent.cfg.QueueSize),
 		events:    make(chan event, eventsQueue),
+		wake:      make(chan struct{}, 1),
 		seed:      maphash.MakeSeed(),
 		byUID:     map[string]*realtime.Record{},
 		byName:    map[nsName]*realtime.Record{},
@@ -182,7 +189,11 @@ func (st *Store) Bytes() int64 {
 func (st *Store) RowsOnly() bool { return st.rowsOnly.Load() }
 
 func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
-	st.mu.RLock()
+	st.mu.Lock()
+	// The snapshot needs a batch boundary: commits so far are in it, the
+	// listener gets every batch after.
+	st.finalizeLocked()
+	kick := len(st.ready) > 0
 	snap := slices.Collect(maps.Values(st.byUID))
 	sub := &listener{l: l, after: st.seq}
 	st.lmu.Lock()
@@ -190,7 +201,13 @@ func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()
 	st.nextL++
 	st.listeners[id] = sub
 	st.lmu.Unlock()
-	st.mu.RUnlock()
+	st.mu.Unlock()
+	if kick {
+		select {
+		case st.wake <- struct{}{}:
+		default:
+		}
+	}
 	return snap, func() {
 		sub.dead.Store(true)
 		st.lmu.Lock()
@@ -288,43 +305,46 @@ func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner)
 	return withCells(base, cols, intern.cells(proj.Project(st.key.GVR, cols, obj)))
 }
 
-// tx is one committer batch, applied under mu.
+// tx is one pass of the committer, applied under mu. Its changes join the
+// Store's open batch; statuses and finalised batches go to the ready queue.
 type tx struct {
-	st      *Store
-	events  []event
-	changes []realtime.Change
-	after   []func()
-	delta   int64
+	st    *Store
+	after []func()
+	delta int64
 }
 
 func (t *tx) change(old, new *realtime.Record) {
-	t.changes = append(t.changes, realtime.Change{Old: old, New: new})
+	st := t.st
+	st.open = append(st.open, realtime.Change{Old: old, New: new})
 	t.delta += estimate(new) - estimate(old)
 	if old != nil {
-		t.st.objBytes -= int64(len(old.Object))
+		st.objBytes -= int64(len(old.Object))
 	}
 	if new != nil {
-		t.st.objBytes += int64(len(new.Object))
+		st.objBytes += int64(len(new.Object))
 	}
-}
-
-func (t *tx) flush() {
-	if len(t.changes) == 0 {
-		return
-	}
-	t.st.seq++
-	t.events = append(t.events, event{seq: t.st.seq, changes: t.changes})
-	t.changes = nil
 }
 
 func (t *tx) setStatus(s realtime.Status) {
-	t.flush()
+	st := t.st
+	st.finalizeLocked()
 	if s.Since.IsZero() {
 		s.Since = time.Now()
 	}
-	t.st.status = s
-	t.st.seq++
-	t.events = append(t.events, event{seq: t.st.seq, status: &s})
+	st.status = s
+	st.seq++
+	st.ready = append(st.ready, event{seq: st.seq, status: &s})
+}
+
+// finalizeLocked closes the open batch: it becomes the next committed batch.
+// Callers hold mu.
+func (st *Store) finalizeLocked() {
+	if len(st.open) == 0 {
+		return
+	}
+	st.seq++
+	st.ready = append(st.ready, event{seq: st.seq, changes: st.open})
+	st.open = nil
 }
 
 func (t *tx) remove(rec *realtime.Record) {
@@ -355,19 +375,31 @@ func (t *tx) install(cur, rec *realtime.Record) {
 	t.change(cur, rec)
 }
 
+// commitLoop is the single committer. A committed batch stays open while
+// the dispatcher is still delivering earlier ones, so listeners that fall
+// behind get fewer, larger batches and never pace the commits; a batch
+// closes when the dispatcher is idle, when it reaches maxOpen changes, at a
+// status, or when Subscribe needs a boundary for its snapshot.
 func (st *Store) commitLoop() {
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
 	intern := newInterner()
 	pending := make([]job, 0, maxBatch)
+	open := false
 	for {
-		var j job
+		var tick <-chan time.Time
+		if open {
+			tick = time.After(openDelay)
+		}
+		pending = pending[:0]
 		select {
-		case j = <-st.commitCh:
+		case j := <-st.commitCh:
+			pending = append(pending, j)
+		case <-st.wake:
+		case <-tick:
 		case <-st.quit:
 			return
 		}
-		pending = append(pending[:0], j)
 	drain:
 		for len(pending) < maxBatch {
 			select {
@@ -404,13 +436,18 @@ func (st *Store) commitLoop() {
 			st.apply(t, &pending[i])
 			pending[i] = job{}
 		}
-		t.flush()
+		if len(st.events) == 0 || len(st.open) >= maxOpen {
+			st.finalizeLocked()
+		}
+		ready := st.ready
+		st.ready = nil
+		open = len(st.open) > 0
 		st.bytes += t.delta
 		st.mu.Unlock()
 		if t.delta != 0 {
 			st.parent.budget.add(t.delta)
 		}
-		for _, e := range t.events {
+		for _, e := range ready {
 			select {
 			case st.events <- e:
 			case <-st.quit:
@@ -455,14 +492,8 @@ func (st *Store) apply(t *tx, j *job) {
 	}
 }
 
-// dispatchLoop delivers events in commit order. When listeners fall behind,
-// the events that queued up meanwhile are delivered as one merged batch, so
-// a slow listener costs one call per catch-up rather than one per commit,
-// and the committer keeps going.
 func (st *Store) dispatchLoop() {
 	var subs []*listener
-	var run []event
-	var merged []realtime.Change
 	for {
 		var e event
 		select {
@@ -470,81 +501,24 @@ func (st *Store) dispatchLoop() {
 		case <-st.quit:
 			return
 		}
-		run = append(run[:0], e)
-	drain:
-		for len(run) < eventsQueue {
-			select {
-			case e := <-st.events:
-				run = append(run, e)
-			default:
-				break drain
-			}
-		}
 		st.lmu.Lock()
 		subs = subs[:0]
 		for _, l := range st.listeners {
 			subs = append(subs, l)
 		}
 		st.lmu.Unlock()
-		for i := 0; i < len(run); {
-			if run[i].status != nil {
-				st.deliverStatus(subs, run[i])
-				i++
+		for _, l := range subs {
+			if l.dead.Load() || e.seq <= l.after {
 				continue
 			}
-			j := i
-			for j < len(run) && run[j].status == nil {
-				j++
+			if e.status != nil {
+				l.l.OnStatus(*e.status)
+			} else {
+				l.l.OnChanges(e.changes)
 			}
-			merged = st.deliverChanges(subs, run[i:j], merged)
-			i = j
 		}
 		clear(subs)
-		clear(run)
 	}
-}
-
-func (st *Store) deliverStatus(subs []*listener, e event) {
-	for _, l := range subs {
-		if !l.dead.Load() && e.seq > l.after {
-			l.l.OnStatus(*e.status)
-		}
-	}
-}
-
-// deliverChanges hands a run of change events to each listener as one
-// slice, leaving out events from before the listener subscribed.
-func (st *Store) deliverChanges(subs []*listener, run []event, buf []realtime.Change) []realtime.Change {
-	if len(run) == 1 {
-		for _, l := range subs {
-			if !l.dead.Load() && run[0].seq > l.after {
-				l.l.OnChanges(run[0].changes)
-			}
-		}
-		return buf
-	}
-	buf = buf[:0]
-	for _, e := range run {
-		buf = append(buf, e.changes...)
-	}
-	for _, l := range subs {
-		if l.dead.Load() || run[len(run)-1].seq <= l.after {
-			continue
-		}
-		if run[0].seq > l.after {
-			l.l.OnChanges(buf)
-			continue
-		}
-		var own []realtime.Change
-		for _, e := range run {
-			if e.seq > l.after {
-				own = append(own, e.changes...)
-			}
-		}
-		l.l.OnChanges(own)
-	}
-	clear(buf)
-	return buf
 }
 
 // startSource runs a fresh Source from the factory. Callers hold srcMu.
@@ -596,8 +570,12 @@ func (st *Store) restartSource() {
 	st.startSourceLocked()
 }
 
+// requestRelist restarts the Source once for a reprojection that needs the
+// objects back (rows-only mode); the next EndReplace re-arms it.
 func (st *Store) requestRelist() {
-	go st.restartSource()
+	if st.relistPending.CompareAndSwap(false, true) {
+		go st.restartSource()
+	}
 }
 
 // shutdown stops the Source, then the pipeline, and returns the Store's
@@ -681,6 +659,12 @@ func (st *Store) backfillLoop() {
 		for _, tg := range targets {
 			if !tg.full && st.bfPending() {
 				break
+			}
+			if tg.rec.Object == nil {
+				if _, ok := remap(tg.rec, cols); tg.full || !ok {
+					st.requestRelist()
+					break
+				}
 			}
 			if !st.enqueue(st.shardOf(tg.rec.UID), job{kind: jobReproject, base: tg.rec, full: tg.full}) {
 				return

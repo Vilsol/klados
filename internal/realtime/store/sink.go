@@ -83,6 +83,7 @@ func (s *sink) EndReplace(string) {
 	s.open, s.seen = false, nil
 	st := s.st
 	st.barrier(func(t *tx) {
+		st.relistPending.Store(false)
 		for uid, rec := range st.byUID {
 			if _, ok := seen[uid]; !ok {
 				t.remove(rec)
