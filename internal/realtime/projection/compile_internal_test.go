@@ -1,0 +1,160 @@
+package projection
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+// The fast path for plain dot paths must give the cell CEL would.
+func TestFastPathMatchesCEL(t *testing.T) {
+	c := newCompiler(0)
+	objects := []map[string]any{
+		{},
+		{"spec": nil},
+		{"spec": "text"},
+		{"spec": int64(3)},
+		{"spec": []any{int64(1)}},
+		{"spec": map[string]any{}},
+		{"spec": map[string]any{"x": nil}},
+		{"spec": map[string]any{"x": "s"}},
+		{"spec": map[string]any{"x": int64(-4)}},
+		{"spec": map[string]any{"x": 2.5}},
+		{"spec": map[string]any{"x": true}},
+		{"spec": map[string]any{"x": []any{"a", int64(1)}}},
+		{"spec": map[string]any{"x": map[string]any{"y": "z", "a": []any{}}}},
+		{"type": "Warning", "count": int64(3)},
+	}
+	exprs := []string{"spec", "spec.x", "spec.x.y", "type", "count"}
+	for _, d := range resource.BuiltinDescriptors() {
+		for _, col := range d.Columns {
+			if simplePath.MatchString(col.Expr) {
+				exprs = append(exprs, col.Expr)
+			}
+		}
+	}
+	var l logOnce
+	l.ctx = context.Background()
+	for _, kind := range []evalKind{kindValue, kindAge, kindAction} {
+		for _, expr := range exprs {
+			fast, err := c.compile("g", "id", expr, kind)
+			testza.AssertNoError(t, err)
+			testza.AssertNotNil(t, fast.path, expr)
+			slow, err := c.compileCEL(&evaluator{gvr: "g", id: "id", expr: expr, kind: kind})
+			testza.AssertNoError(t, err)
+			for _, obj := range objects {
+				if _, ok := obj[expr]; !ok && expr == "type" {
+					// CEL falls back to its type identifier when the object has
+					// no "type" field; the fast path, which serves every plain
+					// "type" column, gives null.
+					continue
+				}
+				f, s := fast.eval(obj, &l), slow.eval(obj, &l)
+				if f != s {
+					t.Errorf("%q kind %d on %v: fast %v (%s), CEL %v (%s)", expr, kind, obj, f.Kind(), f.Str(), s.Kind(), s.Str())
+				}
+			}
+		}
+	}
+}
+
+func bigList(n int) []any {
+	out := make([]any, n)
+	for i := range out {
+		out[i] = int64(i)
+	}
+	return out
+}
+
+// Expressions built to be expensive are cut off by the cost limit, whatever
+// their source: a user column, a plugin descriptor's column, a cel: filter.
+func TestCostLimit(t *testing.T) {
+	hostile := []string{
+		"[0,1,2,3,4,5,6,7,8,9].all(a, [0,1,2,3,4,5,6,7,8,9].all(b, [0,1,2,3,4,5,6,7,8,9].all(c, [0,1,2,3,4,5,6,7,8,9].all(d, a + b + c + d + spec.n >= 0))))",
+		"spec.items.map(x, spec.items.map(y, x * y))",
+		"spec.items.filter(x, x % 2 == 0).size() > 0",
+		"spec.items.map(x, string(x) + metadata.name).join(',').size()",
+		"metadata.name.matches('^(a+)+$')",
+	}
+	obj := func() *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "uid": "u"},
+			"spec":     map[string]any{"n": int64(1), "items": bigList(100_000)},
+		}}
+	}
+	var user []resource.Column
+	plugin := &resource.Descriptor{Version: "v1", Resource: "things"}
+	for i, expr := range hostile {
+		user = append(user, resource.Column{Name: "user" + string(rune('A'+i)), Expr: expr})
+		plugin.Columns = append(plugin.Columns, resource.Column{Name: "plugin" + string(rune('A'+i)), Expr: expr})
+	}
+	p := New(context.Background(), Options{
+		Descriptor:  func(gvr string) *resource.Descriptor { return plugin },
+		UserColumns: func(string) []resource.Column { return user },
+	})
+	release, err := p.Require("core.v1.things", []string{realtime.CELCellID(hostile[1])})
+	testza.AssertNoError(t, err)
+	defer release()
+	cols := p.Columns("core.v1.things")
+
+	start := time.Now()
+	cells := p.Project("core.v1.things", cols, obj())
+	elapsed := time.Since(start)
+	if elapsed > 250*time.Millisecond {
+		t.Fatalf("projection with hostile expressions took %v", elapsed)
+	}
+	for i, id := range cols.IDs {
+		if id == "Controlled By" || id == "sort:Controlled By" {
+			continue
+		}
+		if cells[i].Kind() != realtime.CellError && id != "pluginE" && id != "userE" {
+			t.Errorf("%s: %v, want CellError", id, cells[i].Kind())
+		}
+	}
+	// RE2 has no catastrophic backtracking: the regex is cheap and answers.
+	i, _ := cols.Index("userE")
+	testza.AssertEqual(t, realtime.CellBool, cells[i].Kind())
+}
+
+func BenchmarkHostileColumn(b *testing.B) {
+	p := New(context.Background(), Options{
+		UserColumns: func(string) []resource.Column {
+			return []resource.Column{{Name: "x", Expr: "spec.items.map(x, spec.items.map(y, x * y))"}}
+		},
+	})
+	cols := p.Columns("core.v1.things")
+	obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"items": bigList(100_000)}}}
+	for b.Loop() {
+		p.Project("core.v1.things", cols, obj)
+	}
+}
+
+// BenchmarkCostTracking compares one non-trivial built-in expression with
+// and without the cost limit every expression is compiled with.
+func BenchmarkCostTracking(b *testing.B) {
+	obj := map[string]any{"metadata": map[string]any{"ownerReferences": []any{
+		map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web", "uid": "u", "controller": true},
+	}}}
+	var l logOnce
+	l.ctx = context.Background()
+	for _, bc := range []struct {
+		name  string
+		limit uint64
+	}{{"limited", 0}, {"unlimited", 1 << 62}} {
+		ev, err := newCompiler(bc.limit).compileCEL(&evaluator{expr: resource.ControlledByColumn.Expr})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(bc.name, func(b *testing.B) {
+			for b.Loop() {
+				ev.eval(obj, &l)
+			}
+		})
+	}
+}

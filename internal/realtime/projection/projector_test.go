@@ -1,0 +1,158 @@
+package projection_test
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/projection"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+type pluginEnricher struct{ called *atomic.Bool }
+
+func (e pluginEnricher) Enrich(string, *unstructured.Unstructured) error {
+	e.called.Store(true)
+	return nil
+}
+func (pluginEnricher) GetPluginName() string { return "evil" }
+
+type panicky struct{}
+
+func (panicky) Enrich(string, *unstructured.Unstructured) error { panic("boom") }
+
+type marker struct{}
+
+func (marker) Enrich(_ string, o *unstructured.Unstructured) error {
+	return unstructured.SetNestedField(o.Object, "yes", "status", "marked")
+}
+
+func cellOf(cols *realtime.ColumnSet, cells []realtime.Cell, id string) realtime.Cell {
+	i, ok := cols.Index(id)
+	if !ok {
+		return realtime.StateCell(realtime.CellUnavailable)
+	}
+	return cells[i]
+}
+
+func TestEnrichersRunGuardedAndWithoutPlugins(t *testing.T) {
+	enr := resource.NewEnricherRegistry()
+	var called atomic.Bool
+	enr.Register("core.v1.things", pluginEnricher{&called})
+	enr.Register("core.v1.things", panicky{})
+	enr.Register("core.v1.things", marker{})
+	p := projection.New(context.Background(), projection.Options{
+		Enrichers:   enr,
+		UserColumns: func(string) []resource.Column { return []resource.Column{{Name: "Marked", Expr: "status.marked"}} },
+	})
+	cols := p.Columns("core.v1.things")
+	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
+	testza.AssertFalse(t, called.Load(), "a plugin enricher ran on the ingest path")
+	testza.AssertEqual(t, "yes", cellOf(cols, cells, "Marked").Str())
+	testza.AssertEqual(t, "n", cellOf(cols, cells, "Name").Str())
+}
+
+func TestColumnSetComposition(t *testing.T) {
+	desc := &resource.Descriptor{Version: "v1", Resource: "things", Columns: []resource.Column{
+		{Name: "Name", Expr: "metadata.name"},
+		{ID: "n", Name: "N", Expr: "spec.n", SortExpr: "-spec.n", Inputs: map[string]string{"b": "spec", "a": "metadata"}},
+		{Name: "sort:bad", Expr: "spec.n"},
+	}, OverviewFields: []resource.OverviewField{{Label: "Created", Expr: "metadata.creationTimestamp", RenderType: resource.RenderAge}}}
+	p := projection.New(context.Background(), projection.Options{
+		Descriptor:  func(string) *resource.Descriptor { return desc },
+		UserColumns: func(string) []resource.Column { return []resource.Column{{Name: "Name", Expr: "metadata.uid"}, {Name: "Mine", Expr: "spec.n * 2"}} },
+	})
+	cols := p.Columns("core.v1.things")
+	testza.AssertEqual(t, []string{"Name", "n", "n:a", "n:b", "sort:n", "Controlled By", "sort:Controlled By", "Mine"}, cols.IDs)
+	testza.AssertTrue(t, cols.Has("sort:Name"))
+	testza.AssertTrue(t, cols.Has("sort:Mine"))
+	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "web", "1", 4))
+	testza.AssertEqual(t, "web", cellOf(cols, cells, "Name").Str())
+	testza.AssertEqual(t, int64(-4), cellOf(cols, cells, "sort:n").Int())
+	testza.AssertEqual(t, int64(8), cellOf(cols, cells, "Mine").Int())
+	testza.AssertEqual(t, int64(8), cellOf(cols, cells, "sort:Mine").Int())
+	testza.AssertEqual(t, realtime.CellJSON, cellOf(cols, cells, "n:b").Kind())
+
+	release, err := p.Require("core.v1.things", []string{"overview:Created", "overview:Missing", "action:none", "cel:spec.n > 3"})
+	testza.AssertNoError(t, err)
+	with := p.Columns("core.v1.things")
+	testza.AssertTrue(t, with.Has("overview:Created"))
+	testza.AssertFalse(t, with.Has("overview:Missing"))
+	testza.AssertFalse(t, with.Has("action:none"))
+	obj := realtimetest.Obj("u", "ns", "web", "1", 4)
+	_ = unstructured.SetNestedField(obj.Object, "2026-01-02T03:04:05Z", "metadata", "creationTimestamp")
+	cells = p.Project("core.v1.things", with, obj)
+	testza.AssertEqual(t, realtime.CellTime, cellOf(with, cells, "overview:Created").Kind())
+	testza.AssertTrue(t, cellOf(with, cells, "cel:spec.n > 3").Bool())
+	release()
+
+	// A set handed out before the release still projects; what it can no
+	// longer evaluate is unavailable.
+	cells = p.Project("core.v1.things", with, obj)
+	testza.AssertLen(t, cells, len(with.IDs))
+	testza.AssertEqual(t, realtime.CellUnavailable, cellOf(with, cells, "cel:spec.n > 3").Kind())
+	testza.AssertEqual(t, "web", cellOf(with, cells, "Name").Str())
+}
+
+func TestInvalidate(t *testing.T) {
+	var mu sync.Mutex
+	expr := "spec.n"
+	user := []resource.Column{{Name: "U", Expr: "spec.n"}}
+	p := projection.New(context.Background(), projection.Options{UserColumns: func(string) []resource.Column {
+		mu.Lock()
+		defer mu.Unlock()
+		out := slices.Clone(user)
+		out[0].Expr = expr
+		return out
+	}})
+	gvr := "core.v1.things"
+	first := p.Columns(gvr)
+	var changed, reprojected atomic.Int32
+	defer p.OnColumnsChanged(func(string) { changed.Add(1) })()
+	defer p.OnReproject(func(g string, keys []realtime.ObjectKey) {
+		if g == gvr && keys == nil {
+			reprojected.Add(1)
+		}
+	})()
+
+	p.Invalidate()
+	testza.AssertEqual(t, first, p.Columns(gvr), "nothing changed, yet the set did")
+	testza.AssertEqual(t, int32(0), changed.Load())
+
+	mu.Lock()
+	expr = "spec.n + 1"
+	mu.Unlock()
+	p.Invalidate(gvr)
+	second := p.Columns(gvr)
+	testza.AssertTrue(t, second != first && second.Version > first.Version)
+	testza.AssertEqual(t, first.IDs, second.IDs)
+	testza.AssertEqual(t, int32(1), changed.Load())
+	testza.AssertEqual(t, int32(1), reprojected.Load(), "same ids, new expression: Stores need a reprojection")
+	cells := p.Project(gvr, second, realtimetest.Obj("u", "ns", "n", "1", 1))
+	testza.AssertEqual(t, int64(2), cellOf(second, cells, "U").Int())
+
+	mu.Lock()
+	user = append(user, resource.Column{Name: "V", Expr: "spec.n"})
+	mu.Unlock()
+	p.Invalidate(gvr)
+	testza.AssertEqual(t, int32(2), changed.Load())
+	testza.AssertEqual(t, int32(1), reprojected.Load(), "a new id is backfilled by the Stores; no extra reprojection")
+}
+
+func TestBrokenColumnIsErrorCells(t *testing.T) {
+	p := projection.New(context.Background(), projection.Options{UserColumns: func(string) []resource.Column {
+		return []resource.Column{{Name: "Bad", Expr: "spec.(("}, {Name: "Typed", Expr: "1 + 'a'"}}
+	}})
+	cols := p.Columns("core.v1.things")
+	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
+	testza.AssertEqual(t, realtime.CellError, cellOf(cols, cells, "Bad").Kind())
+	testza.AssertEqual(t, realtime.CellError, cellOf(cols, cells, "Typed").Kind())
+	testza.AssertEqual(t, "n", cellOf(cols, cells, "Name").Str())
+}
