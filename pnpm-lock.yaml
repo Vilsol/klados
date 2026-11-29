@@ -162,6 +162,9 @@ importers:
       '@muhgholy/search-query-parser':
         specifier: ^3.0.0
         version: 3.0.0
+      '@sudorandom/connect-bidi-web':
+        specifier: 0.3.0
+        version: 0.3.0(@bufbuild/protobuf@2.12.1)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.12.1))
       '@tanstack/svelte-virtual':
         specifier: ^3.13.23
         version: 3.13.23(svelte@5.55.1)
@@ -1316,6 +1319,13 @@ packages:
     peerDependencies:
       storybook: ^10.3.4
       svelte: ^5.0.0
+
+  '@sudorandom/connect-bidi-web@0.3.0':
+    resolution: {integrity: sha512-r7XZZ4Ybio06TeOX8Zw2Vt5/2Ua9KUJB28H9u0pDvyuMh+wWiLgndoCtA3ICQGLGsI2Nw0MZz6iYB394vZBn2A==}
+    engines: {node: '>=20.19.0'}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.7.0
+      '@connectrpc/connect': ^2.1.0
 
   '@sveltejs/acorn-typescript@1.0.9':
     resolution: {integrity: sha512-lVJX6qEgs/4DOcRTpo56tmKzVPtoWAaVbL4hfO7t7NVwl9AAXzQR6cihesW1BmNMPl+bK6dreu2sOKBP2Q9CIA==}
@@ -3429,6 +3439,11 @@ snapshots:
       svelte: 5.55.1
       ts-dedent: 2.2.0
       type-fest: 2.19.0
+
+  '@sudorandom/connect-bidi-web@0.3.0(@bufbuild/protobuf@2.12.1)(@connectrpc/connect@2.1.2(@bufbuild/protobuf@2.12.1))':
+    dependencies:
+      '@bufbuild/protobuf': 2.12.1
+      '@connectrpc/connect': 2.1.2(@bufbuild/protobuf@2.12.1)
 
   '@sveltejs/acorn-typescript@1.0.9(acorn@8.16.0)':
     dependencies:
