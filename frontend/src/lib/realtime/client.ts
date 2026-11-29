@@ -9,6 +9,7 @@ import {
   type ClientMessage,
   ClientMessageSchema,
   type ErrorCode,
+  type Limits,
   type FacetRequestSchema,
   type FacetResult,
   type FetchedObject,
@@ -22,6 +23,7 @@ import {
   type ViewQuerySchema,
   type ViewStatus,
   type WatchObjectSchema,
+  type Welcome,
   type WindowSchema,
   type WindowState,
 } from "../../gen/klados/v1/realtime_pb";
@@ -91,7 +93,11 @@ export interface TopicHandlers {
   /** The subscription is active; refetch now (also after every reconnect). */
   subscribed?(): void;
   events?(events: TopicEvents): void;
-  /** Events were dropped; refetch, then call setTopics to resume. */
+  /**
+   * Events were dropped. The subscription re-subscribes itself on the next
+   * animation frame (so a hidden window does not loop) and then calls
+   * subscribed, which is where consumers refetch.
+   */
   overflow?(): void;
   error?(error: SubError): void;
 }
@@ -123,6 +129,7 @@ interface Subscription {
 }
 
 interface PendingRequest {
+  readonly viewId: number;
   dispatch(msg: Msg): void;
   fail(err: Error): void;
 }
@@ -241,6 +248,7 @@ export class RealtimeClient {
   private wakeBackoff: (() => void) | undefined;
   private nextId = 0;
   private maxMessageBytes = DEFAULT_MAX_MESSAGE_BYTES;
+  private welcome: Welcome | undefined;
 
   constructor(private readonly opts: RealtimeClientOptions) {
     this.rpc = createClient(RealtimeService, opts.transport);
@@ -251,6 +259,21 @@ export class RealtimeClient {
 
   get state(): ConnectionState {
     return this.current;
+  }
+
+  /** The limits of the last Session that reached Welcome; undefined before. */
+  get limits(): Limits | undefined {
+    return this.welcome?.limits;
+  }
+
+  /** The credit the server granted, in bytes; 0 before the first Welcome. */
+  get creditBytes(): number {
+    return Number(this.welcome?.creditBytes ?? 0n);
+  }
+
+  /** Additive server features (Welcome.features). */
+  hasFeature(name: string): boolean {
+    return this.welcome?.features.includes(name) ?? false;
   }
 
   /** Calls listener on every state change; returns an unsubscribe function. */
@@ -299,6 +322,7 @@ export class RealtimeClient {
   resolveKeys(view: ViewHandle, offset = 0, limit = 0): Promise<ObjectKey[]> {
     const keys: ObjectKey[] = [];
     return this.request(
+      view.id,
       (requestId) =>
         clientMessage({
           case: "resolveKeys",
@@ -320,6 +344,7 @@ export class RealtimeClient {
   fetchObjects(view: ViewHandle, rowIds: number[]): Promise<FetchedObject[]> {
     const objects: FetchedObject[] = [];
     return this.request(
+      view.id,
       (requestId) => clientMessage({case: "fetchObjects", value: {requestId, viewId: view.id, rowIds}}),
       (msg, done) => {
         if (msg.case !== "objectsPage") {
@@ -335,6 +360,7 @@ export class RealtimeClient {
 
   getFacets(view: ViewHandle, facets: FacetRequestInit[]): Promise<FacetResult[]> {
     return this.request(
+      view.id,
       (requestId) => clientMessage({case: "getFacets", value: {requestId, viewId: view.id, facets}}),
       (msg, done) => {
         if (msg.case === "facets" && msg.value.last) {
@@ -371,7 +397,25 @@ export class RealtimeClient {
     this.send(sub.open());
   }
 
-  private request<T>(build: (requestId: number) => ClientMessage, onPage: (msg: Msg, done: (value: T) => void) => void): Promise<T> {
+  /** @internal Rejects every pending request of a view that closed. */
+  failViewRequests(viewId: number, err: Error): void {
+    for (const request of [...this.requests.values()]) {
+      if (request.viewId === viewId) {
+        request.fail(err);
+      }
+    }
+  }
+
+  /** @internal Runs cb on the next animation frame. */
+  onFrame(cb: () => void): void {
+    this.scheduler.frame(cb);
+  }
+
+  private request<T>(
+    viewId: number,
+    build: (requestId: number) => ClientMessage,
+    onPage: (msg: Msg, done: (value: T) => void) => void,
+  ): Promise<T> {
     const id = ++this.nextId;
     const msg = build(id);
     this.checkSize(msg);
@@ -380,6 +424,7 @@ export class RealtimeClient {
     }
     return new Promise<T>((resolve, reject) => {
       this.requests.set(id, {
+        viewId,
         dispatch: (page) =>
           onPage(page, (value) => {
             this.requests.delete(id);
@@ -532,6 +577,7 @@ export class RealtimeClient {
         conn.heartbeatTimeoutMs = welcome.heartbeatTimeout
           ? Number(welcome.heartbeatTimeout.seconds) * 1000 + welcome.heartbeatTimeout.nanos / 1e6
           : DEFAULT_HEARTBEAT_TIMEOUT_MS;
+        this.welcome = welcome;
         conn.maxMessageBytes = welcome.limits?.maxClientMessageBytes || DEFAULT_MAX_MESSAGE_BYTES;
         this.maxMessageBytes = conn.maxMessageBytes;
         conn.live = true;
@@ -652,6 +698,7 @@ export class ViewHandle implements Subscription {
     this.closed = true;
     this.client.remove(this.kind, this.id);
     this.client.send(clientMessage({case: "closeView", value: {viewId: this.id}}));
+    this.client.failViewRequests(this.id, new ConnectError("view closed", Code.Canceled));
   }
 
   open(): ClientMessage {
@@ -676,6 +723,7 @@ export class ViewHandle implements Subscription {
 
   fail(error: SubError): void {
     this.closed = true;
+    this.client.failViewRequests(this.id, new SubscriptionError(error.code, error.message));
     safely(this.handlers.error, error);
   }
 }
@@ -766,6 +814,7 @@ export class TopicSubscription implements Subscription {
     }
     if (msg.case === "topicOverflow") {
       safely(this.handlers.overflow);
+      this.client.onFrame(() => this.setTopics(this.topics));
     }
   }
 

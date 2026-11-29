@@ -9,6 +9,7 @@ import {afterEach, describe, expect, inject, it} from "vitest";
 import {type ClientMessage, ClientMessageSchema, RealtimeService, type WindowState} from "../../../gen/klados/v1/realtime_pb";
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
+import {type ApplyResult, WindowModel} from "../window-model";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -172,5 +173,59 @@ describe("realtime contract", () => {
       release();
     }
     expect(code).toBe(Code.ResourceExhausted);
+  }, 20_000);
+});
+
+// The WindowState rules as the frontend applies them (WindowModel), against
+// the row ids, forgets and anchors the real Session computes.
+describe("window model contract", () => {
+  it("keeps the cache invariant and corrects scroll for anchored windows", async () => {
+    await control("rows?gvr=anchored&n=100&version=1");
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const model = new WindowModel();
+    const results: ApplyResult[] = [];
+    let resets = 0;
+    const view = client.openView(
+      {gvr: "anchored", columnIds: ["name"]},
+      {offset: 10, limit: 20, anchorUid: "uid-00012", anchorIndex: 12},
+      {
+        reset: () => {
+          resets++;
+          model.reset();
+        },
+        window: (w) => {
+          results.push(model.apply(w));
+          frames.run();
+        },
+      },
+    );
+    await until(() => results.length === 1);
+    expect(model.rowAt(12)?.uid).toBe("uid-00012");
+    expect(model.rows.size).toBe(20);
+
+    await control("rows?gvr=anchored&n=100&version=2&insert=3");
+    await until(() => results.length === 2);
+    expect(results[1]).toEqual({applied: true, scrollRows: 3, missing: []});
+    expect(model.rowAt(15)?.uid).toBe("uid-00012");
+    expect(model.total).toBe(103);
+
+    view.setWindow({offset: 60, limit: 20});
+    await until(() => results.length === 3);
+    expect(results[2]?.missing).toEqual([]);
+    expect(model.rows.size).toBe(20);
+    expect(model.rowAt(60)?.uid).toBe("uid-00057");
+
+    view.update({gvr: "anchored", columnIds: ["n"]}, {offset: 0, limit: 5});
+    await until(() => results.length === 4);
+    expect(model.queryRev).toBe(2);
+    expect(model.rows.size).toBe(5);
+    expect(model.rowAt(0)?.cells).toHaveLength(1);
+
+    await control("drop");
+    await until(() => resets === 1 && results.length === 5);
+    expect(results[4]?.missing).toEqual([]);
+    expect(model.rowAt(0)?.uid).toBe("ins-00000");
   }, 20_000);
 });

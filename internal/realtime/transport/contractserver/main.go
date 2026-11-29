@@ -56,9 +56,13 @@ func main() {
 	control.HandleFunc("POST /rows", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
 		version, _ := strconv.ParseUint(r.URL.Query().Get("version"), 10, 64)
-		recs := make([]*realtime.Record, n)
-		for i := range recs {
-			recs[i] = realtimetest.Rec(fmt.Sprintf("uid-%05d", i), fmt.Sprintf("pod-%05d", i), int64(i), version)
+		insert, _ := strconv.Atoi(r.URL.Query().Get("insert"))
+		var recs []*realtime.Record
+		for i := range insert {
+			recs = append(recs, realtimetest.Rec(fmt.Sprintf("ins-%05d", i), fmt.Sprintf("ins-%05d", i), 0, version))
+		}
+		for i := range n {
+			recs = append(recs, realtimetest.Rec(fmt.Sprintf("uid-%05d", i), fmt.Sprintf("pod-%05d", i), int64(i), version))
 		}
 		views.View(r.URL.Query().Get("gvr")).Set(recs...)
 	})

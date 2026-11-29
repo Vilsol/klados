@@ -243,4 +243,58 @@ describe("RealtimeClient", () => {
     expect(() => view.update(huge)).toThrow(RangeError);
     expect(view.queryRev).toBe(1);
   });
+  it("settles a view's requests when the view closes or fails", async () => {
+    const {server, client} = setup();
+    const s = await server.session(0);
+    s.welcome();
+    await tick();
+    const closed = client.openView(query, {limit: 1}, {});
+    const pending = client.resolveKeys(closed);
+    await s.waitFor("resolveKeys");
+    closed.close();
+    await expect(pending).rejects.toMatchObject({code: Code.Canceled});
+
+    const failed = client.openView(query, {limit: 1}, {});
+    const facets = client.getFacets(failed, []);
+    await s.waitFor("getFacets");
+    s.send({case: "subError", value: {kind: SubKind.VIEW, id: failed.id, code: ErrorCode.RESOURCE_EXHAUSTED, message: "gone"}});
+    await expect(facets).rejects.toBeInstanceOf(SubscriptionError);
+  });
+
+  it("re-subscribes after an overflow once a frame runs", async () => {
+    const {server, client, scheduler} = setup();
+    const s = await server.session(0);
+    s.welcome();
+    await tick();
+    const order: string[] = [];
+    const sub = client.subscribeTopics(["a"], {
+      overflow: () => order.push("overflow"),
+      subscribed: () => order.push("subscribed"),
+    });
+    await s.waitFor("subscribeTopics");
+    s.send({case: "topicsSubscribed", value: {subId: sub.id}});
+    s.send({case: "topicOverflow", value: {subId: sub.id}});
+    await tick();
+    expect(s.of("subscribeTopics")).toHaveLength(1);
+    scheduler.runFrames();
+    await s.waitFor("subscribeTopics", 2);
+    s.send({case: "topicsSubscribed", value: {subId: sub.id}});
+    await tick();
+    expect(order).toEqual(["subscribed", "overflow", "subscribed"]);
+  });
+
+  it("exposes the Welcome limits, credit and features", async () => {
+    const {server, client} = setup();
+    expect(client.limits).toBeUndefined();
+    const s = await server.session(0);
+    s.send({
+      case: "welcome",
+      value: {creditBytes: 4096n, limits: {maxWindowRows: 500, maxClientMessageBytes: 1 << 20}, features: ["x"]},
+    });
+    await tick();
+    expect(client.limits?.maxWindowRows).toBe(500);
+    expect(client.creditBytes).toBe(4096);
+    expect(client.hasFeature("x")).toBe(true);
+    expect(client.hasFeature("y")).toBe(false);
+  });
 });
