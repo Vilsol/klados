@@ -405,6 +405,13 @@ message WindowState {
   repeated uint32 forget_row_ids = 8;
   // The anchor row the window was positioned on; 0 when unanchored.
   uint32 anchor_row_id = 9;
+  // The rows are in arrival order, not the query's sort, because the view's
+  // first load is still running: new rows only land below the rows already
+  // in the order. The sort is applied once, when the load completes, in the
+  // first state without this flag; the view never returns to arrival order.
+  // False also while arrival order equals the sort. An older server never
+  // sets it.
+  bool provisional_order = 10;
 }
 
 message Row {
@@ -468,7 +475,12 @@ enum CellState {
 // SubError: the view stays open (with zero rows when nothing can be shown)
 // and recovers by itself as SourceState describes, or on UpdateView. Sent
 // once after OpenView and UpdateView, then whenever state or message
-// changes; progress (synced) alone is sent at most once a second.
+// changes; progress (synced) alone is sent at most once a second. A status
+// that says the rows are complete (LIVE, PARTIAL, POLLING) is sent only after
+// a WindowState computed at least as late as the status was read, so a
+// client never sees it ahead of the rows that made it true; while the client
+// is out of credit such a status waits with the data. Other states go out at
+// once.
 message ViewStatus {
   uint32 view_id = 1;
   uint32 query_rev = 2;
@@ -480,6 +492,13 @@ message ViewStatus {
   uint32 synced = 5;
   // When the view entered state.
   google.protobuf.Timestamp since = 6;
+  // Progress of the load, summed over the view's Sources: objects loaded so
+  // far, and how many the load brings (0 = unknown, also from an older
+  // server, which sends neither). Counts the Sources' objects, not the rows
+  // the filter matches. Like synced, changes to these alone are sent at
+  // most once a second.
+  uint32 loaded = 7;
+  uint32 expected = 8;
 }
 
 enum SourceState {

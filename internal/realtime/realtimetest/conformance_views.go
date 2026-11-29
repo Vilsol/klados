@@ -146,6 +146,8 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 // RunViewsConformanceWithStores runs the Views suite over the Stores
 // newStores builds instead of the reference Stores.
 func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views, newStores func(*testing.T, StoresDeps) realtime.Stores) {
+	runProvisionalOrderConformance(t, newViews, newStores)
+
 	t.Run("order and window match the rules under random churn", func(t *testing.T) {
 		f := NewViewsFixtureWith(t, newViews, newStores)
 		cluster, _ := f.Acquire(Key(""))
@@ -483,6 +485,362 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 		res := v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetNamespace, Limit: 1}})
 		if len(res) != 1 || len(res[0].Values) != 1 || res[0].Values[0] != (realtime.FacetValue{Value: "a", Count: 2}) || !res[0].Truncated {
 			t.Fatalf("facets %+v", res)
+		}
+	})
+}
+
+// pushOne upserts obj into key's Source and waits until st, the Store of
+// key, has committed it, so the order of commits is the order of pushes
+// whatever the Store's ingest does in parallel.
+func (f *ViewsFixture) pushOne(st realtime.Store, key realtime.SourceKey, obj *unstructured.Unstructured) {
+	f.T.Helper()
+	f.Push(key, func(s realtime.Sink) { s.Upsert(obj) })
+	uid, rv := string(obj.GetUID()), obj.GetResourceVersion()
+	Eventually(f.T, "committed "+uid, func() bool { r := st.Get(uid); return r != nil && r.ResourceVersion == rv })
+}
+
+func sortedBy(recs []*realtime.Record, s realtime.Sort) bool {
+	return slices.IsSortedFunc(recs, func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, s) })
+}
+
+// appendOnly reports whether next keeps the rows of prev that remain in
+// their order and adds new rows only after all of them.
+func appendOnly(prev, next []string) bool {
+	at := make(map[string]int, len(prev))
+	for i, u := range prev {
+		at[u] = i
+	}
+	last, added := -1, false
+	for _, u := range next {
+		i, old := at[u]
+		switch {
+		case !old:
+			added = true
+		case added || i < last:
+			return false
+		default:
+			last = i
+		}
+	}
+	return true
+}
+
+// loadWatch reads one View as fast as it can while a test drives a load,
+// and records every state that breaks the provisional-order rules: a
+// provisional window that is not append-only after the previous one, a
+// non-provisional window out of Sort order, a return to provisional order
+// after Sort was applied, and a Live status whose window fails live (when
+// set).
+type loadWatch struct {
+	v    realtime.View
+	sort realtime.Sort
+	stop chan struct{}
+	done chan struct{}
+
+	mu        sync.Mutex
+	live      func([]string) bool
+	errs      []string
+	settled   bool
+	sawProvis bool
+	prev      []string
+}
+
+func watchLoad(t *testing.T, v realtime.View, sort realtime.Sort) *loadWatch {
+	w := &loadWatch{v: v, sort: sort, stop: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		defer close(w.done)
+		for {
+			select {
+			case <-w.stop:
+				return
+			default:
+			}
+			w.observe()
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
+	t.Cleanup(w.finish)
+	return w
+}
+
+func (w *loadWatch) observe() {
+	st := w.v.Status()
+	res := w.v.Window(realtime.WindowRequest{Limit: 1000})
+	ids := uidsOf(res.Records)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	fail := func(format string, args ...any) {
+		if len(w.errs) < 5 {
+			w.errs = append(w.errs, fmt.Sprintf(format, args...))
+		}
+	}
+	switch {
+	case res.Provisional && w.settled:
+		fail("provisional order %v after Sort was applied", ids)
+	case res.Provisional:
+		w.sawProvis = true
+		if !appendOnly(w.prev, ids) {
+			fail("provisional window %v after %v: rows moved or landed above shown rows", ids, w.prev)
+		}
+	case !sortedBy(res.Records, w.sort):
+		fail("window %v is neither provisional nor in Sort order", ids)
+	case len(ids) > 0:
+		w.settled = w.settled || w.sawProvis
+	}
+	if st.State == realtime.StateLive && w.live != nil && !w.live(ids) {
+		fail("status Live with window %v", ids)
+	}
+	w.prev = ids
+}
+
+// expectLive makes every later Live status require cond of the window read
+// after it.
+func (w *loadWatch) expectLive(cond func([]string) bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.live = cond
+}
+
+func (w *loadWatch) finish() {
+	select {
+	case <-w.stop:
+	default:
+		close(w.stop)
+	}
+	<-w.done
+}
+
+// check stops the watch and fails t with what it recorded.
+func (w *loadWatch) check(t *testing.T, what string) {
+	t.Helper()
+	w.finish()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.errs) > 0 {
+		t.Fatalf("%s: %v", what, w.errs)
+	}
+}
+
+func provisional(v realtime.View) bool { return v.Window(realtime.WindowRequest{Limit: 1}).Provisional }
+
+// runProvisionalOrderConformance checks the provisional-order and
+// status-after-rows rules of realtime.View.
+func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views, newStores func(*testing.T, StoresDeps) realtime.Stores) {
+	byN := realtime.Sort{ColumnID: "spec.n", Descending: true}
+
+	t.Run("a first load shows rows in arrival order, then applies Sort once", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		cluster, _ := f.Acquire(Key(""))
+		q := realtime.Query{Scope: podQuery().Scope, Sort: byN}
+		v, _ := f.View(q)
+		w := watchLoad(t, v, byN)
+		f.Push(Key(""), func(s realtime.Sink) { s.BeginReplace() })
+		var arrival []string
+		for i := range 10 {
+			u := fmt.Sprintf("u%02d", i)
+			// Namespace, then name, as an API server lists; spec.n rises, so
+			// the requested sort reverses every pair.
+			f.pushOne(cluster, Key(""), Obj(u, []string{"a", "b"}[i/5], fmt.Sprintf("p%02d", i), "1", int64(i)))
+			arrival = append(arrival, u)
+			Eventually(t, "arrived "+u, func() bool { return slices.Equal(window(v), arrival) })
+		}
+		if !provisional(v) || v.Status().State != realtime.StateSyncing {
+			t.Fatalf("while loading: provisional %t, state %v", provisional(v), v.Status().State)
+		}
+		// A changed row keeps its place, a deleted one closes its gap.
+		f.pushOne(cluster, Key(""), Obj("u03", "a", "p03", "2", 100))
+		f.Push(Key(""), func(s realtime.Sink) { s.Delete("u05") })
+		arrival = slices.DeleteFunc(arrival, func(u string) bool { return u == "u05" })
+		Eventually(t, "change and delete in place", func() bool {
+			r := v.Get("u03")
+			return slices.Equal(window(v), arrival) && r != nil && r.ResourceVersion == "2"
+		})
+
+		// The last row and Live in one push: a View that says Live has it.
+		w.expectLive(func(ids []string) bool { return slices.Contains(ids, "u10") })
+		f.Push(Key(""), func(s realtime.Sink) {
+			s.Upsert(Obj("u10", "b", "p10", "1", 10))
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "live", func() bool { return v.Status().State == realtime.StateLive })
+		all := append(slices.Clone(arrival), "u10")
+		if want := Expect(cluster, all, q, nil); !slices.Equal(window(v), want) || provisional(v) {
+			t.Fatalf("after the load: %v (provisional %t), want %v", window(v), provisional(v), want)
+		}
+
+		// A relist later on keeps Sort order throughout.
+		f.Push(Key(""), func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateRelisting})
+			s.BeginReplace()
+			for i := 10; i >= 0; i-- {
+				s.Upsert(Obj(fmt.Sprintf("u%02d", i), []string{"a", "b"}[min(i/5, 1)], fmt.Sprintf("p%02d", i), "3", int64(20-i)))
+			}
+			s.EndReplace("2")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		all = append(all, "u05")
+		Eventually(t, "relisted", func() bool { return slices.Equal(window(v), Expect(cluster, all, q, nil)) && len(all) == 11 })
+		w.check(t, "the load")
+		if !w.sawProvis {
+			t.Fatal("the load was never provisional")
+		}
+
+		// A second View, sorted otherwise, over the warm Store: Sort at once.
+		other, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: realtime.Sort{ColumnID: "spec.n"}})
+		ow := watchLoad(t, other, realtime.Sort{ColumnID: "spec.n"})
+		Eventually(t, "warm view", func() bool { return len(window(other)) == 11 })
+		ow.check(t, "a View over warm Stores")
+		if ow.sawProvis {
+			t.Fatal("a View over warm Stores was provisional")
+		}
+	})
+
+	t.Run("several Stores interleave, each View settles with its own Stores", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		q := realtime.Query{Scope: podQuery("a", "b").Scope, Sort: byN}
+		v, _ := f.View(q)
+		onlyA, _ := f.View(realtime.Query{Scope: podQuery("a").Scope, Sort: byN})
+		w := watchLoad(t, v, byN)
+		wa := watchLoad(t, onlyA, byN)
+		a, _ := f.Acquire(Key("a"))
+		b, _ := f.Acquire(Key("b"))
+		f.Push(Key("a"), func(s realtime.Sink) { s.BeginReplace() })
+		f.Push(Key("b"), func(s realtime.Sink) { s.BeginReplace() })
+		var arrival, arrivalA []string
+		for i := range 8 {
+			ns, st := "a", a
+			if i%2 == 1 {
+				ns, st = "b", b
+			}
+			u := fmt.Sprintf("%s%d", ns, i)
+			f.pushOne(st, Key(ns), Obj(u, ns, fmt.Sprintf("p%d", i), "1", int64(i)))
+			arrival = append(arrival, u)
+			if ns == "a" {
+				arrivalA = append(arrivalA, u)
+			}
+			Eventually(t, "arrived "+u, func() bool { return slices.Equal(window(v), arrival) && slices.Equal(window(onlyA), arrivalA) })
+		}
+		f.Push(Key("a"), func(s realtime.Sink) {
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "the namespace View settles with its Store", func() bool {
+			want := Expect(a, arrivalA, realtime.Query{Scope: podQuery("a").Scope, Sort: byN}, nil)
+			return onlyA.Status().State == realtime.StateLive && !provisional(onlyA) && slices.Equal(window(onlyA), want)
+		})
+		if !provisional(v) || !slices.Equal(window(v), arrival) {
+			t.Fatalf("the View over both Stores settled while one still loads: %v", window(v))
+		}
+		w.expectLive(func(ids []string) bool { return len(ids) == 9 })
+		f.Push(Key("b"), func(s realtime.Sink) {
+			s.Upsert(Obj("b9", "b", "p9", "1", 9))
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "both loaded", func() bool { return v.Status().State == realtime.StateLive && len(window(v)) == 9 })
+		if provisional(v) || !sortedBy(v.Window(realtime.WindowRequest{Limit: 100}).Records, byN) {
+			t.Fatalf("after both Stores loaded: %v", window(v))
+		}
+		w.check(t, "two Stores")
+		wa.check(t, "one namespace")
+	})
+
+	t.Run("arrivals already in Sort order are never provisional nor re-sorted", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		cluster, _ := f.Acquire(Key(""))
+		v, _ := f.View(podQuery())
+		w := watchLoad(t, v, realtime.Sort{})
+		f.Push(Key(""), func(s realtime.Sink) { s.BeginReplace() })
+		var arrival []string
+		for i := range 6 {
+			u := fmt.Sprintf("u%d", i)
+			f.pushOne(cluster, Key(""), Obj(u, []string{"a", "b"}[i/3], fmt.Sprintf("p%d", i), "1", int64(i)))
+			arrival = append(arrival, u)
+			Eventually(t, "arrived "+u, func() bool { return slices.Equal(window(v), arrival) })
+		}
+		// The window can show a step's rows a moment before its Version.
+		before := v.Version()
+		for prev := uint64(0); prev != before; {
+			prev = before
+			time.Sleep(5 * time.Millisecond)
+			before = v.Version()
+		}
+		f.Push(Key(""), func(s realtime.Sink) {
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "live", func() bool { return v.Status().State == realtime.StateLive })
+		w.check(t, "in-order load")
+		if w.sawProvis || v.Version() != before || !slices.Equal(window(v), arrival) {
+			t.Fatalf("provisional %t, version %d -> %d, window %v", w.sawProvis, before, v.Version(), window(v))
+		}
+	})
+
+	t.Run("a sort or filter change during the load stays append-only until it completes", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		cluster, _ := f.Acquire(Key(""))
+		first, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: byN})
+		f.Push(Key(""), func(s realtime.Sink) { s.BeginReplace() })
+		push := func(i int) {
+			// Names fall while spec.n rises: neither sort matches arrival.
+			f.pushOne(cluster, Key(""), Obj(fmt.Sprintf("u%02d", i), "a", fmt.Sprintf("p%02d", 20-i), "1", int64(i)))
+		}
+		for i := range 4 {
+			push(i)
+		}
+		Eventually(t, "first rows", func() bool { return len(window(first)) == 4 })
+		bySort := realtime.Sort{ColumnID: "spec.n"}
+		resorted, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: bySort})
+		filtered, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: byN, Filter: realtime.Filter{Terms: []realtime.FilterTerm{{Field: realtime.FilterName, Value: "p1"}}}})
+		ws := watchLoad(t, resorted, bySort)
+		wf := watchLoad(t, filtered, byN)
+		// p20 does not match the filter.
+		Eventually(t, "both built", func() bool { return len(window(resorted)) == 4 && len(window(filtered)) == 3 })
+		for i := 4; i < 9; i++ {
+			push(i)
+		}
+		Eventually(t, "all rows", func() bool { return len(window(resorted)) == 9 && len(window(filtered)) == 8 })
+		if !provisional(resorted) || !provisional(filtered) {
+			t.Fatal("Views made during the load are not provisional")
+		}
+		f.Push(Key(""), func(s realtime.Sink) {
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "settled", func() bool {
+			return !provisional(resorted) && !provisional(filtered) && resorted.Status().State == realtime.StateLive
+		})
+		ws.check(t, "sort changed during the load")
+		wf.check(t, "filter changed during the load")
+	})
+
+	t.Run("progress sums the Stores", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		v, _ := f.View(podQuery("a", "b"))
+		a, _ := f.Acquire(Key("a"))
+		b, _ := f.Acquire(Key("b"))
+		// Whatever the Stores make of their Sources' progress, the View sums it.
+		matches := func(sa, sb realtime.Status) func() bool {
+			return func() bool {
+				if a.Status().State != sa.State || b.Status().State != sb.State {
+					return false
+				}
+				loaded, expected := realtime.LoadProgress([]realtime.Status{a.Status(), b.Status()})
+				st := v.Status()
+				return st.State == realtime.StateSyncing && st.Loaded == loaded && st.Expected == expected
+			}
+		}
+		sa := realtime.Status{State: realtime.StateSyncing, Loaded: 3, Expected: 10, Since: time.Unix(1, 0)}
+		sb := realtime.Status{State: realtime.StateSyncing, Loaded: 2, Since: time.Unix(1, 0)}
+		f.Push(Key("a"), func(s realtime.Sink) { s.SetStatus(sa) })
+		f.Push(Key("b"), func(s realtime.Sink) { s.SetStatus(sb) })
+		Eventually(t, "one Store does not know its size", matches(sa, sb))
+		sb = realtime.Status{State: realtime.StateSyncing, Loaded: 4, Expected: 4, Since: time.Unix(1, 0)}
+		f.Push(Key("b"), func(s realtime.Sink) { s.SetStatus(sb) })
+		Eventually(t, "both known", matches(sa, sb))
+		if loaded, expected := realtime.LoadProgress([]realtime.Status{sa, sb}); loaded != 7 || expected != 14 {
+			t.Fatalf("LoadProgress %d of %d", loaded, expected)
 		}
 	})
 }

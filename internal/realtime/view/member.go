@@ -95,10 +95,10 @@ func (m *member) matches(r *realtime.Record) (ok, pending bool) {
 	}
 }
 
-// filterFrom builds the member's order from sorted entries.
-func (m *member) filterFrom(chunks [][]entry, n int) (*order, int) {
+// filterFrom builds the member's order from entries sorted by s.
+func (m *member) filterFrom(chunks [][]entry, n int, s sorter) (*order, int) {
 	sel, pending := filterChunks(chunks, n, func(e *entry) (bool, bool) { return m.matches(e.rec) })
-	idx := newOrder(m.fam.sorter)
+	idx := newOrder(s)
 	idx.build(sel)
 	return idx, pending
 }
@@ -133,7 +133,7 @@ func (m *member) lookup(o *order, uid string) (int, *realtime.Record, bool) {
 	if r == nil || o == nil {
 		return 0, nil, false
 	}
-	e := m.fam.sorter.entry(r)
+	e := o.s.entry(r)
 	i, ok := o.rank(&e)
 	return i, r, ok
 }
@@ -142,7 +142,7 @@ func (m *member) Window(req realtime.WindowRequest) realtime.WindowResult {
 	m.fam.mu.RLock()
 	defer m.fam.mu.RUnlock()
 	o := m.order()
-	res := realtime.WindowResult{Version: m.version, Total: o.Len(), Offset: max(0, req.Offset)}
+	res := realtime.WindowResult{Version: m.version, Total: o.Len(), Offset: max(0, req.Offset), Provisional: o != nil && m.fam.provisional}
 	for _, a := range req.Anchors {
 		if i, _, ok := m.lookup(o, a.UID); ok {
 			res.Offset = max(0, i-a.Pos)

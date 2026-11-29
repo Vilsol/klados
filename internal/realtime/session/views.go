@@ -48,6 +48,8 @@ type viewSub struct {
 	lastOffset int
 	lastTotal  int
 	lastAnchor uint32
+	// Whether that state's order was provisional.
+	lastProvisional bool
 
 	statusSent    bool
 	statusAt      time.Time
@@ -202,31 +204,59 @@ func (s *session) toWindow(w *kladosv1.Window) window {
 	return out
 }
 
+// vouchesForRows reports whether a status tells the client its rows are
+// complete. Such a status goes out only after a WindowState computed after
+// it was read (proto ViewStatus), never ahead of the rows that made it true.
+func vouchesForRows(s realtime.SourceState) bool {
+	return s == realtime.StateLive || s == realtime.StatePartial || s == realtime.StatePolling
+}
+
 func (s *session) queueStatuses() {
 	for _, id := range slices.Sorted(maps.Keys(s.views)) {
 		v := s.views[id]
 		st := v.view.Status()
-		changed := !v.statusSent || v.statusRev != v.rev || st.State != v.lastStatus.State ||
-			st.Message != v.lastStatus.Message
-		progress := st.Synced != v.lastStatus.Synced && time.Since(v.statusAt) >= progressInterval
-		if !changed && !progress && !v.statusPending {
+		if !v.statusDue(st) {
 			continue
 		}
-		if v.diag != nil {
-			v.diag.statusQueued(st, !changed && !v.statusPending)
+		if vouchesForRows(st.State) {
+			// sendWindow reads it again before the window and queues it after.
+			v.dirty = true
+			continue
 		}
-		v.statusPending = false
-		v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
-		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
-			ViewId:   id,
-			QueryRev: v.rev,
-			State:    kladosv1.SourceState(st.State),
-			Message:  st.Message,
-			Synced:   uint32(st.Synced),
-			Since:    toTimestamp(st.Since),
-		}}})
+		s.queueStatus(v, st)
 	}
 }
+
+// statusDue reports whether st differs from what the client last got:
+// state or message at once, progress alone once per progressInterval.
+func (v *viewSub) statusDue(st realtime.Status) bool {
+	changed := !v.statusSent || v.statusRev != v.rev || st.State != v.lastStatus.State ||
+		st.Message != v.lastStatus.Message
+	progress := (st.Synced != v.lastStatus.Synced || st.Loaded != v.lastStatus.Loaded || st.Expected != v.lastStatus.Expected) &&
+		time.Since(v.statusAt) >= progressInterval
+	return changed || progress || v.statusPending
+}
+
+func (s *session) queueStatus(v *viewSub, st realtime.Status) {
+	if v.diag != nil {
+		v.diag.statusQueued(st, v.statusSent && v.statusRev == v.rev && st.State == v.lastStatus.State &&
+			st.Message == v.lastStatus.Message && !v.statusPending)
+	}
+	v.statusPending = false
+	v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
+	s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
+		ViewId:   v.id,
+		QueryRev: v.rev,
+		State:    kladosv1.SourceState(st.State),
+		Message:  st.Message,
+		Synced:   uint32(st.Synced),
+		Since:    toTimestamp(st.Since),
+		Loaded:   clampCount(st.Loaded),
+		Expected: clampCount(st.Expected),
+	}}})
+}
+
+func clampCount(n int64) uint32 { return uint32(min(max(n, 0), math.MaxUint32)) }
 
 // flushViews sends a WindowState for every dirty view whose visible state
 // changed. blocked is true when the credit ran out.
@@ -277,6 +307,9 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	if v.diag != nil {
 		t = time.Now()
 	}
+	// Read before the window, so the window is at least as new as a status
+	// that vouches for its rows; queued after it is sent.
+	st := v.view.Status()
 	res := v.view.Window(realtime.WindowRequest{Offset: v.win.offset, Limit: v.win.limit, Anchors: v.anchors()})
 	if v.diag != nil {
 		v.diag.windowRead(time.Since(t))
@@ -319,12 +352,13 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 			}
 		}
 		if len(rows) == 0 && len(forget) == 0 && res.Total == v.lastTotal && res.Offset == v.lastOffset &&
-			anchorRow == v.lastAnchor && slices.Equal(ids, v.lastIDs) {
+			anchorRow == v.lastAnchor && res.Provisional == v.lastProvisional && slices.Equal(ids, v.lastIDs) {
 			v.dirty = false
 			if v.diag != nil {
 				v.diag.unchanged++
 				v.diag.dirtyAt = time.Time{}
 			}
+			s.queueRowStatus(v, st)
 			return true, nil
 		}
 	}
@@ -337,12 +371,14 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 		Offset:       uint32(res.Offset),
 		RowIds:       ids,
 		Rows:         rows,
-		ForgetRowIds: forget,
-		AnchorRowId:  anchorRow,
+		ForgetRowIds:     forget,
+		AnchorRowId:      anchorRow,
+		ProvisionalOrder: res.Provisional,
 	}}})
 	if !sent || err != nil {
 		return sent, err
 	}
+	s.queueRowStatus(v, st)
 
 	v.dirty = false
 	if v.diag != nil {
@@ -358,10 +394,20 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 		v.held[ids[i]] = heldRow{uid: rec.UID, version: rec.Version}
 	}
 	v.lastIDs, v.lastUIDs, v.lastOffset, v.lastTotal, v.lastAnchor = ids, uids, res.Offset, res.Total, anchorRow
+	v.lastProvisional = res.Provisional
 	v.win.offset = res.Offset
 	if res.AnchorUID != "" {
 		v.win.anchorUID = res.AnchorUID
 		v.win.anchorPos = slices.Index(uids, res.AnchorUID)
 	}
 	return true, nil
+}
+
+// queueRowStatus queues st, read before the window just handled, when it is
+// a status that waited for its rows. It goes out after the data of this
+// flush.
+func (s *session) queueRowStatus(v *viewSub, st realtime.Status) {
+	if vouchesForRows(st.State) && v.statusDue(st) {
+		s.queueStatus(v, st)
+	}
 }

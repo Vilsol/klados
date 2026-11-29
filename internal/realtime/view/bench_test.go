@@ -40,11 +40,11 @@ var benchSizes = []int{100_000, 1_000_000}
 
 // benchFamily is a family built from recs without Stores or a goroutine.
 func benchFamily(recs []*realtime.Record, s realtime.Sort) *family {
-	f := &family{sorter: newSorter(s), sortID: newSorter(s).id, scoped: make(map[string]*realtime.Record, len(recs))}
+	f := &family{sorter: newSorter(s), cur: newSorter(s), settled: true, sortID: newSorter(s).id, scoped: make(map[string]*realtime.Record, len(recs))}
 	for _, r := range recs {
 		f.scoped[r.UID] = r
 	}
-	f.rebuild(f.scoped, nil, "bench")
+	f.rebuild(f.scoped, f.sorter, nil, "bench")
 	return f
 }
 

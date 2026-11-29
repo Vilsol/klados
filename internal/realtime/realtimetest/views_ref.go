@@ -81,6 +81,8 @@ type pendingChange struct {
 	gen     int
 	store   int
 	changes []realtime.Change
+	// A status the Store delivered after the changes before it.
+	status *realtime.Status
 }
 
 type refView struct {
@@ -104,6 +106,12 @@ type refView struct {
 	cancels  []func()
 	recs     []map[string]*realtime.Record
 	covState realtime.CoverageState
+	// The Stores' statuses as delivered with their batches.
+	stStatus []realtime.Status
+	// Arrival numbers while the first load runs; nil once Sort applies.
+	seq     map[string]uint64
+	nextSeq uint64
+	settled bool
 
 	mu      sync.RWMutex
 	version uint64
@@ -111,10 +119,12 @@ type refView struct {
 	index   map[string]int
 	scoped  []*realtime.Record
 	status  realtime.Status
+	provis  bool
 }
 
 func newRefView(p realtime.Projector, q realtime.Query, cov realtime.Coverage, releaseCov func()) *refView {
-	v := &refView{q: q, cov: cov, releaseCov: releaseCov, wake: make(chan struct{}, 1), done: make(chan struct{}), rebind: true, index: map[string]int{}}
+	v := &refView{q: q, cov: cov, releaseCov: releaseCov, wake: make(chan struct{}, 1), done: make(chan struct{}), rebind: true, index: map[string]int{},
+		seq: map[string]uint64{}}
 	var ids []string
 	if q.Sort.ColumnID != "" {
 		ids = append(ids, realtime.SortCellID(q.Sort.ColumnID))
@@ -167,7 +177,12 @@ func (l viewListener) OnChanges(changes []realtime.Change) {
 	l.v.poke()
 }
 
-func (l viewListener) OnStatus(realtime.Status) { l.v.poke() }
+func (l viewListener) OnStatus(s realtime.Status) {
+	l.v.pendMu.Lock()
+	l.v.pending = append(l.v.pending, pendingChange{gen: l.gen, store: l.store, status: &s})
+	l.v.pendMu.Unlock()
+	l.v.poke()
+}
 
 func (v *refView) run() {
 	for {
@@ -197,16 +212,40 @@ func (v *refView) step() {
 		if p.gen != v.gen {
 			continue
 		}
+		if p.status != nil {
+			v.stStatus[p.store] = *p.status
+			continue
+		}
 		for _, ch := range p.changes {
 			if ch.Old != nil {
 				delete(v.recs[p.store], ch.Old.UID)
+				if ch.New == nil && !v.held(ch.Old.UID) {
+					delete(v.seq, ch.Old.UID)
+				}
 			}
 			if ch.New != nil {
 				v.recs[p.store][ch.New.UID] = ch.New
+				v.arrived(ch.New.UID)
 			}
 		}
 	}
 	v.recompute()
+}
+
+func (v *refView) held(uid string) bool {
+	for _, m := range v.recs {
+		if m[uid] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *refView) arrived(uid string) {
+	if _, ok := v.seq[uid]; !ok && v.seq != nil {
+		v.nextSeq++
+		v.seq[uid] = v.nextSeq
+	}
 }
 
 func (v *refView) bind() {
@@ -218,14 +257,26 @@ func (v *refView) bind() {
 	v.stores = v.covState.Stores
 	v.cancels = nil
 	v.recs = nil
+	v.stStatus = nil
+	var fresh []*realtime.Record
 	for i, st := range v.stores {
 		snap, cancel := st.Subscribe(viewListener{v: v, gen: v.gen, store: i})
 		m := make(map[string]*realtime.Record, len(snap))
 		for _, r := range snap {
 			m[r.UID] = r
+			if _, ok := v.seq[r.UID]; !ok {
+				fresh = append(fresh, r)
+			}
 		}
 		v.recs = append(v.recs, m)
 		v.cancels = append(v.cancels, cancel)
+		v.stStatus = append(v.stStatus, st.Status())
+	}
+	// Records the View did not see arrive go after the ones it has, in
+	// namespace, name, UID order.
+	slices.SortFunc(fresh, func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, realtime.Sort{}) })
+	for _, r := range fresh {
+		v.arrived(r.UID)
 	}
 }
 
@@ -279,12 +330,24 @@ func (v *refView) recompute() {
 			}
 		}
 	}
-	slices.SortFunc(order, func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, v.q.Sort) })
+	if !v.settled && realtime.LoadComplete(v.covState, v.stStatus) {
+		v.settled, v.seq = true, nil
+	}
+	sortBy := func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, v.q.Sort) }
+	provis := false
+	if !v.settled {
+		slices.SortFunc(order, func(a, b *realtime.Record) int { return cmp.Compare(v.seq[a.UID], v.seq[b.UID]) })
+		provis = !slices.IsSortedFunc(order, sortBy)
+	} else {
+		slices.SortFunc(order, sortBy)
+	}
 	status := v.computeStatus(pending)
 
 	v.mu.Lock()
-	changed := !slices.Equal(order, v.order)
-	statusChanged := status.State != v.status.State || status.Message != v.status.Message || status.Synced != v.status.Synced
+	changed := !slices.Equal(order, v.order) || provis != v.provis
+	v.provis = provis
+	statusChanged := status.State != v.status.State || status.Message != v.status.Message || status.Synced != v.status.Synced ||
+		status.Loaded != v.status.Loaded || status.Expected != v.status.Expected
 	if statusChanged {
 		if status.State != v.status.State || v.status.Since.IsZero() {
 			status.Since = time.Now()
@@ -316,12 +379,12 @@ func (v *refView) computeStatus(pending int) realtime.Status {
 		return v.covState.Status
 	}
 	st := realtime.Status{State: realtime.StateLive}
-	for _, s := range v.stores {
-		ss := s.Status()
+	for _, ss := range v.stStatus {
 		if realtime.Worst(st.State, ss.State) != st.State {
 			st = ss
 		}
 	}
+	st.Loaded, st.Expected = realtime.LoadProgress(v.stStatus)
 	if st.State == realtime.StateLive && v.covState.Partial != "" {
 		st = realtime.Status{State: realtime.StatePartial, Message: v.covState.Partial}
 	}
@@ -346,7 +409,9 @@ func (v *refView) Status() realtime.Status {
 func (v *refView) Window(req realtime.WindowRequest) realtime.WindowResult {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	return WindowOf(v.order, v.index, v.version, req)
+	res := WindowOf(v.order, v.index, v.version, req)
+	res.Provisional = v.provis
+	return res
 }
 
 // WindowOf applies realtime.WindowRequest's rules to an ordered slice.

@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"math/bits"
 	"runtime"
 	"slices"
@@ -16,11 +17,16 @@ type entry struct {
 	rec *realtime.Record
 }
 
-// sorter is realtime.CompareRecords over entries.
+// sorter is realtime.CompareRecords over entries, or, with seq, arrival
+// order (realtime.View's provisional order): seq numbers each UID by
+// arrival and entry.key carries the number as an int cell.
 type sorter struct {
 	id   string
 	desc bool
+	seq  map[string]uint64
 }
+
+func arrivalSorter(seq map[string]uint64) sorter { return sorter{seq: seq} }
 
 func newSorter(s realtime.Sort) sorter {
 	if s.ColumnID == "" {
@@ -30,6 +36,9 @@ func newSorter(s realtime.Sort) sorter {
 }
 
 func (s sorter) entry(r *realtime.Record) entry {
+	if s.seq != nil {
+		return entry{key: realtime.IntCell(int64(s.seq[r.UID])), rec: r}
+	}
 	if s.id == "" {
 		return entry{rec: r}
 	}
@@ -38,6 +47,12 @@ func (s sorter) entry(r *realtime.Record) entry {
 }
 
 func (s sorter) cmp(a, b *entry) int {
+	if s.seq != nil {
+		if c := cmp.Compare(uint64(a.key.Int()), uint64(b.key.Int())); c != 0 {
+			return c
+		}
+		return strings.Compare(a.rec.UID, b.rec.UID)
+	}
 	if s.id == "" {
 		if c := compareNatural(a.rec.Namespace, b.rec.Namespace); c != 0 {
 			return c
@@ -68,7 +83,7 @@ func (s sorter) cmp(a, b *entry) int {
 
 // sameKey reports whether a and b (the same object) sort to the same place.
 func (s sorter) sameKey(a, b *entry) bool {
-	if s.id == "" {
+	if s.id == "" && s.seq == nil {
 		return a.rec.Namespace == b.rec.Namespace && a.rec.Name == b.rec.Name
 	}
 	return a.key == b.key
@@ -225,6 +240,15 @@ func (o *order) replace(e *entry, r *realtime.Record) bool {
 		o.blocks[bi][pos].rec = r
 	}
 	return found
+}
+
+// last returns the last entry, or nil.
+func (o *order) last() *entry {
+	if o == nil || o.n == 0 {
+		return nil
+	}
+	b := o.blocks[len(o.blocks)-1]
+	return &b[len(b)-1]
 }
 
 func (o *order) rank(e *entry) (int, bool) {
