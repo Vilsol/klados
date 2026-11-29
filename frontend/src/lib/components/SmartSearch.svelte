@@ -13,11 +13,16 @@
     items = [],
     value = $bindable(""),
     ontermschange,
+    suggest,
   }: {
     items: Record<string, KubernetesResource>[];
     value?: string;
     ontermschange?: (terms: SearchTerm[]) => void;
+    /** Suggestions from the server (view facets) instead of from items. */
+    suggest?: (value: string) => Promise<Suggestion[]>;
   } = $props();
+
+  let suggestSeq = 0;
 
   let inputEl: HTMLInputElement | undefined = $state();
   let suggestions = $state<Suggestion[]>([]);
@@ -68,6 +73,25 @@
 
   function updateAutocomplete() {
     if (!inputEl) {
+      return;
+    }
+    if (suggest) {
+      const seq = ++suggestSeq;
+      suggest(value).then(
+        (s) => {
+          if (seq === suggestSeq) {
+            suggestions = s;
+            selectedIndex = 0;
+            showAutocomplete = s.length > 0 && document.activeElement === inputEl;
+          }
+        },
+        () => {
+          if (seq === suggestSeq) {
+            suggestions = [];
+            showAutocomplete = false;
+          }
+        },
+      );
       return;
     }
     const pool = preferencesStore.prefs.contextualAutocomplete ? filterItems(items, chips) : items;
