@@ -13,6 +13,7 @@
   import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
   import { cmEditorTheme, cmYamlExtensions } from './cm-yaml-setup'
   import { trackUnsavedEdits } from './unsavedEdits'
+  import { copyText } from './clipboard'
 
   let {
     obj,
@@ -280,7 +281,7 @@
 
 
   function copyYaml() {
-    navigator.clipboard.writeText(makeYaml(current)).then(() => {
+    copyText(makeYaml(current)).then(() => {
       onNotify?.('Copied YAML to clipboard', 'success')
     })
   }

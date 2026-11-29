@@ -1,3 +1,5 @@
+import { copyText } from '../clipboard'
+
 export interface ToastAction {
   label: string
   onClick: () => void
@@ -31,7 +33,7 @@ class NotificationStore {
       actions: [
         {
           label: 'Copy',
-          onClick: () => navigator.clipboard.writeText(details ? `${message}\n${details}` : message),
+          onClick: () => copyText(details ? `${message}\n${details}` : message),
         },
       ],
     })
