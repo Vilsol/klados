@@ -315,7 +315,7 @@
     {:else}
       <div class="flex flex-col gap-3">
         {#each plugins as plugin (plugin.name)}
-          <div class="border border-border rounded-lg bg-surface overflow-hidden">
+          <div class="border border-border rounded-lg bg-surface overflow-hidden" data-plugin={plugin.name} data-plugin-status={plugin.status}>
             <!-- Header row -->
             <div class="flex items-start gap-3 px-4 py-3">
               <div class="flex-1 min-w-0">

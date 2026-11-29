@@ -150,7 +150,7 @@
       <span class="text-sm text-fg">New list engine</span>
     </label>
     <p class="text-sm text-muted-foreground mt-1">
-      Resource lists are sorted, filtered and windowed by the server over the realtime session. Not served by the backend yet; lasts until the app restarts.
+      Resource lists are sorted, filtered and windowed by the server over the realtime session. Saved in the config.
     </p>
   </div>
 
