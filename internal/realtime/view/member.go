@@ -196,10 +196,19 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 			keys[i].key = req.Key
 		}
 	}
+	var t time.Time
+	if f.d != nil {
+		t = time.Now()
+	}
 	f.mu.RLock()
 	missing := false
 	for _, k := range keys {
 		missing = missing || f.facets.tables[k] == nil
+	}
+	if f.d != nil {
+		defer func() {
+			f.logf("rt.view.facets", "member", m.key, "requests", len(reqs), "computed", missing, "facets_ms", realtime.Ms(time.Since(t)))
+		}()
 	}
 	if missing {
 		// The first request for a facet scans the scope once, on every core
