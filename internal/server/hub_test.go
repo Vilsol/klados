@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
@@ -95,17 +96,19 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 
 	hub := NewHub(ctx)
 	mux := http.NewServeMux()
-	mux.Handle(kladosv1connect.NewEventServiceHandler(NewEventHandler(hub)))
+	server := connect.NewServer()
+	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(hub))
+	connecthttp.Mount(mux, server, connecthttp.WithReadMaxBytes(0))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	client := kladosv1connect.NewEventServiceClient(http.DefaultClient, srv.URL)
+	client := kladosv1connect.NewEventServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, srv.URL, connecthttp.WithReadMaxBytes(0))))
 
 	streamCtx, stopStream := context.WithCancel(ctx)
 	defer stopStream()
-	stream, err := client.Subscribe(streamCtx, connect.NewRequest(&kladosv1.SubscribeRequest{
+	stream, err := client.Subscribe(streamCtx, &kladosv1.SubscribeRequest{
 		Topics: []string{"status:ctx:connection"},
-	}))
+	})
 	testza.AssertNoError(t, err)
 
 	// Give the server a moment to register the subscription before emitting.
@@ -124,9 +127,9 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	testza.AssertEqual(t, `"connected"`, string(batch.Events[0].PayloadJson))
 
 	// Publish injects into the hub (used for cross-window panel events).
-	_, err = client.Publish(ctx, connect.NewRequest(&kladosv1.PublishRequest{
+	_, err = client.Publish(ctx, &kladosv1.PublishRequest{
 		Event: &kladosv1.Event{Name: "status:ctx:connection", PayloadJson: []byte(`"disconnected"`)},
-	}))
+	})
 	testza.AssertNoError(t, err)
 	published := receiveNonEmpty(t, stream)
 	testza.AssertEqual(t, `"disconnected"`, string(published.Events[0].PayloadJson))

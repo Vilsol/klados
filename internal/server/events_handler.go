@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 )
@@ -23,30 +23,30 @@ func NewEventHandler(hub *Hub) *EventHandler {
 
 func (e *EventHandler) Publish(
 	ctx context.Context,
-	req *connect.Request[kladosv1.PublishRequest],
-) (*connect.Response[kladosv1.PublishResponse], error) {
-	ev := req.Msg.GetEvent()
+	req *kladosv1.PublishRequest,
+) (*kladosv1.PublishResponse, error) {
+	ev := req.GetEvent()
 	if ev == nil || ev.GetName() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("event name required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "event name required")
 	}
 	var payload any
 	if len(ev.GetPayloadJson()) > 0 {
 		if err := json.Unmarshal(ev.GetPayloadJson(), &payload); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	}
 	e.hub.Emit(ev.GetName(), payload)
-	return connect.NewResponse(&kladosv1.PublishResponse{}), nil
+	return &kladosv1.PublishResponse{}, nil
 }
 
 func (e *EventHandler) Subscribe(
 	ctx context.Context,
-	req *connect.Request[kladosv1.SubscribeRequest],
+	req *kladosv1.SubscribeRequest,
 	stream *connect.ServerStream[kladosv1.EventBatch],
 ) error {
-	topics := req.Msg.GetTopics()
+	topics := req.GetTopics()
 	if len(topics) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("at least one topic required"))
+		return connect.NewError(connect.CodeInvalidArgument, "at least one topic required")
 	}
 
 	sub := e.hub.Subscribe(topics)
@@ -67,7 +67,7 @@ func (e *EventHandler) Subscribe(
 		return stream.Send(out)
 	})
 	if errors.Is(err, errOverflow) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+		return connect.NewError(connect.CodeResourceExhausted, err.Error()).WithCause(err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return nil

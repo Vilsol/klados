@@ -10,7 +10,7 @@ node = "25.8.1"
 buf = "1.73.0"
 # buf.gen.yaml uses local plugins so codegen works in the Nix sandbox.
 "go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
-"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.20.0"
+"go:connectrpc.com/connect/v2/cmd/protoc-gen-connect-go" = "2.0.2"
 "npm:@bufbuild/protoc-gen-es" = "2.17.0"
 "aqua:tinygo-org/tinygo" = "latest"
 pnpm = "10.33.0"

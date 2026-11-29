@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
@@ -35,9 +35,9 @@ func TestWindowHandler_ClosePanelWindow_Desktop(t *testing.T) {
 	desktop := &fakeDesktop{}
 	h := NewWindowHandler(desktop)
 
-	_, err := h.ClosePanelWindow(context.Background(), connect.NewRequest(&kladosv1.WindowClosePanelRequest{
+	_, err := h.ClosePanelWindow(context.Background(), &kladosv1.WindowClosePanelRequest{
 		PanelId: "panel-7",
-	}))
+	})
 
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"panel-7"}, desktop.closed)
@@ -48,9 +48,9 @@ func TestWindowHandler_ClosePanelWindow_ServerMode(t *testing.T) {
 	// and closes the browser window it opened instead.
 	h := NewWindowHandler(nil)
 
-	_, err := h.ClosePanelWindow(context.Background(), connect.NewRequest(&kladosv1.WindowClosePanelRequest{
+	_, err := h.ClosePanelWindow(context.Background(), &kladosv1.WindowClosePanelRequest{
 		PanelId: "panel-7",
-	}))
+	})
 
 	testza.AssertNotNil(t, err)
 	testza.AssertEqual(t, connect.CodeUnimplemented, connect.CodeOf(err))

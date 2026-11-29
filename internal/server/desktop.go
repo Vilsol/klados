@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 )
@@ -31,47 +31,47 @@ type Desktop interface {
 
 var errDesktopOnly = errors.New("only available in the desktop app")
 
-func (h *AppHandler) BrowseKubeconfigFile(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.AppBrowseFileResponse], error) {
+func (h *AppHandler) BrowseKubeconfigFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.AppBrowseFileResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	path, err := h.desktop.BrowseKubeconfigFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.AppBrowseFileResponse{Value: path}), nil
+	return &kladosv1.AppBrowseFileResponse{Value: path}, nil
 }
 
-func (h *AppHandler) BrowseManifestFile(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.AppBrowseFileResponse], error) {
+func (h *AppHandler) BrowseManifestFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.AppBrowseFileResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	content, err := h.desktop.BrowseManifestFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.AppBrowseFileResponse{Value: content}), nil
+	return &kladosv1.AppBrowseFileResponse{Value: content}, nil
 }
 
-func (h *AppHandler) BrowsePluginFile(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.AppBrowseFileResponse], error) {
+func (h *AppHandler) BrowsePluginFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.AppBrowseFileResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	path, err := h.desktop.BrowsePluginFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.AppBrowseFileResponse{Value: path}), nil
+	return &kladosv1.AppBrowseFileResponse{Value: path}, nil
 }
 
-func (h *AppHandler) OpenURL(ctx context.Context, req *connect.Request[kladosv1.AppOpenURLRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *AppHandler) OpenURL(ctx context.Context, req *kladosv1.AppOpenURLRequest) (*kladosv1.EmptyResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
-	if err := h.desktop.OpenURL(req.Msg.GetUrl()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+	if err := h.desktop.OpenURL(req.GetUrl()); err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.EmptyResponse{}), nil
+	return &kladosv1.EmptyResponse{}, nil
 }
 
 // WindowHandler implements kladosv1connect.WindowServiceHandler.
@@ -83,22 +83,22 @@ func NewWindowHandler(desktop Desktop) *WindowHandler {
 	return &WindowHandler{desktop: desktop}
 }
 
-func (h *WindowHandler) OpenPanelWindow(ctx context.Context, req *connect.Request[kladosv1.WindowOpenPanelRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *WindowHandler) OpenPanelWindow(ctx context.Context, req *kladosv1.WindowOpenPanelRequest) (*kladosv1.EmptyResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
-	if err := h.desktop.OpenPanelWindow(req.Msg.GetPanelId(), req.Msg.GetTitle()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+	if err := h.desktop.OpenPanelWindow(req.GetPanelId(), req.GetTitle()); err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.EmptyResponse{}), nil
+	return &kladosv1.EmptyResponse{}, nil
 }
 
-func (h *WindowHandler) ClosePanelWindow(ctx context.Context, req *connect.Request[kladosv1.WindowClosePanelRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *WindowHandler) ClosePanelWindow(ctx context.Context, req *kladosv1.WindowClosePanelRequest) (*kladosv1.EmptyResponse, error) {
 	if h.desktop == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly)
+		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
-	if err := h.desktop.ClosePanelWindow(req.Msg.GetPanelId()); err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+	if err := h.desktop.ClosePanelWindow(req.GetPanelId()); err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.EmptyResponse{}), nil
+	return &kladosv1.EmptyResponse{}, nil
 }
