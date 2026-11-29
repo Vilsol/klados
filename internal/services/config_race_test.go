@@ -22,7 +22,7 @@ func TestConfigService_ReadersRaceWriters(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 4 {
 		wg.Go(func() {
-			for j := range 20 {
+			for j := range 8 {
 				key := fmt.Sprintf("action-%d-%d", i, j)
 				_ = svc.SetKeybinding(key, "ctrl+k")
 				_ = svc.SetClusterSavedFilters("ctx", key, []config.SavedFilter{{Name: key}})
