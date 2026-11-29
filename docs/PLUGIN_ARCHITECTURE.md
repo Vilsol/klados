@@ -418,6 +418,8 @@ Compiled modules are kept in `$XDG_CACHE_HOME/klados/wasm/host-<HostVersion>-abi
 4. Invalidate the realtime column sets of the plugin's GVRs
 ```
 
+Quitting the app does not wait on guests: storage is flushed, every call in progress is stopped at once, `plugin_destroy` of all plugins runs in parallel under one 2 s deadline, and storage is flushed again for what it wrote.
+
 ### Hot Reload
 
 File system changes in a plugin's directory trigger a debounced (200ms) reload. Reloading is always the full unload then load above, never a partial swap; lifecycle operations of all plugins are serialised. A manual reload from the plugin management page does the same.

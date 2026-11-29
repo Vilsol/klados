@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
@@ -445,15 +446,33 @@ func (s *PluginService) Shutdown() error {
 			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
+	// Quitting never waits on a guest: calls in progress are stopped at once,
+	// and every plugin's plugin_destroy runs in parallel under one deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), pluginShutdownTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
 	for name, rt := range runtimes {
 		s.enrichment.RemovePlugin(name)
-		if err := rt.Close(); err != nil {
-			slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
+		wg.Go(func() {
+			if err := rt.Abort(ctx); err != nil {
+				slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
+			}
+		})
+	}
+	wg.Wait()
+	// Again for what plugin_destroy wrote.
+	for name, st := range storages {
+		if err := st.Flush(); err != nil {
+			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
 	s.enrichment.Close()
 	return nil
 }
+
+// pluginShutdownTimeout bounds how long quitting waits for plugin_destroy of
+// all plugins together.
+const pluginShutdownTimeout = 2 * time.Second
 
 // ReloadPlugin performs a full unload-then-reload cycle for the named plugin.
 // Called by the PluginWatcher on file changes.

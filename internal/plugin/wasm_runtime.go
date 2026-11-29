@@ -118,6 +118,10 @@ const (
 type WasmRuntime struct {
 	name   string
 	ctx    context.Context
+	// Parent of every guest call's deadline; Abort cancels it to stop the
+	// call in progress at once.
+	guestCtx  context.Context
+	stopGuest context.CancelFunc
 	limits Limits
 	rt     wazero.Runtime
 	cache  moduleCache
@@ -197,9 +201,11 @@ func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, p
 		exited: make(chan struct{}),
 	}
 	r.queue.init()
+	r.guestCtx, r.stopGuest = context.WithCancel(base)
 	r.hapi = newHostAPI(base, r, perms, storage, deps)
 
 	fail := func(err error) (*WasmRuntime, error) {
+		r.stopGuest()
 		r.hapi.Close()
 		_ = rt.Close(base)
 		return nil, err
@@ -591,7 +597,7 @@ func enrichRequest(contextName, gvr string, object []byte) []byte {
 // result is a (ptr << 32 | len) buffer the guest allocated; it is copied out
 // and freed. Executor only.
 func (r *WasmRuntime) invoke(timeout time.Duration, name string, fn api.Function, input []byte, packed bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(r.ctx, timeout)
+	ctx, cancel := context.WithTimeout(r.guestCtx, timeout)
 	defer cancel()
 
 	res, err := r.alloc.Call(ctx, uint64(len(input)))
@@ -716,6 +722,17 @@ func (r *WasmRuntime) degrade(reason string) {
 // Close stops the executor (waiting at most for the call in progress, which
 // has a deadline), calls plugin_destroy and releases the runtime.
 func (r *WasmRuntime) Close() error {
+	return r.close(context.Background(), false)
+}
+
+// Abort is Close for quitting: the call in progress is stopped at once
+// instead of waited for, and plugin_destroy, if the guest is still usable,
+// gets until ctx ends at most.
+func (r *WasmRuntime) Abort(ctx context.Context) error {
+	return r.close(ctx, true)
+}
+
+func (r *WasmRuntime) close(ctx context.Context, abort bool) error {
 	var err error
 	r.closeOnce.Do(func() {
 		r.mu.Lock()
@@ -728,6 +745,9 @@ func (r *WasmRuntime) Close() error {
 		r.mu.Unlock()
 
 		close(r.stop)
+		if abort {
+			r.stopGuest()
+		}
 		<-r.exited
 		for {
 			select {
@@ -740,10 +760,15 @@ func (r *WasmRuntime) Close() error {
 		}
 		r.hapi.Close()
 		if wasActive && r.destroy != nil {
-			ctx, cancel := context.WithTimeout(r.ctx, r.limits.InitTimeout)
-			_, _ = r.destroy.Call(ctx)
+			parent := r.ctx
+			if abort {
+				parent = ctx
+			}
+			destroyCtx, cancel := context.WithTimeout(parent, r.limits.InitTimeout)
+			_, _ = r.destroy.Call(destroyCtx)
 			cancel()
 		}
+		r.stopGuest()
 		err = r.rt.Close(r.ctx)
 		r.cache.close(r.ctx)
 	})

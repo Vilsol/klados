@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -197,6 +198,21 @@ func TestCloseStopsALoopingCall(t *testing.T) {
 	testza.AssertTrue(t, time.Since(start) < 2*time.Second, time.Since(start))
 	_, err := rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10))
 	testza.AssertNotNil(t, err)
+}
+
+// Quitting does not wait for a command in progress (allowed 10 s): Abort
+// stops it at once.
+func TestAbortStopsACommandInProgress(t *testing.T) {
+	rt := newGuest(t, "echo", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
+	testza.AssertNoError(t, rt.Command("", "loop"))
+	time.Sleep(50 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	testza.AssertNoError(t, rt.Abort(ctx))
+	took := time.Since(start)
+	t.Logf("abort took %s", took)
+	testza.AssertTrue(t, took < time.Second, took)
 }
 
 func loopInitWasm(t testing.TB) []byte {
