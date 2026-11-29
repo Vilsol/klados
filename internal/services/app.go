@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
@@ -220,8 +221,9 @@ func (a *AppService) LogFrontend(level, message, attrsJSON string) {
 	if attrsJSON != "" {
 		var attrs map[string]any
 		if err := json.Unmarshal([]byte(attrsJSON), &attrs); err == nil {
-			for k, v := range attrs {
-				args = append(args, k, v)
+			// Sorted, so a line's keys come in the same order every time.
+			for _, k := range slices.Sorted(maps.Keys(attrs)) {
+				args = append(args, k, attrs[k])
 			}
 		}
 	}

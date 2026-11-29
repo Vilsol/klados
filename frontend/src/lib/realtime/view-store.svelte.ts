@@ -14,6 +14,7 @@ import {
   type ViewQueryInit,
   type WindowInit,
 } from "./client";
+import {type Shown, ViewDiag, visibleChange} from "./diag";
 import {type ListStatus, listStatus} from "./list-status";
 import type {FilterTermInit} from "./search";
 import {WindowModel} from "./window-model";
@@ -129,6 +130,8 @@ export class ViewStore {
   #columnIndex = new Map<string, number>();
   #stale: StaleWindow | undefined;
   #unsubscribeState: (() => void) | undefined;
+  /** Debug diagnostics of the current query revision (diag.ts). */
+  #diag: ViewDiag | undefined;
 
   constructor(opts: ViewStoreOptions) {
     this.#client = opts.client;
@@ -183,6 +186,7 @@ export class ViewStore {
       this.connection = this.#client.state;
       this.#unsubscribeState = this.#client.onState((s) => {
         this.connection = s;
+        this.#noteDisplay();
       });
     }
     this.#query = query;
@@ -197,6 +201,7 @@ export class ViewStore {
         reset: () => this.#onReset(),
         status: (s) => {
           this.status = s;
+          this.#noteDisplay();
         },
         window: (w) => this.#onWindow(w),
         error: (e) => this.#onError(e),
@@ -210,6 +215,7 @@ export class ViewStore {
     this.#setRev(this.#handle.queryRev, query);
     this.pendingQuery = true;
     this.loaded = false;
+    this.#startDiag("reopened");
   }
 
   /** Replaces the query. Anything but a change of cells starts again from the top. */
@@ -242,6 +248,7 @@ export class ViewStore {
     }
     this.#setRev(handle.queryRev, query);
     this.pendingQuery = true;
+    this.#startDiag("query_changed");
   }
 
   /** The list's visible rows changed; the window follows on the next animation frame. */
@@ -262,6 +269,8 @@ export class ViewStore {
   }
 
   close(): void {
+    this.#diag?.end("closed");
+    this.#diag = undefined;
     this.#handle?.close();
     this.#handle = undefined;
     this.#dead = true;
@@ -351,8 +360,50 @@ export class ViewStore {
     this.#version++;
   }
 
+  #startDiag(reason: string): void {
+    this.#diag?.end(reason);
+    const handle = this.#handle;
+    const query = this.#query;
+    if (!handle || !query) {
+      this.#diag = undefined;
+      return;
+    }
+    const client = this.#client;
+    this.#diag = new ViewDiag(
+      () => ({session: client.sessionId, view: handle.id, context: query.context, gvr: query.gvr, namespaces: query.namespaces}),
+      handle.queryRev,
+    );
+  }
+
+  #visibleUids(): (string | undefined)[] {
+    const out: (string | undefined)[] = [];
+    for (let i = this.#viewport.first; i < this.#viewport.first + this.#viewport.count; i++) {
+      out.push(this.rowAt(i)?.uid);
+    }
+    return out;
+  }
+
+  /** What ViewTable's body shows for this state, for the debug log. */
+  #noteDisplay(): void {
+    const diag = this.#diag;
+    if (!diag || !this.#client.debugLog) {
+      return;
+    }
+    const ls = this.listStatus;
+    let shown: Shown = "rows";
+    if (this.total === 0) {
+      shown = ls.blocking ? "status" : this.loaded ? "empty" : "skeleton";
+    }
+    diag.display(shown, ls.label, ls.message, ls.phase);
+    if ((ls.phase === "live" || ls.phase === "partial" || ls.phase === "polling") && this.status?.queryRev === diag.rev) {
+      diag.reachedLive(ls.phase);
+    }
+  }
+
   #onWindow(state: WindowState): void {
     const stale = this.#stale;
+    const diag = this.#client.debugLog && this.#diag?.rev === state.queryRev ? this.#diag : undefined;
+    const seen = diag ? this.#visibleUids() : undefined;
     const result = this.#model.apply(state);
     if (!result.applied) {
       return;
@@ -405,10 +456,17 @@ export class ViewStore {
         }
       }
     }
+    if (diag && seen) {
+      // After the anchor shift: these are the rows the list now shows.
+      const after = this.#visibleUids();
+      diag.window(state.total, visibleChange(seen, after), after.some((u) => u !== undefined), (cb) => this.#scheduler.frame(cb));
+      this.#noteDisplay();
+    }
   }
 
   #onError(error: SubError): void {
     this.#dead = true;
+    this.#noteDisplay();
     // A view that exhausted its row ids is closed by the server and reopened
     // by the client (section 7.8); once, so a Session at its view limit does not loop.
     if (error.code === ErrorCode.RESOURCE_EXHAUSTED && this.loaded && !this.#reopened && this.#query) {
