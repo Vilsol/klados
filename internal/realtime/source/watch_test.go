@@ -112,12 +112,17 @@ func TestWatchDecodesLikeClientGo(t *testing.T) {
 	testza.AssertTrue(t, apierrors.IsForbidden(err), "error %v", err)
 }
 
-// A frame that does not decode ends the watch with an Error event; Stop
-// ends it at once.
+// A frame that does not decode ends the watch with an Error event; a stream
+// cut inside a frame ends it quietly, so the reflector resumes; Stop ends it
+// at once.
 func TestWatchEndsOnBadFramesAndStop(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Query().Get("resourceVersion") == "bad" {
+		switch r.URL.Query().Get("resourceVersion") {
+		case "bad":
+			_, _ = w.Write([]byte(`{"type":"ADDED","object":{"metadata":{"name":"a"}}}` + "\n" + `{"type":"ADDED","object":{"metadata":}}` + "\n"))
+			return
+		case "cut":
 			_, _ = w.Write([]byte(`{"type":"ADDED","object":{"metadata":{"name":"a"}}}` + "\n" + `{"type":"ADDED","object":{"metadata":`))
 			return
 		}
@@ -134,6 +139,12 @@ func TestWatchEndsOnBadFramesAndStop(t *testing.T) {
 	testza.AssertEqual(t, 2, len(events))
 	testza.AssertEqual(t, watch.Added, events[0].Type)
 	testza.AssertEqual(t, watch.Error, events[1].Type)
+
+	w, err = api.Watch(context.Background(), metav1.ListOptions{ResourceVersion: "cut"})
+	testza.AssertNoError(t, err)
+	events = collectEvents(t, w)
+	testza.AssertEqual(t, 1, len(events))
+	testza.AssertEqual(t, watch.Added, events[0].Type)
 
 	w, err = api.Watch(context.Background(), metav1.ListOptions{ResourceVersion: "1"})
 	testza.AssertNoError(t, err)

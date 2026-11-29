@@ -13,6 +13,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -53,7 +54,12 @@ func decodeWatch(ctx context.Context, body io.ReadCloser) watch.Interface {
 		for {
 			var raw json.RawMessage
 			if err := dec.Decode(&raw); err != nil {
-				if !errors.Is(err, io.EOF) && ctx.Err() == nil {
+				// A connection that broke, between frames or inside one, ends
+				// the stream quietly, as client-go's StreamWatcher does: the
+				// reflector then resumes from the last resourceVersion
+				// instead of relisting. Only a frame that arrived whole and
+				// does not parse is an error.
+				if !brokenStream(err) && ctx.Err() == nil {
 					done := make(chan watch.Event, 1)
 					done <- errorEvent(fmt.Errorf("watch stream: %w", err))
 					select {
@@ -102,6 +108,10 @@ type streamWatch struct {
 
 func (w *streamWatch) Stop()                          { w.cancel() }
 func (w *streamWatch) ResultChan() <-chan watch.Event { return w.out }
+
+func brokenStream(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || utilnet.IsProbableEOF(err) || utilnet.IsTimeout(err)
+}
 
 const decodeFailureReason = "KladosWatchDecode"
 
