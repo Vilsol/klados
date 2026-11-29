@@ -12,6 +12,7 @@ import {
   ErrorCode,
   ObjectEvent_Type,
   RealtimeService,
+  SourceState,
   type SubError,
   type WindowState,
 } from "../../../gen/klados/v1/realtime_pb";
@@ -354,7 +355,8 @@ describe("view store contract", () => {
     await control("stall");
     await control("rows?gvr=reconnect&n=1000&version=1&insert=4");
     await until(() => env.states.includes("reconnecting"), 3_000);
-    expect(env.store.stale).toBe(true);
+    // Dimmed only once reconnecting held for SETTLE_MS; the status is stale at once.
+    expect(env.store.listStatus.stale).toBe(true);
     expect(env.store.total).toBe(1000);
     expect(screen(env.store, env.first)).toEqual(reading);
 
@@ -523,4 +525,83 @@ describe("object stream contract", () => {
     await until(() => error !== undefined);
     expect(error?.code).toBe(ErrorCode.RESOURCE_EXHAUSTED);
   }, 20_000);
+});
+
+// A slow load through the real View (internal/realtime/view) and Session:
+// the server's provisional order, status ordering and progress, and the
+// client's pinning and display rules, together. e2e/browser.mjs checks the
+// same in Chromium against `--fake-cluster ttfb_ms=…,bytes_per_s=…`.
+describe("slow load contract", () => {
+  it("appends below the rows shown, never says empty, then sorts once keeping the pinned row in place", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ViewStore({client, scheduler: frames});
+    let pinned = 5;
+    const shifts: number[] = [];
+    store.setPin(() => pinned);
+    store.onAnchorShift((n) => {
+      shifts.push(n);
+      pinned += n;
+    });
+    let first = 0;
+    store.onAnchorShift((n) => {
+      first += n;
+    });
+    const SCREEN = 20;
+    const screen = () => Array.from({length: SCREEN}, (_, i) => store.rowAt(first + i)?.uid);
+    const shown: string[] = [];
+    const sample = () => {
+      const s = `${store.body}/${store.shownStatus.phase}`;
+      if (shown.at(-1) !== s) {
+        shown.push(s);
+      }
+      if (store.status?.state === SourceState.LIVE) {
+        expect(store.total).toBe(300);
+      }
+    };
+    const pump = (cond: () => boolean) =>
+      until(() => {
+        frames.run();
+        sample();
+        return cond();
+      });
+    store.open({context: "c", gvr: "core.v1.secrets", namespaces: [], terms: [], sort: {columnId: "spec.n", descending: true}, columnIds: ["metadata.name", "spec.n"]});
+    store.setViewport(0, SCREEN);
+    await pushObject("load?gvr=core.v1.secrets&op=begin&expected=300");
+    await pump(() => store.loaded && store.status?.state === SourceState.SYNCING);
+    await sleep(200);
+    await pump(() => true);
+
+    let before = screen();
+    for (let batch = 0; batch < 6; batch++) {
+      await pushObject(`load?gvr=core.v1.secrets&op=rows&from=${batch * 50}&to=${(batch + 1) * 50}&expected=300`);
+      await pump(() => store.total === (batch + 1) * 50 && store.status?.loaded === (batch + 1) * 50);
+      const now = screen();
+      before.forEach((uid, i) => {
+        if (uid !== undefined) {
+          expect(now[i]).toBe(uid);
+        }
+      });
+      expect(store.provisional).toBe(true);
+      expect(store.shownStatus.label).toBe(`Syncing ${((batch + 1) * 50).toLocaleString()} of 300`);
+      before = now;
+      await sleep(20);
+    }
+    const pinnedUid = store.rowAt(pinned)?.uid;
+    expect(pinnedUid).toBe("s-00005");
+    await sleep(50);
+    frames.run();
+    await sleep(50);
+
+    await pushObject("load?gvr=core.v1.secrets&op=end&expected=300");
+    await pump(() => store.status?.state === SourceState.LIVE && store.sortApplied === 1);
+    // Sorted by spec.n, highest first, in one state: s-00005 moved from 5 to 294.
+    expect(store.provisional).toBe(false);
+    expect(store.rowAt(294)?.uid).toBe("s-00005");
+    expect(pinned).toBe(294);
+    expect(shifts.reduce((a, b) => a + b, 0)).toBe(289);
+    expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
+    expect(shown).toEqual(["skeleton/syncing", "rows/syncing", "rows/live"]);
+  }, 30_000);
 });

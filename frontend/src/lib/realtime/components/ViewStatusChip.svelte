@@ -28,10 +28,18 @@
 </script>
 
 <span
-  class="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded border {TONE[status.phase]}"
+  class="relative inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded border overflow-hidden tabular-nums {TONE[status.phase]}"
   title={status.message || status.label}
   data-phase={status.phase}
 >
   <span class="inline-block w-1.5 h-1.5 rounded-full bg-current {BUSY.has(status.phase) ? 'animate-pulse' : ''}" aria-hidden="true"></span>
   {status.label}
+  {#if status.progress !== undefined}
+    <span
+      class="absolute left-0 bottom-0 h-0.5 bg-current opacity-50 transition-[width] duration-700"
+      style="width: {Math.round(status.progress * 100)}%"
+      data-progress={status.progress}
+      aria-hidden="true"
+    ></span>
+  {/if}
 </span>

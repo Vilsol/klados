@@ -1,5 +1,6 @@
 // Command contractserver serves the RealtimeService Session over the real
-// WebSocket transport, backed by scripted fakes and real object watches, for the frontend contract
+// WebSocket transport, backed by scripted fakes, real object watches and
+// real Views for dotted GVRs (POST /load), for the frontend contract
 // test (frontend/src/lib/realtime/__tests__/contract.test.ts). Clients reach
 // it through a TCP proxy the test can stall or drop. It prints one JSON line
 // with its URLs and exits when stdin closes.
@@ -29,6 +30,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/session"
 	"github.com/Vilsol/klados/internal/realtime/store"
 	"github.com/Vilsol/klados/internal/realtime/transport"
+	"github.com/Vilsol/klados/internal/realtime/view"
 )
 
 func main() {
@@ -52,9 +54,17 @@ func main() {
 	stores := store.New(ctx, store.Config{Info: realtimetest.NewClusterInfo(), Projector: proj, Sources: sources.Factory, Grace: time.Second})
 	defer stores.Close()
 	objects := store.NewObjects(stores, proj)
+	// Lists of dotted GVRs ("core.v1.secrets") are the real Views over the
+	// reference Stores, fed by scripted Sources through POST /load, so a
+	// load runs through the real View and Session rules.
+	loadSources := realtimetest.NewSources()
+	loadStores := realtimetest.NewRefStores(realtimetest.StoresDeps{Info: realtimetest.NewClusterInfo(), Projector: proj, Sources: loadSources.Factory, Grace: time.Second})
+	defer loadStores.Close()
+	realViews := view.New(ctx, loadStores, proj)
+	defer realViews.Close()
 
 	server := connect.NewServer()
-	backend := realtime.Backend{Views: views, Topics: topics, Objects: objects, ObjectStreams: streams{stores}}
+	backend := realtime.Backend{Views: routedViews{scripted: views, real: realViews}, Topics: topics, Objects: objects, ObjectStreams: streams{stores}}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
 	mux := http.NewServeMux()
 	transport.Mount(mux, server, []string{"*"})
@@ -107,6 +117,30 @@ func main() {
 			s.SetStatus(realtime.Status{State: realtime.StateLive})
 		})
 	})
+	// A load in steps: op=begin opens the snapshot, op=rows upserts objects
+	// [from, to) in namespace-then-name order, op=end closes it and goes
+	// LIVE; each step reports progress of expected objects.
+	control.HandleFunc("POST /load", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		from, _ := strconv.Atoi(q.Get("from"))
+		to, _ := strconv.Atoi(q.Get("to"))
+		expected, _ := strconv.ParseInt(q.Get("expected"), 10, 64)
+		pushObject(w, loadSources, q.Get("gvr"), "load", "", func(s realtime.Sink) {
+			switch q.Get("op") {
+			case "begin":
+				s.BeginReplace()
+				s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: expected})
+			case "rows":
+				for i := from; i < to; i++ {
+					s.Upsert(realtimetest.Obj(fmt.Sprintf("s-%05d", i), "load", fmt.Sprintf("secret-%05d", i), "1", int64(i)))
+				}
+				s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: to, Loaded: int64(to), Expected: expected})
+			case "end":
+				s.EndReplace("1")
+				s.SetStatus(realtime.Status{State: realtime.StateLive, Loaded: expected, Expected: expected})
+			}
+		})
+	})
 	control.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		topics.Publish(r.URL.Query().Get("topic"), []byte(r.URL.Query().Get("payload")))
 	})
@@ -136,6 +170,15 @@ func pushObject(w http.ResponseWriter, sources *realtimetest.Sources, gvr, ns, n
 		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]int{"matched": matched})
+}
+
+type routedViews struct{ scripted, real realtime.Views }
+
+func (v routedViews) Acquire(ctx context.Context, q realtime.Query) (realtime.View, func(), error) {
+	if strings.Contains(q.GVR, ".") {
+		return v.real.Acquire(ctx, q)
+	}
+	return v.scripted.Acquire(ctx, q)
 }
 
 // streams are the plugin object streams over the same Stores, capped at 5

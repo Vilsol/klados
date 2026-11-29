@@ -31,6 +31,8 @@ export function rows(n: number, prefix = "uid"): ScriptRow[] {
 export class ScriptedView {
   rows: ScriptRow[];
   queryRev = 1;
+  /** Sent as WindowState.provisional_order. */
+  provisional = false;
   columnIds: string[] = [];
   window: WindowMsg = {offset: 0, limit: 0, anchorUid: "", anchorIndex: 0};
   private readonly ids = new Map<string, number>();
@@ -141,6 +143,7 @@ export class ScriptedView {
       rows: send,
       forgetRowIds: forget,
       anchorRowId,
+      provisionalOrder: this.provisional,
     });
   }
 
