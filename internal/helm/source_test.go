@@ -157,6 +157,12 @@ func TestReleaseSourceCollapsesRevisionsAndReconciles(t *testing.T) {
 	testza.AssertFalse(t, strings.Contains(string(rec.Object), "ConfigMap"), "release payload reached the Store")
 
 	// Rolling back by deleting the latest revision shows the previous one.
+	// LIVE comes at the end of the list, before the watch opens.
+	realtimetest.Eventually(t, "watching", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.watches) > 0
+	})
 	f.mu.Lock()
 	delete(f.secrets, string(a2.UID))
 	f.mu.Unlock()

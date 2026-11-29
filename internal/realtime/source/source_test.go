@@ -305,11 +305,18 @@ func TestPagedSnapshotReportsProgress(t *testing.T) {
 	for i := range 7 {
 		fc.put(pod(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("p%d", i)))
 	}
+	subscribed := make(chan struct{})
+	fc.setListErr(func(int, metav1.ListOptions) error { <-subscribed; return nil })
 	st := e.acquire(podKey(""))
 	statuses := &statusRecorder{}
 	_, cancel := st.Subscribe(statuses)
 	defer cancel()
-	waitState(t, st, realtime.StateLive)
+	close(subscribed)
+	// Listeners get statuses after the Store has them.
+	realtimetest.Eventually(t, "LIVE delivered", func() bool {
+		all := statuses.all()
+		return len(all) > 0 && all[len(all)-1].State == realtime.StateLive
+	})
 	var progress [][2]int64
 	for _, s := range statuses.all() {
 		if s.State == realtime.StateSyncing && s.Expected > 0 {
