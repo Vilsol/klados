@@ -32,6 +32,11 @@ func TestIsolateRedirectsUserDirectories(t *testing.T) {
 	testza.AssertTrue(t, strings.HasPrefix(cfg, home), cfg)
 
 	testza.AssertEqual(t, "", os.Getenv("KUBECONFIG"))
+	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY"} {
+		testza.AssertEqual(t, "", os.Getenv(k), k)
+	}
+	testza.AssertTrue(t, strings.HasPrefix(os.Getenv("DBUS_SESSION_BUS_ADDRESS"), "unix:path="+home), os.Getenv("DBUS_SESSION_BUS_ADDRESS"))
+	testza.AssertTrue(t, strings.HasPrefix(os.Getenv("XDG_RUNTIME_DIR"), home), os.Getenv("XDG_RUNTIME_DIR"))
 	for _, p := range clientcmd.NewDefaultClientConfigLoadingRules().Precedence {
 		testza.AssertTrue(t, strings.HasPrefix(p, home), p)
 	}
