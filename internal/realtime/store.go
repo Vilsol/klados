@@ -107,6 +107,11 @@ type ClusterInfo interface {
 	// Namespaced reports whether gvr is namespaced; known is false when
 	// discovery has no entry for it (yet).
 	Namespaced(context, gvr string) (namespaced, known bool)
+	// Discovered reports whether discovery of context has finished for
+	// gvr's group and version, so that a gvr Namespaced does not know is
+	// not served. False until the first discovery of the context completes,
+	// and while discovery of that group and version keeps failing.
+	Discovered(context, gvr string) bool
 	// ListAccess reports where the user may list gvr.
 	ListAccess(context, gvr string) ListAccess
 	// OnChange calls fn after discovery or permissions of context change.
@@ -150,7 +155,8 @@ type Stores interface {
 	// AcquireScope resolves s to the Stores that cover it and keeps that
 	// answer current (Coverage). The policy, all from ClusterInfo and the
 	// set of warm Stores:
-	//   - Unknown GVR: no Stores, StateUnsupported; re-resolved when
+	//   - Unknown GVR: no Stores; StateSyncing while ClusterInfo.Discovered
+	//     is false, StateUnsupported once it is true; re-resolved when
 	//     ClusterInfo changes.
 	//   - Cluster-scoped kind: the one cluster-wide Store.
 	//   - Any namespace selection, no field selector: a warm (Lookup)
@@ -194,9 +200,10 @@ type CoverageState struct {
 	// namespaces (no cluster-wide list permission)". The consumer reports
 	// StatePartial with this message while its Stores are otherwise LIVE.
 	Partial string
-	// Set when the Coverage itself has a state (StateUnsupported for an
-	// unknown GVR); zero otherwise, and consumers take the worst state of
-	// the Stores.
+	// Set when the Coverage itself has a state (StateSyncing for a GVR
+	// discovery has not reached yet, StateUnsupported for one it finished
+	// without); zero otherwise, and consumers take the worst state of the
+	// Stores.
 	Status Status
 }
 

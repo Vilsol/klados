@@ -2,14 +2,20 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 	authv1 "k8s.io/api/authorization/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
+	discoveryfake "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/source"
@@ -60,6 +66,50 @@ func TestRealtimeInfoNamespaced(t *testing.T) {
 	}
 	_, known := ri.Namespaced("other", "core.v1.pods")
 	testza.AssertFalse(t, known)
+}
+
+// preferredDiscovery answers ServerPreferredResources with lists and err.
+type preferredDiscovery struct {
+	*discoveryfake.FakeDiscovery
+	lists []*metav1.APIResourceList
+	err   error
+}
+
+func (d *preferredDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
+	return d.lists, d.err
+}
+
+// A kind discovery does not list is "not served" only once a discovery round
+// finished and read its group/version: not before the first round, and not
+// while its group keeps failing.
+func TestRealtimeInfoDiscovered(t *testing.T) {
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	disc := &preferredDiscovery{
+		FakeDiscovery: &discoveryfake.FakeDiscovery{Fake: &k8stesting.Fake{}},
+		lists: []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}}}},
+		err: &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
+			{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("service unavailable"),
+		}},
+	}
+	conn := NewTestConnection(nil, disc)
+	conn.Name = "c"
+	m.SetConnectionForTest("c", conn)
+	ri := m.RealtimeInfo(map[string]VirtualResource{"helm.klados.io.v1.releases": {Namespaced: true}})
+
+	testza.AssertFalse(t, ri.Discovered("c", "example.com.v1.widgets"), "before the first round")
+	testza.AssertTrue(t, ri.Discovered("c", "helm.klados.io.v1.releases"), "virtual resources need no discovery")
+
+	_, err := m.DiscoverResources("c")
+	testza.AssertNotNil(t, err)
+	testza.AssertTrue(t, ri.Discovered("c", "core.v1.pods"))
+	testza.AssertTrue(t, ri.Discovered("c", "example.com.v1.widgets"), "a round that read every other group says it is not served")
+	testza.AssertFalse(t, ri.Discovered("c", "metrics.k8s.io.v1beta1.pods"), "its group failed")
+	testza.AssertTrue(t, ri.Discovered("nowhere", "core.v1.pods"), "an unknown context has nothing to discover")
+
+	disc.err = nil
+	_, err = m.DiscoverResources("c")
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, ri.Discovered("c", "metrics.k8s.io.v1beta1.pods"))
 }
 
 func TestRealtimeInfoListAccess(t *testing.T) {

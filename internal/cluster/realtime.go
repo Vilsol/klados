@@ -63,6 +63,29 @@ func (ri *RealtimeInfo) Namespaced(context, gvr string) (bool, bool) {
 	return r.Namespaced, ok
 }
 
+// Discovered reports whether a discovery round finished for context and
+// read gvr's group/version. Until then, a kind discovery does not list may
+// still be served (discovery of a cluster takes a second or two after
+// connecting, and a group whose discovery failed is retried). A context the
+// Manager does not know at all (not in the kubeconfigs, not connected) has
+// nothing left to discover.
+func (ri *RealtimeInfo) Discovered(context, gvr string) bool {
+	if _, ok := ri.virtual[gvr]; ok {
+		return true
+	}
+	gv, err := source.ParseGVR(gvr)
+	if err != nil {
+		return true
+	}
+	ri.m.mu.RLock()
+	defer ri.m.mu.RUnlock()
+	failed, done := ri.m.discoveryFailed[context]
+	if !done {
+		return !ri.m.knowsLocked(context)
+	}
+	return !failed[groupVersionKey(gv.Group, gv.Version)]
+}
+
 // ListAccess reads the SelfSubjectRulesReview klados fetches for
 // kube-system. That review shows cluster-wide grants too, so a complete
 // review that does not allow listing proves the user has no cluster-wide list
@@ -259,6 +282,15 @@ func (c *RealtimeConnector) signal(context string) {
 			delete(c.apis, conn)
 		}
 	}
+}
+
+// knowsLocked reports whether context is connected or in the loaded
+// kubeconfigs. Callers hold mu.
+func (m *Manager) knowsLocked(context string) bool {
+	if _, ok := m.connections[context]; ok {
+		return true
+	}
+	return slices.ContainsFunc(m.contexts, func(kc KubeContext) bool { return kc.Name == context })
 }
 
 func (m *Manager) resources(context string) []APIResource {

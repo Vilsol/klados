@@ -207,6 +207,9 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	namespaced, known := s.deps.Info.Namespaced(sc.Context, sc.GVR)
 	if !known {
+		if !s.deps.Info.Discovered(sc.Context, sc.GVR) {
+			return nil, nil, "", realtime.Status{State: realtime.StateSyncing, Message: "Waiting for API discovery"}
+		}
 		return nil, nil, "", realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}
 	}
 	if !namespaced {

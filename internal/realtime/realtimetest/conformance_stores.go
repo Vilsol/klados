@@ -767,6 +767,36 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		}
 	})
 
+	t.Run("scope: an unknown kind is SYNCING while discovery runs, then UNSUPPORTED or resolved", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetDiscovering("c", true)
+		missing, _ := coverage(t, f, realtime.Scope{Context: "c", GVR: "unknown.v1.things"})
+		later, _ := coverage(t, f, realtime.Scope{Context: "c", GVR: "unknown.v1.widgets"})
+		for _, c := range []realtime.Coverage{missing, later} {
+			if cs := c.Current(); len(cs.Stores) != 0 || cs.Status.State != realtime.StateSyncing {
+				t.Fatalf("while discovery runs: %+v", cs)
+			}
+		}
+		changed := make(chan struct{}, 10)
+		cancel := missing.Subscribe(func() { changed <- struct{}{} })
+		defer cancel()
+		f.Info.Learn("c", "unknown.v1.widgets")
+		f.Info.SetDiscovering("c", false)
+		select {
+		case <-changed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the end of discovery was not re-resolved")
+		}
+		Eventually(t, "unsupported once discovery finished without it", func() bool {
+			cs := missing.Current()
+			return len(cs.Stores) == 0 && cs.Status.State == realtime.StateUnsupported
+		})
+		Eventually(t, "a kind discovery found gets its Store", func() bool {
+			cs := later.Current()
+			return len(cs.Stores) == 1 && cs.Status.State == realtime.StateUnspecified
+		})
+	})
+
 	t.Run("scope: few namespaces get one Store each", func(t *testing.T) {
 		f := fixture(t)
 		c, _ := coverage(t, f, pods("b", "a"))
