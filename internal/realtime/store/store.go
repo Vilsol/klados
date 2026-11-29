@@ -551,6 +551,12 @@ func (st *Store) stopSourceLocked() {
 	st.srcCancel, st.srcDone = nil, nil
 }
 
+func (st *Store) sourceRunning() bool {
+	st.srcMu.Lock()
+	defer st.srcMu.Unlock()
+	return st.srcCancel != nil
+}
+
 func (st *Store) startSource() {
 	st.srcMu.Lock()
 	defer st.srcMu.Unlock()

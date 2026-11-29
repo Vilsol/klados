@@ -264,8 +264,9 @@ func (s *Stores) storeStateChanged(st *Store, state realtime.SourceState) {
 }
 
 // infoChanged handles a discovery or permissions refresh of context: the
-// 403 marks are forgotten, Stores that gave up (forbidden, unsupported, no
-// Source) retry, and every Coverage of the context resolves again.
+// 403 marks are forgotten, Stores that gave up (forbidden, unsupported, or
+// no Source at all) retry, and every Coverage of the context resolves again.
+// Sources in StateError are already retrying with backoff.
 func (s *Stores) infoChanged(context string) {
 	s.mu.Lock()
 	for cg := range s.denied {
@@ -284,8 +285,12 @@ func (s *Stores) infoChanged(context string) {
 			continue
 		}
 		switch st.Status().State {
-		case realtime.StateForbidden, realtime.StateUnsupported, realtime.StateError:
+		case realtime.StateForbidden, realtime.StateUnsupported:
 			retry = append(retry, st)
+		case realtime.StateError:
+			if !st.sourceRunning() {
+				retry = append(retry, st)
+			}
 		}
 	}
 	s.mu.Unlock()
