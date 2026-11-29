@@ -1,5 +1,8 @@
-// Package realtimetest provides a scripted realtime.Backend for driving
-// Sessions in tests: Views whose rows and status the test sets directly.
+// Package realtimetest is the shared test kit of the realtime engine:
+// scripted Views and Topics for driving Sessions (this file); fakes for the
+// Projector, ClusterInfo and Sources; reference implementations of Stores,
+// Views and Objects; and the conformance suites every implementation must
+// pass (RunStoresConformance, RunViewsConformance, RunObjectsConformance).
 package realtimetest
 
 import (
@@ -8,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -79,6 +83,7 @@ func (v *Views) Acquire(_ context.Context, q realtime.Query) (realtime.View, fun
 
 // View is an ordered list of Records the test replaces wholesale.
 type View struct {
+	windows atomic.Int64
 	mu      sync.Mutex
 	records []*realtime.Record
 	status  realtime.Status
@@ -141,7 +146,11 @@ func (v *View) Status() realtime.Status {
 	return v.status
 }
 
+// WindowCalls counts Window calls.
+func (v *View) WindowCalls() int64 { return v.windows.Load() }
+
 func (v *View) Window(req realtime.WindowRequest) realtime.WindowResult {
+	v.windows.Add(1)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	res := realtime.WindowResult{Version: v.version, Total: len(v.records), Offset: req.Offset}

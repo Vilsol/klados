@@ -1,0 +1,439 @@
+package realtimetest
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// ViewsDeps is what a Views implementation is built from in the conformance
+// suite.
+type ViewsDeps struct {
+	Stores    realtime.Stores
+	Projector realtime.Projector
+}
+
+// RefViews is the reference realtime.Views: it re-filters and re-sorts every
+// matching Record on every batch. Correct by the contract, O(n log n) per
+// change; the conformance suite compares real Views against the same rules.
+type RefViews struct {
+	deps  ViewsDeps
+	mu    sync.Mutex
+	views map[string]*refView
+}
+
+func NewRefViews(deps ViewsDeps) *RefViews {
+	return &RefViews{deps: deps, views: map[string]*refView{}}
+}
+
+var _ realtime.Views = (*RefViews)(nil)
+
+// QueryKey is the sharing key of a normalised query.
+func QueryKey(scope realtime.Scope, q realtime.Query) string {
+	return fmt.Sprintf("%#v|%#v|%#v", scope, q.Filter, q.Sort)
+}
+
+func (r *RefViews) Acquire(ctx context.Context, q realtime.Query) (realtime.View, func(), error) {
+	cov, releaseCov, err := r.deps.Stores.AcquireScope(ctx, q.Scope)
+	if err != nil {
+		return nil, nil, err
+	}
+	scope := cov.Current().Scope
+	key := QueryKey(scope, q)
+	r.mu.Lock()
+	v := r.views[key]
+	if v != nil {
+		v.refs++
+		r.mu.Unlock()
+		releaseCov()
+	} else {
+		q.Scope = scope
+		v = newRefView(r.deps.Projector, q, cov, releaseCov)
+		v.refs = 1
+		r.views[key] = v
+		r.mu.Unlock()
+	}
+	var once sync.Once
+	return v, func() {
+		once.Do(func() {
+			r.mu.Lock()
+			v.refs--
+			last := v.refs == 0
+			if last {
+				delete(r.views, key)
+			}
+			r.mu.Unlock()
+			if last {
+				v.close()
+			}
+		})
+	}, nil
+}
+
+type pendingChange struct {
+	gen     int
+	store   int
+	changes []realtime.Change
+}
+
+type refView struct {
+	q          realtime.Query
+	cov        realtime.Coverage
+	releaseCov func()
+	releaseReq func()
+	reqErr     error
+	refs       int
+	subs       fanout[struct{}]
+
+	pendMu  sync.Mutex
+	pending []pendingChange
+	rebind  bool
+	wake    chan struct{}
+	done    chan struct{}
+
+	// Owned by the view goroutine.
+	gen      int
+	stores   []realtime.Store
+	cancels  []func()
+	recs     []map[string]*realtime.Record
+	covState realtime.CoverageState
+
+	mu      sync.RWMutex
+	version uint64
+	order   []*realtime.Record
+	index   map[string]int
+	scoped  []*realtime.Record
+	status  realtime.Status
+}
+
+func newRefView(p realtime.Projector, q realtime.Query, cov realtime.Coverage, releaseCov func()) *refView {
+	v := &refView{q: q, cov: cov, releaseCov: releaseCov, wake: make(chan struct{}, 1), done: make(chan struct{}), rebind: true, index: map[string]int{}}
+	var ids []string
+	if q.Sort.ColumnID != "" {
+		ids = append(ids, realtime.SortCellID(q.Sort.ColumnID))
+	}
+	if q.Filter.CEL != "" {
+		ids = append(ids, realtime.CELCellID(q.Filter.CEL))
+	}
+	if len(ids) > 0 {
+		v.releaseReq, v.reqErr = p.Require(q.GVR, ids)
+	}
+	cancelCov := cov.Subscribe(func() {
+		v.pendMu.Lock()
+		v.rebind = true
+		v.pendMu.Unlock()
+		v.poke()
+	})
+	go func() {
+		defer cancelCov()
+		v.run()
+	}()
+	v.poke()
+	return v
+}
+
+func (v *refView) poke() {
+	select {
+	case v.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (v *refView) close() {
+	close(v.done)
+	if v.releaseReq != nil {
+		v.releaseReq()
+	}
+	v.releaseCov()
+}
+
+type viewListener struct {
+	v     *refView
+	gen   int
+	store int
+}
+
+func (l viewListener) OnChanges(changes []realtime.Change) {
+	l.v.pendMu.Lock()
+	l.v.pending = append(l.v.pending, pendingChange{gen: l.gen, store: l.store, changes: slices.Clone(changes)})
+	l.v.pendMu.Unlock()
+	l.v.poke()
+}
+
+func (l viewListener) OnStatus(realtime.Status) { l.v.poke() }
+
+func (v *refView) run() {
+	for {
+		select {
+		case <-v.done:
+			for _, c := range v.cancels {
+				c()
+			}
+			return
+		case <-v.wake:
+		}
+		v.pendMu.Lock()
+		pending, rebind := v.pending, v.rebind
+		v.pending, v.rebind = nil, false
+		v.pendMu.Unlock()
+		if rebind {
+			v.bind()
+		}
+		for _, p := range pending {
+			if p.gen != v.gen {
+				continue
+			}
+			for _, ch := range p.changes {
+				if ch.Old != nil {
+					delete(v.recs[p.store], ch.Old.UID)
+				}
+				if ch.New != nil {
+					v.recs[p.store][ch.New.UID] = ch.New
+				}
+			}
+		}
+		v.recompute()
+	}
+}
+
+func (v *refView) bind() {
+	for _, c := range v.cancels {
+		c()
+	}
+	v.gen++
+	v.covState = v.cov.Current()
+	v.stores = v.covState.Stores
+	v.cancels = nil
+	v.recs = nil
+	for i, st := range v.stores {
+		snap, cancel := st.Subscribe(viewListener{v: v, gen: v.gen, store: i})
+		m := make(map[string]*realtime.Record, len(snap))
+		for _, r := range snap {
+			m[r.UID] = r
+		}
+		v.recs = append(v.recs, m)
+		v.cancels = append(v.cancels, cancel)
+	}
+}
+
+func (v *refView) matches(r *realtime.Record) (match, pending bool) {
+	for _, t := range v.q.Filter.Terms {
+		if !t.Matches(r) {
+			return false, false
+		}
+	}
+	if v.q.Filter.CEL != "" {
+		c, _ := r.Cell(realtime.CELCellID(v.q.Filter.CEL))
+		if c.Kind() == realtime.CellPending {
+			return false, true
+		}
+		return c.Kind() == realtime.CellBool && c.Bool(), false
+	}
+	return true, false
+}
+
+func (v *refView) recompute() {
+	seen := map[string]struct{}{}
+	var scoped, order []*realtime.Record
+	pending := 0
+	for _, m := range v.recs {
+		for _, r := range m {
+			if _, dup := seen[r.UID]; dup {
+				continue
+			}
+			seen[r.UID] = struct{}{}
+			if v.covState.Filter != nil && !slices.Contains(v.covState.Filter, r.Namespace) {
+				continue
+			}
+			if len(v.q.Namespaces) > 0 && !slices.Contains(v.q.Namespaces, r.Namespace) {
+				continue
+			}
+			scoped = append(scoped, r)
+			if v.reqErr != nil {
+				continue
+			}
+			ok, pend := v.matches(r)
+			if pend {
+				pending++
+			}
+			if v.q.Sort.ColumnID != "" {
+				if c, _ := r.Cell(realtime.SortCellID(v.q.Sort.ColumnID)); c.Kind() == realtime.CellPending {
+					pending++
+				}
+			}
+			if ok {
+				order = append(order, r)
+			}
+		}
+	}
+	slices.SortFunc(order, func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, v.q.Sort) })
+	status := v.computeStatus(pending)
+
+	v.mu.Lock()
+	changed := !slices.Equal(order, v.order)
+	statusChanged := status.State != v.status.State || status.Message != v.status.Message || status.Synced != v.status.Synced
+	if statusChanged {
+		if status.State != v.status.State || v.status.Since.IsZero() {
+			status.Since = time.Now()
+		} else {
+			status.Since = v.status.Since
+		}
+		v.status = status
+	}
+	if changed {
+		v.version++
+		v.order = order
+		v.index = make(map[string]int, len(order))
+		for i, r := range order {
+			v.index[r.UID] = i
+		}
+	}
+	v.scoped = scoped
+	v.mu.Unlock()
+	if changed || statusChanged {
+		v.subs.Publish(struct{}{})
+	}
+}
+
+func (v *refView) computeStatus(pending int) realtime.Status {
+	if v.reqErr != nil {
+		return realtime.Status{State: realtime.StateInvalidQuery, Message: v.reqErr.Error()}
+	}
+	if v.covState.Status.State != realtime.StateUnspecified {
+		return v.covState.Status
+	}
+	st := realtime.Status{State: realtime.StateLive}
+	for _, s := range v.stores {
+		ss := s.Status()
+		if realtime.Worst(st.State, ss.State) != st.State {
+			st = ss
+		}
+	}
+	if st.State == realtime.StateLive && v.covState.Partial != "" {
+		st = realtime.Status{State: realtime.StatePartial, Message: v.covState.Partial}
+	}
+	if pending > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
+		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending)}
+	}
+	return st
+}
+
+func (v *refView) Version() uint64 {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.version
+}
+
+func (v *refView) Status() realtime.Status {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.status
+}
+
+func (v *refView) Window(req realtime.WindowRequest) realtime.WindowResult {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return WindowOf(v.order, v.index, v.version, req)
+}
+
+// WindowOf applies realtime.WindowRequest's rules to an ordered slice.
+func WindowOf(order []*realtime.Record, index map[string]int, version uint64, req realtime.WindowRequest) realtime.WindowResult {
+	res := realtime.WindowResult{Version: version, Total: len(order), Offset: req.Offset}
+	for _, a := range req.Anchors {
+		if i, ok := index[a.UID]; ok {
+			res.Offset = max(0, i-a.Pos)
+			res.AnchorUID = a.UID
+			break
+		}
+	}
+	if res.Offset < len(order) {
+		res.Records = slices.Clone(order[res.Offset:min(len(order), res.Offset+req.Limit)])
+	}
+	return res
+}
+
+func (v *refView) Keys(offset, limit int) ([]realtime.ObjectKey, int, uint64) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	end := len(v.order)
+	if limit > 0 {
+		end = min(end, offset+limit)
+	}
+	var keys []realtime.ObjectKey
+	for _, r := range v.order[min(offset, end):end] {
+		keys = append(keys, realtime.ObjectKey{UID: r.UID, Namespace: r.Namespace, Name: r.Name})
+	}
+	return keys, len(v.order), v.version
+}
+
+func (v *refView) Get(uid string) *realtime.Record {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if i, ok := v.index[uid]; ok {
+		return v.order[i]
+	}
+	return nil
+}
+
+func (v *refView) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return FacetsOf(v.scoped, reqs)
+}
+
+// FacetsOf counts facets over records by klados.v1.FacetResult's rules.
+func FacetsOf(records []*realtime.Record, reqs []realtime.FacetRequest) []realtime.FacetResult {
+	out := make([]realtime.FacetResult, len(reqs))
+	for i, req := range reqs {
+		counts := map[string]int{}
+		add := func(value string) {
+			if strings.HasPrefix(strings.ToLower(value), strings.ToLower(req.Prefix)) {
+				counts[value]++
+			}
+		}
+		for _, r := range records {
+			switch req.Kind {
+			case realtime.FacetLabelKey:
+				for k := range r.Labels {
+					add(k)
+				}
+			case realtime.FacetLabelValue:
+				if val, ok := r.Labels[req.Key]; ok {
+					add(val)
+				}
+			case realtime.FacetAnnotationKey:
+				for k := range r.Annotations {
+					add(k)
+				}
+			case realtime.FacetAnnotationValue:
+				if val, ok := r.Annotations[req.Key]; ok {
+					add(val)
+				}
+			case realtime.FacetNamespace:
+				add(r.Namespace)
+			}
+		}
+		values := make([]realtime.FacetValue, 0, len(counts))
+		for _, k := range slices.Sorted(maps.Keys(counts)) {
+			values = append(values, realtime.FacetValue{Value: k, Count: counts[k]})
+		}
+		slices.SortStableFunc(values, func(a, b realtime.FacetValue) int { return cmp.Compare(b.Count, a.Count) })
+		res := realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values}
+		if len(values) > req.Limit {
+			res.Values, res.Truncated = values[:req.Limit], true
+		}
+		out[i] = res
+	}
+	return out
+}
+
+func (v *refView) Subscribe(fn func()) func() {
+	return v.subs.Subscribe(func(struct{}) { fn() })
+}
