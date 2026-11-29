@@ -638,6 +638,43 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		}
 	})
 
+	t.Run("a status during a snapshot reports its progress", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		rec := NewRecorder(t)
+		_, cancel := st.Subscribe(rec)
+		defer cancel()
+		f.Push(key, func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: 25})
+			s.BeginReplace()
+			for i := range 10 {
+				s.Upsert(Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1", int64(i)))
+			}
+			s.Upsert(Obj("u3", "ns", "n3", "2", 3))
+			s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 11, Expected: 25, Loaded: 99})
+		})
+		Eventually(t, "progress", func() bool { return st.Status().Synced == 11 })
+		if s := st.Status(); s.Loaded != 10 || s.Expected != 25 {
+			t.Fatalf("progress %d of %d, want 10 of 25", s.Loaded, s.Expected)
+		}
+		if s := rec.LastStatus(); s.Loaded != 10 || s.Expected != 25 {
+			t.Fatalf("listener saw %d of %d", s.Loaded, s.Expected)
+		}
+		f.Push(key, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: 12, Expected: 4}) })
+		Eventually(t, "progress", func() bool { return st.Status().Synced == 12 })
+		if s := st.Status(); s.Loaded != 10 || s.Expected != 10 {
+			t.Fatalf("progress %d of %d, want Expected raised to Loaded", s.Loaded, s.Expected)
+		}
+		f.Push(key, func(s realtime.Sink) {
+			s.EndReplace("2")
+			s.SetStatus(realtime.Status{State: realtime.StateLive, Expected: 25})
+		})
+		Eventually(t, "live", func() bool { return st.Status().State == realtime.StateLive })
+		if s := st.Status(); s.Loaded != 0 || s.Expected != 0 {
+			t.Fatalf("progress %d of %d without an open snapshot", s.Loaded, s.Expected)
+		}
+	})
+
 	t.Run("Source status passes through", func(t *testing.T) {
 		f := fixture(t)
 		st, _ := f.Acquire(key)

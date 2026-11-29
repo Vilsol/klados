@@ -296,6 +296,49 @@ func TestServerWithoutWatchCachePagesTheSnapshot(t *testing.T) {
 	testza.AssertEqual(t, int64(500), first.Limit)
 }
 
+// A paged snapshot knows from its first page how many objects to expect, and
+// says so in the status the Store publishes.
+func TestPagedSnapshotReportsProgress(t *testing.T) {
+	e := newEnv(t, testOptions(), store.Config{})
+	fc := e.conn.cluster("")
+	fc.pageLimit = 2
+	for i := range 7 {
+		fc.put(pod(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("p%d", i)))
+	}
+	st := e.acquire(podKey(""))
+	statuses := &statusRecorder{}
+	_, cancel := st.Subscribe(statuses)
+	defer cancel()
+	waitState(t, st, realtime.StateLive)
+	var progress [][2]int64
+	for _, s := range statuses.all() {
+		if s.State == realtime.StateSyncing && s.Expected > 0 {
+			progress = append(progress, [2]int64{s.Loaded, s.Expected})
+		}
+	}
+	testza.AssertEqual(t, [][2]int64{{2, 7}, {4, 7}, {6, 7}}, progress)
+	testza.AssertEqual(t, int64(0), st.Status().Expected)
+}
+
+type statusRecorder struct {
+	mu       sync.Mutex
+	statuses []realtime.Status
+}
+
+func (r *statusRecorder) OnChanges([]realtime.Change) {}
+
+func (r *statusRecorder) OnStatus(s realtime.Status) {
+	r.mu.Lock()
+	r.statuses = append(r.statuses, s)
+	r.mu.Unlock()
+}
+
+func (r *statusRecorder) all() []realtime.Status {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.statuses)
+}
+
 func TestWatchListStreamsTheInitialList(t *testing.T) {
 	opts := testOptions()
 	opts.WatchList = true

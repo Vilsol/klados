@@ -364,7 +364,8 @@ func (t *tx) setStatus(s realtime.Status) {
 		prev, records := st.status, len(st.byUID)
 		t.after = append(t.after, func() {
 			slox.Debug(d.ctx, "rt.store.status", "store", d.store, "from", realtime.StateName(prev.State), "to", realtime.StateName(s.State),
-				"message", s.Message, "synced", s.Synced, "records", records, "in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
+				"message", s.Message, "synced", s.Synced, "loaded", s.Loaded, "expected", s.Expected, "records", records,
+				"in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
 		})
 	}
 	st.status = s

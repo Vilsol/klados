@@ -13,6 +13,15 @@ type Status struct {
 	Message string
 	// Objects received so far while syncing.
 	Synced int
+	// Progress of a Store's open snapshot (a first load or a relist), set
+	// by the Store on every status it publishes while one is open: Loaded is
+	// how many distinct objects the snapshot has delivered so far, all of
+	// them committed when the status arrives; Expected is how many the
+	// server announced in all, 0 when not known, and never below Loaded when
+	// known. Both are 0 when no snapshot is open. A Source sets Expected and
+	// leaves Loaded to the Store (see Sink.SetStatus).
+	Loaded   int64
+	Expected int64
 	// When State was entered.
 	Since time.Time
 }

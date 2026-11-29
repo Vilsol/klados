@@ -614,6 +614,14 @@ func (s sinkOf) SetStatus(status realtime.Status) {
 	st.commitMu.Lock()
 	defer st.commitMu.Unlock()
 	st.mu.Lock()
+	expected := status.Expected
+	status.Loaded, status.Expected = 0, 0
+	if st.replacing {
+		status.Loaded = int64(len(st.seen))
+		if expected > 0 {
+			status.Expected = max(expected, status.Loaded)
+		}
+	}
 	st.status = status
 	e := st.event(nil, &status)
 	st.mu.Unlock()

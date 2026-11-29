@@ -74,7 +74,10 @@ type Sink interface {
 	// SetStatus publishes the Source's health. The Store reports the last
 	// status set, except StateTooLarge, which the Store sets itself, and
 	// reports it only once every Sink call made before it is committed: a
-	// LIVE after a snapshot means the snapshot is visible.
+	// LIVE after a snapshot means the snapshot is visible. While a snapshot
+	// is open, the Store sets Loaded to the distinct objects upserted since
+	// BeginReplace and keeps the Source's Expected (raised to Loaded if
+	// below it); otherwise it sets both to 0.
 	SetStatus(Status)
 }
 
