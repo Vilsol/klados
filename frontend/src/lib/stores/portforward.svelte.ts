@@ -58,7 +58,8 @@ class PortForwardStore {
     }
   }
 
-  private apply(ctxName: string, list: ForwardSpec[]) {
+  /** Replace a subscribed context's list with a fresh ListForwards result or event snapshot. */
+  apply(ctxName: string, list: ForwardSpec[]) {
     if (!this.subscriptions.has(ctxName)) {
       return;
     }

@@ -258,6 +258,9 @@
     } catch (e: unknown) {
       notificationStore.error("Failed to stop port forward", unwrapError(e));
     }
+    if (ctx) {
+      await portForwardStore.reload(ctx);
+    }
   }
 
   const activePath = $derived(router.location);

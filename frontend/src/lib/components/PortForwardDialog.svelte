@@ -7,6 +7,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {unwrapError} from "$lib/utils/async.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {portForwardStore} from "$lib/stores/portforward.svelte";
   import {getLogger} from "$lib/logger";
   import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
@@ -56,13 +57,15 @@
 
   // The tunnel comes up after StartForward returns. Poll (rather than
   // subscribe, which can miss an early event) until it is active, then open
-  // the browser once; tell the user if it starts retrying instead. Ending is
-  // reported by portForwardStore.
+  // the browser once; tell the user if it starts retrying instead. Each poll
+  // is fed to portForwardStore, which reports an ending, so every view sees
+  // the forward even if its updated event is lost.
   async function followStartup(ctx: string, id: string, open: boolean) {
     let warned = false;
     for (let i = 0; i < 50; i++) {
       try {
         const forwards = (await ListForwards(ctx)) as ForwardSpec[];
+        portForwardStore.apply(ctx, forwards);
         const fw = forwards.find((f) => f.id === id);
         if (!fw) {
           return;

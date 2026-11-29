@@ -11,7 +11,6 @@
   import {unwrapError} from "$lib/utils/async.js";
   import {
     ListSavedPortForwards,
-    ListForwards,
     ConnectSavedForward,
     SetPortForwardEnabled,
     RemoveSavedPortForward,
@@ -19,6 +18,7 @@
   import type {SavedPortForward} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {KubernetesResource} from "$lib/types";
   import {type ForwardSpec, isTerminal, statusLabel, targetLabel} from "$lib/utils/portforward";
+  import {portForwardStore} from "$lib/stores/portforward.svelte";
 
   const PF_GVR = "_internal.v1.portforwards";
 
@@ -69,7 +69,12 @@
     metadata: {name: string; namespace: string};
   }
 
-  let items = $state<PortForwardItem[]>([]);
+  let saved = $state<SavedPortForward[]>([]);
+  // Live state comes from the same store as the sidebar and ContainersPanel.
+  const items = $derived.by(() => {
+    const liveById = new Map((portForwardStore.byContext[ctxName] ?? []).map((f) => [f.id, f]));
+    return saved.filter((s) => s?.id).map((s) => toItem(s, liveById.get(s.id)));
+  });
   let loading = $state(false);
   let dialogOpen = $state(false);
 
@@ -110,9 +115,8 @@
     try {
       do {
         refreshQueued = false;
-        const [saved, live]: [SavedPortForward[], ForwardSpec[]] = await Promise.all([ListSavedPortForwards(ctxName), ListForwards(ctxName)]);
-        const liveById = new Map((live ?? []).map((f) => [f.id, f]));
-        items = (saved ?? []).filter((s) => s?.id).map((s) => toItem(s, liveById.get(s.id)));
+        const [list]: [SavedPortForward[], void] = await Promise.all([ListSavedPortForwards(ctxName), portForwardStore.reload(ctxName)]);
+        saved = list ?? [];
       } while (refreshQueued);
     } catch (e: unknown) {
       notificationStore.error("Failed to load port forwards", unwrapError(e));
@@ -157,7 +161,7 @@
       icon: Trash2,
       variant: "destructive" as const,
       onClick: () => {
-        items = items.filter((i) => i.id !== item.id);
+        saved = saved.filter((s) => s.id !== item.id);
         return run(() => RemoveSavedPortForward(ctxName, item.id), "Failed to remove port forward");
       },
     });
@@ -175,6 +179,7 @@
     if (!ctxName) {
       return;
     }
+    const releaseStore = portForwardStore.subscribe(ctxName);
     refresh();
     const unsub = Events.On(`portforward:${ctxName}:updated`, () => {
       refresh();
@@ -186,6 +191,7 @@
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      releaseStore.then((release) => release());
       unsub();
       document.removeEventListener("visibilitychange", onVisible);
     };

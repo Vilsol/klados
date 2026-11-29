@@ -62,6 +62,7 @@
     } catch (e) {
       notificationStore.error("Failed to stop port forward", unwrapError(e));
     }
+    await portForwardStore.reload(ctxName);
   }
 </script>
 
