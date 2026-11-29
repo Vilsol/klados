@@ -3,6 +3,9 @@
   import {Events} from "@wailsio/runtime";
   import {onDestroy} from "svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {experiments} from "$lib/stores/experiments.svelte";
+  import {realtimeClient} from "$lib/realtime/index";
+  import {subscribeTopic} from "$lib/realtime/topics";
   import {GetCapabilities, GetNamespaceMetrics} from "$api/github.com/Vilsol/klados/internal/services/metricsservice.js";
   import {GetClusterHealth} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import MetricsChart from "$lib/components/charts/MetricsChart.svelte";
@@ -148,9 +151,18 @@
         /* empty */
       }
     })();
-    healthUnsub = Events.On(`cluster:${ctxName}:health`, (wailsEvent: {data?: ClusterHealth}) => {
-      health = (wailsEvent.data ?? wailsEvent) as ClusterHealth;
-    });
+    healthUnsub = experiments.newListEngine
+      ? subscribeTopic(realtimeClient(), `cluster:${ctxName}:health`, {
+          payload: (data) => {
+            health = data as ClusterHealth;
+          },
+          resync: () => {
+            GetClusterHealth(ctxName).then((h) => { if (h) health = h as unknown as ClusterHealth; }, () => undefined);
+          },
+        })
+      : Events.On(`cluster:${ctxName}:health`, (wailsEvent: {data?: ClusterHealth}) => {
+          health = (wailsEvent.data ?? wailsEvent) as ClusterHealth;
+        });
     return () => {
       healthUnsub?.();
       healthUnsub = null;
