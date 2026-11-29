@@ -42,7 +42,10 @@ type member struct {
 var _ realtime.View = (*member)(nil)
 
 func newMember(f *family, filter realtime.Filter, key string) *member {
-	m := &member{fam: f, key: key, filter: filter, all: len(filter.Terms) == 0 && filter.CEL == ""}
+	// Syncing until the family has built it: a Session that reads Status
+	// at once must not forward an unspecified state.
+	m := &member{fam: f, key: key, filter: filter, all: len(filter.Terms) == 0 && filter.CEL == "",
+		status: realtime.Status{State: realtime.StateSyncing, Since: time.Now()}}
 	m.lower()
 	if filter.CEL != "" {
 		m.celID = realtime.CELCellID(filter.CEL)
