@@ -1,0 +1,531 @@
+package session_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectinprocess"
+	"github.com/MarvinJWendt/testza"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/session"
+	"github.com/Vilsol/klados/internal/testenv"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+const wait = 5 * time.Second
+
+type client struct {
+	t      *testing.T
+	stream kladosv1connect.RealtimeServiceSessionClientStream
+	msgs   chan *kladosv1.ServerMessage
+	err    chan error
+	seq    uint64
+}
+
+func testConfig() session.Config {
+	cfg := session.DefaultConfig()
+	cfg.HeartbeatInterval = time.Hour
+	cfg.HeartbeatTimeout = 4 * time.Hour
+	cfg.Tick = 5 * time.Millisecond
+	cfg.MinCredit = 1
+	return cfg
+}
+
+func dial(t *testing.T, backend realtime.Backend, cfg session.Config) *client {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := connect.NewServer()
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
+	rt := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(connectinprocess.New(server)))
+	stream, err := rt.Session(ctx)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+	c := &client{t: t, stream: stream, msgs: make(chan *kladosv1.ServerMessage, 1024), err: make(chan error, 1)}
+	go func() {
+		for {
+			msg, err := stream.Receive()
+			if err != nil {
+				c.err <- err
+				return
+			}
+			c.msgs <- msg
+		}
+	}()
+	return c
+}
+
+func (c *client) send(msg *kladosv1.ClientMessage) {
+	c.t.Helper()
+	testza.AssertNoError(c.t, c.stream.Send(msg))
+}
+
+// next returns the next message that is not a Ping, checking seq contiguity.
+func (c *client) next() *kladosv1.ServerMessage {
+	c.t.Helper()
+	for {
+		select {
+		case msg := <-c.msgs:
+			testza.AssertEqual(c.t, c.seq+1, msg.GetSeq())
+			c.seq = msg.GetSeq()
+			if msg.GetPing() != nil {
+				continue
+			}
+			return msg
+		case err := <-c.err:
+			c.t.Fatalf("session ended: %v", err)
+		case <-time.After(wait):
+			c.t.Fatal("no message")
+		}
+	}
+}
+
+// quiet asserts that nothing but Pings arrives for d.
+func (c *client) quiet(d time.Duration) {
+	c.t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case msg := <-c.msgs:
+			c.seq = msg.GetSeq()
+			if msg.GetPing() == nil {
+				c.t.Fatalf("unexpected message %v", msg)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
+func (c *client) ended() error {
+	c.t.Helper()
+	for {
+		select {
+		case <-c.msgs:
+		case err := <-c.err:
+			return err
+		case <-time.After(wait):
+			c.t.Fatal("session did not end")
+		}
+	}
+}
+
+func (c *client) hello(credit uint64) *kladosv1.Welcome {
+	c.t.Helper()
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1, CreditBytes: credit}}})
+	welcome := c.next().GetWelcome()
+	testza.AssertNotNil(c.t, welcome)
+	return welcome
+}
+
+func (c *client) ack() {
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Ack{Ack: &kladosv1.Ack{AppliedSeq: c.seq}}})
+}
+
+func openView(id uint32, gvr string, offset, limit uint32) *kladosv1.ClientMessage {
+	return &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenView{OpenView: &kladosv1.OpenView{
+		ViewId:   id,
+		QueryRev: 1,
+		Query:    &kladosv1.ViewQuery{Context: "c", Gvr: gvr, ColumnIds: []string{"name", "n", "missing"}},
+		Window:   &kladosv1.Window{Offset: offset, Limit: limit},
+	}}}
+}
+
+func code(err error) connect.Code {
+	if cerr, ok := errors.AsType[*connect.Error](err); ok {
+		return cerr.Code()
+	}
+	return connect.CodeUnknown
+}
+
+func recs(n int, version uint64) []*realtime.Record {
+	out := make([]*realtime.Record, n)
+	for i := range out {
+		out[i] = realtimetest.Rec(fmt.Sprintf("uid-%03d", i), fmt.Sprintf("pod-%03d", i), int64(i), version)
+	}
+	return out
+}
+
+func TestHelloWelcome(t *testing.T) {
+	c := dial(t, realtime.Backend{}, testConfig())
+	w := c.hello(0)
+	testza.AssertEqual(t, uint32(1), w.GetProtocolVersion())
+	testza.AssertEqual(t, uint64(1<<20), w.GetCreditBytes())
+	testza.AssertEqual(t, uint32(500), w.GetLimits().GetMaxWindowRows())
+	testza.AssertEqual(t, uint32(realtime.MaxClientMessageBytes), w.GetLimits().GetMaxClientMessageBytes())
+	testza.AssertNotEqual(t, "", w.GetSessionId())
+}
+
+func TestProtocolViolationsEndSession(t *testing.T) {
+	cases := []struct {
+		name string
+		msgs []*kladosv1.ClientMessage
+		code connect.Code
+	}{
+		{"first message not hello", []*kladosv1.ClientMessage{openView(1, "g", 0, 1)}, connect.CodeInvalidArgument},
+		{"unsupported version", []*kladosv1.ClientMessage{{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 2}}}}, connect.CodeFailedPrecondition},
+		{"second hello", []*kladosv1.ClientMessage{
+			{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
+			{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
+		}, connect.CodeInvalidArgument},
+		{"ack beyond sent", []*kladosv1.ClientMessage{
+			{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
+			{Msg: &kladosv1.ClientMessage_Ack{Ack: &kladosv1.Ack{AppliedSeq: 99}}},
+		}, connect.CodeInvalidArgument},
+		{"oversized message", []*kladosv1.ClientMessage{
+			{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
+			{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{Topics: []string{strings.Repeat("x", realtime.MaxClientMessageBytes)}}}},
+		}, connect.CodeResourceExhausted},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := dial(t, realtime.Backend{}, testConfig())
+			for _, m := range tc.msgs {
+				c.send(m)
+			}
+			testza.AssertEqual(t, tc.code, code(c.ended()))
+		})
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	cfg := testConfig()
+	cfg.HeartbeatInterval = 20 * time.Millisecond
+	cfg.HeartbeatTimeout = 200 * time.Millisecond
+	c := dial(t, realtime.Backend{}, cfg)
+	c.hello(0)
+
+	pings := 0
+	deadline := time.After(150 * time.Millisecond)
+	for pings < 3 {
+		select {
+		case msg := <-c.msgs:
+			if msg.GetPing() != nil {
+				pings++
+				c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Pong{Pong: &kladosv1.Pong{PingSeq: msg.GetSeq()}}})
+			}
+		case <-deadline:
+			t.Fatalf("only %d pings", pings)
+		}
+	}
+
+	// Answering pings kept it alive; going silent ends it.
+	start := time.Now()
+	testza.AssertEqual(t, connect.CodeDeadlineExceeded, code(c.ended()))
+	testza.AssertTrue(t, time.Since(start) >= 100*time.Millisecond)
+}
+
+func TestNoHelloTimesOut(t *testing.T) {
+	cfg := testConfig()
+	cfg.HeartbeatTimeout = 50 * time.Millisecond
+	c := dial(t, realtime.Backend{}, cfg)
+	testza.AssertEqual(t, connect.CodeDeadlineExceeded, code(c.ended()))
+}
+
+func TestViewWindowState(t *testing.T) {
+	views := realtimetest.NewViews()
+	views.View("pods").Set(recs(10, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+
+	c.send(openView(7, "pods", 2, 3))
+	st := c.next().GetViewStatus()
+	testza.AssertEqual(t, uint32(7), st.GetViewId())
+	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_LIVE, st.GetState())
+
+	ws := c.next().GetWindowState()
+	testza.AssertEqual(t, uint32(10), ws.GetTotal())
+	testza.AssertEqual(t, uint32(2), ws.GetOffset())
+	testza.AssertEqual(t, []uint32{1, 2, 3}, ws.GetRowIds())
+	testza.AssertEqual(t, 3, len(ws.GetRows()))
+	row := ws.GetRows()[0]
+	testza.AssertEqual(t, "uid-002", row.GetUid())
+	testza.AssertEqual(t, "pod-002", row.GetCells()[0].GetS())
+	testza.AssertEqual(t, int64(2), row.GetCells()[1].GetI())
+	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, row.GetCells()[2].GetState())
+	c.ack()
+
+	// One row changes: only it is resent.
+	next := recs(10, 1)
+	next[3] = realtimetest.Rec("uid-003", "pod-003", 33, 2)
+	views.View("pods").Set(next...)
+	ws = c.next().GetWindowState()
+	testza.AssertEqual(t, []uint32{1, 2, 3}, ws.GetRowIds())
+	testza.AssertEqual(t, 1, len(ws.GetRows()))
+	testza.AssertEqual(t, int64(33), ws.GetRows()[0].GetCells()[1].GetI())
+
+	// A change nobody can see sends nothing.
+	views.View("pods").Set(next...)
+	c.quiet(50 * time.Millisecond)
+
+	// Scrolling forgets rows that left the window and sends the new ones.
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SetWindow{SetWindow: &kladosv1.SetWindow{ViewId: 7, Window: &kladosv1.Window{Offset: 3, Limit: 3}}}})
+	ws = c.next().GetWindowState()
+	testza.AssertEqual(t, []uint32{2, 3, 4}, ws.GetRowIds())
+	testza.AssertEqual(t, []uint32{1}, ws.GetForgetRowIds())
+	testza.AssertEqual(t, "uid-005", ws.GetRows()[0].GetUid())
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_CloseView{CloseView: &kladosv1.CloseView{ViewId: 7}}})
+	c.quiet(30 * time.Millisecond)
+	testza.AssertEqual(t, 0, views.Acquired("pods"))
+	testza.AssertEqual(t, 0, views.View("pods").Subscribers())
+}
+
+func TestUpdateViewResendsRows(t *testing.T) {
+	views := realtimetest.NewViews()
+	views.View("pods").Set(recs(3, 1)...)
+	views.View("nodes").Set(recs(2, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(openView(1, "pods", 0, 10))
+	c.next()
+	testza.AssertEqual(t, []uint32{1, 2, 3}, c.next().GetWindowState().GetRowIds())
+
+	update := func(rev uint32) {
+		c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdateView{UpdateView: &kladosv1.UpdateView{
+			ViewId: 1, QueryRev: rev, Query: &kladosv1.ViewQuery{Gvr: "nodes", ColumnIds: []string{"n"}},
+		}}})
+	}
+	update(2)
+	st := c.next().GetViewStatus()
+	testza.AssertEqual(t, uint32(2), st.GetQueryRev())
+	ws := c.next().GetWindowState()
+	testza.AssertEqual(t, uint32(2), ws.GetQueryRev())
+	testza.AssertEqual(t, []uint32{4, 5}, ws.GetRowIds())
+	testza.AssertEqual(t, 2, len(ws.GetRows()))
+	testza.AssertEqual(t, 1, len(ws.GetRows()[0].GetCells()))
+	testza.AssertEqual(t, 0, views.Acquired("pods"))
+
+	update(2)
+	sub := c.next().GetSubError()
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, sub.GetCode())
+	testza.AssertEqual(t, 0, views.Acquired("nodes"))
+}
+
+func TestAnchoredWindowFollowsRow(t *testing.T) {
+	views := realtimetest.NewViews()
+	all := recs(20, 1)
+	views.View("pods").Set(all...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenView{OpenView: &kladosv1.OpenView{
+		ViewId: 1, QueryRev: 1, Query: &kladosv1.ViewQuery{Gvr: "pods"},
+		Window: &kladosv1.Window{Offset: 8, Limit: 5, AnchorUid: "uid-010", AnchorIndex: 10},
+	}}})
+	c.next()
+	ws := c.next().GetWindowState()
+	testza.AssertEqual(t, uint32(8), ws.GetOffset())
+	anchor := ws.GetAnchorRowId()
+	testza.AssertEqual(t, "uid-010", ws.GetRows()[2].GetUid())
+	testza.AssertEqual(t, ws.GetRows()[2].GetRowId(), anchor)
+	c.ack()
+
+	// Three rows inserted above: the window moves down with the anchor.
+	inserted := append(recs(3, 1), all...)
+	for i := range 3 {
+		inserted[i] = realtimetest.Rec(fmt.Sprintf("new-%d", i), "new", 0, 1)
+	}
+	views.View("pods").Set(inserted...)
+	ws = c.next().GetWindowState()
+	testza.AssertEqual(t, uint32(11), ws.GetOffset())
+	testza.AssertEqual(t, anchor, ws.GetAnchorRowId())
+	testza.AssertEqual(t, anchor, ws.GetRowIds()[2])
+	c.ack()
+
+	// The anchor is deleted: its next neighbour keeps its own place.
+	without := append(append([]*realtime.Record{}, inserted[:13]...), inserted[14:]...)
+	views.View("pods").Set(without...)
+	ws = c.next().GetWindowState()
+	testza.AssertEqual(t, ws.GetRowIds()[3], ws.GetAnchorRowId())
+	testza.AssertEqual(t, uint32(10), ws.GetOffset())
+}
+
+// A client that stops acking stops getting view data, but keeps getting
+// heartbeats; one Ack brings exactly the current state, not a backlog.
+func TestCreditExhaustion(t *testing.T) {
+	cfg := testConfig()
+	cfg.HeartbeatInterval = 20 * time.Millisecond
+	views := realtimetest.NewViews()
+	view := views.View("pods")
+	view.Set(recs(50, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, cfg)
+	c.hello(1)
+
+	c.send(openView(1, "pods", 0, 50))
+	c.next()
+	first := c.next().GetWindowState()
+	testza.AssertEqual(t, 50, len(first.GetRows()))
+
+	for v := range uint64(5) {
+		view.Set(recs(50, v+2)...)
+	}
+	pings := 0
+	deadline := time.After(150 * time.Millisecond)
+	for pings < 3 {
+		select {
+		case msg := <-c.msgs:
+			c.seq = msg.GetSeq()
+			testza.AssertNotNil(t, msg.GetPing(), "data sent without credit")
+			pings++
+		case <-deadline:
+			t.Fatalf("heartbeats stopped while out of credit (%d)", pings)
+		}
+	}
+
+	c.ack()
+	var ws *kladosv1.WindowState
+	for ws == nil {
+		ws = c.next().GetWindowState()
+	}
+	testza.AssertEqual(t, uint64(6), ws.GetRows()[0].GetVersion())
+	testza.AssertEqual(t, view.Version(), ws.GetViewVersion())
+	c.quiet(50 * time.Millisecond)
+}
+
+func TestViewLimitsAndErrors(t *testing.T) {
+	cfg := testConfig()
+	cfg.Limits.MaxViews = 2
+	views := realtimetest.NewViews()
+	c := dial(t, realtime.Backend{Views: views}, cfg)
+	c.hello(0)
+
+	c.send(openView(1, "a", 0, 1))
+	c.send(openView(2, "b", 0, 1))
+	c.send(openView(3, "c", 0, 1))
+	var sub *kladosv1.SubError
+	for sub == nil {
+		sub = c.next().GetSubError()
+	}
+	testza.AssertEqual(t, uint32(3), sub.GetId())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, sub.GetCode())
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SetWindow{SetWindow: &kladosv1.SetWindow{ViewId: 9, Window: &kladosv1.Window{}}}})
+	sub = nil
+	for sub == nil {
+		sub = c.next().GetSubError()
+	}
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_NOT_FOUND, sub.GetCode())
+
+	c.send(openView(1, "a", 0, 1))
+	sub = nil
+	for sub == nil {
+		sub = c.next().GetSubError()
+	}
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_ALREADY_EXISTS, sub.GetCode())
+	testza.AssertEqual(t, 0, views.Acquired("a"))
+
+	// The Session survives all of it.
+	c.send(openView(4, "d", 0, 1))
+	for c.next().GetWindowState() == nil {
+	}
+}
+
+func TestBackendErrors(t *testing.T) {
+	views := realtimetest.NewViews()
+	views.Err = realtime.Errorf(realtime.CodePermissionDenied, "no list permission")
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(openView(1, "a", 0, 1))
+	sub := c.next().GetSubError()
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_PERMISSION_DENIED, sub.GetCode())
+	testza.AssertEqual(t, "no list permission", sub.GetMessage())
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObject{WatchObject: &kladosv1.WatchObject{WatchId: 1}}})
+	sub = c.next().GetSubError()
+	testza.AssertEqual(t, kladosv1.SubKind_SUB_KIND_OBJECT_WATCH, sub.GetKind())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_UNIMPLEMENTED, sub.GetCode())
+}
+
+func TestTopics(t *testing.T) {
+	cfg := testConfig()
+	cfg.Limits.MaxTopicQueueBytes = 4 << 10
+	topics := realtimetest.NewTopics()
+	c := dial(t, realtime.Backend{Topics: topics}, cfg)
+	c.hello(1)
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{SubId: 5, Topics: []string{"a", "b"}}}})
+	testza.AssertEqual(t, uint32(5), c.next().GetTopicsSubscribed().GetSubId())
+	topics.Publish("a", []byte(`1`))
+	topics.Publish("c", []byte(`ignored`))
+	ev := c.next().GetTopicEvents()
+	testza.AssertEqual(t, "a", ev.GetEvents()[0].GetName())
+	testza.AssertEqual(t, `1`, string(ev.GetEvents()[0].GetPayloadJson()))
+
+	// Without acks the queue fills and overflows, once.
+	for range 100 {
+		topics.Publish("b", make([]byte, 100))
+	}
+	testza.AssertEqual(t, uint32(5), c.next().GetTopicOverflow().GetSubId())
+	c.ack()
+	topics.Publish("b", []byte(`dropped`))
+	c.quiet(30 * time.Millisecond)
+
+	// Re-subscribing clears the overflow.
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{SubId: 5, Topics: []string{"b"}}}})
+	testza.AssertNotNil(t, c.next().GetTopicsSubscribed())
+	topics.Publish("b", []byte(`2`))
+	testza.AssertEqual(t, `2`, string(c.next().GetTopicEvents().GetEvents()[0].GetPayloadJson()))
+}
+
+func TestRequests(t *testing.T) {
+	views := realtimetest.NewViews()
+	views.View("pods").Set(recs(2500, 1)...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(openView(1, "pods", 0, 2))
+	c.next()
+	ws := c.next().GetWindowState()
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_ResolveKeys{ResolveKeys: &kladosv1.ResolveKeys{RequestId: 1, ViewId: 1, QueryRev: 1}}})
+	keys := 0
+	for {
+		page := c.next().GetKeysPage()
+		keys += len(page.GetKeys())
+		c.ack()
+		if page.GetLast() {
+			break
+		}
+	}
+	testza.AssertEqual(t, 2500, keys)
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_ResolveKeys{ResolveKeys: &kladosv1.ResolveKeys{RequestId: 2, ViewId: 1, QueryRev: 9}}})
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, c.next().GetSubError().GetCode())
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_FetchObjects{FetchObjects: &kladosv1.FetchObjects{RequestId: 3, ViewId: 1, RowIds: ws.GetRowIds()}}})
+	objs := c.next().GetObjectsPage()
+	testza.AssertTrue(t, objs.GetLast())
+	testza.AssertEqual(t, `{"metadata":{"name":"pod-000","uid":"uid-000"}}`, string(objs.GetObjects()[0].GetObjectJson()))
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_FetchObjects{FetchObjects: &kladosv1.FetchObjects{RequestId: 4, ViewId: 1, RowIds: []uint32{999}}}})
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, c.next().GetSubError().GetCode())
+
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_GetFacets{GetFacets: &kladosv1.GetFacets{RequestId: 5, ViewId: 1, Facets: []*kladosv1.FacetRequest{{Kind: kladosv1.FacetRequest_KIND_NAMESPACE}}}}})
+	facets := c.next().GetFacets()
+	testza.AssertEqual(t, uint32(2500), facets.GetResults()[0].GetValues()[0].GetCount())
+}
+
+func TestServerShutdownEndsSessions(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := connect.NewServer()
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{}, testConfig()))
+	rt := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(connectinprocess.New(server)))
+	stream, err := rt.Session(context.Background())
+	testza.AssertNoError(t, err)
+	defer stream.Close()
+	testza.AssertNoError(t, stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}}))
+	_, err = stream.Receive()
+	testza.AssertNoError(t, err)
+	cancel()
+	_, err = stream.Receive()
+	testza.AssertEqual(t, connect.CodeUnavailable, code(err))
+}

@@ -1,0 +1,194 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"github.com/MarvinJWendt/testza"
+	"github.com/coder/websocket"
+	"github.com/sudorandom/connect-bidi-web/connectwebsocket"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/session"
+	"github.com/Vilsol/klados/internal/testenv"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+type fixture struct {
+	url   string
+	views *realtimetest.Views
+}
+
+func serve(t *testing.T, cfg session.Config, origins []string) fixture {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	views := realtimetest.NewViews()
+	server := connect.NewServer()
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{Views: views}, cfg))
+	mux := http.NewServeMux()
+	Mount(mux, server, origins)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(func() {
+		cancel()
+		srv.Close()
+	})
+	return fixture{url: "ws" + strings.TrimPrefix(srv.URL, "http") + Path, views: views}
+}
+
+func open(t *testing.T, tr connect.Transport) kladosv1connect.RealtimeServiceSessionClientStream {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stream, err := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(tr)).Session(ctx)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = stream.Close() })
+	return stream
+}
+
+func hello(t *testing.T, stream kladosv1connect.RealtimeServiceSessionClientStream) *kladosv1.Welcome {
+	t.Helper()
+	testza.AssertNoError(t, stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}}))
+	msg, err := stream.Receive()
+	testza.AssertNoError(t, err)
+	testza.AssertNotNil(t, msg.GetWelcome())
+	return msg.GetWelcome()
+}
+
+func receiveError(stream kladosv1connect.RealtimeServiceSessionClientStream) error {
+	for {
+		if _, err := stream.Receive(); err != nil {
+			return err
+		}
+	}
+}
+
+func codeOf(err error) connect.Code {
+	if cerr, ok := errors.AsType[*connect.Error](err); ok {
+		return cerr.Code()
+	}
+	return connect.CodeUnknown
+}
+
+func TestSessionOverWebSocket(t *testing.T) {
+	f := serve(t, session.DefaultConfig(), nil)
+	f.views.View("pods").Set(realtimetest.Rec("u1", "a", 1, 1), realtimetest.Rec("u2", "b", 2, 1))
+	stream := open(t, NewClientTransport(f.url, nil, nil))
+	testza.AssertEqual(t, uint64(1<<20), hello(t, stream).GetCreditBytes())
+
+	testza.AssertNoError(t, stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenView{OpenView: &kladosv1.OpenView{
+		ViewId: 1, QueryRev: 1, Query: &kladosv1.ViewQuery{Gvr: "pods", ColumnIds: []string{"name"}}, Window: &kladosv1.Window{Limit: 10},
+	}}}))
+	for {
+		msg, err := stream.Receive()
+		testza.AssertNoError(t, err)
+		if ws := msg.GetWindowState(); ws != nil {
+			testza.AssertEqual(t, uint32(2), ws.GetTotal())
+			testza.AssertEqual(t, "b", ws.GetRows()[1].GetCells()[0].GetS())
+			break
+		}
+	}
+}
+
+func TestOversizedMessageIsRejected(t *testing.T) {
+	topics := func(size int) *kladosv1.ClientMessage {
+		return &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{
+			Topics: []string{strings.Repeat("x", size)},
+		}}}
+	}
+
+	t.Run("over the read limit", func(t *testing.T) {
+		f := serve(t, session.DefaultConfig(), nil)
+		stream := open(t, NewClientTransport(f.url, nil, nil))
+		hello(t, stream)
+		testza.AssertNoError(t, stream.Send(topics(realtime.MaxClientMessageBytes+1024)))
+		testza.AssertEqual(t, connect.CodeResourceExhausted, codeOf(receiveError(stream)))
+	})
+
+	t.Run("over the frame guard", func(t *testing.T) {
+		f := serve(t, session.DefaultConfig(), nil)
+		stream := open(t, NewClientTransport(f.url, nil, nil))
+		hello(t, stream)
+		_ = stream.Send(topics(realtime.MaxClientMessageBytes * (frameGuardFactor + 1)))
+		err := receiveError(stream)
+		testza.AssertNotEqual(t, connect.CodeResourceExhausted, codeOf(err))
+		testza.AssertNotNil(t, err)
+	})
+
+	t.Run("compressed past the limit", func(t *testing.T) {
+		f := serve(t, session.DefaultConfig(), nil)
+		stream := open(t, connectwebsocket.NewTransport(f.url, connectwebsocket.WithSendCompressor("gzip")))
+		hello(t, stream)
+		testza.AssertNoError(t, stream.Send(topics(4*realtime.MaxClientMessageBytes)))
+		err := receiveError(stream)
+		testza.AssertEqual(t, connect.CodeInternal, codeOf(err))
+	})
+}
+
+func TestOriginCheckedOnUpgrade(t *testing.T) {
+	dialWith := func(f fixture, origin string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, resp, err := websocket.Dial(ctx, f.url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
+		if resp != nil && resp.StatusCode == http.StatusForbidden {
+			return errors.New("forbidden")
+		}
+		return err
+	}
+	f := serve(t, session.DefaultConfig(), []string{"http://localhost:5173"})
+	testza.AssertNoError(t, dialWith(f, "http://localhost:5173"))
+	testza.AssertNotNil(t, dialWith(f, "http://evil.example"))
+
+	open := serve(t, session.DefaultConfig(), []string{"*"})
+	testza.AssertNoError(t, dialWith(open, "http://evil.example"))
+}
+
+func TestHeartbeatTimeoutAndReconnect(t *testing.T) {
+	cfg := session.DefaultConfig()
+	cfg.HeartbeatInterval = 20 * time.Millisecond
+	cfg.HeartbeatTimeout = 100 * time.Millisecond
+	f := serve(t, cfg, nil)
+	tr := NewClientTransport(f.url, nil, nil)
+
+	stream := open(t, tr)
+	hello(t, stream)
+	testza.AssertEqual(t, connect.CodeDeadlineExceeded, codeOf(receiveError(stream)))
+
+	again := open(t, tr)
+	testza.AssertNotEqual(t, "", hello(t, again).GetSessionId())
+}
+
+func TestFrameGuardCountsFragmentedMessages(t *testing.T) {
+	frame := func(opcode byte, fin bool, length int) []byte {
+		b0 := opcode
+		if fin {
+			b0 |= 0x80
+		}
+		head := []byte{b0, 0x80 | 126, byte(length >> 8), byte(length), 1, 2, 3, 4}
+		return append(head, make([]byte, length)...)
+	}
+	c := &guardedConn{limit: 100_000}
+	testza.AssertNoError(t, c.scan(frame(0x2, false, 60_000)))
+	testza.AssertNoError(t, c.scan(frame(0x9, true, 0)))
+	testza.AssertEqual(t, errMessageTooLarge, c.scan(frame(0x0, true, 60_000)))
+
+	c = &guardedConn{limit: 100_000}
+	whole := append(frame(0x2, true, 60_000), frame(0x2, true, 60_000)...)
+	for len(whole) > 0 {
+		n := min(len(whole), 7)
+		testza.AssertNoError(t, c.scan(whole[:n]))
+		whole = whole[n:]
+	}
+}

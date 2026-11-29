@@ -1,0 +1,292 @@
+package session
+
+import (
+	"maps"
+	"slices"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+type window struct {
+	offset, limit int
+	anchorUID     string
+	anchorPos     int
+}
+
+type heldRow struct {
+	uid     string
+	version uint64
+}
+
+// viewSub is one OpenView of this Session: the Session-side window, row ids
+// and the client's row cache, over a shared realtime.View.
+type viewSub struct {
+	id      uint32
+	rev     uint32
+	columns []string
+	view    realtime.View
+	release func()
+	cancel  func()
+	win     window
+	dirty   bool
+
+	// The client's row cache, as of the last WindowState sent.
+	cacheRev uint32
+	nextRow  uint32
+	rowOf    map[string]uint32
+	held     map[uint32]heldRow
+
+	// The last WindowState sent.
+	sentAny    bool
+	lastIDs    []uint32
+	lastUIDs   []string
+	lastOffset int
+	lastTotal  int
+	lastAnchor uint32
+
+	statusSent    bool
+	statusRev     uint32
+	lastStatus    realtime.Status
+	statusPending bool
+}
+
+var errNoViews = realtime.Errorf(realtime.CodeUnimplemented, "views are not available")
+
+func (s *session) openView(m *kladosv1.OpenView) {
+	id := m.GetViewId()
+	if s.views[id] != nil {
+		s.closeView(id)
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, realtime.Errorf(realtime.CodeAlreadyExists, "view %d is already open", id))
+		return
+	}
+	if len(s.views) >= s.cfg.Limits.MaxViews {
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, realtime.Errorf(realtime.CodeResourceExhausted, "at most %d views per window", s.cfg.Limits.MaxViews))
+		return
+	}
+	v := &viewSub{id: id, rowOf: map[string]uint32{}, held: map[uint32]heldRow{}}
+	if err := s.bindView(v, m.GetQuery(), m.GetQueryRev()); err != nil {
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, err)
+		return
+	}
+	v.win = s.toWindow(m.GetWindow())
+	s.views[id] = v
+}
+
+func (s *session) bindView(v *viewSub, q *kladosv1.ViewQuery, rev uint32) error {
+	if s.h.backend.Views == nil {
+		return errNoViews
+	}
+	view, release, err := s.h.backend.Views.Acquire(s.ctx, toQuery(q))
+	if err != nil {
+		return err
+	}
+	if v.release != nil {
+		v.cancel()
+		v.release()
+	}
+	v.view, v.release = view, release
+	v.cancel = view.Subscribe(s.notes.mark(s.notes.views, v.id))
+	v.rev = rev
+	v.columns = slices.Clone(q.GetColumnIds())
+	v.dirty = true
+	v.statusPending = true
+	return nil
+}
+
+func (s *session) updateView(m *kladosv1.UpdateView) {
+	id := m.GetViewId()
+	v := s.views[id]
+	if v == nil {
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, realtime.Errorf(realtime.CodeNotFound, "view %d is not open", id))
+		return
+	}
+	var err error
+	if m.GetQueryRev() <= v.rev {
+		err = realtime.Errorf(realtime.CodeInvalidArgument, "query_rev %d does not increase on %d", m.GetQueryRev(), v.rev)
+	} else {
+		err = s.bindView(v, m.GetQuery(), m.GetQueryRev())
+	}
+	if err != nil {
+		s.closeView(id)
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, err)
+		return
+	}
+	s.endViewRequests(id, realtime.Errorf(realtime.CodeFailedPrecondition, "view %d changed query", id))
+	if m.GetWindow() != nil {
+		v.win = s.toWindow(m.GetWindow())
+	} else {
+		v.win.anchorUID = ""
+	}
+}
+
+func (s *session) setWindow(m *kladosv1.SetWindow) {
+	v := s.views[m.GetViewId()]
+	if v == nil {
+		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, m.GetViewId(), realtime.Errorf(realtime.CodeNotFound, "view %d is not open", m.GetViewId()))
+		return
+	}
+	v.win = s.toWindow(m.GetWindow())
+	v.dirty = true
+}
+
+func (s *session) closeView(id uint32) {
+	v := s.views[id]
+	if v == nil {
+		return
+	}
+	delete(s.views, id)
+	v.cancel()
+	v.release()
+	s.endViewRequests(id, nil)
+}
+
+func (s *session) toWindow(w *kladosv1.Window) window {
+	limit := min(int(w.GetLimit()), s.cfg.Limits.MaxWindowRows)
+	out := window{offset: int(w.GetOffset()), limit: limit}
+	if w.GetAnchorUid() != "" && limit > 0 {
+		out.anchorUID = w.GetAnchorUid()
+		out.anchorPos = min(max(int(w.GetAnchorIndex())-out.offset, 0), limit-1)
+	}
+	return out
+}
+
+func (s *session) queueStatuses() {
+	for _, id := range slices.Sorted(maps.Keys(s.views)) {
+		v := s.views[id]
+		st := v.view.Status()
+		changed := !v.statusSent || v.statusRev != v.rev || st.State != v.lastStatus.State ||
+			st.Message != v.lastStatus.Message || st.Synced != v.lastStatus.Synced
+		if !changed && !v.statusPending {
+			continue
+		}
+		v.statusPending = false
+		v.statusSent, v.statusRev, v.lastStatus = true, v.rev, st
+		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
+			ViewId:   id,
+			QueryRev: v.rev,
+			State:    kladosv1.SourceState(st.State),
+			Message:  st.Message,
+			Synced:   uint32(st.Synced),
+			Since:    toTimestamp(st.Since),
+		}}})
+	}
+}
+
+// flushViews sends a WindowState for every dirty view whose visible state
+// changed. blocked is true when the credit ran out.
+func (s *session) flushViews() (blocked bool, err error) {
+	ids := slices.Sorted(maps.Keys(s.views))
+	start, _ := slices.BinarySearch(ids, s.viewCursor+1)
+	for i := range ids {
+		v := s.views[ids[(start+i)%len(ids)]]
+		if !v.dirty {
+			continue
+		}
+		sent, err := s.sendWindow(v)
+		if err != nil {
+			return false, err
+		}
+		if !sent {
+			return true, nil
+		}
+		s.viewCursor = v.id
+	}
+	return false, nil
+}
+
+func (v *viewSub) anchors() []realtime.Anchor {
+	if v.win.anchorUID == "" {
+		return nil
+	}
+	out := []realtime.Anchor{{UID: v.win.anchorUID, Pos: v.win.anchorPos}}
+	at := slices.Index(v.lastUIDs, v.win.anchorUID)
+	if at < 0 {
+		return out
+	}
+	for j := at + 1; j < len(v.lastUIDs); j++ {
+		out = append(out, realtime.Anchor{UID: v.lastUIDs[j], Pos: v.win.anchorPos + j - at})
+	}
+	for j := at - 1; j >= 0; j-- {
+		out = append(out, realtime.Anchor{UID: v.lastUIDs[j], Pos: v.win.anchorPos + j - at})
+	}
+	return out
+}
+
+// sendWindow computes v's window and sends it when something visible
+// changed. sent is false only when the credit did not allow it; v stays
+// dirty then.
+func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
+	res := v.view.Window(realtime.WindowRequest{Offset: v.win.offset, Limit: v.win.limit, Anchors: v.anchors()})
+	reset := !v.sentAny || v.cacheRev != v.rev
+
+	nextRow := v.nextRow
+	ids := make([]uint32, len(res.Records))
+	uids := make([]string, len(res.Records))
+	var rows []*kladosv1.Row
+	var anchorRow uint32
+	for i, rec := range res.Records {
+		id, ok := v.rowOf[rec.UID]
+		if !ok || reset {
+			nextRow++
+			id = nextRow
+		}
+		ids[i], uids[i] = id, rec.UID
+		if h, ok := v.held[id]; reset || !ok || h.version != rec.Version {
+			rows = append(rows, toRow(id, rec, v.columns))
+		}
+		if rec.UID == res.AnchorUID {
+			anchorRow = id
+		}
+	}
+	var forget []uint32
+	if !reset {
+		inWindow := make(map[uint32]struct{}, len(ids))
+		for _, id := range ids {
+			inWindow[id] = struct{}{}
+		}
+		for _, id := range slices.Sorted(maps.Keys(v.held)) {
+			if _, ok := inWindow[id]; !ok {
+				forget = append(forget, id)
+			}
+		}
+		if len(rows) == 0 && len(forget) == 0 && res.Total == v.lastTotal && res.Offset == v.lastOffset &&
+			anchorRow == v.lastAnchor && slices.Equal(ids, v.lastIDs) {
+			v.dirty = false
+			return true, nil
+		}
+	}
+
+	sent, err = s.sendData(&kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_WindowState{WindowState: &kladosv1.WindowState{
+		ViewId:       v.id,
+		QueryRev:     v.rev,
+		ViewVersion:  res.Version,
+		Total:        uint32(res.Total),
+		Offset:       uint32(res.Offset),
+		RowIds:       ids,
+		Rows:         rows,
+		ForgetRowIds: forget,
+		AnchorRowId:  anchorRow,
+	}}})
+	if !sent || err != nil {
+		return sent, err
+	}
+
+	v.dirty = false
+	v.nextRow = nextRow
+	v.cacheRev = v.rev
+	v.sentAny = true
+	clear(v.rowOf)
+	clear(v.held)
+	for i, rec := range res.Records {
+		v.rowOf[rec.UID] = ids[i]
+		v.held[ids[i]] = heldRow{uid: rec.UID, version: rec.Version}
+	}
+	v.lastIDs, v.lastUIDs, v.lastOffset, v.lastTotal, v.lastAnchor = ids, uids, res.Offset, res.Total, anchorRow
+	v.win.offset = res.Offset
+	if res.AnchorUID != "" {
+		v.win.anchorUID = res.AnchorUID
+		v.win.anchorPos = slices.Index(uids, res.AnchorUID)
+	}
+	return true, nil
+}
