@@ -344,9 +344,14 @@ async function clearFilter(page) {
   }
 }
 
-/** An unfiltered list sorted by name, scrolled to the top, with no dialog or drawer open. */
+/**
+ * An unfiltered list sorted by name, scrolled to the top, with no dialog or
+ * drawer open and the pointer off the list (a row under the pointer stays
+ * put while rows are added above it, also at the top).
+ */
 async function byName(page) {
   await page.keyboard.press("Escape");
+  await page.mouse.move(1, 1);
   await clearFilter(page);
   await sortBy(page, "Name", false);
   await scrollTo(page, 0);
