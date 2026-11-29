@@ -22,6 +22,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => (
   SetLastActiveContext: vi.fn().mockResolvedValue(undefined),
   SetReadOnly: vi.fn().mockResolvedValue(undefined),
   GetCapabilities: vi.fn().mockResolvedValue({}),
+  LogFrontend: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js", () => ({

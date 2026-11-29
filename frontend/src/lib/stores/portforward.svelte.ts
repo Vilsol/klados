@@ -1,9 +1,12 @@
 import {Events} from "@wailsio/runtime";
 import {ListForwards} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {getLogger} from "$lib/logger";
 import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
 export type {ForwardSpec} from "$lib/utils/portforward";
+
+const log = getLogger("portforward-store");
 
 class PortForwardStore {
   // Live state of every enabled forward, keyed by context name.
@@ -19,11 +22,15 @@ class PortForwardStore {
 
     if (this.subscriptions.has(ctxName)) {
       this.refcounts[ctxName] = (this.refcounts[ctxName] ?? 0) + 1;
-      return () => this.release(ctxName);
+      log.debug("subscribe", {ctx: ctxName, refcount: this.refcounts[ctxName]});
+      return this.releaseOnce(ctxName);
     }
 
     this.refcounts[ctxName] = 1;
+    log.debug("subscribe", {ctx: ctxName, refcount: 1, first: true});
     const unsub = Events.On(`portforward:${ctxName}:updated`, (wailsEvent: {data?: unknown}) => {
+      const isArray = Array.isArray(wailsEvent?.data);
+      log.debug("updated event", {ctx: ctxName, isArray, count: isArray ? (wailsEvent.data as unknown[]).length : -1});
       if (Array.isArray(wailsEvent?.data)) {
         this.apply(ctxName, wailsEvent.data as ForwardSpec[]);
       } else {
@@ -31,12 +38,26 @@ class PortForwardStore {
       }
     });
     this.subscriptions.set(ctxName, unsub);
+    const release = this.releaseOnce(ctxName);
     await this.reload(ctxName);
-    return () => this.release(ctxName);
+    return release;
+  }
+
+  private releaseOnce(ctxName: string): () => void {
+    let released = false;
+    return () => {
+      if (released) {
+        log.warn("release called twice", {ctx: ctxName});
+        return;
+      }
+      released = true;
+      this.release(ctxName);
+    };
   }
 
   private release(ctxName: string) {
     const remaining = (this.refcounts[ctxName] ?? 1) - 1;
+    log.debug("release", {ctx: ctxName, remaining});
     if (remaining > 0) {
       this.refcounts[ctxName] = remaining;
       return;
@@ -52,15 +73,17 @@ class PortForwardStore {
   async reload(ctxName: string) {
     try {
       const result = await ListForwards(ctxName);
+      log.debug("reload", {ctx: ctxName, count: (result ?? []).length});
       this.apply(ctxName, (result ?? []) as ForwardSpec[]);
-    } catch {
-      // the next event or subscribe re-lists
+    } catch (e: unknown) {
+      log.warn("reload failed", {ctx: ctxName, error: String(e)});
     }
   }
 
   /** Replace a subscribed context's list with a fresh ListForwards result or event snapshot. */
   apply(ctxName: string, list: ForwardSpec[]) {
     if (!this.subscriptions.has(ctxName)) {
+      log.debug("apply dropped, context not subscribed", {ctx: ctxName, count: list.length});
       return;
     }
     const prev = this.byContext[ctxName];

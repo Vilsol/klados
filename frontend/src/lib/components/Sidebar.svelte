@@ -159,6 +159,9 @@
   // Read from the store, which keys each list by its context: a list fetched
   // here could land after a switch and overwrite the new context's forwards.
   const forwards = $derived(ctx ? (portForwardStore.byContext[ctx] ?? []) : []);
+  $effect(() => {
+    log.debug("forwards shown", {ctx, count: forwards.length, storeContexts: Object.keys(portForwardStore.byContext).join(",")});
+  });
 
   function handleDiscovery(resources: APIResource[]) {
     const gvrs = new Set(resources.map((r) => r.gvr));
