@@ -26,6 +26,7 @@ func Execute(assets embed.FS) {
 		},
 	}
 
+	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakeClusterUsage)
 	root.AddCommand(pluginCmd)
 	root.AddCommand(newServeCmd(assets))
 

@@ -31,6 +31,13 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 		Short: "Run klados as a headless web server (Kubernetes/remote hosting)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := logging.Setup()
+			if fakeClusterSpec != "" {
+				stop, err := startFakeCluster(ctx)
+				if err != nil {
+					return err
+				}
+				defer stop()
+			}
 
 			cfg, err := config.Load()
 			if err != nil {
