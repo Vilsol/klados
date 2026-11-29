@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,6 +215,25 @@ func TestHandlerHonoursLabelSelectors(t *testing.T) {
 	testza.AssertNoError(t, err)
 	_ = res.Body.Close()
 	testza.AssertEqual(t, http.StatusBadRequest, res.StatusCode)
+}
+
+func TestHandlerDeleteChecksTheUIDPrecondition(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 2}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	del := func(i int, uid string) int {
+		body := `{"kind":"DeleteOptions","apiVersion":"v1","preconditions":{"uid":"` + uid + `"}}`
+		req, err := http.NewRequest(http.MethodDelete, srv.URL+"/api/v1/namespaces/ns-000/pods/"+c.Name(synthetic.GVRPods, i), strings.NewReader(body))
+		testza.AssertNoError(t, err)
+		res, err := http.DefaultClient.Do(req)
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	testza.AssertEqual(t, http.StatusConflict, del(0, "not-the-uid"))
+	testza.AssertEqual(t, http.StatusOK, del(0, c.UID(synthetic.GVRPods, 0)))
+	testza.AssertEqual(t, http.StatusNotFound, del(0, c.UID(synthetic.GVRPods, 0)))
+	testza.AssertEqual(t, http.StatusOK, del(1, c.UID(synthetic.GVRPods, 1)))
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {

@@ -183,7 +183,7 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return
 		}
-		if uidPrecondition(r) != "" && uidPrecondition(r) != uid(kind, o.index, int(o.inc)) {
+		if want := uidPrecondition(r); want != "" && want != uid(kind, o.index, int(o.inc)) {
 			writeStatus(w, apierrors.NewConflict(schemaGR(k.resource), name, errors.New("the UID in the precondition does not match")))
 			return
 		}
