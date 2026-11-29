@@ -337,6 +337,19 @@ describe("ViewList", () => {
     const gaps = rendered.slice(1).map((el, i) => top(el) - top(rendered[i] as HTMLElement));
     expect(new Set(gaps)).toEqual(new Set([ROW]));
 
+    // A wheel step moves the rows by its own distance, not by the compression factor.
+    const wheeled = rendered[5]?.dataset.uid ?? "";
+    const atRest = screenY(env, wheeled);
+    const wheel = new WheelEvent("wheel", {deltaY: 100, cancelable: true});
+    env.grid.dispatchEvent(wheel);
+    await flush(env.scheduler);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(screenY(env, wheeled)).toBeCloseTo(atRest - 100, 5);
+    const line = new WheelEvent("wheel", {deltaY: -3, deltaMode: WheelEvent.DOM_DELTA_LINE, cancelable: true});
+    env.grid.dispatchEvent(line);
+    await flush(env.scheduler);
+    expect(screenY(env, wheeled)).toBeCloseTo(atRest - 100 + 3 * ROW, 5);
+
     // Rows inserted above, compressed: the row being read still does not move.
     const reading = rendered[2]?.dataset.uid ?? "";
     env.view.push();

@@ -103,9 +103,25 @@
     if (!scrollEl) {
       return;
     }
+    const el = scrollEl;
     const ro = new ResizeObserver(measure);
-    ro.observe(scrollEl);
-    return () => ro.disconnect();
+    ro.observe(el);
+    // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
+    // The scrollbar keeps mapping the whole range.
+    const onWheel = (e: WheelEvent) => {
+      if (layout.scale === 1 || e.ctrlKey || e.deltaY === 0) {
+        return;
+      }
+      e.preventDefault();
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? rowHeight : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport : 1;
+      pendingVirtual = (pendingVirtual ?? virtualTop) + e.deltaY * unit;
+      el.scrollLeft += e.deltaX;
+    };
+    el.addEventListener("wheel", onWheel, {passive: false});
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", onWheel);
+    };
   });
 
   onMount(() =>
