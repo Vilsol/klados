@@ -199,3 +199,43 @@ func TestABrokenWatchResumesWithoutRelisting(t *testing.T) {
 		})
 	}
 }
+
+// Section 5.4: on disconnect the Sources of the context stop and their Views
+// report DISCONNECTED, keeping their rows; on reconnect they relist with the
+// new connection. A credential change (kubeconfig rotated, the Manager
+// reconnects) stops every watch made with the old credentials at once.
+func TestConnectionChangesStopAndRestartSources(t *testing.T) {
+	api := newAPIServer(t)
+	cn := &conn{url: api.url, token: "alice"}
+	s := newStackOver(t, cn)
+	s.cluster = api.cluster
+	c := s.dial(true, 0)
+	c.open(1, podsQuery(), 500)
+	c.wait(1, "live", func(v *view) bool { return live(v) && v.total == 120 })
+
+	cn.connect("")
+	c.wait(1, "disconnected, rows kept", func(v *view) bool {
+		return v.state == kladosv1.SourceState_SOURCE_STATE_DISCONNECTED && v.total == 120
+	})
+	waitFor(t, "no watch outlives the disconnect", func() bool { return api.watching("alice") == 0 })
+	testza.AssertNoError(t, api.cluster.Delete(synthetic.GVRPods, 0))
+	time.Sleep(200 * time.Millisecond)
+	c.mu.Lock()
+	testza.AssertEqual(t, uint32(120), c.views[1].total, "a disconnected view still followed the cluster")
+	c.mu.Unlock()
+
+	cn.connect("bob")
+	c.wait(1, "live again with the change", func(v *view) bool { return live(v) && v.total == 119 })
+	testza.AssertEqual(t, 0, api.watching("alice"))
+
+	// Credentials rotated while connected: the Manager reconnects, which
+	// signals the context once.
+	cn.connect("carol")
+	waitFor(t, "old credentials dropped", func() bool { return api.watching("bob") == 0 && api.watching("carol") > 0 })
+	c.wait(1, "live on the new credentials", func(v *view) bool { return live(v) && v.total == 119 })
+
+	// Context removed from the kubeconfig: it never comes back.
+	cn.connect("")
+	c.wait(1, "disconnected for good", state(kladosv1.SourceState_SOURCE_STATE_DISCONNECTED))
+	waitFor(t, "no watch outlives the removal", func() bool { return api.watching("carol") == 0 })
+}
