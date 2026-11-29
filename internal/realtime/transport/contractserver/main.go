@@ -1,0 +1,163 @@
+// Command contractserver serves the RealtimeService Session over the real
+// WebSocket transport, backed by scripted fakes, for the frontend contract
+// test (frontend/src/lib/realtime/__tests__/contract.test.ts). Clients reach
+// it through a TCP proxy the test can stall or drop. It prints one JSON line
+// with its URLs and exits when stdin closes.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect/v2"
+
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/session"
+	"github.com/Vilsol/klados/internal/realtime/transport"
+)
+
+func main() {
+	cfg := session.DefaultConfig()
+	flag.DurationVar(&cfg.HeartbeatInterval, "heartbeat-interval", cfg.HeartbeatInterval, "")
+	flag.DurationVar(&cfg.HeartbeatTimeout, "heartbeat-timeout", cfg.HeartbeatTimeout, "")
+	flag.DurationVar(&cfg.Tick, "tick", 5*time.Millisecond, "")
+	flag.Uint64Var(&cfg.MinCredit, "min-credit", 1, "")
+	flag.Parse()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	views := realtimetest.NewViews()
+	topics := realtimetest.NewTopics()
+
+	server := connect.NewServer()
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{Views: views, Topics: topics}, cfg))
+	mux := http.NewServeMux()
+	transport.Mount(mux, server, []string{"*"})
+	upstream := listen()
+	go func() { _ = http.Serve(upstream, mux) }()
+
+	p := &proxy{target: upstream.Addr().String(), conns: map[*pair]struct{}{}}
+	front := listen()
+	go p.serve(front)
+
+	control := http.NewServeMux()
+	control.HandleFunc("POST /rows", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		version, _ := strconv.ParseUint(r.URL.Query().Get("version"), 10, 64)
+		recs := make([]*realtime.Record, n)
+		for i := range recs {
+			recs[i] = realtimetest.Rec(fmt.Sprintf("uid-%05d", i), fmt.Sprintf("pod-%05d", i), int64(i), version)
+		}
+		views.View(r.URL.Query().Get("gvr")).Set(recs...)
+	})
+	control.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
+		topics.Publish(r.URL.Query().Get("topic"), []byte(r.URL.Query().Get("payload")))
+	})
+	control.HandleFunc("POST /stall", func(http.ResponseWriter, *http.Request) { p.each(func(c *pair) { c.stalled.Store(true) }) })
+	control.HandleFunc("POST /drop", func(http.ResponseWriter, *http.Request) { p.each((*pair).close) })
+	ctl := listen()
+	go func() { _ = http.Serve(ctl, control) }()
+
+	out, _ := json.Marshal(map[string]string{
+		"url":     "http://" + front.Addr().String(),
+		"control": "http://" + ctl.Addr().String(),
+	})
+	fmt.Println(string(out))
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func listen() net.Listener {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	return ln
+}
+
+type proxy struct {
+	target string
+	mu     sync.Mutex
+	conns  map[*pair]struct{}
+}
+
+type pair struct {
+	a, b    net.Conn
+	stalled atomic.Bool
+	once    sync.Once
+}
+
+func (c *pair) close() {
+	c.once.Do(func() {
+		_ = c.a.Close()
+		_ = c.b.Close()
+	})
+}
+
+func (p *proxy) each(fn func(*pair)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for c := range p.conns {
+		fn(c)
+	}
+}
+
+func (p *proxy) serve(ln net.Listener) {
+	for {
+		a, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		b, err := net.Dial("tcp", p.target)
+		if err != nil {
+			_ = a.Close()
+			continue
+		}
+		c := &pair{a: a, b: b}
+		p.mu.Lock()
+		p.conns[c] = struct{}{}
+		p.mu.Unlock()
+		done := func() {
+			c.close()
+			p.mu.Lock()
+			delete(p.conns, c)
+			p.mu.Unlock()
+		}
+		go func() { c.pipe(a, b); done() }()
+		go func() { c.pipe(b, a); done() }()
+	}
+}
+
+// pipe copies src to dst until either closes. Once stalled it forwards
+// nothing more, so both peers see a connection that is open but silent.
+func (c *pair) pipe(dst, src net.Conn) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		for c.stalled.Load() {
+			time.Sleep(10 * time.Millisecond)
+			if _, err := dst.Write(nil); err != nil {
+				return
+			}
+		}
+		if n > 0 {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
