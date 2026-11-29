@@ -72,6 +72,7 @@ func (s *Stores) enforce() {
 	for s.budget.limit() > 0 && s.budget.used() > s.budget.limit() {
 		if st := s.pick(func(st *Store) bool { return st.refs == 0 }, func(a, b *Store) bool { return a.lastUsed.Before(b.lastUsed) }); st != nil {
 			slox.Info(s.ctx, "realtime cache over budget: evicting an idle store", "key", st.key, "bytes", st.Bytes())
+			s.budgetLine("evict", st)
 			s.mu.Lock()
 			s.removeLocked(st)
 			s.mu.Unlock()
@@ -80,6 +81,7 @@ func (s *Stores) enforce() {
 		}
 		if st := s.pick(func(st *Store) bool { return !st.RowsOnly() && st.objectBytes() > 0 }, func(a, b *Store) bool { return a.objectBytes() > b.objectBytes() }); st != nil {
 			slox.Info(s.ctx, "realtime cache over budget: switching a store to rows-only", "key", st.key, "bytes", st.Bytes())
+			s.budgetLine("rows_only", st)
 			dropped := st.objectBytes()
 			s.mu.Lock()
 			st.droppedSize = dropped
@@ -89,6 +91,7 @@ func (s *Stores) enforce() {
 		}
 		if st := s.pick(func(st *Store) bool { return !st.tooLarge && st.Bytes() > 0 }, func(a, b *Store) bool { return a.created.After(b.created) }); st != nil {
 			slox.Warn(s.ctx, "realtime cache over budget: refusing a store", "key", st.key, "bytes", st.Bytes())
+			s.budgetLine("refuse", st)
 			s.cut(st)
 			continue
 		}
@@ -96,6 +99,14 @@ func (s *Stores) enforce() {
 	}
 	s.retryTooLarge()
 	s.restoreRowsOnly()
+}
+
+// budgetLine is the debug log's line for one budget decision.
+func (s *Stores) budgetLine(action string, st *Store) {
+	if s.dbg {
+		slox.Debug(s.ctx, "rt.store.budget", "action", action, "store", realtime.LogKey(st.key), "bytes", st.Bytes(),
+			"object_bytes", st.objectBytes(), "used", s.budget.used(), "limit", s.budget.limit())
+	}
 }
 
 func (s *Stores) free() int64 {
@@ -131,6 +142,7 @@ func (s *Stores) restoreRowsOnly() {
 	s.mu.Unlock()
 	for _, st := range restore {
 		slox.Info(s.ctx, "realtime cache: budget freed, relisting a rows-only store with its objects", "key", st.key)
+		s.budgetLine("restore_objects", st)
 		st.rowsOnly.Store(false)
 		st.requestRelist()
 	}
@@ -197,6 +209,7 @@ func (s *Stores) retryTooLarge() {
 	s.mu.Unlock()
 	for _, st := range retry {
 		slox.Info(s.ctx, "realtime cache: budget freed, retrying a refused store", "key", st.key)
+		s.budgetLine("retry_refused", st)
 		// It holds no Records any more, so it starts over with objects.
 		st.rowsOnly.Store(false)
 		st.srcMu.Lock()

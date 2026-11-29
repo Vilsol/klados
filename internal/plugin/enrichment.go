@@ -309,6 +309,18 @@ func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.Colu
 	})
 }
 
+// ProjectWithStats keeps the inner Projector's debug statistics
+// (realtime.StatsProjector) under the plugin layer.
+func (p *enrichedProjector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, st *realtime.ProjectStats) []realtime.Cell {
+	sp, ok := p.inner.(realtime.StatsProjector)
+	if !ok {
+		return p.Project(contextName, gvr, cols, obj)
+	}
+	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+		return sp.ProjectWithStats(contextName, gvr, cols, obj, st)
+	})
+}
+
 func (e *Enrichment) project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, inner func(string, *realtime.ColumnSet, *unstructured.Unstructured) []realtime.Cell) []realtime.Cell {
 	plugins := e.pluginsFor(gvr)
 	uid := string(obj.GetUID())
