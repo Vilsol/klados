@@ -1,0 +1,582 @@
+package source
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/Vilsol/slox"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilnet "k8s.io/apimachinery/pkg/util/net"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/tools/cache"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// Options tune a Reflector.
+type Options struct {
+	// Wait between list-and-watch cycles that failed or ended; it grows to
+	// Cap with jitter and resets after a cycle that ran for ResetAfter.
+	Backoff    wait.Backoff
+	ResetAfter time.Duration
+	// How often a list-only API (no watch verb) is listed again.
+	PollInterval time.Duration
+	// Stream initial lists through a watch with sendInitialEvents when the
+	// API server supports it; otherwise list in pages.
+	WatchList bool
+	// How often a syncing Source reports its progress.
+	ProgressInterval time.Duration
+	// Page size of paginated lists.
+	PageSize int64
+}
+
+// DefaultOptions are the reflector's own defaults (800 ms doubling to 30 s,
+// reset after 2 minutes), with WatchList on.
+func DefaultOptions() Options {
+	return Options{
+		Backoff:          wait.Backoff{Duration: 800 * time.Millisecond, Factor: 2, Jitter: 1, Steps: math.MaxInt32, Cap: 30 * time.Second},
+		ResetAfter:       2 * time.Minute,
+		PollInterval:     30 * time.Second,
+		WatchList:        true,
+		ProgressInterval: time.Second,
+		PageSize:         500,
+	}
+}
+
+// Reflector is the realtime.Source for one key of a real cluster: a
+// client-go Reflector whose ListerWatcher is wrapped twice. The list and
+// watch functions stream every object into the Sink as it is decoded, so no
+// whole list is ever held (the reflector's own list and its WatchList
+// temporary store see nothing but empty pages and a placeholder), and they
+// observe every API error, which is where the Source's health comes from.
+type Reflector struct {
+	conn Connector
+	key  realtime.SourceKey
+	opts Options
+}
+
+var _ realtime.Source = (*Reflector)(nil)
+
+func New(conn Connector, key realtime.SourceKey, opts Options) *Reflector {
+	return &Reflector{conn: conn, key: key, opts: opts}
+}
+
+// NewFactory builds Reflectors for cluster keys and defers to virtual for the
+// GVRs it names (Helm releases, port-forwards).
+func NewFactory(conn Connector, opts Options, virtual map[string]realtime.SourceFactory) realtime.SourceFactory {
+	return func(key realtime.SourceKey) (realtime.Source, error) {
+		if f, ok := virtual[key.GVR]; ok {
+			return f(key)
+		}
+		return New(conn, key, opts), nil
+	}
+}
+
+func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
+	g := &guard{inner: sink}
+	defer g.close()
+	h := &health{sink: g, interval: r.opts.ProgressInterval}
+	lw := &listerWatcher{r: r, h: h, sink: g}
+	watchBackoff := r.opts.Backoff
+	refl := cache.NewReflectorWithOptions(lw, nil, lw.store(), cache.ReflectorOptions{
+		Name:            fmt.Sprintf("klados %s/%s/%s", r.key.Context, r.key.GVR, r.key.Namespace),
+		TypeDescription: r.key.GVR,
+		Backoff:         &watchBackoff,
+	})
+	backoff := r.opts.Backoff
+	for {
+		changed := r.conn.Changed(r.key.Context)
+		start := time.Now()
+		h.cycle()
+		lw.reset()
+		err := refl.ListAndWatchWithContext(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		failure, pollOnly := lw.failure(err)
+		if pollOnly {
+			r.poll(ctx, lw, h)
+			return
+		}
+		if time.Since(start) >= r.opts.ResetAfter {
+			backoff = r.opts.Backoff
+		}
+		var wake <-chan struct{}
+		switch {
+		case failure == nil:
+		case errors.Is(failure, ErrDisconnected):
+			h.set(realtime.StateDisconnected, "Cluster disconnected")
+			wake = changed
+		case apierrors.IsForbidden(failure):
+			// Not retried on a timer (section 5.5): only a reconnect, or the
+			// Store restarting the Source after a permissions refresh.
+			h.set(realtime.StateForbidden, message(failure))
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+			}
+			continue
+		case unsupported(failure):
+			h.set(realtime.StateUnsupported, message(failure))
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+			}
+			continue
+		default:
+			h.set(realtime.StateError, message(failure))
+			slox.Warn(ctx, "realtime source: list and watch failed", "key", r.key, "error", failure)
+		}
+		delay := backoff.Step()
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-wake:
+			backoff = r.opts.Backoff
+		case <-t.C:
+		}
+		t.Stop()
+	}
+}
+
+// poll serves a list-only API: list, Replace, wait, repeat (StatePolling).
+func (r *Reflector) poll(ctx context.Context, lw *listerWatcher, h *health) {
+	for {
+		lw.reset()
+		if err := lw.listAll(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			h.set(realtime.StateError, message(err))
+		} else {
+			h.polled()
+		}
+		t := time.NewTimer(r.opts.PollInterval)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func unsupported(err error) bool {
+	return apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err)
+}
+
+func message(err error) string {
+	if status, ok := err.(apierrors.APIStatus); ok && status.Status().Message != "" {
+		return status.Status().Message
+	}
+	return err.Error()
+}
+
+// guard serialises Sink calls and drops those that arrive after Run
+// returned: the reflector lists on a goroutine of its own, which can
+// outlive a cancelled Run by one call.
+type guard struct {
+	mu     sync.Mutex
+	inner  realtime.Sink
+	closed bool
+}
+
+func (g *guard) close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+}
+
+func (g *guard) BeginReplace() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		g.inner.BeginReplace()
+	}
+}
+
+func (g *guard) Upsert(obj *unstructured.Unstructured) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		g.inner.Upsert(obj)
+	}
+}
+
+func (g *guard) Delete(uid string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		g.inner.Delete(uid)
+	}
+}
+
+func (g *guard) EndReplace(rv string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		g.inner.EndReplace(rv)
+	}
+}
+
+func (g *guard) SetStatus(s realtime.Status) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.closed {
+		g.inner.SetStatus(s)
+	}
+}
+
+// health turns what the ListerWatcher sees into Source states (section 7.6).
+type health struct {
+	sink     *guard
+	interval time.Duration
+
+	mu           sync.Mutex
+	everLive     bool
+	cur          realtime.Status
+	snapshot     bool
+	synced       int
+	lastProgress time.Time
+}
+
+func (h *health) set(state realtime.SourceState, msg string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.setLocked(state, msg)
+}
+
+func (h *health) setLocked(state realtime.SourceState, msg string) {
+	if h.cur.State == state && h.cur.Message == msg {
+		return
+	}
+	h.cur = realtime.Status{State: state, Message: msg, Synced: h.synced, Since: time.Now()}
+	h.sink.SetStatus(h.cur)
+}
+
+// cycle marks the start of a list-and-watch cycle, which always lists.
+func (h *health) cycle() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.everLive {
+		h.setLocked(realtime.StateRelisting, "")
+	} else if h.cur.State == realtime.StateUnspecified {
+		h.setLocked(realtime.StateSyncing, "")
+	}
+}
+
+func (h *health) begin() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.snapshot, h.synced, h.lastProgress = true, 0, time.Now()
+}
+
+func (h *health) upserted() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.snapshot {
+		return
+	}
+	h.synced++
+	if h.synced%256 != 0 || time.Since(h.lastProgress) < h.interval {
+		return
+	}
+	h.lastProgress = time.Now()
+	state := realtime.StateSyncing
+	if h.everLive {
+		state = realtime.StateRelisting
+	}
+	h.cur = realtime.Status{State: state, Synced: h.synced, Since: h.cur.Since}
+	h.sink.SetStatus(h.cur)
+}
+
+func (h *health) live() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.snapshot, h.everLive = false, true
+	h.setLocked(realtime.StateLive, "")
+}
+
+// recovered returns a live Source to LIVE after the reflector's own watch
+// retries got through.
+func (h *health) recovered() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.everLive && !h.snapshot && h.cur.State == realtime.StateError {
+		h.setLocked(realtime.StateLive, "")
+	}
+}
+
+func (h *health) polled() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.snapshot, h.everLive = false, true
+	h.setLocked(realtime.StatePolling, "")
+}
+
+// listerWatcher is the reflector's ListerWatcher. It resolves the API on
+// every call, so a reconnect takes effect without a new reflector, and it
+// remembers the last error of the current cycle.
+type listerWatcher struct {
+	r    *Reflector
+	h    *health
+	sink *guard
+
+	mu       sync.Mutex
+	lastErr  error
+	pollOnly bool
+}
+
+var (
+	_ cache.ListerWatcherWithContext = (*listerWatcher)(nil)
+	_ cache.ListerWatcher            = (*listerWatcher)(nil)
+)
+
+// IsWatchListSemanticsUnSupported is how client-go asks whether the initial
+// list may stream.
+func (lw *listerWatcher) IsWatchListSemanticsUnSupported() bool { return !lw.r.opts.WatchList }
+
+func (lw *listerWatcher) reset() {
+	lw.mu.Lock()
+	lw.lastErr = nil
+	lw.mu.Unlock()
+}
+
+func (lw *listerWatcher) fail(err error) {
+	lw.mu.Lock()
+	lw.lastErr = err
+	if apierrors.IsMethodNotSupported(err) {
+		lw.pollOnly = true
+	}
+	lw.mu.Unlock()
+}
+
+func (lw *listerWatcher) succeed() {
+	lw.mu.Lock()
+	lw.lastErr = nil
+	lw.mu.Unlock()
+}
+
+// failure is what ended a cycle: the error ListAndWatch returned, else the
+// last one the API produced. pollOnly is set when the list worked but the API
+// cannot watch.
+func (lw *listerWatcher) failure(err error) (error, bool) {
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	if err == nil {
+		err = lw.lastErr
+	}
+	return err, lw.pollOnly && lw.h.isLive()
+}
+
+func (h *health) isLive() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.everLive
+}
+
+func (lw *listerWatcher) upsert(u *unstructured.Unstructured) {
+	lw.sink.Upsert(u)
+	lw.h.upserted()
+}
+
+func (lw *listerWatcher) List(opts metav1.ListOptions) (runtime.Object, error) {
+	return lw.ListWithContext(context.Background(), opts)
+}
+
+func (lw *listerWatcher) Watch(opts metav1.ListOptions) (watch.Interface, error) {
+	return lw.WatchWithContext(context.Background(), opts)
+}
+
+func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
+	api, err := lw.r.conn.API(lw.r.key)
+	if err != nil {
+		lw.fail(err)
+		return nil, err
+	}
+	if opts.Continue == "" {
+		lw.sink.BeginReplace()
+		lw.h.begin()
+	}
+	meta, err := api.List(ctx, opts, lw.upsert)
+	if err != nil {
+		lw.fail(err)
+		return nil, err
+	}
+	lw.succeed()
+	list := &unstructured.UnstructuredList{Object: map[string]any{"apiVersion": "v1", "kind": "List"}}
+	list.SetResourceVersion(meta.ResourceVersion)
+	list.SetContinue(meta.Continue)
+	return list, nil
+}
+
+func (lw *listerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
+	api, err := lw.r.conn.API(lw.r.key)
+	if err != nil {
+		lw.fail(err)
+		return nil, err
+	}
+	if opts.SendInitialEvents != nil && *opts.SendInitialEvents {
+		lw.sink.BeginReplace()
+		lw.h.begin()
+	}
+	w, err := api.Watch(ctx, opts)
+	if err != nil {
+		lw.fail(err)
+		// The reflector retries these itself without ending the cycle, so
+		// they surface here or not at all.
+		if utilnet.IsConnectionRefused(err) || apierrors.IsTooManyRequests(err) {
+			lw.h.set(realtime.StateError, message(err))
+		}
+		return nil, err
+	}
+	lw.succeed()
+	lw.h.recovered()
+	return observe(w, lw), nil
+}
+
+// listAll lists every page into one snapshot (polling).
+func (lw *listerWatcher) listAll(ctx context.Context) error {
+	api, err := lw.r.conn.API(lw.r.key)
+	if err != nil {
+		return err
+	}
+	lw.sink.BeginReplace()
+	lw.h.begin()
+	opts := metav1.ListOptions{Limit: lw.r.opts.PageSize}
+	rv := ""
+	for {
+		meta, err := api.List(ctx, opts, lw.upsert)
+		if err != nil {
+			return err
+		}
+		if rv == "" {
+			rv = meta.ResourceVersion
+		}
+		if meta.Continue == "" {
+			lw.sink.EndReplace(rv)
+			return nil
+		}
+		opts.Continue = meta.Continue
+	}
+}
+
+func (lw *listerWatcher) store() *reflectorStore { return &reflectorStore{lw: lw} }
+
+// reflectorStore is the reflector's store. It holds nothing: objects go to
+// the Sink as they arrive, and Replace only closes the snapshot the list or
+// streaming watch opened.
+type reflectorStore struct{ lw *listerWatcher }
+
+var _ cache.TransformingStore = (*reflectorStore)(nil)
+
+// placeholder is what the WatchList temporary store keeps per object; the
+// object itself already went to the Sink.
+var placeholder = &metav1.ObjectMeta{}
+
+func asUnstructured(obj any) *unstructured.Unstructured {
+	switch o := obj.(type) {
+	case *unstructured.Unstructured:
+		return o
+	case runtime.Object:
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+		if err != nil {
+			return nil
+		}
+		return &unstructured.Unstructured{Object: m}
+	}
+	return nil
+}
+
+func (s *reflectorStore) Add(obj any) error {
+	if u := asUnstructured(obj); u != nil {
+		s.lw.upsert(u)
+	}
+	return nil
+}
+
+func (s *reflectorStore) Update(obj any) error { return s.Add(obj) }
+
+func (s *reflectorStore) Delete(obj any) error {
+	if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = d.Obj
+	}
+	if u := asUnstructured(obj); u != nil {
+		s.lw.sink.Delete(string(u.GetUID()))
+	}
+	return nil
+}
+
+func (s *reflectorStore) Replace(_ []any, resourceVersion string) error {
+	s.lw.sink.EndReplace(resourceVersion)
+	s.lw.h.live()
+	return nil
+}
+
+func (s *reflectorStore) Resync() error { return nil }
+
+func (s *reflectorStore) Transformer() cache.TransformFunc {
+	return func(obj any) (any, error) {
+		if u := asUnstructured(obj); u != nil {
+			s.lw.upsert(u)
+			return placeholder, nil
+		}
+		return obj, nil
+	}
+}
+
+// observedWatch forwards a watch and records its error events as the
+// cycle's last error.
+type observedWatch struct {
+	inner watch.Interface
+	out   chan watch.Event
+	done  chan struct{}
+	once  sync.Once
+}
+
+func observe(w watch.Interface, lw *listerWatcher) watch.Interface {
+	o := &observedWatch{inner: w, out: make(chan watch.Event), done: make(chan struct{})}
+	go func() {
+		defer close(o.out)
+		for {
+			select {
+			case <-o.done:
+				return
+			case e, ok := <-w.ResultChan():
+				if !ok {
+					return
+				}
+				if e.Type == watch.Error {
+					lw.fail(apierrors.FromObject(e.Object))
+				}
+				select {
+				case o.out <- e:
+				case <-o.done:
+					return
+				}
+			}
+		}
+	}()
+	return o
+}
+
+func (o *observedWatch) Stop() {
+	o.once.Do(func() {
+		close(o.done)
+		o.inner.Stop()
+	})
+}
+
+func (o *observedWatch) ResultChan() <-chan watch.Event { return o.out }

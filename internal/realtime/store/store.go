@@ -455,8 +455,14 @@ func (st *Store) apply(t *tx, j *job) {
 	}
 }
 
+// dispatchLoop delivers events in commit order. When listeners fall behind,
+// the events that queued up meanwhile are delivered as one merged batch, so
+// a slow listener costs one call per catch-up rather than one per commit,
+// and the committer keeps going.
 func (st *Store) dispatchLoop() {
 	var subs []*listener
+	var run []event
+	var merged []realtime.Change
 	for {
 		var e event
 		select {
@@ -464,24 +470,81 @@ func (st *Store) dispatchLoop() {
 		case <-st.quit:
 			return
 		}
+		run = append(run[:0], e)
+	drain:
+		for len(run) < eventsQueue {
+			select {
+			case e := <-st.events:
+				run = append(run, e)
+			default:
+				break drain
+			}
+		}
 		st.lmu.Lock()
 		subs = subs[:0]
 		for _, l := range st.listeners {
 			subs = append(subs, l)
 		}
 		st.lmu.Unlock()
-		for _, l := range subs {
-			if l.dead.Load() || e.seq <= l.after {
+		for i := 0; i < len(run); {
+			if run[i].status != nil {
+				st.deliverStatus(subs, run[i])
+				i++
 				continue
 			}
-			if e.status != nil {
-				l.l.OnStatus(*e.status)
-			} else {
-				l.l.OnChanges(e.changes)
+			j := i
+			for j < len(run) && run[j].status == nil {
+				j++
 			}
+			merged = st.deliverChanges(subs, run[i:j], merged)
+			i = j
 		}
 		clear(subs)
+		clear(run)
 	}
+}
+
+func (st *Store) deliverStatus(subs []*listener, e event) {
+	for _, l := range subs {
+		if !l.dead.Load() && e.seq > l.after {
+			l.l.OnStatus(*e.status)
+		}
+	}
+}
+
+// deliverChanges hands a run of change events to each listener as one
+// slice, leaving out events from before the listener subscribed.
+func (st *Store) deliverChanges(subs []*listener, run []event, buf []realtime.Change) []realtime.Change {
+	if len(run) == 1 {
+		for _, l := range subs {
+			if !l.dead.Load() && run[0].seq > l.after {
+				l.l.OnChanges(run[0].changes)
+			}
+		}
+		return buf
+	}
+	buf = buf[:0]
+	for _, e := range run {
+		buf = append(buf, e.changes...)
+	}
+	for _, l := range subs {
+		if l.dead.Load() || run[len(run)-1].seq <= l.after {
+			continue
+		}
+		if run[0].seq > l.after {
+			l.l.OnChanges(buf)
+			continue
+		}
+		var own []realtime.Change
+		for _, e := range run {
+			if e.seq > l.after {
+				own = append(own, e.changes...)
+			}
+		}
+		l.l.OnChanges(own)
+	}
+	clear(buf)
+	return buf
 }
 
 // startSource runs a fresh Source from the factory. Callers hold srcMu.
