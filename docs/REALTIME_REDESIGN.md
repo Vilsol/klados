@@ -804,7 +804,15 @@ These change the design; I have not assumed answers.
 - **Question 2:** yes, change the plugin list column contract to `{value, inputs, ref, ctx}` with opt-in `needsObject`, now.
 - **Question 3:** yes, plugin enrichers become asynchronous and write to `plugins.<name>`. This supersedes the earlier "chain in load order, last writer wins" rule for enricher field collisions.
 
-Questions 4 to 12 are still open.
+**Defaults proposed to the owner on 2026-11-29 and accepted without change** (each can be revisited; build them as defaults, not as fixed constants where a setting is cheap):
+
+- **Question 4:** the protocol and server must allow user-defined CEL columns and filters, but no UI for defining them is built yet.
+- **Question 5:** 1 GiB default cache budget and a 2-minute keep-warm grace period, both configurable.
+- **Question 6:** "select all" means every row matching the query, frozen at confirmation with UID preconditions. The bulk-size threshold for a second confirmation is still open.
+- **Question 7:** anchored scrolling while rows churn.
+- **Question 11:** strip Secret `data` and `stringData` values from the server cache.
+
+Questions 8, 9, 10 and 12 are still open.
 
 1. **connect-go v2 and the dependency.** Migrating to connect-go v2 is required for any Connect bidi RPC over a WebSocket. Do you accept that? And do you prefer depending on `connect-bidi-web` pinned, or vendoring a fork into the repo from the start?
 2. **Plugin list columns.** May plugin column components switch from receiving the full `resource` to `{value, inputs, ref, ctx}` with an opt-in `needsObject` for visible rows? This breaks existing plugin columns.
