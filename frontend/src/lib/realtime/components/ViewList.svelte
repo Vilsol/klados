@@ -1,8 +1,9 @@
 <script lang="ts">
-  import {Check, Columns3, Eye, Minus, Trash2} from "lucide-svelte";
+  import {Check, Columns3, Download, Eye, Minus, Trash2} from "lucide-svelte";
+  import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
   import {ConfirmDialog, copyText} from "@klados/ui";
-  import type {Row} from "../../../gen/klados/v1/realtime_pb";
+  import {type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
@@ -19,13 +20,16 @@
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {itemToYaml} from "$lib/utils/yamlClipboard";
+  import {type ExportFormat, exportView} from "$lib/utils/download";
+  import type {Post} from "../bulk";
   import type {ControllerCell} from "../cells";
   import type {RealtimeClient, Scheduler} from "../client";
   import {contextClient} from "../index";
   import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
   import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
   import {ViewSelection} from "../view-selection.svelte";
-  import {type ListQuery, ViewStore} from "../view-store.svelte";
+  import {type ListQuery, toViewQuery, ViewStore} from "../view-store.svelte";
+  import ViewBulkBar from "./ViewBulkBar.svelte";
   import ViewCell from "./ViewCell.svelte";
   import ViewStatusChip from "./ViewStatusChip.svelte";
   import ViewTable from "./ViewTable.svelte";
@@ -50,6 +54,8 @@
     restoreOffset = 0,
     onoffset,
     scrollCap,
+    bulkPost,
+    exporter = exportView,
   }: {
     contextName: string;
     gvr: string;
@@ -68,6 +74,8 @@
     restoreOffset?: number;
     onoffset?: (virtualOffset: number) => void;
     scrollCap?: number;
+    bulkPost?: Post;
+    exporter?: (queryJson: string, format: ExportFormat) => Promise<void>;
   } = $props();
 
   const POD_OWNER_GVRS = new Set([
@@ -91,6 +99,7 @@
   let ctxMenu = $state<{x: number; y: number; row: Row} | null>(null);
   let columnMenuOpen = $state(false);
   let viewMenuOpen = $state(false);
+  let exportMenuOpen = $state(false);
   let deleteTarget = $state<{namespace: string; name: string} | null>(null);
   let confirmOpen = $state(false);
 
@@ -170,6 +179,22 @@
       });
     }
   });
+
+  $effect(() => {
+    if (exportMenuOpen) {
+      return closeOnClick(() => {
+        exportMenuOpen = false;
+      });
+    }
+  });
+
+  function exportList(format: ExportFormat) {
+    exportMenuOpen = false;
+    const q = store.query;
+    if (q) {
+      void exporter(toJsonString(ViewQuerySchema, create(ViewQuerySchema, toViewQuery(q))), format);
+    }
+  }
 
   $effect(() => {
     if (viewMenuOpen) {
@@ -382,6 +407,24 @@
     <div class="relative">
       <button
         type="button"
+        onclick={() => exportMenuOpen = !exportMenuOpen}
+        class="p-1 rounded hover:bg-surface-hover transition-colors"
+        title="Export the filtered list"
+        aria-label="Export"
+        disabled={store.total === 0}
+      >
+        <Download size={14} />
+      </button>
+      {#if exportMenuOpen}
+        <div class="absolute right-0 top-full mt-1 z-50 rounded-md border border-border bg-surface shadow-lg py-1 min-w-[100px]" role="menu">
+          <button type="button" role="menuitem" class="block w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => exportList("yaml")}>YAML</button>
+          <button type="button" role="menuitem" class="block w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => exportList("json")}>JSON</button>
+        </div>
+      {/if}
+    </div>
+    <div class="relative">
+      <button
+        type="button"
         onclick={() => viewMenuOpen = !viewMenuOpen}
         class="p-1 rounded hover:bg-surface-hover transition-colors"
         title="View options"
@@ -508,12 +551,7 @@
   {/snippet}
 </ViewTable>
 
-{#if selection.allMatching}
-  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-3 py-1.5 rounded border border-border bg-surface shadow-lg text-sm" role="status" data-select-all-banner>
-    <span>All {selection.count.toLocaleString()} matching rows selected</span>
-    <button type="button" class="text-accent hover:underline" onclick={() => selection.clear()}>Clear</button>
-  </div>
-{/if}
+<ViewBulkBar {selection} {contextName} {gvr} {canMutate} post={bulkPost} />
 
 {#if ctxMenu}
   {@const menuRow = ctxMenu.row}
