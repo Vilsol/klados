@@ -316,19 +316,9 @@ func (r *WasmRuntime) OnDegrade(fn func(reason string)) {
 // Enrich calls plugin_enrich for one object and returns the plugin's output
 // (nil for none). It waits for the executor at most until ctx ends.
 func (r *WasmRuntime) Enrich(ctx context.Context, contextName, gvr string, object []byte) ([]byte, error) {
-	return r.EnrichThen(ctx, contextName, gvr, object, nil)
-}
-
-// EnrichThen is Enrich that also hands the result to then, on the executor,
-// once the call has run: even when ctx ended first and the caller stopped
-// waiting. The old list path caches late results this way.
-func (r *WasmRuntime) EnrichThen(ctx context.Context, contextName, gvr string, object []byte, then func(out []byte, err error)) ([]byte, error) {
 	result := make(chan []byte, 1)
 	err := r.do(ctx, func() error {
 		out, err := r.callEnrich(contextName, gvr, object)
-		if then != nil {
-			then(out, err)
-		}
 		result <- out
 		return err
 	})
