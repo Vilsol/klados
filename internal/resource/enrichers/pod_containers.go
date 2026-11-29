@@ -1,7 +1,6 @@
 package enrichers
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -10,11 +9,12 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// EnrichProjection writes status.containerSquares, the renderer input of the
-// pod Containers column, as pre-encoded JSON (json.RawMessage, which the
-// projection turns into a JSON cell as it is). It is containerSquares() of
-// frontend/src/lib/kubernetes/containers.ts, computed once per pod change on
-// the server instead of per render in the webview.
+// EnrichProjection writes status.containerSquares, the cell of the pod
+// Containers column: {terminating, containers: [{name, group, state,
+// restarts, message}]}. state is containerSquares() of
+// frontend/src/lib/kubernetes/containers.ts and message is squareTooltip()
+// without its name line and restart suffix (the renderer adds both),
+// computed once per pod change on the server instead of per render.
 func (e *PodEnricher) EnrichProjection(_ string, obj *unstructured.Unstructured) error {
 	status, ok := obj.Object["status"].(map[string]any)
 	if !ok {
@@ -24,38 +24,33 @@ func (e *PodEnricher) EnrichProjection(_ string, obj *unstructured.Unstructured)
 		status = map[string]any{}
 		obj.Object["status"] = status
 	}
-	raw, err := json.Marshal(ContainerSquares(obj.Object))
-	if err != nil {
-		return err
-	}
-	status["containerSquares"] = json.RawMessage(raw)
+	status["containerSquares"] = ContainerSquares(obj.Object).Native()
 	return nil
 }
 
-// SquaresResult is the frontend's ContainerSquaresResult.
+// SquaresResult is the containers cell.
 type SquaresResult struct {
-	Squares     []Square `json:"squares"`
 	Terminating bool     `json:"terminating"`
+	Containers  []Square `json:"containers"`
 }
 
-// Square is the frontend's ContainerSquare; Status keeps only what
-// squareTooltip reads.
 type Square struct {
-	Name      string        `json:"name"`
-	Group     string        `json:"group"`
-	State     string        `json:"state"`
-	Restarts  any           `json:"restarts"`
-	Restarted bool          `json:"restarted"`
-	NodeLost  bool          `json:"nodeLost"`
-	Status    *SquareStatus `json:"status,omitempty"`
+	Name  string `json:"name"`
+	Group string `json:"group"`
+	State string `json:"state"`
+	// An int64, or nil when restartCount is not a number.
+	Restarts any    `json:"restarts"`
+	Message  string `json:"message"`
 }
 
-type SquareStatus struct {
-	Ready        any            `json:"ready,omitempty"`
-	Started      any            `json:"started,omitempty"`
-	RestartCount any            `json:"restartCount,omitempty"`
-	State        map[string]any `json:"state,omitempty"`
-	LastState    map[string]any `json:"lastState,omitempty"`
+// Native is r as plain JSON values, so the object stays a valid
+// unstructured value.
+func (r SquaresResult) Native() map[string]any {
+	containers := make([]any, len(r.Containers))
+	for i, c := range r.Containers {
+		containers[i] = map[string]any{"name": c.Name, "group": c.Group, "state": c.State, "restarts": c.Restarts, "message": c.Message}
+	}
+	return map[string]any{"terminating": r.Terminating, "containers": containers}
 }
 
 var benignWaiting = map[string]bool{"ContainerCreating": true, "PodInitializing": true, "": true}
@@ -99,7 +94,6 @@ func ContainerSquares(pod map[string]any) SquaresResult {
 			c, _ := raw.(map[string]any)
 			name := jsString(c["name"], "")
 			cs := g.statuses[name]
-			restarts := jsNumber(cs["restartCount"])
 			state := "unscheduled"
 			if !unscheduled {
 				ctx := base
@@ -108,14 +102,14 @@ func ContainerSquares(pod map[string]any) SquaresResult {
 				ctx.runOnce = g.group == "ephemeral" || (g.group == "init" && !always)
 				state = squareState(cs, ctx)
 			}
-			sq := Square{Name: name, Group: g.group, State: state, Restarts: jsonNumber(restarts), Restarted: restarts > 0, NodeLost: nodeLost}
-			if cs != nil {
-				sq.Status = tooltipStatus(cs)
-			}
-			squares = append(squares, sq)
+			squares = append(squares, Square{
+				Name: name, Group: g.group, State: state,
+				Restarts: jsonNumber(jsNumber(cs["restartCount"])),
+				Message:  squareMessage(cs, state, nodeLost),
+			})
 		}
 	}
-	return SquaresResult{Squares: squares, Terminating: deleting && !terminal}
+	return SquaresResult{Terminating: deleting && !terminal, Containers: squares}
 }
 
 func squareState(cs map[string]any, ctx squareCtx) string {
@@ -158,45 +152,111 @@ func squareState(cs map[string]any, ctx squareCtx) string {
 	return "unscheduled"
 }
 
-var tooltipStateFields = map[string][]string{
-	"running":    {"startedAt"},
-	"waiting":    {"reason"},
-	"terminated": {"exitCode", "reason", "finishedAt"},
+// squareMessage is squareTooltip() of the frontend from its second line on,
+// without the " · restarted ×N" suffix.
+func squareMessage(cs map[string]any, state string, nodeLost bool) string {
+	if nodeLost {
+		return "node unreachable"
+	}
+	if cs == nil {
+		if state == "unscheduled" {
+			return "no node assigned"
+		}
+		return "waiting · ContainerCreating"
+	}
+	st, _ := cs["state"].(map[string]any)
+	var lines []string
+	switch {
+	case truthy(st["running"]):
+		ready := "not ready"
+		if cs["ready"] == true && cs["started"] != false {
+			ready = "ready"
+		}
+		lines = append(lines, "running · "+ready)
+		running, _ := st["running"].(map[string]any)
+		if since := running["startedAt"]; truthy(since) {
+			lines = append(lines, "Started at: "+jsString(since, ""))
+		}
+	case truthy(st["waiting"]):
+		w, _ := st["waiting"].(map[string]any)
+		lines = append(lines, "waiting · "+orDefault(w["reason"], "Waiting"))
+	case truthy(st["terminated"]):
+		term, _ := st["terminated"].(map[string]any)
+		code := orZero(term["exitCode"])
+		if state == "completed" && jsNumber(code) != 0 {
+			lines = append(lines, "terminated · stopped with the pod ("+jsString(code, "")+")")
+		} else {
+			lines = append(lines, "terminated · "+exitSummary(code, orDefault(term["reason"], "Terminated")))
+		}
+		if at := term["finishedAt"]; truthy(at) {
+			lines = append(lines, "Finished at: "+jsString(at, ""))
+		}
+	default:
+		lines = append(lines, "unknown")
+	}
+	if state == "crashloop" {
+		last, _ := cs["lastState"].(map[string]any)
+		if t := last["terminated"]; truthy(t) {
+			tm, _ := t.(map[string]any)
+			lines = append(lines, "Last exit: "+exitSummary(orZero(tm["exitCode"]), orDefault(tm["reason"], "Terminated")))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
-func tooltipStatus(cs map[string]any) *SquareStatus {
-	return &SquareStatus{
-		Ready:        cs["ready"],
-		Started:      cs["started"],
-		RestartCount: cs["restartCount"],
-		State:        reducedState(cs["state"]),
-		LastState:    reducedState(cs["lastState"]),
+// orDefault is JavaScript's String(v || def).
+func orDefault(v any, def string) string {
+	if !truthy(v) {
+		return def
 	}
+	return jsString(v, def)
 }
 
-func reducedState(v any) map[string]any {
-	state, ok := v.(map[string]any)
-	if !ok {
-		return nil
+// orZero is JavaScript's v ?? 0.
+func orZero(v any) any {
+	if v == nil {
+		return int64(0)
 	}
-	reduced := map[string]any{}
-	for kind, fields := range tooltipStateFields {
-		src, ok := state[kind].(map[string]any)
-		if !ok {
-			if v, present := state[kind]; present {
-				reduced[kind] = v
-			}
-			continue
-		}
-		dst := map[string]any{}
-		for _, f := range fields {
-			if v, ok := src[f]; ok {
-				dst[f] = v
-			}
-		}
-		reduced[kind] = dst
+	return v
+}
+
+func exitSummary(code any, reason string) string {
+	c := jsString(code, "0")
+	decoded := decodeExitCode(jsNumber(code), reason)
+	head := "exit " + c
+	if reason != "" {
+		head = reason + " (" + c + ")"
 	}
-	return reduced
+	if decoded == "exit "+c {
+		return head
+	}
+	return head + " — " + decoded
+}
+
+func decodeExitCode(code float64, reason string) string {
+	switch code {
+	case 0:
+		return "success"
+	case 1:
+		return "application error"
+	case 126:
+		return "command not executable"
+	case 127:
+		return "command not found"
+	case 137:
+		if reason == "OOMKilled" {
+			return "SIGKILL (out of memory)"
+		}
+		return "SIGKILL — OOM or forced kill"
+	case 139:
+		return "SIGSEGV — segmentation fault"
+	case 143:
+		return "SIGTERM — graceful shutdown"
+	}
+	if code > 128 && code < 165 {
+		return "signal " + strconv.FormatFloat(code-128, 'f', -1, 64)
+	}
+	return "exit " + strconv.FormatFloat(code, 'f', -1, 64)
 }
 
 func asArray(v any) []any {

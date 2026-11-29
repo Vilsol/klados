@@ -70,7 +70,7 @@ func TestColumnSetComposition(t *testing.T) {
 		UserColumns: func(string) []resource.Column { return []resource.Column{{Name: "Name", Expr: "metadata.uid"}, {Name: "Mine", Expr: "spec.n * 2"}} },
 	})
 	cols := p.Columns("core.v1.things")
-	testza.AssertEqual(t, []string{"Name", "n", "n:a", "n:b", "sort:n", "Controlled By", "sort:Controlled By", "Mine"}, cols.IDs)
+	testza.AssertEqual(t, []string{"Name", "Name:health", "n", "n:a", "n:b", "sort:n", "Controlled By", "sort:Controlled By", "Mine"}, cols.IDs)
 	testza.AssertTrue(t, cols.Has("sort:Name"))
 	testza.AssertTrue(t, cols.Has("sort:Mine"))
 	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "web", "1", 4))

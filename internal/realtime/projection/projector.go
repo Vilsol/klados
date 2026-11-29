@@ -331,6 +331,10 @@ func (p *Projector) definitions(gvr string, e *gvrEntry) []def {
 		for _, name := range slices.Sorted(maps.Keys(c.Inputs)) {
 			add(def{id: id + ":" + name, expr: c.Inputs[name]})
 		}
+		common := resource.CommonInputs[id]
+		for _, name := range slices.Sorted(maps.Keys(common)) {
+			add(def{id: id + ":" + name, expr: common[name]})
+		}
 		if c.SortExpr != "" {
 			add(def{id: realtime.SortCellID(id), expr: c.SortExpr, kind: kindFor(c.RenderType)})
 		} else {

@@ -14,7 +14,10 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Name", Expr: "metadata.name", RenderType: RenderText},
 			{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText, Width: 150},
 			{Name: "Ready", Expr: "status.readyDisplay", RenderType: RenderText, Width: 80},
-			{Name: "Containers", Expr: "status.containerCount", RenderType: RenderContainers, Width: 140, Inputs: map[string]string{"squares": "status.containerSquares"}},
+			// status.containerSquares exists only in the realtime projection
+			// (PodEnricher.EnrichProjection), so the list that evaluates this
+			// with cel-js today still sorts by the count.
+			{Name: "Containers", Expr: "has(status.containerSquares) ? status.containerSquares : status.containerCount", SortExpr: "status.containerCount", RenderType: RenderContainers, Width: 140},
 			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},
@@ -760,6 +763,14 @@ var ControlledByColumn = Column{
 	Expr:       "controllerRef(metadata)",
 	SortExpr:   "cel.bind(r, controllerRef(metadata), r == null ? null : dyn(r.kind + '/' + r.name))",
 	RenderType: RenderControlledBy,
+}
+
+// CommonInputs are renderer inputs (column id -> input -> expression) that
+// the column of that id has on every kind, as the frontend's list adds them
+// today: the health dot of the name column ({level, reason}, null when
+// unknown). health is a function of the projection's CEL environment.
+var CommonInputs = map[string]map[string]string{
+	"Name": {"health": "health(status)"},
 }
 
 // FallbackColumns are the columns of a kind without a descriptor, as the

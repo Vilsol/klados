@@ -56,6 +56,7 @@ type compiler struct {
 func newCompiler(limit uint64) *compiler {
 	env, err := cel.NewEnv(ext.Strings(), ext.Bindings(), cel.OptionalTypes(),
 		cel.Function("controllerRef", cel.Overload("controllerRef_dyn", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(controllerRef))),
+		cel.Function("health", cel.Overload("health_dyn", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(health))),
 	)
 	if err != nil {
 		panic(fmt.Sprintf("projection: base CEL environment: %v", err))
@@ -266,8 +267,6 @@ func (e *evaluator) fromNative(v any, l *logOnce) realtime.Cell {
 		return realtime.DoubleCell(v)
 	case bool:
 		return realtime.BoolCell(v)
-	case json.RawMessage:
-		return realtime.JSONCell(v)
 	default:
 		raw, err := json.Marshal(v)
 		if err != nil {

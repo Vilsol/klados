@@ -19,8 +19,12 @@ func running(name string, ready bool, extra map[string]any) map[string]any {
 	return m
 }
 
-func waiting(name, reason string) map[string]any {
-	return map[string]any{"name": name, "ready": false, "restartCount": int64(0), "state": map[string]any{"waiting": map[string]any{"reason": reason}}}
+func waiting(name, reason string, extra ...map[string]any) map[string]any {
+	m := map[string]any{"name": name, "ready": false, "restartCount": int64(0), "state": map[string]any{"waiting": map[string]any{"reason": reason}}}
+	for _, e := range extra {
+		maps.Copy(m, e)
+	}
+	return m
 }
 
 func terminated(name string, exit int64) map[string]any {
@@ -62,7 +66,7 @@ func pod(spec, status, metadata map[string]any) map[string]any {
 }
 
 func squares(p map[string]any) []enrichers.Square {
-	return enrichers.ContainerSquares(p).Squares
+	return enrichers.ContainerSquares(p).Containers
 }
 
 func states(p map[string]any) []string {
@@ -127,7 +131,7 @@ func TestContainerSquaresStates(t *testing.T) {
 func TestContainerSquaresFields(t *testing.T) {
 	lost := squares(pod(map[string]any{"containers": named("a")}, map[string]any{"reason": "NodeLost", "containerStatuses": list(running("a", true, nil))}, nil))
 	testza.AssertEqual(t, "unscheduled", lost[0].State)
-	testza.AssertTrue(t, lost[0].NodeLost)
+	testza.AssertEqual(t, "node unreachable", lost[0].Message)
 
 	terminating := enrichers.ContainerSquares(pod(map[string]any{"containers": named("a")}, map[string]any{"phase": "Running", "containerStatuses": list(running("a", true, nil))},
 		map[string]any{"deletionTimestamp": "2026-07-28T14:05:00Z"}))
@@ -136,19 +140,50 @@ func TestContainerSquaresFields(t *testing.T) {
 	groups := squares(pod(map[string]any{"initContainers": named("i"), "containers": named("m"), "ephemeralContainers": named("e")}, nil, nil))
 	testza.AssertEqual(t, []string{"init", "main", "ephemeral"}, []string{groups[0].Group, groups[1].Group, groups[2].Group})
 
-	restarted := squares(pod(map[string]any{"containers": named("a", "b", "c")}, map[string]any{"containerStatuses": list(
-		running("a", true, map[string]any{"restartCount": int64(3)}), running("b", true, nil), running("c", true, map[string]any{"restartCount": "3"}))}, nil))
-	testza.AssertEqual(t, int64(3), restarted[0].Restarts)
-	testza.AssertTrue(t, restarted[0].Restarted)
-	testza.AssertFalse(t, restarted[1].Restarted)
-	testza.AssertEqual(t, int64(3), restarted[2].Restarts)
+	restarted := squares(pod(map[string]any{"containers": named("a", "b", "c", "d")}, map[string]any{"containerStatuses": list(
+		running("a", true, map[string]any{"restartCount": int64(3)}), running("b", true, nil), running("c", true, map[string]any{"restartCount": "3"}),
+		running("d", true, map[string]any{"restartCount": "lots"}))}, nil))
+	testza.AssertEqual(t, []any{int64(3), int64(0), int64(3), nil}, []any{restarted[0].Restarts, restarted[1].Restarts, restarted[2].Restarts, restarted[3].Restarts})
 }
 
-func TestContainerSquaresKeepsOnlyTooltipFields(t *testing.T) {
-	sq := squares(pod(map[string]any{"containers": named("bad")}, map[string]any{"containerStatuses": list(terminated("bad", 1))}, nil))
-	raw, err := json.Marshal(sq[0].Status)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, `{"ready":false,"restartCount":0,"state":{"terminated":{"exitCode":1,"finishedAt":"2026-07-28T14:02:58Z","reason":"Error"}}}`, string(raw))
+// The cases mirror squareTooltip in containers.test.ts; message is the
+// tooltip without the name line and the restart suffix.
+func TestContainerSquaresMessages(t *testing.T) {
+	one := func(spec, status map[string]any) string { return squares(pod(spec, status, nil))[0].Message }
+	cases := []struct{ name, got, want string }{
+		{"running, ready, start time", one(map[string]any{"containers": named("a")},
+			map[string]any{"containerStatuses": list(running("a", true, map[string]any{"restartCount": int64(3)}))}),
+			"running · ready\nStarted at: 2026-07-28T14:03:11Z"},
+		{"waiting with a decoded last exit", one(map[string]any{"containers": named("a")},
+			map[string]any{"containerStatuses": list(waiting("a", "CrashLoopBackOff", map[string]any{"restartCount": int64(7), "lastState": map[string]any{"terminated": map[string]any{"exitCode": int64(137), "reason": "OOMKilled"}}}))}),
+			"waiting · CrashLoopBackOff\nLast exit: OOMKilled (137) — SIGKILL (out of memory)"},
+		{"terminated with finish time", one(map[string]any{"containers": named("a"), "restartPolicy": "Never"},
+			map[string]any{"containerStatuses": list(terminated("a", 0))}),
+			"terminated · Completed (0) — success\nFinished at: 2026-07-28T14:02:58Z"},
+		{"no node assigned", one(map[string]any{"nodeName": "", "containers": named("a")}, nil), "no node assigned"},
+		{"no status yet", one(map[string]any{"containers": named("a")}, nil), "waiting · ContainerCreating"},
+		{"exit code without a gloss", one(map[string]any{"containers": named("a"), "restartPolicy": "Never"},
+			map[string]any{"containerStatuses": list(terminated("a", 5))}),
+			"terminated · Error (5)\nFinished at: 2026-07-28T14:02:58Z"},
+		{"signal", one(map[string]any{"containers": named("a"), "restartPolicy": "Never"},
+			map[string]any{"containerStatuses": list(terminated("a", 130))}),
+			"terminated · Error (130) — signal 2\nFinished at: 2026-07-28T14:02:58Z"},
+		{"not ready", one(map[string]any{"containers": named("a")}, map[string]any{"containerStatuses": list(running("a", false, nil))}),
+			"running · not ready\nStarted at: 2026-07-28T14:03:11Z"},
+		{"blocked without last exit", one(map[string]any{"containers": named("a")}, map[string]any{"containerStatuses": list(
+			waiting("a", "ImagePullBackOff", map[string]any{"lastState": map[string]any{"terminated": map[string]any{"exitCode": int64(1), "reason": "Error"}}}))}),
+			"waiting · ImagePullBackOff"},
+		{"no timestamp", one(map[string]any{"containers": named("a")}, map[string]any{"containerStatuses": list(
+			map[string]any{"name": "a", "ready": true, "restartCount": int64(0), "state": map[string]any{"running": map[string]any{}}})}),
+			"running · ready"},
+	}
+	for _, c := range cases {
+		testza.AssertEqual(t, c.want, c.got, c.name)
+	}
+	sidecar := squares(pod(
+		map[string]any{"initContainers": list(map[string]any{"name": "sidecar", "restartPolicy": "Always"}), "containers": named("job")},
+		map[string]any{"phase": "Succeeded", "initContainerStatuses": list(terminated("sidecar", 143)), "containerStatuses": list(terminated("job", 0))}, nil))
+	testza.AssertEqual(t, "terminated · stopped with the pod (143)\nFinished at: 2026-07-28T14:02:58Z", sidecar[0].Message)
 }
 
 func TestContainerSquaresOddData(t *testing.T) {
@@ -161,8 +196,7 @@ func TestContainerSquaresOddData(t *testing.T) {
 		}}},
 	}
 	for _, p := range odd {
-		res := enrichers.ContainerSquares(p)
-		_, err := json.Marshal(res)
+		_, err := json.Marshal(enrichers.ContainerSquares(p).Native())
 		testza.AssertNoError(t, err)
 	}
 	testza.AssertEqual(t, []string{"failed"}, states(odd[3]))
@@ -171,12 +205,10 @@ func TestContainerSquaresOddData(t *testing.T) {
 func TestPodEnrichProjection(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: pod(map[string]any{"containers": named("a")}, map[string]any{"containerStatuses": list(running("a", true, nil))}, nil)}
 	testza.AssertNoError(t, (&enrichers.PodEnricher{}).EnrichProjection("", obj))
-	raw, ok := obj.Object["status"].(map[string]any)["containerSquares"].(json.RawMessage)
-	testza.AssertTrue(t, ok)
-	var decoded enrichers.SquaresResult
-	testza.AssertNoError(t, json.Unmarshal(raw, &decoded))
-	testza.AssertLen(t, decoded.Squares, 1)
-	testza.AssertEqual(t, "healthy", decoded.Squares[0].State)
+	_ = obj.DeepCopy()
+	raw, err := json.Marshal(obj.Object["status"].(map[string]any)["containerSquares"])
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"containers":[{"group":"main","message":"running · ready\nStarted at: 2026-07-28T14:03:11Z","name":"a","restarts":0,"state":"healthy"}],"terminating":false}`, string(raw))
 
 	bare := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"containers": named("a")}}}
 	testza.AssertNoError(t, (&enrichers.PodEnricher{}).EnrichProjection("", bare))

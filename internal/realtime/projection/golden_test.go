@@ -233,9 +233,12 @@ func TestExpressionsBlankUnderCelJS(t *testing.T) {
 func TestRendererCells(t *testing.T) {
 	got := projectAll(t)
 	pod := got["core.v1.pods"]["full"]
-	testza.AssertEqual(t, "i:3", pod["Containers"])
-	testza.AssertEqual(t, pod["Containers"], pod["sort:Containers"])
-	testza.AssertTrue(t, strings.HasPrefix(pod["Containers:squares"], `json:{"squares":[{"name":"migrate","group":"init","state":"completed","restarts":0,"restarted":false,"nodeLost":false,`), pod["Containers:squares"])
+	testza.AssertEqual(t, "i:3", pod["sort:Containers"])
+	testza.AssertTrue(t, strings.HasPrefix(pod["Containers"], `json:{"containers":[{"group":"init","message":"terminated · Completed (0) — success\nFinished at: 2026-11-01T10:00:05Z","name":"migrate","restarts":0,"state":"completed"},{"group":"main","message":"running · ready\nStarted at: 2026-11-01T10:00:06Z","name":"app","restarts":2,"state":"healthy"}`), pod["Containers"])
+	testza.AssertTrue(t, strings.HasSuffix(pod["Containers"], `"terminating":false}`), pod["Containers"])
+	testza.AssertEqual(t, `json:{"level":"healthy","reason":"positive conditions met"}`, got["core.v1.nodes"]["full"]["Name:health"])
+	testza.AssertEqual(t, `json:{"level":"healthy","reason":"positive conditions met"}`, got["batch.v1.jobs"]["full"]["Name:health"])
+	testza.AssertEqual(t, "null", pod["Name:health"])
 	testza.AssertEqual(t, `json:{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"web-7d9f","uid":"rs-uid"}`, pod["Controlled By"])
 	testza.AssertEqual(t, "s:ReplicaSet/web-7d9f", pod["sort:Controlled By"])
 	testza.AssertEqual(t, "null", got["core.v1.pods"]["bare"]["Controlled By"])

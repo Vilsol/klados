@@ -44,9 +44,6 @@ func (r *EnricherRegistry) GetAll(gvr string) []Enricher {
 // ProjectionEnricher is an Enricher with extra output that only the realtime
 // projection reads (structured cells such as the pod containers column). The
 // list path that ships whole enriched objects to the webview never calls it.
-// Its output may be pre-encoded JSON (json.RawMessage), which becomes a JSON
-// cell as it is; the object is then no longer valid for DeepCopy, which is
-// fine because the projection discards it.
 type ProjectionEnricher interface {
 	Enricher
 	EnrichProjection(contextName string, obj *unstructured.Unstructured) error
