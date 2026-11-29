@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -118,7 +119,7 @@ func TestOversizedMessageIsRejected(t *testing.T) {
 		f := serve(t, session.DefaultConfig(), nil)
 		stream := open(t, NewClientTransport(f.url, nil, nil))
 		hello(t, stream)
-		_ = stream.Send(topics(realtime.MaxClientMessageBytes * (frameGuardFactor + 1)))
+		_ = stream.Send(topics(realtime.MaxClientMessageBytes + 2*frameGuardSlack))
 		err := receiveError(stream)
 		testza.AssertNotEqual(t, connect.CodeResourceExhausted, codeOf(err))
 		testza.AssertNotNil(t, err)
@@ -191,4 +192,35 @@ func TestFrameGuardCountsFragmentedMessages(t *testing.T) {
 		testza.AssertNoError(t, c.scan(whole[:n]))
 		whole = whole[n:]
 	}
+}
+
+// connect-bidi-web starts an RPC for every new stream id on a socket, with no
+// limit; the seam allows one.
+func TestSecondStreamOnASocketIsRefused(t *testing.T) {
+	f := serve(t, session.DefaultConfig(), nil)
+	shared := connectwebsocket.NewTransport(f.url)
+	first := open(t, shared)
+	hello(t, first)
+	second := open(t, shared)
+	_ = second.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
+	msg, err := second.Receive()
+	testza.AssertNil(t, msg.GetWelcome(), "a second stream got a Session")
+	testza.AssertNotNil(t, err)
+	_, err = first.Receive()
+	testza.AssertNotNil(t, err)
+}
+
+// A Session blocked writing to a peer that stopped reading cannot run its
+// heartbeat check; the write deadline ends it instead.
+func TestWritesToAStalledPeerTimeOut(t *testing.T) {
+	old := writeTimeout
+	writeTimeout = 50 * time.Millisecond
+	defer func() { writeTimeout = old }()
+	server, client := net.Pipe()
+	defer client.Close()
+	c := &guardedConn{Conn: server}
+	start := time.Now()
+	_, err := c.Write([]byte("nobody reads this"))
+	testza.AssertNotNil(t, err)
+	testza.AssertTrue(t, time.Since(start) < 2*time.Second)
 }

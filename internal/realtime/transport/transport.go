@@ -23,12 +23,13 @@ import (
 // hard-codes "/websocket" under its base URL.
 const Path = "/websocket"
 
-// frameGuardFactor bounds how much of an oversized client message is read
+// frameGuardSlack bounds how much of an oversized client message is read
 // before the connection is dropped. connect-bidi-web disables the WebSocket
-// read limit and checks ReadMaxBytes only after buffering a whole message;
-// messages up to this multiple of the limit still get a clean
-// resource_exhausted from it, anything larger never reaches memory.
-const frameGuardFactor = 4
+// read limit and checks ReadMaxBytes only after buffering a whole message,
+// and buffers up to 64 messages per stream; the guard keeps each of them
+// within the limit plus envelope overhead. The real client never sends an
+// oversized message (it checks before sending).
+const frameGuardSlack = 64 << 10
 
 // Mount serves server's RPCs over WebSocket at Path on mux. It is mounted on
 // the same mux as everything else, so the server's middleware (CORS,
@@ -47,7 +48,7 @@ func Mount(mux *http.ServeMux, server *connect.Server, allowedOrigins []string) 
 		connectwebsocket.WithCompressors(boundedGzip{limit: realtime.MaxClientMessageBytes}),
 		connectwebsocket.WithAcceptOptions(accept),
 	)
-	limit := int64(realtime.MaxClientMessageBytes) * frameGuardFactor
+	limit := int64(realtime.MaxClientMessageBytes + frameGuardSlack)
 	mux.Handle("GET "+Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(&guardedWriter{ResponseWriter: w, limit: limit}, r)
 	}))
