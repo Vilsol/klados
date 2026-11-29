@@ -43,6 +43,13 @@ function buildKeyCombo(e: KeyboardEvent): string {
   return parts.join("+");
 }
 
+// A focused element inside [data-focus-mode] puts shortcuts in that mode, so
+// readable text (logs, YAML, the detail drawer) keeps its own keys.
+function regionMode(el: Element | null): FocusMode | null {
+  const mode = el?.closest<HTMLElement>("[data-focus-mode]")?.dataset.focusMode;
+  return mode === "editor" || mode === "terminal" ? mode : null;
+}
+
 export class ShortcutStore {
   focusMode = $state<FocusMode>("normal");
   private readonly _shortcuts: ShortcutDef[] = [];
@@ -117,6 +124,7 @@ export class ShortcutStore {
       }
     }
 
+    const mode = this.focusMode === "normal" ? (regionMode(el) ?? "normal") : this.focusMode;
     for (const def of this._shortcuts) {
       const effective = this.getEffectiveKeys(def);
       if (effective === "") {
@@ -127,7 +135,7 @@ export class ShortcutStore {
         continue;
       }
       const modes = def.modes ?? ["normal"];
-      if (!modes.includes(this.focusMode)) {
+      if (!modes.includes(mode)) {
         continue;
       }
       e.preventDefault();

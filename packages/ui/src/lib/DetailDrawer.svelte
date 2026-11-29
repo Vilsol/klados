@@ -4,6 +4,7 @@
   import { X } from 'lucide-svelte'
   import CopyableValue from './CopyableValue.svelte'
   import { confirmDiscardEdits } from './unsavedEdits'
+  import { textRegion } from './textRegion'
 
   let {
     item,
@@ -133,7 +134,7 @@
   </div>
 
   <!-- Detail content -->
-  <div class="flex-1 overflow-hidden">
+  <div class="flex-1 overflow-hidden focus:outline-none" use:textRegion>
     {@render children({ obj, onrefresh: refresh, onupdate: (updated) => { obj = updated } })}
   </div>
 </div>

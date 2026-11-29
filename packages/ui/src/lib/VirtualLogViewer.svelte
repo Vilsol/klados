@@ -4,6 +4,7 @@
   import { untrack } from 'svelte'
   import { AnsiUp } from 'ansi_up'
   import stripAnsi from 'strip-ansi'
+  import { textRegion } from './textRegion'
 
   let { lines, eofReached = false, eofHistory = false, historyLoading = false, droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
     lines: string[]
@@ -523,7 +524,8 @@
     onscroll={onScroll}
     onwheel={onWheel}
     oncopy={onCopy}
-    class="flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark"
+    use:textRegion
+    class="flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
     style:font-size="{fontSize}px"
     class:overflow-x-hidden={wrap}
   >

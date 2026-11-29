@@ -125,6 +125,7 @@
     const extensions = [
       ...baseExtensions(schema ?? null),
       EditorView.editable.of(!readonly),
+      ...(readonly ? [EditorView.contentAttributes.of({ tabindex: '-1' })] : []),
     ]
     // Create new editor before destroying old one so a failed init leaves content intact
     try {
@@ -349,7 +350,7 @@
     {/if}
   </div>
 
-  <div bind:this={container} class="flex-1 overflow-hidden"></div>
+  <div bind:this={container} class="flex-1 overflow-hidden" data-focus-mode="editor"></div>
 </div>
 
 <Dialog.Root bind:open={diffOpen}>
