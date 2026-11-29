@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Module
 
-`github.com/Vilsol/klados` — Go 1.26. Transport is ConnectRPC + a server-streamed event hub (see `proto/klados/v1/`, `internal/server/`); Wails v3 remains only as the desktop window shell.
+`github.com/Vilsol/klados` — Go 1.26. Transport is ConnectRPC (connect-go v2, `connectrpc.com/connect/v2`) + a server-streamed event hub (see `proto/klados/v1/`, `internal/server/`); Wails v3 remains only as the desktop window shell.
 
 ## Monorepo
 
@@ -148,6 +148,10 @@ Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias r
 ### Bindings facade
 
 `frontend/bindings/.../services/*.js` keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
+
+### Connect handlers
+
+`internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`.
 
 ### Frontend (`frontend/src/`)
 
