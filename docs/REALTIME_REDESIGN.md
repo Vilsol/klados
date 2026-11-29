@@ -866,7 +866,16 @@ These change the design; I have not assumed answers.
 - **Question 7:** anchored scrolling while rows churn.
 - **Question 11:** strip Secret `data` and `stringData` values from the server cache.
 
-Questions 8, 9, 10 and 12 are still open.
+**Assumed for tasks 6 to 8 while the owner was away (2026-11-29). NOT yet confirmed by the owner; build them so they are easy to change, and keep this list accurate:**
+
+- **Question 8:** exports contain the real objects, without klados-injected fields.
+- **Question 9:** the Related tab may start namespace-scoped watches for known child kinds on demand, bounded by a small cap and released with the tab.
+- **Question 10:** frontend plugin `ctx.k8s.watch` delivers an initial snapshot and is capped at 2,000 objects.
+- **Question 12:** no per-user identity in cache keys for `klados serve` (it is experimental and has no authentication); leave room to add one.
+- **Rollout:** the new list engine and every consumer moved onto it stay behind the "new list engine" setting, off by default. The existing pipeline (`ResourceStore`, `internal/watcher`, the Hub's watch topics) is not removed or altered until the owner has tried the new path. Task 9 (topics onto the Session, deletion of the old path) is not started.
+- **Setting persistence:** the setting is the config field `experimental.newListEngine` (JSON), so it survives the desktop app's random loopback port; cache budget and grace are `realtime.cacheBudgetBytes` and `realtime.graceSeconds`; user-defined columns are `realtime.userColumns`.
+
+**Contract change approved for task 6 (found by task 4):** `Projector.Project` and `OnReproject` need the cluster context name, because the node enricher reads drain state per (context, node). Task 6 owns this change to `api.go`, the suites and all implementations.
 
 1. **connect-go v2 and the dependency.** Migrating to connect-go v2 is required for any Connect bidi RPC over a WebSocket. Do you accept that? And do you prefer depending on `connect-bidi-web` pinned, or vendoring a fork into the repo from the start?
 2. **Plugin list columns.** May plugin column components switch from receiving the full `resource` to `{value, inputs, ref, ctx}` with an opt-in `needsObject` for visible rows? This breaks existing plugin columns.
