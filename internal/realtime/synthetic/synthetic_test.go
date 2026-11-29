@@ -138,6 +138,11 @@ func TestRenderedPodLooksLikeTheAppendixPod(t *testing.T) {
 	raw, _ := json.Marshal(pod)
 	testza.AssertTrue(t, len(raw) > 7000 && len(raw) < 9000, "pod is %d bytes", len(raw))
 	meta := pod["metadata"].(map[string]any)
+	managed := meta["managedFields"]
+	delete(meta, "managedFields")
+	stripped, _ := json.Marshal(pod)
+	meta["managedFields"] = managed
+	t.Logf("pod %d bytes, %d without managedFields", len(raw), len(stripped))
 	testza.AssertEqual(t, "pod-0000003", meta["name"])
 	testza.AssertEqual(t, c.UID(synthetic.GVRPods, 3), meta["uid"])
 

@@ -32,6 +32,20 @@ run = "buf generate"
 description = "Install pnpm workspace dependencies exactly as locked"
 run = "pnpm install --frozen-lockfile"
 
+# Not part of the gate: drives the whole realtime engine with a synthetic
+# cluster over HTTP and prints memory, sync, churn CPU and latency figures
+# (docs/REALTIME_REDESIGN.md, section 14.2). About 3 minutes in all: 30 s at
+# 100k pods, 40 s for 1M under the default 1 GiB budget (which refuses it as
+# TOO_LARGE), 90 s for 1M in rows-only mode under 2 GiB; up to 4 GB of memory.
+[tasks."load:realtime"]
+description = "Realtime engine load test at 100k and 1M pods (about 3 minutes, not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = [
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=100000",
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000",
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000 -budget=2147483648",
+]
+
 # The CI gate. `mise run ci` runs every check that .github/workflows/ci.yml
 # runs; each step there calls one of the ci:* tasks below. Add
 # --continue-on-error to see every failure instead of stopping at the first.
