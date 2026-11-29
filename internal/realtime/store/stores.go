@@ -19,6 +19,8 @@ import (
 const (
 	DefaultGrace  = 2 * time.Minute
 	DefaultBudget = 1 << 30
+	// DefaultMaxIdle bounds the Stores kept warm with no reference.
+	DefaultMaxIdle = 64
 )
 
 // Config builds Stores. Zero values take the defaults.
@@ -28,6 +30,10 @@ type Config struct {
 	Sources   realtime.SourceFactory
 	// How long an unreferenced Store stays warm (section 5.4).
 	Grace time.Duration
+	// How many unreferenced Stores stay warm at once; past it the least
+	// recently used one stops before its grace ends. Referenced Stores are
+	// never evicted for it, so churn cannot deny anyone a Store.
+	MaxIdle int
 	// Global memory budget across all Stores, in estimated bytes (section
 	// 3.3). Negative disables it.
 	Budget int64
@@ -65,6 +71,9 @@ func New(ctx context.Context, cfg Config) *Stores {
 	}
 	if cfg.Budget == 0 {
 		cfg.Budget = DefaultBudget
+	}
+	if cfg.MaxIdle <= 0 {
+		cfg.MaxIdle = DefaultMaxIdle
 	}
 	if cfg.Workers <= 0 {
 		cfg.Workers = min(runtime.GOMAXPROCS(0), 8)
@@ -182,10 +191,10 @@ func (s *Stores) acquire(key realtime.SourceKey) *Store {
 
 func (s *Stores) release(st *Store) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	st.refs--
 	st.lastUsed = time.Now()
 	if st.refs > 0 || st.removed {
+		s.mu.Unlock()
 		return
 	}
 	// Timers are compared by identity: a release, re-acquire and release
@@ -203,6 +212,35 @@ func (s *Stores) release(st *Store) {
 		st.shutdown()
 	})
 	st.grace = timer
+	evicted := s.trimIdleLocked()
+	s.mu.Unlock()
+	// Shutting down waits for the Source; the releasing Session must not.
+	for _, e := range evicted {
+		go e.shutdown()
+	}
+}
+
+// trimIdleLocked takes the least recently used unreferenced Stores out while
+// more than MaxIdle are warm, and returns them for shutting down after
+// unlocking. Only unreferenced Stores count, so a client churning watches
+// costs other windows at most their warm Stores, never a Store they hold or
+// a new one. Callers hold mu.
+func (s *Stores) trimIdleLocked() []*Store {
+	var idle []*Store
+	for _, st := range s.stores {
+		if st.refs == 0 && !st.removed {
+			idle = append(idle, st)
+		}
+	}
+	if len(idle) <= s.cfg.MaxIdle {
+		return nil
+	}
+	slices.SortFunc(idle, func(a, b *Store) int { return a.lastUsed.Compare(b.lastUsed) })
+	evict := idle[:len(idle)-s.cfg.MaxIdle]
+	for _, st := range evict {
+		s.removeLocked(st)
+	}
+	return evict
 }
 
 // removeLocked takes st out of the map; the caller shuts it down after

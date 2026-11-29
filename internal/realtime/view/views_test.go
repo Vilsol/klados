@@ -111,6 +111,44 @@ func TestFacetTablesAreBounded(t *testing.T) {
 	testza.AssertTrue(t, n <= maxFacetTables, n)
 }
 
+// Each View in its grace holds a family, whose Coverage holds Stores and
+// their API watches, so repeated open-and-release (UpdateView to a new
+// scope) must not keep one per cycle for the whole grace.
+func TestChurnKeepsAtMostMaxIdleViews(t *testing.T) {
+	var views *Views
+	f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		views = NewWithOptions(context.Background(), deps.Stores, deps.Projector, Options{Grace: time.Minute})
+		return views
+	})
+	t.Cleanup(views.Close)
+	held, _ := f.View(realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: []string{"held"}}})
+	for i := range 500 {
+		q := realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: []string{fmt.Sprintf("n%d", i)}}}
+		if i%2 == 1 {
+			q.Filter = realtime.Filter{Terms: []realtime.FilterTerm{{Field: realtime.FilterName, Value: "x"}}}
+		}
+		_, release := f.View(q)
+		release()
+	}
+	views.mu.Lock()
+	idle, families := 0, len(views.families)
+	for _, fam := range views.families {
+		for _, m := range fam.members {
+			if m.refs == 0 {
+				idle++
+			}
+		}
+	}
+	views.mu.Unlock()
+	testza.AssertTrue(t, idle <= DefaultMaxIdle, idle)
+	testza.AssertTrue(t, families <= DefaultMaxIdle+1, families)
+	realtimetest.Eventually(t, "Stores of dropped Views stopped", func() bool { return f.Sources.Running() <= DefaultMaxIdle+1 })
+	src, err := f.Sources.Latest(realtimetest.Key("held"))
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, src.Stopped(), "churn dropped a held View's Store")
+	testza.AssertEqual(t, 0, held.Window(realtime.WindowRequest{Limit: 1}).Total)
+}
+
 func TestFamilyOutlivesItsLastReferenceByTheGrace(t *testing.T) {
 	var views *Views
 	f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {

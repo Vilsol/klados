@@ -291,6 +291,7 @@ The detail page's YAML editor still fetches the full object with `GetResource` (
 - Each subscription holds a reference. Session end (window closed, crashed, socket dropped) releases every reference that Session held. There is no client-side "stop" call to forget.
 - When the count reaches zero, a grace timer starts. Proposed: 2 minutes (today 30 s), so list, detail, back is free. If a subscriber returns within the grace period, the Source is reused with no API traffic.
 - Idle Sources beyond the grace period are stopped. The memory budget can evict idle Sources earlier (least recently used).
+- **Bounded warmth.** At most 64 unreferenced Stores stay warm at once (`store.DefaultMaxIdle`, `store.Config.MaxIdle`), and at most 16 unreferenced Views wait out their 30 s grace (`view.DefaultMaxIdle`); past either bound the one released longest ago stops at once. Only unreferenced ones count, so a client that churns watches or queries costs other windows at most their warm entries (a relist when they come back), never a Store or View they hold or a new one. Without this, 5,000 watch-then-release cycles holding one watch at a time left 5,000 live Stores and API watches for the full grace (review wave 7), and a View in its grace keeps its family's Coverage and therefore its Stores.
 - On cluster disconnect, all Sources of that context stop and their Views report `DISCONNECTED`; rows stay on screen, dimmed. On reconnect, Sources restart and resume from their last resource version if the server still has it, otherwise they relist, and `Replace` reconciles.
 - Grace timers are compared by identity, not by "is a timer set" (the audit found a race in today's version, `manager.go:327-338`).
 
@@ -761,7 +762,7 @@ Export runs on the server, from the Store, for the current query. On desktop the
 - **Isolation between windows.** Each window and pop-out has its own Session. Views, object watches and topic subscriptions belong to a Session and die with it. Sources and Stores are shared, with reference counts. No client call can affect another client's subscriptions; today's global `StopWatch` has no equivalent.
 - **Publish.** Clients may publish only `panel:*` topics (pop-out coordination). Server-originated topics can no longer be forged.
 - **Plugins.** Plugin code never runs on the ingest path or a Session writer. It sees objects only through permission-checked APIs, with explicit cluster context.
-- **Limits** per Session (section 7.7) bound what one client can make the server hold.
+- **Limits** per Session (section 7.7) bound what one client can make the server hold at a time; what it leaves behind is bounded process-wide (warm Stores and Views, section 5.4), and one query starts at most 32 namespace-scoped watches (section 5.2).
 - **Not addressed here:** authentication for `klados serve` (audit C1) and per-user RBAC. If `serve` later gains per-user identities with impersonation, Source keys must include the identity, because two users may see different objects (question 12).
 
 ---

@@ -132,6 +132,21 @@ func (s *Sources) Keys() []realtime.SourceKey {
 	return keys
 }
 
+// Running is how many Sources are running now, over every key.
+func (s *Sources) Running() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, list := range s.started {
+		for _, src := range list {
+			if !src.Stopped() {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // Latest waits up to 5 s for a Source for key to be running and returns the
 // most recent one.
 func (s *Sources) Latest(key realtime.SourceKey) (*Source, error) {

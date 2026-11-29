@@ -123,7 +123,9 @@ type ListAccess struct {
 type Stores interface {
 	// Acquire returns the Store for exactly key, starting its Source if it is
 	// not running. release drops this reference; when none remain the Source
-	// stops after the grace period unless the key is acquired again.
+	// stops after the grace period unless the key is acquired again. An
+	// implementation may stop an unreferenced Store earlier (a bound on warm
+	// Stores, the memory budget), never a referenced one.
 	// Acquire never waits for the API server.
 	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
 	// Lookup returns the Store for key if it exists (referenced or in its

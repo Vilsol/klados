@@ -49,13 +49,23 @@ type Options struct {
 	// their Store references, for this long, so going back to a list reuses
 	// the index instead of rebuilding it. Zero closes it at once.
 	Grace time.Duration
+	// How many unreferenced Views wait out their grace at once; past it the
+	// one released longest ago closes early. Zero takes DefaultMaxIdle.
+	MaxIdle int
 }
+
+// DefaultMaxIdle bounds the Views kept in their grace. Each holds its family
+// and, through the family's Coverage, Stores and their API watches.
+const DefaultMaxIdle = 16
 
 func New(ctx context.Context, stores realtime.Stores, proj realtime.Projector) *Views {
 	return NewWithOptions(ctx, stores, proj, Options{})
 }
 
 func NewWithOptions(ctx context.Context, stores realtime.Stores, proj realtime.Projector, opts Options) *Views {
+	if opts.MaxIdle <= 0 {
+		opts.MaxIdle = DefaultMaxIdle
+	}
 	return &Views{ctx: ctx, stores: stores, proj: proj, opts: opts, families: map[string]*family{}}
 }
 
@@ -189,8 +199,10 @@ func (v *Views) release(fam *family, m *member) {
 			v.drop(fam, m)
 		})
 		m.idle = timer
+		m.idleSince = time.Now()
 		v.mu.Unlock()
 		fam.poke()
+		v.trimIdle()
 		return
 	}
 	if m.refs > 0 {
@@ -199,6 +211,35 @@ func (v *Views) release(fam *family, m *member) {
 		return
 	}
 	v.drop(fam, m)
+}
+
+// trimIdle closes the Views released longest ago while more than MaxIdle wait
+// out their grace. Only unreferenced Views count, so churn never closes a
+// View someone holds.
+func (v *Views) trimIdle() {
+	for {
+		v.mu.Lock()
+		var oldest *member
+		n := 0
+		for _, fam := range v.families {
+			for _, m := range fam.members {
+				if m.idle == nil {
+					continue
+				}
+				n++
+				if oldest == nil || m.idleSince.Before(oldest.idleSince) {
+					oldest = m
+				}
+			}
+		}
+		if n <= v.opts.MaxIdle {
+			v.mu.Unlock()
+			return
+		}
+		oldest.idle.Stop()
+		oldest.idle = nil
+		v.drop(oldest.fam, oldest)
+	}
 }
 
 // drop removes an unreferenced member, and its family when nothing else is

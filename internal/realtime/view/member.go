@@ -22,8 +22,9 @@ type member struct {
 	releaseReq func()
 
 	// Guarded by Views.mu. idle runs while refs is zero within the grace.
-	refs int
-	idle *time.Timer
+	refs      int
+	idle      *time.Timer
+	idleSince time.Time
 
 	// Owned by the family goroutine.
 	celCheck bool
