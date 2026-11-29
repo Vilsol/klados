@@ -2,7 +2,7 @@ import ClusterList from "./ClusterList.svelte";
 import ClusterOverview from "./ClusterOverview.svelte";
 import ResourceListRoute from "./ResourceListRoute.svelte";
 import ResourceDetailRoute from "./ResourceDetailRoute.svelte";
-import EventStreamPage from "./EventStreamPage.svelte";
+import EventStreamRoute from "./EventStreamRoute.svelte";
 import PluginManagement from "./PluginManagement.svelte";
 import PortForwardPage from "./portforwards/PortForwardPage.svelte";
 import SettingsPage from "./settings/SettingsPage.svelte";
@@ -15,7 +15,7 @@ export const routes = {
   "/settings": SettingsPage,
   "/settings/*wild": SettingsPage,
   [routePatterns.detail]: ResourceDetailRoute,
-  [routePatterns.events]: EventStreamPage,
+  [routePatterns.events]: EventStreamRoute,
   [routePatterns.portForwards]: PortForwardPage,
   [routePatterns.list]: ResourceListRoute,
   [routePatterns.cluster]: ClusterOverview,
