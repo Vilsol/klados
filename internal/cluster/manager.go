@@ -344,7 +344,11 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 
 	restCfg.WarningHandler = FilteredWarningHandler
 
-	if m.config != nil && m.config.InsecureSkipTLSVerify {
+	var insecure bool
+	if m.config != nil {
+		m.config.Read(func(c *config.Config) { insecure = c.InsecureSkipTLSVerify })
+	}
+	if insecure {
 		restCfg.TLSClientConfig.Insecure = true
 		restCfg.TLSClientConfig.CAFile = ""
 		restCfg.TLSClientConfig.CAData = nil
@@ -459,9 +463,11 @@ func (m *Manager) Activate(ctx context.Context, contextName string) error {
 
 		var manualURL string
 		if m.config != nil {
-			if mc, ok := m.config.Metrics[contextName]; ok && mc != nil {
-				manualURL = mc.PrometheusURL
-			}
+			m.config.Read(func(c *config.Config) {
+				if mc, ok := c.Metrics[contextName]; ok && mc != nil {
+					manualURL = mc.PrometheusURL
+				}
+			})
 		}
 		if promURL, found := metrics.DetectPrometheus(m.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, manualURL); found {
 			cap.HasPrometheus = true

@@ -56,7 +56,11 @@ func (h *ConfigHandler) SetContextualAutocomplete(ctx context.Context, req *klad
 }
 
 func (h *ConfigHandler) GetConfig(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.GetConfig())
+	cfg, err := h.svc.GetConfig()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return jsonResponse(cfg)
 }
 
 func (h *ConfigHandler) GetResolvedPrefs(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {

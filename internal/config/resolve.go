@@ -1,5 +1,10 @@
 package config
 
+import (
+	"maps"
+	"slices"
+)
+
 type ResolvedPrefs struct {
 	Theme                  string                     `json:"theme"`
 	AccentColor            string                     `json:"accentColor"`
@@ -83,8 +88,7 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 		if r.ColumnPrefs == nil {
 			r.ColumnPrefs = make(map[string]*GVRColumnPrefs)
 		}
-		cp := *prefs
-		r.ColumnPrefs[gvr] = &cp
+		r.ColumnPrefs[gvr] = prefs.Clone()
 	}
 	if cluster.VolumeBrowser != nil {
 		mergeVolumeBrowser(&r.VolumeBrowser, cluster.VolumeBrowser)
@@ -93,10 +97,68 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 		if r.SavedFilters == nil {
 			r.SavedFilters = make(map[string][]SavedFilter)
 		}
-		r.SavedFilters[gvr] = append(r.SavedFilters[gvr], filters...)
+		r.SavedFilters[gvr] = append(r.SavedFilters[gvr], CloneSavedFilters(filters)...)
 	}
 
 	return r
+}
+
+func (p *GVRColumnPrefs) Clone() *GVRColumnPrefs {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.Columns = maps.Clone(p.Columns)
+	cp.Order = slices.Clone(p.Order)
+	if p.Sort != nil {
+		s := *p.Sort
+		cp.Sort = &s
+	}
+	cp.Pinned = slices.Clone(p.Pinned)
+	cp.KnownColumns = slices.Clone(p.KnownColumns)
+	return &cp
+}
+
+func CloneSavedFilters(fs []SavedFilter) []SavedFilter {
+	if fs == nil {
+		return nil
+	}
+	out := make([]SavedFilter, len(fs))
+	for i, f := range fs {
+		out[i] = f
+		out[i].Labels = copyStringMap(f.Labels)
+		out[i].Annotations = copyStringMap(f.Annotations)
+	}
+	return out
+}
+
+func (p *ClusterPrefs) Clone() *ClusterPrefs {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.ReadOnly = cloneBoolPtr(p.ReadOnly)
+	cp.CompactRows = cloneBoolPtr(p.CompactRows)
+	if p.AccentColor != nil {
+		s := *p.AccentColor
+		cp.AccentColor = &s
+	}
+	if p.DisplayName != nil {
+		s := *p.DisplayName
+		cp.DisplayName = &s
+	}
+	if p.Metrics != nil {
+		m := *p.Metrics
+		cp.Metrics = &m
+	}
+	cp.ColumnPrefs = copyColumnPrefs(p.ColumnPrefs)
+	cp.FavoriteNS = slices.Clone(p.FavoriteNS)
+	cp.SavedFilters = copySavedFilters(p.SavedFilters)
+	if p.VolumeBrowser != nil {
+		vb := cloneVolumeBrowser(*p.VolumeBrowser)
+		cp.VolumeBrowser = &vb
+	}
+	return &cp
 }
 
 func copyStringMap(m map[string]string) map[string]string {
@@ -116,9 +178,7 @@ func copySavedFilters(m map[string][]SavedFilter) map[string][]SavedFilter {
 	}
 	out := make(map[string][]SavedFilter, len(m))
 	for k, v := range m {
-		cp := make([]SavedFilter, len(v))
-		copy(cp, v)
-		out[k] = cp
+		out[k] = CloneSavedFilters(v)
 	}
 	return out
 }
@@ -213,8 +273,7 @@ func copyColumnPrefs(m map[string]*GVRColumnPrefs) map[string]*GVRColumnPrefs {
 	}
 	out := make(map[string]*GVRColumnPrefs, len(m))
 	for k, v := range m {
-		cp := *v
-		out[k] = &cp
+		out[k] = v.Clone()
 	}
 	return out
 }

@@ -96,7 +96,9 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 
 	// Restore persisted disabled state.
-	for _, name := range s.appService.Config().DisabledPlugins {
+	var disabled []string
+	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
+	for _, name := range disabled {
 		if err := s.unloadPlugin(name, true); err != nil {
 			slox.Warn(ctx, "plugin disable restore failed", "plugin", name, "error", err)
 		}
@@ -202,8 +204,12 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 // Returns immediately; errors are emitted as plugin:error events.
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
 	slox.Info(s.ctx, "[wasm-cmd] InvokeCommand called", "plugin", pluginName, "command", commandID)
-	if s.appService != nil && s.appService.config != nil && s.appService.config.ReadOnly {
-		return fmt.Errorf("app is in read-only mode")
+	if s.appService != nil && s.appService.config != nil {
+		var readOnly bool
+		s.appService.config.Read(func(c *config.Config) { readOnly = c.ReadOnly })
+		if readOnly {
+			return fmt.Errorf("app is in read-only mode")
+		}
 	}
 	rt, ok := s.runtimes[pluginName]
 	if !ok {
@@ -639,7 +645,8 @@ func (s *PluginService) InstallPlugin(path string) error {
 
 	if strings.HasPrefix(path, "oci://") {
 		host := strings.SplitN(strings.TrimPrefix(path, "oci://"), "/", 2)[0]
-		insecure := slices.Contains(s.appService.Config().InsecureRegistries, host)
+		var insecure bool
+		s.appService.Config().Read(func(c *config.Config) { insecure = slices.Contains(c.InsecureRegistries, host) })
 		pullFn := s.pullFn
 		if pullFn == nil {
 			pullFn = plugin.PullFromRegistry

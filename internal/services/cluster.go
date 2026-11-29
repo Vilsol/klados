@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -167,18 +168,16 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("cannot read file: %w", err)
 	}
-	cfg := c.appService.Config()
-	if err := cfg.Update(func(cfg *config.Config) {
-		for _, p := range cfg.KubeconfigPaths {
-			if p == path {
-				return
-			}
+	var paths []string
+	if err := c.appService.Config().Update(func(cfg *config.Config) {
+		if !slices.Contains(cfg.KubeconfigPaths, path) {
+			cfg.KubeconfigPaths = append(cfg.KubeconfigPaths, path)
 		}
-		cfg.KubeconfigPaths = append(cfg.KubeconfigPaths, path)
+		paths = slices.Clone(cfg.KubeconfigPaths)
 	}); err != nil {
 		return nil, err
 	}
-	if err := c.manager().LoadKubeconfigs(cfg.KubeconfigPaths); err != nil {
+	if err := c.manager().LoadKubeconfigs(paths); err != nil {
 		return nil, err
 	}
 	return c.manager().ListContexts(), nil
@@ -329,6 +328,7 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	}
 
 	cfg := c.appService.Config()
+	var paths []string
 	if err := cfg.Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
 		for _, p := range cfg.KubeconfigPaths {
@@ -337,11 +337,12 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 			}
 		}
 		cfg.KubeconfigPaths = append([]string(nil), filtered...)
+		paths = slices.Clone(cfg.KubeconfigPaths)
 	}); err != nil {
 		return nil, err
 	}
 
-	if err := c.manager().LoadKubeconfigs(cfg.KubeconfigPaths); err != nil {
+	if err := c.manager().LoadKubeconfigs(paths); err != nil {
 		return nil, err
 	}
 

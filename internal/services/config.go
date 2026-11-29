@@ -26,7 +26,9 @@ func (c *ConfigService) SetAppService(appSvc *AppService) {
 }
 
 func (c *ConfigService) GetTheme() string {
-	return c.config.Theme
+	var v string
+	c.config.Read(func(cfg *config.Config) { v = cfg.Theme })
+	return v
 }
 
 func (c *ConfigService) SetTheme(theme string) error {
@@ -42,7 +44,9 @@ func (c *ConfigService) SetTheme(theme string) error {
 }
 
 func (c *ConfigService) GetTerminalWebGL() bool {
-	return c.config.TerminalWebGL
+	var v bool
+	c.config.Read(func(cfg *config.Config) { v = cfg.TerminalWebGL })
+	return v
 }
 
 func (c *ConfigService) SetTerminalWebGL(enabled bool) error {
@@ -52,7 +56,9 @@ func (c *ConfigService) SetTerminalWebGL(enabled bool) error {
 }
 
 func (c *ConfigService) GetInsecureSkipTLSVerify() bool {
-	return c.config.InsecureSkipTLSVerify
+	var v bool
+	c.config.Read(func(cfg *config.Config) { v = cfg.InsecureSkipTLSVerify })
+	return v
 }
 
 func (c *ConfigService) SetInsecureSkipTLSVerify(skip bool) error {
@@ -62,10 +68,9 @@ func (c *ConfigService) SetInsecureSkipTLSVerify(skip bool) error {
 }
 
 func (c *ConfigService) GetColumnPrefs(gvr string) *config.GVRColumnPrefs {
-	if c.config.ColumnPrefs == nil {
-		return nil
-	}
-	return c.config.ColumnPrefs[gvr]
+	var result *config.GVRColumnPrefs
+	c.config.Read(func(cfg *config.Config) { result = cfg.ColumnPrefs[gvr].Clone() })
+	return result
 }
 
 func (c *ConfigService) SetColumnPrefs(gvr string, prefs *config.GVRColumnPrefs) error {
@@ -84,7 +89,9 @@ func (c *ConfigService) DeleteColumnPrefs(gvr string) error {
 }
 
 func (c *ConfigService) GetCompactRows() bool {
-	return c.config.CompactRows
+	var v bool
+	c.config.Read(func(cfg *config.Config) { v = cfg.CompactRows })
+	return v
 }
 
 func (c *ConfigService) SetCompactRows(compact bool) error {
@@ -99,8 +106,8 @@ func (c *ConfigService) SetContextualAutocomplete(enabled bool) error {
 	})
 }
 
-func (c *ConfigService) GetConfig() *config.Config {
-	return c.config
+func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
+	return c.config.Snapshot()
 }
 
 func (c *ConfigService) Startup(_ context.Context) error {
@@ -188,7 +195,7 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 	var result *config.ClusterPrefs
 	c.config.Read(func(cfg *config.Config) {
 		if cfg.Clusters != nil {
-			result = cfg.Clusters[ctxName]
+			result = cfg.Clusters[ctxName].Clone()
 		}
 	})
 	return result
@@ -213,7 +220,7 @@ func (c *ConfigService) GetSavedFilters(gvr string) []config.SavedFilter {
 	var result []config.SavedFilter
 	c.config.Read(func(cfg *config.Config) {
 		if cfg.SavedFilters != nil {
-			result = cfg.SavedFilters[gvr]
+			result = config.CloneSavedFilters(cfg.SavedFilters[gvr])
 		}
 	})
 	return result

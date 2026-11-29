@@ -226,3 +226,21 @@ func (c *Config) Read(fn func(*Config)) {
 	fn(c)
 	c.mu.Unlock()
 }
+
+// Snapshot is a deep copy of a Config for readers. It has none of Config's
+// methods, so it can never be saved over the real file.
+type Snapshot Config
+
+func (c *Config) Snapshot() (*Snapshot, error) {
+	c.mu.Lock()
+	data, err := json.Marshal(c)
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{}
+	if err := json.Unmarshal(data, snap); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}

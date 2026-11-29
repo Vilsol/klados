@@ -85,16 +85,16 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString())
 
-	if err := a.clusterMgr.LoadKubeconfigs(a.config.KubeconfigPaths); err != nil {
-		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
-	}
-
-	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
+	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
+		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
+	}
+
+	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
