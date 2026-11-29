@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 )
 
 var errOverflow = errors.New("event subscriber overflowed; resubscribe and re-list")
@@ -42,7 +43,7 @@ func (e *EventHandler) Publish(
 func (e *EventHandler) Subscribe(
 	ctx context.Context,
 	req *kladosv1.SubscribeRequest,
-	stream *connect.ServerStream[kladosv1.EventBatch],
+	stream kladosv1connect.EventServiceSubscribeServerStream,
 ) error {
 	topics := req.GetTopics()
 	if len(topics) == 0 {

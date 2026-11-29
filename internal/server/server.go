@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/Vilsol/slox"
 	"github.com/gorilla/websocket"
 	"golang.org/x/net/http2"
@@ -186,24 +188,27 @@ func (s *Server) Stop() error {
 }
 
 func (s *Server) registerConnect(mux *http.ServeMux) {
-	register := func(pattern string, handler http.Handler) {
-		mux.Handle(pattern, handler)
-	}
-	register(kladosv1connect.NewEventServiceHandler(NewEventHandler(s.hub)))
-	register(kladosv1connect.NewAppServiceHandler(NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop)))
-	register(kladosv1connect.NewWindowServiceHandler(NewWindowHandler(s.opts.Desktop)))
-	register(kladosv1connect.NewClusterServiceHandler(NewClusterHandler(s.deps.Cluster)))
-	register(kladosv1connect.NewConfigServiceHandler(NewConfigHandler(s.deps.Config)))
-	register(kladosv1connect.NewResourceServiceHandler(NewResourceHandler(s.deps.Resource)))
-	register(kladosv1connect.NewSchemaServiceHandler(NewSchemaHandler(s.deps.Schema)))
-	register(kladosv1connect.NewLogServiceHandler(NewLogHandler(s.deps.Log)))
-	register(kladosv1connect.NewExecServiceHandler(NewExecHandler(s.deps.Exec)))
-	register(kladosv1connect.NewPortForwardServiceHandler(NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding)))
-	register(kladosv1connect.NewVolumeBrowserServiceHandler(NewVolumeBrowserHandler(s.deps.VolumeBrowser)))
-	register(kladosv1connect.NewDrainServiceHandler(NewDrainHandler(s.deps.Drain)))
-	register(kladosv1connect.NewMetricsServiceHandler(NewMetricsHandler(s.deps.Metrics)))
-	register(kladosv1connect.NewPluginServiceHandler(NewPluginHandler(s.deps.Plugin)))
-	register(kladosv1connect.NewHelmServiceHandler(NewHelmHandler(s.deps.Helm)))
+	connecthttp.Mount(mux, s.connectServer(), connecthttp.WithReadMaxBytes(0))
+}
+
+func (s *Server) connectServer() *connect.Server {
+	server := connect.NewServer()
+	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
+	kladosv1connect.RegisterAppServiceHandler(server, NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop))
+	kladosv1connect.RegisterWindowServiceHandler(server, NewWindowHandler(s.opts.Desktop))
+	kladosv1connect.RegisterClusterServiceHandler(server, NewClusterHandler(s.deps.Cluster))
+	kladosv1connect.RegisterConfigServiceHandler(server, NewConfigHandler(s.deps.Config))
+	kladosv1connect.RegisterResourceServiceHandler(server, NewResourceHandler(s.deps.Resource))
+	kladosv1connect.RegisterSchemaServiceHandler(server, NewSchemaHandler(s.deps.Schema))
+	kladosv1connect.RegisterLogServiceHandler(server, NewLogHandler(s.deps.Log))
+	kladosv1connect.RegisterExecServiceHandler(server, NewExecHandler(s.deps.Exec))
+	kladosv1connect.RegisterPortForwardServiceHandler(server, NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding))
+	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser))
+	kladosv1connect.RegisterDrainServiceHandler(server, NewDrainHandler(s.deps.Drain))
+	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
+	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))
+	kladosv1connect.RegisterHelmServiceHandler(server, NewHelmHandler(s.deps.Helm))
+	return server
 }
 
 func (s *Server) registerStreams(mux *http.ServeMux) {

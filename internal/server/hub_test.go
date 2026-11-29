@@ -135,15 +135,17 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	testza.AssertEqual(t, `"disconnected"`, string(published.Events[0].PayloadJson))
 }
 
-func receiveNonEmpty(t *testing.T, stream *connect.ServerStreamForClient[kladosv1.EventBatch]) *kladosv1.EventBatch {
+func receiveNonEmpty(t *testing.T, stream kladosv1connect.EventServiceSubscribeClientStream) *kladosv1.EventBatch {
 	t.Helper()
-	for stream.Receive() {
-		if len(stream.Msg().Events) > 0 {
-			return stream.Msg()
+	for {
+		batch, err := stream.Receive()
+		if err != nil {
+			t.Fatalf("stream ended before a non-empty batch: %v", err)
+		}
+		if len(batch.Events) > 0 {
+			return batch
 		}
 	}
-	t.Fatalf("stream ended before a non-empty batch: %v", stream.Err())
-	return nil
 }
 
 func waitFor(timeout time.Duration, cond func() bool) error {
