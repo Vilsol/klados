@@ -54,7 +54,7 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	// current column set is not even queued. The committer repeats the check
 	// for objects that raced through.
 	if rv := obj.GetResourceVersion(); rv != "" {
-		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) {
+		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
 			return
 		}
 	}

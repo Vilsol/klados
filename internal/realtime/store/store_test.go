@@ -128,6 +128,27 @@ func TestBudgetSwitchesToRowsOnly(t *testing.T) {
 	})
 }
 
+func TestRowsOnlyStoreGetsItsObjectsBackWhenTheBudgetFrees(t *testing.T) {
+	f, s := fixture(t, store.Config{Budget: -1})
+	key := realtimetest.Key("a")
+	st, _ := f.Acquire(key)
+	load(f, key, 30, 2000)
+	full := st.(*store.Store).Bytes()
+	s.SetBudget(full / 2)
+	realtimetest.Eventually(t, "rows-only", func() bool { return st.(*store.Store).RowsOnly() && st.Get("a-u0").Object == nil })
+
+	s.SetBudget(full)
+	realtimetest.Never(t, "restored without headroom", 50*time.Millisecond, func() bool { return !st.(*store.Store).RowsOnly() })
+	s.SetBudget(4 * full)
+	realtimetest.Eventually(t, "relisted for its objects", func() bool { return f.Sources.Started(key) == 2 })
+	testza.AssertFalse(t, st.(*store.Store).RowsOnly())
+	load(f, key, 30, 2000)
+	realtimetest.Eventually(t, "objects back for unchanged records", func() bool {
+		return st.Get("a-u0").Object != nil && st.Get("a-u29").Object != nil
+	})
+	testza.AssertEqual(t, 30, st.(*store.Store).Len())
+}
+
 func TestBudgetRefusesNewestStoreAndRetriesWhenFreed(t *testing.T) {
 	f, s := fixture(t, store.Config{Budget: -1, Grace: 50 * time.Millisecond})
 	a, b := realtimetest.Key("a"), realtimetest.Key("b")
