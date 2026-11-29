@@ -40,7 +40,7 @@ func PluginKey(name string) string {
 
 // EnrichRuntime is the part of WasmRuntime PluginEnricher uses.
 type EnrichRuntime interface {
-	Enrich(ctx context.Context, contextName, gvr string, object []byte) ([]byte, error)
+	EnrichThen(ctx context.Context, contextName, gvr string, object []byte, then func(out []byte, err error)) ([]byte, error)
 	State() (active bool, reason string)
 }
 
@@ -48,9 +48,12 @@ type EnrichRuntime interface {
 // (resource.Enricher), which still calls enrichers per object on list and
 // watch. It goes through the plugin's executor like every other call, so a
 // looping guest is stopped at its deadline and degrades the plugin, after
-// which it is skipped; it waits at most Wait for the executor, and caches
-// output by uid and resourceVersion so a relist does not call the guest
-// again. The output is written to plugins.<key>, never merged into the object.
+// which it is skipped. It waits at most Wait for the executor; a call that
+// finishes later still fills the cache (by uid and resourceVersion), so the
+// object's next list or watch event has the output without calling the
+// guest again. The old path has no way to push it sooner: until then the
+// plugin's cells of that object are blank. The output is written to
+// plugins.<key>, never merged into the object.
 type PluginEnricher struct {
 	Runtime    EnrichRuntime
 	GVR        string
@@ -103,19 +106,29 @@ func (e *PluginEnricher) Enrich(contextName string, obj *unstructured.Unstructur
 	}
 	callCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	out, err := e.Runtime.Enrich(callCtx, contextName, e.GVR, objJSON)
+	out, err := e.Runtime.EnrichThen(callCtx, contextName, e.GVR, objJSON, func(out []byte, err error) {
+		if err != nil {
+			return
+		}
+		value, err := decodeOutput(out)
+		if err != nil {
+			slox.Warn(ctx, "plugin enricher: output does not decode", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
+			return
+		}
+		e.store(uid, rv, value)
+	})
 	if err != nil {
 		if !errors.Is(err, ErrDegraded) && !errors.Is(err, ErrClosed) {
 			slox.Debug(ctx, "plugin enricher: call failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
 		}
 		return nil
 	}
-	value, err := decodeOutput(out)
-	if err != nil {
-		slox.Warn(ctx, "plugin enricher: output does not decode", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
-		return nil
+	value, ok := e.cached(uid, rv)
+	if !ok {
+		if value, err = decodeOutput(out); err != nil {
+			return nil
+		}
 	}
-	e.store(uid, rv, value)
 	setPluginOutput(obj.Object, PluginKey(e.PluginName), value)
 	return nil
 }

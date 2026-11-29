@@ -27,10 +27,27 @@ type fakeRuntime struct {
 	err    error
 	calls  atomic.Int64
 	active bool
+	// The call finishes after delay, whether or not the caller still waits.
+	delay time.Duration
 }
 
-func (f *fakeRuntime) Enrich(context.Context, string, string, []byte) ([]byte, error) {
+func (f *fakeRuntime) EnrichThen(ctx context.Context, _, _ string, _ []byte, then func([]byte, error)) ([]byte, error) {
 	f.calls.Add(1)
+	if f.delay > 0 {
+		done := make(chan struct{})
+		go func() {
+			time.Sleep(f.delay)
+			then(f.result, f.err)
+			close(done)
+		}()
+		select {
+		case <-done:
+			return f.result, f.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	then(f.result, f.err)
 	return f.result, f.err
 }
 
@@ -63,6 +80,22 @@ func TestPluginEnricherCachesByResourceVersion(t *testing.T) {
 	changed.SetResourceVersion("8")
 	testza.AssertNoError(t, e.Enrich("", changed))
 	testza.AssertEqual(t, int64(2), rt.calls.Load())
+}
+
+// When the wait expires the object goes out without the plugin's output;
+// the late result is cached, so the object's next event carries it.
+func TestPluginEnricherLateResultFillsTheCache(t *testing.T) {
+	rt := &fakeRuntime{result: []byte(`{"a":1}`), active: true, delay: 100 * time.Millisecond}
+	e := newEnricher(rt)
+	e.Wait = 20 * time.Millisecond
+	obj := pod()
+	testza.AssertNoError(t, e.Enrich("", obj))
+	testza.AssertNil(t, obj.Object["plugins"])
+	time.Sleep(200 * time.Millisecond)
+	next := pod()
+	testza.AssertNoError(t, e.Enrich("", next))
+	testza.AssertEqual(t, map[string]any{"certManager": map[string]any{"a": int64(1)}}, next.Object["plugins"])
+	testza.AssertEqual(t, int64(1), rt.calls.Load())
 }
 
 func TestPluginEnricherFailureLeavesObjectAlone(t *testing.T) {

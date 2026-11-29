@@ -280,7 +280,7 @@ A plugin receives objects only for the GVRs in `extensions.enrichers.gvrs` it ho
 
 Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 12-core machine): about 0.2 ms per call for a tiny object and **1.1 to 1.2 ms per call for a 5 KB pod**, almost all of it the guest's own JSON decoding; a backfill of **100,000 pods takes about 107 s** for one plugin, while the built-in cells are visible after 0.4 s. Keep enricher output small and the work per object cheap.
 
-**Old list path** (the default until the new list engine is switched on). The list and watch RPCs still run enrichers inline per object. The plugin enricher goes through the same executor: a call waits at most 600 ms for it, a looping guest is stopped at its deadline and degrades the plugin (after which it is skipped), and output is cached by UID and resourceVersion so a relist does not call the guest again. The output is written into the object as `plugins.<pluginKey>`, the same place as on the new path, so the same column expressions work on both. Expressions that are plain dot paths (`plugins.nodeAnnotator.taintCount`) work on the old path; full CEL expressions there only see `metadata`, `spec`, `status` and `type`.
+**Old list path** (the default until the new list engine is switched on). The list and watch RPCs still run enrichers inline per object. The plugin enricher goes through the same executor: a list waits at most 600 ms per object for it, a looping guest is stopped at its deadline and degrades the plugin (after which it is skipped), and output is cached by UID and resourceVersion so a relist does not call the guest again. The output is written into the object as `plugins.<pluginKey>`, the same place as on the new path, so the same column expressions work on both (the old path's CEL binds `plugins` next to `metadata`, `spec`, `status` and `type`). The wait only expires when the executor is busy (several lists of the plugin's kinds at once, or a command running): that object then goes to the list without the plugin's output and its plugin cells are blank. The call still runs and caches its result, so the object's next list or watch event carries it; the old path has no way to push it sooner.
 
 ### Descriptor Registration
 
@@ -561,6 +561,18 @@ examples/
 ```
 
 ---
+
+## Migrating a Plugin to ABI 2
+
+A plugin built before ABI 2 fails at load with "built for an older plugin ABI (version 1); rebuild it with the current klados plugin SDK (ABI 2)" and contributes nothing until it is rebuilt. Plugins without Wasm (descriptors and UI only) are not affected by the ABI. To migrate:
+
+1. **Enricher**: `sdk.RegisterEnricher(gvr, func(req sdk.EnrichRequest) (any, error))` returns only the plugin's own values (for example `{"taintCount": 2}`), not the modified object. Commands take `func(sdk.CommandRequest)`. Build with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` and point `extensions.enrichers.wasm` at that file.
+2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
+3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase). This applies on both list paths.
+4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.
+5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): read `resource.plugins.<key>.<field>` instead of the merged field.
+
+`examples/plugin-node-annotator` was migrated this way.
 
 ## Example Plugin
 

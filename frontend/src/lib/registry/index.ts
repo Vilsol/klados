@@ -358,6 +358,7 @@ export function evalExpr(expr: string, obj: Record<string, unknown>): unknown {
     spec: obj.spec ?? {},
     status: obj.status ?? {},
     type: obj.type ?? "",
+    plugins: obj.plugins ?? {},
   };
   try {
     return evaluate(resolved, ctx) ?? "";
