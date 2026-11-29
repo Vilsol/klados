@@ -1,6 +1,6 @@
 import ClusterList from "./ClusterList.svelte";
 import ClusterOverview from "./ClusterOverview.svelte";
-import ResourceListPage from "./ResourceListPage.svelte";
+import ResourceListRoute from "./ResourceListRoute.svelte";
 import ResourceDetailPage from "./ResourceDetailPage.svelte";
 import EventStreamPage from "./EventStreamPage.svelte";
 import PluginManagement from "./PluginManagement.svelte";
@@ -17,7 +17,7 @@ export const routes = {
   [routePatterns.detail]: ResourceDetailPage,
   [routePatterns.events]: EventStreamPage,
   [routePatterns.portForwards]: PortForwardPage,
-  [routePatterns.list]: ResourceListPage,
+  [routePatterns.list]: ResourceListRoute,
   [routePatterns.cluster]: ClusterOverview,
   "/c/:ctx/*": ClusterOverview,
 };

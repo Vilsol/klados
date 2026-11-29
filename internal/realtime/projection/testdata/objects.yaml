@@ -1,0 +1,391 @@
+# One representative object per built-in kind, as the API server returns it
+# (managedFields already stripped). golden_test.go also derives a bare and an
+# oddly typed variant of each.
+- gvr: core.v1.pods
+  object:
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: web-1
+      namespace: shop
+      uid: pod-uid
+      creationTimestamp: "2026-11-01T10:00:00Z"
+      ownerReferences:
+        - {apiVersion: apps/v1, kind: ReplicaSet, name: web-7d9f, uid: rs-uid, controller: true}
+    spec:
+      nodeName: node-a
+      serviceAccountName: web
+      priority: 0
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+      initContainers:
+        - {name: migrate}
+      containers:
+        - {name: app}
+        - {name: proxy}
+    status:
+      phase: Running
+      podIP: 10.0.0.12
+      qosClass: Burstable
+      initContainerStatuses:
+        - {name: migrate, ready: false, restartCount: 0, state: {terminated: {exitCode: 0, reason: Completed, finishedAt: "2026-11-01T10:00:05Z"}}}
+      containerStatuses:
+        - {name: app, ready: true, started: true, restartCount: 2, state: {running: {startedAt: "2026-11-01T10:00:06Z"}}, lastState: {terminated: {exitCode: 137, reason: OOMKilled}}}
+        - {name: proxy, ready: false, started: false, restartCount: 0, state: {running: {startedAt: "2026-11-01T10:00:06Z"}}}
+- gvr: apps.v1.deployments
+  object:
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web
+      namespace: shop
+      uid: deploy-uid
+      creationTimestamp: "2026-10-01T10:00:00Z"
+      annotations: {deployment.kubernetes.io/revision: "7"}
+    spec:
+      replicas: 3
+      paused: true
+      strategy: {type: RollingUpdate}
+      template: {spec: {serviceAccountName: web}}
+    status: {replicas: 3, readyReplicas: 2, availableReplicas: 2, updatedReplicas: 3}
+- gvr: apps.v1.statefulsets
+  object:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: {name: db, namespace: shop, uid: sts-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      replicas: 3
+      serviceName: db
+      updateStrategy: {type: RollingUpdate}
+      template: {spec: {serviceAccountName: db}}
+    status: {replicas: 3, readyReplicas: 3, availableReplicas: 3, currentReplicas: 3, updatedReplicas: 3}
+- gvr: apps.v1.daemonsets
+  object:
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata: {name: agent, namespace: kube-system, uid: ds-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      updateStrategy: {type: RollingUpdate}
+      template: {spec: {serviceAccountName: agent, nodeSelector: {kubernetes.io/os: linux}}}
+    status: {desiredNumberScheduled: 4, numberReady: 3, numberAvailable: 3}
+- gvr: apps.v1.replicasets
+  object:
+    apiVersion: apps/v1
+    kind: ReplicaSet
+    metadata:
+      name: web-7d9f
+      namespace: shop
+      uid: rs-uid
+      creationTimestamp: "2026-10-01T10:00:00Z"
+      ownerReferences:
+        - {apiVersion: apps/v1, kind: Deployment, name: web, uid: deploy-uid, controller: true}
+    spec: {replicas: 3}
+    status: {replicas: 3, readyReplicas: 2}
+- gvr: batch.v1.jobs
+  object:
+    apiVersion: batch/v1
+    kind: Job
+    metadata: {name: backup-1, namespace: ops, uid: job-uid, creationTimestamp: "2026-11-01T02:00:00Z"}
+    spec: {completions: 1, backoffLimit: 6}
+    status:
+      succeeded: 1
+      startTime: "2026-11-01T02:00:00Z"
+      completionTime: "2026-11-01T02:03:30Z"
+      conditions:
+        - {type: Complete, status: "True"}
+- gvr: batch.v1.cronjobs
+  object:
+    apiVersion: batch/v1
+    kind: CronJob
+    metadata: {name: backup, namespace: ops, uid: cj-uid, creationTimestamp: "2026-09-01T00:00:00Z"}
+    spec: {schedule: "0 2 * * *", suspend: false}
+    status:
+      lastScheduleTime: "2026-11-01T02:00:00Z"
+      active:
+        - {kind: Job, name: backup-1, namespace: ops}
+- gvr: core.v1.services
+  object:
+    apiVersion: v1
+    kind: Service
+    metadata: {name: web, namespace: shop, uid: svc-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      type: LoadBalancer
+      clusterIP: 10.96.0.10
+      ports:
+        - {name: http, port: 80, protocol: TCP, targetPort: 8080}
+    status:
+      loadBalancer: {ingress: [{ip: 203.0.113.7}]}
+- gvr: networking.k8s.io.v1.ingresses
+  object:
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata: {name: web, namespace: shop, uid: ing-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      ingressClassName: nginx
+      defaultBackend: {service: {name: web, port: {number: 80}}}
+      rules:
+        - host: shop.example.com
+- gvr: core.v1.configmaps
+  object:
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: {name: settings, namespace: shop, uid: cm-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    data: {a: "1", b: "2"}
+- gvr: core.v1.secrets
+  object:
+    apiVersion: v1
+    kind: Secret
+    metadata: {name: tls, namespace: shop, uid: secret-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    type: kubernetes.io/tls
+    data: {tls.crt: "", tls.key: ""}
+- gvr: core.v1.persistentvolumes
+  object:
+    apiVersion: v1
+    kind: PersistentVolume
+    metadata: {name: pv-1, uid: pv-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      capacity: {storage: 10Gi}
+      accessModes: [ReadWriteOnce]
+      storageClassName: fast
+      claimRef: {namespace: shop, name: data-db-0}
+    status: {phase: Bound}
+- gvr: core.v1.namespaces
+  object:
+    apiVersion: v1
+    kind: Namespace
+    metadata: {name: shop, uid: ns-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    status: {phase: Active}
+- gvr: core.v1.nodes
+  object:
+    apiVersion: v1
+    kind: Node
+    metadata:
+      name: node-a
+      uid: node-uid
+      creationTimestamp: "2026-01-01T00:00:00Z"
+      labels: {node-role.kubernetes.io/control-plane: ""}
+    spec:
+      unschedulable: true
+      taints:
+        - {key: node-role.kubernetes.io/control-plane, effect: NoSchedule}
+    status:
+      conditions:
+        - {type: Ready, status: "True"}
+        - {type: MemoryPressure, status: "False"}
+      addresses:
+        - {type: InternalIP, address: 192.168.1.10}
+      allocatable: {cpu: "4", memory: 16Gi, pods: "110", ephemeral-storage: 100Gi}
+      nodeInfo: {kubeletVersion: v1.35.0, osImage: Ubuntu, kernelVersion: "6.8", containerRuntimeVersion: containerd://2.0, operatingSystem: linux, architecture: amd64}
+- gvr: apiextensions.k8s.io.v1.customresourcedefinitions
+  object:
+    apiVersion: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    metadata: {name: widgets.example.com, uid: crd-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    spec:
+      group: example.com
+      scope: Namespaced
+      names: {plural: widgets, singular: widget, kind: Widget, shortNames: [wd, wds]}
+      versions:
+        - {name: v1, served: true, storage: true}
+    status:
+      storedVersions: [v1]
+      conditions:
+        - {type: Established, status: "True"}
+- gvr: core.v1.serviceaccounts
+  object:
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata: {name: web, namespace: shop, uid: sa-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    secrets:
+      - {name: web-token}
+- gvr: rbac.authorization.k8s.io.v1.roles
+  object:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: {name: reader, namespace: shop, uid: role-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    rules:
+      - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+- gvr: rbac.authorization.k8s.io.v1.clusterroles
+  object:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata: {name: admin, uid: cr-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    rules:
+      - {apiGroups: ["*"], resources: ["*"], verbs: ["*"]}
+      - {nonResourceURLs: ["*"], verbs: ["*"]}
+- gvr: rbac.authorization.k8s.io.v1.rolebindings
+  object:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: {name: readers, namespace: shop, uid: rb-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: reader}
+    subjects:
+      - {kind: User, name: alice}
+      - {kind: ServiceAccount, name: web, namespace: shop}
+- gvr: rbac.authorization.k8s.io.v1.clusterrolebindings
+  object:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata: {name: admins, uid: crb-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: admin}
+    subjects:
+      - {kind: Group, name: ops}
+- gvr: core.v1.persistentvolumeclaims
+  object:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata: {name: data-db-0, namespace: shop, uid: pvc-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec: {storageClassName: fast, volumeName: pv-1, accessModes: [ReadWriteOnce]}
+    status: {phase: Bound, capacity: {storage: 10Gi}, accessModes: [ReadWriteOnce]}
+- gvr: storage.k8s.io.v1.storageclasses
+  object:
+    apiVersion: storage.k8s.io/v1
+    kind: StorageClass
+    metadata:
+      name: fast
+      uid: sc-uid
+      creationTimestamp: "2026-01-01T00:00:00Z"
+      annotations: {storageclass.kubernetes.io/is-default-class: "true"}
+    provisioner: ebs.csi.aws.com
+    reclaimPolicy: Delete
+    volumeBindingMode: WaitForFirstConsumer
+    allowVolumeExpansion: true
+- gvr: storage.k8s.io.v1.csidrivers
+  object:
+    apiVersion: storage.k8s.io/v1
+    kind: CSIDriver
+    metadata: {name: ebs.csi.aws.com, uid: csi-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    spec: {attachRequired: true, podInfoOnMount: false}
+- gvr: networking.k8s.io.v1.networkpolicies
+  object:
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: deny, namespace: shop, uid: np-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      podSelector: {matchLabels: {app: web}}
+      policyTypes: [Ingress, Egress]
+      ingress:
+        - from: [{podSelector: {}}]
+      egress: []
+- gvr: networking.k8s.io.v1.ingressclasses
+  object:
+    apiVersion: networking.k8s.io/v1
+    kind: IngressClass
+    metadata:
+      name: nginx
+      uid: ic-uid
+      creationTimestamp: "2026-01-01T00:00:00Z"
+      annotations: {ingressclass.kubernetes.io/is-default-class: "true"}
+    spec: {controller: k8s.io/ingress-nginx}
+- gvr: discovery.k8s.io.v1.endpointslices
+  object:
+    apiVersion: discovery.k8s.io/v1
+    kind: EndpointSlice
+    metadata:
+      name: web-abc12
+      namespace: shop
+      uid: eps-uid
+      creationTimestamp: "2026-10-01T10:00:00Z"
+      labels: {kubernetes.io/service-name: web}
+    addressType: IPv4
+    ports:
+      - {name: http, port: 8080, protocol: TCP}
+    endpoints:
+      - {addresses: [10.0.0.12], conditions: {ready: true}}
+      - {addresses: [10.0.0.13], conditions: {ready: false}}
+- gvr: core.v1.resourcequotas
+  object:
+    apiVersion: v1
+    kind: ResourceQuota
+    metadata: {name: quota, namespace: shop, uid: rq-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec: {hard: {pods: "50", requests.cpu: "8"}}
+    status: {hard: {pods: "50", requests.cpu: "8"}, used: {pods: "12", requests.cpu: "3"}}
+- gvr: core.v1.limitranges
+  object:
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: limits, namespace: shop, uid: lr-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      limits:
+        - {type: Container, default: {cpu: 500m}}
+- gvr: autoscaling.v2.horizontalpodautoscalers
+  object:
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata: {name: web, namespace: shop, uid: hpa-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+      minReplicas: 2
+      maxReplicas: 10
+      metrics:
+        - type: Resource
+          resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+    status:
+      currentReplicas: 3
+      currentMetrics:
+        - type: Resource
+          resource: {name: cpu, current: {averageUtilization: 45}}
+- gvr: policy.v1.poddisruptionbudgets
+  object:
+    apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata: {name: web, namespace: shop, uid: pdb-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec:
+      minAvailable: 2
+      maxUnavailable: 50%
+      selector: {matchLabels: {app: web}}
+    status: {disruptionsAllowed: 1, currentHealthy: 3}
+- gvr: coordination.k8s.io.v1.leases
+  object:
+    apiVersion: coordination.k8s.io/v1
+    kind: Lease
+    metadata: {name: leader, namespace: kube-system, uid: lease-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec: {holderIdentity: controller-1, leaseDurationSeconds: 15, renewTime: "2026-11-29T09:59:50.123456Z"}
+- gvr: core.v1.events
+  object:
+    apiVersion: v1
+    kind: Event
+    metadata: {name: web-1.17a, namespace: shop, uid: event-uid, creationTimestamp: "2026-11-29T09:00:00Z"}
+    type: Warning
+    reason: BackOff
+    message: Back-off restarting failed container
+    count: 12
+    firstTimestamp: "2026-11-29T08:00:00Z"
+    lastTimestamp: "2026-11-29T09:00:00Z"
+    source: {component: kubelet}
+    involvedObject: {kind: Pod, name: web-1, namespace: shop, uid: pod-uid}
+- gvr: admissionregistration.k8s.io.v1.mutatingwebhookconfigurations
+  object:
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: MutatingWebhookConfiguration
+    metadata: {name: inject, uid: mwc-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    webhooks:
+      - {name: inject.example.com}
+      - {name: label.example.com}
+- gvr: admissionregistration.k8s.io.v1.validatingwebhookconfigurations
+  object:
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingWebhookConfiguration
+    metadata: {name: policy, uid: vwc-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    webhooks:
+      - {name: policy.example.com}
+- gvr: scheduling.k8s.io.v1.priorityclasses
+  object:
+    apiVersion: scheduling.k8s.io/v1
+    kind: PriorityClass
+    metadata: {name: critical, uid: pc-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    value: 1000000
+    globalDefault: false
+    preemptionPolicy: PreemptLowerPriority
+- gvr: node.k8s.io.v1.runtimeclasses
+  object:
+    apiVersion: node.k8s.io/v1
+    kind: RuntimeClass
+    metadata: {name: gvisor, uid: rc-uid, creationTimestamp: "2026-01-01T00:00:00Z"}
+    handler: runsc
+- gvr: helm.v1.releases
+  object:
+    apiVersion: helm/v1
+    kind: HelmRelease
+    metadata: {name: shop, namespace: shop, uid: helm-uid, creationTimestamp: "2026-10-01T10:00:00Z"}
+    spec: {status: pending-upgrade, revision: 7, chart: shop, chartVersion: 1.2.3, appVersion: "2.0", deployedAt: "2026-11-20T10:00:00Z"}

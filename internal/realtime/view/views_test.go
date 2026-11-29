@@ -1,0 +1,111 @@
+package view
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+)
+
+func fixture(t *testing.T) *realtimetest.ViewsFixture {
+	return realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		return New(context.Background(), deps.Stores, deps.Projector)
+	})
+}
+
+func pods() realtime.Scope { return realtime.Scope{Context: "c", GVR: "core.v1.pods"} }
+
+func TestImplies(t *testing.T) {
+	name := func(v string, neg bool) realtime.FilterTerm {
+		return realtime.FilterTerm{Field: realtime.FilterName, Value: v, Negated: neg}
+	}
+	ns := realtime.FilterTerm{Field: realtime.FilterNamespace, Value: "a"}
+	f := func(terms ...realtime.FilterTerm) realtime.Filter { return realtime.Filter{Terms: terms} }
+	testza.AssertTrue(t, implies(f(name("web", false)), f()))
+	testza.AssertTrue(t, implies(f(name("Web-1", false)), f(name("web", false))))
+	testza.AssertTrue(t, implies(f(name("web", false), ns), f(ns)))
+	testza.AssertFalse(t, implies(f(name("we", false)), f(name("web", false))))
+	testza.AssertFalse(t, implies(f(name("web", true)), f(name("we", true))))
+	testza.AssertFalse(t, implies(f(name("web", false)), f(ns)))
+}
+
+func TestFiltersShareByNormalisedTerms(t *testing.T) {
+	f := fixture(t)
+	a := realtime.FilterTerm{Field: realtime.FilterName, Value: "web"}
+	b := realtime.FilterTerm{Field: realtime.FilterLabel, Value: "app=x"}
+	v1, _ := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{a, b}}})
+	v2, _ := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{b, a, b}}})
+	v3, _ := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{a}}})
+	testza.AssertTrue(t, v1 == v2)
+	testza.AssertFalse(t, v1 == v3)
+}
+
+// A column that appears after the View opened (a plugin loading) is pending
+// for every Record until the Stores backfill it, and the View says so.
+func TestSortColumnAppearingLaterIsSyncing(t *testing.T) {
+	f := fixture(t)
+	f.Acquire(realtimetest.Key(""))
+	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"}, [4]string{"b", "ns", "b", "1"}, [4]string{"c", "ns", "c", "1"})
+	v, _ := f.View(realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n", Descending: true}})
+	realtimetest.Eventually(t, "live", func() bool { return v.Status().State == realtime.StateLive && v.Window(realtime.WindowRequest{}).Total == 3 })
+
+	f.Proj.SetColumns("core.v1.pods", []string{"metadata.name", "gen"})
+	realtimetest.Eventually(t, "unsorted without the column", func() bool {
+		return slices.Equal(uidsOf(v.Window(realtime.WindowRequest{Limit: 10}).Records), []string{"a", "b", "c"})
+	})
+	testza.AssertEqual(t, realtime.StateLive, v.Status().State)
+
+	open := f.Proj.Gate("b")
+	f.Proj.SetColumns("core.v1.pods", []string{"metadata.name", "spec.n", "gen"})
+	realtimetest.Eventually(t, "syncing while b is backfilled", func() bool {
+		st := v.Status()
+		return st.State == realtime.StateSyncing && strings.HasPrefix(st.Message, "computing")
+	})
+	open()
+	realtimetest.Eventually(t, "sorted and live after the backfill", func() bool {
+		return v.Status().State == realtime.StateLive && slices.Equal(uidsOf(v.Window(realtime.WindowRequest{Limit: 10}).Records), []string{"c", "b", "a"})
+	})
+}
+
+func TestWindowEdges(t *testing.T) {
+	f := fixture(t)
+	f.Acquire(realtimetest.Key(""))
+	var objs [][4]string
+	for i := range 30 {
+		objs = append(objs, [4]string{fmt.Sprintf("u%02d", i), "a", fmt.Sprintf("p%02d", i), "1"})
+	}
+	f.Live(realtimetest.Key(""), objs...)
+	v, _ := f.View(realtime.Query{Scope: pods()})
+	realtimetest.Eventually(t, "rows", func() bool { return v.Window(realtime.WindowRequest{}).Total == 30 })
+	testza.AssertLen(t, v.Window(realtime.WindowRequest{Offset: -5, Limit: 3}).Records, 3)
+	testza.AssertLen(t, v.Window(realtime.WindowRequest{Offset: 40, Limit: 3}).Records, 0)
+	testza.AssertLen(t, v.Window(realtime.WindowRequest{Offset: 3, Limit: 0}).Records, 0)
+	keys, total, _ := v.Keys(28, 0)
+	testza.AssertEqual(t, 30, total)
+	testza.AssertEqual(t, []string{"u28", "u29"}, []string{keys[0].UID, keys[1].UID})
+	keys, _, _ = v.Keys(31, 5)
+	testza.AssertLen(t, keys, 0)
+}
+
+func TestFacetTablesAreBounded(t *testing.T) {
+	f := fixture(t)
+	f.Acquire(realtimetest.Key(""))
+	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"})
+	v, _ := f.View(realtime.Query{Scope: pods()})
+	realtimetest.Eventually(t, "rows", func() bool { return v.Window(realtime.WindowRequest{}).Total == 1 })
+	for i := range 3 * maxFacetTables {
+		res := v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetLabelValue, Key: fmt.Sprint("k", i), Limit: 3}, {Kind: realtime.FacetNamespace, Limit: 3}})
+		testza.AssertEqual(t, []realtime.FacetValue{{Value: "ns", Count: 1}}, res[1].Values)
+	}
+	fam := v.(*member).fam
+	fam.mu.RLock()
+	n := len(fam.facets.tables)
+	fam.mu.RUnlock()
+	testza.AssertTrue(t, n <= maxFacetTables, n)
+}

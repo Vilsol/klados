@@ -1,0 +1,565 @@
+<script lang="ts">
+  import {Check, Columns3, Eye, Minus, Trash2} from "lucide-svelte";
+  import {onDestroy, onMount, untrack} from "svelte";
+  import {ConfirmDialog, copyText} from "@klados/ui";
+  import type {Row} from "../../../gen/klados/v1/realtime_pb";
+  import {DeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import ColumnPicker from "$lib/components/ColumnPicker.svelte";
+  import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
+  import SmartSearch from "$lib/components/SmartSearch.svelte";
+  import ViewOptionsMenu from "$lib/components/ViewOptionsMenu.svelte";
+  import Sparkline from "$lib/components/charts/Sparkline.svelte";
+  import type {MetricResult} from "$lib/components/charts/types";
+  import {rowActionsTrack} from "$lib/components/rowActions";
+  import type {Suggestion} from "$lib/search/autocomplete";
+  import type {SearchTerm} from "$lib/search/parser";
+  import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {shortcutStore} from "$lib/stores/shortcuts.svelte";
+  import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
+  import {itemToYaml} from "$lib/utils/yamlClipboard";
+  import type {ControllerCell} from "../cells";
+  import type {RealtimeClient, Scheduler} from "../client";
+  import {realtimeClient} from "../index";
+  import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
+  import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
+  import {ViewSelection} from "../view-selection.svelte";
+  import {type ListQuery, ViewStore} from "../view-store.svelte";
+  import ViewCell from "./ViewCell.svelte";
+  import ViewStatusChip from "./ViewStatusChip.svelte";
+  import ViewTable from "./ViewTable.svelte";
+
+  type K8sObject = Record<string, unknown> & {kind?: string; metadata?: {name?: string; namespace?: string; uid?: string}};
+
+  let {
+    contextName,
+    gvr,
+    namespaces = [],
+    clusterScoped = false,
+    client = realtimeClient(),
+    scheduler,
+    searchDebounceMs = 150,
+    selectedUid = null,
+    onselect,
+    onopenowner,
+    sparklineGvrs = [],
+    sparklineData = {},
+    sparklineColumns = [],
+    onSparklineToggle,
+    restoreOffset = 0,
+    onoffset,
+    scrollCap,
+  }: {
+    contextName: string;
+    gvr: string;
+    namespaces?: string[];
+    clusterScoped?: boolean;
+    client?: RealtimeClient;
+    scheduler?: Pick<Scheduler, "frame">;
+    searchDebounceMs?: number;
+    selectedUid?: string | null;
+    onselect?: (row: Row, fetchObject: () => Promise<K8sObject | undefined>) => void;
+    onopenowner?: (ref: {apiVersion: string; kind: string; name: string; uid: string}, namespace: string) => void;
+    sparklineGvrs?: string[];
+    sparklineData?: Record<string, MetricResult[]>;
+    sparklineColumns?: string[];
+    onSparklineToggle?: (columns: string[]) => void;
+    restoreOffset?: number;
+    onoffset?: (virtualOffset: number) => void;
+    scrollCap?: number;
+  } = $props();
+
+  const POD_OWNER_GVRS = new Set([
+    "apps.v1.deployments",
+    "apps.v1.statefulsets",
+    "apps.v1.daemonsets",
+    "apps.v1.replicasets",
+    "batch.v1.jobs",
+    "batch.v1.cronjobs",
+  ]);
+
+  const store = untrack(() => new ViewStore({client, scheduler}));
+  const columns = new ViewColumns();
+  const selection = new ViewSelection(store);
+  export const view = {store, selection, columns};
+
+  let searchQuery = $state("");
+  let searchTerms = $state<SearchTerm[]>([]);
+  let appliedTerms = $state<FilterTermInit[]>([]);
+  let now = $state(Date.now());
+  let ctxMenu = $state<{x: number; y: number; row: Row} | null>(null);
+  let columnMenuOpen = $state(false);
+  let viewMenuOpen = $state(false);
+  let deleteTarget = $state<{namespace: string; name: string} | null>(null);
+  let confirmOpen = $state(false);
+
+  const canMutate = $derived(clusterStore.canMutate());
+  const isPod = $derived(gvr === "core.v1.pods");
+  const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
+  const canOpenTerminal = $derived(isPod && canMutate);
+  const status = $derived(store.listStatus);
+
+  onMount(() => {
+    const id = setInterval(() => {
+      now = Date.now();
+    }, 1000);
+    return () => clearInterval(id);
+  });
+
+  onMount(() => {
+    void columns.load(gvr);
+  });
+
+  onDestroy(() => store.close());
+
+  $effect(() => {
+    const terms = searchTerms;
+    const t = setTimeout(() => {
+      appliedTerms = filterTerms(terms);
+    }, searchDebounceMs);
+    return () => clearTimeout(t);
+  });
+
+  const columnIds = $derived.by(() => {
+    const ids = columns.visible.map((c) => c.id).sort();
+    if (ids.includes(NAME_COLUMN)) {
+      ids.push(`${NAME_COLUMN}:health`);
+    }
+    return ids;
+  });
+
+  const query = $derived<ListQuery | undefined>(
+    columns.ready
+      ? {
+          context: contextName,
+          gvr,
+          namespaces: clusterScoped ? [] : [...namespaces],
+          terms: appliedTerms,
+          sort: columns.sort,
+          columnIds,
+        }
+      : undefined,
+  );
+
+  $effect(() => {
+    const q = query;
+    if (q) {
+      untrack(() => store.open(q));
+    }
+  });
+
+  $effect(() => {
+    void store.scopeKey;
+    void store.matchKey;
+    untrack(() => selection.sync());
+  });
+
+  function closeOnClick(close: () => void): () => void {
+    const timer = setTimeout(() => window.addEventListener("click", close, {once: true}), 0);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("click", close);
+    };
+  }
+
+  $effect(() => {
+    if (columnMenuOpen) {
+      return closeOnClick(() => {
+        columnMenuOpen = false;
+      });
+    }
+  });
+
+  $effect(() => {
+    if (viewMenuOpen) {
+      return closeOnClick(() => {
+        viewMenuOpen = false;
+      });
+    }
+  });
+
+  $effect(() => {
+    if (!ctxMenu) {
+      return;
+    }
+    const close = () => {
+      ctxMenu = null;
+    };
+    window.addEventListener("click", close, {once: true});
+    return () => window.removeEventListener("click", close);
+  });
+
+  onMount(() => {
+    shortcutStore.register({
+      id: "select-all",
+      keys: "Control+a",
+      description: "Select / deselect all",
+      category: "Resources",
+      action: () => toggleSelectAll(),
+    });
+    shortcutStore.register({
+      id: "copy-resource-names",
+      keys: "Control+Shift+C",
+      description: "Copy selected resource names",
+      category: "Resources",
+      action: () => void copySelectedNames(),
+    });
+    return () => {
+      shortcutStore.unregister("select-all");
+      shortcutStore.unregister("copy-resource-names");
+    };
+  });
+
+  const headerState = $derived(
+    selection.allMatching && selection.count === store.total && store.total > 0 ? "all" : selection.empty ? "none" : "some",
+  );
+
+  function toggleSelectAll() {
+    if (selection.empty) {
+      selection.selectAll();
+    } else {
+      selection.clear();
+    }
+  }
+
+  async function copySelectedNames() {
+    if (selection.empty) {
+      return;
+    }
+    try {
+      const names = (await selection.resolve()).map((k) => k.name).filter(Boolean);
+      if (names.length > 0) {
+        await copyText(names.join("\n"));
+        notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
+      }
+    } catch (e) {
+      notificationStore.push(`Failed to copy names: ${String(e)}`, "error");
+    }
+  }
+
+  async function fetchObject(row: Row): Promise<K8sObject | undefined> {
+    try {
+      const [obj] = await store.fetchObjects([row.rowId]);
+      if (!obj || obj.unavailable || obj.objectJson.length === 0) {
+        notificationStore.push(`${row.name} is no longer available`, "error");
+        return undefined;
+      }
+      return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
+    } catch (e) {
+      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      return undefined;
+    }
+  }
+
+  async function openPanel(row: Row, kind: "yaml" | "logs" | "aggregate-logs" | "terminal", container?: string) {
+    const obj = await fetchObject(row);
+    if (!obj) {
+      return;
+    }
+    bottomPanelStore.addTab({
+      kind,
+      container,
+      resourceKind: typeof obj.kind === "string" ? obj.kind : "",
+      resourceName: row.name,
+      ctxName: contextName,
+      gvr,
+      namespace: row.namespace,
+      name: row.name,
+      obj,
+    });
+  }
+
+  // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
+  // that are superseded while one runs never go out.
+  let facetSeq = 0;
+  let facetInFlight: Promise<unknown> | undefined;
+
+  async function suggest(value: string): Promise<Suggestion[]> {
+    const req = suggestionRequest(value);
+    const seq = ++facetSeq;
+    if ("static" in req) {
+      return req.static;
+    }
+    while (facetInFlight) {
+      await facetInFlight.catch(() => undefined);
+      if (seq !== facetSeq) {
+        return [];
+      }
+    }
+    const pending = store.facets([req.facet]);
+    facetInFlight = pending;
+    try {
+      const [result] = await pending;
+      return facetSuggestions(result);
+    } finally {
+      facetInFlight = undefined;
+    }
+  }
+
+  function requestDelete(row: Row) {
+    deleteTarget = {namespace: row.namespace, name: row.name};
+    confirmOpen = true;
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) {
+      return;
+    }
+    const {namespace, name} = deleteTarget;
+    try {
+      await DeleteResource(contextName, gvr, namespace, name);
+      notificationStore.push(`Deleted ${name}`, "success");
+    } catch (e: unknown) {
+      notificationStore.push(`Failed to delete: ${(e as {message?: string})?.message ?? String(e)}`, "error");
+    }
+    deleteTarget = null;
+  }
+
+  function onOwner(row: Row, ref: ControllerCell) {
+    onopenowner?.({...ref, uid: ""}, row.namespace);
+  }
+
+  function sparklinePoints(name: string, metric: string): {t: number; v: number}[] {
+    return sparklineData[name]?.find((m) => m.name === metric)?.series?.[0]?.points ?? [];
+  }
+
+  const prefixGridCols = $derived(canMutate ? ["36px"] : []);
+  const suffixGridCols = $derived([...sparklineColumns.map(() => "80px"), rowActionsTrack(canMutate ? 1 : 0)]);
+  const hasFilters = $derived(searchTerms.length > 0);
+  const announcement = $derived(store.loaded ? `${store.total.toLocaleString()} ${store.total === 1 ? "item" : "items"}, ${status.label}` : status.label);
+</script>
+
+<ViewTable
+  {store}
+  columns={columns.visible}
+  pinnedIds={columns.pinnedIds()}
+  sort={columns.sort}
+  compact={columns.compact}
+  label="{gvr.split('.').at(-1) ?? gvr} list"
+  emptyMessage={hasFilters ? "No resources match these filters" : "No resources found"}
+  {prefixGridCols}
+  {suffixGridCols}
+  {restoreOffset}
+  {onoffset}
+  {scrollCap}
+  selectedRow={(row) => row.uid === selectedUid}
+  onrowclick={onselect ? (row) => onselect?.(row, () => fetchObject(row)) : undefined}
+  oncontextmenu={(e, row) => { ctxMenu = {x: e.clientX, y: e.clientY, row}; }}
+  ontoggle={canMutate ? (row, index, shift) => { if (shift) { void selection.selectRange(index) } else { selection.toggle(row, index) } } : undefined}
+  onsort={(id, descending) => columns.setSort(id, descending)}
+  onresize={(id, width) => columns.resize(id, width)}
+  onreorder={(ids) => columns.reorder(ids)}
+  onTogglePin={(id) => columns.setPinned(id, !columns.isPinned(id))}
+  onHide={(id) => columns.setVisible(id, false)}
+>
+  {#snippet toolbar()}
+    <SmartSearch items={[]} {suggest} bind:value={searchQuery} ontermschange={(t) => { searchTerms = t }} />
+    <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
+    <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
+    <ViewStatusChip {status} />
+    <span class="sr-only" role="status" aria-live="polite">{announcement}</span>
+    <div class="relative">
+      <button
+        type="button"
+        onclick={() => columnMenuOpen = !columnMenuOpen}
+        class="p-1 rounded hover:bg-surface-hover transition-colors"
+        title="Manage columns"
+        aria-label="Manage columns"
+      >
+        <Columns3 size={14} />
+      </button>
+      {#if columnMenuOpen}
+        <ColumnPicker
+          visibleColumns={columns.visible}
+          allColumns={columns.all}
+          pinnedNames={columns.visible.filter((c) => columns.isPinned(c.id)).map((c) => c.name)}
+          onToggle={(name, visible) => { const c = columns.all.find((e) => e.col.name === name); if (c) columns.setVisible(c.col.id, visible) }}
+          onReset={() => columns.reset()}
+        />
+      {/if}
+    </div>
+    <div class="relative">
+      <button
+        type="button"
+        onclick={() => viewMenuOpen = !viewMenuOpen}
+        class="p-1 rounded hover:bg-surface-hover transition-colors"
+        title="View options"
+        aria-label="View options"
+      >
+        <Eye size={14} />
+      </button>
+      {#if viewMenuOpen}
+        <ViewOptionsMenu
+          compact={columns.compact}
+          onCompactChange={(v) => columns.setCompact(v)}
+          hasSparklines={sparklineGvrs.includes(gvr)}
+          {sparklineColumns}
+          {onSparklineToggle}
+        />
+      {/if}
+    </div>
+  {/snippet}
+
+  {#snippet emptyAction()}
+    {#if hasFilters}
+      <button
+        type="button"
+        onclick={() => { searchQuery = ''; searchTerms = []; }}
+        class="px-3 py-1.5 text-sm border border-border rounded hover:bg-surface-hover transition-colors"
+      >
+        Clear filters
+      </button>
+    {/if}
+  {/snippet}
+
+  {#snippet headerPrefix()}
+    {#if canMutate}
+      <div role="columnheader" class="flex items-center justify-center {columns.compact ? 'py-1' : 'py-2'}">
+        <button
+          type="button"
+          onclick={toggleSelectAll}
+          class="w-4 h-4 rounded border border-border flex items-center justify-center hover:border-accent transition-colors
+            {headerState !== 'none' ? 'bg-accent border-accent' : ''}"
+          aria-label={selection.empty ? `Select all ${store.total.toLocaleString()} matching` : "Clear selection"}
+          aria-checked={headerState === "all" ? "true" : headerState === "some" ? "mixed" : "false"}
+          role="checkbox"
+          data-select-all
+        >
+          {#if headerState === "all"}
+            <Check size={10} class="text-accent-fg" />
+          {:else if headerState === "some"}
+            <Minus size={10} class="text-accent-fg" />
+          {/if}
+        </button>
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet headerSuffix()}
+    {#each sparklineColumns as scol}
+      <div role="columnheader" class="{columns.compact ? 'py-1' : 'py-2'} px-1">{scol}</div>
+    {/each}
+    <div role="columnheader" aria-label="Actions"></div>
+  {/snippet}
+
+  {#snippet rowPrefix({row, index})}
+    {#if canMutate}
+      {@const selected = selection.isSelected(row.uid)}
+      <div role="gridcell" class="flex items-center justify-center">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          onclick={(e) => { e.stopPropagation(); if (e.shiftKey) { void selection.selectRange(index) } else { selection.toggle(row, index) } }}
+          class="w-4 h-4 rounded border border-border flex items-center justify-center hover:border-accent transition-colors
+            {selected ? 'bg-accent border-accent' : ''}"
+          aria-label="{selected ? 'Deselect' : 'Select'} {row.name}"
+        >
+          {#if selected}
+            <Check size={10} class="text-accent-fg" />
+          {/if}
+        </button>
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet cell({row, column})}
+    <ViewCell
+      cell={store.cell(row, column.id)}
+      {column}
+      {now}
+      health={column.id === NAME_COLUMN ? store.cell(row, `${NAME_COLUMN}:health`) : undefined}
+      onnamespace={(ns) => clusterStore.setNamespaces(contextName, [ns])}
+      onowner={onopenowner ? (ref) => onOwner(row, ref) : undefined}
+      ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
+      onlogs={(container) => void openPanel(row, "logs", container)}
+    />
+  {/snippet}
+
+  {#snippet rowSuffix({row})}
+    {#each sparklineColumns as scol}
+      <div role="gridcell" class="px-1 flex items-center overflow-hidden">
+        {#if store.total > 200}
+          <span class="text-xs text-muted" title="Sparklines disabled for >200 resources">Too many</span>
+        {:else}
+          {@const pts = sparklinePoints(row.name, scol)}
+          {#if pts.length > 0}
+            <Sparkline points={pts} height={20} />
+          {:else}
+            <div style="height: 20px;"></div>
+          {/if}
+        {/if}
+      </div>
+    {/each}
+    <div role="gridcell" class="flex items-center justify-end gap-1">
+      {#if canMutate}
+        <button
+          type="button"
+          onclick={(e) => { e.stopPropagation(); requestDelete(row) }}
+          class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
+          title="Delete"
+          aria-label="Delete {row.name}"
+        >
+          <Trash2 size={13} />
+        </button>
+      {/if}
+    </div>
+  {/snippet}
+</ViewTable>
+
+{#if selection.allMatching}
+  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-3 py-1.5 rounded border border-border bg-surface shadow-lg text-sm" role="status" data-select-all-banner>
+    <span>All {selection.count.toLocaleString()} matching rows selected</span>
+    <button type="button" class="text-accent hover:underline" onclick={() => selection.clear()}>Clear</button>
+  </div>
+{/if}
+
+{#if ctxMenu}
+  {@const menuRow = ctxMenu.row}
+  <div
+    class="fixed z-50 bg-surface border border-border rounded shadow-lg py-1 min-w-36"
+    style="left:{ctxMenu.x}px; top:{ctxMenu.y}px"
+    role="menu"
+    tabindex="-1"
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => { if (e.key === 'Escape') ctxMenu = null; e.stopPropagation() }}
+  >
+    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { void copyText(menuRow.name); notificationStore.push("Copied name", "info"); ctxMenu = null }}>Copy name</button>
+    <button
+      type="button"
+      role="menuitem"
+      class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
+      onclick={async () => { ctxMenu = null; const obj = await fetchObject(menuRow); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } }}
+    >Copy YAML</button>
+    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "yaml") }}>View YAML</button>
+    {#if canViewLogs}
+      <div class="border-t border-border my-1"></div>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, isPod ? "logs" : "aggregate-logs") }}>View logs</button>
+    {/if}
+    {#if canOpenTerminal}
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "terminal") }}>Open terminal</button>
+    {/if}
+    {#if canMutate && gvr === "core.v1.persistentvolumeclaims"}
+      <div class="border-t border-border my-1"></div>
+      <button
+        type="button"
+        role="menuitem"
+        class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
+        onclick={(e) => { ctxMenu = null; void volumeBrowserStore.spawn(contextName, menuRow.namespace, menuRow.name, {shiftHeld: e.shiftKey}) }}
+      >Browse Volume</button>
+    {/if}
+    {#if canMutate}
+      <div class="border-t border-border my-1"></div>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={() => { ctxMenu = null; requestDelete(menuRow) }}>Delete</button>
+    {/if}
+  </div>
+{/if}
+
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title="Delete resource"
+  message="Delete {deleteTarget?.name}? This action cannot be undone."
+  confirmLabel="Delete"
+  onconfirm={confirmDelete}
+/>

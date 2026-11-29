@@ -1,0 +1,600 @@
+<script lang="ts">
+  import {ArrowDown, ArrowUp, ArrowUpDown} from "lucide-svelte";
+  import {onMount, untrack, type Snippet} from "svelte";
+  import {dndzone, type DndEvent} from "svelte-dnd-action";
+  import type {Row} from "../../../gen/klados/v1/realtime_pb";
+  import HeaderContextMenu from "$lib/components/HeaderContextMenu.svelte";
+  import {measureColumnWidth} from "$lib/components/autofit";
+  import {MAX_SCROLL_PX, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import type {ListSort, ViewStore} from "../view-store.svelte";
+  import type {ViewColumn} from "../view-columns.svelte";
+
+  let {
+    store,
+    columns,
+    pinnedIds = [],
+    sort = null,
+    compact = false,
+    label,
+    emptyMessage = "No resources found",
+    prefixGridCols = [],
+    suffixGridCols = [],
+    toolbar,
+    emptyAction,
+    headerPrefix,
+    headerSuffix,
+    cell,
+    rowPrefix,
+    rowSuffix,
+    selectedRow,
+    onrowclick,
+    oncontextmenu,
+    ontoggle,
+    onsort,
+    onresize,
+    onreorder,
+    onTogglePin,
+    onHide,
+    restoreOffset = 0,
+    onoffset,
+    scrollCap = MAX_SCROLL_PX,
+  }: {
+    store: ViewStore;
+    columns: ViewColumn[];
+    pinnedIds?: string[];
+    sort?: ListSort | null;
+    compact?: boolean;
+    label: string;
+    emptyMessage?: string;
+    prefixGridCols?: string[];
+    suffixGridCols?: string[];
+    toolbar?: Snippet;
+    emptyAction?: Snippet;
+    headerPrefix?: Snippet;
+    headerSuffix?: Snippet;
+    cell: Snippet<[{row: Row; column: ViewColumn; index: number}]>;
+    rowPrefix?: Snippet<[{row: Row; index: number}]>;
+    rowSuffix?: Snippet<[{row: Row; index: number}]>;
+    selectedRow?: (row: Row) => boolean;
+    onrowclick?: (row: Row, index: number) => void;
+    oncontextmenu?: (event: MouseEvent, row: Row, index: number) => void;
+    /** Space on the active row. */
+    ontoggle?: (row: Row, index: number, shift: boolean) => void;
+    onsort?: (columnId: string, descending: boolean) => void;
+    onresize?: (columnId: string, width: number) => void;
+    onreorder?: (ids: string[]) => void;
+    onTogglePin?: (columnId: string) => void;
+    onHide?: (columnId: string) => void;
+    /** Virtual scroll offset to restore once the first window has arrived. */
+    restoreOffset?: number;
+    onoffset?: (virtualOffset: number) => void;
+    scrollCap?: number;
+  } = $props();
+
+  const gridId = `view-grid-${Math.random().toString(36).slice(2, 8)}`;
+
+  let scrollEl = $state<HTMLDivElement | undefined>();
+  let headerEl = $state<HTMLDivElement | undefined>();
+  let viewport = $state(0);
+  let virtualTop = $state(0);
+  let actualTop = $state(0);
+  let pendingVirtual = $state<number | undefined>(undefined);
+  let activeIndex = $state(0);
+  let restored = false;
+  let expectedActual: number | undefined;
+
+  const rowHeight = $derived(compact ? 28 : 36);
+  const total = $derived(store.total);
+  const layout = $derived(scrollLayout(total, rowHeight, viewport, scrollCap));
+  const range = $derived(visibleRange(total, rowHeight, viewport, virtualTop));
+  const indices = $derived(Array.from({length: range.count}, (_, i) => range.first + i));
+  const status = $derived(store.listStatus);
+  const dimmed = $derived(store.stale);
+
+  function measure() {
+    if (!scrollEl) {
+      return;
+    }
+    viewport = Math.max(0, scrollEl.clientHeight - (headerEl?.offsetHeight ?? 0));
+  }
+
+  onMount(() => {
+    measure();
+    if (!scrollEl) {
+      return;
+    }
+    const el = scrollEl;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
+    // The scrollbar keeps mapping the whole range.
+    const onWheel = (e: WheelEvent) => {
+      if (layout.scale === 1 || e.ctrlKey || e.deltaY === 0) {
+        return;
+      }
+      e.preventDefault();
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? rowHeight : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport : 1;
+      pendingVirtual = (pendingVirtual ?? virtualTop) + e.deltaY * unit;
+      el.scrollLeft += e.deltaX;
+    };
+    el.addEventListener("wheel", onWheel, {passive: false});
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", onWheel);
+    };
+  });
+
+  onMount(() =>
+    store.onAnchorShift((rows) => {
+      pendingVirtual = (pendingVirtual ?? virtualTop) + rows * rowHeight;
+      activeIndex = Math.max(0, activeIndex + rows);
+    }),
+  );
+
+  function applyVirtual(v: number) {
+    virtualTop = Math.min(layout.maxVirtual, Math.max(0, v));
+    const el = scrollEl;
+    if (!el) {
+      return;
+    }
+    el.scrollTop = toActual(layout, virtualTop);
+    actualTop = el.scrollTop;
+    expectedActual = actualTop;
+    if (layout.scale === 1) {
+      virtualTop = actualTop;
+    }
+    onoffset?.(virtualTop);
+  }
+
+  // Runs after the DOM has the new content height, before paint.
+  $effect(() => {
+    void layout.contentHeight;
+    const v = pendingVirtual;
+    if (v === undefined) {
+      return;
+    }
+    untrack(() => {
+      pendingVirtual = undefined;
+      applyVirtual(v);
+    });
+  });
+
+  // A compressed range rescales when the total changes; a shrinking total clamps.
+  $effect(() => {
+    const l = layout;
+    untrack(() => {
+      if (pendingVirtual === undefined && (l.scale !== 1 || virtualTop > l.maxVirtual)) {
+        pendingVirtual = virtualTop;
+      }
+    });
+  });
+
+  let lastPositionRev = untrack(() => store.positionRev);
+  $effect(() => {
+    const rev = store.positionRev;
+    if (rev !== lastPositionRev) {
+      lastPositionRev = rev;
+      untrack(() => {
+        pendingVirtual = 0;
+        activeIndex = 0;
+      });
+    }
+  });
+
+  $effect(() => {
+    if (store.loaded && !restored) {
+      restored = true;
+      if (restoreOffset > 0) {
+        untrack(() => {
+          pendingVirtual = restoreOffset;
+        });
+      }
+    }
+  });
+
+  $effect(() => {
+    if (viewport > 0) {
+      store.setViewport(range.first, Math.max(1, Math.ceil(viewport / rowHeight)));
+    }
+  });
+
+  function onScroll() {
+    const el = scrollEl;
+    if (!el) {
+      return;
+    }
+    const top = el.scrollTop;
+    if (layout.scale === 1) {
+      virtualTop = top;
+    } else if (expectedActual === undefined || Math.abs(top - expectedActual) >= 1) {
+      virtualTop = toVirtual(layout, top);
+    }
+    expectedActual = undefined;
+    actualTop = top;
+    onoffset?.(virtualTop);
+  }
+
+  function moveTo(index: number) {
+    if (total === 0) {
+      return;
+    }
+    activeIndex = Math.min(total - 1, Math.max(0, index));
+    const top = activeIndex * rowHeight;
+    if (top < virtualTop) {
+      pendingVirtual = top;
+    } else if (top + rowHeight > virtualTop + viewport) {
+      pendingVirtual = top + rowHeight - viewport;
+    }
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.target !== scrollEl && !(e.target instanceof HTMLElement && e.target.getAttribute("role") === "row")) {
+      return;
+    }
+    const page = Math.max(1, Math.floor(viewport / rowHeight) - 1);
+    switch (e.key) {
+      case "ArrowDown":
+        moveTo(activeIndex + 1);
+        break;
+      case "ArrowUp":
+        moveTo(activeIndex - 1);
+        break;
+      case "PageDown":
+        moveTo(activeIndex + page);
+        break;
+      case "PageUp":
+        moveTo(activeIndex - page);
+        break;
+      case "Home":
+        moveTo(0);
+        break;
+      case "End":
+        moveTo(total - 1);
+        break;
+      case "Enter": {
+        const row = store.rowAt(activeIndex);
+        if (row) {
+          onrowclick?.(row, activeIndex);
+        }
+        break;
+      }
+      case " ": {
+        const row = store.rowAt(activeIndex);
+        if (row) {
+          ontoggle?.(row, activeIndex, e.shiftKey);
+        }
+        break;
+      }
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  const activeRendered = $derived(activeIndex >= range.first && activeIndex < range.first + range.count);
+
+  // Header: same interactions as DataTable (sort, resize, drag to reorder, context menu).
+  let resizing = $state<{id: string; startX: number; startWidth: number} | null>(null);
+  let headerCtxMenu = $state<{x: number; y: number; id: string; name: string} | null>(null);
+
+  $effect(() => {
+    if (!headerCtxMenu) {
+      return;
+    }
+    const close = () => {
+      headerCtxMenu = null;
+    };
+    const t = setTimeout(() => window.addEventListener("click", close, {once: true}), 0);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("click", close);
+    };
+  });
+
+  const pinnedSet = $derived(new Set(pinnedIds));
+  const pinnedColumns = $derived(columns.filter((c) => pinnedSet.has(c.id)));
+  const mainColumns = $derived(columns.filter((c) => !pinnedSet.has(c.id)));
+  let liveMainColumns = $state<ViewColumn[]>(untrack(() => columns.filter((c) => !pinnedIds.includes(c.id))));
+  $effect(() => {
+    liveMainColumns = mainColumns;
+  });
+
+  function handleDndConsider(e: CustomEvent<DndEvent<ViewColumn>>) {
+    liveMainColumns = e.detail.items;
+  }
+
+  function handleDndFinalize(e: CustomEvent<DndEvent<ViewColumn>>) {
+    liveMainColumns = e.detail.items;
+    onreorder?.(e.detail.items.map((c) => c.id));
+  }
+
+  const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => (c.width ? `${c.width}px` : "400px"))].join(" "));
+  const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${c.width ?? 20}px, 1fr)`), ...suffixGridCols].join(" "));
+  const colCount = $derived(prefixGridCols.length + columns.length + suffixGridCols.length);
+
+  function alignClass(col: ViewColumn): string {
+    return col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
+  }
+
+  function ariaSort(id: string): "ascending" | "descending" | "none" {
+    if (sort?.columnId !== id) {
+      return "none";
+    }
+    return sort.descending ? "descending" : "ascending";
+  }
+
+  function toggleSort(id: string) {
+    onsort?.(id, sort?.columnId === id ? !sort.descending : false);
+  }
+
+  function snapAllColumnsToPixels() {
+    for (const el of scrollEl?.querySelectorAll<HTMLElement>("[data-header-col]") ?? []) {
+      const id = el.dataset.headerCol ?? "";
+      const col = columns.find((c) => c.id === id);
+      if (col && !col.width) {
+        onresize?.(id, el.getBoundingClientRect().width);
+      }
+    }
+  }
+
+  function onResizeMove(e: MouseEvent) {
+    if (resizing) {
+      onresize?.(resizing.id, Math.max(20, resizing.startWidth + e.clientX - resizing.startX));
+    }
+  }
+
+  function onResizeUp() {
+    window.removeEventListener("mousemove", onResizeMove);
+    resizing = null;
+  }
+
+  // Attached directly (not via Svelte's delegated onmousedown) so it runs before svelte-dnd-action's drag start.
+  function resizeHandle(node: HTMLElement, col: ViewColumn) {
+    let current = col;
+    const onDown = (e: MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      snapAllColumnsToPixels();
+      const width = node.parentElement?.getBoundingClientRect().width ?? current.width ?? 100;
+      resizing = {id: current.id, startX: e.clientX, startWidth: width};
+      window.addEventListener("mousemove", onResizeMove);
+      window.addEventListener("mouseup", onResizeUp, {once: true});
+    };
+    node.addEventListener("mousedown", onDown);
+    return {
+      update(next: ViewColumn) {
+        current = next;
+      },
+      destroy() {
+        node.removeEventListener("mousedown", onDown);
+      },
+    };
+  }
+
+  function autoFit(id: string) {
+    const cells = scrollEl?.querySelectorAll(`[data-col="${CSS.escape(id)}"]`);
+    if (cells) {
+      onresize?.(id, measureColumnWidth(cells));
+    }
+  }
+</script>
+
+{#snippet headerCell(col: ViewColumn, isLast: boolean)}
+  <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={ariaSort(col.id)}>
+    <!-- div rather than button: native drag-and-drop does not start from a <button>. -->
+    <div
+      role="button"
+      tabindex="0"
+      onclick={() => toggleSort(col.id)}
+      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.id); } }}
+      oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, id: col.id, name: col.name}; }}
+      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full cursor-grab active:cursor-grabbing select-none {compact ? 'py-1' : 'py-2'}"
+    >
+      {col.name}
+      {#if sort?.columnId === col.id}
+        {#if sort.descending}
+          <ArrowDown size={10} />
+        {:else}
+          <ArrowUp size={10} />
+        {/if}
+      {:else}
+        <ArrowUpDown size={10} class="opacity-30" />
+      {/if}
+    </div>
+    {#if !isLast}
+      <div
+        draggable={false}
+        role="presentation"
+        class="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize bg-border/50 hover:bg-accent/70 z-20"
+        use:resizeHandle={col}
+        ondblclick={() => autoFit(col.id)}
+      ></div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet skeletonRow(index: number, top: number)}
+  <div
+    role="row"
+    aria-rowindex={index + 2}
+    aria-busy="true"
+    data-skeleton={index}
+    class="absolute top-0 left-0 min-w-full flex items-center border-b border-border/40"
+    style="transform: translateY({top}px); height: {rowHeight}px;"
+  >
+    <div class="grid sticky left-0 z-10 pl-2 h-full items-center bg-bg" style="grid-template-columns: {pinnedGridCols}">
+      {#each Array(prefixGridCols.length + pinnedColumns.length) as _, j}
+        <div role="gridcell" class="px-1"><div class="h-3 rounded bg-surface-hover animate-pulse" style="width: {50 + ((index + j) % 4) * 10}%"></div></div>
+      {/each}
+    </div>
+    <div class="grid flex-1 pr-2 h-full items-center" style="grid-template-columns: {mainGridCols}">
+      {#each Array(liveMainColumns.length + suffixGridCols.length) as _, j}
+        <div role="gridcell" class="px-1"><div class="h-3 rounded bg-surface-hover animate-pulse" style="width: {40 + ((index + j) % 5) * 10}%"></div></div>
+      {/each}
+    </div>
+  </div>
+{/snippet}
+
+<div class="flex flex-col h-full overflow-hidden isolate">
+  {#if toolbar}
+    <div class="flex items-center gap-2 px-3 py-2 border-b border-border shrink-0">
+      {@render toolbar()}
+    </div>
+  {/if}
+
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
+    bind:this={scrollEl}
+    id={gridId}
+    class="flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+    style="overflow-anchor: none"
+    role="grid"
+    aria-label={label}
+    aria-rowcount={total + 1}
+    aria-colcount={colCount}
+    aria-busy={store.pendingQuery || !store.loaded}
+    aria-activedescendant={activeRendered && store.rowAt(activeIndex) ? `${gridId}-row-${activeIndex}` : undefined}
+    tabindex="0"
+    onscroll={onScroll}
+    onkeydown={onKeydown}
+  >
+    <div
+      bind:this={headerEl}
+      role="row"
+      aria-rowindex={1}
+      class="flex sticky top-0 z-20 bg-bg text-xs font-semibold uppercase tracking-wider text-muted border-b border-border min-w-full"
+    >
+      <div class="grid sticky left-0 z-30 bg-bg pl-2" style="grid-template-columns: {pinnedGridCols}">
+        {#if headerPrefix}
+          {@render headerPrefix()}
+        {/if}
+        {#each pinnedColumns as col, i (col.id)}
+          {@render headerCell(col, mainColumns.length === 0 && i === pinnedColumns.length - 1)}
+        {/each}
+      </div>
+      <div
+        class="grid flex-1 pr-2"
+        style="grid-template-columns: {mainGridCols}"
+        use:dndzone={{items: liveMainColumns, type: "view-columns", flipDurationMs: 150, dropTargetStyle: {outline: "2px dashed currentColor"}}}
+        onconsider={handleDndConsider}
+        onfinalize={handleDndFinalize}
+      >
+        {#each liveMainColumns as col, i (col.id)}
+          {@render headerCell(col, i === liveMainColumns.length - 1)}
+        {/each}
+        {#if headerSuffix}
+          {@render headerSuffix()}
+        {/if}
+      </div>
+    </div>
+
+    {#if total === 0 && status.blocking}
+      <div class="flex flex-col items-center justify-center py-12 gap-2" role="row" aria-rowindex={2}>
+        <div role="gridcell" class="text-sm text-muted text-center max-w-md" data-status-message>
+          <div class="font-medium text-fg">{status.label}</div>
+          {#if status.message}<div>{status.message}</div>{/if}
+        </div>
+      </div>
+    {:else if total === 0 && !store.loaded}
+      <div class="relative" style="height: {8 * rowHeight}px">
+        {#each Array(8) as _, i}
+          {@render skeletonRow(i, i * rowHeight)}
+        {/each}
+      </div>
+    {:else if total === 0}
+      <div class="flex flex-col items-center justify-center py-12 gap-3" role="row" aria-rowindex={2}>
+        <div role="gridcell" class="text-sm text-muted">{emptyMessage}</div>
+        {#if emptyAction}
+          {@render emptyAction()}
+        {/if}
+      </div>
+    {:else}
+      <div
+        class="relative transition-opacity {dimmed ? 'opacity-60' : ''}"
+        style="height: {layout.contentHeight}px;"
+        data-dimmed={dimmed}
+        role="presentation"
+      >
+        <div class="absolute inset-0 flex pointer-events-none min-w-full z-20" aria-hidden="true">
+          <div class="grid sticky left-0 pl-2 h-full" style="grid-template-columns: {pinnedGridCols}">
+            {#each Array(prefixGridCols.length + pinnedColumns.length) as _}
+              <div class="border-r border-dotted border-fg/25"></div>
+            {/each}
+          </div>
+          <div class="grid flex-1 pr-2 h-full" style="grid-template-columns: {mainGridCols}">
+            {#each Array(liveMainColumns.length + suffixGridCols.length) as _, j}
+              <div class="border-r border-dotted border-fg/25" class:border-r-0={j === liveMainColumns.length + suffixGridCols.length - 1}></div>
+            {/each}
+          </div>
+        </div>
+        {#each indices as index (index)}
+          {@const row = store.rowAt(index)}
+          {@const top = rowTop(index, rowHeight, virtualTop, actualTop)}
+          {#if row}
+            {@const selected = selectedRow?.(row) ?? false}
+            <!-- Keys are handled on the grid, which tracks the active row through aria-activedescendant. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div
+              role="row"
+              tabindex="-1"
+              id="{gridId}-row-{index}"
+              aria-rowindex={index + 2}
+              aria-selected={selected}
+              data-row-index={index}
+              data-uid={row.uid}
+              class="absolute top-0 left-0 min-w-full flex items-center transition-colors group
+                {selected ? 'bg-accent/10 border-l-2 border-accent' : 'hover:bg-surface-hover border-l-2 border-transparent'}
+                {activeIndex === index ? 'ring-1 ring-inset ring-accent/50' : ''}
+                {onrowclick ? 'cursor-pointer' : ''}"
+              style="transform: translateY({top}px); height: {rowHeight}px;"
+              onclick={() => { activeIndex = index; scrollEl?.focus({preventScroll: true}); onrowclick?.(row, index) }}
+              oncontextmenu={oncontextmenu ? (e) => { e.preventDefault(); e.stopPropagation(); activeIndex = index; oncontextmenu?.(e, row, index) } : undefined}
+            >
+              <div
+                class="grid sticky left-0 z-10 pl-2 h-full items-center transition-colors {selected ? 'bg-accent/10' : 'bg-bg group-hover:bg-surface-hover'}"
+                style="grid-template-columns: {pinnedGridCols}"
+              >
+                {#if rowPrefix}
+                  {@render rowPrefix({row, index})}
+                {/if}
+                {#each pinnedColumns as column (column.id)}
+                  <div role="gridcell" class="px-1 truncate text-sm {alignClass(column)}" data-col={column.id}>
+                    {@render cell({row, column, index})}
+                  </div>
+                {/each}
+              </div>
+              <div class="grid flex-1 pr-2 h-full items-center" style="grid-template-columns: {mainGridCols}">
+                {#each liveMainColumns as column (column.id)}
+                  <div role="gridcell" class="px-1 truncate text-sm {alignClass(column)}" data-col={column.id}>
+                    {@render cell({row, column, index})}
+                  </div>
+                {/each}
+                {#if rowSuffix}
+                  {@render rowSuffix({row, index})}
+                {/if}
+              </div>
+            </div>
+          {:else}
+            {@render skeletonRow(index, top)}
+          {/if}
+        {/each}
+      </div>
+    {/if}
+  </div>
+</div>
+
+{#if headerCtxMenu}
+  {@const menu = headerCtxMenu}
+  <HeaderContextMenu
+    x={menu.x}
+    y={menu.y}
+    columnName={menu.name}
+    isPinned={pinnedSet.has(menu.id)}
+    canHide={menu.id !== "Name" && !pinnedSet.has(menu.id)}
+    onSort={(dir) => onsort?.(menu.id, dir === "desc")}
+    onAutoFit={() => autoFit(menu.id)}
+    onTogglePin={() => onTogglePin?.(menu.id)}
+    onHide={() => onHide?.(menu.id)}
+    onClose={() => { headerCtxMenu = null; }}
+  />
+{/if}

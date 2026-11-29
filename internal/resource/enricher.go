@@ -41,6 +41,14 @@ func (r *EnricherRegistry) GetAll(gvr string) []Enricher {
 	return (*r.enrichers.Load())[gvr]
 }
 
+// ProjectionEnricher is an Enricher with extra output that only the realtime
+// projection reads (structured cells such as the pod containers column). The
+// list path that ships whole enriched objects to the webview never calls it.
+type ProjectionEnricher interface {
+	Enricher
+	EnrichProjection(contextName string, obj *unstructured.Unstructured) error
+}
+
 // NamedEnricher is an Enricher that can identify its owning plugin.
 type NamedEnricher interface {
 	Enricher

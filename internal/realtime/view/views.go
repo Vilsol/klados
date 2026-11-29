@@ -1,0 +1,715 @@
+// Package view implements realtime.Views: incremental ordered indexes over
+// the Stores of a Coverage (docs/REALTIME_REDESIGN.md, section 6.8).
+//
+// Views with the same normalised scope and sort form a family. A family owns
+// one goroutine, the subscriptions to its Stores, the scoped Records, the
+// base order (every scoped Record, sorted) and the facet tables; each member
+// adds a filter and, unless it has none, its own order. A Store change costs
+// O(log n) per family plus O(log n) per member it matches. A new filter on an
+// existing family is built by one ordered scan of the base, or of a member
+// whose filter it narrows (typing more of a name), with no sorting.
+package view
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// Views is the realtime.Views of the app.
+type Views struct {
+	ctx    context.Context
+	stores realtime.Stores
+	proj   realtime.Projector
+
+	// mu guards families and every family's members and reference counts. It
+	// is never held while calling Stores, the Projector or a family lock.
+	mu       sync.Mutex
+	families map[string]*family
+}
+
+var _ realtime.Views = (*Views)(nil)
+
+func New(ctx context.Context, stores realtime.Stores, proj realtime.Projector) *Views {
+	return &Views{ctx: ctx, stores: stores, proj: proj, families: map[string]*family{}}
+}
+
+func scopeKey(s realtime.Scope, sort realtime.Sort) string {
+	return fmt.Sprintf("%q|%q|%q|%q|%q|%t", s.Context, s.GVR, s.Namespaces, s.FieldSelector, sort.ColumnID, sort.Descending)
+}
+
+// normalFilter sorts and de-duplicates the terms, which are ANDed, so equal
+// filters share a member.
+func normalFilter(f realtime.Filter) (realtime.Filter, string) {
+	terms := slices.Clone(f.Terms)
+	slices.SortFunc(terms, func(a, b realtime.FilterTerm) int {
+		if c := cmp.Compare(a.Field, b.Field); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Value, b.Value); c != 0 {
+			return c
+		}
+		return cmp.Compare(btoi(a.Negated), btoi(b.Negated))
+	})
+	terms = slices.Compact(terms)
+	if len(terms) == 0 {
+		terms = nil
+	}
+	return realtime.Filter{Terms: terms, CEL: f.CEL}, fmt.Sprintf("%v|%q", terms, f.CEL)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (v *Views) Acquire(ctx context.Context, q realtime.Query) (realtime.View, func(), error) {
+	scope := v.stores.Normalize(q.Scope)
+	fkey := scopeKey(scope, q.Sort)
+	filter, mkey := normalFilter(q.Filter)
+	for {
+		v.mu.Lock()
+		fam := v.families[fkey]
+		if fam != nil {
+			if m := fam.members[mkey]; m != nil {
+				return v.take(fam, m)
+			}
+		}
+		v.mu.Unlock()
+
+		if fam == nil {
+			created, err := v.newFamily(ctx, scope, q.Sort, fkey)
+			if err != nil {
+				return nil, nil, err
+			}
+			v.mu.Lock()
+			won := v.families[fkey] == nil
+			if won {
+				v.families[fkey] = created
+			}
+			v.mu.Unlock()
+			if won {
+				created.start()
+			} else {
+				created.discard()
+			}
+			continue
+		}
+
+		m := newMember(fam, filter, mkey)
+		v.mu.Lock()
+		if v.families[fkey] == fam && fam.members[mkey] == nil {
+			fam.members[mkey] = m
+			fam.publishMembers()
+			return v.take(fam, m)
+		}
+		v.mu.Unlock()
+		m.release()
+	}
+}
+
+// take adds a reference to m. Views.mu held; take unlocks it.
+func (v *Views) take(fam *family, m *member) (realtime.View, func(), error) {
+	m.refs++
+	fam.refs++
+	v.mu.Unlock()
+	fam.poke()
+	var once sync.Once
+	return m, func() { once.Do(func() { v.release(fam, m) }) }, nil
+}
+
+func (v *Views) release(fam *family, m *member) {
+	v.mu.Lock()
+	m.refs--
+	fam.refs--
+	dropMember := m.refs == 0
+	if dropMember {
+		delete(fam.members, m.key)
+		fam.publishMembers()
+	}
+	closeFamily := fam.refs == 0
+	if closeFamily {
+		delete(v.families, fam.key)
+	}
+	v.mu.Unlock()
+	if dropMember {
+		m.release()
+	}
+	if closeFamily {
+		fam.close()
+	} else {
+		fam.poke()
+	}
+}
+
+// family is every View over one normalised scope and sort.
+type family struct {
+	views  *Views
+	key    string
+	scope  realtime.Scope
+	sorter sorter
+	sortID string
+
+	cov        realtime.Coverage
+	releaseCov func()
+	releaseReq func()
+	cancelCov  func()
+	cancelCols func()
+
+	// Guarded by Views.mu.
+	members map[string]*member
+	refs    int
+	// The members, for the family goroutine.
+	list atomic.Pointer[[]*member]
+
+	// The listener side, guarded by pendMu: Store callbacks only append here
+	// and poke the goroutine (package rule 2).
+	pendMu    sync.Mutex
+	pending   []batch
+	npending  int
+	limit     int
+	listenGen int
+	rebind    bool
+	resync    bool
+	wake      chan struct{}
+	done      chan struct{}
+	stopped   chan struct{}
+
+	// Owned by the family goroutine.
+	gen       int
+	stores    []realtime.Store
+	cancels   []func()
+	covState  realtime.CoverageState
+	covFilter map[string]bool
+	qNS       map[string]bool
+	sortCheck bool
+	bound     bool
+
+	// mu guards what readers see. Only the family goroutine writes it, and
+	// it reads without the lock.
+	mu          sync.RWMutex
+	scoped      map[string]*realtime.Record
+	base        *order
+	sortPending int
+	facets      facets
+}
+
+func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realtime.Sort, key string) (*family, error) {
+	cov, releaseCov, err := v.stores.AcquireScope(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	f := &family{
+		views: v, key: key, scope: scope, sorter: newSorter(sort), sortID: newSorter(sort).id,
+		cov: cov, releaseCov: releaseCov, members: map[string]*member{},
+		limit: pendingFloor, wake: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{}),
+		rebind: true, scoped: map[string]*realtime.Record{},
+	}
+	f.list.Store(&[]*member{})
+	if f.sortID != "" {
+		if release, err := v.proj.Require(scope.GVR, []string{f.sortID}); err == nil {
+			f.releaseReq = release
+		}
+	}
+	return f, nil
+}
+
+func (f *family) start() {
+	f.cancelCov = f.cov.Subscribe(func() {
+		f.pendMu.Lock()
+		f.rebind = true
+		f.pendMu.Unlock()
+		f.poke()
+	})
+	f.cancelCols = f.views.proj.OnColumnsChanged(func(gvr string) {
+		if gvr == f.scope.GVR {
+			f.poke()
+		}
+	})
+	go f.run()
+	f.poke()
+}
+
+// discard releases a family that lost the race to be created.
+func (f *family) discard() {
+	if f.releaseReq != nil {
+		f.releaseReq()
+	}
+	f.releaseCov()
+}
+
+func (f *family) close() { close(f.done) }
+
+func (f *family) poke() {
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// publishMembers hands the goroutine the current member list. Views.mu held.
+func (f *family) publishMembers() {
+	list := slices.Collect(maps.Values(f.members))
+	f.list.Store(&list)
+}
+
+func (f *family) run() {
+	defer close(f.stopped)
+	for {
+		select {
+		case <-f.done:
+			for _, c := range f.cancels {
+				c()
+			}
+			f.cancelCov()
+			f.cancelCols()
+			f.discard()
+			return
+		case <-f.wake:
+		}
+		select {
+		case <-f.done:
+			continue
+		default:
+		}
+		f.step()
+	}
+}
+
+// pendingFloor is the smallest number of queued changes a family drops for
+// a full re-read (section 7.5: the Store never waits for a View).
+var pendingFloor = 8192
+
+type batch struct {
+	gen     int
+	changes []realtime.Change
+}
+
+type listener struct {
+	f   *family
+	gen int
+}
+
+func (l listener) OnChanges(changes []realtime.Change) {
+	f := l.f
+	f.pendMu.Lock()
+	if l.gen == f.listenGen && !f.resync {
+		f.npending += len(changes)
+		if f.npending > f.limit {
+			f.pending, f.npending, f.resync = nil, 0, true
+		} else {
+			f.pending = append(f.pending, batch{gen: l.gen, changes: slices.Clone(changes)})
+		}
+	}
+	f.pendMu.Unlock()
+	f.poke()
+}
+
+func (l listener) OnStatus(realtime.Status) { l.f.poke() }
+
+func (f *family) inScope(r *realtime.Record) bool {
+	if f.covFilter != nil && !f.covFilter[r.Namespace] {
+		return false
+	}
+	return f.qNS == nil || f.qNS[r.Namespace]
+}
+
+func (f *family) sortIsPending(r *realtime.Record) bool {
+	if f.sortID == "" {
+		return false
+	}
+	c, ok := r.Cell(f.sortID)
+	if !ok {
+		return f.sortCheck
+	}
+	return c.Kind() == realtime.CellPending
+}
+
+func (f *family) step() {
+	f.pendMu.Lock()
+	batches, rebind, resync := f.pending, f.rebind, f.resync
+	f.pending, f.npending, f.rebind, f.resync = nil, 0, false, false
+	f.pendMu.Unlock()
+
+	members := *f.list.Load()
+	cols := f.views.proj.Columns(f.scope.GVR)
+	sortCheck := f.sortID != "" && cols.Has(f.sortID)
+	recount := sortCheck != f.sortCheck
+	f.sortCheck = sortCheck
+	for _, m := range members {
+		if m.celID != "" {
+			check := cols.Has(m.celID)
+			recount = recount || (m.built && check != m.celCheck)
+			m.celCheck = check
+		}
+	}
+
+	switch {
+	case rebind || resync || !f.bound:
+		f.bind(rebind || !f.bound, members)
+	default:
+		var changes []realtime.Change
+		for _, b := range batches {
+			if b.gen == f.gen {
+				changes = append(changes, b.changes...)
+			}
+		}
+		if len(changes) > max(bulkFloor, len(f.scoped)/8) {
+			f.bulk(changes, members)
+		} else if len(changes) > 0 {
+			f.apply(changes, members)
+		}
+		if recount {
+			f.recount(members)
+		}
+	}
+	f.buildNew(members)
+	f.pendMu.Lock()
+	f.limit = max(pendingFloor, len(f.scoped)/20)
+	f.pendMu.Unlock()
+	f.publish(members)
+}
+
+// bulkFloor is the batch size below which changes are always applied one by
+// one; above max(bulkFloor, n/8) a full rebuild is cheaper.
+var bulkFloor = 4096
+
+// bind (re)subscribes to the Coverage's Stores, re-resolving the Coverage
+// when rebind is set, and rebuilds everything from their snapshots.
+func (f *family) bind(rebind bool, members []*member) {
+	for _, c := range f.cancels {
+		c()
+	}
+	f.cancels = nil
+	if rebind {
+		f.covState = f.cov.Current()
+		f.stores = f.covState.Stores
+		f.covFilter = nil
+		if f.covState.Filter != nil {
+			f.covFilter = setOf(f.covState.Filter)
+		}
+		f.qNS = nil
+		if len(f.scope.Namespaces) > 0 {
+			f.qNS = setOf(f.scope.Namespaces)
+		}
+	}
+	f.pendMu.Lock()
+	f.listenGen++
+	f.gen = f.listenGen
+	f.pendMu.Unlock()
+	gen := f.gen
+	scoped := map[string]*realtime.Record{}
+	for _, st := range f.stores {
+		snap, cancel := st.Subscribe(listener{f: f, gen: gen})
+		f.cancels = append(f.cancels, cancel)
+		for _, r := range snap {
+			if _, dup := scoped[r.UID]; !dup && f.inScope(r) {
+				scoped[r.UID] = r
+			}
+		}
+	}
+	f.bound = true
+	f.rebuild(scoped, members)
+}
+
+func setOf(xs []string) map[string]bool {
+	out := make(map[string]bool, len(xs))
+	for _, x := range xs {
+		out[x] = true
+	}
+	return out
+}
+
+// rebuild replaces every order with one computed from scoped, building off
+// the lock and swapping under it.
+func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) {
+	entries := make([]entry, 0, len(scoped))
+	sortPending := 0
+	for _, r := range scoped {
+		entries = append(entries, f.sorter.entry(r))
+		if f.sortIsPending(r) {
+			sortPending++
+		}
+	}
+	sortEntries(entries, f.sorter)
+	base := newOrder(f.sorter)
+	base.build(entries)
+
+	type built struct {
+		idx     *order
+		pending int
+	}
+	next := map[*member]built{}
+	chunks := chunked(entries)
+	for _, m := range members {
+		if m.all || m.reqErr != nil {
+			continue
+		}
+		idx, pending := m.filterFrom(chunks, len(entries))
+		next[m] = built{idx, pending}
+	}
+
+	f.mu.RLock()
+	keys := slices.Collect(maps.Keys(f.facets.tables))
+	f.mu.RUnlock()
+	tables := map[facetKey]*facetTable{}
+	for _, k := range keys {
+		tables[k] = countFacet(k, base)
+	}
+
+	f.mu.Lock()
+	oldBase := f.base
+	f.scoped, f.base, f.sortPending = scoped, base, sortPending
+	f.facets.tables = tables
+	for _, m := range members {
+		switch {
+		case m.reqErr != nil:
+			m.changed = m.changed || !m.built
+		case m.all:
+			m.changed = m.changed || !m.built || !sameRecords(oldBase, base)
+		default:
+			b := next[m]
+			m.changed = m.changed || !m.built || !sameRecords(m.idx, b.idx)
+			m.idx, m.celPending = b.idx, b.pending
+		}
+		m.built = true
+	}
+	f.mu.Unlock()
+}
+
+// bulk applies a burst too large for one-by-one moves: a fresh scoped map
+// and a full rebuild, so readers keep the old version until the swap.
+func (f *family) bulk(changes []realtime.Change, members []*member) {
+	scoped := maps.Clone(f.scoped)
+	for _, ch := range changes {
+		if ch.Old != nil {
+			delete(scoped, ch.Old.UID)
+		}
+		if ch.New != nil {
+			if f.inScope(ch.New) {
+				scoped[ch.New.UID] = ch.New
+			} else {
+				delete(scoped, ch.New.UID)
+			}
+		}
+	}
+	f.rebuild(scoped, members)
+}
+
+// apply moves each changed Record to its new place in every order.
+func (f *family) apply(changes []realtime.Change, members []*member) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, ch := range changes {
+		var uid string
+		if ch.New != nil {
+			uid = ch.New.UID
+		} else {
+			uid = ch.Old.UID
+		}
+		old := f.scoped[uid]
+		var nw *realtime.Record
+		if ch.New != nil && f.inScope(ch.New) {
+			nw = ch.New
+		}
+		if old == nw {
+			continue
+		}
+		f.move(old, nw, members)
+	}
+}
+
+// move replaces old with nw (either may be nil) everywhere. f.mu held.
+func (f *family) move(old, nw *realtime.Record, members []*member) {
+	var oe, ne entry
+	if old != nil {
+		oe = f.sorter.entry(old)
+		if f.sortIsPending(old) {
+			f.sortPending--
+		}
+	}
+	if nw != nil {
+		ne = f.sorter.entry(nw)
+		f.scoped[nw.UID] = nw
+		if f.sortIsPending(nw) {
+			f.sortPending++
+		}
+	} else {
+		delete(f.scoped, old.UID)
+	}
+	same := old != nil && nw != nil && f.sorter.sameKey(&oe, &ne)
+	moveIn(f.base, old != nil, nw != nil, same, &oe, ne)
+	f.facets.update(old, nw)
+	for _, m := range members {
+		switch {
+		case !m.built || m.reqErr != nil:
+		case m.all:
+			m.changed = true
+		default:
+			om, op := false, false
+			if old != nil {
+				om, op = m.matches(old)
+			}
+			nm, np := false, false
+			if nw != nil {
+				nm, np = m.matches(nw)
+			}
+			m.celPending += btoi(np) - btoi(op)
+			moveIn(m.idx, om, nm, same, &oe, ne)
+			m.changed = m.changed || om || nm
+		}
+	}
+}
+
+func moveIn(o *order, hadOld, hasNew, same bool, oe *entry, ne entry) {
+	switch {
+	case hadOld && hasNew && same:
+		o.replace(oe, ne.rec)
+	default:
+		if hadOld {
+			o.remove(oe)
+		}
+		if hasNew {
+			o.insert(ne)
+		}
+	}
+}
+
+// recount redoes the pending counts after the Projector gained or lost a
+// derived id that Records may still lack.
+func (f *family) recount(members []*member) {
+	sortPending := 0
+	cel := map[*member]int{}
+	for _, r := range f.scoped {
+		if f.sortIsPending(r) {
+			sortPending++
+		}
+		for _, m := range members {
+			if m.built && m.celID != "" && m.reqErr == nil {
+				if _, p := m.matches(r); p {
+					cel[m]++
+				}
+			}
+		}
+	}
+	f.mu.Lock()
+	f.sortPending = sortPending
+	for _, m := range members {
+		if m.built && m.celID != "" && m.reqErr == nil {
+			m.celPending = cel[m]
+		}
+	}
+	f.mu.Unlock()
+}
+
+// buildNew builds members that joined since the last step, each by one
+// ordered scan of the narrowest built order it narrows further.
+func (f *family) buildNew(members []*member) {
+	for _, m := range members {
+		if m.built {
+			continue
+		}
+		if m.all || m.reqErr != nil {
+			f.mu.Lock()
+			m.built, m.changed = true, true
+			f.mu.Unlock()
+			continue
+		}
+		parent := f.base
+		for _, p := range members {
+			if p.built && p.reqErr == nil && p.filter.CEL == "" && !p.all && implies(m.filter, p.filter) && p.idx.Len() < parent.Len() {
+				parent = p.idx
+			}
+		}
+		idx, pending := m.filterFrom(parent.blocks, parent.Len())
+		f.mu.Lock()
+		m.idx, m.celPending, m.built, m.changed = idx, pending, true, true
+		f.mu.Unlock()
+	}
+}
+
+// implies reports whether every Record matching a matches b, from the terms
+// alone: each term of b is in a, or is a name substring that a term of a
+// extends. b must have no CEL filter.
+func implies(a, b realtime.Filter) bool {
+	for _, t := range b.Terms {
+		ok := false
+		for _, u := range a.Terms {
+			if u == t || (t.Field == realtime.FilterName && u.Field == realtime.FilterName && !t.Negated && !u.Negated &&
+				strings.Contains(strings.ToLower(u.Value), strings.ToLower(t.Value))) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// publish brings statuses and versions up to date and notifies the members
+// whose result or status changed, after releasing the lock.
+func (f *family) publish(members []*member) {
+	worst := realtime.Status{State: realtime.StateLive}
+	for _, s := range f.stores {
+		ss := s.Status()
+		if realtime.Worst(worst.State, ss.State) != worst.State {
+			worst = ss
+		}
+	}
+	now := time.Now()
+	var notify []*member
+	f.mu.Lock()
+	for _, m := range members {
+		st := f.statusOf(m, worst)
+		changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced
+		if changed {
+			if st.State != m.status.State || m.status.Since.IsZero() {
+				st.Since = now
+			} else {
+				st.Since = m.status.Since
+			}
+			m.status = st
+		}
+		if m.changed {
+			m.version++
+			m.changed = false
+			changed = true
+		}
+		if changed {
+			notify = append(notify, m)
+		}
+	}
+	f.mu.Unlock()
+	for _, m := range notify {
+		m.subs.notify()
+	}
+}
+
+func (f *family) statusOf(m *member, worst realtime.Status) realtime.Status {
+	if m.reqErr != nil {
+		return realtime.Status{State: realtime.StateInvalidQuery, Message: m.reqErr.Error()}
+	}
+	if f.covState.Status.State != realtime.StateUnspecified {
+		return f.covState.Status
+	}
+	st := worst
+	if st.State == realtime.StateLive && f.covState.Partial != "" {
+		st = realtime.Status{State: realtime.StatePartial, Message: f.covState.Partial}
+	}
+	if pending := f.sortPending + m.celPending; pending > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
+		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending)}
+	}
+	return st
+}

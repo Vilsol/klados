@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"k8s.io/client-go/util/flowcontrol"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
@@ -91,6 +92,7 @@ type Connection struct {
 	connCtx           context.Context
 	monitorCancel     context.CancelFunc
 	activated         bool
+	permsFetched      bool
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.
@@ -114,6 +116,9 @@ type Manager struct {
 	onConnect           []func(string)
 	onDisconnect        []func(string)
 	onRecovery          []func(string)
+	onInfoChange        []func(string)
+	qps                 float32
+	burst               int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
 	// separate from mu because it's held across slow reconnect callbacks.
 	reloadMu deadlock.Mutex
@@ -128,7 +133,41 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		discoveredResources: map[string][]APIResource{},
 		discoveryInFlight:   map[string]bool{},
 		connecting:          map[string]*connectCall{},
+		qps:                 DefaultQPS,
+		burst:               DefaultBurst,
 	}
+}
+
+// Client-side rate limits of each connection, shared by all of its clients.
+// client-go's defaults (5 QPS, burst 10) throttle a page that starts several
+// list watches at once (section 5.5 of docs/REALTIME_REDESIGN.md); API
+// Priority and Fairness still protects the server. Watches pass the limiter
+// only when they open.
+const (
+	DefaultQPS   = 50
+	DefaultBurst = 100
+)
+
+// SetRateLimits changes the limits of connections made from now on.
+func (m *Manager) SetRateLimits(qps float32, burst int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.qps, m.burst = qps, burst
+}
+
+// OnInfoChange registers fn to run after a context's discovery result or
+// permissions change, and after it disconnects.
+func (m *Manager) OnInfoChange(fn func(contextName string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onInfoChange = append(m.onInfoChange, fn)
+}
+
+func (m *Manager) infoChanged(contextName string) {
+	m.mu.RLock()
+	hooks := append([]func(string){}, m.onInfoChange...)
+	m.mu.RUnlock()
+	m.runHooks(hooks, contextName)
 }
 
 type connectCall struct {
@@ -366,6 +405,7 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 			return nil, fmt.Errorf("context %q not found", contextName)
 		}
 	}
+	qps, burst := m.qps, m.burst
 	m.mu.Unlock()
 
 	m.emitStatus(contextName, StatusConnecting)
@@ -386,6 +426,15 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 	}
 
 	restCfg.WarningHandler = FilteredWarningHandler
+	if restCfg.QPS == 0 {
+		restCfg.QPS = qps
+	}
+	if restCfg.Burst == 0 {
+		restCfg.Burst = burst
+	}
+	if restCfg.RateLimiter == nil && restCfg.QPS > 0 {
+		restCfg.RateLimiter = flowcontrol.NewTokenBucketRateLimiter(restCfg.QPS, restCfg.Burst)
+	}
 
 	var insecure bool
 	if m.config != nil {
@@ -631,6 +680,7 @@ func (m *Manager) Disconnect(contextName string) error {
 	hooks := append([]func(string){}, m.onDisconnect...)
 	m.mu.RUnlock()
 	m.runHooks(hooks, contextName)
+	m.infoChanged(contextName)
 
 	m.emitStatus(contextName, StatusDisconnected)
 	return nil
@@ -802,6 +852,7 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 	}
 	m.discoveredResources[contextName] = primary
 	m.mu.Unlock()
+	m.infoChanged(contextName)
 
 	return primary, err
 }
@@ -966,7 +1017,9 @@ func (m *Manager) fetchAndStorePermissions(ctx context.Context, contextName stri
 	m.mu.Lock()
 	if c, ok := m.connections[contextName]; ok {
 		c.Permissions = perms
+		c.permsFetched = true
 	}
 	m.mu.Unlock()
 	m.emitEvent(fmt.Sprintf("cluster:%s:permissions", contextName), perms)
+	m.infoChanged(contextName)
 }

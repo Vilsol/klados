@@ -1,0 +1,422 @@
+// ViewStore: one list view over the Session (docs/REALTIME_REDESIGN.md, 10.2).
+// The server holds the objects, sorts and filters; this holds the window the
+// list can see, in a WindowModel, and asks for new windows as the list scrolls.
+
+import type {Cell, ObjectKey, Row, SubError, ViewStatus, FacetResult, FetchedObject, WindowState} from "../../gen/klados/v1/realtime_pb";
+import {ErrorCode} from "../../gen/klados/v1/realtime_pb";
+import {
+  browserScheduler,
+  type ConnectionState,
+  type FacetRequestInit,
+  type RealtimeClient,
+  type Scheduler,
+  type ViewHandle,
+  type ViewQueryInit,
+  type WindowInit,
+} from "./client";
+import {type ListStatus, listStatus} from "./list-status";
+import type {FilterTermInit} from "./search";
+import {WindowModel} from "./window-model";
+
+export interface ListSort {
+  columnId: string;
+  descending: boolean;
+}
+
+export interface ListQuery {
+  context: string;
+  gvr: string;
+  /** Empty means all namespaces. */
+  namespaces: string[];
+  terms: FilterTermInit[];
+  cel?: string;
+  sort: ListSort | null;
+  /** Cell ids each row carries; order is irrelevant to the list, which looks cells up by id. */
+  columnIds: string[];
+  fieldSelector?: string;
+}
+
+export interface Viewport {
+  first: number;
+  count: number;
+}
+
+interface RequestedWindow {
+  offset: number;
+  limit: number;
+  anchorUid: string;
+  anchorIndex: number;
+}
+
+interface StaleWindow {
+  offset: number;
+  rows: Row[];
+}
+
+const DEFAULT_MAX_WINDOW_ROWS = 500;
+const DEFAULT_VIEWPORT: Viewport = {first: 0, count: 50};
+
+function toViewQuery(q: ListQuery): ViewQueryInit {
+  return {
+    context: q.context,
+    gvr: q.gvr,
+    namespaces: q.namespaces,
+    fieldSelector: q.fieldSelector ?? "",
+    filter: {terms: q.terms, cel: q.cel ?? ""},
+    sort: q.sort ? {columnId: q.sort.columnId, descending: q.sort.descending} : undefined,
+    columnIds: q.columnIds,
+  };
+}
+
+/** Identity of the set of objects a query matches; order and cells do not change it. */
+function matchKey(q: ListQuery): string {
+  return JSON.stringify([q.context, q.gvr, [...q.namespaces].sort(), q.fieldSelector ?? "", q.terms, q.cel ?? ""]);
+}
+
+function scopeKey(q: ListQuery): string {
+  return JSON.stringify([q.context, q.gvr, [...q.namespaces].sort(), q.fieldSelector ?? ""]);
+}
+
+function queryKey(q: ListQuery): string {
+  return JSON.stringify([matchKey(q), q.sort, q.columnIds]);
+}
+
+function sameWindow(a: RequestedWindow | undefined, b: RequestedWindow): boolean {
+  return !!a && a.offset === b.offset && a.limit === b.limit && a.anchorUid === b.anchorUid && a.anchorIndex === b.anchorIndex;
+}
+
+export interface ViewStoreOptions {
+  client: RealtimeClient;
+  /** SetWindow is sent from animation frames; tests pass FakeScheduler. */
+  scheduler?: Pick<Scheduler, "frame">;
+}
+
+export class ViewStore {
+  /** Rows matching the query. */
+  total = $state(0);
+  connection = $state<ConnectionState>("connecting");
+  status = $state.raw<ViewStatus | undefined>(undefined);
+  /** The server closed the view. */
+  error = $state.raw<SubError | undefined>(undefined);
+  /** A query message the client refused to send (over the size limit). */
+  queryError = $state<string | undefined>(undefined);
+  /** A query change is in flight: the rows on screen belong to the previous query. */
+  pendingQuery = $state(false);
+  /** The current query has delivered a window. */
+  loaded = $state(false);
+  /** Bumped by every query change; the server's query_rev for this view. */
+  queryRev = $state(0);
+  /** Changes when the set of matching objects changes (not on sort or column changes). */
+  matchKey = $state("");
+  /** Changes with context, kind, namespaces or field selector. */
+  scopeKey = $state("");
+  /** Bumped when a query change moves the window back to the top; the list scrolls with it. */
+  positionRev = $state(0);
+
+  readonly #client: RealtimeClient;
+  readonly #scheduler: Pick<Scheduler, "frame">;
+  readonly #model = new WindowModel();
+  readonly #shiftListeners = new Set<(rows: number) => void>();
+  readonly #revQueries = new Map<number, ListQuery>();
+  #version = $state(0);
+  #handle: ViewHandle | undefined;
+  #dead = false;
+  #reopened = false;
+  #query: ListQuery | undefined;
+  #viewport: Viewport = DEFAULT_VIEWPORT;
+  #requested: RequestedWindow | undefined;
+  #frameScheduled = false;
+  #columnIndex = new Map<string, number>();
+  #stale: StaleWindow | undefined;
+  #unsubscribeState: (() => void) | undefined;
+
+  constructor(opts: ViewStoreOptions) {
+    this.#client = opts.client;
+    this.#scheduler = opts.scheduler ?? browserScheduler;
+  }
+
+  get listStatus(): ListStatus {
+    return listStatus(this.connection, this.status, this.error, this.total > 0);
+  }
+
+  /** True while the rows on screen may not be what the server has now. */
+  get stale(): boolean {
+    return this.listStatus.stale || this.pendingQuery;
+  }
+
+  get maxWindowRows(): number {
+    return this.#client.limits?.maxWindowRows || DEFAULT_MAX_WINDOW_ROWS;
+  }
+
+  get query(): ListQuery | undefined {
+    return this.#query;
+  }
+
+  /** The row shown at index, or undefined for a row that has not arrived (a skeleton). */
+  rowAt(index: number): Row | undefined {
+    void this.#version;
+    if (this.#stale) {
+      return this.#stale.rows[index - this.#stale.offset];
+    }
+    return this.#model.rowAt(index);
+  }
+
+  /** The cell of row for a column id of the query that row was sent for. */
+  cell(row: Row, columnId: string): Cell | undefined {
+    void this.#version;
+    const i = this.#columnIndex.get(columnId);
+    return i === undefined ? undefined : row.cells[i];
+  }
+
+  /** Calls listener with the rows the anchor moved by; the list adds rows × rowHeight to its scroll offset. */
+  onAnchorShift(listener: (rows: number) => void): () => void {
+    this.#shiftListeners.add(listener);
+    return () => this.#shiftListeners.delete(listener);
+  }
+
+  open(query: ListQuery): void {
+    if (this.#handle && !this.#dead) {
+      this.update(query);
+      return;
+    }
+    if (!this.#unsubscribeState) {
+      this.connection = this.#client.state;
+      this.#unsubscribeState = this.#client.onState((s) => {
+        this.connection = s;
+      });
+    }
+    this.#query = query;
+    this.#dead = false;
+    this.error = undefined;
+    this.queryError = undefined;
+    this.#keepStale();
+    this.#model.reset();
+    const window = this.#windowFor(this.#viewport);
+    try {
+      this.#handle = this.#client.openView(toViewQuery(query), window, {
+        reset: () => this.#onReset(),
+        status: (s) => {
+          this.status = s;
+        },
+        window: (w) => this.#onWindow(w),
+        error: (e) => this.#onError(e),
+      });
+    } catch (err) {
+      this.#handle = undefined;
+      this.queryError = String(err);
+      return;
+    }
+    this.#requested = window;
+    this.#setRev(this.#handle.queryRev, query);
+    this.pendingQuery = true;
+    this.loaded = false;
+  }
+
+  /** Replaces the query. Anything but a change of cells starts again from the top. */
+  update(query: ListQuery): void {
+    const handle = this.#handle;
+    if (!handle || this.#dead) {
+      this.open(query);
+      return;
+    }
+    const prev = this.#query;
+    if (prev && queryKey(prev) === queryKey(query)) {
+      return;
+    }
+    const keepPosition = !!prev && matchKey(prev) === matchKey(query) && JSON.stringify(prev.sort) === JSON.stringify(query.sort);
+    const window: RequestedWindow = keepPosition
+      ? {...(this.#requested ?? this.#windowFor(this.#viewport))}
+      : this.#windowFor({first: 0, count: this.#viewport.count});
+    try {
+      handle.update(toViewQuery(query), window);
+    } catch (err) {
+      this.queryError = String(err);
+      return;
+    }
+    this.queryError = undefined;
+    this.#query = query;
+    this.#requested = window;
+    if (!keepPosition) {
+      this.#viewport = {first: 0, count: this.#viewport.count};
+      this.positionRev++;
+    }
+    this.#setRev(handle.queryRev, query);
+    this.pendingQuery = true;
+  }
+
+  /** The list's visible rows changed; the window follows on the next animation frame. */
+  setViewport(first: number, count: number): void {
+    this.#viewport = {first: Math.max(0, first), count: Math.max(1, count)};
+    this.#scheduleWindow();
+  }
+
+  #scheduleWindow(): void {
+    if (this.#frameScheduled) {
+      return;
+    }
+    this.#frameScheduled = true;
+    this.#scheduler.frame(() => {
+      this.#frameScheduled = false;
+      this.#sendWindow();
+    });
+  }
+
+  close(): void {
+    this.#handle?.close();
+    this.#handle = undefined;
+    this.#dead = true;
+    this.#unsubscribeState?.();
+    this.#unsubscribeState = undefined;
+    this.#shiftListeners.clear();
+  }
+
+  resolveKeys(offset = 0, limit = 0): Promise<ObjectKey[]> {
+    const handle = this.#live();
+    return handle ? this.#client.resolveKeys(handle, offset, limit) : Promise.reject(new Error("the view is not open"));
+  }
+
+  fetchObjects(rowIds: number[]): Promise<FetchedObject[]> {
+    const handle = this.#live();
+    return handle ? this.#client.fetchObjects(handle, rowIds) : Promise.reject(new Error("the view is not open"));
+  }
+
+  facets(requests: FacetRequestInit[]): Promise<FacetResult[]> {
+    const handle = this.#live();
+    return handle ? this.#client.getFacets(handle, requests) : Promise.reject(new Error("the view is not open"));
+  }
+
+  #live(): ViewHandle | undefined {
+    return this.#dead ? undefined : this.#handle;
+  }
+
+  #setRev(rev: number, query: ListQuery): void {
+    this.#revQueries.set(rev, query);
+    this.queryRev = rev;
+    this.matchKey = matchKey(query);
+    this.scopeKey = scopeKey(query);
+  }
+
+  #sendWindow(): void {
+    const handle = this.#live();
+    if (!handle) {
+      return;
+    }
+    const window = this.#windowFor(this.#viewport);
+    if (sameWindow(this.#requested, window)) {
+      return;
+    }
+    this.#requested = window;
+    handle.setWindow(window satisfies WindowInit);
+  }
+
+  #windowFor(viewport: Viewport): RequestedWindow {
+    const max = this.maxWindowRows;
+    const visible = Math.min(viewport.count, max);
+    const overscan = Math.max(0, Math.min(2 * visible, Math.floor((max - visible) / 2)));
+    const offset = Math.max(0, viewport.first - overscan);
+    const limit = Math.min(max, viewport.first - offset + visible + overscan);
+    let anchorUid = "";
+    let anchorIndex = 0;
+    if (viewport.first > 0) {
+      for (let i = viewport.first; i < viewport.first + visible; i++) {
+        const row = this.rowAt(i);
+        if (row) {
+          anchorUid = row.uid;
+          anchorIndex = i;
+          break;
+        }
+      }
+    }
+    return {offset, limit, anchorUid, anchorIndex};
+  }
+
+  #keepStale(): void {
+    if (this.#stale || this.#model.rowIds.length === 0) {
+      return;
+    }
+    const rows: Row[] = [];
+    for (const id of this.#model.rowIds) {
+      const row = this.#model.rows.get(id);
+      if (!row) {
+        break;
+      }
+      rows.push(row);
+    }
+    this.#stale = {offset: this.#model.offset, rows};
+  }
+
+  #onReset(): void {
+    this.#keepStale();
+    this.#model.reset();
+    this.#version++;
+  }
+
+  #onWindow(state: WindowState): void {
+    const stale = this.#stale;
+    const result = this.#model.apply(state);
+    if (!result.applied) {
+      return;
+    }
+    let shift = result.scrollRows;
+    if (stale && state.anchorRowId !== 0) {
+      const uid = this.#model.rows.get(state.anchorRowId)?.uid;
+      const before = stale.rows.findIndex((r) => r.uid === uid);
+      const after = state.rowIds.indexOf(state.anchorRowId);
+      shift = uid !== undefined && before >= 0 && after >= 0 ? state.offset + after - (stale.offset + before) : 0;
+    }
+    this.#stale = undefined;
+    if (result.missing.length > 0) {
+      // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
+      console.error("realtime: window referenced rows the client never received", result.missing);
+    }
+    const query = this.#revQueries.get(state.queryRev);
+    if (query) {
+      this.#columnIndex = new Map(query.columnIds.map((id, i) => [id, i]));
+      for (const rev of this.#revQueries.keys()) {
+        if (rev < state.queryRev) {
+          this.#revQueries.delete(rev);
+        }
+      }
+    }
+    this.total = state.total;
+    this.pendingQuery = false;
+    this.loaded = true;
+    this.#reopened = false;
+    this.#version++;
+    // A jump into rows that had not arrived went out unanchored; anchor it now that they have.
+    if (this.#requested && !this.#requested.anchorUid && this.#viewport.first > 0) {
+      this.#scheduleWindow();
+    }
+    if (shift !== 0) {
+      if (this.#requested) {
+        this.#requested = {
+          ...this.#requested,
+          offset: Math.max(0, this.#requested.offset + shift),
+          anchorIndex: this.#requested.anchorUid ? this.#requested.anchorIndex + shift : 0,
+        };
+      }
+      this.#viewport = {first: Math.max(0, this.#viewport.first + shift), count: this.#viewport.count};
+      for (const listener of this.#shiftListeners) {
+        try {
+          listener(shift);
+        } catch (err) {
+          // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
+          console.error("realtime: anchor listener threw", err);
+        }
+      }
+    }
+  }
+
+  #onError(error: SubError): void {
+    this.#dead = true;
+    // A view that exhausted its row ids is closed by the server and reopened
+    // by the client (section 7.8); once, so a Session at its view limit does not loop.
+    if (error.code === ErrorCode.RESOURCE_EXHAUSTED && this.loaded && !this.#reopened && this.#query) {
+      this.#reopened = true;
+      this.#handle = undefined;
+      this.open(this.#query);
+      return;
+    }
+    this.error = error;
+  }
+}
