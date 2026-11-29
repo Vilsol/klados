@@ -223,6 +223,7 @@ host_log(level, msg_ptr, msg_len)                                 // 0 debug, 1 
 **Plugin functions (exported by the plugin):**
 
 ```
+plugin_abi_version() -> i32            // required: the ABI the module was built for (2)
 plugin_alloc(size) -> ptr               // required
 plugin_free(ptr, size)                  // required
 plugin_init() -> i32                    // optional, 0 = success
@@ -231,6 +232,8 @@ plugin_enrich(req_ptr, req_len) -> u64  // optional: packed (ptr << 32 | len), 0
 plugin_on_event(ptr, len)               // optional
 plugin_command(ptr, len)                // optional
 ```
+
+ABI version: the host checks `plugin_abi_version` before anything else (`internal/plugin/version.go`, `ABIVersion`). A module without the export was built for ABI 1, the one before this; a module reporting another version was built for another klados. Either way the load fails before any guest code runs, the plugin is shown as errored with "built for an older plugin ABI (version N); rebuild it with the current klados plugin SDK (ABI 2)" (or "newer than this klados supports"), and it contributes nothing: no descriptors, columns, tabs or enrichers. Every incompatible ABI change bumps `ABIVersion` and the SDK's constant together.
 
 Memory ownership: for every export call the host allocates the input with `plugin_alloc`, writes it, calls the export, and frees the input with `plugin_free` afterwards. A result returned by `plugin_enrich` is a buffer the plugin allocated; the host copies it out and frees it with `plugin_free`. An allocator that never frees (the old SDK's bump allocator) runs out of memory after a few megabytes of traffic.
 

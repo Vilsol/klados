@@ -4,6 +4,9 @@ package sdk
 
 import "github.com/Vilsol/klados-plugin-sdk/internal"
 
+//export plugin_abi_version
+func pluginABIVersion() int32 { return abiVersion }
+
 //export plugin_init
 func pluginInit() int32 { return dispatchInit() }
 

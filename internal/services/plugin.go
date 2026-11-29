@@ -260,13 +260,12 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 	ec := p.Manifest.Extensions.Enrichers
 	wasmBytes, err := os.ReadFile(filepath.Join(p.Dir, ec.Wasm))
 	if err != nil {
-		slox.Warn(s.ctx, "plugin wasm read failed", "plugin", name, "error", err)
-		s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+		s.failPlugin(name, fmt.Errorf("reading its Wasm module: %w", err))
 		return
 	}
 
 	deps := plugin.HostAPIDeps{
-		K8s:              s.resourceSvc.Engine(),
+		K8s:              k8sAPI(s.resourceSvc.Engine()),
 		LogStreamer:      s.appService.LogStreamer(),
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
@@ -275,8 +274,7 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
 	if err != nil {
-		slox.Warn(s.ctx, "plugin wasm init failed", "plugin", name, "error", err)
-		s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+		s.failPlugin(name, err)
 		return
 	}
 	s.mu.Lock()
@@ -295,6 +293,26 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 		}
 		enricherReg.Register(gvr, &plugin.PluginEnricher{Runtime: rt, GVR: gvr, PluginName: name, Ctx: s.ctx})
 	}
+}
+
+// k8sAPI keeps a missing engine a nil interface, so the host API leaves the
+// k8s methods out instead of calling a nil engine.
+func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
+	if e == nil {
+		return nil
+	}
+	return e
+}
+
+// failPlugin auto-disables a plugin whose Wasm module cannot run: it keeps
+// its entry, errored with err as the one message the plugin page shows, and
+// contributes nothing (no descriptors, columns, tabs or enrichers), so a
+// plugin built for an older ABI never half-works. It stays that way until
+// it is reloaded.
+func (s *PluginService) failPlugin(name string, err error) {
+	slox.Error(s.ctx, "plugin disabled: its Wasm module cannot be loaded", "plugin", name, "error", err)
+	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
 }
 
 // activeContext is the cluster for Wasm calls that name none: commands and

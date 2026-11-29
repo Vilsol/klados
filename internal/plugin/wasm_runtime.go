@@ -212,6 +212,9 @@ func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName 
 	if err != nil {
 		return fail(fmt.Errorf("compiling wasm: %w", err))
 	}
+	if err := checkABIExport(compiled); err != nil {
+		return fail(err)
+	}
 
 	logWriter := &pluginLogWriter{ctx: base, pluginName: pluginName}
 	modCfg := wazero.NewModuleConfig().
@@ -254,6 +257,9 @@ func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName 
 		if _, err := fn.Call(initCtx); err != nil {
 			return fail(fmt.Errorf("_start: %w", describe(initCtx, err, limits.InitTimeout)))
 		}
+	}
+	if err := checkABIVersion(initCtx, mod, limits.InitTimeout); err != nil {
+		return fail(err)
 	}
 	if fn := mod.ExportedFunction("plugin_init"); fn != nil {
 		results, err := fn.Call(initCtx)

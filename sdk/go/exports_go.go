@@ -8,6 +8,9 @@ import (
 	"github.com/Vilsol/klados-plugin-sdk/internal"
 )
 
+//go:wasmexport plugin_abi_version
+func pluginABIVersion() int32 { return abiVersion }
+
 //go:wasmexport plugin_init
 func pluginInit() int32 { return dispatchInit() }
 

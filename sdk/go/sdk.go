@@ -27,6 +27,10 @@ import (
 	"github.com/Vilsol/klados-plugin-sdk/internal"
 )
 
+// abiVersion is the host ABI this SDK implements; plugin_abi_version reports
+// it and the host refuses a module built for another one.
+const abiVersion = 2
+
 // EnrichRequest is one object handed to an enricher.
 type EnrichRequest struct {
 	// Cluster context the object comes from.
