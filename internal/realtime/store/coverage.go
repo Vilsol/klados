@@ -74,6 +74,11 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 			return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " cluster-wide or in any known namespace"}}
 		}
 		r := resolution{partial: fmt.Sprintf("Showing %d namespaces (no cluster-wide list permission)", len(allowed))}
+		if len(allowed) > realtime.MaxNamespacedStores {
+			r.partial = fmt.Sprintf("Showing %d of the %d namespaces you may list (no cluster-wide list permission; at most %d are listed one by one)",
+				realtime.MaxNamespacedStores, len(allowed), realtime.MaxNamespacedStores)
+			allowed = allowed[:realtime.MaxNamespacedStores]
+		}
 		for _, ns := range allowed {
 			r.keys = append(r.keys, key(ns))
 		}
@@ -95,6 +100,25 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 	if len(allowed) > realtime.NamespacedSourceLimit && clusterWide {
 		r.keys, r.filter = []realtime.SourceKey{key("")}, allowed
 		return r
+	}
+	if len(allowed) > realtime.MaxNamespacedStores {
+		// Namespaces the permissions name come first: they are known to list.
+		named := make(map[string]bool, len(access.Namespaces))
+		for _, ns := range access.Namespaces {
+			named[ns] = true
+		}
+		var first, rest []string
+		for _, ns := range allowed {
+			if named[ns] {
+				first = append(first, ns)
+			} else {
+				rest = append(rest, ns)
+			}
+		}
+		allowed = append(first, rest...)[:realtime.MaxNamespacedStores]
+		slices.Sort(allowed)
+		r.partial = fmt.Sprintf("Showing %d of %d selected namespaces (no cluster-wide list permission; at most %d are listed one by one)",
+			len(allowed), len(sc.Namespaces), realtime.MaxNamespacedStores)
 	}
 	for _, ns := range allowed {
 		r.keys = append(r.keys, key(ns))

@@ -719,6 +719,26 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		}
 	})
 
+	t.Run("scope: without cluster-wide access, at most MaxNamespacedStores Stores", func(t *testing.T) {
+		f := fixture(t)
+		var ns []string
+		for i := range 3 * realtime.MaxNamespacedStores {
+			ns = append(ns, fmt.Sprintf("n%03d", i))
+		}
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true, Namespaces: ns})
+		all, _ := coverage(t, f, pods())
+		sel, _ := coverage(t, f, pods(ns...))
+		for name, c := range map[string]realtime.Coverage{"all namespaces": all, "selected": sel} {
+			k := keysOf(c)
+			if len(k) != realtime.MaxNamespacedStores || k[0].Namespace != ns[0] || c.Current().Partial == "" {
+				t.Fatalf("%s: %d keys from %v, partial %q", name, len(k), k[0], c.Current().Partial)
+			}
+		}
+		if n := len(f.Sources.Keys()); n != realtime.MaxNamespacedStores {
+			t.Fatalf("%d Sources started", n)
+		}
+	})
+
 	t.Run("scope: a cluster-wide 403 re-resolves to namespaces", func(t *testing.T) {
 		f := fixture(t)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a", "b"}})

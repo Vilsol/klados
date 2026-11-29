@@ -226,7 +226,8 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 		if clusterWide {
 			return []realtime.SourceKey{key("")}, nil, "", realtime.Status{}
 		}
-		for _, ns := range access.Namespaces {
+		allowed := slices.Compact(slices.Sorted(slices.Values(access.Namespaces)))
+		for _, ns := range allowed[:min(len(allowed), realtime.MaxNamespacedStores)] {
 			keys = append(keys, key(ns))
 		}
 		if len(keys) == 0 {
@@ -251,6 +252,9 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	if len(allowed) > realtime.NamespacedSourceLimit && clusterWide {
 		return []realtime.SourceKey{key("")}, allowed, partial, realtime.Status{}
+	}
+	if len(allowed) > realtime.MaxNamespacedStores {
+		allowed, partial = allowed[:realtime.MaxNamespacedStores], "Some selected namespaces are not listed (at most MaxNamespacedStores without cluster-wide list permission)"
 	}
 	for _, ns := range allowed {
 		keys = append(keys, key(ns))

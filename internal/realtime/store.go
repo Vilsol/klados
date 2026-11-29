@@ -74,6 +74,11 @@ type Sink interface {
 // scope may use before it switches to one cluster-wide Source (section 5.2).
 const NamespacedSourceLimit = 5
 
+// MaxNamespacedStores is the most namespace-scoped Stores one scope uses when
+// it cannot switch to a cluster-wide Store, because the user may not list
+// cluster-wide. It bounds the API watches a single query can start.
+const MaxNamespacedStores = 32
+
 // Scope is what a list covers, before scope resolution.
 type Scope struct {
 	Context    string
@@ -143,6 +148,10 @@ type Stores interface {
 	//   - 1 to NamespacedSourceLimit namespaces: one Store each.
 	//   - More: the cluster-wide Store, filtered.
 	//   - Selected namespaces the user may not list are left out and the
+	//     Coverage reports PARTIAL.
+	//   - Without a cluster-wide Store to switch to (no cluster-wide list
+	//     permission), at most MaxNamespacedStores namespaces get Stores,
+	//     whether selected or all permitted; the rest are left out and the
 	//     Coverage reports PARTIAL.
 	//   - When a cluster-wide Store reports StateForbidden, the Stores mark
 	//     that (context, gvr) as namespace-only and re-resolve every
