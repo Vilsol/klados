@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,12 +58,22 @@ func main() {
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
 		version, _ := strconv.ParseUint(r.URL.Query().Get("version"), 10, 64)
 		insert, _ := strconv.Atoi(r.URL.Query().Get("insert"))
+		// drop leaves out the first rows of the n; del leaves out the listed ones.
+		drop, _ := strconv.Atoi(r.URL.Query().Get("drop"))
+		del := map[int]bool{}
+		for _, s := range strings.Split(r.URL.Query().Get("del"), ",") {
+			if i, err := strconv.Atoi(s); err == nil {
+				del[i] = true
+			}
+		}
 		var recs []*realtime.Record
 		for i := range insert {
 			recs = append(recs, realtimetest.Rec(fmt.Sprintf("ins-%05d", i), fmt.Sprintf("ins-%05d", i), 0, version))
 		}
-		for i := range n {
-			recs = append(recs, realtimetest.Rec(fmt.Sprintf("uid-%05d", i), fmt.Sprintf("pod-%05d", i), int64(i), version))
+		for i := drop; i < n; i++ {
+			if !del[i] {
+				recs = append(recs, realtimetest.Rec(fmt.Sprintf("uid-%05d", i), fmt.Sprintf("pod-%05d", i), int64(i), version))
+			}
 		}
 		views.View(r.URL.Query().Get("gvr")).Set(recs...)
 	})

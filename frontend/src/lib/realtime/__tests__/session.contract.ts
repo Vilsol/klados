@@ -9,6 +9,7 @@ import {afterEach, describe, expect, inject, it} from "vitest";
 import {type ClientMessage, ClientMessageSchema, RealtimeService, type WindowState} from "../../../gen/klados/v1/realtime_pb";
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
+import {ViewStore} from "../view-store.svelte";
 import {type ApplyResult, WindowModel} from "../window-model";
 
 declare module "vitest" {
@@ -227,5 +228,129 @@ describe("window model contract", () => {
     await until(() => resets === 1 && results.length === 5);
     expect(results[4]?.missing).toEqual([]);
     expect(model.rowAt(0)?.uid).toBe("ins-00000");
+  }, 20_000);
+});
+
+// ViewStore over the real Session: what the list's scroll correction sees
+// when rows churn above the viewport, and across a reconnect.
+describe("view store contract", () => {
+  const ROWS = 20;
+
+  /** The uids on screen, top to bottom, for a viewport starting at first. */
+  function screen(store: ViewStore, first: number): (string | undefined)[] {
+    return Array.from({length: ROWS}, (_, i) => store.rowAt(first + i)?.uid);
+  }
+
+  /** A ViewStore plus the list's part of the contract: first visible row moves by every anchor shift. */
+  async function openStore(gvr: string) {
+    const frames = new ManualFrames();
+    const {client, states} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ViewStore({client, scheduler: frames});
+    let first = 0;
+    store.onAnchorShift((rows) => {
+      first += rows;
+    });
+    store.open({context: "", gvr, namespaces: [], terms: [], sort: null, columnIds: ["name"]});
+    return {
+      client,
+      states,
+      store,
+      get first() {
+        return first;
+      },
+      scrollTo(index: number) {
+        first = index;
+        store.setViewport(index, ROWS);
+        frames.run();
+      },
+      async settle(cond: () => boolean) {
+        await until(() => {
+          frames.run();
+          return cond();
+        });
+      },
+      /** Until the window carries an anchor on the first visible row. */
+      async anchored() {
+        await until(() => {
+          frames.run();
+          return store.rowAt(first) !== undefined && client.state === "live";
+        });
+        await sleep(50);
+        frames.run();
+        await sleep(50);
+      },
+    };
+  }
+
+  it("keeps the visible rows in place through inserts and removals above, including the anchor's own removal", async () => {
+    await control("rows?gvr=churn&n=2000&version=1");
+    const env = await openStore("churn");
+    await env.settle(() => env.store.total === 2000);
+
+    env.scrollTo(500);
+    await env.anchored();
+    const reading = screen(env.store, env.first);
+    expect(reading[0]).toBe("uid-00500");
+    expect(reading.every(Boolean)).toBe(true);
+
+    await control("rows?gvr=churn&n=2000&version=1&insert=5");
+    await env.settle(() => env.store.total === 2005);
+    expect(env.first).toBe(505);
+    expect(screen(env.store, env.first)).toEqual(reading);
+
+    await control("rows?gvr=churn&n=2000&version=1&drop=3&del=10,11");
+    await env.settle(() => env.store.total === 1995);
+    expect(env.first).toBe(495);
+    expect(screen(env.store, env.first)).toEqual(reading);
+
+    // The anchor goes: its nearest neighbour keeps its own place, the rows above fill the gap.
+    await control("rows?gvr=churn&n=2000&version=1&drop=3&del=10,11,500");
+    await env.settle(() => env.store.total === 1994);
+    expect(screen(env.store, env.first).slice(1)).toEqual(reading.slice(1));
+  }, 20_000);
+
+  it("survives random churn above the viewport", async () => {
+    await control("rows?gvr=random&n=3000&version=1");
+    const env = await openStore("random");
+    await env.settle(() => env.store.total === 3000);
+    env.scrollTo(1500);
+    await env.anchored();
+    const reading = screen(env.store, env.first);
+
+    let seed = 7;
+    const rand = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed % n;
+    };
+    for (let step = 0; step < 12; step++) {
+      const insert = rand(40);
+      const drop = rand(300);
+      await control(`rows?gvr=random&n=3000&version=1&insert=${insert}&drop=${drop}`);
+      await env.settle(() => env.store.total === insert + 3000 - drop);
+      expect(screen(env.store, env.first)).toEqual(reading);
+    }
+  }, 30_000);
+
+  it("keeps the rows on screen, stale, through a reconnect and lands on the same rows", async () => {
+    await control("rows?gvr=reconnect&n=1000&version=1");
+    const env = await openStore("reconnect");
+    await env.settle(() => env.store.total === 1000);
+    env.scrollTo(300);
+    await env.anchored();
+    const reading = screen(env.store, env.first);
+
+    // Stalled first, so the inserted rows can only reach the client in the next Session.
+    await control("stall");
+    await control("rows?gvr=reconnect&n=1000&version=1&insert=4");
+    await until(() => env.states.includes("reconnecting"), 3_000);
+    expect(env.store.stale).toBe(true);
+    expect(env.store.total).toBe(1000);
+    expect(screen(env.store, env.first)).toEqual(reading);
+
+    await env.settle(() => env.client.state === "live" && env.store.total === 1004);
+    expect(env.first).toBe(304);
+    expect(screen(env.store, env.first)).toEqual(reading);
+    expect(env.store.stale).toBe(false);
   }, 20_000);
 });
