@@ -80,7 +80,7 @@ func (c *Cluster) Handler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
 	})
-	return mux
+	return c.wire(mux)
 }
 
 func resourceList(groupVersion, group string) map[string]any {
@@ -192,17 +192,17 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && (q.Get("watch") == "true" || q.Get("watch") == "1"):
 		c.serveWatch(w, r, query)
 	case r.Method == http.MethodGet:
-		opts := metav1.ListOptions{Continue: q.Get("continue")}
+		opts := metav1.ListOptions{Continue: q.Get("continue"), ResourceVersion: q.Get("resourceVersion")}
 		if l, err := strconv.ParseInt(q.Get("limit"), 10, 64); err == nil {
 			opts.Limit = l
 		}
-		body, err := c.listPage(query, opts)
+		l, err := c.list(query, opts)
 		if err != nil {
 			writeStatus(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
+		_ = l.writeTo(w)
 	default:
 		writeStatus(w, apierrors.NewMethodNotSupported(schemaGR(k.resource), r.Method))
 	}
@@ -218,11 +218,23 @@ func uidPrecondition(r *http.Request) string {
 
 func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query) {
 	params := r.URL.Query()
+	from := params.Get("resourceVersion")
+	// WatchList: the current objects as ADDED events, a bookmark marking
+	// their end, then the watch from there.
+	var initial *listing
 	if params.Get("sendInitialEvents") == "true" {
-		writeStatus(w, apierrors.NewBadRequest("sendInitialEvents is not supported"))
-		return
+		if params.Get("resourceVersionMatch") != string(metav1.ResourceVersionMatchNotOlderThan) {
+			writeStatus(w, apierrors.NewBadRequest("sendInitialEvents requires resourceVersionMatch=NotOlderThan"))
+			return
+		}
+		var err error
+		if initial, err = c.list(q, metav1.ListOptions{}); err != nil {
+			writeStatus(w, err)
+			return
+		}
+		from = strconv.FormatUint(initial.rv, 10)
 	}
-	s, err := c.watch(q, params.Get("resourceVersion"))
+	s, err := c.watch(q, from)
 	if err != nil {
 		writeStatus(w, apiError(q, err))
 		return
@@ -248,6 +260,22 @@ func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query) {
 	lastBookmark := time.Now()
 	k := kinds[q.kind]
 	var buf []byte
+	if initial != nil {
+		for _, o := range initial.objs {
+			buf = append(buf[:0], `{"type":"ADDED","object":`...)
+			at := len(buf)
+			buf = c.render(buf, o)
+			if !q.labelsMatch(buf[at:]) {
+				continue
+			}
+			if _, err := out.Write(append(buf, "}\n"...)); err != nil {
+				return
+			}
+		}
+		fmt.Fprintf(out, `{"type":"BOOKMARK","object":{"kind":%q,"apiVersion":%q,"metadata":{"resourceVersion":"%d","annotations":{%q:"true"}}}}`+"\n",
+			k.kind, k.apiVersion(), initial.rv, metav1.InitialEventsAnnotationKey)
+		flush()
+	}
 	for {
 		next, stop := context.WithTimeout(ctx, 50*time.Millisecond)
 		typ, o, err := s.next(next)

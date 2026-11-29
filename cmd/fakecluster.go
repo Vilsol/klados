@@ -31,7 +31,8 @@ var fakeClusterSpec string
 var fakeClusterState string
 
 const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
-	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history). ` +
+	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history; ` +
+	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
 const fakeClusterStateUsage = `with --fake-cluster: keep config, state, data and cache in this directory ` +
