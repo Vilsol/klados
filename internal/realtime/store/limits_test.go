@@ -48,7 +48,7 @@ func TestChurnKeepsAtMostMaxIdleWarmStores(t *testing.T) {
 	t.Cleanup(stores.Close)
 	objs := store.NewObjects(stores, realtimetest.NewProjector())
 	for i := range 5000 {
-		_, release, err := objs.Watch(context.Background(), realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "ns", Name: fmt.Sprintf("p%d", i)}, nil)
+		_, release, err := objs.Watch(context.Background(), realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "ns", Name: fmt.Sprintf("p%d", i)}, realtime.FidelityFull, nil)
 		testza.AssertNoError(t, err)
 		release()
 	}

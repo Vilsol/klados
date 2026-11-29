@@ -609,9 +609,28 @@ message ObjectState {
   bool object_unavailable = 7;
   // One per WatchObject.cell_ids entry.
   repeated Cell cells = 8;
-  // Health of the Source serving this object.
+  // Health of the Source serving this object. SYNCING with exists set: the
+  // object came from a list whose first load still runs (section 9.2); its
+  // changes follow once that load has completed.
   SourceState state = 9;
   string message = 10;
+  // How much of the object object_json holds; UNSPECIFIED from servers that
+  // predate the field (read it as FULL when object_json is set).
+  ObjectFidelity fidelity = 11;
+  // Top-level fields of object_json whose values the cache blanks, keys kept
+  // (section 5.3: Secret data and stringData, ConfigMap binaryData). Their
+  // values never arrive through a watch; read the object with GetResource.
+  repeated string redacted_fields = 12;
+}
+
+enum ObjectFidelity {
+  OBJECT_FIDELITY_UNSPECIFIED = 0;
+  // No object bytes (rows-only Store): cells only.
+  OBJECT_FIDELITY_NONE = 1;
+  // apiVersion, kind and metadata only (metadata-only Stores).
+  OBJECT_FIDELITY_METADATA = 2;
+  // The object as the cache stores it (section 5.3).
+  OBJECT_FIDELITY_FULL = 3;
 }
 
 // ---------------------------------------------------------------------------

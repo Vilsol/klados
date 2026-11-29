@@ -22,6 +22,15 @@ type SourceKey struct {
 	FieldSelector string
 }
 
+// SingleObjectKey is the key of the Store that holds only ref, the one
+// Objects uses when no Store covers it.
+func SingleObjectKey(ref ObjectRef) SourceKey {
+	return SourceKey{Context: ref.Context, GVR: ref.GVR, Namespace: ref.Namespace, FieldSelector: "metadata.name=" + ref.Name}
+}
+
+// IsSingleObject reports whether k selects one object by name.
+func (k SourceKey) IsSingleObject() bool { return strings.HasPrefix(k.FieldSelector, "metadata.name=") }
+
 // Source keeps a set of objects current by writing them into a Sink: a
 // reflector against the API server, or a virtual producer (Helm releases,
 // port-forwards, the synthetic load generator).
@@ -144,6 +153,10 @@ type Stores interface {
 	// Stores, the memory budget), never a referenced one.
 	// Acquire never waits for the API server.
 	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
+	// AcquireExisting is Acquire for a key whose Store exists (referenced or
+	// in its grace period), in any state; ok is false, and nothing is
+	// started, when none does.
+	AcquireExisting(ctx context.Context, key SourceKey) (store Store, release func(), ok bool)
 	// Lookup returns the Store for key if it exists (referenced or in its
 	// grace period) and is LIVE, without starting anything or taking a
 	// reference; nil otherwise. Callers that keep using it Acquire the key.

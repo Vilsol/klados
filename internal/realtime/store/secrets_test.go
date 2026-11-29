@@ -62,7 +62,7 @@ func TestSecretValuesNeverEnterTheCacheUnderAnySpelling(t *testing.T) {
 			}
 
 			objs := store.NewObjects(stores, realtimetest.NewProjector())
-			w, release, err := objs.Watch(ctx, realtime.ObjectRef{Context: "c", GVR: gvr, Namespace: "prod", Name: "db"}, nil)
+			w, release, err := objs.Watch(ctx, realtime.ObjectRef{Context: "c", GVR: gvr, Namespace: "prod", Name: "db"}, realtime.FidelityFull, nil)
 			if err == nil {
 				t.Cleanup(release)
 				deadline := time.Now().Add(5 * time.Second)

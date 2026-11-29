@@ -165,8 +165,25 @@ func (s *Stores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.St
 	return st, func() { once.Do(func() { s.release(st) }) }, nil
 }
 
+func (s *Stores) AcquireExisting(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), bool) {
+	s.mu.Lock()
+	_, ok := s.stores[key]
+	if !ok {
+		s.mu.Unlock()
+		return nil, nil, false
+	}
+	st := s.acquireLocked(key)
+	var once sync.Once
+	return st, func() { once.Do(func() { s.release(st) }) }, true
+}
+
 func (s *Stores) acquire(key realtime.SourceKey) *Store {
 	s.mu.Lock()
+	return s.acquireLocked(key)
+}
+
+// acquireLocked is acquire with mu held; it unlocks.
+func (s *Stores) acquireLocked(key realtime.SourceKey) *Store {
 	st := s.stores[key]
 	fresh := st == nil
 	if fresh {

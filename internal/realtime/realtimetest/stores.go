@@ -122,6 +122,23 @@ func (s *RefStores) release(st *refStore) {
 	st.grace = timer
 }
 
+func (s *RefStores) AcquireExisting(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), bool) {
+	s.mu.Lock()
+	st := s.stores[key]
+	if st == nil {
+		s.mu.Unlock()
+		return nil, nil, false
+	}
+	st.refs++
+	if st.grace != nil {
+		st.grace.Stop()
+		st.grace = nil
+	}
+	s.mu.Unlock()
+	var once sync.Once
+	return st, func() { once.Do(func() { s.release(st) }) }, true
+}
+
 func (s *RefStores) Lookup(key realtime.SourceKey) realtime.Store {
 	s.mu.Lock()
 	st := s.stores[key]
