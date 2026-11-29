@@ -36,7 +36,11 @@ func checkABIExport(compiled wazero.CompiledModule) error {
 	if _, ok := compiled.ExportedFunctions()[abiExport]; ok {
 		return nil
 	}
-	return fmt.Errorf("%w: built for an older plugin ABI (version 1); rebuild it with the current klados plugin SDK (ABI %d)", ErrABI, ABIVersion)
+	return olderABI(1)
+}
+
+func olderABI(got int32) error {
+	return fmt.Errorf("%w: built for an older plugin ABI (version %d), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI %d) and reinstall it, or install a release of it built for ABI %d; then reload it here", ErrABI, got, ABIVersion, ABIVersion)
 }
 
 // checkABIVersion asks an initialised module which ABI it was built for.
@@ -50,8 +54,8 @@ func checkABIVersion(ctx context.Context, mod api.Module, timeout time.Duration)
 	case got == ABIVersion:
 		return nil
 	case got < ABIVersion:
-		return fmt.Errorf("%w: built for an older plugin ABI (version %d); rebuild it with the current klados plugin SDK (ABI %d)", ErrABI, got, ABIVersion)
+		return olderABI(got)
 	default:
-		return fmt.Errorf("%w: built for plugin ABI %d, newer than this klados supports (%d); update klados", ErrABI, got, ABIVersion)
+		return fmt.Errorf("%w: built for plugin ABI %d, newer than this klados supports (%d), so the plugin is switched off. Update klados, or install a release of the plugin built for ABI %d; then reload it here", ErrABI, got, ABIVersion, ABIVersion)
 	}
 }

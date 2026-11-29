@@ -129,9 +129,9 @@ func TestPluginsThatFailToLoadStayListed(t *testing.T) {
 		"nogvr":          {"manifest.json", "/extensions/listColumns/1", "missing property 'gvr'"},
 		"unparseable":    {"manifest.json"},
 		"dupcol":         {`list column "c" twice`},
-		"nowasm":         {"dist/plugin.wasm"},
-		"trapinit":       {"_initialize", "trapped"},
-		"node-annotator": {"older plugin ABI (version 1)"},
+		"nowasm":         {"dist/plugin.wasm", "no such file or directory", "build or reinstall the plugin, then reload it"},
+		"trapinit":       {"_initialize", "trapped", "Update or rebuild the plugin, then reload it"},
+		"node-annotator": {"older plugin ABI (version 1)", "Rebuild it", "reinstall it", "reload it here"},
 	}
 	failures := logs.failures()
 	for name, parts := range wantErrors {

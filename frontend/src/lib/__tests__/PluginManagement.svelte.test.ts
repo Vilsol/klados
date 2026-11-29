@@ -139,3 +139,29 @@ describe("PluginManagement — registry install", () => {
     expect(screen.getByText("Save & Retry")).toBeTruthy();
   });
 });
+
+describe("PluginManagement — failed plugins", () => {
+  const abi =
+    "plugin ABI mismatch: built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, or install a release of it built for ABI 2; then reload it here";
+
+  it("says up front that a plugin is switched off and shows its message", async () => {
+    mockListPlugins.mockResolvedValue([
+      {name: "node-annotator", version: "0.1.0", displayName: "Node Annotator", status: "errored", error: abi},
+      {name: "broken", version: "", displayName: "", status: "errored", error: "invalid manifest.json: at /extensions/listColumns/0: missing property 'gvr'"},
+      {name: "hello-plugin", version: "0.1.0", displayName: "Hello", status: "active"},
+    ]);
+    render(PluginManagement);
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("2 plugins are switched off"));
+    expect(screen.getByText(abi)).toBeTruthy();
+    expect(screen.getByText(/missing property 'gvr'/)).toBeTruthy();
+    expect(screen.queryByText("v")).toBeNull();
+  });
+
+  it("shows no alert when every plugin loaded", async () => {
+    mockListPlugins.mockResolvedValue([{name: "hello-plugin", version: "0.1.0", displayName: "Hello", status: "active"}]);
+    render(PluginManagement);
+    await waitFor(() => expect(screen.getByText("Hello")).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

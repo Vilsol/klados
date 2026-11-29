@@ -70,7 +70,7 @@ func TestOldABIPluginFailsAtLoad(t *testing.T) {
 			start := time.Now()
 			_, err = plugin.NewWasmRuntime(t.Context(), wasm, "node-annotator", ps, storage, plugin.HostAPIDeps{})
 			testza.AssertTrue(t, errors.Is(err, plugin.ErrABI), err)
-			testza.AssertContains(t, err.Error(), "built for an older plugin ABI (version 1); rebuild it with the current klados plugin SDK (ABI 2)")
+			testza.AssertContains(t, err.Error(), "built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it")
 			// Compiling the module dominates, and it is slow under -race; the bound only proves no hang.
 			testza.AssertTrue(t, time.Since(start) < 2*time.Minute, time.Since(start))
 			// The guest's init() stores annotation-prefix: it never ran.
@@ -83,7 +83,7 @@ func TestOldABIPluginFailsAtLoad(t *testing.T) {
 func TestABIVersionIsChecked(t *testing.T) {
 	for version, want := range map[byte]string{
 		1: "built for an older plugin ABI (version 1)",
-		3: "built for plugin ABI 3, newer than this klados supports (2)",
+		3: "built for plugin ABI 3, newer than this klados supports (2), so the plugin is switched off. Update klados",
 	} {
 		_, err := plugin.NewWasmRuntime(t.Context(), abiModule(version), "versioned", perms(nil, nil), nil, plugin.HostAPIDeps{})
 		testza.AssertTrue(t, errors.Is(err, plugin.ErrABI), err)

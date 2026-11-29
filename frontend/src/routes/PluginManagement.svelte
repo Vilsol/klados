@@ -49,6 +49,7 @@
   }
 
   let plugins = $state<PluginInfo[]>([]);
+  let failed = $derived(plugins.filter((p) => p.status === "errored"));
   let expandedPerms = $state<Record<string, boolean>>({});
   let uninstallTarget = $state<string | null>(null);
   let confirmOpen = $state(false);
@@ -313,9 +314,21 @@
         <p class="text-xs">Add plugin directories to the plugins folder to get started.</p>
       </div>
     {:else}
+      {#if failed.length > 0}
+        <div role="alert" class="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs">
+          <p class="font-medium text-red-500">
+            {failed.length === 1 ? "1 plugin is" : `${failed.length} plugins are`} switched off because of an error.
+          </p>
+          <p class="text-muted mt-0.5">The message on each one says what to do; reload it with its reload button once that is done.</p>
+        </div>
+      {/if}
       <div class="flex flex-col gap-3">
         {#each plugins as plugin (plugin.name)}
-          <div class="border border-border rounded-lg bg-surface overflow-hidden" data-plugin={plugin.name} data-plugin-status={plugin.status}>
+          <div
+            class="border {plugin.status === 'errored' ? 'border-red-500/50' : 'border-border'} rounded-lg bg-surface overflow-hidden"
+            data-plugin={plugin.name}
+            data-plugin-status={plugin.status}
+          >
             <!-- Header row -->
             <div class="flex items-start gap-3 px-4 py-3">
               <div class="flex-1 min-w-0">

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -266,7 +267,11 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 	ec := p.Manifest.Extensions.Enrichers
 	wasmBytes, err := os.ReadFile(filepath.Join(p.Dir, ec.Wasm))
 	if err != nil {
-		s.failPlugin(name, fmt.Errorf("reading its Wasm module: %w", err))
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		s.failPlugin(name, fmt.Errorf("cannot read its Wasm module %s (%w); build or reinstall the plugin, then reload it", ec.Wasm, err))
 		return
 	}
 
@@ -280,6 +285,9 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
 	if err != nil {
+		if !errors.Is(err, plugin.ErrABI) {
+			err = fmt.Errorf("its Wasm module failed to start: %w; the plugin's own log lines may say why. Update or rebuild the plugin, then reload it", err)
+		}
 		s.failPlugin(name, err)
 		return
 	}

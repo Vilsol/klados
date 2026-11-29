@@ -233,7 +233,7 @@ plugin_on_event(ptr, len)               // optional
 plugin_command(ptr, len)                // optional
 ```
 
-ABI version: the host checks `plugin_abi_version` before anything else (`internal/plugin/version.go`, `ABIVersion`). A module without the export was built for ABI 1, the one before this; a module reporting another version was built for another klados. Either way the load fails before any guest code runs, the plugin is shown as errored with "built for an older plugin ABI (version N); rebuild it with the current klados plugin SDK (ABI 2)" (or "newer than this klados supports"), and it contributes nothing: no descriptors, columns, tabs or enrichers. Every incompatible ABI change bumps `ABIVersion` and the SDK's constant together.
+ABI version: the host checks `plugin_abi_version` before anything else (`internal/plugin/version.go`, `ABIVersion`). A module without the export was built for ABI 1, the one before this; a module reporting another version was built for another klados. Either way the load fails before any guest code runs, the plugin is shown as errored with "built for an older plugin ABI (version N), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, or install a release of it built for ABI 2; then reload it here" (or "newer than this klados supports ... Update klados"), and it contributes nothing: no descriptors, columns, tabs or enrichers. Every incompatible ABI change bumps `ABIVersion` and the SDK's constant together.
 
 Memory ownership: for every export call the host allocates the input with `plugin_alloc`, writes it, calls the export, and frees the input with `plugin_free` afterwards. A result returned by `plugin_enrich` is a buffer the plugin allocated; the host copies it out and frees it with `plugin_free`. An allocator that never frees (the old SDK's bump allocator) runs out of memory after a few megabytes of traffic.
 
@@ -487,7 +487,7 @@ Both paths access the same underlying store, ensuring consistency between Wasm a
 
 The plugin management UI displays:
 
-- Installed plugins with name, version, status (active, disabled, errored)
+- Installed plugins with name, version, status (active, disabled, errored); an errored plugin shows its error, which says what to do, and a notice at the top counts the plugins that are switched off
 - **Permission summary** — clearly lists what each plugin has access to (resource GVRs + verbs, logs, exec, storage, WASI capabilities)
 - Enable/disable toggle
 - Manual reload button (for errored plugins)
@@ -569,7 +569,7 @@ examples/
 
 ## Migrating a Plugin to ABI 2
 
-A plugin built before ABI 2 fails at load with "built for an older plugin ABI (version 1); rebuild it with the current klados plugin SDK (ABI 2)" and contributes nothing until it is rebuilt. Plugins without Wasm (descriptors and UI only) are not affected by the ABI. To migrate:
+A plugin built before ABI 2 fails at load with "built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, ..." and contributes nothing until it is rebuilt. The plugin page lists it as errored with that message, under a notice that it is switched off. Plugins without Wasm (descriptors and UI only) are not affected by the ABI. To migrate:
 
 1. **Enricher**: `sdk.RegisterEnricher(gvr, func(req sdk.EnrichRequest) (any, error))` returns only the plugin's own values (for example `{"taintCount": 2}`), not the modified object. Commands take `func(sdk.CommandRequest)`. Build with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` and point `extensions.enrichers.wasm` at that file.
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.

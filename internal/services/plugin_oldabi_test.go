@@ -34,7 +34,7 @@ func TestStartupWithPluginsBuiltForTheOldABI(t *testing.T) {
 	testza.AssertEqual(t, 3, len(status))
 	na := status["node-annotator"]
 	testza.AssertEqual(t, string(plugin.StatusErrored), na.Status)
-	testza.AssertEqual(t, "plugin ABI mismatch: built for an older plugin ABI (version 1); rebuild it with the current klados plugin SDK (ABI 2)", na.Error)
+	testza.AssertEqual(t, "plugin ABI mismatch: built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, or install a release of it built for ABI 2; then reload it here", na.Error)
 	testza.AssertEqual(t, string(plugin.StatusActive), status["hello-plugin"].Status)
 	testza.AssertEqual(t, string(plugin.StatusActive), status["cert-manager"].Status)
 
