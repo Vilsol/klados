@@ -55,7 +55,24 @@
     // Ctrl+C is the shell's interrupt, so outside macOS copy is Ctrl+Shift+C
     // as in Linux terminals, and Ctrl+C while text is selected as in Windows
     // Terminal.
+    // Ctrl+V stays the shell's quoted-insert; paste is Ctrl+Shift+V or
+    // Shift+Insert. Those are left to the webview so its paste event reaches
+    // xterm (which applies bracketed paste); when a webview does not paste on
+    // them, the clipboard is read and pasted through xterm instead.
+    let pasted = false
+    container.addEventListener('paste', () => { pasted = true }, { capture: true })
+
     term.attachCustomKeyEventHandler((e) => {
+      const isPaste = e.type === 'keydown' && !e.altKey && !e.metaKey && e.shiftKey &&
+        ((e.ctrlKey && e.key.toLowerCase() === 'v') || (!e.ctrlKey && e.key === 'Insert'))
+      if (isPaste) {
+        pasted = false
+        setTimeout(() => {
+          if (pasted) return
+          navigator.clipboard?.readText().then((text) => { if (text) term.paste(text) }, () => {})
+        })
+        return false
+      }
       const isCopy = e.type === 'keydown' && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c'
       if (!isCopy || (!e.shiftKey && !term.hasSelection())) return true
       if (term.hasSelection()) {
