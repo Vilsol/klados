@@ -4,7 +4,7 @@
 // come from FetchObjects for rows that are new or changed, cached by
 // uid@version, so the webview holds at most one window of objects.
 
-import {ErrorCode, type FetchedObject, type Row, type SubError, type ViewStatus, type WindowState} from "../../gen/klados/v1/realtime_pb";
+import {ErrorCode, type FetchedObject, type ObjectKey, type Row, type SubError, type ViewStatus, type WindowState} from "../../gen/klados/v1/realtime_pb";
 import type {ConnectionState, RealtimeClient, ViewHandle, ViewQueryInit} from "./client";
 import {type ListStatus, listStatus} from "./list-status";
 import type {K8sObject} from "./object-store.svelte";
@@ -30,6 +30,8 @@ export interface ViewObjectsOptions {
   limit?: number;
   /** False keeps rows only (namespace and name), without fetching objects. */
   objects?: boolean;
+  /** Called after every window the view applied. */
+  onWindow?: () => void;
 }
 
 interface Cached<T> {
@@ -72,6 +74,7 @@ export class ViewObjects<T extends object = K8sObject> {
   readonly #client: RealtimeClient;
   readonly #limit: number;
   readonly #objects: boolean;
+  readonly #windowListener: (() => void) | undefined;
   readonly #model = new WindowModel();
   readonly #cache = new Map<string, Cached<T>>();
   #handle: ViewHandle | undefined;
@@ -84,6 +87,7 @@ export class ViewObjects<T extends object = K8sObject> {
     this.#client = opts.client;
     this.#limit = opts.limit ?? DEFAULT_LIMIT;
     this.#objects = opts.objects ?? true;
+    this.#windowListener = opts.onWindow;
   }
 
   get listStatus(): ListStatus {
@@ -166,13 +170,20 @@ export class ViewObjects<T extends object = K8sObject> {
       }
     }
     this.rows = rows;
-    if (!this.#objects) {
+    if (this.#objects) {
+      this.#publish();
+      this.#dirty = true;
+      void this.#fetch();
+    } else {
       this.loaded = true;
-      return;
     }
-    this.#publish();
-    this.#dirty = true;
-    void this.#fetch();
+    this.#windowListener?.();
+  }
+
+  /** Every key matching the query (not only the window), from one view version. */
+  resolveKeys(): Promise<ObjectKey[]> {
+    const handle = this.#handle;
+    return handle ? this.#client.resolveKeys(handle) : Promise.reject(new Error("the view is not open"));
   }
 
   #missing(): Row[] {
