@@ -18,9 +18,11 @@ export interface PluginContext {
 export interface K8sContext {
   list(gvr: string, namespace?: string): Promise<KubernetesObject[]>
   get(gvr: string, namespace: string, name: string): Promise<KubernetesObject>
-  // Delivers SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END,
-  // then changes. Fails when the scope holds more than 2,000 objects; use a
-  // list column instead. Returns the unsubscribe function.
+  // With the new list engine off (the default): the watch payloads
+  // {type, object} from now on, no snapshot, no cap. With it on: SNAPSHOT_BEGIN,
+  // one ADDED per existing object, SNAPSHOT_END, then changes; fails when the
+  // scope holds more than 2,000 objects (use a list column instead). Returns
+  // the unsubscribe function.
   watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void, onError?: (error: Error) => void): () => void
 }
 

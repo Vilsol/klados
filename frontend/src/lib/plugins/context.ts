@@ -9,7 +9,9 @@ import {
   SetPluginStorageKey,
   DeletePluginStorageKey,
 } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {getLogger} from "$lib/logger";
+import {experiments} from "$lib/stores/experiments.svelte";
 import {type ObjectStreamEvent, watchObjects} from "./object-stream.js";
 
 const log = getLogger("plugins");
@@ -20,6 +22,20 @@ export interface HostServices {
   namespace: string;
   listResources(gvr: string, ns?: string): Promise<unknown[]>;
   getResource(gvr: string, ns: string, name: string): Promise<unknown>;
+}
+
+// The watch as it was before the realtime engine: raw watch-topic payloads
+// from "now", no snapshot, no cap. Kept unchanged while the engine is opt-in.
+function legacyWatch(clusterName: string, gvr: string, watchNs: string, callback: (event: unknown) => void): () => void {
+  const eventName = `watch:${clusterName}:${gvr}:${watchNs}`;
+  // Subscribe before calling StartWatch so events fired between those
+  // two steps aren't dropped.
+  const unsub = Events.On(eventName, (wailsEvent: unknown) => callback((wailsEvent as {data: unknown}).data));
+  StartWatch(clusterName, gvr, watchNs, "");
+  return () => {
+    unsub();
+    StopWatch(clusterName, gvr, watchNs);
+  };
 }
 
 export function createPluginContext(manifest: PluginManifest, host: HostServices): Readonly<PluginContext> {
@@ -40,6 +56,9 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
       },
       watch: (gvr: string, ns: string, callback: (event: ObjectStreamEvent) => void, onError?: (err: Error) => void) => {
         assertGVRPermission(manifest, gvr, "watch");
+        if (!experiments.newListEngine) {
+          return legacyWatch(host.clusterName, gvr, ns ?? "", callback as (event: unknown) => void);
+        }
         return watchObjects(
           {context: host.clusterName, gvr, namespace: ns ?? "", plugin: manifest.name},
           callback,

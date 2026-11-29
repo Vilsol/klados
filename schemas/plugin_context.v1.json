@@ -51,7 +51,7 @@
           "description": "Get a single resource by GVR, namespace, and name"
         },
         "watch": {
-          "description": "Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED. Fails above 2,000 objects. Returns the unsubscribe function"
+          "description": "Subscribe to resource changes. With the new list engine off: the watch payloads {type, object} from now on, uncapped. With it on: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, failing above 2,000 objects. Returns the unsubscribe function"
         }
       }
     },

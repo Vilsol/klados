@@ -4,6 +4,7 @@ import {ListResourcesWithVersion, StartWatch, StopWatch} from "$api/github.com/V
 import {createPluginContext} from "$lib/plugins/context.js";
 import {type ObjectStreamEvent, PLUGIN_WATCH_OPTIONS, setObjectStreamTransport, watchObjects} from "$lib/plugins/object-stream";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
+import {experiments} from "$lib/stores/experiments.svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   ListResourcesWithVersion: vi.fn(),
@@ -31,6 +32,7 @@ beforeEach(() => {
   unsub.mockClear();
   vi.mocked(StartWatch).mockClear();
   vi.mocked(StopWatch).mockClear();
+  vi.mocked(ListResourcesWithVersion).mockClear();
   vi.mocked(Events.On).mockImplementation(((name: string, cb: (e: unknown) => void) => {
     handlers.set(name, cb);
     return unsub;
@@ -41,7 +43,27 @@ afterEach(() => {
   vi.mocked(Events.On).mockReset().mockReturnValue(vi.fn());
   setObjectStreamTransport(null);
   PLUGIN_WATCH_OPTIONS.maxObjects = 2000;
+  experiments.newListEngine = false;
 });
+
+const watchManifest = {
+  schemaVersion: 1,
+  name: "p",
+  version: "",
+  displayName: "",
+  minHostVersion: "",
+  permissions: {resources: [{group: "", version: "v1", resource: "pods", verbs: ["watch"]}]},
+} as unknown as PluginManifest;
+
+function pluginCtx() {
+  return createPluginContext(watchManifest, {
+    clusterName: "kind",
+    clusterVersion: "",
+    namespace: "",
+    listResources: vi.fn(),
+    getResource: vi.fn(),
+  });
+}
 
 describe("plugin object stream fallback", () => {
   it("delivers a snapshot, then the changes, including those made while listing", async () => {
@@ -117,26 +139,46 @@ describe("plugin object stream fallback", () => {
 });
 
 describe("ctx.k8s.watch", () => {
-  it("goes through the registered transport with the plugin's identity", () => {
+  it("goes through the registered transport with the plugin's identity on the new list engine", () => {
+    experiments.newListEngine = true;
     const watch = vi.fn(() => vi.fn());
     setObjectStreamTransport({watch});
-    const manifest = {
-      schemaVersion: 1,
-      name: "p",
-      version: "",
-      displayName: "",
-      minHostVersion: "",
-      permissions: {resources: [{group: "", version: "v1", resource: "pods", verbs: ["watch"]}]},
-    } as unknown as PluginManifest;
-    const ctx = createPluginContext(manifest, {
-      clusterName: "kind",
-      clusterVersion: "",
-      namespace: "",
-      listResources: vi.fn(),
-      getResource: vi.fn(),
-    });
+    const ctx = pluginCtx();
     ctx.k8s?.watch("core.v1.pods", "prod", vi.fn());
     expect(watch).toHaveBeenCalledWith(params, expect.any(Function), expect.any(Function));
     expect(() => ctx.k8s?.watch("apps.v1.deployments", "", vi.fn())).toThrow();
+  });
+
+  // Pins main's behaviour (git show main:frontend/src/lib/plugins/context.ts):
+  // the watch topic's payload is handed over as is, starting from "now", with
+  // no list, no snapshot markers and no cap.
+  it("with the new list engine off, delivers the watch topic's payloads as main did", () => {
+    const transport = vi.fn(() => vi.fn());
+    setObjectStreamTransport({watch: transport});
+    const received: unknown[] = [];
+    const stop = pluginCtx().k8s!.watch("core.v1.pods", "prod", (e) => received.push(e));
+
+    expect(handlers.has("watch:kind:core.v1.pods:prod")).toBe(true);
+    expect(StartWatch).toHaveBeenCalledWith("kind", "core.v1.pods", "prod", "");
+    expect(ListResourcesWithVersion).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+
+    const payloads: unknown[] = Array.from({length: 2500}, (_, i) => ({type: "ADDED", object: pod(`u${i}`)}));
+    payloads.push({type: "MODIFIED", object: pod("u1", "2")}, {type: "DELETED", object: pod("u2")}, {type: "BOOKMARK", object: pod("x")});
+    for (const data of payloads) {
+      handlers.get("watch:kind:core.v1.pods:prod")?.({name: "watch:kind:core.v1.pods:prod", data});
+    }
+    expect(received).toHaveLength(payloads.length);
+    received.forEach((e, i) => expect(e).toBe(payloads[i]));
+
+    stop();
+    expect(unsub).toHaveBeenCalledTimes(1);
+    expect(StopWatch).toHaveBeenCalledWith("kind", "core.v1.pods", "prod");
+  });
+
+  it("with the new list engine off, watches all namespaces when none is given", () => {
+    pluginCtx().k8s!.watch("core.v1.pods", undefined as unknown as string, vi.fn());
+    expect(handlers.has("watch:kind:core.v1.pods:")).toBe(true);
+    expect(StartWatch).toHaveBeenCalledWith("kind", "core.v1.pods", "", "");
   });
 });

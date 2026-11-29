@@ -344,8 +344,9 @@ interface PluginContext {
     k8s?: {
         list(gvr: string, ns?: string): Promise<KubernetesObject[]>;
         get(gvr: string, ns: string, name: string): Promise<KubernetesObject>;
-        // SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then changes;
-        // fails above 2,000 objects (use a list column instead)
+        // new list engine off: raw {type, object} watch events from now, no cap;
+        // on: SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then
+        // changes, failing above 2,000 objects (use a list column instead)
         watch(gvr: string, ns: string, cb: (ev: WatchEvent) => void): () => void;
     };
     logs?: {     // permissions.logs
@@ -367,7 +368,7 @@ interface PluginContext {
 }
 ```
 
-The 2,000-object cap and the initial snapshot of `ctx.k8s.watch` are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events.
+With `experimental.newListEngine` off (the default), `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap. The 2,000-object cap and the initial snapshot apply only with the setting on; they are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events.
 
 ### UI Slots
 
