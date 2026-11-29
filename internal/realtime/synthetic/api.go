@@ -1,0 +1,204 @@
+package synthetic
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
+	"k8s.io/apimachinery/pkg/watch"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/source"
+)
+
+// Connector serves the Cluster to reflector Sources in process, under any
+// context name. Lists go through source.DecodeList, the decoder the real
+// API uses, so decoding costs what it costs against a cluster.
+func (c *Cluster) Connector() source.Connector { return connector{c} }
+
+type connector struct{ c *Cluster }
+
+func (n connector) API(key realtime.SourceKey) (source.API, error) {
+	q, err := n.c.newQuery(key.GVR, key.Namespace, key.FieldSelector)
+	if err != nil {
+		if _, ok := kindOf(key.GVR); !ok {
+			gvr, _ := source.ParseGVR(key.GVR)
+			return nil, apierrors.NewNotFound(gvr.GroupResource(), "")
+		}
+		return nil, apierrors.NewBadRequest(err.Error())
+	}
+	return api{c: n.c, q: q}, nil
+}
+
+// Changed never fires: the Cluster has no connection to lose; SetDown fails
+// calls instead, which the Sources retry with backoff.
+func (connector) Changed(string) <-chan struct{} { return nil }
+
+type api struct {
+	c *Cluster
+	q query
+}
+
+// apiError maps the Cluster's failures to what an API server returns.
+func apiError(q query, err error) error {
+	var forbidden errForbidden
+	switch {
+	case errors.As(err, &forbidden):
+		k := kinds[forbidden.kind]
+		return apierrors.NewForbidden(schema.GroupResource{Group: k.group, Resource: k.resource}, "", errors.New("synthetic RBAC"))
+	case errors.Is(err, errExpired):
+		return apierrors.NewResourceExpired(err.Error())
+	default:
+		return err
+	}
+}
+
+// continueToken is "<resourceVersion of the first page>:<next index>".
+func parseContinue(token string) (rv uint64, start int, err error) {
+	a, b, ok := strings.Cut(token, ":")
+	if !ok {
+		return 0, 0, apierrors.NewBadRequest("invalid continue token")
+	}
+	rv, err1 := strconv.ParseUint(a, 10, 64)
+	start, err2 := strconv.Atoi(b)
+	if err1 != nil || err2 != nil {
+		return 0, 0, apierrors.NewBadRequest("invalid continue token")
+	}
+	return rv, start, nil
+}
+
+// listPage renders one page as an API server's list body.
+func (c *Cluster) listPage(q query, opts metav1.ListOptions) ([]byte, error) {
+	start, listRV := 0, uint64(0)
+	if opts.Continue != "" {
+		var err error
+		if listRV, start, err = parseContinue(opts.Continue); err != nil {
+			return nil, err
+		}
+	}
+	objs, rv, next, err := c.page(q, start, int(opts.Limit))
+	if err != nil {
+		return nil, apiError(q, err)
+	}
+	if listRV == 0 {
+		listRV = rv
+	}
+	k := kinds[q.kind]
+	b := make([]byte, 0, 1024+len(objs)*8192)
+	b = append(b, `{"kind":"`+k.kind+`List","apiVersion":"`+k.apiVersion()+`","metadata":{"resourceVersion":"`...)
+	b = strconv.AppendUint(b, listRV, 10)
+	b = append(b, '"')
+	if next >= 0 {
+		b = append(b, `,"continue":"`...)
+		b = strconv.AppendUint(b, listRV, 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(next), 10)
+		b = append(b, '"')
+	}
+	b = append(b, `},"items":[`...)
+	for i, o := range objs {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = c.render(b, o)
+	}
+	return append(b, "]}"...), nil
+}
+
+func (a api) List(_ context.Context, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
+	body, err := a.c.listPage(a.q, opts)
+	if err != nil {
+		return metav1.ListMeta{}, err
+	}
+	k := kinds[a.q.kind]
+	return source.DecodeList(bytes.NewReader(body), k.apiVersion(), k.kind, each)
+}
+
+func (a api) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
+	if opts.SendInitialEvents != nil && *opts.SendInitialEvents {
+		return nil, apierrors.NewBadRequest("sendInitialEvents is not supported")
+	}
+	s, err := a.c.watch(a.q, opts.ResourceVersion)
+	if err != nil {
+		return nil, apiError(a.q, err)
+	}
+	var cancel context.CancelFunc
+	if opts.TimeoutSeconds != nil {
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(*opts.TimeoutSeconds)*time.Second)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
+	w := &watcher{ch: make(chan watch.Event, 64), cancel: cancel}
+	go w.run(ctx, a.c, s, opts.AllowWatchBookmarks)
+	return w, nil
+}
+
+type watcher struct {
+	ch     chan watch.Event
+	cancel context.CancelFunc
+}
+
+func (w *watcher) Stop()                          { w.cancel() }
+func (w *watcher) ResultChan() <-chan watch.Event { return w.ch }
+
+func (w *watcher) run(ctx context.Context, c *Cluster, s *stream, bookmarks bool) {
+	defer close(w.ch)
+	defer w.cancel()
+	send := func(ev watch.Event) bool {
+		select {
+		case w.ch <- ev:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	k := kinds[s.q.kind]
+	var buf []byte
+	for {
+		next := ctx
+		var stop context.CancelFunc = func() {}
+		if bookmarks {
+			next, stop = context.WithTimeout(ctx, time.Second)
+		}
+		typ, o, err := s.next(next)
+		stop()
+		switch {
+		case err == nil:
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+			b := &unstructured.Unstructured{Object: map[string]any{"apiVersion": k.apiVersion(), "kind": k.kind}}
+			b.SetResourceVersion(strconv.FormatUint(s.progress(), 10))
+			if !send(watch.Event{Type: watch.Bookmark, Object: b}) {
+				return
+			}
+			continue
+		case errors.Is(err, errExpired):
+			send(watch.Event{Type: watch.Error, Object: &apierrors.NewResourceExpired(err.Error()).ErrStatus})
+			return
+		default:
+			return
+		}
+		buf = c.render(buf[:0], o)
+		m := map[string]any{}
+		if err := utiljson.Unmarshal(buf, &m); err != nil {
+			return
+		}
+		if !send(watch.Event{Type: typ, Object: &unstructured.Unstructured{Object: m}}) {
+			return
+		}
+	}
+}
+
+// progress is the resourceVersion the stream has seen everything up to.
+func (s *stream) progress() uint64 {
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	return min(s.cursor, s.c.rv+1) - 1
+}

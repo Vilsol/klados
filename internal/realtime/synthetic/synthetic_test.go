@@ -1,0 +1,183 @@
+package synthetic_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/util/wait"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/realtime/store"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/testenv"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+func TestParseSpec(t *testing.T) {
+	cfg, err := synthetic.ParseSpec("pods=1000,churn=50,nodes=7")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1000, cfg.Count[synthetic.GVRPods])
+	testza.AssertEqual(t, 7, cfg.Count[synthetic.GVRNodes])
+	testza.AssertEqual(t, 50, cfg.Count[synthetic.GVRDeployments])
+	testza.AssertEqual(t, 100, cfg.Count[synthetic.GVREvents])
+	testza.AssertEqual(t, 40, cfg.Namespaces)
+	testza.AssertEqual(t, 50, cfg.Churn)
+	for _, bad := range []string{"", "churn=1", "pods=x", "pods=1,bogus=2", "pods=-1"} {
+		_, err := synthetic.ParseSpec(bad)
+		testza.AssertNotNil(t, err, bad)
+	}
+}
+
+func options() source.Options {
+	opts := source.DefaultOptions()
+	opts.Backoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 2, Jitter: 0.1, Steps: 1 << 30, Cap: 100 * time.Millisecond}
+	opts.ProgressInterval = 0
+	return opts
+}
+
+func stores(t *testing.T, conn source.Connector) *store.Stores {
+	info := realtimetest.NewClusterInfo()
+	info.SetClusterScoped(synthetic.GVRNodes)
+	info.SetClusterScoped(synthetic.GVRNamespaces)
+	s := store.New(context.Background(), store.Config{
+		Info: info, Projector: realtimetest.NewProjector(), Sources: source.NewFactory(conn, options(), nil), Grace: time.Minute,
+	})
+	t.Cleanup(s.Close)
+	return s
+}
+
+func acquire(t *testing.T, s *store.Stores, gvr, ns string) realtime.Store {
+	st, release, err := s.Acquire(context.Background(), realtime.SourceKey{Context: "fake", GVR: gvr, Namespace: ns})
+	testza.AssertNoError(t, err)
+	t.Cleanup(release)
+	return st
+}
+
+type nop struct{}
+
+func (nop) OnChanges([]realtime.Change) {}
+func (nop) OnStatus(realtime.Status)    {}
+
+func count(st realtime.Store) int {
+	snap, cancel := st.Subscribe(nop{})
+	cancel()
+	return len(snap)
+}
+
+// Every kind lists, follows changes, and reconciles a delete no watch saw,
+// in process and over HTTP.
+func TestReflectorReadsTheCluster(t *testing.T) {
+	for name, connect := range map[string]func(*synthetic.Cluster) source.Connector{
+		"in process": func(c *synthetic.Cluster) source.Connector { return c.Connector() },
+		"over HTTP": func(c *synthetic.Cluster) source.Connector {
+			srv := httptest.NewServer(c.Handler())
+			t.Cleanup(srv.Close)
+			conn, err := synthetic.HTTPConnector(srv.URL)
+			testza.AssertNoError(t, err)
+			return conn
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := synthetic.New(synthetic.Config{Count: map[string]int{
+				synthetic.GVRPods: 1200, synthetic.GVRDeployments: 12, synthetic.GVRConfigMaps: 30, synthetic.GVREvents: 40, synthetic.GVRNodes: 5,
+			}, Namespaces: 4, History: 64})
+			s := stores(t, connect(c))
+			for _, gvr := range synthetic.GVRs() {
+				st := acquire(t, s, gvr, "")
+				want := c.Config().Count[gvr]
+				if gvr == synthetic.GVRNamespaces {
+					want = 4
+				}
+				realtimetest.Eventually(t, gvr+" listed", func() bool { return st.Status().State == realtime.StateLive && count(st) == want })
+			}
+			pods := acquire(t, s, synthetic.GVRPods, "")
+			nsPods := acquire(t, s, synthetic.GVRPods, c.Namespace(synthetic.GVRPods, 7))
+			realtimetest.Eventually(t, "namespace list", func() bool { return count(nsPods) == 300 })
+
+			testza.AssertNoError(t, c.Update(synthetic.GVRPods, 7))
+			uid7 := c.UID(synthetic.GVRPods, 7)
+			realtimetest.Eventually(t, "update seen", func() bool {
+				r := pods.Get(uid7)
+				return r != nil && r.ResourceVersion != "" && nsPods.Get(uid7) != nil && nsPods.Get(uid7).ResourceVersion == r.ResourceVersion
+			})
+			testza.AssertNoError(t, c.Delete(synthetic.GVRPods, 7))
+			realtimetest.Eventually(t, "delete seen", func() bool { return pods.Get(uid7) == nil && nsPods.Get(uid7) == nil })
+
+			uid8 := c.UID(synthetic.GVRPods, 8)
+			testza.AssertNoError(t, c.DeleteUnseen(synthetic.GVRPods, 8))
+			for i := range 100 {
+				testza.AssertNoError(t, c.Update(synthetic.GVRConfigMaps, i%30))
+			}
+			c.Compact()
+			realtimetest.Eventually(t, "relist reconciled the unseen delete", func() bool { return pods.Get(uid8) == nil && count(pods) == 1198 })
+		})
+	}
+}
+
+func TestRenderedPodLooksLikeTheAppendixPod(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 10, synthetic.GVRNodes: 2}, Namespaces: 2})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL + "/api/v1/namespaces/ns-001/pods/pod-0000003")
+	testza.AssertNoError(t, err)
+	defer resp.Body.Close()
+	var pod map[string]any
+	testza.AssertNoError(t, json.NewDecoder(resp.Body).Decode(&pod))
+	raw, _ := json.Marshal(pod)
+	testza.AssertTrue(t, len(raw) > 7000 && len(raw) < 9000, "pod is %d bytes", len(raw))
+	meta := pod["metadata"].(map[string]any)
+	testza.AssertEqual(t, "pod-0000003", meta["name"])
+	testza.AssertEqual(t, c.UID(synthetic.GVRPods, 3), meta["uid"])
+
+	resp, err = srv.Client().Get(srv.URL + "/api/v1/namespaces/ns-000/pods/pod-0000003")
+	testza.AssertNoError(t, err)
+	resp.Body.Close()
+	testza.AssertEqual(t, 404, resp.StatusCode, "wrong namespace")
+}
+
+// The cluster Manager connects to the Handler like to a real API server:
+// version, discovery and permissions, which the fake cluster mode relies on.
+func TestManagerConnectsToTheHandler(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 10, synthetic.GVRNodes: 2}, Namespaces: 2})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	testza.AssertNoError(t, synthetic.WriteKubeconfig(kubeconfig, "fake", srv.URL))
+
+	ctx := context.Background()
+	m := cluster.NewManager(func(string, any) {}, config.DefaultConfig(), ctx)
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{kubeconfig}))
+	testza.AssertTrue(t, slices.ContainsFunc(m.ListContexts(), func(k cluster.KubeContext) bool { return k.Name == "fake" }))
+	testza.AssertNoError(t, m.Connect(ctx, "fake"))
+	resources, err := m.DiscoverResources("fake")
+	testza.AssertNoError(t, err)
+	var gvrs []string
+	for _, r := range resources {
+		gvrs = append(gvrs, r.GVR)
+	}
+	for _, gvr := range synthetic.GVRs() {
+		testza.AssertTrue(t, slices.Contains(gvrs, gvr), "%s discovered: %v", gvr, gvrs)
+	}
+	perms := cluster.FetchPermissions(ctx, mustConn(t, m).Clientset)
+	testza.AssertFalse(t, perms.Inferred)
+	_, err = os.Stat(kubeconfig)
+	testza.AssertNoError(t, err)
+}
+
+func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
+	conn, err := m.GetConnection("fake")
+	testza.AssertNoError(t, err)
+	return conn
+}
