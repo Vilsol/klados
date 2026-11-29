@@ -92,17 +92,19 @@
   const dimmed = $derived(store.stale);
 
   // The row to keep in place while rows move above it or the sort is applied:
-  // the one under the pointer, else the active row while the grid has focus,
-  // else the selected row when it is on screen.
+  // the one under the pointer, else the active row while the grid has focus
+  // and was last moved by the keyboard (a click's focus outlives the pointer
+  // and would hold the list off its top), else the selected row on screen.
   let pointerY: number | undefined;
   let focused = false;
+  let keyboard = false;
 
   function pinIndex(): number | undefined {
     if (pointerY !== undefined) {
       const i = Math.floor((pointerY + virtualTop) / rowHeight);
       return i < total ? i : undefined;
     }
-    if (focused && store.rowAt(activeIndex)) {
+    if (focused && keyboard && store.rowAt(activeIndex)) {
       return activeIndex;
     }
     if (selectedRow) {
@@ -278,6 +280,8 @@
       return;
     }
     activeIndex = Math.min(total - 1, Math.max(0, index));
+    keyboard = true;
+    store.pinChanged();
     const top = activeIndex * rowHeight;
     if (top < virtualTop) {
       pendingVirtual = top;
@@ -522,6 +526,7 @@
     onkeydown={onKeydown}
     onpointermove={onPointerMove}
     onpointerleave={onPointerLeave}
+    onpointerdown={() => { keyboard = false; }}
     onfocusin={() => { focused = true; store.pinChanged(); }}
     onfocusout={() => { focused = false; store.pinChanged(); }}
   >

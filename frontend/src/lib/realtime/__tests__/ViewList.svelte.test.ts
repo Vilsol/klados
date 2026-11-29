@@ -510,5 +510,21 @@ describe("ViewList", () => {
       const active = env.grid.getAttribute("aria-activedescendant") ?? "";
       expect(document.getElementById(active)?.dataset.uid).toBe("uid-0000004");
     });
+
+    it("does not hold the list off its top for a row that was only clicked", async () => {
+      const env = await mount(50);
+      const row = rowEl(env, "uid-0000004");
+      if (!row) {
+        throw new Error("row 4 not rendered");
+      }
+      await fireEvent.pointerDown(row);
+      await fireEvent.click(row);
+      await flush(env.scheduler);
+      env.view.rows = [...rows(3, "new"), ...env.view.rows];
+      env.view.push();
+      await flush(env.scheduler);
+      expect(env.grid.scrollTop).toBe(0);
+      expect(screenY(env, "new-0000000")).toBe(0);
+    });
   });
 });
