@@ -10,7 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/store"
-	"github.com/Vilsol/klados/internal/realtime/view"
+	rview "github.com/Vilsol/klados/internal/realtime/view"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/testenv"
 )
@@ -81,13 +81,13 @@ func TestRealStoresWithRealProjector(t *testing.T) {
 
 func TestRealViewsOverRealStores(t *testing.T) {
 	realtimetest.RunViewsConformanceWithStores(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
-		return view.New(context.Background(), deps.Stores, deps.Projector)
+		return rview.New(context.Background(), deps.Stores, deps.Projector)
 	}, realStores)
 }
 
 func TestRealViewsWithGraceOverRealStores(t *testing.T) {
 	realtimetest.RunViewsConformanceWithStores(t, func(t *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
-		v := view.NewWithOptions(context.Background(), deps.Stores, deps.Projector, view.Options{Grace: 20 * time.Millisecond})
+		v := rview.NewWithOptions(context.Background(), deps.Stores, deps.Projector, rview.Options{Grace: 20 * time.Millisecond})
 		t.Cleanup(v.Close)
 		return v
 	}, realStores)

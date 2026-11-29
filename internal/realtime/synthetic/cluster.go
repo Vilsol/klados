@@ -197,6 +197,7 @@ type Cluster struct {
 	forbidden map[int]bool
 
 	changes atomic.Int64
+	lists   atomic.Int64
 }
 
 func New(cfg Config) *Cluster {
@@ -234,6 +235,9 @@ func (c *Cluster) Config() Config { return c.cfg }
 
 // Changes counts the changes made so far.
 func (c *Cluster) Changes() int64 { return c.changes.Load() }
+
+// Lists counts the lists started so far (first pages).
+func (c *Cluster) Lists() int64 { return c.lists.Load() }
 
 func (c *Cluster) namespace(kind, index int) string {
 	if kind == kindEvents {
@@ -517,6 +521,9 @@ func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, nex
 	defer c.mu.Unlock()
 	if err := c.check(q); err != nil {
 		return nil, 0, 0, err
+	}
+	if start == 0 {
+		c.lists.Add(1)
 	}
 	all := c.entries[q.kind]
 	next = -1
