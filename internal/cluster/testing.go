@@ -30,7 +30,8 @@ func (m *Manager) SetConnectionForTest(contextName string, conn *Connection) {
 	m.connections[contextName] = conn
 }
 
-// SetDiscoveredResourcesForTest pre-populates the discoveredResources map for unit testing.
+// SetDiscoveredResourcesForTest pre-populates the discoveredResources map for
+// unit testing, as a discovery round that read every group would.
 func (m *Manager) SetDiscoveredResourcesForTest(contextName string, resources []APIResource) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -38,4 +39,8 @@ func (m *Manager) SetDiscoveredResourcesForTest(contextName string, resources []
 		m.discoveredResources = map[string][]APIResource{}
 	}
 	m.discoveredResources[contextName] = resources
+	if m.discoveryFailed == nil {
+		m.discoveryFailed = map[string]map[string]bool{}
+	}
+	m.discoveryFailed[contextName] = map[string]bool{}
 }

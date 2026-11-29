@@ -20,11 +20,14 @@ import (
 //
 //	Source goroutine --Sink--> shard queues --workers--> committer --> dispatcher --> listeners
 //
-// Workers are sharded by UID, so jobs for one object stay in order. The
-// committer is the only goroutine that changes the index; it applies batches
-// under mu and hands them to the dispatcher, which calls listeners outside
-// every lock. A slow listener therefore delays only later deliveries, never
-// a commit, until the bounded event queue between the two fills.
+// Every job is numbered when it is queued, and the committer applies jobs in
+// that order whichever worker finishes first, so Records are committed in
+// the order the Sink was called (the server's arrival order) while the
+// workers build them in parallel. The committer is the only goroutine that
+// changes the index; it applies batches under mu and hands them to the
+// dispatcher, which calls listeners outside every lock. A slow listener
+// therefore delays only later deliveries, never a commit, until the bounded
+// event queue between the two fills.
 type Store struct {
 	parent *Stores
 	key    realtime.SourceKey
@@ -49,6 +52,8 @@ type Store struct {
 	done     sync.WaitGroup
 	shards   []chan job
 	commitCh chan job
+	// Numbers jobs as they are queued; the committer applies them in order.
+	jobSeq atomic.Uint64
 	events   chan event
 	wake     chan struct{}
 	seed     maphash.Seed
@@ -100,6 +105,7 @@ const (
 )
 
 type job struct {
+	seq    uint64
 	kind   jobKind
 	obj    *unstructured.Unstructured
 	uid    string
@@ -109,12 +115,11 @@ type job struct {
 	marker *marker
 }
 
-// marker is a barrier through every shard: its op runs in the committer once
-// all shards passed it, i.e. after every job enqueued before it.
+// marker is a barrier: its op runs in the committer after every job queued
+// before it.
 type marker struct {
-	remaining int
-	op        func(tx *tx)
-	done      chan struct{}
+	op   func(tx *tx)
+	done chan struct{}
 }
 
 type event struct {
@@ -240,7 +245,11 @@ func (st *Store) shardOf(uid string) int {
 	return int(maphash.String(st.seed, uid) % uint64(len(st.shards)))
 }
 
+// enqueue numbers j and queues it on shard. Every numbered job reaches the
+// committer (workers forward even the ones they drop), which waits for the
+// numbers in order; only shutdown leaves a gap.
 func (st *Store) enqueue(shard int, j job) bool {
+	j.seq = st.jobSeq.Add(1)
 	select {
 	case st.shards[shard] <- j:
 		return true
@@ -252,11 +261,9 @@ func (st *Store) enqueue(shard int, j job) bool {
 // barrier enqueues op behind everything already queued and returns a channel
 // closed once it ran. It returns nil when the Store is shutting down.
 func (st *Store) barrier(op func(tx *tx)) chan struct{} {
-	m := &marker{remaining: len(st.shards), op: op, done: make(chan struct{})}
-	for i := range st.shards {
-		if !st.enqueue(i, job{kind: jobMarker, marker: m}) {
-			return nil
-		}
+	m := &marker{op: op, done: make(chan struct{})}
+	if !st.enqueue(0, job{kind: jobMarker, marker: m}) {
+		return nil
 	}
 	return m.done
 }
@@ -289,10 +296,8 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern, ws)
 			j.obj = nil
 		case jobReproject:
+			// A nil Record still goes on: the committer waits for its number.
 			j.rec = st.reprojected(j.base, j.full, intern)
-			if j.rec == nil {
-				continue
-			}
 		}
 		select {
 		case st.commitCh <- j:
@@ -359,7 +364,8 @@ func (t *tx) setStatus(s realtime.Status) {
 		prev, records := st.status, len(st.byUID)
 		t.after = append(t.after, func() {
 			slox.Debug(d.ctx, "rt.store.status", "store", d.store, "from", realtime.StateName(prev.State), "to", realtime.StateName(s.State),
-				"message", s.Message, "synced", s.Synced, "records", records, "in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
+				"message", s.Message, "synced", s.Synced, "loaded", s.Loaded, "expected", s.Expected, "records", records,
+				"in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
 		})
 	}
 	st.status = s
@@ -416,6 +422,9 @@ func (st *Store) commitLoop() {
 	gvr := st.key.GVR
 	intern := newInterner()
 	pending := make([]job, 0, maxBatch)
+	// Jobs that arrived before an earlier-numbered one, by number.
+	held := map[uint64]job{}
+	next := uint64(1)
 	open := false
 	d := st.d
 	for {
@@ -427,25 +436,36 @@ func (st *Store) commitLoop() {
 			flush = time.After(ingestEvery)
 		}
 		pending = pending[:0]
-		select {
-		case j := <-st.commitCh:
-			pending = append(pending, j)
-		case <-st.wake:
-		case <-tick:
-		case <-flush:
-			d.flush(st.Len())
-			continue
-		case <-st.quit:
-			return
-		}
-	drain:
-		for len(pending) < maxBatch {
+		if _, ready := held[next]; !ready {
 			select {
 			case j := <-st.commitCh:
-				pending = append(pending, j)
+				held[j.seq] = j
+			case <-st.wake:
+			case <-tick:
+			case <-flush:
+				d.flush(st.Len())
+				continue
+			case <-st.quit:
+				return
+			}
+		}
+	drain:
+		for range maxBatch {
+			select {
+			case j := <-st.commitCh:
+				held[j.seq] = j
 			default:
 				break drain
 			}
+		}
+		for len(pending) < maxBatch {
+			j, ok := held[next]
+			if !ok {
+				break
+			}
+			delete(held, next)
+			next++
+			pending = append(pending, j)
 		}
 		var t0 time.Time
 		if d != nil {
@@ -539,7 +559,7 @@ func (st *Store) apply(t *tx, j *job) {
 		t.install(cur, rec)
 	case jobReproject:
 		cur := st.byUID[j.base.UID]
-		if cur != j.base {
+		if j.rec == nil || cur != j.base {
 			return
 		}
 		t.install(cur, j.rec)
@@ -549,10 +569,6 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 	case jobMarker:
 		m := j.marker
-		m.remaining--
-		if m.remaining > 0 {
-			return
-		}
 		if m.op != nil {
 			m.op(t)
 		}

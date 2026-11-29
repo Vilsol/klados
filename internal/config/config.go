@@ -123,6 +123,10 @@ type RealtimeConfig struct {
 	// User-defined CEL columns by GVR ("core.v1.pods"), computed on the
 	// server like descriptor columns.
 	UserColumns map[string][]UserColumn `json:"userColumns,omitempty"`
+	// WatchList takes initial snapshots with a streaming watch
+	// (sendInitialEvents) instead of a list from the API server's watch
+	// cache. Read when the engine starts.
+	WatchList bool `json:"watchList,omitempty"`
 }
 
 // UserColumn mirrors resource.Column, which this package cannot import.

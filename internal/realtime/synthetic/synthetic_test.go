@@ -3,6 +3,7 @@ package synthetic_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -240,4 +241,74 @@ func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
 	conn, err := m.GetConnection("fake")
 	testza.AssertNoError(t, err)
 	return conn
+}
+
+// The --fake-cluster keys ttfb_ms and bytes_per_s model a slow remote API
+// server: a request that needs a fresh read (a list at resourceVersion "", a
+// WatchList) waits before its first byte, a list from the watch cache
+// ("0") does not, every body is throttled, and lists above 128 KB are
+// gzip-compressed. A resourceVersion "0" list ignores the limit, as a watch
+// cache does.
+func TestHandlerModelsASlowAPIServer(t *testing.T) {
+	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=300,bytes_per_s=2000000")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 300*time.Millisecond, cfg.TTFB)
+	testza.AssertEqual(t, 2000000, cfg.BytesPerSecond)
+	testza.AssertTrue(t, cfg.Gzip)
+	c := synthetic.New(cfg)
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	raw := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	get := func(query, encoding string) (time.Duration, *http.Response, int) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/pods?"+query, nil)
+		testza.AssertNoError(t, err)
+		if encoding != "" {
+			req.Header.Set("Accept-Encoding", encoding)
+		}
+		start := time.Now()
+		res, err := raw.Do(req)
+		testza.AssertNoError(t, err)
+		ttfb := time.Since(start)
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		return ttfb, res, len(body)
+	}
+
+	ttfb, res, gzBytes := get("resourceVersion=0&limit=10", "gzip")
+	testza.AssertTrue(t, ttfb < 250*time.Millisecond, "a watch-cache list is not delayed: %v", ttfb)
+	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
+	ttfb, res, _ = get("limit=500", "gzip")
+	testza.AssertTrue(t, ttfb >= 300*time.Millisecond, "a consistent list waits: %v", ttfb)
+	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
+
+	start := time.Now()
+	_, res, plain := get("resourceVersion=0&limit=10", "")
+	took := time.Since(start)
+	testza.AssertEqual(t, "", res.Header.Get("Content-Encoding"))
+	testza.AssertTrue(t, plain > 60*7000, "the whole list despite the limit: %d bytes", plain)
+	testza.AssertTrue(t, gzBytes < plain/5, "gzip %d of %d bytes", gzBytes, plain)
+	want := time.Duration(float64(plain) / 2e6 * float64(time.Second))
+	testza.AssertTrue(t, took >= want*8/10, "%d bytes in %v at 2 MB/s", plain, took)
+
+	_, res, _ = get("resourceVersion=0&labelSelector=nope%3Dx", "gzip")
+	testza.AssertEqual(t, "", res.Header.Get("Content-Encoding"), "a small list is not compressed")
+
+	// WatchList through the real reflector: the initial events, then LIVE.
+	for _, watchList := range []bool{true, false} {
+		conn, err := synthetic.HTTPConnector(srv.URL)
+		testza.AssertNoError(t, err)
+		opts := options()
+		opts.WatchList = watchList
+		s := store.New(context.Background(), store.Config{Info: realtimetest.NewClusterInfo(), Projector: realtimetest.NewProjector(),
+			Sources: source.NewFactory(conn, opts, nil), Grace: time.Minute})
+		start := time.Now()
+		st := acquire(t, s, synthetic.GVRPods, "")
+		realtimetest.Eventually(t, "live", func() bool { return st.Status().State == realtime.StateLive && count(st) == 60 })
+		if took := time.Since(start); watchList {
+			testza.AssertTrue(t, took >= 300*time.Millisecond, "WatchList waits for a fresh read: %v", took)
+		} else {
+			testza.AssertTrue(t, took < 300*time.Millisecond, "the cache list does not: %v", took)
+		}
+		s.Close()
+	}
 }

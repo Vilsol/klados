@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"runtime/metrics"
 	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -46,9 +48,11 @@ var (
 	probeRows  = 100
 	serveURL   = flag.String("url", "", "check a running `klados serve --fake-cluster` at this http://host:port instead")
 	serveCtx   = flag.String("context", "FAKE-synthetic-cluster", "the context to open with -url")
+	serveGVR   = flag.String("gvr", synthetic.GVRPods, "the kind to open with -url; -pods is how many it holds")
 	profile    = flag.String("churnprofile", "", "write a CPU profile of the first steady phase here")
 	syncProf   = flag.String("syncprofile", "", "write a CPU profile of the cold sync here")
 	withPlugin = flag.Bool("plugin", false, "enrich pods with a Wasm plugin, as the app does")
+	gzipLists  = flag.Bool("gzip", false, "gzip-compress the fake API server's list responses, as a real one does (costs the fake server CPU in this process)")
 )
 
 func TestMain(m *testing.M) {
@@ -62,6 +66,32 @@ func heap() uint64 {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	return ms.HeapAlloc
+}
+
+// samplePeakHeap samples the heap's object bytes (live and not yet swept)
+// until stop, without stopping the world; peak is the largest sample.
+func samplePeakHeap() (stop func(), peak func() int64) {
+	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	var max atomic.Int64
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(20 * time.Millisecond)
+		defer t.Stop()
+		for {
+			metrics.Read(sample)
+			if v := int64(sample[0].Value.Uint64()); v > max.Load() {
+				max.Store(v)
+			}
+			select {
+			case <-done:
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return func() { close(done); <-finished }, max.Load
 }
 
 func cpu() time.Duration {
@@ -141,10 +171,10 @@ func (c *client) read() {
 	}
 }
 
-func (c *client) open(contextName string) {
+func (c *client) open(contextName, gvr string) {
 	_ = c.stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenView{OpenView: &kladosv1.OpenView{
 		ViewId: 1, QueryRev: 1,
-		Query: &kladosv1.ViewQuery{Context: contextName, Gvr: synthetic.GVRPods, Sort: &kladosv1.Sort{ColumnId: "Name"},
+		Query: &kladosv1.ViewQuery{Context: contextName, Gvr: gvr, Sort: &kladosv1.Sort{ColumnId: "Name"},
 			ColumnIds: []string{"Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"}},
 		Window: &kladosv1.Window{Limit: uint32(probeRows)},
 	}}})
@@ -227,7 +257,7 @@ func TestServe(t *testing.T) {
 	ws := "ws" + strings.TrimPrefix(*serveURL, "http") + transport.Path
 	c := dial(t, transport.NewClientTransport(ws, nil, nil), true)
 	start := time.Now()
-	c.open(*serveCtx)
+	c.open(*serveCtx, *serveGVR)
 	for {
 		total, state := c.snapshot()
 		if total == uint32(*pods) && state == kladosv1.SourceState_SOURCE_STATE_LIVE {
@@ -250,7 +280,7 @@ func TestLoad(t *testing.T) {
 	}
 	n := *pods
 	spec := synthetic.Config{Count: map[string]int{synthetic.GVRPods: n, synthetic.GVRNodes: min(5000, max(3, n/100)), synthetic.GVRDeployments: max(1, n/20)},
-		Namespaces: 40, Churn: *churn, History: 1 << 18}
+		Namespaces: 40, Churn: *churn, History: 1 << 18, Gzip: *gzipLists}
 
 	base := heap()
 	cluster := synthetic.New(spec)
@@ -309,8 +339,9 @@ func TestLoad(t *testing.T) {
 
 	healthy := dial(t, connectinprocess.New(server), true)
 	stopProfile := startProfile(t, *syncProf)
+	stopPeak, peakHeap := samplePeakHeap()
 	start, cpuStart := time.Now(), cpu()
-	healthy.open("fake")
+	healthy.open("fake", synthetic.GVRPods)
 	for {
 		total, state := healthy.snapshot()
 		if total == uint32(n) && state == kladosv1.SourceState_SOURCE_STATE_LIVE {
@@ -328,6 +359,7 @@ func TestLoad(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	syncTime, syncCPU := time.Since(start), cpu()-cpuStart
+	stopPeak()
 	stopProfile()
 	healthy.mu.Lock()
 	firstRows := healthy.first.Sub(start)
@@ -358,7 +390,7 @@ func TestLoad(t *testing.T) {
 	heapChurn1 := heap()
 	goroutines1 := runtime.NumGoroutine()
 	stuck := dial(t, connectinprocess.New(server), false)
-	stuck.open("fake")
+	stuck.open("fake", synthetic.GVRPods)
 	lat2, cores2, changes2 := phase()
 	heapChurn2 := heap()
 	goroutines2 := runtime.NumGoroutine()
@@ -385,6 +417,7 @@ func TestLoad(t *testing.T) {
 		"  store estimate per object         %8.0f B   (stores %d, rows-only %d, too large %d)\n"+
 		"  cold sync to LIVE                 %8.2f s   (first rows after %.2f s; design: 7 to 10 s at 100k, 70 to 100 s at 1M)\n"+
 		"  cold sync CPU                     %8.1f s   (%.0f us per object incl. the fake API server rendering)\n"+
+		"  peak heap during cold sync        %8.0f MB  (above the heap before it, sampled every 20 ms)\n"+
 		"  steady churn, one window          %8.2f cores at %d changes/s (%.0f us per change; design: about 140 us)\n"+
 		"  change at source to window        p50 %v  p99 %v  max %v  (n=%d; design: p99 under 200 ms at 100k)\n"+
 		"  with a window that stops acking   %8.2f cores at %d changes/s; p50 %v  p99 %v  (n=%d)\n"+
@@ -397,6 +430,7 @@ func TestLoad(t *testing.T) {
 		float64(stats.Bytes)/float64(n), stats.Stores, stats.RowsOnly, stats.TooLarge,
 		syncTime.Seconds(), firstRows.Seconds(),
 		syncCPU.Seconds(), syncCPU.Seconds()*1e6/float64(n),
+		float64(peakHeap()-int64(before))/1e6,
 		cores1, changes1/int64(half/time.Second), cores1*1e6*half.Seconds()/float64(max(1, changes1)),
 		percentile(lat1, 0.5), percentile(lat1, 0.99), percentile(lat1, 1), len(lat1),
 		cores2, changes2/int64(half/time.Second), percentile(lat2, 0.5), percentile(lat2, 0.99), len(lat2),

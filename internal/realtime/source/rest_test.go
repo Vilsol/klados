@@ -2,10 +2,12 @@ package source_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -14,7 +16,9 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/realtime/store"
 )
 
 func collect(t *testing.T, body string, apiVersion, kind string) ([]*unstructured.Unstructured, metav1.ListMeta) {
@@ -32,10 +36,7 @@ func TestDecodeListBuiltin(t *testing.T) {
 	testza.AssertEqual(t, "42", meta.ResourceVersion)
 	testza.AssertEqual(t, "next", meta.Continue)
 	testza.AssertLen(t, items, 2)
-	// Items are decoded in parallel and arrive in completion order.
-	if items[0].GetName() != "a" {
-		items[0], items[1] = items[1], items[0]
-	}
+	testza.AssertEqual(t, "a", items[0].GetName())
 	testza.AssertEqual(t, "Pod", items[0].GetKind())
 	testza.AssertEqual(t, "v1", items[0].GetAPIVersion())
 	n, _, _ := unstructured.NestedInt64(items[0].Object, "spec", "n")
@@ -54,6 +55,85 @@ func TestDecodeListCustomResource(t *testing.T) {
 	testza.AssertEqual(t, "7", meta.ResourceVersion)
 	testza.AssertLen(t, items, 1)
 	testza.AssertEqual(t, "Widget", items[0].GetKind())
+}
+
+// Items are decoded on several goroutines but handed on in the order they
+// arrived. Sizes vary a lot, so a large item finishes after the small ones
+// queued behind it.
+func TestDecodeListKeepsArrivalOrder(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"1"},"items":[`)
+	const n = 3000
+	for i := range n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		pad := strings.Repeat(`{"k":"v"},`, (i%7)*(i%7)*40)
+		fmt.Fprintf(&b, `{"metadata":{"name":"p%05d","uid":"u%d"},"spec":{"pad":[%s{}]}}`, i, i, pad)
+	}
+	b.WriteString(`]}`)
+	items, _ := collect(t, b.String(), "", "")
+	testza.AssertLen(t, items, n)
+	for i, it := range items {
+		if want := fmt.Sprintf("p%05d", i); it.GetName() != want {
+			t.Fatalf("item %d is %s, want %s", i, it.GetName(), want)
+		}
+	}
+}
+
+// apiConn serves one API for every key and never changes.
+type apiConn struct{ api source.API }
+
+func (c apiConn) API(realtime.SourceKey) (source.API, error) { return c.api, nil }
+func (apiConn) Changed(string) <-chan struct{}                { return nil }
+
+// The first load of a kind is committed in the order the server listed it,
+// through the parallel list decode and the Store's parallel ingest workers.
+func TestFirstLoadIsCommittedInArrivalOrder(t *testing.T) {
+	const n = 2000
+	var order []string
+	var b strings.Builder
+	b.WriteString(`{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"5"},"items":[`)
+	for i := range n {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		uid := fmt.Sprintf("u%04d", (i*7919)%n)
+		order = append(order, uid)
+		pad := strings.Repeat("x", (i%5)*2000)
+		fmt.Fprintf(&b, `{"metadata":{"namespace":"ns%02d","name":"p%04d","uid":%q,"resourceVersion":"3"},"spec":{"pad":%q}}`, i/100, i, uid, pad)
+	}
+	b.WriteString(`]}`)
+	body := b.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("watch") != "" {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	api, err := source.NewRESTAPI(&rest.Config{Host: srv.URL}, podKey(""), "Pod")
+	testza.AssertNoError(t, err)
+	stores := store.New(context.Background(), store.Config{Info: realtimetest.NewClusterInfo(), Projector: realtimetest.NewProjector(),
+		Sources: source.NewFactory(apiConn{api}, testOptions(), nil), Grace: time.Minute})
+	defer stores.Close()
+	st, release, err := stores.Acquire(context.Background(), podKey(""))
+	testza.AssertNoError(t, err)
+	defer release()
+	rec := realtimetest.NewRecorder(t)
+	snap, cancel := st.Subscribe(rec)
+	defer cancel()
+	testza.AssertLen(t, snap, 0)
+	waitState(t, st, realtime.StateLive)
+	var got []string
+	for _, c := range rec.Changes() {
+		got = append(got, c.New.UID)
+	}
+	testza.AssertEqual(t, order, got)
 }
 
 func TestDecodeListNullItems(t *testing.T) {
