@@ -34,13 +34,25 @@ type Desktop interface {
 
 var errDesktopOnly = errors.New("only available in the desktop app")
 
+// ErrNoFileDialog means the desktop shell has no file dialog it can open
+// without risking the process. The web file input is no way out on desktop:
+// WebKitGTK shows it through the same GTK chooser.
+var ErrNoFileDialog = errors.New("no file dialog is available: GTK's file chooser schema is not installed and no desktop portal answered (see the app log)")
+
+func browseError(err error) error {
+	if errors.Is(err, ErrNoFileDialog) {
+		return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+	}
+	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+}
+
 func (h *AppHandler) BrowseKubeconfigFile(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.AppBrowseFileResponse, error) {
 	if h.desktop == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
 	path, err := h.desktop.BrowseKubeconfigFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, browseError(err)
 	}
 	return &kladosv1.AppBrowseFileResponse{Value: path}, nil
 }
@@ -51,7 +63,7 @@ func (h *AppHandler) BrowseManifestFile(ctx context.Context, req *kladosv1.Empty
 	}
 	content, err := h.desktop.BrowseManifestFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, browseError(err)
 	}
 	return &kladosv1.AppBrowseFileResponse{Value: content}, nil
 }
@@ -62,7 +74,7 @@ func (h *AppHandler) BrowsePluginFile(ctx context.Context, req *kladosv1.EmptyRe
 	}
 	path, err := h.desktop.BrowsePluginFile()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, browseError(err)
 	}
 	return &kladosv1.AppBrowseFileResponse{Value: path}, nil
 }

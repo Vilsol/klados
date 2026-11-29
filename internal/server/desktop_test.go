@@ -16,13 +16,29 @@ type fakeDesktop struct {
 	closed    []string
 	suggested string
 	// savePath is what the save dialog returns; "" is a cancel.
-	savePath string
+	savePath  string
+	browseErr error
 }
 
-func (f *fakeDesktop) BrowseKubeconfigFile() (string, error) { return "", nil }
-func (f *fakeDesktop) BrowseManifestFile() (string, error)   { return "", nil }
-func (f *fakeDesktop) BrowsePluginFile() (string, error)     { return "", nil }
+func (f *fakeDesktop) BrowseKubeconfigFile() (string, error) { return "", f.browseErr }
+func (f *fakeDesktop) BrowseManifestFile() (string, error)   { return "", f.browseErr }
+func (f *fakeDesktop) BrowsePluginFile() (string, error)     { return "", f.browseErr }
 func (f *fakeDesktop) OpenURL(string) error                  { return nil }
+
+func TestAppHandler_BrowseWithoutAnyFileDialog(t *testing.T) {
+	h := NewAppHandler(nil, Capabilities{}, &fakeDesktop{browseErr: ErrNoFileDialog})
+	ctx := context.Background()
+
+	for name, browse := range map[string]func() error{
+		"kubeconfig": func() error { _, err := h.BrowseKubeconfigFile(ctx, &kladosv1.EmptyRequest{}); return err },
+		"manifest":   func() error { _, err := h.BrowseManifestFile(ctx, &kladosv1.EmptyRequest{}); return err },
+		"plugin":     func() error { _, err := h.BrowsePluginFile(ctx, &kladosv1.EmptyRequest{}); return err },
+	} {
+		err := browse()
+		testza.AssertEqual(t, connect.CodeFailedPrecondition, connect.CodeOf(err), name)
+		testza.AssertContains(t, err.Error(), "no file dialog", name)
+	}
+}
 
 func (f *fakeDesktop) SaveFile(suggestedName string) (string, error) {
 	f.suggested = suggestedName

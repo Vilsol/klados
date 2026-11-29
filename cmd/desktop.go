@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"context"
 	"crypto/rand"
 	"embed"
 	"fmt"
@@ -28,6 +29,7 @@ func init() {
 // wailsDesktop implements server.Desktop with real native integrations:
 // file dialogs and pop-out OS windows for bottom-panel tabs.
 type wailsDesktop struct {
+	ctx       context.Context
 	app       *application.App
 	hub       *server.Hub
 	serverURL string
@@ -63,21 +65,15 @@ func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
 }
 
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
-	return d.app.Dialog.OpenFile().
-		AddFilter("Kubeconfig files", "*.yaml").
-		PromptForSingleSelection()
+	return d.openFile("Import Kubeconfig", fileFilter{"Kubeconfig files", []string{"*.yaml"}})
 }
 
 func (d *wailsDesktop) BrowsePluginFile() (string, error) {
-	return d.app.Dialog.OpenFile().
-		AddFilter("Klados plugin archives", "*.oci.tar.gz").
-		PromptForSingleSelection()
+	return d.openFile("Install Plugin", fileFilter{"Klados plugin archives", []string{"*.oci.tar.gz"}})
 }
 
 func (d *wailsDesktop) BrowseManifestFile() (string, error) {
-	path, err := d.app.Dialog.OpenFile().
-		AddFilter("YAML files", "*.yaml;*.yml").
-		PromptForSingleSelection()
+	path, err := d.openFile("Open Manifest", fileFilter{"YAML files", []string{"*.yaml", "*.yml"}})
 	if err != nil || path == "" {
 		return "", err
 	}
@@ -86,13 +82,6 @@ func (d *wailsDesktop) BrowseManifestFile() (string, error) {
 		return "", err
 	}
 	return string(data), nil
-}
-
-func (d *wailsDesktop) SaveFile(suggestedName string) (string, error) {
-	return d.app.Dialog.SaveFile().
-		SetFilename(suggestedName).
-		CanCreateDirectories(true).
-		PromptForSingleSelection()
 }
 
 func (d *wailsDesktop) OpenURL(url string) error {
@@ -183,7 +172,7 @@ func desktopMain(assets embed.FS) error {
 		},
 	})
 
-	desktop := &wailsDesktop{app: app, hub: hub, token: rand.Text()}
+	desktop := &wailsDesktop{ctx: ctx, app: app, hub: hub, token: rand.Text()}
 
 	authToken := desktop.token
 	if os.Getenv("KLADOS_DISABLE_AUTH_TOKEN") == "1" {

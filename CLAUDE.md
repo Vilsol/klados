@@ -21,7 +21,9 @@ task dev
 # Frontend only
 cd frontend && pnpm install && pnpm build
 
-# Desktop binary (requires CGO for Wails/GTK on Linux)
+# Desktop binary (requires CGO for Wails/GTK on Linux). Run it from
+# `nix develop` (or the Nix package): an unwrapped binary lacks GTK's
+# GSettings schemas, and the app then disables GTK file dialogs.
 go build .
 
 # Headless server binary (no CGO/Wails — what the Docker image builds)
@@ -106,7 +108,12 @@ Desktop-only native features (file dialogs, pop-out OS windows) are provided
 by a `server.Desktop` interface the Wails shell implements; server mode passes
 nil and the handlers return `CodeUnimplemented`, which the frontend catches to
 fall back to web equivalents (file inputs, `window.open`). `GetCapabilities`
-(`capabilitiesStore`) lets the UI hide features up front. `task dev` still hot-
+(`capabilitiesStore`) lets the UI hide features up front. On Linux the shell's
+file dialogs (`cmd/filedialogs.go`) try the XDG desktop portal first, then GTK
+only if its file-chooser schema resolves (GTK aborts the process otherwise),
+then the downloads folder (save) or `ErrNoFileDialog` (open). Tests never reach
+the real session bus or display: `testenv` points both elsewhere, and D-Bus
+tests use a private bus that cannot activate services. `task dev` still hot-
 reloads: `wails3 dev` exports `FRONTEND_DEVSERVER_URL`, and the server reverse-
 proxies non-API requests (including Vite's HMR websocket) to it, keeping the
 API same-origin.
