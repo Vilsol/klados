@@ -1,0 +1,322 @@
+package realtime
+
+import (
+	"context"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// SourceKey identifies one Source and the Store it fills (section 5.2).
+// Every window and internal consumer asking for an equal key shares it.
+type SourceKey struct {
+	Context string
+	// Dot-separated GVR as in ParseGVR: "core.v1.pods".
+	GVR string
+	// Empty for all namespaces, and always empty for cluster-scoped kinds.
+	Namespace string
+	// Kubernetes field selector; empty for none. Internal consumers only.
+	FieldSelector string
+}
+
+// Source keeps a set of objects current by writing them into a Sink: a
+// reflector against the API server, or a virtual producer (Helm releases,
+// port-forwards, the synthetic load generator).
+type Source interface {
+	// Run fills sink until ctx is cancelled. It reports health through
+	// sink.SetStatus rather than returning errors; it returns only after ctx
+	// is done, and never calls sink after returning. All Sink calls come from
+	// the goroutine running Run.
+	Run(ctx context.Context, sink Sink)
+}
+
+// SourceFactory builds the Source for a key. Stores call it on the first
+// Acquire of a key; virtual and synthetic Sources are registered as
+// factories. It must not wait for the API server.
+type SourceFactory func(key SourceKey) (Source, error)
+
+// Sink is the write side of a Store, used by its Source from one goroutine.
+// Objects passed in are owned by the Store from then on (it strips and
+// enriches them in place).
+//
+// A snapshot streams: BeginReplace, any number of Upserts, EndReplace. The
+// Store never needs the whole list in memory, and Records upserted during an
+// open snapshot are visible at once (progressive first paint, section 5.1).
+type Sink interface {
+	// BeginReplace opens a snapshot. A BeginReplace while one is open
+	// restarts it.
+	BeginReplace()
+	// Upsert adds or updates one object, keyed by its UID. It may block while
+	// the Store's ingest queue is full: that is the backpressure that slows
+	// the reflector (section 5.1). An object without a UID is dropped
+	// (virtual Sources synthesise stable UIDs). An object whose
+	// (namespace, name) belongs to a different live UID replaces that UID in
+	// the same commit. An object whose non-empty resourceVersion equals the
+	// stored one is not recommitted and keeps its Record and Version.
+	Upsert(obj *unstructured.Unstructured)
+	// Delete removes one object by UID; unknown UIDs are ignored.
+	Delete(uid string)
+	// EndReplace closes the snapshot: every object not upserted since
+	// BeginReplace is deleted. resourceVersion is the list's, opaque. An
+	// EndReplace with no open snapshot is ignored.
+	EndReplace(resourceVersion string)
+	// SetStatus publishes the Source's health. The Store reports the last
+	// status set, except StateTooLarge, which the Store sets itself.
+	SetStatus(Status)
+}
+
+// NamespacedSourceLimit is how many namespace-scoped Sources a multi-namespace
+// scope may use before it switches to one cluster-wide Source (section 5.2).
+const NamespacedSourceLimit = 5
+
+// Scope is what a list covers, before scope resolution.
+type Scope struct {
+	Context    string
+	GVR        string
+	Namespaces []string
+	// Field selectors always get dedicated Stores, never shared with
+	// unselected ones.
+	FieldSelector string
+}
+
+// ClusterInfo answers from caches only, never the network. The store side
+// implements it over cluster.Manager (discovery and the permissions klados
+// already fetches, cluster:{ctx}:permissions).
+type ClusterInfo interface {
+	// Namespaced reports whether gvr is namespaced; known is false when
+	// discovery has no entry for it (yet).
+	Namespaced(context, gvr string) (namespaced, known bool)
+	// ListAccess reports where the user may list gvr.
+	ListAccess(context, gvr string) ListAccess
+	// OnChange calls fn after discovery or permissions of context change.
+	OnChange(fn func(context string)) (cancel func())
+}
+
+type ListAccess struct {
+	// False when permissions are not known; callers then assume a
+	// cluster-wide list is allowed and learn otherwise from a 403.
+	Known       bool
+	ClusterWide bool
+	// Namespaces the user may list in when ClusterWide is false.
+	Namespaces []string
+}
+
+// Stores hands out shared Stores with reference counts (section 5.4) and owns
+// scope resolution (section 5.2): the projection side never builds a
+// SourceKey for a list.
+type Stores interface {
+	// Acquire returns the Store for exactly key, starting its Source if it is
+	// not running. release drops this reference; when none remain the Source
+	// stops after the grace period unless the key is acquired again.
+	// Acquire never waits for the API server.
+	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
+	// Lookup returns the Store for key if it exists (referenced or in its
+	// grace period) and is LIVE, without starting anything or taking a
+	// reference; nil otherwise. Callers that keep using it Acquire the key.
+	Lookup(key SourceKey) Store
+	// Normalize returns s in canonical form: namespaces sorted and
+	// de-duplicated, and dropped for cluster-scoped kinds. Views share by
+	// the normalised Scope.
+	Normalize(s Scope) Scope
+	// AcquireScope resolves s to the Stores that cover it and keeps that
+	// answer current (Coverage). The policy, all from ClusterInfo and the
+	// set of warm Stores:
+	//   - Unknown GVR: no Stores, StateUnsupported; re-resolved when
+	//     ClusterInfo changes.
+	//   - Cluster-scoped kind: the one cluster-wide Store.
+	//   - Any namespace selection, no field selector: a warm (Lookup)
+	//     cluster-wide Store is reused, filtered to the selection.
+	//   - All namespaces: the cluster-wide Store if the user may list
+	//     cluster-wide (or access is unknown); otherwise one Store per
+	//     permitted namespace, reported PARTIAL.
+	//   - 1 to NamespacedSourceLimit namespaces: one Store each.
+	//   - More: the cluster-wide Store, filtered.
+	//   - Selected namespaces the user may not list are left out and the
+	//     Coverage reports PARTIAL.
+	//   - When a cluster-wide Store reports StateForbidden, the Stores mark
+	//     that (context, gvr) as namespace-only and re-resolve every
+	//     Coverage using it.
+	// Errors only with CodeInvalidArgument (malformed GVR or field
+	// selector). release drops every Store reference the Coverage holds.
+	AcquireScope(ctx context.Context, s Scope) (coverage Coverage, release func(), err error)
+}
+
+// Coverage is the live answer to which Stores cover a Scope.
+type Coverage interface {
+	Current() CoverageState
+	// Subscribe calls fn after Current changes (re-resolution after a 403,
+	// a permissions or discovery refresh). A View then rebinds to the new
+	// Stores and recomputes from their snapshots.
+	Subscribe(fn func()) (cancel func())
+}
+
+type CoverageState struct {
+	// The normalised Scope.
+	Scope  Scope
+	Stores []Store
+	// Namespaces the consumer must still filter Records to; nil when the
+	// Stores match the Scope exactly.
+	Filter []string
+	// Non-empty when part of the Scope is not covered, e.g. "Showing 3 of 40
+	// namespaces (no cluster-wide list permission)". The consumer reports
+	// StatePartial with this message while its Stores are otherwise LIVE.
+	Partial string
+	// Set when the Coverage itself has a state (StateUnsupported for an
+	// unknown GVR); zero otherwise, and consumers take the worst state of
+	// the Stores.
+	Status Status
+}
+
+// Store is the server-side cache one Source fills: one Record per object.
+type Store interface {
+	Key() SourceKey
+	Status() Status
+	// Get returns the current Record for uid, or nil.
+	Get(uid string) *Record
+	// GetByName returns the current Record with that namespace and name, or
+	// nil.
+	GetByName(namespace, name string) *Record
+	// Subscribe registers l and returns the Store's contents at that instant,
+	// atomically: every commit after the snapshot reaches l, none before it
+	// does. The snapshot is in no particular order; the caller owns the
+	// slice.
+	Subscribe(l StoreListener) (snapshot []*Record, cancel func())
+}
+
+// StoreListener receives a Store's commits. A Store has one committer: its
+// ingest workers (sharded by key, section 5.1) hand finished Records to it,
+// and it publishes batches to listeners in commit order, one call at a
+// time, outside its locks (package rules 2 to 5). A listener that falls
+// behind keeps a bounded set of changed UIDs and, past a threshold,
+// discards it and re-reads the Store (section 7.5); the Store never waits
+// for it.
+type StoreListener interface {
+	// OnChanges is called once per committed batch. The slice is only valid
+	// during the call.
+	OnChanges(changes []Change)
+	OnStatus(Status)
+}
+
+// Change is one object's transition within a committed batch. Old is nil for
+// an add, New is nil for a delete.
+type Change struct {
+	Old *Record
+	New *Record
+}
+
+// Record is what a Store keeps per object (section 5.3). Immutable once
+// published.
+type Record struct {
+	UID       string
+	Namespace string
+	Name      string
+	// Opaque; ordering of updates to one object is the Store's business.
+	ResourceVersion string
+	// From NextVersion at commit: differs for every committed state of an
+	// object, in any Store, and is kept when a relist delivers the object
+	// unchanged. Sessions and clients skip what they already have by it.
+	Version     uint64
+	Labels      map[string]string
+	Annotations map[string]string
+	OwnerUIDs   []string
+	// Columns names the entries of Cells, by index.
+	Columns *ColumnSet
+	Cells   []Cell
+	// Stripped object JSON (section 5.3), without klados enricher output.
+	// Nil when the Store is in rows-only mode.
+	Object []byte
+}
+
+// Cell returns the cell for id. ok is false when the Record's column set has
+// no such id; callers send that as CellUnavailable.
+func (r *Record) Cell(id string) (Cell, bool) {
+	i, ok := r.Columns.Index(id)
+	if !ok || i >= len(r.Cells) {
+		return Cell{}, false
+	}
+	return r.Cells[i], true
+}
+
+// ColumnSet is the ordered list of cell ids a Store computes for its GVR
+// (section 6.3). Shared by every Record computed against it. Cell id syntax
+// is documented on klados.v1.Cell; SortCellID and CELCellID build the two
+// derived forms.
+type ColumnSet struct {
+	// Increases with every change of the GVR's set.
+	Version uint64
+	IDs     []string
+	index   map[string]int
+}
+
+func NewColumnSet(version uint64, ids []string) *ColumnSet {
+	index := make(map[string]int, len(ids))
+	for i, id := range ids {
+		index[id] = i
+	}
+	return &ColumnSet{Version: version, IDs: ids, index: index}
+}
+
+func (c *ColumnSet) Index(id string) (int, bool) {
+	if c == nil {
+		return 0, false
+	}
+	i, ok := c.index[id]
+	return i, ok
+}
+
+// SortCellID is the derived cell a View sorts by for a column: the column's
+// sortExpr, or its expr when the descriptor declares none.
+func SortCellID(columnID string) string { return "sort:" + columnID }
+
+// CELCellID is the derived cell holding a CEL expression's value, evaluated
+// against the enriched object (the filter predicate of Filter.CEL).
+func CELCellID(expr string) string { return "cel:" + expr }
+
+// IsDerivedCellID reports whether id is a derived cell, one that exists only
+// while some View requires it.
+func IsDerivedCellID(id string) bool {
+	return strings.HasPrefix(id, "sort:") || strings.HasPrefix(id, "cel:")
+}
+
+// Projector turns objects into cells (section 6): Go enrichers, then CEL.
+// The projection side implements it; Stores call it from their ingest
+// workers, concurrently for different objects.
+//
+// Column-set protocol, which keeps every Record's cells current:
+//   - A Store never commits a Record computed against a ColumnSet older
+//     than the newest Columns(gvr) it has observed; such a Record is
+//     reprojected from its stored object first. The check runs in the
+//     single committer, so a worker that raced a set change cannot win.
+//   - After OnColumnsChanged(gvr) the Store eventually reprojects every
+//     Record whose ColumnSet lacks an id of Columns(gvr). If the set shrank
+//     before that reached every Record, it may stop early. A rows-only
+//     Store has no stored objects and relists instead.
+//   - After OnReproject(gvr, keys) the Store reprojects those Records (all
+//     of them when keys is nil) from their stored objects. A key with an
+//     empty UID matches by namespace and name.
+type Projector interface {
+	// Columns returns gvr's current column set: descriptor, plugin and
+	// user-defined columns (configured server-side), plus every derived id
+	// currently required. It returns the same *ColumnSet until the set
+	// changes.
+	Columns(gvr string) *ColumnSet
+	// Project returns one Cell per cols.IDs entry, in order, for any set
+	// Columns ever returned; ids it can no longer evaluate (a plugin
+	// unloaded) yield CellUnavailable. It may mutate obj (enrichers write
+	// into it), so a Store serialises the stored bytes before calling it.
+	// Untrusted expressions are cost-limited; a failure is a CellError
+	// cell, never a panic or a stall.
+	Project(gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
+	// Require adds derived ids (SortCellID, CELCellID) to gvr's set until
+	// release; requirements are reference counted, and the set changes only
+	// when an id is first required or last released. An id that does not
+	// compile is an *Error with CodeInvalidArgument and nothing is added.
+	Require(gvr string, ids []string) (release func(), err error)
+	// OnColumnsChanged calls fn with a GVR whose column set changed.
+	OnColumnsChanged(fn func(gvr string)) (cancel func())
+	// OnReproject calls fn when cells of existing objects are out of date
+	// for a reason outside the objects: an enricher's external input changed
+	// (node drain state, section 6.3) or a plugin's output must be redone.
+	// Services that own such state tell the Projector, never a Store.
+	OnReproject(fn func(gvr string, keys []ObjectKey)) (cancel func())
+}

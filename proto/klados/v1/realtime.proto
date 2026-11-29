@@ -39,7 +39,9 @@ service RealtimeService {
 
 // The first ClientMessage of a Session must be Hello. The client may send
 // further messages before Welcome arrives; the server processes them in order
-// after Hello.
+// after Hello. A message whose kind the server does not know (a newer
+// client) is ignored, not an error; clients check Welcome.features before
+// relying on an additive kind.
 //
 // Ids: view_id, watch_id, sub_id and request_id are chosen by the client.
 // view_id, watch_id and sub_id are unique among the client's live
@@ -123,6 +125,10 @@ message Welcome {
   // for this long. The client applies the same timeout to server messages.
   google.protobuf.Duration heartbeat_timeout = 5;
   Limits limits = 6;
+  // Additive capabilities beyond protocol_version 1, by name. None are
+  // defined yet; candidates are "object_stream" (question 10) and
+  // "cancel_request".
+  repeated string features = 7;
 }
 
 // Per-Session limits (section 7.7). Exceeding a count limit fails only the
@@ -199,8 +205,10 @@ enum SubKind {
 
 enum ErrorCode {
   ERROR_CODE_UNSPECIFIED = 0;
-  // Malformed request: unknown GVR syntax, invalid CEL, a field selector that
-  // is not allowed, a row_id the view never sent.
+  // The request can never succeed as sent: malformed GVR, a field selector
+  // that is not allowed, a non-increasing query_rev. Anything that depends
+  // on the cluster, the budget or a query that does not compile is a
+  // ViewStatus instead, and the view stays open.
   ERROR_CODE_INVALID_ARGUMENT = 1;
   // A per-Session limit (Limits) was reached.
   ERROR_CODE_RESOURCE_EXHAUSTED = 2;
@@ -248,9 +256,15 @@ message ViewQuery {
 // Terms are ANDed. Semantics match frontend/src/lib/search/filter.ts.
 message Filter {
   repeated FilterTerm terms = 1;
-  // Optional CEL predicate over the object (question 4: allowed by the
-  // protocol, no UI yet). Compiled with cost limits; an invalid or too costly
-  // expression fails the view with INVALID_ARGUMENT.
+  // Optional CEL predicate over the enriched object (question 4: allowed by
+  // the protocol, no UI yet). The server computes it as a derived cell for
+  // every object of the scope at ingest and in a background backfill, never
+  // per query by decoding objects; while the backfill runs, the view reports
+  // SOURCE_STATE_SYNCING and rows appear as they are evaluated. A UI applies
+  // it on submit, not per keystroke, since each new expression costs one
+  // backfill. An expression that does not compile gives
+  // SOURCE_STATE_INVALID_QUERY with the compiler's message; the view stays
+  // open with zero rows until an UpdateView fixes it.
   string cel = 2;
 }
 
@@ -286,7 +300,9 @@ message FilterTerm {
 // CellState cells sort after every value, in both directions.
 message Sort {
   // A column id from ViewQuery.column_ids' namespace. The server sorts by the
-  // column's sortExpr when its descriptor declares one.
+  // derived cell "sort:<column_id>": the column's sortExpr when its
+  // descriptor declares one, else its expr. An unknown column sorts every
+  // row last, leaving UID order.
   string column_id = 1;
   bool descending = 2;
 }
@@ -405,6 +421,9 @@ message Row {
 //   "<column id>:<input>"  a renderer input the column declares (section 6.6)
 //   "overview:<label>"     a descriptor overview field
 //   "action:<name>"        bool, true when the action's disabledWhen holds
+// and two derived forms the server adds while a view needs them:
+//   "sort:<column id>"     the column's sort key (Sort)
+//   "cel:<expression>"     a CEL expression's value (Filter.cel)
 // Column ids are the descriptor column's id, which defaults to its name.
 message Cell {
   oneof v {
@@ -432,9 +451,12 @@ enum CellState {
   CELL_STATE_ERROR = 3;
 }
 
-// Health of the Sources behind a view. Sent once after OpenView and
-// UpdateView, then whenever state or message changes; progress (synced)
-// updates are coalesced to at most one per tick.
+// Health of the Sources behind a view. Every failure that depends on the
+// cluster, the cache budget or the query's content arrives here, never as a
+// SubError: the view stays open (with zero rows when nothing can be shown)
+// and recovers by itself as SourceState describes, or on UpdateView. Sent
+// once after OpenView and UpdateView, then whenever state or message
+// changes; progress (synced) alone is sent at most once a second.
 message ViewStatus {
   uint32 view_id = 1;
   uint32 query_rev = 2;
@@ -456,16 +478,21 @@ enum SourceState {
   SOURCE_STATE_RELISTING = 3;
   // Some namespaces are forbidden; message says which part is shown.
   SOURCE_STATE_PARTIAL = 4;
+  // Retried when permissions refresh or the cluster reconnects.
   SOURCE_STATE_FORBIDDEN = 5;
-  // 404 or watch not supported (CRD removed, list-only API without polling).
+  // Unknown kind, 404 or watch not supported (CRD removed, list-only API without polling).
   SOURCE_STATE_UNSUPPORTED = 6;
   // List-only API, re-listed periodically.
   SOURCE_STATE_POLLING = 7;
   // The cluster connection is down; rows are the last known state.
   SOURCE_STATE_DISCONNECTED = 8;
-  // Refused by the cache budget.
+  // Refused by the cache budget; retried when the budget frees.
   SOURCE_STATE_TOO_LARGE = 9;
+  // An API error the Source retries with backoff.
   SOURCE_STATE_ERROR = 10;
+  // The query cannot be evaluated (a CEL filter that does not compile);
+  // message says why. Only an UpdateView recovers.
+  SOURCE_STATE_INVALID_QUERY = 11;
 }
 
 // ---------------------------------------------------------------------------
@@ -596,8 +623,9 @@ message ObjectKey {
 message FetchObjects {
   uint32 request_id = 1;
   uint32 view_id = 2;
-  // At most Limits.max_fetch_objects. An id the view never sent fails the
-  // request with INVALID_ARGUMENT.
+  // At most Limits.max_fetch_objects. Ids the client still shows but the
+  // server has since forgotten (a WindowState in flight) come back as
+  // unavailable, never as an error.
   repeated uint32 row_ids = 3;
 }
 
@@ -614,7 +642,8 @@ message FetchedObject {
   uint64 version = 3;
   string resource_version = 4;
   bytes object_json = 5;
-  // The row is gone, or the Store is rows-only.
+  // The row is no longer in the view, or the Store is rows-only. Objects
+  // are read when each page is sent, not when the request arrives.
   bool unavailable = 6;
 }
 

@@ -44,7 +44,7 @@ func (s *session) watchObject(m *kladosv1.WatchObject) {
 		GVR:       m.GetGvr(),
 		Namespace: m.GetNamespace(),
 		Name:      m.GetName(),
-	})
+	}, m.GetCellIds())
 	if err != nil {
 		fail(err)
 		return

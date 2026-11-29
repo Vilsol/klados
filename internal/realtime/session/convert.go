@@ -11,12 +11,14 @@ import (
 
 func toQuery(q *kladosv1.ViewQuery) realtime.Query {
 	out := realtime.Query{
-		Context:       q.GetContext(),
-		GVR:           q.GetGvr(),
-		Namespaces:    q.GetNamespaces(),
-		FieldSelector: q.GetFieldSelector(),
-		Filter:        realtime.Filter{CEL: q.GetFilter().GetCel()},
-		Sort:          realtime.Sort{ColumnID: q.GetSort().GetColumnId(), Descending: q.GetSort().GetDescending()},
+		Scope: realtime.Scope{
+			Context:       q.GetContext(),
+			GVR:           q.GetGvr(),
+			Namespaces:    q.GetNamespaces(),
+			FieldSelector: q.GetFieldSelector(),
+		},
+		Filter: realtime.Filter{CEL: q.GetFilter().GetCel()},
+		Sort:   realtime.Sort{ColumnID: q.GetSort().GetColumnId(), Descending: q.GetSort().GetDescending()},
 	}
 	for _, t := range q.GetFilter().GetTerms() {
 		out.Filter.Terms = append(out.Filter.Terms, realtime.FilterTerm{
@@ -25,7 +27,7 @@ func toQuery(q *kladosv1.ViewQuery) realtime.Query {
 			Negated: t.GetNegated(),
 		})
 	}
-	return out.Normalize()
+	return out
 }
 
 func toRow(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
