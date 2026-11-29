@@ -97,8 +97,14 @@ type ListAccess struct {
 	// cluster-wide list is allowed and learn otherwise from a 403.
 	Known       bool
 	ClusterWide bool
-	// Namespaces the user may list in when ClusterWide is false.
+	// Namespaces the user may list in when ClusterWide is false; with Known
+	// false, where a namespace fallback starts.
 	Namespaces []string
+	// ClusterWideDenied is set with Known false when permissions prove there
+	// is no cluster-wide list permission but do not name every permitted
+	// namespace. Stores then start where a cluster-wide 403 would have left
+	// them, without making the request.
+	ClusterWideDenied bool
 }
 
 // Stores hands out shared Stores with reference counts (section 5.4) and owns

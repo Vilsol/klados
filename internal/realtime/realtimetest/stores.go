@@ -206,7 +206,7 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	access := s.deps.Info.ListAccess(sc.Context, sc.GVR)
 	s.mu.Lock()
-	if s.denied[sc.Context+"/"+sc.GVR] {
+	if s.denied[sc.Context+"/"+sc.GVR] || access.ClusterWideDenied {
 		access.Known, access.ClusterWide = true, false
 	}
 	s.mu.Unlock()

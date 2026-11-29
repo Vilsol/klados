@@ -41,7 +41,7 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 	access := s.cfg.Info.ListAccess(sc.Context, sc.GVR)
 	cg := contextGVR{sc.Context, sc.GVR}
 	s.mu.Lock()
-	clusterDenied := s.denied[cg]
+	clusterDenied := s.denied[cg] || access.ClusterWideDenied
 	nsDenied := maps.Clone(s.deniedNS[cg])
 	s.mu.Unlock()
 	clusterWide := !clusterDenied && (!access.Known || access.ClusterWide)

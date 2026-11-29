@@ -15,6 +15,9 @@ import (
 type PermissionSet struct {
 	Rules    []authv1.ResourceRule `json:"rules"`
 	Inferred bool                  `json:"inferred"` // true = RulesReview failed; assume full access
+	// Incomplete: the authorizer could not list every rule, so a missing
+	// rule proves nothing.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // CanMutate returns true if the permission set allows any write verb.
@@ -77,7 +80,8 @@ func FetchPermissions(ctx context.Context, client kubernetes.Interface) Permissi
 	}
 
 	return PermissionSet{
-		Rules:    result.Status.ResourceRules,
-		Inferred: false,
+		Rules:      result.Status.ResourceRules,
+		Inferred:   false,
+		Incomplete: result.Status.Incomplete,
 	}
 }

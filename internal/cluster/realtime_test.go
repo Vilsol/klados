@@ -77,10 +77,19 @@ func TestRealtimeInfoListAccess(t *testing.T) {
 
 	a := ri.ListAccess("c", "core.v1.pods")
 	testza.AssertFalse(t, a.Known, "a kube-system review cannot prove namespaces")
+	testza.AssertFalse(t, a.ClusterWideDenied, "listing is allowed in kube-system, maybe cluster-wide")
 	testza.AssertEqual(t, []string{"kube-system", "team-a"}, a.Namespaces)
+	secrets := ri.ListAccess("c", "core.v1.secrets")
+	testza.AssertTrue(t, secrets.ClusterWideDenied, "a complete review without a list rule proves no cluster-wide list")
+	testza.AssertFalse(t, secrets.Known)
 	testza.AssertEqual(t, []string{"kube-system", "team-a"}, ri.ListAccess("c", "apps.v1.deployments").Namespaces)
 	testza.AssertEqual(t, []string{"team-a"}, ri.ListAccess("c", "core.v1.secrets").Namespaces, "a rule limited to names does not allow listing")
 	testza.AssertEqual(t, []string{"team-a"}, ri.ListAccess("c", "helm.klados.io.v1.releases").Namespaces, "virtual resources use their backing GVR")
+
+	m.mu.Lock()
+	conn.Permissions.Incomplete = true
+	m.mu.Unlock()
+	testza.AssertFalse(t, ri.ListAccess("c", "core.v1.secrets").ClusterWideDenied, "an incomplete review proves nothing")
 
 	m.mu.Lock()
 	conn.Permissions = PermissionSet{Inferred: true}

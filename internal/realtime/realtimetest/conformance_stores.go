@@ -706,6 +706,18 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		}
 	})
 
+	t.Run("scope: a known cluster-wide denial skips the cluster-wide list", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{ClusterWideDenied: true, Namespaces: []string{"a", "b"}})
+		c, _ := coverage(t, f, pods())
+		if k := keysOf(c); len(k) != 2 || k[0].Namespace == "" || c.Current().Partial == "" {
+			t.Fatalf("keys %v partial %q", k, c.Current().Partial)
+		}
+		if slices.Contains(f.Sources.Keys(), Key("")) {
+			t.Fatal("a cluster-wide Source was started although access was known to be denied")
+		}
+	})
+
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {
 		f := fixture(t)
 		c, _ := coverage(t, f, pods())
