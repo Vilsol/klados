@@ -265,7 +265,7 @@ func (st *Store) worker(in chan job) {
 		}
 		switch j.kind {
 		case jobUpsert:
-			j.rec = build(gvr, j.obj, proj.Columns(gvr), proj, intern)
+			j.rec = build(st.key, j.obj, proj.Columns(gvr), proj, intern)
 			j.obj = nil
 		case jobReproject:
 			j.rec = st.reprojected(j.base, j.full, intern)
@@ -302,7 +302,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner)
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	return withCells(base, cols, intern.cells(proj.Project(st.key.GVR, cols, obj)))
+	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj)))
 }
 
 // tx is one pass of the committer, applied under mu. Its changes join the
@@ -426,7 +426,7 @@ func (st *Store) commitLoop() {
 				if err != nil {
 					break
 				}
-				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(gvr, cols, obj)))
+				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj)))
 				cols = proj.Columns(gvr)
 			}
 		}

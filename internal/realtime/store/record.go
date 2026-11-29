@@ -179,15 +179,15 @@ func (in *interner) identity(rec *realtime.Record, obj map[string]any) {
 // build turns an object the Store now owns into a Record against cols: strip,
 // serialise the stripped object (before the Projector's enrichers write into
 // it), then project.
-func build(gvr string, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, in *interner) *realtime.Record {
-	strip(gvr, obj.Object)
+func build(key realtime.SourceKey, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, in *interner) *realtime.Record {
+	strip(key.GVR, obj.Object)
 	raw, err := json.Marshal(obj.Object)
 	if err != nil {
 		raw = nil
 	}
 	rec := &realtime.Record{Columns: cols, Object: raw}
 	in.identity(rec, obj.Object)
-	rec.Cells = in.cells(proj.Project(gvr, cols, obj))
+	rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj))
 	return rec
 }
 

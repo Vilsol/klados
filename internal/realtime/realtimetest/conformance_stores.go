@@ -355,7 +355,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		wg.Go(func() {
 			for range 20 {
 				if f.Harness.Reproject != nil {
-					f.Harness.Reproject()
+					f.Harness.Reproject(key.Context)
 				}
 				time.Sleep(time.Millisecond)
 			}
@@ -507,10 +507,45 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			c, _ := r.Cell("gen")
 			return c.Int()
 		}
-		f.Proj.Reproject(key.GVR, []realtime.ObjectKey{{Namespace: "ns", Name: "a"}})
+		f.Proj.Reproject(key.Context, key.GVR, []realtime.ObjectKey{{Namespace: "ns", Name: "a"}})
 		Eventually(t, "a reprojected by name", func() bool { return gen("a") == 1 })
-		f.Proj.Reproject(key.GVR, nil)
+		f.Proj.Reproject(key.Context, key.GVR, nil)
 		Eventually(t, "all reprojected", func() bool { return gen("a") == 2 && gen("b") == 2 })
+	})
+
+	t.Run("OnReproject reaches only the Stores of its context", func(t *testing.T) {
+		f := fixture(t)
+		f.needScripted(t)
+		other := realtime.SourceKey{Context: "d", GVR: key.GVR}
+		st, _ := f.Acquire(key)
+		ost, _ := f.Acquire(other)
+		f.Live(key, [4]string{"a", "ns", "a", "1"})
+		f.Live(other, [4]string{"b", "ns", "b", "1"})
+		gen := func(s realtime.Store, u string) int64 {
+			r := s.Get(u)
+			if r == nil {
+				return -1
+			}
+			c, _ := r.Cell("gen")
+			return c.Int()
+		}
+		f.Proj.Reproject("d", key.GVR, nil)
+		Eventually(t, "d reprojected", func() bool { return gen(ost, "b") == 1 })
+		Never(t, "c reprojected", 30*time.Millisecond, func() bool { return gen(st, "a") != 0 })
+		f.Proj.Reproject("", key.GVR, nil)
+		Eventually(t, "every context reprojected", func() bool { return gen(st, "a") == 2 && gen(ost, "b") == 2 })
+	})
+
+	t.Run("Project gets the Store's context", func(t *testing.T) {
+		f := fixture(t)
+		f.needScripted(t)
+		f.Proj.SetColumns(key.GVR, []string{"metadata.name", "context"})
+		st, _ := f.Acquire(key)
+		f.Live(key, [4]string{"a", "ns", "a", "1"})
+		c, ok := st.Get("a").Cell("context")
+		if !ok || c.Str() != key.Context {
+			t.Fatalf("context cell %v %v", c, ok)
+		}
 	})
 
 	t.Run("Source status passes through", func(t *testing.T) {

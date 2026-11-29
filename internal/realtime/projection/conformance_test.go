@@ -57,7 +57,7 @@ func harness(t *testing.T) realtimetest.ProjectorHarness {
 			user.Store(!user.Load())
 			p.Invalidate(realtimetest.ProjectorGVR)
 		},
-		Reproject:    func() { p.Reproject(realtimetest.ProjectorGVR, nil) },
+		Reproject:    func(contextName string) { p.Reproject(contextName, realtimetest.ProjectorGVR, nil) },
 		ValidCEL:     "spec.n > 1",
 		InvalidCEL:   "does not compile",
 		ExpensiveCEL: expensive,

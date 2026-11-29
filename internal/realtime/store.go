@@ -326,9 +326,10 @@ func IsDerivedCellID(id string) bool {
 //     Record whose ColumnSet lacks an id of Columns(gvr). If the set shrank
 //     before that reached every Record, it may stop early. A rows-only
 //     Store has no stored objects and relists instead.
-//   - After OnReproject(gvr, keys) the Store reprojects those Records (all
-//     of them when keys is nil) from their stored objects. A key with an
-//     empty UID matches by namespace and name.
+//   - After OnReproject(context, gvr, keys) the Stores of that context
+//     (every context when it is empty) reproject those Records (all of them
+//     when keys is nil) from their stored objects. A key with an empty UID
+//     matches by namespace and name.
 type Projector interface {
 	// Columns returns gvr's current column set: descriptor, plugin and
 	// user-defined columns (configured server-side), plus every derived id
@@ -337,11 +338,12 @@ type Projector interface {
 	Columns(gvr string) *ColumnSet
 	// Project returns one Cell per cols.IDs entry, in order, for any set
 	// Columns ever returned; ids it can no longer evaluate (a plugin
-	// unloaded) yield CellUnavailable. It may mutate obj (enrichers write
-	// into it), so a Store serialises the stored bytes before calling it.
-	// Untrusted expressions are cost-limited; a failure is a CellError
-	// cell, never a panic or a stall.
-	Project(gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
+	// unloaded) yield CellUnavailable. contextName is the Store's context,
+	// for enrichers that read state outside the object (node drain state).
+	// It may mutate obj (enrichers write into it), so a Store serialises the
+	// stored bytes before calling it. Untrusted expressions are
+	// cost-limited; a failure is a CellError cell, never a panic or a stall.
+	Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
 	// Require keeps ids in gvr's set until release, accepting any cell id:
 	//   - an id already in the set (every column and its sort: id) changes
 	//     nothing;
@@ -363,5 +365,6 @@ type Projector interface {
 	// for a reason outside the objects: an enricher's external input changed
 	// (node drain state, section 6.3) or a plugin's output must be redone.
 	// Services that own such state tell the Projector, never a Store.
-	OnReproject(fn func(gvr string, keys []ObjectKey)) (cancel func())
+	// contextName is empty when the change concerns every context.
+	OnReproject(fn func(contextName, gvr string, keys []ObjectKey)) (cancel func())
 }

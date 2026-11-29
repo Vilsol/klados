@@ -53,7 +53,7 @@ func TestEnrichersRunGuardedAndWithoutPlugins(t *testing.T) {
 		UserColumns: func(string) []resource.Column { return []resource.Column{{Name: "Marked", Expr: "status.marked"}} },
 	})
 	cols := p.Columns("core.v1.things")
-	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
+	cells := p.Project("", "core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
 	testza.AssertFalse(t, called.Load(), "a plugin enricher ran on the ingest path")
 	testza.AssertEqual(t, "yes", cellOf(cols, cells, "Marked").Str())
 	testza.AssertEqual(t, "n", cellOf(cols, cells, "Name").Str())
@@ -73,7 +73,7 @@ func TestColumnSetComposition(t *testing.T) {
 	testza.AssertEqual(t, []string{"Name", "Name:health", "n", "n:a", "n:b", "sort:n", "Controlled By", "sort:Controlled By", "Mine"}, cols.IDs)
 	testza.AssertTrue(t, cols.Has("sort:Name"))
 	testza.AssertTrue(t, cols.Has("sort:Mine"))
-	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "web", "1", 4))
+	cells := p.Project("", "core.v1.things", cols, realtimetest.Obj("u", "ns", "web", "1", 4))
 	testza.AssertEqual(t, "web", cellOf(cols, cells, "Name").Str())
 	testza.AssertEqual(t, int64(-4), cellOf(cols, cells, "sort:n").Int())
 	testza.AssertEqual(t, int64(8), cellOf(cols, cells, "Mine").Int())
@@ -88,14 +88,14 @@ func TestColumnSetComposition(t *testing.T) {
 	testza.AssertFalse(t, with.Has("action:none"))
 	obj := realtimetest.Obj("u", "ns", "web", "1", 4)
 	_ = unstructured.SetNestedField(obj.Object, "2026-01-02T03:04:05Z", "metadata", "creationTimestamp")
-	cells = p.Project("core.v1.things", with, obj)
+	cells = p.Project("", "core.v1.things", with, obj)
 	testza.AssertEqual(t, realtime.CellTime, cellOf(with, cells, "overview:Created").Kind())
 	testza.AssertTrue(t, cellOf(with, cells, "cel:spec.n > 3").Bool())
 	release()
 
 	// A set handed out before the release still projects; what it can no
 	// longer evaluate is unavailable.
-	cells = p.Project("core.v1.things", with, obj)
+	cells = p.Project("", "core.v1.things", with, obj)
 	testza.AssertLen(t, cells, len(with.IDs))
 	testza.AssertEqual(t, realtime.CellUnavailable, cellOf(with, cells, "cel:spec.n > 3").Kind())
 	testza.AssertEqual(t, "web", cellOf(with, cells, "Name").Str())
@@ -116,8 +116,8 @@ func TestInvalidate(t *testing.T) {
 	first := p.Columns(gvr)
 	var changed, reprojected atomic.Int32
 	defer p.OnColumnsChanged(func(string) { changed.Add(1) })()
-	defer p.OnReproject(func(g string, keys []realtime.ObjectKey) {
-		if g == gvr && keys == nil {
+	defer p.OnReproject(func(c, g string, keys []realtime.ObjectKey) {
+		if c == "" && g == gvr && keys == nil {
 			reprojected.Add(1)
 		}
 	})()
@@ -135,7 +135,7 @@ func TestInvalidate(t *testing.T) {
 	testza.AssertEqual(t, first.IDs, second.IDs)
 	testza.AssertEqual(t, int32(1), changed.Load())
 	testza.AssertEqual(t, int32(1), reprojected.Load(), "same ids, new expression: Stores need a reprojection")
-	cells := p.Project(gvr, second, realtimetest.Obj("u", "ns", "n", "1", 1))
+	cells := p.Project("", gvr, second, realtimetest.Obj("u", "ns", "n", "1", 1))
 	testza.AssertEqual(t, int64(2), cellOf(second, cells, "U").Int())
 
 	mu.Lock()
@@ -151,8 +151,30 @@ func TestBrokenColumnIsErrorCells(t *testing.T) {
 		return []resource.Column{{Name: "Bad", Expr: "spec.(("}, {Name: "Typed", Expr: "1 + 'a'"}}
 	}})
 	cols := p.Columns("core.v1.things")
-	cells := p.Project("core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
+	cells := p.Project("", "core.v1.things", cols, realtimetest.Obj("u", "ns", "n", "1", 1))
 	testza.AssertEqual(t, realtime.CellError, cellOf(cols, cells, "Bad").Kind())
 	testza.AssertEqual(t, realtime.CellError, cellOf(cols, cells, "Typed").Kind())
 	testza.AssertEqual(t, "n", cellOf(cols, cells, "Name").Str())
+}
+
+type drains map[string]bool
+
+func (d drains) IsActive(contextName, node string) bool { return d[contextName+"/"+node] }
+
+func TestNodeDrainCellReadsTheContext(t *testing.T) {
+	reg, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	enr := resource.NewEnricherRegistry()
+	testza.AssertNoError(t, resource.RegisterBuiltin(reg, enr, drains{"c/n1": true}))
+	p := projection.New(context.Background(), projection.Options{Descriptor: descriptorsOf(reg), Enrichers: enr})
+	gvr := "core.v1.nodes"
+	cols := p.Columns(gvr)
+	node := func() *unstructured.Unstructured {
+		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Node"}}
+		o.SetName("n1")
+		o.SetUID("u1")
+		return o
+	}
+	testza.AssertEqual(t, "Draining", cellOf(cols, p.Project("c", gvr, cols, node()), "Drain").Str())
+	testza.AssertNotEqual(t, "Draining", cellOf(cols, p.Project("d", gvr, cols, node()), "Drain").Str())
 }

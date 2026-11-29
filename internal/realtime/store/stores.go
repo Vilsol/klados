@@ -88,8 +88,10 @@ func New(ctx context.Context, cfg Config) *Stores {
 				st.requestBackfill(true, false, nil)
 			}
 		}),
-		cfg.Projector.OnReproject(func(gvr string, keys []realtime.ObjectKey) {
-			for _, st := range s.storesOf(func(k realtime.SourceKey) bool { return k.GVR == gvr }) {
+		cfg.Projector.OnReproject(func(contextName, gvr string, keys []realtime.ObjectKey) {
+			for _, st := range s.storesOf(func(k realtime.SourceKey) bool {
+				return k.GVR == gvr && (contextName == "" || k.Context == contextName)
+			}) {
 				st.requestBackfill(false, keys == nil, keys)
 			}
 		}),

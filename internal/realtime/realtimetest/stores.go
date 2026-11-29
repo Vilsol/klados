@@ -45,9 +45,9 @@ func NewRefStores(deps StoresDeps) *RefStores {
 		coverages: map[*refCoverage]struct{}{},
 	}
 	s.cancels = append(s.cancels,
-		deps.Projector.OnColumnsChanged(func(gvr string) { go s.backfill(gvr, nil) }),
-		deps.Projector.OnReproject(func(gvr string, keys []realtime.ObjectKey) {
-			go s.backfill(gvr, keys)
+		deps.Projector.OnColumnsChanged(func(gvr string) { go s.backfill("", gvr, nil) }),
+		deps.Projector.OnReproject(func(contextName, gvr string, keys []realtime.ObjectKey) {
+			go s.backfill(contextName, gvr, keys)
 		}),
 		deps.Info.OnChange(func(ctx string) { go s.reresolve(func(c *refCoverage) bool { return c.scope.Context == ctx }) }),
 	)
@@ -178,11 +178,11 @@ func (s *RefStores) clusterForbidden(key realtime.SourceKey) {
 	go s.reresolve(func(c *refCoverage) bool { return c.uses(key) })
 }
 
-func (s *RefStores) backfill(gvr string, keys []realtime.ObjectKey) {
+func (s *RefStores) backfill(contextName, gvr string, keys []realtime.ObjectKey) {
 	s.mu.Lock()
 	var list []*refStore
 	for k, st := range s.stores {
-		if k.GVR == gvr {
+		if k.GVR == gvr && (contextName == "" || k.Context == contextName) {
 			list = append(list, st)
 		}
 	}
@@ -468,7 +468,7 @@ func (st *refStore) project(raw []byte) *realtime.Record {
 	for _, ref := range obj.GetOwnerReferences() {
 		rec.OwnerUIDs = append(rec.OwnerUIDs, string(ref.UID))
 	}
-	rec.Cells = st.parent.deps.Projector.Project(st.key.GVR, cols, &obj)
+	rec.Cells = st.parent.deps.Projector.Project(st.key.Context, st.key.GVR, cols, &obj)
 	return rec
 }
 
