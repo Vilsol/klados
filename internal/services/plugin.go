@@ -78,6 +78,24 @@ func (s *PluginService) SetRealtime(stores realtime.Stores, invalidate func(gvrs
 	}
 }
 
+// OpenObjectStream serves a frontend plugin's ctx.k8s.watch over the
+// Session (feature "object_stream"): a snapshot then changes of key, capped
+// at plugin.ObjectStreamLimit objects. The plugin must hold watch on
+// key.GVR; notify is called whenever Next has more.
+func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (*plugin.ObjectStream, error) {
+	s.mu.RLock()
+	perms, ok := s.pluginPerms[pluginName]
+	stores := s.rtStores
+	s.mu.RUnlock()
+	if !ok || !perms.AllowsResource(key.GVR, "watch") {
+		return nil, realtime.Errorf(realtime.CodePermissionDenied, "plugin %q may not watch %s", pluginName, key.GVR)
+	}
+	if stores == nil {
+		return nil, realtime.Errorf(realtime.CodeUnimplemented, "object streams require the realtime list engine")
+	}
+	return plugin.OpenObjectStream(ctx, stores, key, plugin.ObjectStreamLimit, notify)
+}
+
 // MergeDescriptor is the descriptor the realtime Projector should use for
 // gvr: builtin with plugin descriptors and list columns merged in.
 func (s *PluginService) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
