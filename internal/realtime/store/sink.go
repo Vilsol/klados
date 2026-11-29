@@ -105,7 +105,10 @@ func (s *sink) SetStatus(status realtime.Status) {
 		}
 		prev := st.status.State
 		t.setStatus(status)
-		if status.State != prev {
+		// A 403 is reported again even when the Store already was
+		// FORBIDDEN: after a permissions refresh forgot the mark, a Source
+		// restarted on the same Store may refuse straight away.
+		if status.State != prev || status.State == realtime.StateForbidden {
 			t.after = append(t.after, func() { go st.parent.storeStateChanged(st, status.State) })
 		}
 	})

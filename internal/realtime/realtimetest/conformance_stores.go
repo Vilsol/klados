@@ -746,6 +746,24 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		}
 	})
 
+	t.Run("scope: a 403 after a permissions refresh re-resolves again", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		c, _ := coverage(t, f, pods())
+		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+		Eventually(t, "namespaces", func() bool { k := keysOf(c); return len(k) == 1 && k[0].Namespace == "a" })
+		// The refresh may forget the 403 and retry the cluster-wide list on
+		// the same Store, whose new Source refuses again at once.
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		Eventually(t, "namespaces again", func() bool {
+			if src, err := f.Sources.Latest(Key("")); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			k := keysOf(c)
+			return len(k) == 1 && k[0].Namespace == "a"
+		})
+	})
+
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {
 		f := fixture(t)
 		c, _ := coverage(t, f, pods())
