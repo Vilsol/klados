@@ -192,15 +192,21 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 				prev[i] = Expect(cluster, all, q, nil)
 			}
 		}
+		// The steps above may each have matched a state the Store passed
+		// through while the last push was still committing. A status set
+		// after it is reported only once everything before it is committed
+		// (realtime.Sink.SetStatus), so from here on the Store holds still
+		// and every View must reach it exactly.
+		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateLive, Message: "settled"}) })
+		Eventually(t, "the Store committed every push", func() bool { return cluster.Status().Message == "settled" })
 		for i, v := range views {
-			// Asynchronous Stores may still have been committing the last
-			// push when an earlier query's check passed.
 			Eventually(t, fmt.Sprintf("query %d settled", i), func() bool {
-				return slices.Equal(window(v), Expect(cluster, all, queries[i], nil))
+				want := Expect(cluster, all, queries[i], nil)
+				return slices.Equal(window(v), want) && getMatches(v, cluster, all, want)
 			})
 			want := Expect(cluster, all, queries[i], nil)
-			if v.Window(realtime.WindowRequest{Limit: 1}).Total != len(want) {
-				t.Fatalf("query %d: total %d, want %d", i, v.Window(realtime.WindowRequest{}).Total, len(want))
+			if total := v.Window(realtime.WindowRequest{Limit: 1}).Total; total != len(want) {
+				t.Fatalf("query %d: total %d, want %d", i, total, len(want))
 			}
 			keys, total, _ := v.Keys(1, 3)
 			if total != len(want) || len(keys) != min(3, max(0, len(want)-1)) || (len(keys) > 0 && keys[0].UID != want[1]) {
@@ -488,3 +494,4 @@ func goroutineID() int64 {
 	id, _ := strconv.ParseInt(string(buf[:bytes.IndexByte(buf, ' ')]), 10, 64)
 	return id
 }
+

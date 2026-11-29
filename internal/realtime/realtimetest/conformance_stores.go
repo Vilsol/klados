@@ -557,6 +557,25 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		}
 	})
 
+	t.Run("a status is reported after the changes before it", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		f.Live(key)
+		f.Push(key, func(s realtime.Sink) {
+			for i := range 200 {
+				s.Upsert(Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1", int64(i)))
+			}
+			s.Delete("u7")
+			s.SetStatus(realtime.Status{State: realtime.StateLive, Message: "after"})
+		})
+		Eventually(t, "status", func() bool { return st.Status().Message == "after" })
+		for i := range 200 {
+			if got := st.Get(fmt.Sprintf("u%d", i)); (got == nil) != (i == 7) {
+				t.Fatalf("u%d not committed before the status that followed it", i)
+			}
+		}
+	})
+
 	t.Run("Source status passes through", func(t *testing.T) {
 		f := fixture(t)
 		st, _ := f.Acquire(key)

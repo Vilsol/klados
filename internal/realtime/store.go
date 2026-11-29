@@ -61,7 +61,9 @@ type Sink interface {
 	// EndReplace with no open snapshot is ignored.
 	EndReplace(resourceVersion string)
 	// SetStatus publishes the Source's health. The Store reports the last
-	// status set, except StateTooLarge, which the Store sets itself.
+	// status set, except StateTooLarge, which the Store sets itself, and
+	// reports it only once every Sink call made before it is committed: a
+	// LIVE after a snapshot means the snapshot is visible.
 	SetStatus(Status)
 }
 
