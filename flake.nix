@@ -176,13 +176,19 @@
       devShells = forEachSystem (system:
         let pkgs = pkgsFor system; in
         {
+          # The same GTK 3 / WebKitGTK 4.1 the default build tag links (the
+          # package above). A plain `go build` binary is not wrapped by
+          # wrapGAppsHook3, so the shell provides the GSettings schemas GTK's
+          # file chooser aborts without.
           default = pkgs.mkShell {
             buildInputs = with pkgs; [
               pkg-config
-              gtk4
+              gtk3
               webkitgtk_4_1
-              webkitgtk_6_0
             ];
+            shellHook = ''
+              export XDG_DATA_DIRS="${pkgs.glib.getSchemaDataDirPath pkgs.gtk3}:${pkgs.glib.getSchemaDataDirPath pkgs.gsettings-desktop-schemas}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+            '';
           };
         });
     };
