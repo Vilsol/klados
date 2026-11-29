@@ -19,19 +19,27 @@ import (
 )
 
 // ViewsFixture is a Views implementation under test over the reference
-// Stores.
+// Stores, or over the Stores of NewViewsFixtureWith.
 type ViewsFixture struct {
 	*StoresFixture
 	Views realtime.Views
 }
 
 func NewViewsFixture(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views) *ViewsFixture {
-	sf := NewStoresFixture(t, func(t *testing.T, deps StoresDeps) realtime.Stores {
-		s := NewRefStores(deps)
-		t.Cleanup(s.Close)
-		return s
-	})
+	return NewViewsFixtureWith(t, newViews, newRefStores)
+}
+
+// NewViewsFixtureWith builds the Views under test over the Stores newStores
+// builds, so a real pair can be checked together.
+func NewViewsFixtureWith(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views, newStores func(*testing.T, StoresDeps) realtime.Stores) *ViewsFixture {
+	sf := NewStoresFixture(t, newStores)
 	return &ViewsFixture{StoresFixture: sf, Views: newViews(t, ViewsDeps{Stores: sf.Stores, Projector: sf.Proj})}
+}
+
+func newRefStores(t *testing.T, deps StoresDeps) realtime.Stores {
+	s := NewRefStores(deps)
+	t.Cleanup(s.Close)
+	return s
 }
 
 // View acquires q and releases it at cleanup.
@@ -94,7 +102,11 @@ func anchoredMatches(v realtime.View, st realtime.Store, want, prev []string) bo
 	order := make([]*realtime.Record, len(want))
 	index := make(map[string]int, len(want))
 	for i, u := range want {
-		order[i], index[u] = st.Get(u), i
+		// A Store that commits asynchronously may have moved on since want
+		// was computed; the caller retries.
+		if order[i], index[u] = st.Get(u), i; order[i] == nil {
+			return false
+		}
 	}
 	exp := WindowOf(order, index, 0, req)
 	got := v.Window(req)
@@ -128,8 +140,14 @@ func window(v realtime.View) []string {
 // cells. newViews builds one from deps (the reference Stores and the fake
 // Projector); it is called once per subtest.
 func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views) {
+	RunViewsConformanceWithStores(t, newViews, newRefStores)
+}
+
+// RunViewsConformanceWithStores runs the Views suite over the Stores
+// newStores builds instead of the reference Stores.
+func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, ViewsDeps) realtime.Views, newStores func(*testing.T, StoresDeps) realtime.Stores) {
 	t.Run("order and window match the rules under random churn", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		cluster, _ := f.Acquire(Key(""))
 		f.Live(Key(""))
 		queries := []realtime.Query{
@@ -190,7 +208,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("a blocked View subscriber never blocks its Store", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		cluster, _ := f.Acquire(Key(""))
 		f.Live(Key(""))
 		v, _ := f.View(podQuery())
@@ -222,11 +240,15 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 		case <-time.After(3 * time.Second):
 			t.Fatal("the Store waited for a View subscriber")
 		}
-		Eventually(t, "another listener got both batches", func() bool { return rec.Batches() >= 2 })
+		// Both changes, in however many batches the Store committed them.
+		Eventually(t, "another listener got both changes", func() bool {
+			m := rec.Apply(nil)
+			return m["x"] != nil && m["y"] != nil
+		})
 	})
 
 	t.Run("a View does its work on its own goroutine", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		f.Live(Key(""))
 		v, _ := f.View(realtime.Query{Scope: podQuery().Scope, Sort: realtime.Sort{ColumnID: "spec.n"}})
@@ -251,7 +273,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("anchors position the window", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		var objs [][4]string
 		for i := range 20 {
@@ -275,7 +297,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("failures are statuses; only malformed queries are errors", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		if _, _, err := f.Views.Acquire(context.Background(), realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "pods"}}); codeOf(err) != realtime.CodeInvalidArgument {
 			t.Fatalf("malformed GVR: %v", err)
 		}
@@ -294,7 +316,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("status is the worst of the Stores, PARTIAL from the Coverage", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		f.Live(Key(""))
 		v, _ := f.View(podQuery())
@@ -302,7 +324,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateRelisting}) })
 		Eventually(t, "relisting", func() bool { return v.Status().State == realtime.StateRelisting })
 
-		g := NewViewsFixture(t, newViews)
+		g := NewViewsFixtureWith(t, newViews, newStores)
 		g.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true, Namespaces: []string{"a", "b"}})
 		p, _ := g.View(podQuery())
 		g.Live(Key("a"))
@@ -311,7 +333,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("version and callbacks only on result changes", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		f.Live(Key(""), [4]string{"a1", "a", "a1", "1"}, [4]string{"b1", "b", "b1", "1"})
 		v, _ := f.View(podQuery("a"))
@@ -335,7 +357,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("a callback may cancel itself", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		f.Live(Key(""))
 		v, _ := f.View(podQuery())
@@ -370,7 +392,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("CEL filters are derived cells", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		cluster, _ := f.Acquire(Key(""))
 		var objs [][4]string
 		var all []string
@@ -402,7 +424,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("views are shared by normalised query", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		q := podQuery("b", "a")
 		q.Sort.ColumnID = "spec.n"
 		a, _ := f.View(q)
@@ -417,7 +439,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("a Coverage change rebinds the View", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
 		v, _ := f.View(podQuery())
 		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
@@ -426,7 +448,7 @@ func RunViewsConformance(t *testing.T, newViews func(*testing.T, ViewsDeps) real
 	})
 
 	t.Run("facets count the scope, not the filter", func(t *testing.T) {
-		f := NewViewsFixture(t, newViews)
+		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
 		f.Live(Key(""), [4]string{"1", "a", "x1", "1"}, [4]string{"2", "a", "y1", "1"}, [4]string{"3", "b", "x2", "1"})
 		q := podQuery()

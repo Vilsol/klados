@@ -14,12 +14,14 @@ import (
 // and calls back only for its object. newObjects builds one from deps (the
 // reference Stores and the fake Projector).
 func RunObjectsConformance(t *testing.T, newObjects func(*testing.T, ObjectsDeps) realtime.Objects) {
+	RunObjectsConformanceWithStores(t, newObjects, newRefStores)
+}
+
+// RunObjectsConformanceWithStores runs the Objects suite over the Stores
+// newStores builds instead of the reference Stores.
+func RunObjectsConformanceWithStores(t *testing.T, newObjects func(*testing.T, ObjectsDeps) realtime.Objects, newStores func(*testing.T, StoresDeps) realtime.Stores) {
 	setup := func(t *testing.T) (*StoresFixture, realtime.Objects) {
-		f := NewStoresFixture(t, func(t *testing.T, deps StoresDeps) realtime.Stores {
-			s := NewRefStores(deps)
-			t.Cleanup(s.Close)
-			return s
-		})
+		f := NewStoresFixture(t, newStores)
 		return f, newObjects(t, ObjectsDeps{Stores: f.Stores, Projector: f.Proj})
 	}
 	ref := realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "a", Name: "web"}
