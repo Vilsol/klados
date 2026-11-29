@@ -1,6 +1,6 @@
 # Klados — Plugin Architecture
 
-> Detailed specification for the Klados plugin system (v2).
+> Specification of the Klados plugin system as built. Plugin enrichers, list columns and watches on the realtime list engine follow docs/REALTIME_REDESIGN.md, sections 6.5 and 6.6.
 
 ---
 
@@ -10,7 +10,7 @@ Klados plugins extend the application with custom resource views, enrichers, sid
 
 The design prioritizes:
 - **Language agnosticism** — any language that compiles to WASI preview 1 can produce a plugin Wasm module (Go is the first-class target for v2, with TinyGo as an optimization path)
-- **Strict isolation** — plugins only access capabilities they declare in their manifest; undeclared capabilities are structurally absent, not just permission-checked
+- **Isolation of untrusted code** — the Wasm half runs with deadlines, memory limits and a breaker, off the list path, and only has the host methods its manifest declares; the UI half runs in the app's origin and is not isolated (see Component Mounting)
 - **Hot reload** — file system changes trigger full plugin lifecycle teardown and re-initialization, enabling rapid plugin development
 - **One packaging pipeline** — the same OCI artifact structure works for registry distribution, local sideloading (`.oci.tar.gz`), and development (directory)
 
@@ -124,7 +124,7 @@ The plugin loader only ever reads directories. Install commands extract into thi
 
 ### Directory (Development)
 
-Edit files directly in `~/.config/klados/plugins/{name}/`. Hot reload watches for changes and triggers the full plugin lifecycle (disable → shutdown → replace → init → enable).
+Edit files directly in `$XDG_DATA_HOME/klados/plugins/{name}/` (usually `~/.local/share/klados/plugins/{name}/`). Hot reload watches for changes and triggers the full plugin lifecycle (disable → shutdown → replace → init → enable).
 
 ### OCI Tar (Sideloading)
 
@@ -178,7 +178,22 @@ klados plugin push ./cert-manager/ oci://ghcr.io/foo/cert-manager:v1
 
 ### Host Environment
 
-Plugins run in **wazero** (pure Go, no CGO) with WASI preview 1 support. Each plugin gets its own isolated Wasm module instance.
+Plugins run in **wazero** (pure Go, no CGO) with WASI preview 1 support. Each plugin instance gets its own wazero runtime and module, and **one executor goroutine** that makes every call into it (`internal/plugin/wasm_runtime.go`). Nothing else ever calls the guest, so guest calls never overlap. Plugins run untrusted third-party code; the limits below are what keeps one plugin from stalling or crashing anything but its own cells.
+
+| Limit | Default | What happens when it is hit |
+|---|---|---|
+| Per-call deadline (enrich, event) | 250 ms | The guest is stopped (`WithCloseOnContextDone`) and the plugin is degraded |
+| Per-call deadline (command) | 10 s | Same |
+| `_initialize` + `plugin_init` deadline | 5 s | The load fails; startup never waits longer |
+| Guest memory | 128 MiB (2048 pages) | `memory.grow` fails, the guest traps, the plugin is degraded |
+| Enrich result size | 256 KiB | The call fails (a soft failure) |
+| Host call request / response | 1 MiB / 16 MiB | The call returns an error to the guest |
+| Background queue | 262,144 keys | Latest wins per key; on overflow everything is requeued once the queue has drained below half |
+| Log line | 4 KiB | Truncated |
+
+All of them are `plugin.Limits` fields.
+
+**Breaker.** A timeout, a trap or a guest exit degrades the plugin at once: the guest's state can no longer be trusted, and after a timeout the module is closed. Five soft failures (oversized or malformed results) within a minute degrade it too. A degraded plugin is never called again: its queue is dropped, its cells become unavailable, the plugin management page shows it as errored with the reason, and `plugin:error` is emitted once. There is no automatic retry; reloading the plugin (or editing its files, which hot-reloads it) starts a fresh instance.
 
 ### WASI Capabilities
 
@@ -186,84 +201,107 @@ Default posture: **deny all**. The plugin manifest explicitly requests WASI capa
 
 | Capability | Default | Notes |
 |---|---|---|
-| `clock` | Denied | Wall clock and monotonic clock access |
-| `filesystem` | Denied | Scoped to plugin data directory if granted |
-| `network` | Denied | Raw socket access (k8s access goes through host API) |
-| `env` | Denied | Environment variable access for plugin config injection |
+| `clock` | Denied | Not wired: wazero's default clocks apply either way |
+| `filesystem` | Denied | Mounts the plugin's install directory at `/data`. **Escapable** (audit C3); do not grant to plugins you do not trust |
+| `network` | Denied | Not wired: there are no sockets either way. Kubernetes access goes through the host API |
+| `env` | Denied | Sets `KLADOS_PLUGIN=<name>`; no host environment is passed |
 
-**Stdout/stderr** are always captured and routed to the host's slox (slog) logger with a `plugin={name}` group label:
-
-```
-INFO plugin=cert-manager msg="enriching certificate" gvr="cert-manager.io.v1.certificates"
-```
+**Stdout/stderr** are captured and routed to the host's slox logger with `plugin=<name>`, one entry per line.
 
 ### Calling Convention
 
-The host-plugin boundary uses a single dispatch function with JSON serialization. This keeps the Wasm import surface minimal, making it easy for any language to bind.
+The boundary is a few exports and three imports; every payload is one JSON document. The schemas are in `schemas/host_api.v1.json`.
 
-**Host functions (imported by plugin):**
-
-```
-host_call(method_ptr, method_len, req_ptr, req_len) → (resp_ptr, resp_len)
-host_log(level, msg_ptr, msg_len)
-host_alloc(size) → ptr
-host_free(ptr, size)
-```
-
-**Plugin functions (exported by plugin):**
+**Host functions (module `klados_host`, imported by the plugin):**
 
 ```
-plugin_init() → i32                                        // 0 = success
-plugin_enrich(gvr_ptr, gvr_len, obj_ptr, obj_len) → (ptr, len)
-plugin_destroy()                                           // cleanup before unload
-plugin_alloc(size) → ptr
-plugin_free(ptr, size)
+host_call(method_ptr, method_len, req_ptr, req_len) -> resp_len   // i32
+host_read_response(buf_ptr, buf_len)                              // copies the pending response
+host_log(level, msg_ptr, msg_len)                                 // 0 debug, 1 info, 2 warn, 3 error
 ```
 
-All data crossing the boundary is **JSON**. The host API request/response types are defined by JSON Schema (`host_api.v1.json`), enabling codegen of typed structures in any guest language.
+**Plugin functions (exported by the plugin):**
+
+```
+plugin_alloc(size) -> ptr               // required
+plugin_free(ptr, size)                  // required
+plugin_init() -> i32                    // optional, 0 = success
+plugin_destroy()                        // optional
+plugin_enrich(req_ptr, req_len) -> u64  // optional: packed (ptr << 32 | len), 0 = no output
+plugin_on_event(ptr, len)               // optional
+plugin_command(ptr, len)                // optional
+```
+
+Memory ownership: for every export call the host allocates the input with `plugin_alloc`, writes it, calls the export, and frees the input with `plugin_free` afterwards. A result returned by `plugin_enrich` is a buffer the plugin allocated; the host copies it out and frees it with `plugin_free`. An allocator that never frees (the old SDK's bump allocator) runs out of memory after a few megabytes of traffic.
+
+| Export | Input JSON |
+|---|---|
+| `plugin_enrich` | `{"context": "<cluster>", "gvr": "core.v1.pods", "object": {...}}`, the stripped object (no `managedFields`, no last-applied annotation, no Secret values) |
+| `plugin_on_event` | `{"event": "<name>", "payload": <json>}` |
+| `plugin_command` | `{"id": "<command id>", "context": "<cluster>"}` |
+
+Modules must be **WASI reactors**: `_initialize` is called once, `main` never. Build standard Go plugins with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared`. A TinyGo command module (exporting `_start`) is run once with `proc_exit(0)` ignored.
 
 ### Host API Methods
 
-Dispatched via `host_call` with a method name string:
+Dispatched via `host_call` with a method name string. The method table is **built from the manifest**: a method whose permission is not declared does not exist for that module, and calling it returns `{"error": "method not available: <method>"}`. Methods that exist check the verb and GVR on each call.
 
-| Method | Description | Permission Gate |
+| Method | Request | Exists when |
 |---|---|---|
-| `k8s.list` | List resources by GVR | `permissions.resources[].verbs` contains `list` for the requested GVR |
-| `k8s.get` | Get a single resource | `permissions.resources[].verbs` contains `get` |
-| `k8s.watch` | Subscribe to resource changes | `permissions.resources[].verbs` contains `watch` |
-| `k8s.create` | Create a resource | `permissions.resources[].verbs` contains `create` |
-| `k8s.update` | Update a resource | `permissions.resources[].verbs` contains `update` |
-| `k8s.delete` | Delete a resource | `permissions.resources[].verbs` contains `delete` |
-| `storage.get` | Read plugin-local storage | `permissions.storage` is `true` |
-| `storage.set` | Write plugin-local storage | `permissions.storage` is `true` |
-| `storage.delete` | Delete plugin-local storage key | `permissions.storage` is `true` |
-| `logs.stream` | Start a log stream | `permissions.logs` is `true` |
-| `exec.open` | Open an exec session | `permissions.exec` is `true` |
-| `event.subscribe` | Subscribe to Wails events | `permissions.events` is `true` |
+| `k8s.list` | `{context?, gvr, namespace?}` → `{items}` | some resource permission has `list` |
+| `k8s.get` | `{context?, gvr, namespace, name}` → `{object}` | some resource permission has `get` |
+| `k8s.create` / `k8s.update` | `{gvr, namespace, object}` → `{object}` | `create` / `update` |
+| `k8s.delete` | `{gvr, namespace, name}` | `delete` |
+| `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` (needs the realtime list engine) |
+| `k8s.unwatch` | `{watchId}` | `watch` |
+| `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
+| `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
+| `settings.get` / `settings.set` | `{value?}` | `permissions.storage` |
+| `logs.stream` | `{pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
+| `exec.open` | `{pod, namespace, container, command}` → `{sessionId}` | `permissions.exec` |
+| `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
 
-Methods not granted by the manifest are rejected with a structured error. The rejection is logged at WARN level with the `plugin={name}` group.
+**Cluster context.** `k8s.*` calls act on the cluster named in the request, else the cluster of the object being enriched or the command being run, else the first connected cluster. The frontend does not pass a context to `InvokeCommand` yet, so commands act on the first connected cluster (audit H7, open).
 
-### Permission Enforcement
+**No re-entry.** Host functions run on the plugin's executor while the guest call is in progress, so they never wait for the executor and never run an enricher: `k8s.get` and `k8s.list` read without enriching. A plugin calling `k8s.get` on a kind it enriches gets the plain object back instead of deadlocking the host.
 
-Permissions are enforced at two levels:
+**Wasm `k8s.watch`** subscribes to the realtime engine's shared Store for `(context, gvr, namespace)` and delivers through `plugin_on_event` with the event name `k8s.watch` and the payload `{watchId, type, uid, namespace, name, object}`: `SNAPSHOT_BEGIN`, one `ADDED` per existing object, `SNAPSHOT_END`, then `ADDED`, `MODIFIED` and `DELETED`. Deliveries are latest-wins per object on the plugin's queue; after an overflow the host sends a fresh snapshot. At most 16 watches per plugin; they end when the plugin unloads.
 
-1. **Structural (capability level)** — if a capability is not declared (e.g., `permissions.logs: false`), the corresponding `host_call` methods are not registered for that module. Calling them returns "method not available."
-2. **Fine-grained (verb + GVR level)** — for capabilities that are present (like `k8s`), each call checks the verb and GVR against the manifest's resource permission list.
+### Enrichers
 
-### Enricher Integration
+A plugin enricher computes a **small value per object**, which the host stores as `plugins.<pluginKey>` next to the object, where `pluginKey` is the plugin name in camelCase (`cert-manager` → `certManager`). It never modifies the object, and plugins never see each other's output. Columns read it as `plugins.certManager.expiresIn`.
 
-Plugin enrichers integrate into the existing `resource.EnricherRegistry`. When a plugin declares enricher GVRs, the host registers a `PluginEnricher` adapter that:
+A plugin receives objects only for the GVRs in `extensions.enrichers.gvrs` it holds the **`get` permission** for; the others are refused at load and shown as a warning on the plugin.
 
-1. Serializes the `unstructured.Unstructured` object to JSON
-2. Calls the plugin's `plugin_enrich` export
-3. Deserializes the result back to `unstructured.Unstructured`
-4. Returns the enriched object into the existing pipeline
+**Realtime list engine** (docs/REALTIME_REDESIGN.md, section 6.5). Enrichers never run on the ingest path. A Record is committed with its built-in cells; each change queues the object's key on the plugin's executor (latest wins: an object that changes ten times while queued is enriched once). The executor reads the stored bytes when it picks the key up, calls `plugin_enrich`, keeps the output by UID and resourceVersion, and announces outputs in batches through `Projector.OnReproject`; the Stores then recompute those Records, with the outputs bound to the CEL variable `plugins`. Until a plugin has run for an object its cells are `PENDING`; while it is degraded they are `UNAVAILABLE`; when it failed for that object they are `ERROR`. A slow or crashing plugin delays only its own cells.
 
-Multiple enrichers for the same GVR (built-in + plugins, or multiple plugins) are **chained in load order**. Each enricher sees the output of the previous one. If two enrichers write the same field path, last writer wins — the host logs a warning identifying which plugins conflict.
+Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 12-core machine): about 0.2 ms per call for a tiny object and **1.1 to 1.2 ms per call for a 5 KB pod**, almost all of it the guest's own JSON decoding; a backfill of **100,000 pods takes about 107 s** for one plugin, while the built-in cells are visible after 0.4 s. Keep enricher output small and the work per object cheap.
+
+**Old list path** (the default until the new list engine is switched on). The list and watch RPCs still run enrichers inline per object. The plugin enricher goes through the same executor: a call waits at most 600 ms for it, a looping guest is stopped at its deadline and degrades the plugin (after which it is skipped), and output is cached by UID and resourceVersion so a relist does not call the guest again. The output is written into the object as `plugins.<pluginKey>`, the same place as on the new path, so the same column expressions work on both. Expressions that are plain dot paths (`plugins.nodeAnnotator.taintCount`) work on the old path; full CEL expressions there only see `metadata`, `spec`, `status` and `type`.
 
 ### Descriptor Registration
 
-Plugin descriptors (YAML files referenced in `extensions.descriptors`) are loaded and merged into the existing `resource.Registry`. They follow the same format as built-in descriptors (columns with CEL expressions, detail panels, actions). Plugin descriptors for a GVR that already has a built-in descriptor **extend** it (add columns, panels) rather than replace it.
+Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, on both list paths.
+
+### Plugin List Columns
+
+`extensions.listColumns` entries are ordinary columns of the realtime Projector's column set, evaluated on the server by cel-go with the same cost limit as every other expression, sorted by the server, and rendered by the plugin's component:
+
+```jsonc
+{
+  "id": "taints",                                   // column id: "<plugin name>/<id>"
+  "label": "Taints",
+  "gvr": "core.v1.nodes",
+  "component": "ui/NodeTaintCell.js",
+  "expr": "plugins.nodeAnnotator.taintCount",        // default: plugins.<pluginKey>
+  "sortExpr": "plugins.nodeAnnotator.taintCount",    // default: expr
+  "inputs": { "readiness": "plugins.nodeAnnotator.readinessSummary" },
+  "needsObject": false,
+  "width": 90
+}
+```
+
+The component receives `{value, inputs, ref, ctx}`: `value` is `expr`'s result, `inputs` the declared inputs by name, `ref` is `{context, gvr, namespace, name, uid}`, `ctx` the plugin context. A column that truly needs the whole object declares `needsObject: true`; the frontend then fetches full objects for visible rows only and passes them as `object`. Each plugin cell renders inside a `<svelte:boundary>`, so a component that throws breaks only its own cell.
 
 ---
 
@@ -278,136 +316,68 @@ Plugin UI bundles are pre-built Svelte ES modules. To avoid version conflicts an
 export default {
   build: {
     rollupOptions: {
-      external: ['svelte', 'svelte/internal', '@klados/plugin-ui'],
+      external: ['svelte', 'svelte/internal', 'svelte/internal/client'],
     }
   }
 }
 ```
 
-The host application provides these at runtime. `@klados/plugin-ui` is a **published npm package** containing:
-- Tailwind CSS design tokens (colors, spacing, typography)
-- Shared UI primitives (buttons, badges, tables, inputs) built on Bits UI
-- TypeScript types for the plugin context API
-- Lucide icon re-exports
-
-This ensures visual consistency between host and plugin UI without plugins bundling their own copies.
+The host's import map provides `svelte` and its internals at runtime. Nothing else is shared: `@klados/plugin-ui` (`sdk/js-ui`) is not provided by the host, so a plugin that imports it fails to load. Plugins style themselves with the host's Tailwind tokens (`bg`, `fg`, `muted`, `border`, `accent`, `surface`, `destructive`), which are in scope because plugin components render in the host document.
 
 ### Component Mounting
 
-Plugin UI components are loaded via dynamic `import()` and mounted using Svelte 5's `mount()` API:
-
-```typescript
-import { mount, unmount } from 'svelte';
-
-// Load plugin component
-const module = await import(`/plugins/cert-manager/ui/CertStatus.js`);
-
-// Mount into a slot element
-const instance = mount(module.default, {
-    target: slotElement,
-    props: {
-        resource: obj,
-        ctx: pluginContext
-    }
-});
-
-// Update props reactively
-instance.$set({ resource: newObj });
-
-// Teardown on plugin unload or slot unmount
-unmount(instance);
-```
+Plugin UI components are loaded with a dynamic `import()` of `/plugins/<name>/<component>` and rendered as Svelte 5 components in their slot. **They run in the application's own origin**: the plugin context below is an API, not a security boundary, and a plugin UI module can reach everything the app can (audit C1). Install only plugin UIs you trust; the Wasm half is the part that is isolated.
 
 ### Plugin Context (Frontend)
 
-Plugin UI components receive a **`PluginContext`** object as a prop. This is the single interface between plugin UI and the host. The context is **dynamically constructed from the manifest** — capabilities not declared in the manifest are structurally absent from the context object.
+Plugin UI components receive a **`PluginContext`** as the `ctx` prop. It is constructed from the manifest; a member whose permission is not declared is absent (`frontend/src/lib/plugins/context.ts`, types in `@klados/plugin-sdk`).
 
 ```typescript
 interface PluginContext {
-    // Always present
     cluster: { name: string; version: string };
     namespace: string;
 
-    // Only present if permissions.resources declared
+    // permissions.resources declared; each call also checks the verb on the GVR
     k8s?: {
-        list(gvr: string, ns?: string, opts?: ListOpts): Promise<any[]>;
-        get(gvr: string, ns: string, name: string): Promise<any>;
-        watch(gvr: string, ns: string, callback: WatchCallback): Unsubscribe;
+        list(gvr: string, ns?: string): Promise<KubernetesObject[]>;
+        get(gvr: string, ns: string, name: string): Promise<KubernetesObject>;
+        // SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then changes;
+        // fails above 2,000 objects (use a list column instead)
+        watch(gvr: string, ns: string, cb: (ev: WatchEvent) => void): () => void;
     };
-
-    // Only present if permissions.logs: true
-    logs?: {
-        stream(pod: string, ns: string, container: string, opts?: LogOpts): ReadableStream<string>;
+    logs?: {     // permissions.logs
+        stream(pod: string, ns: string, container: string, opts?: LogOpts): Promise<string>; // stream id
+        stop(streamId: string): Promise<void>;
     };
-
-    // Only present if permissions.exec: true
-    exec?: {
-        open(pod: string, ns: string, container: string): TerminalHandle;
+    exec?: {     // permissions.exec
+        open(pod: string, ns: string, container: string, shell?: string): Promise<string>;   // session id
+        close(sessionId: string): Promise<void>;
     };
-
-    // Only present if permissions.storage: true
-    storage?: {
-        get(key: string): Promise<string | null>;
+    storage?: {  // permissions.storage
+        get(key: string): Promise<string>;
         set(key: string, value: string): Promise<void>;
         delete(key: string): Promise<void>;
     };
-
-    // Only present if permissions.events: true
-    subscribe?(event: string, callback: (data: any) => void): Unsubscribe;
-}
-```
-
-Context construction:
-
-```typescript
-function createPluginContext(manifest: PluginManifest, host: HostServices): PluginContext {
-    const ctx: Partial<PluginContext> = {
-        cluster: { name: host.clusterName, version: host.version },
-        namespace: host.activeNamespace,
+    events?: {   // permissions.events
+        subscribe(event: string, cb: (payload: unknown) => void): () => void;
     };
-
-    if (manifest.permissions.resources?.length) {
-        ctx.k8s = {
-            list: (gvr, ns, opts) => {
-                assertGVRPermission(manifest, gvr, 'list');
-                return host.k8s.list(gvr, ns, opts);
-            },
-            get: (gvr, ns, name) => {
-                assertGVRPermission(manifest, gvr, 'get');
-                return host.k8s.get(gvr, ns, name);
-            },
-            watch: (gvr, ns, cb) => {
-                assertGVRPermission(manifest, gvr, 'watch');
-                return host.k8s.watch(gvr, ns, cb);
-            },
-        };
-    }
-
-    if (manifest.permissions.logs)    ctx.logs = host.logs;
-    if (manifest.permissions.exec)    ctx.exec = host.exec;
-    if (manifest.permissions.storage) ctx.storage = scopedStorage(manifest.name, host.storage);
-    if (manifest.permissions.events)  ctx.subscribe = host.subscribe;
-
-    return Object.freeze(ctx as PluginContext);
 }
 ```
 
-`Object.freeze` prevents plugins from monkey-patching the context to bypass checks or attach undeclared capabilities.
+The 2,000-object cap and the initial snapshot of `ctx.k8s.watch` are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events.
 
 ### UI Slots
 
-Plugin components are mounted into designated slots throughout the application:
-
-| Slot | Location | Props Provided |
+| Slot | Location | Props |
 |---|---|---|
-| **Sidebar entry** | Sidebar resource tree | `ctx` |
+| **Sidebar entry** | Sidebar resource tree | (declarative) |
 | **Detail tab** | Resource detail tab bar | `resource, ctx` |
 | **Overview field** | Resource detail overview panel | `resource, ctx` |
 | **Command action** | Command palette | `ctx` |
 | **Status bar widget** | Bottom status bar | `ctx` |
-| **Resource list column** | Custom columns in resource lists | `resource, ctx` |
-| **Context menu item** | Resource right-click menu | `resource, ctx` |
-| **Header widget** | Header bar area | `ctx` |
+| **Header widget** | Header bar | `ctx` |
+| **Resource list column** | Resource lists | `value, inputs, ref, ctx` (and `object` with `needsObject`); see Plugin List Columns |
+| **Context menu item** | Resource list row menu | `ref, ctx, resource, onclose` |
 
 ---
 
@@ -416,58 +386,52 @@ Plugin components are mounted into designated slots throughout the application:
 ### Plugin Load Sequence
 
 ```
-1. Scan plugins directory for manifest.json files
-2. Validate manifest against JSON Schema (manifest.v1.json)
-3. Check schemaVersion compatibility
-4. Check minHostVersion compatibility
-5. Load and instantiate Wasm module (if declared)
-   a. Configure WASI capabilities from manifest
-   b. Register host functions (scoped by permissions)
-   c. Call plugin_init(), check return code
-6. Load and validate descriptors (if declared)
-7. Register enrichers into EnricherRegistry (if declared)
-8. Register sidebar entries, commands, detail tabs
-9. Notify frontend of new extension points
-10. Plugin is now active
+1. Scan $XDG_DATA_HOME/klados/plugins for manifest.json files
+2. Validate the manifest against manifest.v1.json; check minHostVersion
+3. Load and validate descriptors and list column expressions
+4. Register sidebar entries, tabs, commands, columns and the other slots
+5. Skip the rest for plugins the user disabled: no guest code runs for them
+6. If extensions.enrichers is declared: compile and instantiate the Wasm module
+   a. Configure WASI from permissions.wasi
+   b. Register the host API methods the permissions grant
+   c. Call _initialize and plugin_init under the init deadline
+   d. Start the executor
+7. Register the enricher for each listed GVR the plugin may get
+8. Invalidate the realtime column sets of the plugin's GVRs; notify the frontend
 ```
 
 ### Plugin Unload Sequence
 
 ```
-1. Unmount all plugin UI components (unmount() each instance)
-2. Unregister sidebar entries, commands, detail tabs
-3. Unregister enrichers from EnricherRegistry
-4. Call plugin_destroy() on Wasm module
-5. Close Wasm module instance
-6. Remove plugin from registry
+1. Stop enriching (realtime) and unregister the old-path enrichers
+2. Stop the executor (waiting at most for the call in progress), end watches,
+   call plugin_destroy under the init deadline, close the module
+3. Flush storage, unregister templates and slots
+4. Invalidate the realtime column sets of the plugin's GVRs
 ```
 
 ### Hot Reload
 
-File system changes in the plugin directory trigger a debounced (200ms) reload cycle:
-
-```
-fsnotify event → debounce 200ms → disable → shutdown → replace → init → enable
-```
-
-The loader uses `fsnotify/fsnotify` to watch the plugin root directory and each plugin's subdirectories recursively. When a new subdirectory is created, a watch is registered for it. The full lifecycle (unload → load) is executed — no partial updates.
+File system changes in a plugin's directory trigger a debounced (200ms) reload. Reloading is always the full unload then load above, never a partial swap; lifecycle operations of all plugins are serialised. A manual reload from the plugin management page does the same.
 
 ### Lifecycle Events
 
-Plugins receive lifecycle callbacks via exported Wasm functions:
-
-| Export | When Called |
+| Export | When called |
 |---|---|
-| `plugin_init()` | After Wasm instantiation, before any enricher calls |
-| `plugin_destroy()` | Before Wasm module close, during unload |
+| `plugin_init()` | After `_initialize`, before any other call |
+| `plugin_destroy()` | During unload |
 
-Additionally, plugins that subscribe to events (`permissions.events: true`) can listen for cluster lifecycle events:
+Plugins with `permissions.events: true` receive these events through `plugin_on_event` (and frontend plugins through `ctx.events.subscribe`). Subscribing to any other name is refused.
 
 | Event | Payload |
 |---|---|
-| `cluster:connected` | `{ name, version, platform }` |
-| `cluster:disconnected` | `{ name, reason }` |
+| `cluster:connected` | `{ name, ... }` |
+| `cluster:disconnected` | `{ name, ... }` |
+| `cluster:activated` | `{ name, ... }` |
+| `cluster:deactivated` | `{ name, ... }` |
 | `namespace:changed` | `{ namespace }` |
+
+Events are queued on the plugin's executor (at most 256; the oldest is dropped).
 
 ---
 
@@ -475,44 +439,27 @@ Additionally, plugins that subscribe to events (`permissions.events: true`) can 
 
 ### Wasm Errors
 
-wazero catches Wasm traps (panics) — a crashing plugin cannot take down the host. When a plugin Wasm module errors:
-
-1. **Toast notification** shown to the user with the plugin name and error summary
-2. **Plugin UI indicator** marks the plugin as errored in the plugin management UI
-3. **Console/log output** with full error details under the `plugin={name}` slog group
-4. **Plugin is auto-disabled** — no automatic retry. The user can manually reload from the plugin management UI.
+A trap, a timeout or a guest exit degrades the plugin (see Breaker): it is marked errored with the reason in the plugin management UI, `plugin:error` is emitted once (a toast), the reason is logged with `plugin=<name>`, and the plugin is never called again until it is reloaded. Its list cells show as unavailable; nothing else is affected.
 
 ### Frontend Errors
 
-JavaScript errors in plugin UI components are caught by the host's existing error boundary. Errors bubble to the Go logger and browser console through the existing mechanism.
+Plugin list cells and context-menu items render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load disables the plugin.
 
 ### Permission Violations
 
-Calls to denied methods (structural absence or fine-grained verb/GVR mismatch) return a typed error to the plugin. The host logs the violation at WARN level. The plugin is NOT disabled for permission violations — it may be handling the error gracefully.
+Calls to methods that do not exist, or with a verb or GVR the manifest does not grant, return an error to the plugin and are logged at WARN. The plugin is not degraded for them.
 
 ---
 
 ## Conflict Resolution
 
-### Enricher Conflicts
+### Enricher Output
 
-Multiple enrichers for the same GVR are chained in load order. If two plugins write the same field path on an object, last writer wins. The host detects this by comparing the object before and after each enricher, and logs a warning:
-
-```
-WARN plugin=cert-manager msg="enricher field conflict" gvr="core.v1.pods" field="status.securityScore" other_plugin="pod-security"
-```
+Each plugin writes only `plugins.<its key>`, so plugins cannot overwrite each other or the object.
 
 ### Sidebar Conflicts
 
-If two plugins register sidebar entries with the same label, both are shown. No intervention needed — the plugin name disambiguates in tooltips.
-
-### Command Conflicts
-
-If two plugins register commands with conflicting keyboard shortcuts, the first-loaded plugin wins. A warning is shown to the user:
-
-```
-Plugin "cert-manager" shortcut Ctrl+Shift+R conflicts with "pod-security" — using cert-manager's binding.
-```
+If two plugins register sidebar entries with the same label, both are shown.
 
 ---
 
@@ -522,7 +469,7 @@ All plugin storage is Go-managed, persisted to disk following XDG conventions. N
 
 **Backend (Wasm):** `host_call("storage.get", ...)` / `host_call("storage.set", ...)` — routed to a file-backed key-value store at `$XDG_DATA_HOME/klados/plugins/{name}/storage.json`.
 
-**Frontend (UI):** `ctx.storage.get(key)` / `ctx.storage.set(key, value)` — calls Wails bindings that delegate to the same Go-managed store.
+**Frontend (UI):** `ctx.storage.get(key)` / `ctx.storage.set(key, value)` — RPCs to the same Go-managed store.
 
 Both paths access the same underlying store, ensuring consistency between Wasm and UI reads/writes for the same plugin.
 
@@ -542,112 +489,97 @@ The plugin management UI displays:
 
 ## Schema & Codegen
 
-All types crossing the host-plugin boundary are defined in **JSON Schema** (draft 2020-12) and used as the single source of truth for codegen:
-
-| Schema File | Purpose |
+| Schema file | Purpose |
 |---|---|
-| `schemas/manifest.v1.json` | Plugin manifest structure |
-| `schemas/host_api.v1.json` | Host API request/response types |
-| `schemas/plugin_context.v1.json` | Frontend PluginContext interface |
+| `schemas/manifest.v1.json` | Plugin manifest; validated on load (a copy is embedded as `internal/plugin/schema/manifest.v1.json`) |
+| `schemas/host_api.v1.json` | Host API and export payloads (documentation; not validated at runtime) |
+| `schemas/plugin_context.v1.json` | Frontend PluginContext |
 
-**Codegen pipeline:**
-
-| Target | Tool | Output |
-|---|---|---|
-| Go structs | `omissis/go-jsonschema` | `internal/plugin/types/` |
-| TypeScript types | `json-schema-to-typescript` | `frontend/src/lib/plugins/types/` |
-| Plugin SDK types | `omissis/go-jsonschema` | `klados-plugin-sdk/types/` |
-
-Codegen runs via `mise run generate:plugin-types`.
-
-**Validation at runtime:** `santhosh-tekuri/jsonschema/v6` validates plugin manifests on load and host API payloads at the boundary.
+`mise run generate:plugin-types` generates `internal/plugin/types/manifest.go` (go-jsonschema) and `frontend/src/lib/plugins/types/manifest.d.ts` (json-schema-to-typescript). `context.d.ts` carries hand-written signatures; edit it with the schema.
 
 ---
 
-## Dependencies
+## Plugin SDKs
 
-### Host (Go Backend)
-
-| Purpose | Library |
+| Purpose | Package |
 |---|---|
-| Wasm runtime | `tetratelabs/wazero` |
-| JSON Schema validation | `santhosh-tekuri/jsonschema/v6` |
-| File watching | `fsnotify/fsnotify` |
-| OCI distribution (future) | `oras.land/oras-go` |
-| Go codegen | `omissis/go-jsonschema` |
+| Go guest SDK | `sdk/go` (module `github.com/Vilsol/klados-plugin-sdk`; use a `replace` directive until it is published) |
+| TypeScript types and Vite helper | `sdk/js` (`@klados/plugin-sdk`): `PluginContext`, `ListColumnProps`, `ContextMenuItemProps`, `DetailTabProps`, `createPluginViteConfig` |
 
-### Host (Frontend)
+The Go SDK:
 
-| Purpose | Library |
-|---|---|
-| TS codegen | `json-schema-to-typescript` |
-| Component mounting | Svelte 5 `mount()` / `unmount()` |
-| Plugin UI library | `@klados/plugin-ui` (published npm package) |
-
-### Plugin SDK (Guest)
-
-| Purpose | Library |
-|---|---|
-| Go module | `github.com/Vilsol/klados-plugin-sdk` |
-| npm package | `@klados/plugin-sdk` (TypeScript types + helpers for UI) |
+```go
+func init() {
+    sdk.RegisterEnricher("core.v1.nodes", func(req sdk.EnrichRequest) (any, error) {
+        return map[string]any{"taintCount": countTaints(req.Object)}, nil // stored as plugins.<pluginKey>
+    })
+    sdk.OnCommand("my-command", func(req sdk.CommandRequest) { /* req.Context is the cluster */ })
+    sdk.OnEvent("cluster:connected", func(payload []byte) {})
+    stop, err := sdk.K8s.Watch("core.v1.pods", "", func(ev sdk.WatchEvent) {})
+}
+```
 
 ### Plugin Compilation
 
-| Toolchain | Target | Binary Size | Notes |
-|---|---|---|---|
-| Go std (`GOOS=wasip1 GOARCH=wasm`) | First-class | ~5-15 MB | Zero-friction, full language support |
-| TinyGo (`--target=wasip1`) | Supported | ~100-500 KB | Smaller binaries, subset of Go stdlib |
-| Any WASI-targeting compiler | Supported | Varies | Rust, C, AssemblyScript, etc. — host doesn't care |
+| Toolchain | Build | Notes |
+|---|---|---|
+| Go std | `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` | First-class; about 3 MB. The SDK yields to the Go scheduler before each export returns so the collector can finish between calls |
+| TinyGo | `tinygo build -target=wasip1 -buildmode=c-shared` | Not supported by the current SDK: TinyGo 0.40 needs Go ≤ 1.25, and an SDK build of the test guest traps on its first call (not investigated) |
+| Any WASI compiler | reactor exporting the functions above | Rust, C, AssemblyScript, ... |
 
 ---
 
 ## Directory Structure
 
 ```
-klados/
-├── internal/
-│   └── plugin/
-│       ├── loader.go            # Scan plugin dirs, validate manifest, load
-│       ├── registry.go          # Track loaded plugins, extension points
-│       ├── host_api.go          # wazero host functions (k8s, storage, events)
-│       ├── permissions.go       # Enforce manifest permissions on every call
-│       ├── wasm_runtime.go      # wazero module instantiation, lifecycle
-│       ├── enricher_adapter.go  # PluginEnricher → resource.Enricher bridge
-│       ├── storage.go           # File-backed per-plugin key-value store
-│       ├── watcher.go           # fsnotify hot reload with recursive subdirs
-│       └── types/               # Generated from JSON Schema
-│           ├── manifest.go
-│           ├── request.go
-│           └── response.go
-├── schemas/
-│   ├── manifest.v1.json
-│   ├── host_api.v1.json
-│   └── plugin_context.v1.json
-├── frontend/src/lib/plugins/
-│   ├── loader.ts                # Dynamic import() of plugin UI bundles
-│   ├── slots.ts                 # Slot registry (sidebar, tabs, commands, etc.)
-│   ├── context.ts               # PluginContext construction from manifest
-│   ├── permissions.ts           # Frontend GVR permission checking
-│   └── types/                   # Generated from JSON Schema
-│       ├── manifest.ts
-│       └── context.ts
-└── examples/
-    └── plugin-node-annotator/
-        ├── main.go
-        ├── go.mod
-        ├── manifest.json
-        ├── mise.toml             # build:go, build:tinygo, test (both)
-        └── ui/
-            └── NodeAnnotation.svelte
+internal/plugin/
+├── loader.go           # Scan plugin dirs, validate manifest, load descriptors
+├── registry.go         # Loaded plugins and their extension points
+├── columns.go          # List columns as Projector columns; MergeDescriptor
+├── wasm_runtime.go     # Module lifecycle, the executor, limits and breaker
+├── host_api.go         # klados_host imports; method table built from permissions
+├── watch.go            # Wasm k8s.watch over Store.Subscribe
+├── enrichment.go       # Realtime path: Store attachments, outputs, Projector wrapper
+├── enricher_adapter.go # Old list path: inline enricher through the executor
+├── objectstream.go     # Capped object stream for frontend ctx.k8s.watch
+├── storage.go          # File-backed per-plugin key-value store
+├── watcher.go          # fsnotify hot reload
+├── testdata/guest/     # SDK-built hostile and well-behaved test guests
+└── types/              # Generated from schemas/manifest.v1.json
+frontend/src/lib/plugins/
+├── loader.ts           # Dynamic import() of plugin UI bundles
+├── slots.svelte.ts     # Slot registry
+├── context.ts          # PluginContext from the manifest
+└── types/              # Generated from the schemas
+examples/
+├── plugin-node-annotator/  # Enricher, descriptor, list column, tabs, commands, metrics
+├── plugin-cert-manager/    # Descriptors only
+└── hello-plugin/           # A detail tab using ctx.k8s
 ```
 
 ---
 
 ## Example Plugin
 
-An example plugin (`plugin-node-annotator`) lives in `examples/` and serves as the template for plugin developers. It:
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it, a list column with an input, a detail tab, a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
-- Compiles with both standard Go (`GOOS=wasip1`) and TinyGo (`--target=wasip1`) to prove dual support
-- Includes a `mise.toml` with `build:go`, `build:tinygo`, and `test` tasks
-- The `test` task loads both `.wasm` binaries into wazero and asserts identical enricher output
-- Demonstrates: manifest structure, enricher implementation, UI component, storage usage, event subscription
+---
+
+## Wiring the Realtime Engine
+
+The plugin service owns the plugin side; whoever builds the realtime engine connects it:
+
+```go
+enr := pluginSvc.Enrichment()
+proj := projection.New(ctx, projection.Options{
+    Descriptor: func(gvr string) *resource.Descriptor {
+        builtin, _ := descReg.Get(gvr)
+        return pluginSvc.MergeDescriptor(gvr, builtin)
+    },
+    Enrichers: enricherReg,
+})
+wrapped := enr.WrapProjector(proj)
+stores := enr.WrapStores(store.New(ctx, store.Config{Projector: wrapped, ...}))
+// Views and Objects get stores and wrapped, never the unwrapped ones.
+pluginSvc.SetRealtime(stores, proj.Invalidate)
+```

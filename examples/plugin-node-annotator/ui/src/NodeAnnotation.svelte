@@ -10,12 +10,12 @@
 
   let { resource, ctx }: { resource: Record<string, any>; ctx: PluginContext } = $props()
 
-  const status = $derived(resource?.status ?? {})
+  const annotations = $derived(resource?.plugins?.nodeAnnotator ?? {})
   const spec = $derived(resource?.spec ?? {})
 
   const taints = $derived<any[]>(spec.taints ?? [])
-  const taintCount = $derived<number>(status.taintCount ?? taints.length)
-  const readinessSummary = $derived<string>(status.readinessSummary ?? 'Unknown')
+  const taintCount = $derived<number>(annotations.taintCount ?? taints.length)
+  const readinessSummary = $derived<string>(annotations.readinessSummary ?? "Unknown")
   const ready = $derived(readinessSummary === 'Ready')
 
   interface NodeRow {
@@ -38,8 +38,8 @@
       .then((items) => {
         nodes = items.map((n) => ({
           name: n.metadata?.name ?? '',
-          taintCount: n.status?.taintCount ?? n.spec?.taints?.length ?? 0,
-          readiness: n.status?.readinessSummary ?? 'Unknown',
+          taintCount: n.plugins?.nodeAnnotator?.taintCount ?? n.spec?.taints?.length ?? 0,
+          readiness: n.plugins?.nodeAnnotator?.readinessSummary ?? 'Unknown',
         }))
         loading = false
       })
