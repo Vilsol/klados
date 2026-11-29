@@ -249,6 +249,7 @@ export class RealtimeClient {
   private nextId = 0;
   private maxMessageBytes = DEFAULT_MAX_MESSAGE_BYTES;
   private welcome: Welcome | undefined;
+  private failure: ConnectError | undefined;
 
   constructor(private readonly opts: RealtimeClientOptions) {
     this.rpc = createClient(RealtimeService, opts.transport);
@@ -259,6 +260,14 @@ export class RealtimeClient {
 
   get state(): ConnectionState {
     return this.current;
+  }
+
+  /**
+   * Why the last Session ended, until the next one reaches Welcome; lets the
+   * UI tell "too many sessions" (resource_exhausted) from a network drop.
+   */
+  get lastError(): ConnectError | undefined {
+    return this.failure;
   }
 
   /** The limits of the last Session that reached Welcome; undefined before. */
@@ -453,6 +462,7 @@ export class RealtimeClient {
     let attempt = 0;
     while (!this.closed) {
       const {wasLive, failure} = await this.connectOnce();
+      this.failure = failure;
       if (this.closed) {
         return;
       }
@@ -578,6 +588,7 @@ export class RealtimeClient {
           ? Number(welcome.heartbeatTimeout.seconds) * 1000 + welcome.heartbeatTimeout.nanos / 1e6
           : DEFAULT_HEARTBEAT_TIMEOUT_MS;
         this.welcome = welcome;
+        this.failure = undefined;
         conn.maxMessageBytes = welcome.limits?.maxClientMessageBytes || DEFAULT_MAX_MESSAGE_BYTES;
         this.maxMessageBytes = conn.maxMessageBytes;
         conn.live = true;

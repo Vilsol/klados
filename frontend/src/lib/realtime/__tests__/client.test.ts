@@ -181,6 +181,7 @@ describe("RealtimeClient", () => {
     s0.end(new ConnectError("unsupported protocol version", Code.FailedPrecondition));
     await tick();
     expect(client.state).toBe("failed");
+    expect(client.lastError?.code).toBe(Code.FailedPrecondition);
     expect(errors).toHaveBeenCalled();
   });
 
