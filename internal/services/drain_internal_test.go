@@ -79,12 +79,26 @@ func TestDrainService_EvictionUsesPodGracePeriod(t *testing.T) {
 	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
 	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit})
 	testza.AssertNoError(t, svc.Startup(context.Background()))
+	changes := make(chan bool, 2)
+	svc.OnChange(func(contextName, nodeName string) {
+		if contextName == "ctx" && nodeName == "node1" {
+			changes <- svc.IsActive(contextName, nodeName)
+		}
+	})
 
 	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("drain did not complete")
+	}
+	for _, want := range []bool{true, false} {
+		select {
+		case active := <-changes:
+			testza.AssertEqual(t, want, active, "OnChange runs after the state changed")
+		case <-time.After(10 * time.Second):
+			t.Fatal("no drain state change")
+		}
 	}
 
 	mu.Lock()

@@ -76,12 +76,17 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 			return Deps{}, fmt.Errorf("starting %s service: %w", s.name, err)
 		}
 	}
+	deps.Realtime = newRealtime(ctx, hub, cfg, deps)
 
 	return deps, nil
 }
 
-// Shutdown tears services down in reverse startup order.
+// Shutdown tears services down in reverse startup order, the realtime engine
+// that reads from them first.
 func (d Deps) Shutdown() {
+	if d.Realtime != nil {
+		d.Realtime.Close()
+	}
 	for _, fn := range []func() error{
 		d.Helm.Shutdown,
 		d.Plugin.Shutdown,

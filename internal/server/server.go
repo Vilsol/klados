@@ -84,6 +84,8 @@ type Deps struct {
 	Metrics       *services.MetricsService
 	Plugin        *services.PluginService
 	Helm          *services.HelmService
+	// Nil leaves the realtime Session without views and object watches.
+	Realtime *Realtime
 }
 
 type Server struct {
@@ -213,7 +215,11 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
 	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))
 	kladosv1connect.RegisterHelmServiceHandler(server, NewHelmHandler(s.deps.Helm))
-	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, realtime.Backend{}, session.DefaultConfig()))
+	backend := realtime.Backend{Topics: hubTopics{s.hub}}
+	if s.deps.Realtime != nil {
+		backend = s.deps.Realtime.Backend(backend.Topics)
+	}
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, backend, session.DefaultConfig()))
 	return server
 }
 

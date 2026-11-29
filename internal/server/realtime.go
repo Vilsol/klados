@@ -1,0 +1,143 @@
+package server
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/helm"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/engine"
+	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+// viewGrace keeps an unused View's index for list, detail, back.
+const viewGrace = 30 * time.Second
+
+// Realtime is the realtime list engine of one server process, shared by the
+// desktop shell and klados serve and by every window.
+type Realtime struct {
+	*engine.Engine
+	stop func()
+}
+
+// Close stops the engine; Sessions still open see their Stores go away.
+func (r *Realtime) Close() {
+	r.stop()
+	r.Engine.Close()
+}
+
+// newRealtime builds the engine over the cluster Manager and keeps it in step
+// with the services that feed its columns: descriptors and plugins
+// (Invalidate), user columns and the cache budget in config, and node drain
+// state (Reproject).
+func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *Realtime {
+	mgr := deps.App.ClusterManager()
+	info := mgr.RealtimeInfo(map[string]cluster.VirtualResource{
+		helm.VirtualGVR: {Namespaced: true, Backing: "core.v1.secrets"},
+	})
+	conn := mgr.RealtimeConnector()
+	opts := source.DefaultOptions()
+	sources := source.NewFactory(conn, opts, map[string]realtime.SourceFactory{
+		helm.VirtualGVR: helm.SourceFactory(conn, opts),
+	})
+	reg := deps.Resource.Registry()
+	settings := cfg.RealtimeSettings()
+	eng := engine.New(ctx, engine.Config{
+		Info:    info,
+		Sources: sources,
+		Descriptor: func(gvr string) *resource.Descriptor {
+			d, _ := reg.Get(gvr)
+			return d
+		},
+		UserColumns: func(gvr string) []resource.Column {
+			return userColumns(cfg.RealtimeSettings().UserColumns[gvr])
+		},
+		Enrichers: deps.Resource.EnricherRegistry(),
+		Budget:    settings.CacheBudgetBytes,
+		Grace:     time.Duration(settings.GraceSeconds) * time.Second,
+		ViewGrace: viewGrace,
+	})
+
+	deps.Drain.OnChange(func(contextName, node string) {
+		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
+	})
+
+	// config:updated is emitted while the config lock is held, and the
+	// Projector reads user columns from config under its own lock, so the
+	// refresh runs on a goroutine of its own, coalesced.
+	refresh := make(chan struct{}, 1)
+	done := make(chan struct{})
+	poke := func([]byte) {
+		select {
+		case refresh <- struct{}{}:
+		default:
+		}
+	}
+	cancels := []func(){hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-refresh:
+			}
+			eng.Stores.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
+			eng.Projector.Invalidate()
+		}
+	})
+	stop := sync.OnceFunc(func() {
+		for _, c := range cancels {
+			c()
+		}
+		close(done)
+		wg.Wait()
+	})
+	return &Realtime{Engine: eng, stop: stop}
+}
+
+func userColumns(cols []config.UserColumn) []resource.Column {
+	out := make([]resource.Column, len(cols))
+	for i, c := range cols {
+		out[i] = resource.Column{
+			ID:         c.ID,
+			Name:       c.Name,
+			Expr:       c.Expr,
+			RenderType: resource.RenderType(c.RenderType),
+			Width:      c.Width,
+			Align:      resource.AlignType(c.Align),
+			Hidden:     c.Hidden,
+			SortExpr:   c.SortExpr,
+			Inputs:     c.Inputs,
+		}
+	}
+	return out
+}
+
+// hubTopics is the realtime.Topics of the app: the Hub's in-process bus.
+// Delivery is serialised per subscription (package rule 4), since the Hub
+// calls in-process handlers on each publisher's goroutine.
+type hubTopics struct{ hub *Hub }
+
+func (t hubTopics) Subscribe(names []string, fn func(realtime.TopicEvent)) func() {
+	var mu sync.Mutex
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	cancels := make([]func(), 0, len(names))
+	for _, name := range names {
+		cancels = append(cancels, t.hub.On(name, func(payload []byte) {
+			mu.Lock()
+			defer mu.Unlock()
+			fn(realtime.TopicEvent{Name: name, Payload: payload})
+		}))
+	}
+	return sync.OnceFunc(func() {
+		for _, c := range cancels {
+			c()
+		}
+	})
+}
