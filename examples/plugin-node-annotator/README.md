@@ -4,15 +4,20 @@ Example klados plugin that enriches Kubernetes nodes with taint and readiness in
 
 ## What it adds
 
+### Enricher output
+
+The Wasm enricher computes, per node, `{taintCount, readinessSummary, annotationPrefix}`. The host stores it as `plugins.nodeAnnotator` next to the node (it never changes the node itself) and runs it asynchronously, so the list shows the node at once and the plugin's cells fill in after.
+
 ### List columns (Nodes view)
 
-Replaces the default node descriptor with three columns:
+The descriptor replaces the default node columns:
 
 | Column | Value |
 |--------|-------|
-| **Status** | `Ready`, `NotReady`, `NotReady:<reason>`, or `Unknown` — derived from the node's `Ready` condition |
-| **Taints** | Count of taints on `spec.taints` |
+| **Status** | `plugins.nodeAnnotator.readinessSummary`: `Ready`, `NotReady`, `NotReady:<reason>` or `Unknown` |
 | **Age** | Node creation timestamp |
+
+and `listColumns` adds **Taints**, rendered by `ui/NodeTaintCell.js` with `value` = `plugins.nodeAnnotator.taintCount` and the input `readiness`.
 
 ### Detail tab (node drawer → "Annotations")
 
@@ -35,24 +40,15 @@ These are declarative — no Wasm or UI code required, just the `metrics` field 
 
 ## Building
 
-Requires [mise](https://mise.jdx.dev/) and [TinyGo](https://tinygo.org/).
+Requires [mise](https://mise.jdx.dev/).
 
 ```bash
-# Build TinyGo wasm + UI
-mise run build:tinygo
-mise run build:ui
-
-# Build everything (including standard Go wasm)
-mise run build
-
-# Run enricher unit tests
-mise run test
-
-# Build and pack into an OCI archive for sideloading
-mise run pack
+mise run build:go   # dist/plugin.wasm, a WASI reactor (go build -buildmode=c-shared)
+mise run build:ui   # ui/*.js
+mise run build      # both
+mise run test       # builds the plugin and runs its enricher against a stub host
+mise run pack       # OCI archive for sideloading
 ```
-
-> **Note:** The plugin uses the TinyGo build (`dist/plugin-tiny.wasm`). The standard Go build (`dist/plugin.wasm`) is provided for reference but is not used at runtime — standard Go WASM requires reactor mode (`_initialize`) which Go does not yet generate.
 
 ## Installing
 
@@ -68,5 +64,7 @@ cp -r . ~/.local/share/klados/plugins/node-annotator
 The plugin declares the following permissions in `manifest.json`:
 
 - `resources`: `core/v1/nodes` — list, get, watch (used by the detail tab to load all nodes)
-- `storage`: key/value storage (declared, not currently used)
-- `events`: cluster event bus (declared, not currently used)
+- `storage`: key/value storage (the annotation prefix and the last taint report)
+- `events`: lifecycle events (`cluster:connected` is logged)
+
+The enricher needs `get` on `core/v1/nodes`: without it the host refuses to hand it any nodes.

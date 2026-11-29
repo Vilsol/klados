@@ -1,0 +1,122 @@
+//go:build wasip1
+
+// The test guest. One binary, built with the real SDK; its behaviour comes
+// from the plugin name ("guest-<mode>"), which the host passes as
+// KLADOS_PLUGIN when the manifest grants wasi.env.
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+
+	sdk "github.com/Vilsol/klados-plugin-sdk"
+)
+
+var gvrs = []string{"core.v1.pods", "core.v1.secrets", "core.v1.nodes"}
+
+var (
+	hold    [][]byte
+	events  []sdk.WatchEvent
+	stopper func()
+	sink    uint64
+)
+
+func init() {
+	mode := strings.TrimPrefix(os.Getenv("KLADOS_PLUGIN"), "guest-")
+	for _, gvr := range gvrs {
+		sdk.RegisterEnricher(gvr, enricher(mode))
+	}
+	sdk.OnCommand("watch", func(sdk.CommandRequest) {
+		stop, err := sdk.K8s.Watch("core.v1.pods", "", func(ev sdk.WatchEvent) {
+			events = append(events, sdk.WatchEvent{Type: ev.Type, UID: ev.UID, Name: ev.Name})
+			raw, _ := json.Marshal(events)
+			_ = sdk.Storage.Set("watch", string(raw))
+		})
+		if err != nil {
+			_ = sdk.Storage.Set("watch-error", err.Error())
+			return
+		}
+		stopper = stop
+	})
+	sdk.OnCommand("unwatch", func(sdk.CommandRequest) {
+		if stopper != nil {
+			stopper()
+		}
+	})
+	sdk.OnCommand("loop", func(sdk.CommandRequest) {
+		for {
+		}
+	})
+	sdk.OnEvent("cluster:connected", func(payload []byte) {
+		_ = sdk.Storage.Set("event", string(payload))
+	})
+}
+
+func meta(obj map[string]any) (uid, ns, name string) {
+	m, _ := obj["metadata"].(map[string]any)
+	uid, _ = m["uid"].(string)
+	ns, _ = m["namespace"].(string)
+	name, _ = m["name"].(string)
+	return
+}
+
+func enricher(mode string) sdk.Enricher {
+	echo := func(req sdk.EnrichRequest) (any, error) {
+		uid, _, name := meta(req.Object)
+		return map[string]any{"uid": uid, "name": name, "gvr": req.GVR, "context": req.Context}, nil
+	}
+	switch mode {
+	case "loop":
+		return func(sdk.EnrichRequest) (any, error) {
+			for {
+			}
+		}
+	case "alloc":
+		return func(sdk.EnrichRequest) (any, error) {
+			for {
+				hold = append(hold, make([]byte, 1<<20))
+			}
+		}
+	case "trap":
+		return func(sdk.EnrichRequest) (any, error) {
+			panic("guest trap")
+		}
+	case "oversize":
+		return func(sdk.EnrichRequest) (any, error) {
+			return map[string]any{"blob": strings.Repeat("x", 512<<10)}, nil
+		}
+	case "reenter":
+		return func(req sdk.EnrichRequest) (any, error) {
+			_, ns, name := meta(req.Object)
+			obj, err := sdk.K8s.Get(req.GVR, ns, name)
+			if err != nil {
+				return map[string]any{"error": err.Error()}, nil
+			}
+			_, _, got := meta(obj)
+			return map[string]any{"got": got}, nil
+		}
+	case "probe":
+		return func(sdk.EnrichRequest) (any, error) {
+			errText := func(err error) string {
+				if err == nil {
+					return ""
+				}
+				return err.Error()
+			}
+			_, _, storageErr := sdk.Storage.Get("x")
+			_, listErr := sdk.K8s.List("core.v1.secrets", "")
+			return map[string]any{"storage": errText(storageErr), "list": errText(listErr)}, nil
+		}
+	case "slow":
+		return func(req sdk.EnrichRequest) (any, error) {
+			for i := uint64(0); i < 1_000_000; i++ {
+				sink += i ^ (sink >> 3)
+			}
+			return echo(req)
+		}
+	}
+	return echo
+}
+
+func main() {}

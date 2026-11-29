@@ -8,6 +8,7 @@ export default defineConfig({
       entry: {
         NodeAnnotation: 'src/NodeAnnotation.svelte',
         NodeTaintBadge: 'src/NodeTaintBadge.svelte',
+        NodeTaintCell: 'src/NodeTaintCell.svelte',
         NodeContextItem: 'src/NodeContextItem.svelte',
         NodeHeaderWidget: 'src/NodeHeaderWidget.svelte',
         NodeStatusWidget: 'src/NodeStatusWidget.svelte',

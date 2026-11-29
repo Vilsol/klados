@@ -39,9 +39,9 @@
         const items = await ctx.k8s!.list('core.v1.nodes')
         nodes = items.map((n: any) => ({
           name: n.metadata?.name ?? '',
-          readiness: n.status?.readinessSummary ?? 'Unknown',
-          ready: (n.status?.readinessSummary ?? '') === 'Ready',
-          taintCount: n.status?.taintCount ?? n.spec?.taints?.length ?? 0,
+          readiness: n.plugins?.nodeAnnotator?.readinessSummary ?? 'Unknown',
+          ready: (n.plugins?.nodeAnnotator?.readinessSummary ?? '') === 'Ready',
+          taintCount: n.plugins?.nodeAnnotator?.taintCount ?? n.spec?.taints?.length ?? 0,
         }))
 
         const keyMap = new Map<string, { count: number; effects: Set<string> }>()

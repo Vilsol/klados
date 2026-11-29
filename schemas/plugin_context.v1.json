@@ -33,6 +33,10 @@
     "storage": {
       "description": "Only present if permissions.storage: true",
       "$ref": "#/$defs/StorageContext"
+    },
+    "events": {
+      "description": "Only present if permissions.events: true",
+      "$ref": "#/$defs/EventsContext"
     }
   },
   "$defs": {
@@ -47,7 +51,7 @@
           "description": "Get a single resource by GVR, namespace, and name"
         },
         "watch": {
-          "description": "Subscribe to resource changes, returns unsubscribe function"
+          "description": "Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED. Fails above 2,000 objects. Returns the unsubscribe function"
         }
       }
     },
@@ -81,6 +85,15 @@
         },
         "delete": {
           "description": "Delete a key from plugin-local storage"
+        }
+      }
+    },
+    "EventsContext": {
+      "type": "object",
+      "required": ["subscribe"],
+      "properties": {
+        "subscribe": {
+          "description": "Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed), returns unsubscribe function"
         }
       }
     },

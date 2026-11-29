@@ -360,6 +360,8 @@ Today plugin enrichers run inline on every list and watch event, under one mutex
 
 Cost at scale: I did not measure Wasm call overhead. With JSON marshalling in and out it is probably 50 to 200 µs per object. Initial backfill for 100k pods would take 5 to 20 s of one core per plugin per GVR, running in the background while the list is already usable. A slow or trapping plugin delays its own cells, nothing else.
 
+**As built (task 8).** `internal/plugin` (`wasm_runtime.go`, `enrichment.go`, `watch.go`, `objectstream.go`). Measured with an SDK-built standard Go reactor under wazero's compiler: about 0.2 ms per call for a tiny object and 1.1 to 1.2 ms for a 5 KB pod, nearly all of it the guest's JSON decoding, so the estimate above was 5 to 20 times low; a backfill of 100k 5 KB pods took 107 s for one plugin while the built-in cells were visible after 0.4 s. Decisions: the per-call deadline is 250 ms, not 50 ms, because host reads inside an enricher go to the API server; a timeout, trap or guest exit opens the breaker at once (the module's state is no longer trustworthy, and a timeout closes it), five oversized or malformed results within a minute do too; the executor serves the old list path's inline calls first and background keys after, so both paths share one goroutine per plugin; enrichment attaches through a `Stores` wrapper and outputs reach Records through a `Projector` wrapper and `OnReproject`, so `internal/realtime` did not change; plugin list columns are Projector columns with ids `<plugin>/<id>`. `plugin_enrich_batch` was not built: at these costs the fixed part per call is a fifth of the total.
+
 ### 6.6 Renderers, including plugin renderers
 
 The webview no longer has full objects, so renderers receive **cell values**.

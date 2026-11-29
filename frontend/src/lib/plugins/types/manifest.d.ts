@@ -42,7 +42,10 @@ export interface ResourcePermission {
   /**
    * @minItems 1
    */
-  verbs: ["list" | "get" | "watch" | "create" | "update" | "delete", ...("list" | "get" | "watch" | "create" | "update" | "delete")[]];
+  verbs: [
+    "list" | "get" | "watch" | "create" | "update" | "delete",
+    ...("list" | "get" | "watch" | "create" | "update" | "delete")[]
+  ];
 }
 export interface WasiPermissions {
   clock?: boolean;
@@ -60,7 +63,7 @@ export interface Extensions {
   detailTabs?: DetailTab[];
   commands?: Command[];
   overviewFields?: ComponentRef[];
-  listColumns?: ComponentRef[];
+  listColumns?: ListColumn[];
   contextMenu?: ComponentRef[];
   headerWidgets?: ComponentRef[];
   statusBar?: ComponentRef[];
@@ -76,7 +79,7 @@ export interface EnricherConfig {
    */
   wasm: string;
   /**
-   * GVR strings this enricher handles (dot-separated format)
+   * GVRs this enricher handles (dot-separated format). The host calls it asynchronously for every object of each GVR the plugin holds get permission on (others are refused) and stores the output as plugins.<pluginKey> next to the object
    */
   gvrs: string[];
 }
@@ -115,6 +118,46 @@ export interface ComponentRef {
    * Relative path to the Svelte component JS bundle
    */
   component: string;
+}
+export interface ListColumn {
+  /**
+   * Unique within the plugin; the list column's id is <pluginName>/<id>
+   */
+  id: string;
+  /**
+   * Column header
+   */
+  label: string;
+  /**
+   * GVR the column is shown for (dot-separated format)
+   */
+  gvr: string;
+  /**
+   * Relative path to the Svelte component JS bundle; it receives {value, inputs, ref, ctx}
+   */
+  component: string;
+  /**
+   * CEL expression for the cell value, evaluated on the server against the object and the plugins variable. Defaults to plugins.<pluginKey>, the plugin's whole enricher output
+   */
+  expr?: string;
+  /**
+   * CEL expression the column sorts by; defaults to expr
+   */
+  sortExpr?: string;
+  /**
+   * Extra named CEL expressions the component receives as inputs.<name>
+   */
+  inputs?: {
+    [k: string]: string;
+  };
+  /**
+   * Fetch the full object for visible rows only and pass it as the object prop. Costs a fetch per visible row; prefer expr and inputs
+   */
+  needsObject?: boolean;
+  /**
+   * Default width in pixels
+   */
+  width?: number;
 }
 export interface MetricTemplateGroup {
   /**

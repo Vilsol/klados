@@ -123,7 +123,10 @@ func (j *DetailTab) UnmarshalJSON(value []byte) error {
 }
 
 type EnricherConfig struct {
-	// GVR strings this enricher handles (dot-separated format)
+	// GVRs this enricher handles (dot-separated format). The host calls it
+	// asynchronously for every object of each GVR the plugin holds get permission on
+	// (others are refused) and stores the output as plugins.<pluginKey> next to the
+	// object
 	Gvrs []string `json:"gvrs"`
 
 	// Relative path to the Wasm module
@@ -171,7 +174,7 @@ type Extensions struct {
 	HeaderWidgets []ComponentRef `json:"headerWidgets,omitempty"`
 
 	// ListColumns corresponds to the JSON schema field "listColumns".
-	ListColumns []ComponentRef `json:"listColumns,omitempty"`
+	ListColumns []ListColumn `json:"listColumns,omitempty"`
 
 	// PromQL query templates per GVR, rendered as additional charts in the metrics
 	// tab
@@ -188,6 +191,75 @@ type Extensions struct {
 
 	// StatusBar corresponds to the JSON schema field "statusBar".
 	StatusBar []ComponentRef `json:"statusBar,omitempty"`
+}
+
+type ListColumn struct {
+	// Relative path to the Svelte component JS bundle; it receives {value, inputs,
+	// ref, ctx}
+	Component string `json:"component"`
+
+	// CEL expression for the cell value, evaluated on the server against the object
+	// and the plugins variable. Defaults to plugins.<pluginKey>, the plugin's whole
+	// enricher output
+	Expr *string `json:"expr,omitempty"`
+
+	// GVR the column is shown for (dot-separated format)
+	Gvr string `json:"gvr"`
+
+	// Unique within the plugin; the list column's id is <pluginName>/<id>
+	Id string `json:"id"`
+
+	// Extra named CEL expressions the component receives as inputs.<name>
+	Inputs ListColumnInputs `json:"inputs,omitempty"`
+
+	// Column header
+	Label string `json:"label"`
+
+	// Fetch the full object for visible rows only and pass it as the object prop.
+	// Costs a fetch per visible row; prefer expr and inputs
+	NeedsObject *bool `json:"needsObject,omitempty"`
+
+	// CEL expression the column sorts by; defaults to expr
+	SortExpr *string `json:"sortExpr,omitempty"`
+
+	// Default width in pixels
+	Width *int `json:"width,omitempty"`
+}
+
+// Extra named CEL expressions the component receives as inputs.<name>
+type ListColumnInputs map[string]string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ListColumn) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["component"]; raw != nil && !ok {
+		return fmt.Errorf("field component in ListColumn: required")
+	}
+	if _, ok := raw["gvr"]; raw != nil && !ok {
+		return fmt.Errorf("field gvr in ListColumn: required")
+	}
+	if _, ok := raw["id"]; raw != nil && !ok {
+		return fmt.Errorf("field id in ListColumn: required")
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in ListColumn: required")
+	}
+	type Plain ListColumn
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`, string(plain.Id)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Id", `^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	}
+	if plain.Width != nil && 20 > *plain.Width {
+		return fmt.Errorf("field %s: must be >= %v", "width", 20)
+	}
+	*j = ListColumn(plain)
+	return nil
 }
 
 // Klados plugin manifest schema (v1)

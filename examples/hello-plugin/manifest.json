@@ -3,7 +3,7 @@
   "name": "hello-plugin",
   "version": "0.1.0",
   "displayName": "Hello Plugin",
-  "description": "Sample plugin for klados — demonstrates detail tabs, k8s API access, and command palette integration.",
+  "description": "Sample plugin for klados — demonstrates a detail tab with k8s API access.",
   "minHostVersion": "0.1.0",
   "permissions": {
     "resources": [
@@ -28,12 +28,6 @@
         "id": "hello-inspector",
         "label": "Hello",
         "component": "ui/HelloTab.js"
-      }
-    ],
-    "commands": [
-      {
-        "id": "hello-greet",
-        "label": "Hello Plugin: Greet Cluster"
       }
     ]
   }

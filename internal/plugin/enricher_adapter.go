@@ -1,87 +1,194 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// EnrichRuntime is the subset of WasmRuntime used by PluginEnricher.
-type EnrichRuntime interface {
-	CallEnrich(gvr string, objJSON []byte) ([]byte, error)
+// PluginsField is the top-level field that holds plugin enricher output,
+// one entry per plugin under its PluginKey: plugins.<key>.<field>. On the
+// realtime path it is the "plugins" CEL variable; on the old list path it is
+// written into the object the webview receives.
+const PluginsField = "plugins"
+
+// PluginKey is a plugin's entry under PluginsField: its name in camelCase,
+// so "cert-manager" is plugins.certManager.
+func PluginKey(name string) string {
+	var b strings.Builder
+	upper := false
+	for _, r := range name {
+		if r == '-' {
+			upper = true
+			continue
+		}
+		if upper && r >= 'a' && r <= 'z' {
+			r -= 'a' - 'A'
+		}
+		upper = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
-// PluginEnricher adapts a WasmRuntime to the resource.Enricher interface.
+// EnrichRuntime is the part of WasmRuntime PluginEnricher uses.
+type EnrichRuntime interface {
+	Enrich(ctx context.Context, contextName, gvr string, object []byte) ([]byte, error)
+	State() (active bool, reason string)
+}
+
+// PluginEnricher runs a plugin enricher inline on the old list path
+// (resource.Enricher), which still calls enrichers per object on list and
+// watch. It goes through the plugin's executor like every other call, so a
+// looping guest is stopped at its deadline and degrades the plugin, after
+// which it is skipped; it waits at most Wait for the executor, and caches
+// output by uid and resourceVersion so a relist does not call the guest
+// again. The output is written to plugins.<key>, never merged into the object.
 type PluginEnricher struct {
 	Runtime    EnrichRuntime
 	GVR        string
 	PluginName string
 	Ctx        context.Context
-	OnError    func(error) // called when CallEnrich fails (e.g. Wasm trap); optional
+	// How long one object may wait for the executor; 0 means 600ms.
+	Wait time.Duration
+
+	mu    sync.Mutex
+	cache map[string]cachedOutput
 }
 
-func (e *PluginEnricher) GetPluginName() string {
-	return e.PluginName
+type cachedOutput struct {
+	rv    string
+	value any
 }
 
-func (e *PluginEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
+const maxCachedOutputs = 10_000
+
+func (e *PluginEnricher) GetPluginName() string { return e.PluginName }
+
+func (e *PluginEnricher) Enrich(contextName string, obj *unstructured.Unstructured) error {
+	if active, _ := e.Runtime.State(); !active {
+		return nil
+	}
 	ctx := e.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-
-	objJSON, err := json.Marshal(obj.Object)
-	if err != nil {
-		slox.Warn(ctx, "plugin enricher: marshal failed",
-			"plugin", e.PluginName, "gvr", e.GVR, "error", err)
+	uid, rv := string(obj.GetUID()), obj.GetResourceVersion()
+	if v, ok := e.cached(uid, rv); ok {
+		setPluginOutput(obj.Object, PluginKey(e.PluginName), v)
 		return nil
 	}
 
-	resultJSON, err := e.Runtime.CallEnrich(e.GVR, objJSON)
+	plain := make(map[string]any, len(obj.Object))
+	for k, v := range obj.Object {
+		if k != PluginsField {
+			plain[k] = v
+		}
+	}
+	objJSON, err := json.Marshal(plain)
 	if err != nil {
-		slox.Warn(ctx, "plugin enricher: call failed",
-			"plugin", e.PluginName, "gvr", e.GVR, "error", err)
-		if e.OnError != nil {
-			e.OnError(err)
+		slox.Warn(ctx, "plugin enricher: marshal failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
+		return nil
+	}
+	wait := e.Wait
+	if wait <= 0 {
+		wait = 600 * time.Millisecond
+	}
+	callCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	out, err := e.Runtime.Enrich(callCtx, contextName, e.GVR, objJSON)
+	if err != nil {
+		if !errors.Is(err, ErrDegraded) && !errors.Is(err, ErrClosed) {
+			slox.Debug(ctx, "plugin enricher: call failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
 		}
 		return nil
 	}
-	if len(resultJSON) == 0 {
+	value, err := decodeOutput(out)
+	if err != nil {
+		slox.Warn(ctx, "plugin enricher: output does not decode", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
 		return nil
 	}
-
-	var result map[string]any
-	if err := json.Unmarshal(resultJSON, &result); err != nil {
-		slox.Warn(ctx, "plugin enricher: unmarshal failed",
-			"plugin", e.PluginName, "gvr", e.GVR, "error", err)
-		return nil
-	}
-
-	deepMerge(ctx, e.PluginName, e.GVR, obj.Object, result)
-
+	e.store(uid, rv, value)
+	setPluginOutput(obj.Object, PluginKey(e.PluginName), value)
 	return nil
 }
 
-// deepMerge recursively merges src into dst.
-// When both values are maps, it recurses rather than replacing.
-// Leaf value overwrites (string/number/bool/array) emit a warning.
-func deepMerge(ctx context.Context, plugin, gvr string, dst, src map[string]any) {
-	for k, v := range src {
-		existing, exists := dst[k]
-		if !exists {
-			dst[k] = v
-			continue
+func (e *PluginEnricher) cached(uid, rv string) (any, bool) {
+	if uid == "" || rv == "" {
+		return nil, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, ok := e.cache[uid]
+	if !ok || c.rv != rv {
+		return nil, false
+	}
+	return c.value, true
+}
+
+func (e *PluginEnricher) store(uid, rv string, value any) {
+	if uid == "" || rv == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.cache == nil || len(e.cache) >= maxCachedOutputs {
+		e.cache = map[string]cachedOutput{}
+	}
+	e.cache[uid] = cachedOutput{rv: rv, value: value}
+}
+
+// decodeOutput decodes a plugin's JSON output, keeping integers exact.
+func decodeOutput(out []byte) (any, error) {
+	if len(out) == 0 {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return normalizeNumbers(v), nil
+}
+
+// normalizeNumbers turns json.Number into int64 or float64, the types the
+// CEL bindings and unstructured helpers expect.
+func normalizeNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return i
 		}
-		existingMap, existingIsMap := existing.(map[string]any)
-		srcMap, srcIsMap := v.(map[string]any)
-		if existingIsMap && srcIsMap {
-			deepMerge(ctx, plugin, gvr, existingMap, srcMap)
-		} else {
-			slox.Warn(ctx, "plugin enricher overwrote existing field",
-				"plugin", plugin, "gvr", gvr, "field", k)
-			dst[k] = v
+		f, _ := t.Float64()
+		return f
+	case map[string]any:
+		for k, item := range t {
+			t[k] = normalizeNumbers(item)
+		}
+	case []any:
+		for i, item := range t {
+			t[i] = normalizeNumbers(item)
 		}
 	}
+	return v
+}
+
+func setPluginOutput(obj map[string]any, key string, value any) {
+	if value == nil {
+		return
+	}
+	plugins, _ := obj[PluginsField].(map[string]any)
+	if plugins == nil {
+		plugins = map[string]any{}
+		obj[PluginsField] = plugins
+	}
+	plugins[key] = value
 }

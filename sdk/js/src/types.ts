@@ -1,4 +1,5 @@
-// PluginContext is passed to every UI component as the `ctx` prop.
+// PluginContext is passed to every UI component as the `ctx` prop. A member
+// exists only when the manifest declares the permission it needs.
 export interface PluginContext {
   cluster: {
     name: string
@@ -12,39 +13,50 @@ export interface PluginContext {
   events?: EventsContext
 }
 
-// K8sContext is present when the plugin declares resource permissions.
+// K8sContext is present when the plugin declares resource permissions; each
+// call also needs the verb on that GVR.
 export interface K8sContext {
   list(gvr: string, namespace?: string): Promise<KubernetesObject[]>
   get(gvr: string, namespace: string, name: string): Promise<KubernetesObject>
-  watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void): () => void
+  // Delivers SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END,
+  // then changes. Fails when the scope holds more than 2,000 objects; use a
+  // list column instead. Returns the unsubscribe function.
+  watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void, onError?: (error: Error) => void): () => void
 }
 
 export interface LogsContext {
-  stream(namespace: string, podName: string, container: string, cb: (line: string) => void): () => void
+  // Returns the stream id; the lines arrive over the host's log WebSocket.
+  stream(pod: string, namespace: string, container: string, opts?: {follow?: boolean; previous?: boolean; tailLines?: number}): Promise<string>
+  stop(streamId: string): Promise<void>
 }
 
 export interface ExecContext {
-  open(namespace: string, podName: string, container: string): Promise<ExecSession>
+  // Returns the session id.
+  open(pod: string, namespace: string, container: string, shell?: string): Promise<string>
+  close(sessionId: string): Promise<void>
 }
 
 export interface StorageContext {
-  get(key: string): Promise<string | null>
+  get(key: string): Promise<string>
   set(key: string, value: string): Promise<void>
   delete(key: string): Promise<void>
-  list(): Promise<string[]>
 }
 
 export interface EventsContext {
+  // Lifecycle events only: cluster:connected, cluster:disconnected,
+  // cluster:activated, cluster:deactivated, namespace:changed.
   subscribe(eventName: string, cb: (payload: unknown) => void): () => void
 }
 
-// KubernetesObject is an unstructured Kubernetes object.
+// KubernetesObject is an unstructured Kubernetes object. Enricher output of
+// plugins is under plugins.<pluginKey> (the plugin name in camelCase).
 export interface KubernetesObject {
   apiVersion?: string
   kind?: string
   metadata?: ObjectMeta
   spec?: Record<string, unknown>
   status?: Record<string, unknown>
+  plugins?: Record<string, unknown>
   [key: string]: unknown
 }
 
@@ -60,15 +72,37 @@ export interface ObjectMeta {
 }
 
 export interface WatchEvent {
-  type: 'ADDED' | 'MODIFIED' | 'DELETED'
-  object: KubernetesObject
+  type: 'SNAPSHOT_BEGIN' | 'SNAPSHOT_END' | 'ADDED' | 'MODIFIED' | 'DELETED'
+  object?: KubernetesObject
 }
 
-export interface ExecSession {
-  send(data: string): void
-  resize(cols: number, rows: number): void
-  close(): void
-  onData(cb: (data: string) => void): void
+// ObjectRef names the object a list cell or menu item belongs to.
+export interface ObjectRef {
+  context: string
+  gvr: string
+  namespace: string
+  name: string
+  uid: string
+}
+
+// ListColumnProps are the props of a list column component (manifest
+// extensions.listColumns). value is the column's expr evaluated on the
+// server, inputs its declared inputs; object is only set for columns that
+// declare needsObject, and only for visible rows.
+export interface ListColumnProps<V = unknown, I extends Record<string, unknown> = Record<string, unknown>> {
+  value: V | undefined
+  inputs: I
+  ref: ObjectRef
+  ctx: PluginContext
+  object?: KubernetesObject
+}
+
+// ContextMenuItemProps are the props of a row context-menu item component.
+export interface ContextMenuItemProps {
+  ref: ObjectRef
+  ctx: PluginContext
+  resource: KubernetesObject
+  onclose: () => void
 }
 
 // DetailTabProps are the props passed to a detail tab Svelte component.

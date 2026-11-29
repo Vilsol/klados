@@ -9,7 +9,10 @@ import {
   SetPluginStorageKey,
   DeletePluginStorageKey,
 } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
-import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {getLogger} from "$lib/logger";
+import {type ObjectStreamEvent, watchObjects} from "./object-stream.js";
+
+const log = getLogger("plugins");
 
 export interface HostServices {
   clusterName: string;
@@ -35,20 +38,13 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
         assertGVRPermission(manifest, gvr, "get");
         return host.getResource(gvr, ns, name);
       },
-      watch: (gvr: string, ns: string, callback: (event: unknown) => void) => {
+      watch: (gvr: string, ns: string, callback: (event: ObjectStreamEvent) => void, onError?: (err: Error) => void) => {
         assertGVRPermission(manifest, gvr, "watch");
-        const clusterName = host.clusterName;
-        const watchNs = ns ?? "";
-        const eventName = `watch:${clusterName}:${gvr}:${watchNs}`;
-        // Subscribe before calling StartWatch so events fired between those
-        // two steps aren't dropped.
-        const unsub = Events.On(eventName, (wailsEvent: unknown) => callback((wailsEvent as {data: unknown}).data));
-        // Plugins don't pre-list, so watch starts from "now" (empty RV).
-        StartWatch(clusterName, gvr, watchNs, "");
-        return () => {
-          unsub();
-          StopWatch(clusterName, gvr, watchNs);
-        };
+        return watchObjects(
+          {context: host.clusterName, gvr, namespace: ns ?? "", plugin: manifest.name},
+          callback,
+          onError ?? ((err) => log.warn("Plugin watch failed", {plugin: manifest.name, gvr, error: err.message})),
+        );
       },
     });
   }

@@ -265,6 +265,13 @@ export class ListColumnEntry {
              */
             this["id"] = "";
         }
+        if (!("columnId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["columnId"] = "";
+        }
         if (!("label" in $$source)) {
             /**
              * @member
@@ -278,6 +285,41 @@ export class ListColumnEntry {
              * @type {string}
              */
             this["component"] = "";
+        }
+        if (!("expr" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["expr"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["sortExpr"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_: string]: string } | undefined}
+             */
+            this["inputs"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["needsObject"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["width"] = undefined;
         }
 
         Object.assign(this, $$source);
