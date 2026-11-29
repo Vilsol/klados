@@ -494,8 +494,9 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 // whatever the Store's ingest does in parallel.
 func (f *ViewsFixture) pushOne(st realtime.Store, key realtime.SourceKey, obj *unstructured.Unstructured) {
 	f.T.Helper()
-	f.Push(key, func(s realtime.Sink) { s.Upsert(obj) })
+	// Read first: once upserted, the object belongs to the Store.
 	uid, rv := string(obj.GetUID()), obj.GetResourceVersion()
+	f.Push(key, func(s realtime.Sink) { s.Upsert(obj) })
 	Eventually(f.T, "committed "+uid, func() bool { r := st.Get(uid); return r != nil && r.ResourceVersion == rv })
 }
 
