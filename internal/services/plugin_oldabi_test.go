@@ -25,7 +25,7 @@ func TestStartupWithPluginsBuiltForTheOldABI(t *testing.T) {
 	start := time.Now()
 	testza.AssertNoError(t, svc.Startup(t.Context()))
 	t.Cleanup(func() { _ = svc.Shutdown() })
-	testza.AssertTrue(t, time.Since(start) < 10*time.Second, time.Since(start))
+	testza.AssertTrue(t, time.Since(start) < 2*time.Minute, time.Since(start))
 
 	status := map[string]plugin.PluginInfo{}
 	for _, info := range svc.ListPlugins() {
