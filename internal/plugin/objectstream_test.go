@@ -1,0 +1,85 @@
+package plugin_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+func drain(t *testing.T, s *plugin.ObjectStream) (types []string, snapEnd bool) {
+	t.Helper()
+	for {
+		evs, end, err := s.Next(2)
+		testza.AssertNoError(t, err)
+		snapEnd = snapEnd || end
+		if len(evs) == 0 {
+			return types, snapEnd
+		}
+		for _, ev := range evs {
+			types = append(types, ev.Type)
+		}
+	}
+}
+
+func TestObjectStreamSnapshotThenChanges(t *testing.T) {
+	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
+	st := r.load(t, "core.v1.pods", 3)
+	waitFor(t, 5*time.Second, "objects", func() bool { return count(st, 3, "Name", isName) == 3 })
+	key := realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"}
+	s, err := plugin.OpenObjectStream(t.Context(), r.stores, key, 5, func() {})
+	testza.AssertNoError(t, err)
+	defer s.Close()
+
+	types, end := drain(t, s)
+	testza.AssertEqual(t, []string{"ADDED", "ADDED", "ADDED"}, types)
+	testza.AssertTrue(t, end)
+
+	src, err := r.sources.Latest(key)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) {
+		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "2", 1))
+		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "3", 2))
+		sink.Delete(uid(0))
+	}))
+	var got []string
+	waitFor(t, 5*time.Second, "changes", func() bool {
+		more, _ := drain(t, s)
+		got = append(got, more...)
+		return len(got) >= 2
+	})
+	testza.AssertEqual(t, 2, len(got), "latest wins per object")
+	testza.AssertContains(t, got, "MODIFIED")
+	testza.AssertContains(t, got, "DELETED")
+}
+
+func TestObjectStreamCap(t *testing.T) {
+	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
+	st := r.load(t, "core.v1.pods", 4)
+	waitFor(t, 5*time.Second, "objects", func() bool { return count(st, 4, "Name", isName) == 4 })
+	key := realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"}
+
+	s, err := plugin.OpenObjectStream(t.Context(), r.stores, key, 3, func() {})
+	testza.AssertNoError(t, err)
+	_, _, err = s.Next(10)
+	testza.AssertTrue(t, errors.Is(err, plugin.ErrTooManyObjects), err)
+	s.Close()
+
+	s, err = plugin.OpenObjectStream(t.Context(), r.stores, key, 4, func() {})
+	testza.AssertNoError(t, err)
+	defer s.Close()
+	drain(t, s)
+	src, err := r.sources.Latest(key)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Upsert(realtimetest.Obj(uid(9), "default", name(9), "1", 9)) }))
+	waitFor(t, 5*time.Second, "cap error", func() bool {
+		_, _, err := s.Next(10)
+		return errors.Is(err, plugin.ErrTooManyObjects)
+	})
+}

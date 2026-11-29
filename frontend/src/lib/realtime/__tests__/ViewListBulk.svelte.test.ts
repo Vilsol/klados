@@ -1,0 +1,178 @@
+import {fireEvent, render, screen} from "@testing-library/svelte";
+import {fromJsonString} from "@bufbuild/protobuf";
+import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
+import {ErrorCode, FilterTerm_Field, SubKind, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
+import type {Post} from "../bulk";
+import {RealtimeClient} from "../client";
+import ViewList from "../components/ViewList.svelte";
+import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
+import {ScriptedView, rows} from "./scripted-view";
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetColumnPrefs: vi.fn().mockResolvedValue(null),
+  GetCompactRows: vi.fn().mockResolvedValue(false),
+  SetColumnPrefs: vi.fn(),
+  DeleteColumnPrefs: vi.fn(),
+  SetCompactRows: vi.fn(),
+  SetSavedFilters: vi.fn(),
+  SetClusterSavedFilters: vi.fn(),
+  GetSavedFilters: vi.fn().mockResolvedValue([]),
+  GetClusterPrefs: vi.fn().mockResolvedValue(null),
+  GetResolvedPrefs: vi.fn().mockResolvedValue(null),
+}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
+vi.mock("$lib/stores/cluster.svelte", () => ({
+  clusterStore: {canMutate: () => true, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined},
+}));
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute("role") === "grid" ? 360 : 0;
+    },
+  });
+});
+
+const clients: RealtimeClient[] = [];
+afterEach(() => {
+  for (const c of clients.splice(0)) {
+    c.close();
+  }
+});
+
+async function flush(scheduler: FakeScheduler) {
+  for (let i = 0; i < 3; i++) {
+    await tick();
+    scheduler.runFrames();
+  }
+  await tick();
+}
+
+interface Sent {
+  url: string;
+  body: {context: string; gvr: string; targets: {uid: string; namespace: string; name: string}[]; force?: boolean};
+}
+
+async function mount(n: number, post?: Post, exporter?: (q: string, f: string) => Promise<void>) {
+  const server = new FakeServer();
+  const scheduler = new FakeScheduler();
+  const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
+  clients.push(client);
+  client.start();
+  const session = await server.session(0);
+  session.welcome();
+  await tick();
+  const {container} = render(ViewList, {contextName: "kind", gvr: "core.v1.pods", client, scheduler, searchDebounceMs: 0, bulkPost: post, exporter});
+  await session.waitFor("openView");
+  const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, rows(n));
+  view.push();
+  await flush(scheduler);
+  view.push();
+  await flush(scheduler);
+  return {session, scheduler, view, container};
+}
+
+function answerKeys(session: FakeSession, keys: {uid: string; name: string}[]) {
+  const req = session.of("resolveKeys").at(-1);
+  session.send({
+    case: "keysPage",
+    value: {requestId: req?.requestId ?? 0, total: keys.length, last: true, keys: keys.map((k) => ({...k, namespace: "default"}))},
+  });
+}
+
+describe("ViewList bulk actions and export", () => {
+  it("freezes 'all matching' at confirmation and sends UIDs, so an object replaced meanwhile is reported, not touched", async () => {
+    const sent: Sent[] = [];
+    const post: Post = async (url, body) => {
+      const parsed = JSON.parse(body) as Sent["body"];
+      sent.push({url, body: parsed});
+      // What the server answers: the live object behind pod-0000001 now has another UID.
+      const results = parsed.targets.map((t) => ({...t, status: t.uid === "uid-0000001" ? "replaced" : "ok"}));
+      return new Response(JSON.stringify({results}), {status: 200});
+    };
+    const {session, scheduler, view, container} = await mount(3, post);
+    const selectAll = container.querySelector<HTMLElement>("[data-select-all]");
+    if (!selectAll) throw new Error("no select-all");
+    await fireEvent.click(selectAll);
+    expect(container.querySelector("[data-bulk-bar]")?.textContent).toContain("All 3 matching rows selected");
+
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    await session.waitFor("resolveKeys");
+    expect(session.of("resolveKeys")[0]).toMatchObject({offset: 0, limit: 0, queryRev: 1});
+    answerKeys(session, [
+      {uid: "uid-0000000", name: "pod-0000000"},
+      {uid: "uid-0000001", name: "pod-0000001"},
+      {uid: "uid-0000002", name: "pod-0000002"},
+    ]);
+    await flush(scheduler);
+    expect(document.querySelector("[data-bulk-count]")?.textContent).toContain("3 objects");
+
+    // pod-0000001 is deleted and recreated under the same name before the user confirms.
+    view.rows = view.rows.map((r) => (r.uid === "uid-0000001" ? {...r, uid: "uid-recreated"} : r));
+    view.push();
+    await flush(scheduler);
+
+    const confirm = document.querySelector<HTMLButtonElement>("[data-bulk-dialog=delete] button.bg-destructive");
+    if (!confirm) throw new Error("no confirm button");
+    await fireEvent.click(confirm);
+    await flush(scheduler);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toMatch(/\/bulk\/delete$/);
+    expect(sent[0]?.body.targets.map((t) => t.uid)).toEqual(["uid-0000000", "uid-0000001", "uid-0000002"]);
+    expect(document.querySelector("[data-bulk-problem=replaced]")?.textContent).toContain("pod-0000001");
+    expect(document.querySelector("[data-bulk-progress]")?.textContent).toContain("2 done");
+    expect(container.querySelector("[data-bulk-bar]")).toBeNull();
+  });
+
+  it("refuses to freeze a selection above the server's key limit", async () => {
+    const {session, scheduler, container} = await mount(3);
+    const selectAll = container.querySelector<HTMLElement>("[data-select-all]");
+    if (!selectAll) throw new Error("no select-all");
+    await fireEvent.click(selectAll);
+    await fireEvent.click(screen.getByRole("button", {name: "Labels"}));
+    await session.waitFor("resolveKeys");
+    const req = session.of("resolveKeys")[0];
+    session.send({case: "subError", value: {kind: SubKind.REQUEST, id: req?.requestId ?? 0, code: ErrorCode.RESOURCE_EXHAUSTED, message: "too many"}});
+    await flush(scheduler);
+    expect(document.querySelector("[data-bulk-count]")?.textContent).toContain("narrow the filter");
+  });
+
+  it("applies a saved filter as server-side filter terms", async () => {
+    const {preferencesStore} = await import("$lib/stores/preferences.svelte");
+    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: {"core.v1.pods": [{name: "frontend", labels: {app: "web"}, search: "api"}]}};
+    const {session, scheduler} = await mount(3);
+    await fireEvent.click(screen.getByTitle("Saved filters"));
+    await fireEvent.click(screen.getByText("frontend"));
+    await flush(scheduler);
+    await session.waitFor("updateView");
+    const terms = session.of("updateView").at(-1)?.query?.filter?.terms;
+    expect(terms).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({field: FilterTerm_Field.LABEL, value: "app=web"}),
+        expect.objectContaining({field: FilterTerm_Field.NAME, value: "api"}),
+      ]),
+    );
+    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: null};
+  });
+
+  it("exports the filtered view's whole query", async () => {
+    const exporter = vi.fn().mockResolvedValue(undefined);
+    const {session, scheduler, container} = await mount(3, undefined, exporter);
+    const input = container.querySelector<HTMLInputElement>("input");
+    if (!input) throw new Error("no search input");
+    input.value = "web ";
+    await fireEvent.input(input);
+    await flush(scheduler);
+    await session.waitFor("updateView");
+    await fireEvent.click(screen.getByRole("button", {name: "Export"}));
+    await fireEvent.click(screen.getByRole("menuitem", {name: "YAML"}));
+    expect(exporter).toHaveBeenCalledTimes(1);
+    const [json, format] = exporter.mock.calls[0] as [string, string];
+    expect(format).toBe("yaml");
+    const q = fromJsonString(ViewQuerySchema, json);
+    expect(q).toMatchObject({context: "kind", gvr: "core.v1.pods"});
+    expect(q.filter?.terms).toEqual([expect.objectContaining({field: FilterTerm_Field.NAME, value: "web"})]);
+  });
+});

@@ -201,6 +201,25 @@ func (e *ResourceEngine) ListRaw(ctx context.Context, contextName, gvr, namespac
 	return result, nil
 }
 
+// GetRaw gets one resource without running enrichers, for the plugin host
+// API: an enriching read from inside a guest call would call a guest again.
+func (e *ResourceEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if backend, ok := e.lookupVirtual(gvr); ok {
+		return backend.Get(ctx, contextName, namespace, name)
+	}
+	client, err := e.client(ctx, contextName, gvr, namespace)
+	if err != nil {
+		return nil, err
+	}
+	obj, err := client.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("getting %s/%s: %w", gvr, name, err)
+	}
+	return obj.Object, nil
+}
+
 func (e *ResourceEngine) Get(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()

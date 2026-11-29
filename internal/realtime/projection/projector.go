@@ -60,8 +60,8 @@ type Projector struct {
 }
 
 type reprojectEvent struct {
-	gvr  string
-	keys []realtime.ObjectKey
+	context, gvr string
+	keys         []realtime.ObjectKey
 }
 
 type gvrEntry struct {
@@ -203,10 +203,11 @@ func (p *Projector) Invalidate(gvrs ...string) {
 	}
 }
 
-// Reproject announces that cells of keys (every object when nil) of gvr are
-// out of date for a reason outside the objects, such as node drain state.
-func (p *Projector) Reproject(gvr string, keys []realtime.ObjectKey) {
-	p.reproject.Publish(reprojectEvent{gvr: gvr, keys: slices.Clone(keys)})
+// Reproject announces that cells of keys (every object when nil) of gvr in
+// contextName (every context when empty) are out of date for a reason
+// outside the objects, such as node drain state.
+func (p *Projector) Reproject(contextName, gvr string, keys []realtime.ObjectKey) {
+	p.reproject.Publish(reprojectEvent{context: contextName, gvr: gvr, keys: slices.Clone(keys)})
 }
 
 func (p *Projector) announce(gvr string, changed, reproject bool) {
@@ -222,8 +223,8 @@ func (p *Projector) OnColumnsChanged(fn func(gvr string)) func() {
 	return p.columns.Subscribe(fn)
 }
 
-func (p *Projector) OnReproject(fn func(gvr string, keys []realtime.ObjectKey)) func() {
-	return p.reproject.Subscribe(func(e reprojectEvent) { fn(e.gvr, e.keys) })
+func (p *Projector) OnReproject(fn func(contextName, gvr string, keys []realtime.ObjectKey)) func() {
+	return p.reproject.Subscribe(func(e reprojectEvent) { fn(e.context, e.gvr, e.keys) })
 }
 
 // rebuildLocked recomputes gvr's set and stores it if it differs. changed
@@ -379,15 +380,10 @@ func onDemand(desc *resource.Descriptor, e *gvrEntry, id string) (def, bool) {
 	return def{}, false
 }
 
-// Project is ProjectIn without a context name.
-func (p *Projector) Project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
-	return p.ProjectIn("", gvr, cols, obj)
-}
-
-// ProjectIn runs the enrichers of gvr on obj (which the caller owns) and
+// Project runs the enrichers of gvr on obj (which the caller owns) and
 // evaluates every id of cols. contextName reaches enrichers that read state
 // outside the object (node drain state).
-func (p *Projector) ProjectIn(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) (cells []realtime.Cell) {
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) (cells []realtime.Cell) {
 	cells = make([]realtime.Cell, len(cols.IDs))
 	defer func() {
 		if r := recover(); r != nil {

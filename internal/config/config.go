@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -110,6 +111,76 @@ type SavedPortForward struct {
 	Enabled    bool   `json:"enabled"`
 }
 
+// RealtimeConfig tunes the server-side list engine (docs/REALTIME_REDESIGN.md,
+// sections 3.3 and 5.4). Zero values mean the defaults; read it through
+// RealtimeSettings.
+type RealtimeConfig struct {
+	// Estimated bytes all caches may hold together; negative disables the
+	// budget.
+	CacheBudgetBytes int64 `json:"cacheBudgetBytes,omitempty"`
+	// How long an unused cache stays warm.
+	GraceSeconds int `json:"graceSeconds,omitempty"`
+	// User-defined CEL columns by GVR ("core.v1.pods"), computed on the
+	// server like descriptor columns.
+	UserColumns map[string][]UserColumn `json:"userColumns,omitempty"`
+}
+
+// UserColumn mirrors resource.Column, which this package cannot import.
+type UserColumn struct {
+	ID         string            `json:"id,omitempty"`
+	Name       string            `json:"name"`
+	Expr       string            `json:"expr"`
+	RenderType string            `json:"renderType,omitempty"`
+	Width      int               `json:"width,omitempty"`
+	Align      string            `json:"align,omitempty"`
+	Hidden     bool              `json:"hidden,omitempty"`
+	SortExpr   string            `json:"sortExpr,omitempty"`
+	Inputs     map[string]string `json:"inputs,omitempty"`
+}
+
+type ExperimentalConfig struct {
+	// NewListEngine moves resource lists onto the realtime Session.
+	NewListEngine bool `json:"newListEngine,omitempty"`
+}
+
+const (
+	DefaultCacheBudgetBytes int64 = 1 << 30
+	DefaultGraceSeconds           = 120
+)
+
+// RealtimeSettings is RealtimeConfig with defaults applied, deep-copied.
+func (c *Config) RealtimeSettings() RealtimeConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := c.Realtime
+	if out.CacheBudgetBytes == 0 {
+		out.CacheBudgetBytes = DefaultCacheBudgetBytes
+	}
+	if out.GraceSeconds <= 0 {
+		out.GraceSeconds = DefaultGraceSeconds
+	}
+	out.UserColumns = make(map[string][]UserColumn, len(c.Realtime.UserColumns))
+	for gvr, cols := range c.Realtime.UserColumns {
+		copied := make([]UserColumn, len(cols))
+		for i, col := range cols {
+			copied[i] = col
+			copied[i].Inputs = maps.Clone(col.Inputs)
+		}
+		out.UserColumns[gvr] = copied
+	}
+	return out
+}
+
+func (c *Config) NewListEngine() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Experimental.NewListEngine
+}
+
+func (c *Config) SetNewListEngine(on bool) error {
+	return c.Update(func(cfg *Config) { cfg.Experimental.NewListEngine = on })
+}
+
 type Config struct {
 	Theme                  string                        `json:"theme"`
 	KubeconfigPaths        []string                      `json:"kubeconfigPaths"`
@@ -132,6 +203,8 @@ type Config struct {
 	ContextualAutocomplete *bool                         `json:"contextualAutocomplete,omitempty"`
 	VolumeBrowser          VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
 	ContainerStateColors   *ContainerStateColors         `json:"containerStateColors,omitempty"`
+	Realtime               RealtimeConfig                `json:"realtime,omitzero"`
+	Experimental           ExperimentalConfig            `json:"experimental,omitzero"`
 
 	mu   deadlock.Mutex
 	path string

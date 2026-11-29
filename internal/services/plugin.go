@@ -3,47 +3,147 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/watcher"
 )
 
+// PluginService owns the plugin lifecycle. Lifecycle operations (load,
+// reload, enable, disable, install, uninstall) serialise on lc and are
+// always a full unload then load, never a partial swap; mu guards the maps
+// below for the RPCs that read them concurrently.
 type PluginService struct {
 	appService  *AppService
 	resourceSvc *ResourceService
 	loader      *plugin.Loader
 	registry    *plugin.Registry
-	runtimes    map[string]*plugin.WasmRuntime
-	storages    map[string]*plugin.PluginStorage
-	pluginPerms map[string]plugin.PermissionSet
-	pluginDirs  map[string]string // pluginName → pluginDir
+	enrichment  *plugin.Enrichment
 	watcher     *plugin.PluginWatcher
 	pluginsDir  string
 	ctx         context.Context
 	pullFn      func(ref, destDir string, opts plugin.RemoteOpts) error
+
+	lc sync.Mutex
+
+	mu          sync.RWMutex
+	runtimes    map[string]*plugin.WasmRuntime
+	storages    map[string]*plugin.PluginStorage
+	pluginPerms map[string]plugin.PermissionSet
+	pluginDirs  map[string]string // pluginName → pluginDir
+	rtStores    realtime.Stores
+	invalidate  func(gvrs ...string)
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {
-	return &PluginService{appService: appSvc, resourceSvc: resourceSvc}
+	return &PluginService{
+		appService:  appSvc,
+		resourceSvc: resourceSvc,
+		enrichment:  plugin.NewEnrichment(context.Background()),
+		runtimes:    map[string]*plugin.WasmRuntime{},
+		storages:    map[string]*plugin.PluginStorage{},
+		pluginPerms: map[string]plugin.PermissionSet{},
+		pluginDirs:  map[string]string{},
+	}
+}
+
+// Enrichment runs plugin enrichers on the realtime path. Whoever builds the
+// realtime engine wraps its Projector and Stores with it (WrapProjector,
+// WrapStores) and then calls SetRealtime.
+func (s *PluginService) Enrichment() *plugin.Enrichment { return s.enrichment }
+
+// SetRealtime connects plugins to the realtime engine: stores (the wrapped
+// ones) serve Wasm k8s.watch, and invalidate (Projector.Invalidate) is called
+// with the GVRs whose plugin columns change on load and unload. Plugins
+// loaded before the call get k8s.watch only after a reload.
+func (s *PluginService) SetRealtime(stores realtime.Stores, invalidate func(gvrs ...string)) {
+	s.mu.Lock()
+	s.rtStores = stores
+	s.invalidate = invalidate
+	s.mu.Unlock()
+	if invalidate != nil {
+		invalidate()
+	}
+}
+
+// OpenObjectStream serves a frontend plugin's ctx.k8s.watch over the
+// Session (feature "object_stream"): a snapshot then changes of key, capped
+// at plugin.ObjectStreamLimit objects. The plugin must hold watch on
+// key.GVR; notify is called whenever Next has more.
+func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (*plugin.ObjectStream, error) {
+	s.mu.RLock()
+	perms, ok := s.pluginPerms[pluginName]
+	stores := s.rtStores
+	s.mu.RUnlock()
+	if !ok || !perms.AllowsResource(key.GVR, "watch") {
+		return nil, realtime.Errorf(realtime.CodePermissionDenied, "plugin %q may not watch %s", pluginName, key.GVR)
+	}
+	if stores == nil {
+		return nil, realtime.Errorf(realtime.CodeUnimplemented, "object streams require the realtime list engine")
+	}
+	return plugin.OpenObjectStream(ctx, stores, key, plugin.ObjectStreamLimit, notify)
+}
+
+// MergeDescriptor is the descriptor the realtime Projector should use for
+// gvr: builtin with plugin descriptors and list columns merged in.
+func (s *PluginService) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
+	if s.registry == nil {
+		return builtin
+	}
+	return s.registry.MergeDescriptor(gvr, builtin)
+}
+
+func (s *PluginService) runtime(name string) (*plugin.WasmRuntime, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rt, ok := s.runtimes[name]
+	return rt, ok
+}
+
+func (s *PluginService) storage(name string) (*plugin.PluginStorage, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	st, ok := s.storages[name]
+	return st, ok
+}
+
+func (s *PluginService) dir(name string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	d, ok := s.pluginDirs[name]
+	return d, ok
+}
+
+func (s *PluginService) columnsChanged(gvrs []string) {
+	s.mu.RLock()
+	invalidate := s.invalidate
+	s.mu.RUnlock()
+	if invalidate != nil && len(gvrs) > 0 {
+		invalidate(gvrs...)
+	}
 }
 
 func (s *PluginService) Startup(ctx context.Context) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	s.ctx = ctx
-	s.runtimes = make(map[string]*plugin.WasmRuntime)
-	s.storages = make(map[string]*plugin.PluginStorage)
-	s.pluginPerms = make(map[string]plugin.PermissionSet)
-	s.pluginDirs = make(map[string]string)
 
 	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
 	s.pluginsDir = pluginsDir
@@ -58,24 +158,47 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	s.loader = loader
 
 	loaded, errs := loader.Load()
-	for _, e := range errs {
-		slox.Warn(ctx, "plugin load error", "error", e)
-	}
+
+	var disabled []string
+	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
 
 	reg := plugin.NewRegistry(ctx)
 	descReg := s.resourceSvc.Registry()
+	var registered []*plugin.LoadedPlugin
 	for _, p := range loaded {
 		if err := reg.Register(p, descReg); err != nil {
-			slox.Warn(ctx, "plugin register error", "plugin", p.Manifest.Name, "error", err)
-		} else {
-			s.pluginDirs[p.Manifest.Name] = p.Dir
+			s.listFailed(reg, p.Dir, err)
+			continue
 		}
+		s.mu.Lock()
+		s.pluginDirs[p.Manifest.Name] = p.Dir
+		s.mu.Unlock()
+		registered = append(registered, p)
+	}
+	for _, e := range errs {
+		var le *plugin.LoadError
+		if errors.As(e, &le) {
+			s.listFailed(reg, le.Dir, le.Err)
+			continue
+		}
+		slox.Warn(ctx, "plugin load error", "error", e)
 	}
 	s.registry = reg
 
+	if err := plugin.SetCompilationCacheDir(filepath.Join(xdg.CacheHome, "klados", "wasm")); err != nil {
+		slox.Warn(ctx, "plugin compilation cache unavailable, compiling in memory", "error", err)
+	}
+
+	// Disabled plugins never run any guest code (audit H2).
 	enricherReg := s.resourceSvc.EnricherRegistry()
-	for _, p := range loaded {
+	for _, p := range registered {
+		if slices.Contains(disabled, p.Manifest.Name) {
+			continue
+		}
 		s.initPluginRuntime(p, enricherReg)
+	}
+	if err := plugin.PruneCompilationCache(); err != nil {
+		slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
 	}
 
 	watcher, err := plugin.NewPluginWatcher(ctx, func(name string) {
@@ -87,7 +210,10 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		slox.Warn(ctx, "plugin watcher init failed", "error", err)
 	} else {
 		s.watcher = watcher
-		for name, dir := range s.pluginDirs {
+		s.mu.RLock()
+		dirs := cloneDirs(s.pluginDirs)
+		s.mu.RUnlock()
+		for name, dir := range dirs {
 			if err := watcher.Watch(name, dir); err != nil {
 				slox.Warn(ctx, "plugin watcher add failed", "plugin", name, "error", err)
 			}
@@ -95,26 +221,40 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		watcher.Start()
 	}
 
-	// Restore persisted disabled state.
-	var disabled []string
-	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
 	for _, name := range disabled {
-		if err := s.unloadPlugin(name, true); err != nil {
-			slox.Warn(ctx, "plugin disable restore failed", "plugin", name, "error", err)
-		}
-		s.registry.SetStatus(name, plugin.StatusDisabled, "")
+		reg.Deactivate(name, enricherReg)
+		reg.SetStatus(name, plugin.StatusDisabled, "")
 	}
 
 	s.appService.RegisterPluginsDir(pluginsDir)
-
+	s.columnsChanged(allColumnGVRs(reg))
 	s.appService.Emit("plugins:loaded", len(reg.GetPlugins()))
 	return nil
+}
+
+func cloneDirs(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func allColumnGVRs(reg *plugin.Registry) []string {
+	var out []string
+	for _, info := range reg.GetPlugins() {
+		out = append(out, reg.ColumnGVRs(info.Name)...)
+	}
+	return out
 }
 
 func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *resource.EnricherRegistry) {
 	name := p.Manifest.Name
 	perms := plugin.NewPermissionSet(p.Manifest.Permissions)
+	s.mu.Lock()
 	s.pluginPerms[name] = perms
+	stores := s.rtStores
+	s.mu.Unlock()
 
 	var stor *plugin.PluginStorage
 	if perms.AllowsStorage() {
@@ -123,87 +263,160 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)
 		} else {
 			stor = st
+			s.mu.Lock()
 			s.storages[name] = st
+			s.mu.Unlock()
 		}
 	}
 
-	hasEnricher := p.Manifest.Extensions != nil && p.Manifest.Extensions.Enrichers != nil
-	hasWasmCommands := false
-	if p.Manifest.Extensions != nil {
-		for _, cmd := range p.Manifest.Extensions.Commands {
-			if cmd.Component == nil {
-				hasWasmCommands = true
-				break
-			}
-		}
-	}
-	if !hasEnricher && !hasWasmCommands {
+	// The Wasm path lives in the enricher config, so a Wasm command-only
+	// plugin still declares one.
+	if p.Manifest.Extensions == nil || p.Manifest.Extensions.Enrichers == nil {
 		return
 	}
-
-	// Wasm binary path comes from the enricher config. Command-only Wasm plugins
-	// must still declare an enricher config to specify the binary path.
-	if !hasEnricher {
-		return
-	}
-
 	ec := p.Manifest.Extensions.Enrichers
-	wasmPath := filepath.Join(p.Dir, ec.Wasm)
-	wasmBytes, err := os.ReadFile(wasmPath)
+	wasmBytes, err := os.ReadFile(filepath.Join(p.Dir, ec.Wasm))
 	if err != nil {
-		slox.Warn(s.ctx, "plugin wasm read failed", "plugin", name, "error", err)
-		s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		s.failPlugin(name, fmt.Errorf("cannot read its Wasm module %s (%w); build or reinstall the plugin, then reload it", ec.Wasm, err))
 		return
 	}
 
 	deps := plugin.HostAPIDeps{
-		ResourceEngine:   s.resourceSvc.Engine(),
-		WatchManager:     s.resourceSvc.WatchMgr(),
+		K8s:              k8sAPI(s.resourceSvc.Engine()),
 		LogStreamer:      s.appService.LogStreamer(),
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
-		On:               s.appService.On,
-		GetActiveContext: func() string {
-			for _, c := range s.appService.ClusterManager().ListContexts() {
-				if c.Status == cluster.StatusConnected {
-					return c.Name
-				}
-			}
-			return ""
-		},
+		Stores:           stores,
+		GetActiveContext: s.activeContext,
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
 	if err != nil {
-		slox.Warn(s.ctx, "plugin wasm init failed", "plugin", name, "error", err)
-		s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+		if !errors.Is(err, plugin.ErrABI) {
+			err = fmt.Errorf("its Wasm module failed to start: %w; the plugin's own log lines may say why. Update or rebuild the plugin, then reload it", err)
+		}
+		s.failPlugin(name, err)
 		return
 	}
+	s.mu.Lock()
 	s.runtimes[name] = rt
+	s.mu.Unlock()
+	rt.OnDegrade(func(reason string) {
+		s.registry.SetStatus(name, plugin.StatusErrored, reason)
+		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
+	})
 
+	refused := s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms)
 	for _, gvr := range ec.Gvrs {
-		existing := enricherReg.GetAll(gvr)
-		if len(existing) > 0 {
-			warn := fmt.Sprintf("enricher conflict on %s (multiple plugins enriching same GVR; last writer wins)", gvr)
-			p.ConflictWarnings = append(p.ConflictWarnings, warn)
-			slox.Warn(s.ctx, "plugin enricher GVR conflict", "plugin", name, "gvr", gvr)
+		if slices.Contains(refused, gvr) {
+			p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
+			continue
 		}
-		enricherReg.Register(gvr, &plugin.PluginEnricher{
-			Runtime:    rt,
-			GVR:        gvr,
-			PluginName: name,
-			Ctx:        s.ctx,
-			OnError: func(err error) {
-				s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
-				s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
-			},
-		})
+		enricherReg.Register(gvr, &plugin.PluginEnricher{Runtime: rt, GVR: gvr, PluginName: name, Ctx: s.ctx, OnLate: s.pushLate(gvr)})
 	}
 }
 
+// pushLate fills in old-list cells whose plugin output arrived after the
+// object went out (plugin.OldPathBudget): the object, enriched again by the
+// whole chain (cached outputs, so cheap), goes out as a MODIFIED event on the
+// old watch topics it belongs to, the way the watcher sends it.
+func (s *PluginService) pushLate(gvr string) func(contextName string, obj *unstructured.Unstructured) {
+	return func(contextName string, obj *unstructured.Unstructured) {
+		for _, e := range s.resourceSvc.EnricherRegistry().GetAll(gvr) {
+			_ = e.Enrich(contextName, obj)
+		}
+		unstructured.RemoveNestedField(obj.Object, "metadata", "managedFields")
+		ev := watcher.WatchEvent{Type: "MODIFIED", Object: obj.Object}
+		s.appService.Emit(fmt.Sprintf("watch:%s:%s:", contextName, gvr), ev)
+		if ns := obj.GetNamespace(); ns != "" {
+			s.appService.Emit(fmt.Sprintf("watch:%s:%s:%s", contextName, gvr, ns), ev)
+		}
+	}
+}
+
+// k8sAPI keeps a missing engine a nil interface, so the host API leaves the
+// k8s methods out instead of calling a nil engine.
+func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
+	if e == nil {
+		return nil
+	}
+	return e
+}
+
+// failPlugin auto-disables a plugin whose Wasm module cannot run: it keeps
+// its entry, errored with err as the one message the plugin page shows, and
+// contributes nothing (no descriptors, columns, tabs or enrichers), so a
+// plugin built for an older ABI never half-works. It stays that way until
+// it is reloaded.
+func (s *PluginService) failPlugin(name string, err error) {
+	dir, _ := s.dir(name)
+	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+}
+
+// listFailed keeps a plugin whose manifest or descriptors are refused in
+// the plugin list, errored with err as its message, so it never vanishes
+// without a trace, and logs it the way failPlugin does. It returns the name
+// it is listed under: the manifest's, or the directory's when another
+// plugin holds that name ("" when both are taken).
+func (s *PluginService) listFailed(reg *plugin.Registry, dir string, err error) string {
+	fp := plugin.Failed(dir, err)
+	if reg.RegisterFailed(fp) != nil {
+		fp.Manifest.Name = filepath.Base(dir)
+		if reg.RegisterFailed(fp) != nil {
+			fp.Manifest.Name = ""
+		}
+	}
+	name := fp.Manifest.Name
+	if name != "" {
+		s.mu.Lock()
+		s.pluginDirs[name] = dir
+		s.mu.Unlock()
+	}
+	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	return name
+}
+
+// registerDir loads and registers the plugin in dir. One that fails stays
+// listed (listFailed) and its directory stays watched, so fixing it reloads
+// it.
+func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
+	p, err := s.loader.LoadPlugin(dir)
+	if err == nil {
+		err = s.registry.Register(p, s.resourceSvc.Registry())
+	}
+	if err != nil {
+		if name := s.listFailed(s.registry, dir, err); name != "" && s.watcher != nil {
+			_ = s.watcher.Watch(name, dir)
+		}
+		s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
+		return nil, err
+	}
+	s.mu.Lock()
+	s.pluginDirs[p.Manifest.Name] = dir
+	s.mu.Unlock()
+	return p, nil
+}
+
+// activeContext is the cluster for Wasm calls that name none: commands and
+// events. InvokeCommand carries no context yet (audit H7), so this is the
+// first connected cluster.
+func (s *PluginService) activeContext() string {
+	for _, c := range s.appService.ClusterManager().ListContexts() {
+		if c.Status == cluster.StatusConnected {
+			return c.Name
+		}
+	}
+	return ""
+}
+
 // InvokeCommand dispatches a plugin command asynchronously.
-// Returns immediately; errors are emitted as plugin:error events.
+// Returns immediately; failures are logged and may degrade the plugin.
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
-	slox.Info(s.ctx, "[wasm-cmd] InvokeCommand called", "plugin", pluginName, "command", commandID)
 	if s.appService != nil && s.appService.config != nil {
 		var readOnly bool
 		s.appService.config.Read(func(c *config.Config) { readOnly = c.ReadOnly })
@@ -211,50 +424,68 @@ func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
 			return fmt.Errorf("app is in read-only mode")
 		}
 	}
-	rt, ok := s.runtimes[pluginName]
+	rt, ok := s.runtime(pluginName)
 	if !ok {
-		knownRuntimes := make([]string, 0, len(s.runtimes))
-		for k := range s.runtimes {
-			knownRuntimes = append(knownRuntimes, k)
-		}
-		slox.Warn(s.ctx, "[wasm-cmd] no runtime found", "plugin", pluginName, "known", knownRuntimes)
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	slox.Info(s.ctx, "[wasm-cmd] runtime found, dispatching goroutine", "plugin", pluginName, "command", commandID)
-	go func() {
-		if err := rt.CallCommand(commandID); err != nil {
-			slox.Warn(s.ctx, "[wasm-cmd] CallCommand error", "plugin", pluginName, "command", commandID, "error", err)
-			s.appService.Emit("plugin:error", map[string]string{"name": pluginName, "error": err.Error()})
-		} else {
-			slox.Info(s.ctx, "[wasm-cmd] CallCommand completed", "plugin", pluginName, "command", commandID)
-		}
-	}()
-	return nil
+	return rt.Command(s.activeContext(), commandID)
 }
 
 func (s *PluginService) Shutdown() error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	if s.watcher != nil {
 		s.watcher.Stop()
 	}
-	for name, st := range s.storages {
+	s.mu.Lock()
+	storages, runtimes := s.storages, s.runtimes
+	s.storages, s.runtimes = map[string]*plugin.PluginStorage{}, map[string]*plugin.WasmRuntime{}
+	s.mu.Unlock()
+	for name, st := range storages {
 		if err := st.Flush(); err != nil {
 			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
-	for name, rt := range s.runtimes {
-		if err := rt.Close(); err != nil {
-			slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
+	// Quitting never waits on a guest: calls in progress are stopped at once,
+	// and every plugin's plugin_destroy runs in parallel under one deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), pluginShutdownTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	for name, rt := range runtimes {
+		s.enrichment.RemovePlugin(name)
+		wg.Go(func() {
+			if err := rt.Abort(ctx); err != nil {
+				slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
+			}
+		})
+	}
+	wg.Wait()
+	// Again for what plugin_destroy wrote.
+	for name, st := range storages {
+		if err := st.Flush(); err != nil {
+			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
+	s.enrichment.Close()
 	return nil
 }
+
+// pluginShutdownTimeout bounds how long quitting waits for plugin_destroy of
+// all plugins together.
+const pluginShutdownTimeout = 2 * time.Second
 
 // ReloadPlugin performs a full unload-then-reload cycle for the named plugin.
 // Called by the PluginWatcher on file changes.
 func (s *PluginService) ReloadPlugin(name string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	return s.reloadLocked(name)
+}
+
+func (s *PluginService) reloadLocked(name string) error {
 	s.appService.Emit("plugin:reloading", map[string]string{"name": name})
 
-	dir, ok := s.pluginDirs[name]
+	dir, ok := s.dir(name)
 	if !ok {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
@@ -263,26 +494,18 @@ func (s *PluginService) ReloadPlugin(name string) error {
 		slox.Warn(s.ctx, "plugin unload failed during reload", "plugin", name, "error", err)
 	}
 
-	p, err := s.loader.LoadPlugin(dir)
+	p, err := s.registerDir(dir)
 	if err != nil {
-		slox.Warn(s.ctx, "plugin reload failed", "plugin", name, "error", err)
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
 		return err
 	}
-
-	if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-		slox.Warn(s.ctx, "plugin re-register failed", "plugin", name, "error", err)
-		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
-		return err
-	}
-
-	s.pluginDirs[name] = dir
 	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 
 	if s.watcher != nil {
-		_ = s.watcher.Watch(name, dir)
+		_ = s.watcher.Watch(p.Manifest.Name, dir)
 	}
 
+	s.columnsChanged(s.registry.ColumnGVRs(p.Manifest.Name))
 	s.appService.Emit("plugin:loaded", map[string]string{"name": name})
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
@@ -291,42 +514,49 @@ func (s *PluginService) ReloadPlugin(name string) error {
 // unloadPlugin removes a plugin's runtime and extension points.
 // If keepEntry is false (for reload), it removes the registry entry too.
 func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
-	if rt, ok := s.runtimes[name]; ok {
+	columnGVRs := s.registry.ColumnGVRs(name)
+	s.enrichment.RemovePlugin(name)
+
+	s.mu.Lock()
+	rt, hasRT := s.runtimes[name]
+	delete(s.runtimes, name)
+	st, hasST := s.storages[name]
+	dir, hasDir := s.pluginDirs[name]
+	s.mu.Unlock()
+
+	if hasRT {
 		if err := rt.Close(); err != nil {
 			slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
 		}
-		delete(s.runtimes, name)
 	}
-
-	if st, ok := s.storages[name]; ok {
+	if hasST {
 		if err := st.Flush(); err != nil {
 			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
-
-	if s.watcher != nil {
-		if dir, ok := s.pluginDirs[name]; ok {
-			s.watcher.Unwatch(dir)
-		}
+	if s.watcher != nil && hasDir {
+		s.watcher.Unwatch(dir)
 	}
 
 	if tr := s.resourceSvc.TemplateRegistry(); tr != nil {
 		tr.UnregisterPlugin(name)
 	}
 
-	if keepEntry {
-		s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
-	} else {
-		s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	if !keepEntry {
 		s.registry.Remove(name)
+		s.mu.Lock()
 		delete(s.pluginDirs, name)
+		s.mu.Unlock()
 	}
-
+	s.columnsChanged(columnGVRs)
 	return nil
 }
 
 // DisablePlugin deactivates a plugin without removing its registry entry.
 func (s *PluginService) DisablePlugin(name string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
@@ -350,10 +580,12 @@ func (s *PluginService) DisablePlugin(name string) error {
 
 // EnablePlugin reloads a disabled plugin's runtime and re-registers its extension points.
 func (s *PluginService) EnablePlugin(name string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
-	dir, ok := s.pluginDirs[name]
+	dir, ok := s.dir(name)
 	if !ok {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
@@ -370,22 +602,22 @@ func (s *PluginService) EnablePlugin(name string) error {
 
 	// Remove the disabled entry so Register won't see a duplicate.
 	s.registry.Remove(name)
+	s.mu.Lock()
+	delete(s.pluginDirs, name)
+	s.mu.Unlock()
 
-	p, err := s.loader.LoadPlugin(dir)
+	p, err := s.registerDir(dir)
 	if err != nil {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
-	}
-
-	if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-		return fmt.Errorf("re-registering plugin %q: %w", name, err)
 	}
 
 	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 
 	if s.watcher != nil {
-		_ = s.watcher.Watch(name, dir)
+		_ = s.watcher.Watch(p.Manifest.Name, dir)
 	}
 
+	s.columnsChanged(s.registry.ColumnGVRs(p.Manifest.Name))
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
 }
@@ -397,10 +629,12 @@ func (s *PluginService) ReloadPluginManual(name string) error {
 
 // UninstallPlugin removes the plugin directory and all associated data.
 func (s *PluginService) UninstallPlugin(name string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
-	dir, ok := s.pluginDirs[name]
+	dir, ok := s.dir(name)
 	if !ok {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
@@ -437,11 +671,13 @@ func (s *PluginService) EmitClusterEvent(eventName string, payload []byte) {
 		if info.Status != string(plugin.StatusActive) {
 			continue
 		}
-		rt, ok := s.runtimes[info.Name]
+		rt, ok := s.runtime(info.Name)
 		if !ok {
 			continue
 		}
+		s.mu.RLock()
 		perms, ok := s.pluginPerms[info.Name]
+		s.mu.RUnlock()
 		if !ok || !perms.AllowsEvents() {
 			continue
 		}
@@ -453,7 +689,7 @@ func (s *PluginService) EmitClusterEvent(eventName string, payload []byte) {
 
 // GetPluginStorageKey returns a storage value for the named plugin.
 func (s *PluginService) GetPluginStorageKey(pluginName, key string) (string, error) {
-	st, ok := s.storages[pluginName]
+	st, ok := s.storage(pluginName)
 	if !ok {
 		return "", fmt.Errorf("no storage for plugin %q", pluginName)
 	}
@@ -466,7 +702,7 @@ func (s *PluginService) GetPluginStorageKey(pluginName, key string) (string, err
 
 // SetPluginStorageKey sets a storage value for the named plugin.
 func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error {
-	st, ok := s.storages[pluginName]
+	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
@@ -476,7 +712,7 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
 func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
-	st, ok := s.storages[pluginName]
+	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
@@ -486,7 +722,7 @@ func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
 
 // ListPluginStorageKeys returns all storage keys for the named plugin.
 func (s *PluginService) ListPluginStorageKeys(pluginName string) ([]string, error) {
-	st, ok := s.storages[pluginName]
+	st, ok := s.storage(pluginName)
 	if !ok {
 		return nil, fmt.Errorf("no storage for plugin %q", pluginName)
 	}
@@ -571,7 +807,7 @@ func (s *PluginService) GetPluginMetricQueries(gvr string) []plugin.MetricQueryE
 }
 
 func (s *PluginService) GetPluginSettings(name string) (string, error) {
-	st, ok := s.storages[name]
+	st, ok := s.storage(name)
 	if !ok {
 		return "{}", nil
 	}
@@ -583,7 +819,7 @@ func (s *PluginService) GetPluginSettings(name string) (string, error) {
 }
 
 func (s *PluginService) SetPluginSettings(name string, settingsJSON string) error {
-	st, ok := s.storages[name]
+	st, ok := s.storage(name)
 	if !ok {
 		return fmt.Errorf("plugin %q not found", name)
 	}
@@ -637,6 +873,8 @@ func (s *PluginService) GetPluginSettingsSchema(name string) (string, error) {
 // or an OCI archive (.oci.tar / .oci.tar.gz). After installation, loads the plugin and
 // emits plugins:loaded.
 func (s *PluginService) InstallPlugin(path string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	if s.loader == nil {
 		return fmt.Errorf("plugin loader not initialized")
 	}
@@ -683,14 +921,10 @@ func (s *PluginService) InstallPlugin(path string) error {
 	}
 
 	if destDir != "" {
-		p, err := s.loader.LoadPlugin(destDir)
+		p, err := s.registerDir(destDir)
 		if err != nil {
 			return fmt.Errorf("loading plugin: %w", err)
 		}
-		if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-			return fmt.Errorf("registering plugin: %w", err)
-		}
-		s.pluginDirs[p.Manifest.Name] = destDir
 		s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 		if s.watcher != nil {
 			_ = s.watcher.Watch(p.Manifest.Name, destDir)
@@ -736,7 +970,7 @@ func (s *PluginService) findNewPluginDir() (string, error) {
 			continue
 		}
 		dir := filepath.Join(s.pluginsDir, e.Name())
-		if _, ok := s.pluginDirs[e.Name()]; !ok {
+		if _, ok := s.dir(e.Name()); !ok {
 			if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
 				return dir, nil
 			}

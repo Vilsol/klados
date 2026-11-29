@@ -47,7 +47,7 @@ func BenchmarkProjectPod(b *testing.B) {
 			b.ResetTimer()
 			i := 0
 			for b.Loop() {
-				p.Project("core.v1.pods", cols, objs[i%len(objs)])
+				p.Project("", "core.v1.pods", cols, objs[i%len(objs)])
 				i++
 			}
 		})

@@ -16,6 +16,9 @@ import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/serv
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
 import {preferencesStore} from "./preferences.svelte";
+import {experiments} from "./experiments.svelte";
+import {realtimeClient} from "$lib/realtime/index";
+import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
 
 const log = getLogger("cluster");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
@@ -61,6 +64,7 @@ class ClusterStore {
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private nsWatch: {ctx: string; unsub: () => void; unsubResync: () => void} | null = null;
+  private liveNs: LiveNamespaces | null = null;
 
   /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
   canMutate(): boolean {
@@ -273,6 +277,14 @@ class ClusterStore {
    * header dropdown. Idempotent for the already-watched context.
    */
   private async startNamespaceWatch(ctxName: string, force = false) {
+    if (experiments.newListEngine) {
+      if (!force && this.liveNs?.context === ctxName) return;
+      this.stopNamespaceWatch();
+      this.liveNs = new LiveNamespaces(realtimeClient(), ctxName, (names) => {
+        this.namespaces[ctxName] = names;
+      });
+      return;
+    }
     if (!force && this.nsWatch?.ctx === ctxName) return;
     this.stopNamespaceWatch();
 
@@ -309,6 +321,8 @@ class ClusterStore {
   }
 
   private stopNamespaceWatch() {
+    this.liveNs?.close();
+    this.liveNs = null;
     if (!this.nsWatch) return;
     const {ctx, unsub, unsubResync} = this.nsWatch;
     this.nsWatch = null;

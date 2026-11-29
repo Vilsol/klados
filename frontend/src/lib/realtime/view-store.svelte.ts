@@ -56,7 +56,7 @@ interface StaleWindow {
 const DEFAULT_MAX_WINDOW_ROWS = 500;
 const DEFAULT_VIEWPORT: Viewport = {first: 0, count: 50};
 
-function toViewQuery(q: ListQuery): ViewQueryInit {
+export function toViewQuery(q: ListQuery): ViewQueryInit {
   return {
     context: q.context,
     gvr: q.gvr,

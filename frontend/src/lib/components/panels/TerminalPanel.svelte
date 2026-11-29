@@ -19,6 +19,7 @@
     tabKind = "terminal",
     managedId,
     initialContainer = "",
+    followed = false,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -28,6 +29,8 @@
     tabKind?: PanelKind;
     managedId?: string;
     initialContainer?: string;
+    /** obj is kept current by a live watch; no polling and no cache lookups. */
+    followed?: boolean;
   } = $props();
 
   // ---- terminal-pending (volume browser) lifecycle ----
@@ -79,7 +82,7 @@
   let polledPod = $state<Pod | undefined>(undefined);
 
   $effect(() => {
-    if (tabKind !== "terminal-pending") return;
+    if (tabKind !== "terminal-pending" || followed) return;
     const _ctx = ctxName;
     const _ns = namespace;
     const _name = name;
@@ -107,7 +110,7 @@
   });
 
   const cachedPod = $derived<Pod | undefined>(
-    tabKind === "terminal-pending"
+    tabKind === "terminal-pending" && !followed
       ? (resourceCache.findByNamespaceName(ctxName, "core.v1.pods", namespace, name) as
           | Pod
           | undefined)
@@ -115,7 +118,7 @@
   );
 
   // Prefer the cache (live watch updates) when present; otherwise use the polled result.
-  const watchedPod = $derived<Pod | undefined>(cachedPod ?? polledPod);
+  const watchedPod = $derived<Pod | undefined>(followed ? obj : (cachedPod ?? polledPod));
 
   const phase = $derived<string>(watchedPod?.status?.phase ?? "Pending");
   const containerStatuses = $derived<ContainerStatus[]>(watchedPod?.status?.containerStatuses ?? []);

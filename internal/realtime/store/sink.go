@@ -54,7 +54,7 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	// current column set is not even queued. The committer repeats the check
 	// for objects that raced through.
 	if rv := obj.GetResourceVersion(); rv != "" {
-		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) {
+		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
 			return
 		}
 	}
@@ -105,7 +105,10 @@ func (s *sink) SetStatus(status realtime.Status) {
 		}
 		prev := st.status.State
 		t.setStatus(status)
-		if status.State != prev {
+		// A 403 is reported again even when the Store already was
+		// FORBIDDEN: after a permissions refresh forgot the mark, a Source
+		// restarted on the same Store may refuse straight away.
+		if status.State != prev || status.State == realtime.StateForbidden {
 			t.after = append(t.after, func() { go st.parent.storeStateChanged(st, status.State) })
 		}
 	})

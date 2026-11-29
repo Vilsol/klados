@@ -22,9 +22,10 @@ type ProjectorHarness struct {
 	// ChangeColumns changes the declared column set (a user column added or
 	// removed, a plugin loaded); each call must produce a different set.
 	ChangeColumns func()
-	// Reproject makes the Projector announce OnReproject for the GVR (an
-	// enricher's outside input changed); nil when it cannot be triggered.
-	Reproject func()
+	// Reproject makes the Projector announce OnReproject for the GVR in
+	// contextName (an enricher's outside input changed); nil when it cannot
+	// be triggered.
+	Reproject func(contextName string)
 	// ValidCEL compiles against pods; InvalidCEL does not; ExpensiveCEL
 	// compiles but exceeds the cost limit on Obj objects (or is refused at
 	// compile time for its cost).
@@ -54,7 +55,7 @@ func FakeProjectorHarness(*testing.T) ProjectorHarness {
 			flip.Store(!flip.Load())
 			p.SetColumns(ProjectorGVR, cols)
 		},
-		Reproject:    func() { p.Reproject(ProjectorGVR, nil) },
+		Reproject:    func(contextName string) { p.Reproject(contextName, ProjectorGVR, nil) },
 		ValidCEL:     "spec.n > 1",
 		InvalidCEL:   "does not compile",
 		ExpensiveCEL: "expensive",
@@ -180,7 +181,7 @@ func RunProjectorConformance(t *testing.T, newHarness func(*testing.T) Projector
 		release()
 		h.ChangeColumns()
 		for _, cols := range []*realtime.ColumnSet{with, h.Projector.Columns(gvr)} {
-			if cells := h.Projector.Project(gvr, cols, Obj("u", "ns", "web", "1", 3)); len(cells) != len(cols.IDs) {
+			if cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3)); len(cells) != len(cols.IDs) {
 				t.Fatalf("%d cells for %d ids", len(cells), len(cols.IDs))
 			}
 		}
@@ -200,7 +201,7 @@ func RunProjectorConformance(t *testing.T, newHarness func(*testing.T) Projector
 		cols := h.Projector.Columns(gvr)
 		done := make(chan realtime.Cell, 1)
 		go func() {
-			cells := h.Projector.Project(gvr, cols, Obj("u", "ns", "web", "1", 3))
+			cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3))
 			i, _ := cols.Index(id)
 			done <- cells[i]
 		}()
@@ -223,18 +224,18 @@ func RunProjectorConformance(t *testing.T, newHarness func(*testing.T) Projector
 		calls := 0
 		var cancel func()
 		mu.Lock()
-		cancel = h.Projector.OnReproject(func(g string, _ []realtime.ObjectKey) {
+		cancel = h.Projector.OnReproject(func(c, g string, _ []realtime.ObjectKey) {
 			mu.Lock()
 			defer mu.Unlock()
-			if g == gvr {
+			if c == "c" && g == gvr {
 				calls++
 				cancel()
 			}
 		})
 		mu.Unlock()
-		h.Reproject()
-		Eventually(t, "reprojection announced", func() bool { mu.Lock(); defer mu.Unlock(); return calls == 1 })
-		h.Reproject()
+		h.Reproject("c")
+		Eventually(t, "reprojection announced with its context", func() bool { mu.Lock(); defer mu.Unlock(); return calls == 1 })
+		h.Reproject("c")
 		Never(t, "a call after self-cancel", 30*time.Millisecond, func() bool { mu.Lock(); defer mu.Unlock(); return calls > 1 })
 	})
 }

@@ -39,6 +39,10 @@ export function SetContextualAutocomplete(enabled) {
     return configSvc.setContextualAutocomplete({ enabled }).then(() => undefined);
 }
 
+export function SetNewListEngine(enabled) {
+    return configSvc.setNewListEngine({ enabled }).then(() => undefined);
+}
+
 export function GetConfig() {
     return configSvc.getConfig({}).then((r) => fromJsonBytes(r.resultJson));
 }

@@ -94,27 +94,45 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 	backoff := r.opts.Backoff
 	for {
 		changed := r.conn.Changed(r.key.Context)
+		// A cycle runs on the connection it started with: a disconnect, a
+		// removed context or new credentials end it at once, so no list or
+		// watch keeps using a client built from the old rest.Config, and
+		// the next cycle asks the Connector again.
+		cycle, endCycle := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-changed:
+				endCycle()
+			case <-cycle.Done():
+			}
+		}()
 		start := time.Now()
 		h.cycle()
 		lw.reset()
-		err := refl.ListAndWatchWithContext(ctx)
+		err := refl.ListAndWatchWithContext(cycle)
+		failure, pollOnly := lw.failure(err)
+		if pollOnly && ctx.Err() == nil && !closed(changed) {
+			r.poll(cycle, lw, h)
+		}
+		endCycle()
 		if ctx.Err() != nil {
 			return
 		}
-		failure, pollOnly := lw.failure(err)
+		if closed(changed) {
+			backoff = r.opts.Backoff
+			continue
+		}
 		if pollOnly {
-			r.poll(ctx, lw, h)
-			return
+			continue
 		}
 		if time.Since(start) >= r.opts.ResetAfter {
 			backoff = r.opts.Backoff
 		}
-		var wake <-chan struct{}
+		wake := changed
 		switch {
 		case failure == nil:
 		case errors.Is(failure, ErrDisconnected):
 			h.set(realtime.StateDisconnected, "Cluster disconnected")
-			wake = changed
 		case apierrors.IsForbidden(failure):
 			// Not retried on a timer (section 5.5): only a reconnect, or the
 			// Store restarting the Source after a permissions refresh.
@@ -133,6 +151,9 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			case <-changed:
 			}
 			continue
+		case apierrors.IsResourceExpired(failure) || apierrors.IsGone(failure):
+			// The history moved past the watch: an ordinary relist, not an error.
+			h.set(realtime.StateRelisting, "")
 		default:
 			h.set(realtime.StateError, message(failure))
 			slox.Warn(ctx, "realtime source: list and watch failed", "key", r.key, "error", failure)
@@ -151,7 +172,17 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 	}
 }
 
-// poll serves a list-only API: list, Replace, wait, repeat (StatePolling).
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// poll serves a list-only API: list, Replace, wait, repeat (StatePolling),
+// until ctx (the cycle) ends.
 func (r *Reflector) poll(ctx context.Context, lw *listerWatcher, h *health) {
 	for {
 		lw.reset()
@@ -159,7 +190,11 @@ func (r *Reflector) poll(ctx context.Context, lw *listerWatcher, h *health) {
 			if ctx.Err() != nil {
 				return
 			}
-			h.set(realtime.StateError, message(err))
+			if errors.Is(err, ErrDisconnected) {
+				h.set(realtime.StateDisconnected, "Cluster disconnected")
+			} else {
+				h.set(realtime.StateError, message(err))
+			}
 		} else {
 			h.polled()
 		}
@@ -406,11 +441,20 @@ func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 		lw.fail(err)
 		return nil, err
 	}
+	// The reflector does not wait for a list it stopped, so one cut short by
+	// the end of a cycle must not write into the next cycle's snapshot.
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if opts.Continue == "" {
 		lw.sink.BeginReplace()
 		lw.h.begin()
 	}
-	meta, err := api.List(ctx, opts, lw.upsert)
+	meta, err := api.List(ctx, opts, func(u *unstructured.Unstructured) {
+		if ctx.Err() == nil {
+			lw.upsert(u)
+		}
+	})
 	if err != nil {
 		lw.fail(err)
 		return nil, err

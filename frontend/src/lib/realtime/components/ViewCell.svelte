@@ -17,12 +17,13 @@
 </script>
 
 <script lang="ts">
-  import type {Cell} from "../../../gen/klados/v1/realtime_pb";
+  import type {Cell, Row} from "../../../gen/klados/v1/realtime_pb";
   import {CellState} from "../../../gen/klados/v1/realtime_pb";
   import {formatAge} from "$lib/utils/age";
   import {cellState, cellStateLabel, cellText, cellTimeMs, containersCell, controllerCell, healthCell, type ControllerCell} from "../cells";
   import type {ViewColumn} from "../view-columns.svelte";
   import CellContainers from "./CellContainers.svelte";
+  import PluginCell, {type PluginCellStore} from "$lib/plugins/PluginCell.svelte";
 
   let {
     cell,
@@ -33,6 +34,7 @@
     onowner,
     ownerResolvable,
     onlogs,
+    pluginHost,
   }: {
     cell: Cell | undefined;
     column: ViewColumn;
@@ -44,6 +46,8 @@
     /** Whether the owner's kind maps to a GVR the list can open; owners that do not render as text. */
     ownerResolvable?: (ref: ControllerCell) => boolean;
     onlogs?: (container: string) => void;
+    /** What a plugin column's component needs besides the cell. */
+    pluginHost?: {row: Row; store: PluginCellStore; gvr: string; context: string};
   } = $props();
 
   const cs = $derived(cellState(cell));
@@ -62,6 +66,10 @@
     aria-label={cellStateLabel(cs)}
     data-cell-state={CellState[cs]}
   >{cs === CellState.ERROR ? "!" : cs === CellState.PENDING ? "…" : "—"}</span>
+{:else if column.renderType === "plugin"}
+  {#if column.plugin && pluginHost}
+    <PluginCell entry={column.plugin} {cell} {...pluginHost} />
+  {/if}
 {:else if column.renderType === "controlledBy"}
   {@const ref = controllerCell(cell)}
   {#if ref}

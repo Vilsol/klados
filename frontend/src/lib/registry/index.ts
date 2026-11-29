@@ -11,7 +11,7 @@ import {setRegistryLoaded} from "./loaded.svelte";
 
 type CstNode = Success["cst"];
 
-export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers";
+export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin";
 
 export type AlignType = "left" | "right" | "center";
 
@@ -358,6 +358,7 @@ export function evalExpr(expr: string, obj: Record<string, unknown>): unknown {
     spec: obj.spec ?? {},
     status: obj.status ?? {},
     type: obj.type ?? "",
+    plugins: obj.plugins ?? {},
   };
   try {
     return evaluate(resolved, ctx) ?? "";

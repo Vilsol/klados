@@ -64,6 +64,9 @@ var httpProbes = []probe{
 	{http.MethodGet, "/download/logs?context=c&namespace=n&pod=p", ""},
 	{http.MethodPost, "/save/logs?context=c&namespace=n&pod=p", ""},
 	{http.MethodPost, "/save/text?filename=x.log", "x"},
+	{http.MethodGet, "/download/view?format=json&query=%7B%7D", ""},
+	{http.MethodPost, "/save/view?format=json&query=%7B%7D", ""},
+	{http.MethodPost, "/bulk/delete", "{}"},
 }
 
 var wsPaths = []string{"/ws/logs/stream-1", "/ws/exec/session-1", "/websocket"}
@@ -263,6 +266,9 @@ func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
 		"/download/logs?context=c&namespace=n&pod=p": http.StatusServiceUnavailable,
 		"/save/logs?context=c&namespace=n&pod=p":     http.StatusServiceUnavailable,
 		"/save/text?filename=x.log":                  http.StatusNotImplemented,
+		"/download/view?format=json&query=%7B%7D":    http.StatusBadRequest,
+		"/save/view?format=json&query=%7B%7D":        http.StatusNotImplemented,
+		"/bulk/delete":                               http.StatusBadRequest,
 	}
 	for _, p := range httpProbes {
 		resp := doRequest(t, srv, p, header)

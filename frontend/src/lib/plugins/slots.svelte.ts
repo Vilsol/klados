@@ -9,6 +9,7 @@ import {
   GetPluginHeaderWidgets,
   GetPluginStatusBarWidgets,
   InvokeCommand,
+  ListPlugins,
 } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
 
@@ -16,6 +17,7 @@ const log = getLogger("plugins");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
 import type {PermsSummary} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
 import type {
+  PluginInfo,
   CommandEntry,
   ContextMenuEntry,
   DetailTabEntry,
@@ -29,6 +31,7 @@ import {streamingStore} from "$lib/stores/streaming.svelte.js";
 import {clusterStore} from "$lib/stores/cluster.svelte.js";
 import {createPluginContext} from "$lib/plugins/context.js";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
+import type {PluginContext} from "$lib/plugins/types/context.js";
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 
 export type {PermsSummary};
@@ -71,8 +74,15 @@ export interface RegisteredListColumn {
   pluginName: string;
   gvr: string;
   id: string;
+  /** The column's cell id on the server, `<pluginName>/<id>`; inputs are `<columnId>:<name>`. */
+  columnId: string;
   label: string;
   component: string;
+  expr: string;
+  sortExpr?: string;
+  inputs: Record<string, string>;
+  needsObject: boolean;
+  width?: number;
 }
 
 export interface RegisteredContextMenuItem {
@@ -103,6 +113,8 @@ class SlotRegistry {
   contextMenuItems = $state<RegisteredContextMenuItem[]>([]);
   headerWidgets = $state<RegisteredHeaderWidget[]>([]);
   statusBarWidgets = $state<RegisteredStatusBarWidget[]>([]);
+  perms = $state<Record<string, PermsSummary>>({});
+  readonly #contexts = new Map<string, Readonly<PluginContext>>();
 
   getDetailTabs(gvr: string): RegisteredDetailTab[] {
     return this.detailTabs.filter((t) => t.gvr === gvr);
@@ -132,6 +144,19 @@ class SlotRegistry {
     return this.statusBarWidgets;
   }
 
+  /** The plugin's context for a cluster, shared by every slot of that plugin there. */
+  pluginContext(pluginName: string, context: string): Readonly<PluginContext> {
+    const namespace = clusterStore.getSelectedNamespaces(context)[0] ?? "";
+    const perms = this.perms[pluginName] ?? {};
+    const key = `${pluginName}\0${context}\0${namespace}`;
+    let ctx = this.#contexts.get(key);
+    if (!ctx) {
+      ctx = buildPluginContext(pluginName, perms, context, namespace);
+      this.#contexts.set(key, ctx);
+    }
+    return ctx;
+  }
+
   registerCommand(cmd: RegisteredCommand): void {
     this.commands = [...this.commands, cmd];
   }
@@ -144,9 +169,21 @@ class SlotRegistry {
     this.contextMenuItems = this.contextMenuItems.filter((c) => c.pluginName !== pluginName);
     this.headerWidgets = this.headerWidgets.filter((w) => w.pluginName !== pluginName);
     this.statusBarWidgets = this.statusBarWidgets.filter((w) => w.pluginName !== pluginName);
+    this.#contexts.clear();
+  }
+
+  async #loadPerms(): Promise<void> {
+    try {
+      const plugins: PluginInfo[] = await ListPlugins();
+      this.perms = Object.fromEntries((plugins ?? []).map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
+      this.#contexts.clear();
+    } catch {
+      // Contexts fall back to no permissions.
+    }
   }
 
   async initFromBackend(): Promise<void> {
+    this.#loadPerms();
     try {
       const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets]: [
         DetailTabEntry[],
@@ -209,8 +246,14 @@ class SlotRegistry {
         pluginName: c.pluginName ?? "",
         gvr: c.gvr ?? "",
         id: c.id ?? "",
+        columnId: c.columnId ?? "",
         label: c.label ?? "",
         component: c.component ?? "",
+        expr: c.expr ?? "",
+        sortExpr: c.sortExpr || undefined,
+        inputs: c.inputs ?? {},
+        needsObject: c.needsObject ?? false,
+        width: c.width || undefined,
       }));
       this.contextMenuItems = (contextMenuItems ?? []).map((c) => ({
         pluginName: c.pluginName ?? "",
@@ -255,6 +298,11 @@ async function invokeComponentCommand(pluginName: string, component: string, per
 }
 
 function buildCommandContext(pluginName: string, perms: PermsSummary) {
+  const ctx = clusterStore.activeContext ?? "";
+  return buildPluginContext(pluginName, perms, ctx, clusterStore.getSelectedNamespaces(ctx)[0] ?? "");
+}
+
+function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string, namespace: string) {
   const manifest = {
     schemaVersion: 1 as const,
     name: pluginName,
@@ -269,11 +317,10 @@ function buildCommandContext(pluginName: string, perms: PermsSummary) {
       events: perms.events || undefined,
     },
   };
-  const ctx = clusterStore.activeContext ?? "";
   return createPluginContext(manifest as unknown as PluginManifest, {
     clusterName: ctx,
     clusterVersion: "",
-    namespace: clusterStore.getSelectedNamespaces(ctx)[0] ?? "",
+    namespace,
     listResources: (g, n) => ListResources(ctx, g, n ?? ""),
     getResource: (g, n, name) => GetResource(ctx, g, n, name),
   });

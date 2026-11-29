@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -14,8 +15,10 @@ const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
 
 // strip removes what a Store never keeps (section 5.3): managedFields, the
 // last-applied annotation, Secret values and ConfigMap binary values. Key
-// names stay so lists can still count them.
-func strip(gvr string, obj map[string]any) {
+// names stay so lists can still count them. Whether an object is a Secret is
+// decided by its own apiVersion and kind, as the API server sent them, or by
+// the Store's resource in any version, never by how the request spelled it.
+func strip(gr schema.GroupResource, obj map[string]any) {
 	if meta, ok := obj["metadata"].(map[string]any); ok {
 		delete(meta, "managedFields")
 		if ann, ok := meta["annotations"].(map[string]any); ok {
@@ -25,13 +28,23 @@ func strip(gvr string, obj map[string]any) {
 			}
 		}
 	}
-	switch gvr {
-	case "core.v1.secrets":
+	if is(gr, obj, "secrets", "Secret") {
 		blank(obj, "data")
 		blank(obj, "stringData")
-	case "core.v1.configmaps":
+	}
+	if is(gr, obj, "configmaps", "ConfigMap") {
 		blank(obj, "binaryData")
 	}
+}
+
+// is reports whether obj is the core-group kind, served as resource.
+func is(gr schema.GroupResource, obj map[string]any, resource, kind string) bool {
+	if gr.Group == "" && gr.Resource == resource {
+		return true
+	}
+	apiVersion, _ := obj["apiVersion"].(string)
+	k, _ := obj["kind"].(string)
+	return k == kind && !strings.Contains(apiVersion, "/")
 }
 
 func blank(obj map[string]any, field string) {
@@ -179,15 +192,15 @@ func (in *interner) identity(rec *realtime.Record, obj map[string]any) {
 // build turns an object the Store now owns into a Record against cols: strip,
 // serialise the stripped object (before the Projector's enrichers write into
 // it), then project.
-func build(gvr string, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, in *interner) *realtime.Record {
-	strip(gvr, obj.Object)
+func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, in *interner) *realtime.Record {
+	strip(gr, obj.Object)
 	raw, err := json.Marshal(obj.Object)
 	if err != nil {
 		raw = nil
 	}
 	rec := &realtime.Record{Columns: cols, Object: raw}
 	in.identity(rec, obj.Object)
-	rec.Cells = in.cells(proj.Project(gvr, cols, obj))
+	rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj))
 	return rec
 }
 

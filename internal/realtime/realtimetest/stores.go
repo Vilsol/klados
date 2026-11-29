@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -45,9 +46,9 @@ func NewRefStores(deps StoresDeps) *RefStores {
 		coverages: map[*refCoverage]struct{}{},
 	}
 	s.cancels = append(s.cancels,
-		deps.Projector.OnColumnsChanged(func(gvr string) { go s.backfill(gvr, nil) }),
-		deps.Projector.OnReproject(func(gvr string, keys []realtime.ObjectKey) {
-			go s.backfill(gvr, keys)
+		deps.Projector.OnColumnsChanged(func(gvr string) { go s.backfill("", gvr, nil) }),
+		deps.Projector.OnReproject(func(contextName, gvr string, keys []realtime.ObjectKey) {
+			go s.backfill(contextName, gvr, keys)
 		}),
 		deps.Info.OnChange(func(ctx string) { go s.reresolve(func(c *refCoverage) bool { return c.scope.Context == ctx }) }),
 	)
@@ -62,9 +63,16 @@ func (s *RefStores) Close() {
 	}
 }
 
+// validGVR accepts the one spelling of a resource: group ("core" for the
+// empty group), version and resource in lowercase DNS syntax.
 func validGVR(gvr string) bool {
-	parts := strings.Split(gvr, ".")
-	return len(parts) >= 3 && !slices.Contains(parts, "")
+	i := strings.LastIndexByte(gvr, '.')
+	if i < 0 {
+		return false
+	}
+	j := strings.LastIndexByte(gvr[:i], '.')
+	return j >= 0 && len(validation.IsDNS1123Subdomain(gvr[:j])) == 0 &&
+		len(validation.IsDNS1123Label(gvr[j+1:i])) == 0 && len(validation.IsDNS1123Label(gvr[i+1:])) == 0
 }
 
 func (s *RefStores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), error) {
@@ -178,11 +186,11 @@ func (s *RefStores) clusterForbidden(key realtime.SourceKey) {
 	go s.reresolve(func(c *refCoverage) bool { return c.uses(key) })
 }
 
-func (s *RefStores) backfill(gvr string, keys []realtime.ObjectKey) {
+func (s *RefStores) backfill(contextName, gvr string, keys []realtime.ObjectKey) {
 	s.mu.Lock()
 	var list []*refStore
 	for k, st := range s.stores {
-		if k.GVR == gvr {
+		if k.GVR == gvr && (contextName == "" || k.Context == contextName) {
 			list = append(list, st)
 		}
 	}
@@ -206,7 +214,7 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	access := s.deps.Info.ListAccess(sc.Context, sc.GVR)
 	s.mu.Lock()
-	if s.denied[sc.Context+"/"+sc.GVR] {
+	if s.denied[sc.Context+"/"+sc.GVR] || access.ClusterWideDenied {
 		access.Known, access.ClusterWide = true, false
 	}
 	s.mu.Unlock()
@@ -218,7 +226,8 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 		if clusterWide {
 			return []realtime.SourceKey{key("")}, nil, "", realtime.Status{}
 		}
-		for _, ns := range access.Namespaces {
+		allowed := slices.Compact(slices.Sorted(slices.Values(access.Namespaces)))
+		for _, ns := range allowed[:min(len(allowed), realtime.MaxNamespacedStores)] {
 			keys = append(keys, key(ns))
 		}
 		if len(keys) == 0 {
@@ -243,6 +252,9 @@ func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, 
 	}
 	if len(allowed) > realtime.NamespacedSourceLimit && clusterWide {
 		return []realtime.SourceKey{key("")}, allowed, partial, realtime.Status{}
+	}
+	if len(allowed) > realtime.MaxNamespacedStores {
+		allowed, partial = allowed[:realtime.MaxNamespacedStores], "Some selected namespaces are not listed (at most MaxNamespacedStores without cluster-wide list permission)"
 	}
 	for _, ns := range allowed {
 		keys = append(keys, key(ns))
@@ -468,7 +480,7 @@ func (st *refStore) project(raw []byte) *realtime.Record {
 	for _, ref := range obj.GetOwnerReferences() {
 		rec.OwnerUIDs = append(rec.OwnerUIDs, string(ref.UID))
 	}
-	rec.Cells = st.parent.deps.Projector.Project(st.key.GVR, cols, &obj)
+	rec.Cells = st.parent.deps.Projector.Project(st.key.Context, st.key.GVR, cols, &obj)
 	return rec
 }
 

@@ -12,6 +12,9 @@ buf = "1.73.0"
 "go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
 "go:connectrpc.com/connect/v2/cmd/protoc-gen-connect-go" = "2.0.2"
 "npm:@bufbuild/protoc-gen-es" = "2.17.0"
+# Only for `mise run e2e:browser`; kept out of package.json so the Nix
+# pnpm hash does not change.
+"npm:playwright-core" = "1.63.0"
 "aqua:tinygo-org/tinygo" = "latest"
 pnpm = "10.33.0"
 go = "1.26.11"
@@ -31,6 +34,47 @@ run = "buf generate"
 [tasks."install:frontend"]
 description = "Install pnpm workspace dependencies exactly as locked"
 run = "pnpm install --frozen-lockfile"
+
+# Not part of the gate: drives the whole realtime engine with a synthetic
+# cluster over HTTP and prints memory, sync, churn CPU and latency figures
+# (docs/REALTIME_REDESIGN.md, section 14.2). About 3 minutes in all: 30 s at
+# 100k pods, 40 s for 1M under the default 1 GiB budget (which refuses it as
+# TOO_LARGE), 90 s for 1M in rows-only mode under 2 GiB; up to 4 GB of memory.
+[tasks."load:realtime"]
+description = "Realtime engine load test at 100k and 1M pods (about 3 minutes, not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = [
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=100000",
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000",
+  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000 -budget=2147483648",
+]
+
+# Not part of the gate: drives the real UI in headless Chromium against
+# `klados serve --fake-cluster` (e2e/browser.mjs). Every server and the
+# browser get a throwaway HOME and XDG dirs; no real cluster or display is
+# used. Uses playwright-core from the tool pin above and a system `chromium`
+# when there is one (Playwright's own build does not run on NixOS); override
+# with KLADOS_E2E_CHROMIUM. Extra arguments go to the script, e.g.
+# `mise run e2e:browser -- --group plugins`.
+[tasks."e2e:browser"]
+description = "Browser end-to-end checks against a fake 100k-pod cluster (not in ci)"
+depends = ["generate:proto", "install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+(cd frontend && pnpm build)
+work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+go build -tags headless -o "$work/klados" .
+(cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
+  go build -buildmode=c-shared -o "$work/guest.wasm" .)
+mkdir "$work/home"
+env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TMPDIR="$work" \
+  NODE_PATH="$(mise where npm:playwright-core)/node_modules" \
+  PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
+  KLADOS_E2E_CHROMIUM="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}" \
+  node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" "$@"
+'''
 
 # The CI gate. `mise run ci` runs every check that .github/workflows/ci.yml
 # runs; each step there calls one of the ci:* tasks below. Add

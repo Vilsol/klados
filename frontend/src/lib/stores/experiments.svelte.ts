@@ -1,7 +1,10 @@
-// Opt-in engines that are not ready to replace what they shadow. Kept in
-// localStorage because the server config has no field for them yet; the
-// desktop shell serves each launch from a new loopback port, so there a
-// setting lasts until the app restarts.
+// Opt-in engines that are not ready to replace what they shadow. The value
+// of record is the server config field experimental.newListEngine, which
+// survives the desktop shell's new loopback port on every launch;
+// localStorage mirrors it so the first paint (and a pop-out window) already
+// knows it before the config arrives.
+
+import {GetConfig, SetNewListEngine} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 
 const NEW_LIST_ENGINE_KEY = "klados:experiments:newListEngine";
 
@@ -21,17 +24,36 @@ function write(key: string, on: boolean): void {
       globalThis.localStorage?.removeItem(key);
     }
   } catch {
-    // storage unavailable: the setting lasts for this page only
+    // storage unavailable: the config still holds it
   }
 }
 
+interface ExperimentalConfig {
+  experimental?: {newListEngine?: unknown} | null;
+}
+
 class Experiments {
-  /** Resource lists on the realtime Session (ViewStore) instead of ResourceStore. */
+  /** Resource lists and every live consumer on the realtime Session instead of ResourceStore. */
   newListEngine = $state(read(NEW_LIST_ENGINE_KEY));
+
+  /** Adopts the server config's value; call before anything opens lists or watches. */
+  async load(): Promise<void> {
+    try {
+      const cfg = (await GetConfig()) as ExperimentalConfig | null;
+      const on = cfg?.experimental?.newListEngine;
+      if (typeof on === "boolean") {
+        this.newListEngine = on;
+        write(NEW_LIST_ENGINE_KEY, on);
+      }
+    } catch {
+      // keep the mirrored value
+    }
+  }
 
   setNewListEngine(on: boolean): void {
     this.newListEngine = on;
     write(NEW_LIST_ENGINE_KEY, on);
+    SetNewListEngine(on).catch(() => undefined);
   }
 }
 

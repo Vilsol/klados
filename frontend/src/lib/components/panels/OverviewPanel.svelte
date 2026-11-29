@@ -16,6 +16,7 @@
   import PortForwardDialog from "$lib/components/PortForwardDialog.svelte";
   import ContainerSections from "./ContainerSections.svelte";
   import type {KubernetesResource} from "$lib/types";
+  import {liveDetail} from "$lib/realtime/live-detail";
 
   let {
     obj,
@@ -42,9 +43,10 @@
   } = $props();
 
   const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
+  const live = liveDetail();
 
   function getRawValue(expr: string): string {
-    const raw = evalExpr(expr, obj);
+    const raw = live ? live.overview(expr) : evalExpr(expr, obj);
     if (raw === null || raw === undefined) {
       return "";
     }
@@ -52,7 +54,7 @@
   }
 
   function renderValue(expr: string, renderType: string): string {
-    const raw = evalExpr(expr, obj);
+    const raw = live ? live.overview(expr) : evalExpr(expr, obj);
     if (renderType === "age" && raw) {
       return formatAge(String(raw));
     }

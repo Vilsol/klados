@@ -2,43 +2,47 @@
 
 package sdk
 
-import "unsafe"
+import (
+	"runtime"
 
-// Standard Go WASI exports using //go:wasmexport (Go 1.24+).
+	"github.com/Vilsol/klados-plugin-sdk/internal"
+)
 
-var guestHeap [2 << 20]byte
-var guestHeapPtr uintptr
+//go:wasmexport plugin_abi_version
+func pluginABIVersion() int32 { return abiVersion }
 
 //go:wasmexport plugin_init
-func PluginInit() int32 {
-	guestHeapPtr = uintptr(unsafe.Pointer(&guestHeap[0]))
-	return 0
-}
+func pluginInit() int32 { return dispatchInit() }
 
 //go:wasmexport plugin_destroy
-func PluginDestroy() {}
+func pluginDestroy() {}
 
 //go:wasmexport plugin_alloc
-func PluginAlloc(size uint32) uint32 {
-	ptr := uint32(guestHeapPtr)
-	guestHeapPtr += uintptr(size)
-	return ptr
-}
+func pluginAlloc(size uint32) uint32 { return internal.Alloc(size) }
 
 //go:wasmexport plugin_free
-func PluginFree(_, _ uint32) {}
+func pluginFree(ptr, size uint32) { internal.Free(ptr, size) }
 
 //go:wasmexport plugin_enrich
-func PluginEnrich(gvrPtr, gvrLen, objPtr, objLen uint32) uint64 {
-	return EnrichDispatch(PluginAlloc, gvrPtr, gvrLen, objPtr, objLen)
+func pluginEnrich(ptr, length uint32) uint64 {
+	defer yield()
+	return dispatchEnrich(ptr, length)
 }
 
 //go:wasmexport plugin_on_event
-func PluginOnEvent(typePtr, typeLen, payloadPtr, payloadLen uint32) {
-	DispatchOnEvent(typePtr, typeLen, payloadPtr, payloadLen)
+func pluginOnEvent(ptr, length uint32) {
+	defer yield()
+	dispatchEvent(ptr, length)
 }
 
 //go:wasmexport plugin_command
-func PluginCommand(idPtr, idLen uint32) {
-	DispatchCommand(idPtr, idLen)
+func pluginCommand(ptr, length uint32) {
+	defer yield()
+	dispatchCommand(ptr, length)
 }
+
+// yield lets the runtime's background goroutines, the garbage collector's
+// mark workers among them, run before an export returns. A reactor's
+// goroutines only run while an export executes, so without it a collection
+// that has started may never finish and the heap grows to the memory limit.
+func yield() { runtime.Gosched() }

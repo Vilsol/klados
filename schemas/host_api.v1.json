@@ -11,6 +11,7 @@
       "required": ["gvr"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" }
       }
@@ -31,6 +32,7 @@
       "required": ["gvr", "namespace", "name"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "name": { "type": "string" }
@@ -172,6 +174,76 @@
       "additionalProperties": false,
       "properties": {
         "event": { "type": "string" }
+      }
+    },
+    "K8sWatchRequest": {
+      "type": "object",
+      "required": ["gvr"],
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
+        "gvr": { "type": "string" },
+        "namespace": { "type": "string", "description": "Empty for all namespaces" }
+      }
+    },
+    "K8sWatchResponse": {
+      "type": "object",
+      "required": ["watchId"],
+      "additionalProperties": false,
+      "properties": {
+        "watchId": { "type": "integer", "description": "Deliveries arrive through plugin_on_event as event k8s.watch with a WatchEvent payload" }
+      }
+    },
+    "K8sUnwatchRequest": {
+      "type": "object",
+      "required": ["watchId"],
+      "additionalProperties": false,
+      "properties": {
+        "watchId": { "type": "integer" }
+      }
+    },
+    "WatchEvent": {
+      "type": "object",
+      "required": ["watchId", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "watchId": { "type": "integer" },
+        "type": { "type": "string", "enum": ["SNAPSHOT_BEGIN", "SNAPSHOT_END", "ADDED", "MODIFIED", "DELETED"] },
+        "uid": { "type": "string" },
+        "namespace": { "type": "string" },
+        "name": { "type": "string" },
+        "object": { "type": "object", "description": "The stripped object; absent for DELETED" }
+      }
+    },
+    "EnrichRequest": {
+      "type": "object",
+      "description": "The input of plugin_enrich(ptr, len) -> (ptr << 32 | len). The result is any small JSON value, stored as plugins.<pluginKey>",
+      "required": ["context", "gvr", "object"],
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string" },
+        "gvr": { "type": "string" },
+        "object": { "type": "object" }
+      }
+    },
+    "EventEnvelope": {
+      "type": "object",
+      "description": "The input of plugin_on_event(ptr, len)",
+      "required": ["event", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "event": { "type": "string" },
+        "payload": {}
+      }
+    },
+    "CommandRequest": {
+      "type": "object",
+      "description": "The input of plugin_command(ptr, len)",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "context": { "type": "string" }
       }
     },
     "ErrorResponse": {

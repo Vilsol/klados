@@ -2,7 +2,7 @@
   let { resource }: { resource: Record<string, any> } = $props()
 
   const count = $derived<number>(
-    resource?.status?.taintCount ?? resource?.spec?.taints?.length ?? 0
+    resource?.plugins?.nodeAnnotator?.taintCount ?? resource?.spec?.taints?.length ?? 0
   )
 </script>
 

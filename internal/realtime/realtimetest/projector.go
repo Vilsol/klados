@@ -25,7 +25,8 @@ const EnricherField = "kladosInjected"
 // DefineCEL, and an unregistered expression does not compile; any other id
 // is unknown and Require leaves it out. The cell "gen" holds the
 // Projector's generation (Reproject bumps it), so tests can see a
-// reprojection.
+// reprojection; the cell "context" holds the context name Project was
+// called with.
 type Projector struct {
 	mu      sync.Mutex
 	base    map[string][]string
@@ -43,8 +44,8 @@ type Projector struct {
 }
 
 type reprojectEvent struct {
-	gvr  string
-	keys []realtime.ObjectKey
+	context, gvr string
+	keys         []realtime.ObjectKey
 }
 
 func NewProjector() *Projector {
@@ -111,10 +112,10 @@ func (p *Projector) Gate(uid string) (open func()) {
 }
 
 // Reproject bumps the generation and announces that keys (nil for all) of
-// gvr are out of date.
-func (p *Projector) Reproject(gvr string, keys []realtime.ObjectKey) {
+// gvr in contextName (every context when empty) are out of date.
+func (p *Projector) Reproject(contextName, gvr string, keys []realtime.ObjectKey) {
 	p.gen.Add(1)
-	p.reproject.Publish(reprojectEvent{gvr: gvr, keys: keys})
+	p.reproject.Publish(reprojectEvent{context: contextName, gvr: gvr, keys: keys})
 }
 
 func (p *Projector) Generation() int64 { return p.gen.Load() }
@@ -184,7 +185,7 @@ func (p *Projector) Columns(gvr string) *realtime.ColumnSet {
 	return p.sets[gvr]
 }
 
-func (p *Projector) Project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 	p.calls.Add(1)
 	p.mu.Lock()
 	gate := p.gates[string(obj.GetUID())]
@@ -195,14 +196,17 @@ func (p *Projector) Project(gvr string, cols *realtime.ColumnSet, obj *unstructu
 	_ = unstructured.SetNestedField(obj.Object, "yes", "status", EnricherField)
 	cells := make([]realtime.Cell, len(cols.IDs))
 	for i, id := range cols.IDs {
-		cells[i] = p.eval(id, obj)
+		cells[i] = p.eval(contextName, id, obj)
 	}
 	return cells
 }
 
-func (p *Projector) eval(id string, obj *unstructured.Unstructured) realtime.Cell {
-	if id == "gen" {
+func (p *Projector) eval(contextName, id string, obj *unstructured.Unstructured) realtime.Cell {
+	switch id {
+	case "gen":
 		return realtime.IntCell(p.gen.Load())
+	case "context":
+		return realtime.StringCell(contextName)
 	}
 	if expr, ok := strings.CutPrefix(id, "cel:"); ok {
 		p.mu.Lock()
@@ -277,6 +281,6 @@ func (p *Projector) OnColumnsChanged(fn func(gvr string)) func() {
 	return p.columns.Subscribe(fn)
 }
 
-func (p *Projector) OnReproject(fn func(gvr string, keys []realtime.ObjectKey)) func() {
-	return p.reproject.Subscribe(func(e reprojectEvent) { fn(e.gvr, e.keys) })
+func (p *Projector) OnReproject(fn func(contextName, gvr string, keys []realtime.ObjectKey)) func() {
+	return p.reproject.Subscribe(func(e reprojectEvent) { fn(e.context, e.gvr, e.keys) })
 }

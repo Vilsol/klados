@@ -109,7 +109,7 @@
         },
         "listColumns": {
           "type": "array",
-          "items": { "$ref": "#/$defs/ComponentRef" }
+          "items": { "$ref": "#/$defs/ListColumn" }
         },
         "contextMenu": {
           "type": "array",
@@ -171,7 +171,7 @@
         "gvrs": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "GVR strings this enricher handles (dot-separated format)"
+          "description": "GVRs this enricher handles (dot-separated format). The host calls it asynchronously for every object of each GVR the plugin holds get permission on (others are refused) and stores the output as plugins.<pluginKey> next to the object"
         }
       }
     },
@@ -220,6 +220,26 @@
         "label": { "type": "string" },
         "gvr": { "type": "string", "description": "GVR filter (omit for global slots)" },
         "component": { "type": "string", "description": "Relative path to the Svelte component JS bundle" }
+      }
+    },
+    "ListColumn": {
+      "type": "object",
+      "required": ["id", "label", "gvr", "component"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$", "description": "Unique within the plugin; the list column's id is <pluginName>/<id>" },
+        "label": { "type": "string", "description": "Column header" },
+        "gvr": { "type": "string", "description": "GVR the column is shown for (dot-separated format)" },
+        "component": { "type": "string", "description": "Relative path to the Svelte component JS bundle; it receives {value, inputs, ref, ctx}" },
+        "expr": { "type": "string", "description": "CEL expression for the cell value, evaluated on the server against the object and the plugins variable. Defaults to plugins.<pluginKey>, the plugin's whole enricher output" },
+        "sortExpr": { "type": "string", "description": "CEL expression the column sorts by; defaults to expr" },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Extra named CEL expressions the component receives as inputs.<name>"
+        },
+        "needsObject": { "type": "boolean", "description": "Fetch the full object for visible rows only and pass it as the object prop. Costs a fetch per visible row; prefer expr and inputs" },
+        "width": { "type": "integer", "minimum": 20, "description": "Default width in pixels" }
       }
     },
     "SettingsDeclaration": {

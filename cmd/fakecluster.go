@@ -1,0 +1,139 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/Vilsol/slox"
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+)
+
+// FakeContext is the only context klados sees with --fake-cluster.
+const FakeContext = "FAKE-synthetic-cluster"
+
+// fakeClusterSpec is --fake-cluster. It is a flag only, never read from
+// config or the environment, and needs an explicit size, so it cannot be on
+// by accident.
+var fakeClusterSpec string
+
+// fakeClusterState is --fake-cluster-state: a directory that keeps config
+// and state across runs, so tests can restart with the same settings.
+var fakeClusterState string
+
+const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
+	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history). ` +
+	`Config and state go to a temporary directory and no real cluster is reachable`
+
+const fakeClusterStateUsage = `with --fake-cluster: keep config, state, data and cache in this directory ` +
+	`instead of a temporary one, and leave the new list engine setting as it is`
+
+// startFakeCluster runs a synthetic API server on loopback and points this
+// process at it alone: KUBECONFIG names only its context, and config and
+// session state move to a fresh temporary directory, so the user's
+// kubeconfigs, extra kubeconfig paths and settings are never read or
+// written. With --fake-cluster-state that directory is used and kept
+// instead. It must run before config.Load.
+func startFakeCluster(ctx context.Context) (stop func(), err error) {
+	spec, err := synthetic.ParseSpec(fakeClusterSpec)
+	if err != nil {
+		return nil, err
+	}
+	dir, cleanup := fakeClusterState, func() {}
+	if dir == "" {
+		if dir, err = os.MkdirTemp("", "klados-fake-cluster-"); err != nil {
+			return nil, err
+		}
+		cleanup = func() { _ = os.RemoveAll(dir) }
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	for key, sub := range map[string]string{
+		"XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
+	} {
+		if err := os.Setenv(key, filepath.Join(dir, sub)); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
+	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
+	xdg.Reload()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	c := synthetic.New(spec)
+	srv := &http.Server{Handler: fakeClusterHandler(c), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slox.Error(ctx, "fake cluster API server failed", "error", err)
+		}
+	}()
+	churnCtx, cancelChurn := context.WithCancel(ctx)
+	c.Start(churnCtx)
+	stop = func() {
+		cancelChurn()
+		_ = srv.Close()
+		cleanup()
+	}
+
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, "http://"+ln.Addr().String()); err != nil {
+		stop()
+		return nil, err
+	}
+	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
+		stop()
+		return nil, err
+	}
+	if fakeClusterState == "" {
+		cfg, err := config.Load()
+		if err == nil {
+			err = cfg.SetNewListEngine(true)
+		}
+		if err != nil {
+			stop()
+			return nil, fmt.Errorf("fake cluster config: %w", err)
+		}
+	}
+	slox.Warn(ctx, "FAKE CLUSTER: serving synthetic objects; your kubeconfigs and settings are not used",
+		"context", FakeContext, "objects", spec.String(), "api", "http://"+ln.Addr().String(), "dir", dir)
+	return stop, nil
+}
+
+// fakeClusterHandler is the fake API server plus POST
+// /klados-fake/{update,delete,create}?gvr=&index=, which change the
+// synthetic objects at the source for tests.
+func fakeClusterHandler(c *synthetic.Cluster) http.Handler {
+	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "create": c.Create}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /klados-fake/{op}", func(w http.ResponseWriter, r *http.Request) {
+		op, ok := ops[r.PathValue("op")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		index, err := strconv.Atoi(r.URL.Query().Get("index"))
+		if err == nil {
+			err = op(r.URL.Query().Get("gvr"), index)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("/", c.Handler())
+	return mux
+}

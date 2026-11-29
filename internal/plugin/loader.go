@@ -3,6 +3,7 @@ package plugin
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/blang/semver/v4"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
@@ -49,8 +52,41 @@ func NewLoader(pluginsDir string) (*Loader, error) {
 	return &Loader{pluginsDir: pluginsDir, schema: schema}, nil
 }
 
+// LoadError is a plugin directory that failed to load.
+type LoadError struct {
+	Dir string
+	Err error
+}
+
+func (e *LoadError) Error() string { return fmt.Sprintf("plugin %s: %v", filepath.Base(e.Dir), e.Err) }
+func (e *LoadError) Unwrap() error { return e.Err }
+
+// Failed is the entry a plugin that cannot load keeps in the plugin list:
+// errored with err, contributing nothing. Its name, version and display
+// name come from manifest.json when that much of it parses, else the name
+// is the directory's.
+func Failed(dir string, err error) *LoadedPlugin {
+	m := &types.ManifestV1Json{Name: filepath.Base(dir)}
+	if data, rerr := os.ReadFile(filepath.Join(dir, "manifest.json")); rerr == nil {
+		var id struct {
+			Name        string  `json:"name"`
+			Version     string  `json:"version"`
+			DisplayName string  `json:"displayName"`
+			Description *string `json:"description"`
+		}
+		if json.Unmarshal(data, &id) == nil {
+			if id.Name != "" {
+				m.Name = id.Name
+			}
+			m.Version, m.DisplayName, m.Description = id.Version, id.DisplayName, id.Description
+		}
+	}
+	return &LoadedPlugin{Dir: dir, Manifest: m, Status: StatusErrored, ErrorMessage: err.Error()}
+}
+
 // Load scans pluginsDir and loads all valid plugins. Returns partial results
-// alongside any per-plugin errors so callers can warn without aborting.
+// alongside any per-plugin errors (*LoadError) so callers can warn without
+// aborting.
 func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 	entries, err := os.ReadDir(l.pluginsDir)
 	if os.IsNotExist(err) {
@@ -70,7 +106,7 @@ func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 		dir := filepath.Join(l.pluginsDir, entry.Name())
 		p, err := l.loadPlugin(dir)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("plugin %s: %w", entry.Name(), err))
+			errs = append(errs, &LoadError{Dir: dir, Err: err})
 			continue
 		}
 		plugins = append(plugins, p)
@@ -95,7 +131,7 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 		return nil, fmt.Errorf("parsing manifest.json: %w", err)
 	}
 	if err := l.schema.Validate(raw); err != nil {
-		return nil, fmt.Errorf("validating manifest.json: %w", err)
+		return nil, fmt.Errorf("invalid manifest.json: %s; update the plugin or fix its manifest, then reload it", schemaViolations(err))
 	}
 
 	var manifest types.ManifestV1Json
@@ -131,6 +167,31 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 		Manifest:    &manifest,
 		Descriptors: descriptors,
 	}, nil
+}
+
+var schemaPrinter = message.NewPrinter(language.English)
+
+// schemaViolations lists every field a manifest fails on, on one line: the
+// plugin page shows it as is.
+func schemaViolations(err error) string {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return err.Error()
+	}
+	var out []string
+	var walk func(*jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
+			}
+			return
+		}
+		loc := "/" + strings.Join(e.InstanceLocation, "/")
+		out = append(out, fmt.Sprintf("at %s: %s", loc, e.ErrorKind.LocalizedString(schemaPrinter)))
+	}
+	walk(ve)
+	return strings.Join(out, "; ")
 }
 
 func loadDescriptor(path string) (*resource.Descriptor, error) {

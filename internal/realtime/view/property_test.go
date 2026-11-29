@@ -75,8 +75,11 @@ func TestViewsMatchFullResort(t *testing.T) {
 
 	for seed := range uint64(4) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
-			f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
-				return New(context.Background(), deps.Stores, deps.Projector)
+			f := realtimetest.NewViewsFixture(t, func(t *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+				v := New(context.Background(), deps.Stores, deps.Projector)
+				// Families must stop before the thresholds are restored.
+				t.Cleanup(v.Close)
+				return v
 			})
 			f.Proj.DefineCEL("spec.n > 1", celGT1)
 			cluster, _ := f.Acquire(realtimetest.Key(""))

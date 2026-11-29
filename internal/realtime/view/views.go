@@ -29,17 +29,66 @@ type Views struct {
 	ctx    context.Context
 	stores realtime.Stores
 	proj   realtime.Projector
+	opts   Options
 
-	// mu guards families and every family's members and reference counts. It
-	// is never held while calling Stores, the Projector or a family lock.
+	// mu guards families and every family's members, reference counts and
+	// members' idle timers. It is never held while calling Stores, the
+	// Projector or a family lock.
 	mu       sync.Mutex
 	families map[string]*family
+	closed   bool
+	// running counts family goroutines, including those of families already
+	// closed and still finishing a step.
+	running sync.WaitGroup
 }
 
 var _ realtime.Views = (*Views)(nil)
 
+type Options struct {
+	// Grace keeps a View nobody references, with its index, its family and
+	// their Store references, for this long, so going back to a list reuses
+	// the index instead of rebuilding it. Zero closes it at once.
+	Grace time.Duration
+	// How many unreferenced Views wait out their grace at once; past it the
+	// one released longest ago closes early. Zero takes DefaultMaxIdle.
+	MaxIdle int
+}
+
+// DefaultMaxIdle bounds the Views kept in their grace. Each holds its family
+// and, through the family's Coverage, Stores and their API watches.
+const DefaultMaxIdle = 16
+
 func New(ctx context.Context, stores realtime.Stores, proj realtime.Projector) *Views {
-	return &Views{ctx: ctx, stores: stores, proj: proj, families: map[string]*family{}}
+	return NewWithOptions(ctx, stores, proj, Options{})
+}
+
+func NewWithOptions(ctx context.Context, stores realtime.Stores, proj realtime.Projector, opts Options) *Views {
+	if opts.MaxIdle <= 0 {
+		opts.MaxIdle = DefaultMaxIdle
+	}
+	return &Views{ctx: ctx, stores: stores, proj: proj, opts: opts, families: map[string]*family{}}
+}
+
+// Close stops every family, including those still referenced, and waits for
+// every family goroutine, also of families closed before.
+func (v *Views) Close() {
+	v.mu.Lock()
+	v.closed = true
+	list := slices.Collect(maps.Values(v.families))
+	v.families = map[string]*family{}
+	for _, fam := range list {
+		for _, m := range fam.members {
+			if m.idle != nil {
+				m.idle.Stop()
+				m.idle = nil
+			}
+		}
+	}
+	v.mu.Unlock()
+	for _, fam := range list {
+		fam.close()
+	}
+	v.running.Wait()
 }
 
 func scopeKey(s realtime.Scope, sort realtime.Sort) string {
@@ -122,6 +171,10 @@ func (v *Views) Acquire(ctx context.Context, q realtime.Query) (realtime.View, f
 func (v *Views) take(fam *family, m *member) (realtime.View, func(), error) {
 	m.refs++
 	fam.refs++
+	if m.idle != nil {
+		m.idle.Stop()
+		m.idle = nil
+	}
 	v.mu.Unlock()
 	fam.poke()
 	var once sync.Once
@@ -132,19 +185,76 @@ func (v *Views) release(fam *family, m *member) {
 	v.mu.Lock()
 	m.refs--
 	fam.refs--
-	dropMember := m.refs == 0
-	if dropMember {
+	if m.refs == 0 && v.opts.Grace > 0 && !v.closed && v.families[fam.key] == fam {
+		// Timers are compared by identity, so a release, re-acquire and
+		// release within the grace period keeps the View a full period.
+		var timer *time.Timer
+		timer = time.AfterFunc(v.opts.Grace, func() {
+			v.mu.Lock()
+			if m.idle != timer || m.refs > 0 {
+				v.mu.Unlock()
+				return
+			}
+			m.idle = nil
+			v.drop(fam, m)
+		})
+		m.idle = timer
+		m.idleSince = time.Now()
+		v.mu.Unlock()
+		fam.poke()
+		v.trimIdle()
+		return
+	}
+	if m.refs > 0 {
+		v.mu.Unlock()
+		fam.poke()
+		return
+	}
+	v.drop(fam, m)
+}
+
+// trimIdle closes the Views released longest ago while more than MaxIdle wait
+// out their grace. Only unreferenced Views count, so churn never closes a
+// View someone holds.
+func (v *Views) trimIdle() {
+	for {
+		v.mu.Lock()
+		var oldest *member
+		n := 0
+		for _, fam := range v.families {
+			for _, m := range fam.members {
+				if m.idle == nil {
+					continue
+				}
+				n++
+				if oldest == nil || m.idleSince.Before(oldest.idleSince) {
+					oldest = m
+				}
+			}
+		}
+		if n <= v.opts.MaxIdle {
+			v.mu.Unlock()
+			return
+		}
+		oldest.idle.Stop()
+		oldest.idle = nil
+		v.drop(oldest.fam, oldest)
+	}
+}
+
+// drop removes an unreferenced member, and its family when nothing else is
+// left in it. Views.mu held; drop unlocks it.
+func (v *Views) drop(fam *family, m *member) {
+	if fam.members[m.key] == m {
 		delete(fam.members, m.key)
 		fam.publishMembers()
 	}
-	closeFamily := fam.refs == 0
+	closeFamily := fam.refs == 0 && len(fam.members) == 0 && v.families[fam.key] == fam
 	if closeFamily {
 		delete(v.families, fam.key)
 	}
 	v.mu.Unlock()
-	if dropMember {
-		m.release()
-	}
+	m.release()
 	if closeFamily {
 		fam.close()
 	} else {
@@ -236,7 +346,7 @@ func (f *family) start() {
 			f.poke()
 		}
 	})
-	go f.run()
+	f.views.running.Go(f.run)
 	f.poke()
 }
 

@@ -59,6 +59,8 @@ func newTestPluginService(t *testing.T) (*PluginService, *config.Config) {
 		pluginDirs:  make(map[string]string),
 		pluginPerms: make(map[string]plugin.PermissionSet),
 		storages:    make(map[string]*plugin.PluginStorage),
+		runtimes:    make(map[string]*plugin.WasmRuntime),
+		enrichment:  plugin.NewEnrichment(context.Background()),
 		pluginsDir:  pluginsDir,
 		ctx:         context.Background(),
 	}

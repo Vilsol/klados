@@ -1,30 +1,26 @@
 [tools]
-go = "1.25.7"
+go = "1.26"
 node = "latest"
 
 [tasks."build:go"]
-description = "Build plugin.wasm using standard Go WASI toolchain"
-run = "GOOS=wasip1 GOARCH=wasm go build -o dist/plugin.wasm ."
-
-[tasks."build:tinygo"]
-description = "Build plugin-tiny.wasm using TinyGo (smaller binary)"
-run = "tinygo build -target=wasip1 -o dist/plugin-tiny.wasm ."
+description = "Build dist/plugin.wasm, a WASI reactor built with standard Go"
+run = "GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o dist/plugin.wasm ."
 
 [tasks."build:ui"]
-description = "Build NodeAnnotation Svelte component"
+description = "Build the Svelte components"
 run = "cd ui && npm ci && npx vite build"
 
 [tasks.build]
-description = "Build all artifacts (Go wasm, TinyGo wasm, UI)"
-depends = ["build:go", "build:tinygo", "build:ui"]
+description = "Build all artifacts (wasm, UI)"
+depends = ["build:go", "build:ui"]
 
 [tasks.test]
-description = "Run enricher tests against built wasm binaries"
+description = "Build the plugin and run it against a stub host"
 run = "go test ./... -v"
 
 [tasks.pack]
 description = "Build and pack the plugin into an OCI archive"
-depends = ["build:tinygo", "build:ui"]
+depends = ["build:go", "build:ui"]
 run = "../../bin/klados plugin pack ."
 
 [tasks.install]

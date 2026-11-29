@@ -1,0 +1,310 @@
+package synthetic
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/rest"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/source"
+)
+
+// ServerVersion is what the fake API server reports, so it is recognisable
+// in the cluster overview.
+const ServerVersion = "v1.35.0-klados-synthetic"
+
+// Handler serves the Cluster as a Kubernetes API server, enough for the
+// cluster Manager (version, discovery, permissions, health) and for every
+// list, watch, get and delete klados makes. Anyone may do anything: the
+// permissions review grants every verb.
+func (c *Cluster) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
+		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	}
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"major": "1", "minor": "35", "gitVersion": ServerVersion, "platform": "linux/amd64"})
+	})
+	mux.HandleFunc("GET /api", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIVersions", "versions": []string{"v1"},
+			"serverAddressByClientCIDRs": []map[string]string{{"clientCIDR": "0.0.0.0/0", "serverAddress": "127.0.0.1"}}})
+	})
+	mux.HandleFunc("GET /apis", func(w http.ResponseWriter, _ *http.Request) {
+		group := func(name string) map[string]any {
+			gv := map[string]string{"groupVersion": name + "/v1", "version": "v1"}
+			return map[string]any{"name": name, "versions": []any{gv}, "preferredVersion": gv}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIGroupList", "apiVersion": "v1",
+			"groups": []any{group("apps"), group("authorization.k8s.io")}})
+	})
+	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, resourceList("v1", "")) })
+	mux.HandleFunc("GET /apis/apps/v1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, resourceList("apps/v1", "apps"))
+	})
+	mux.HandleFunc("GET /apis/authorization.k8s.io/v1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIResourceList", "groupVersion": "authorization.k8s.io/v1", "resources": []any{
+			map[string]any{"name": "selfsubjectrulesreviews", "kind": "SelfSubjectRulesReview", "namespaced": false, "verbs": []string{"create"}},
+			map[string]any{"name": "selfsubjectaccessreviews", "kind": "SelfSubjectAccessReview", "namespaced": false, "verbs": []string{"create"}},
+		}})
+	})
+	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/selfsubjectrulesreviews", func(w http.ResponseWriter, r *http.Request) {
+		review := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&review)
+		review["status"] = map[string]any{
+			"resourceRules":    []any{map[string]any{"verbs": []string{"*"}, "apiGroups": []string{"*"}, "resources": []string{"*"}}},
+			"nonResourceRules": []any{map[string]any{"verbs": []string{"*"}, "nonResourceURLs": []string{"*"}}},
+			"incomplete":       false,
+		}
+		writeJSON(w, http.StatusCreated, review)
+	})
+	mux.HandleFunc("POST /apis/authorization.k8s.io/v1/selfsubjectaccessreviews", func(w http.ResponseWriter, r *http.Request) {
+		review := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&review)
+		review["status"] = map[string]any{"allowed": true}
+		writeJSON(w, http.StatusCreated, review)
+	})
+	mux.HandleFunc("/api/v1/", c.serveResource)
+	mux.HandleFunc("/apis/apps/v1/", c.serveResource)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
+	})
+	return mux
+}
+
+func resourceList(groupVersion, group string) map[string]any {
+	var resources []any
+	for _, k := range kinds {
+		if k.group != group {
+			continue
+		}
+		resources = append(resources, map[string]any{
+			"name": k.resource, "singularName": strings.ToLower(k.kind), "kind": k.kind, "namespaced": k.namespaced,
+			"verbs": []string{"get", "list", "watch", "delete"},
+		})
+	}
+	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": resources}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeStatus(w http.ResponseWriter, err error) {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		status = apierrors.NewInternalError(err)
+	}
+	s := status.Status()
+	s.Kind, s.APIVersion = "Status", "v1"
+	writeJSON(w, int(s.Code), s)
+}
+
+func schemaGR(resource string) schema.GroupResource { return schema.GroupResource{Resource: resource} }
+
+// route splits /api/v1/[namespaces/<ns>/]<resource>[/<name>] and the apps
+// equivalent. A namespace object is /api/v1/namespaces/<name>.
+func route(path string) (group, namespace, resource, name string, ok bool) {
+	rest, found := strings.CutPrefix(path, "/api/v1/")
+	if !found {
+		if rest, found = strings.CutPrefix(path, "/apis/apps/v1/"); !found {
+			return "", "", "", "", false
+		}
+		group = "apps"
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) >= 3 && parts[0] == "namespaces" {
+		namespace, parts = parts[1], parts[2:]
+	}
+	switch len(parts) {
+	case 1:
+		return group, namespace, parts[0], "", true
+	case 2:
+		return group, namespace, parts[0], parts[1], true
+	}
+	return "", "", "", "", false
+}
+
+func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
+	group, namespace, resource, name, ok := route(r.URL.Path)
+	kind := -1
+	for i, k := range kinds {
+		if ok && k.group == group && k.resource == resource {
+			kind = i
+		}
+	}
+	if kind < 0 {
+		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), ""))
+		return
+	}
+	k := kinds[kind]
+	if !k.namespaced && namespace != "" {
+		writeStatus(w, apierrors.NewNotFound(schemaGR(r.URL.Path), name))
+		return
+	}
+	q := r.URL.Query()
+	fields := q.Get("fieldSelector")
+	if name != "" {
+		fields = strings.Trim(fields+",metadata.name="+name, ",")
+	}
+	query, err := c.newQuery(k.gvr, namespace, fields)
+	if err == nil {
+		query.labels, err = labels.Parse(q.Get("labelSelector"))
+	}
+	if err != nil {
+		writeStatus(w, apierrors.NewBadRequest(err.Error()))
+		return
+	}
+	switch {
+	case r.Method == http.MethodGet && name != "" && q.Get("watch") == "":
+		o, found := c.get(kind, namespace, name)
+		if !found {
+			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(c.render(nil, o))
+	case r.Method == http.MethodDelete && name != "":
+		o, found := c.get(kind, namespace, name)
+		if !found {
+			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
+			return
+		}
+		if want := uidPrecondition(r); want != "" && want != uid(kind, o.index, int(o.inc)) {
+			writeStatus(w, apierrors.NewConflict(schemaGR(k.resource), name, errors.New("the UID in the precondition does not match")))
+			return
+		}
+		_ = c.Delete(k.gvr, o.index)
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+	case r.Method == http.MethodGet && (q.Get("watch") == "true" || q.Get("watch") == "1"):
+		c.serveWatch(w, r, query)
+	case r.Method == http.MethodGet:
+		opts := metav1.ListOptions{Continue: q.Get("continue")}
+		if l, err := strconv.ParseInt(q.Get("limit"), 10, 64); err == nil {
+			opts.Limit = l
+		}
+		body, err := c.listPage(query, opts)
+		if err != nil {
+			writeStatus(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	default:
+		writeStatus(w, apierrors.NewMethodNotSupported(schemaGR(k.resource), r.Method))
+	}
+}
+
+func uidPrecondition(r *http.Request) string {
+	var opts metav1.DeleteOptions
+	if json.NewDecoder(r.Body).Decode(&opts) != nil || opts.Preconditions == nil || opts.Preconditions.UID == nil {
+		return ""
+	}
+	return string(*opts.Preconditions.UID)
+}
+
+func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query) {
+	params := r.URL.Query()
+	if params.Get("sendInitialEvents") == "true" {
+		writeStatus(w, apierrors.NewBadRequest("sendInitialEvents is not supported"))
+		return
+	}
+	s, err := c.watch(q, params.Get("resourceVersion"))
+	if err != nil {
+		writeStatus(w, apiError(q, err))
+		return
+	}
+	ctx := r.Context()
+	if t, err := strconv.Atoi(params.Get("timeoutSeconds")); err == nil && t > 0 {
+		var cancel func()
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(t)*time.Second)
+		defer cancel()
+	}
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	out := bufio.NewWriterSize(w, 64<<10)
+	flush := func() {
+		_ = out.Flush()
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	flush()
+	bookmarks := params.Get("allowWatchBookmarks") == "true"
+	lastBookmark := time.Now()
+	k := kinds[q.kind]
+	var buf []byte
+	for {
+		next, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+		typ, o, err := s.next(next)
+		stop()
+		switch {
+		case err == nil:
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+			// Idle: push what is buffered, and a bookmark now and then.
+			flush()
+			if bookmarks && time.Since(lastBookmark) > 5*time.Second {
+				lastBookmark = time.Now()
+				fmt.Fprintf(out, `{"type":"BOOKMARK","object":{"kind":%q,"apiVersion":%q,"metadata":{"resourceVersion":"%d"}}}`+"\n", k.kind, k.apiVersion(), s.progress())
+				flush()
+			}
+			continue
+		case errors.Is(err, errExpired):
+			status := apierrors.NewResourceExpired(err.Error()).ErrStatus
+			status.Kind, status.APIVersion = "Status", "v1"
+			payload, _ := json.Marshal(map[string]any{"type": "ERROR", "object": status})
+			_, _ = out.Write(append(payload, '\n'))
+			flush()
+			return
+		default:
+			flush()
+			return
+		}
+		buf = append(buf[:0], `{"type":"`...)
+		buf = append(buf, typ...)
+		buf = append(buf, `","object":`...)
+		at := len(buf)
+		buf = c.render(buf, o)
+		if !q.labelsMatch(buf[at:]) {
+			continue
+		}
+		buf = append(buf, "}\n"...)
+		if _, err := out.Write(buf); err != nil {
+			return
+		}
+	}
+}
+
+// HTTPConnector reaches a Cluster's Handler at url the way klados reaches a
+// real cluster: client-go's REST client and source.RESTAPI.
+func HTTPConnector(url string) (source.Connector, error) {
+	return httpConnector{cfg: &rest.Config{Host: url, QPS: 1000, Burst: 1000}}, nil
+}
+
+type httpConnector struct {
+	cfg *rest.Config
+}
+
+func (h httpConnector) API(key realtime.SourceKey) (source.API, error) {
+	kind := ""
+	if k, ok := kindOf(key.GVR); ok {
+		kind = kinds[k].kind
+	}
+	return source.NewRESTAPI(h.cfg, key, kind)
+}
+
+func (httpConnector) Changed(string) <-chan struct{} { return nil }

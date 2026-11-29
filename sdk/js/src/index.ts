@@ -8,7 +8,9 @@ export type {
   KubernetesObject,
   ObjectMeta,
   WatchEvent,
-  ExecSession,
+  ObjectRef,
+  ListColumnProps,
+  ContextMenuItemProps,
   DetailTabProps,
   CommandProps,
 } from './types.js'

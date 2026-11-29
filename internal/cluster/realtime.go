@@ -66,10 +66,10 @@ func (ri *RealtimeInfo) Namespaced(context, gvr string) (bool, bool) {
 // ListAccess reads the SelfSubjectRulesReview klados fetches for
 // kube-system. That review shows cluster-wide grants too, so a complete
 // review that does not allow listing proves the user has no cluster-wide list
-// permission; but it says nothing about other namespaces, so the answer is
-// never Known. The namespaces it names (kube-system when allowed there, and
-// the context's default namespace) are where a namespace-only fallback
-// starts after a cluster-wide 403.
+// permission (ClusterWideDenied, which spares the Stores a 403); but it says
+// nothing about other namespaces, so the answer is never Known. The
+// namespaces it names (kube-system when allowed there, and the context's
+// default namespace) are where the namespace-only fallback starts.
 func (ri *RealtimeInfo) ListAccess(context, gvr string) realtime.ListAccess {
 	if v, ok := ri.virtual[gvr]; ok {
 		if v.Backing == "" {
@@ -90,13 +90,14 @@ func (ri *RealtimeInfo) ListAccess(context, gvr string) realtime.ListAccess {
 		return realtime.ListAccess{}
 	}
 	var hint []string
-	if allows(perms.Rules, gvr, "list") {
+	allowed := allows(perms.Rules, gvr, "list")
+	if allowed {
 		hint = append(hint, "kube-system")
 	}
 	if defaultNS != "" && !slices.Contains(hint, defaultNS) {
 		hint = append(hint, defaultNS)
 	}
-	return realtime.ListAccess{Namespaces: hint}
+	return realtime.ListAccess{Namespaces: hint, ClusterWideDenied: !allowed && !perms.Incomplete}
 }
 
 // allows reports whether rules grant verb on every object of gvr.
@@ -227,7 +228,7 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 			break
 		}
 	}
-	api, err := source.NewRESTAPI(conn.Config, conn.Dynamic, key, kind)
+	api, err := source.NewRESTAPI(conn.Config, key, kind)
 	if err != nil {
 		return nil, err
 	}

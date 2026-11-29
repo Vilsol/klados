@@ -492,3 +492,44 @@ func TestStartupBehaviorRoundTrip(t *testing.T) {
 	testza.AssertEqual(t, "specific", loaded.StartupBehavior)
 	testza.AssertEqual(t, "my-cluster", loaded.StartupCluster)
 }
+
+func TestRealtimeDefaultsAndOmission(t *testing.T) {
+	cfg := tempConfig(t)
+	testza.AssertNoError(t, cfg.Save())
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, strings.Contains(string(data), "realtime"))
+	testza.AssertFalse(t, strings.Contains(string(data), "experimental"))
+
+	rt := cfg.RealtimeSettings()
+	testza.AssertEqual(t, int64(1<<30), rt.CacheBudgetBytes)
+	testza.AssertEqual(t, 120, rt.GraceSeconds)
+	testza.AssertFalse(t, cfg.NewListEngine())
+}
+
+func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
+	cfg := tempConfig(t)
+	testza.AssertNoError(t, os.WriteFile(cfg.path, []byte(`{
+		"realtime": {"cacheBudgetBytes": 1000, "graceSeconds": 5,
+			"userColumns": {"core.v1.pods": [{"name": "UID", "expr": "metadata.uid", "inputs": {"a": "spec.n"}}]}},
+		"experimental": {"newListEngine": true}
+	}`), 0o644))
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, json.Unmarshal(data, cfg))
+
+	rt := cfg.RealtimeSettings()
+	testza.AssertEqual(t, int64(1000), rt.CacheBudgetBytes)
+	testza.AssertEqual(t, 5, rt.GraceSeconds)
+	testza.AssertEqual(t, "metadata.uid", rt.UserColumns["core.v1.pods"][0].Expr)
+	testza.AssertTrue(t, cfg.NewListEngine())
+
+	rt.UserColumns["core.v1.pods"][0].Inputs["a"] = "changed"
+	testza.AssertEqual(t, "spec.n", cfg.RealtimeSettings().UserColumns["core.v1.pods"][0].Inputs["a"], "settings are a copy")
+
+	testza.AssertNoError(t, cfg.SetNewListEngine(false))
+	data, err = os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"))
+	testza.AssertTrue(t, strings.Contains(string(data), `"cacheBudgetBytes": 1000`))
+}

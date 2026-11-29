@@ -1,0 +1,717 @@
+// Real-browser end-to-end checks against `klados serve --fake-cluster`.
+// Run through `mise run e2e:browser`, which builds the binaries, passes them
+// in and sandboxes the run (see the task in mise.toml).
+//
+// Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
+//   [--group big|setting|plugins] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+// --artifacts saves a screenshot of the page for every failed check.
+
+import {spawn} from "node:child_process";
+import net from "node:net";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {tmpdir} from "node:os";
+import {dirname, join, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import {parseArgs} from "node:util";
+
+const require = createRequire(import.meta.url);
+const {chromium} = require("playwright-core");
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const {values: args} = parseArgs({
+  options: {bin: {type: "string"}, wasm: {type: "string"}, group: {type: "string"}, only: {type: "string"}, keep: {type: "boolean"}, artifacts: {type: "string"}},
+});
+if (!args.bin || !args.wasm) {
+  throw new Error("--bin and --wasm are required");
+}
+
+const CTX = "FAKE-synthetic-cluster";
+const PODS = "core.v1.pods";
+const LIST = `/c/${CTX}/${PODS}`;
+const root = mkdtempSync(join(tmpdir(), "klados-e2e-"));
+const started = new Set();
+const results = [];
+let serial = 0;
+
+function killAll() {
+  for (const p of started) {
+    try {
+      p.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+}
+process.on("exit", killAll);
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => process.exit(130));
+}
+
+function sandboxEnv(home) {
+  return {
+    PATH: "/usr/bin:/bin",
+    HOME: home,
+    TMPDIR: join(home, "tmp"),
+    XDG_CONFIG_HOME: join(home, ".config"),
+    XDG_STATE_HOME: join(home, ".local/state"),
+    XDG_DATA_HOME: join(home, ".local/share"),
+    XDG_CACHE_HOME: join(home, ".cache"),
+    XDG_RUNTIME_DIR: join(home, "run"),
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "no-session-bus")}`,
+  };
+}
+
+/** Starts `klados serve --fake-cluster spec` in its own sandbox HOME. */
+async function startServer({spec, state, port = 0}) {
+  if (!spec) {
+    throw new Error("a fake cluster spec is required");
+  }
+  const home = join(root, `home-${++serial}`);
+  for (const d of ["tmp", "run"]) {
+    mkdirSync(join(home, d), {recursive: true});
+  }
+  const argv = ["serve", "--fake-cluster", spec, "--addr", `127.0.0.1:${port}`];
+  if (state) {
+    argv.push("--fake-cluster-state", state);
+  }
+  const proc = spawn(args.bin, argv, {env: sandboxEnv(home), stdio: ["ignore", "pipe", "pipe"]});
+  started.add(proc);
+  let log = "";
+  const exited = new Promise((r) => proc.once("exit", r));
+  const ready = new Promise((ok, fail) => {
+    const on = (d) => {
+      log += d.toString().replace(/\x1b\[[0-9;]*m/g, "");
+      const addr = /server started addr=(\S+)/.exec(log)?.[1];
+      const api = /FAKE CLUSTER.* api=(\S+)/.exec(log)?.[1];
+      if (addr && api) {
+        ok({addr, api});
+      } else if (addr) {
+        fail(new Error("server started without the fake cluster"));
+      }
+    };
+    proc.stdout.on("data", on);
+    proc.stderr.on("data", on);
+    exited.then(() => fail(new Error(`server exited early:\n${log}`)));
+    setTimeout(() => fail(new Error(`server not ready after 60s:\n${log}`)), 60_000);
+  });
+  const {addr, api} = await ready;
+  return {
+    addr,
+    api,
+    async stop() {
+      proc.kill("SIGTERM");
+      const t = setTimeout(() => proc.kill("SIGKILL"), 10_000);
+      await exited;
+      clearTimeout(t);
+      started.delete(proc);
+    },
+  };
+}
+
+async function source(server, op, index, gvr = PODS) {
+  const res = await fetch(`${server.api}/klados-fake/${op}?gvr=${gvr}&index=${index}`, {method: "POST"});
+  if (res.status !== 204) {
+    throw new Error(`${op} ${gvr}#${index}: ${res.status} ${await res.text()}`);
+  }
+}
+
+async function apiStatus(server, name, index) {
+  const ns = `ns-${String(index % 40).padStart(3, "0")}`;
+  return (await fetch(`${server.api}/api/v1/namespaces/${ns}/pods/${name}`)).status;
+}
+
+const podName = (i) => `pod-${String(i).padStart(7, "0")}`;
+
+async function check(name, fn) {
+  if (args.only && !new RegExp(args.only).test(name)) {
+    return;
+  }
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({name, ok: true, ms: Date.now() - t0});
+    console.log(`PASS ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  } catch (e) {
+    results.push({name, ok: false, ms: Date.now() - t0, error: e});
+    console.log(`FAIL ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)\n     ${String(e?.message ?? e).split("\n").slice(0, 12).join("\n     ")}`);
+    if (args.artifacts && currentPage) {
+      mkdirSync(args.artifacts, {recursive: true});
+      const base = join(args.artifacts, name.replace(/[^a-z0-9]+/gi, "-"));
+      await currentPage.screenshot({path: `${base}.png`}).catch(() => undefined);
+      console.log(`     screenshot: ${base}.png`);
+    }
+  }
+}
+
+let currentPage;
+
+function assert(cond, msg) {
+  if (!cond) {
+    throw new Error(msg);
+  }
+}
+
+/** Polls fn until it returns a truthy value; the last value goes into the error. */
+async function until(label, fn, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) {
+        return last;
+      }
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${label}; last: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Page helpers
+
+/**
+ * A TCP proxy to addr whose connections can be cut, as a network outage
+ * would, or muted: new connections then get the server's first reply (a
+ * WebSocket upgrade goes through) and nothing after it, like a stuck
+ * middlebox.
+ */
+async function cuttableProxy(addr) {
+  const [host, port] = addr.split(":");
+  let mode = "up";
+  const open = new Set();
+  const proxy = net.createServer((client) => {
+    if (mode === "down") {
+      client.destroy();
+      return;
+    }
+    const upstream = net.connect(Number(port), host);
+    const pair = [client, upstream];
+    open.add(pair);
+    const end = () => {
+      client.destroy();
+      upstream.destroy();
+      open.delete(pair);
+    };
+    client.on("error", end).on("close", end);
+    upstream.on("error", end).on("close", end);
+    client.pipe(upstream);
+    if (mode === "muted") {
+      upstream.once("data", (chunk) => client.write(chunk));
+    } else {
+      upstream.pipe(client);
+    }
+  });
+  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  const drop = () => {
+    for (const [a, b] of open) {
+      a.destroy();
+      b.destroy();
+    }
+  };
+  return {
+    addr: `127.0.0.1:${proxy.address().port}`,
+    /** Drops every connection and refuses new ones. */
+    cut() {
+      mode = "down";
+      drop();
+    },
+    /** Drops every connection and mutes the new ones. */
+    mute() {
+      mode = "muted";
+      drop();
+    },
+    restore() {
+      mode = "up";
+    },
+    close() {
+      mode = "down";
+      drop();
+      return new Promise((r) => proxy.close(r));
+    },
+  };
+}
+
+async function newPage(browser, server, {addr} = {}) {
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}, acceptDownloads: true});
+  const page = await context.newPage();
+  currentPage = page;
+  page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+  await page.goto(`http://${addr ?? server.addr}/#/`);
+  await page.getByText(CTX, {exact: true}).first().click();
+  await until("cluster connected", () => page.evaluate(() => location.hash.startsWith("#/c/")));
+  await page.waitForSelector("text=Pods", {timeout: 30_000});
+  return page;
+}
+
+async function openPods(page) {
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, LIST);
+}
+
+const totalText = (page) => page.locator("[data-total]").textContent();
+
+async function waitTotal(page, n, timeout = 60_000) {
+  const want = `${n.toLocaleString("en-US")} items`;
+  await until(`total ${want}`, async () => (await totalText(page))?.trim() === want, timeout);
+}
+
+/** Rows rendered in the window: index, name and whether skeletons remain. */
+async function windowRows(page) {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[role=grid] [data-row-index]")].map((r) => ({
+      index: Number(r.getAttribute("data-row-index")),
+      name: r.querySelector('[data-col="Name"]')?.textContent?.trim() ?? "",
+    }));
+    rows.sort((a, b) => a.index - b.index);
+    return {rows, skeletons: document.querySelectorAll("[role=grid] [data-skeleton]").length};
+  });
+}
+
+async function scrollTo(page, fraction) {
+  await page.evaluate((f) => {
+    const el = document.querySelector("[role=grid]");
+    el.scrollTop = f * (el.scrollHeight - el.clientHeight);
+    el.dispatchEvent(new Event("scroll"));
+  }, fraction);
+}
+
+/** Waits until the window shows real rows only and, given nameAt, every row's name follows from its index. */
+async function expectRows(page, nameAt, label) {
+  return until(label, async () => {
+    const w = await windowRows(page);
+    if (w.skeletons > 0 || w.rows.length === 0) {
+      return false;
+    }
+    const bad = nameAt && w.rows.find((r) => r.name !== nameAt(r.index));
+    if (bad) {
+      throw new Error(`row ${bad.index} is ${bad.name}, expected ${nameAt(bad.index)}`);
+    }
+    return w;
+  });
+}
+
+async function sortBy(page, column, descending) {
+  const header = page.locator(`[data-header-col="${column}"]`);
+  for (let i = 0; i < 3; i++) {
+    const s = await header.getAttribute("aria-sort");
+    if (s === (descending ? "descending" : "ascending")) {
+      return;
+    }
+    await header.locator("[role=button]").click();
+    await until(`sort ${column} changed`, async () => (await header.getAttribute("aria-sort")) !== s, 5000);
+  }
+  throw new Error(`could not sort ${column} ${descending ? "descending" : "ascending"}`);
+}
+
+async function filter(page, text) {
+  const input = page.getByPlaceholder("Filter resources...", {exact: false});
+  if (await input.count() === 0) {
+    await page.locator("[title='Clear filter']").click();
+  }
+  const box = page.getByPlaceholder("Filter resources...", {exact: false});
+  await box.fill(text);
+}
+
+async function clearFilter(page) {
+  const clear = page.locator("[title='Clear filter']");
+  if (await clear.count()) {
+    await clear.click();
+  }
+}
+
+/** An unfiltered list sorted by name, scrolled to the top, with no dialog or drawer open. */
+async function byName(page) {
+  await page.keyboard.press("Escape");
+  await clearFilter(page);
+  await sortBy(page, "Name", false);
+  await scrollTo(page, 0);
+  await expectRows(page, podName, "top rows by name");
+}
+
+async function rowByName(page, name) {
+  const w = await windowRows(page);
+  const row = w.rows.find((r) => r.name === name);
+  assert(row, `${name} is not in the window: ${w.rows.map((r) => r.name).slice(0, 5)}…`);
+  return page.locator(`[role=grid] [data-row-index="${row.index}"] [data-col="Name"]`);
+}
+
+// ---------------------------------------------------------------------------
+// Plugin fixtures
+
+async function compileCell(dir) {
+  const svelte = createRequire(join(repo, "frontend", "package.json"))("svelte/compiler");
+  const src = `<script>let {value} = $props();</script><span data-plugin-value>{value ?? ""}</span>`;
+  const out = svelte.compile(src, {generate: "client", runes: true, discloseVersion: false, filename: "Cell.svelte"});
+  writeFileSync(join(dir, "cell.js"), out.js.code);
+}
+
+async function installPlugin(state, name, {permissions, label}) {
+  const dir = join(state, "data", "klados", "plugins", name);
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(join(dir, "plugin.wasm"), readFileSync(args.wasm));
+  await compileCell(dir);
+  const key = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+    schemaVersion: 1,
+    name,
+    version: "0.1.0",
+    displayName: label,
+    minHostVersion: "0.0.0",
+    permissions: {...permissions, wasi: {env: true}},
+    extensions: {
+      enrichers: {gvrs: [PODS], wasm: "plugin.wasm"},
+      listColumns: [{id: "out", label, gvr: PODS, component: "cell.js", expr: `plugins.${key}.name`}],
+    },
+  }, null, 2));
+}
+
+function writeConfig(state, cfg) {
+  const dir = join(state, "config", "klados");
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(join(dir, "config.json"), JSON.stringify(cfg));
+}
+
+// ---------------------------------------------------------------------------
+
+const t0 = Date.now();
+for (const d of ["tmp", "run"]) {
+  mkdirSync(join(root, "browser", d), {recursive: true});
+}
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.KLADOS_E2E_CHROMIUM || undefined,
+  env: sandboxEnv(join(root, "browser")),
+});
+
+try {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks]]) {
+    if (!args.group || args.group === name) {
+      await run(browser);
+    }
+  }
+} finally {
+  await browser.close();
+  killAll();
+  if (!args.keep) {
+    rmSync(root, {recursive: true, force: true});
+  }
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+process.exitCode = failed.length > 0 ? 1 : 0;
+
+// ---------------------------------------------------------------------------
+
+async function bigClusterChecks(browser) {
+  const server = await startServer({spec: "pods=100000,churn=0"});
+  const proxy = await cuttableProxy(server.addr);
+  const page = await newPage(browser, server, {addr: proxy.addr});
+  try {
+    await openPods(page);
+
+    await check("pod list renders 100,000 pods on the new engine", async () => {
+      await page.waitForSelector("text=new list engine");
+      await waitTotal(page, 100_000);
+      await expectRows(page, null, "first rows");
+    });
+
+    await check("scrolling by name to the middle and the end shows real rows", async () => {
+      await sortBy(page, "Name", false);
+      await expectRows(page, podName, "top rows by name");
+      await scrollTo(page, 0.5);
+      const mid = await expectRows(page, podName, "middle rows");
+      assert(Math.abs(mid.rows[0].index - 50_000) < 200, `middle window starts at ${mid.rows[0].index}`);
+      await scrollTo(page, 1);
+      const end = await expectRows(page, podName, "last rows");
+      assert(end.rows.at(-1).name === podName(99_999), `last row is ${end.rows.at(-1).name}`);
+      await scrollTo(page, 0);
+      await expectRows(page, podName, "back to top");
+    });
+
+    await check("sorting by name descending and by restarts reorders the rows", async () => {
+      await sortBy(page, "Name", true);
+      await expectRows(page, (i) => podName(99_999 - i), "name descending");
+      await source(server, "update", 777);
+      await source(server, "update", 777);
+      await source(server, "update", 4242);
+      await sortBy(page, "Restarts", true);
+      await until("restarts descending", async () => {
+        const w = await windowRows(page);
+        const top = w.rows.slice(0, 2).map((r) => r.name).join(",");
+        if (w.skeletons === 0 && top !== `${podName(777)},${podName(4242)}`) {
+          throw new Error(`top rows by restarts: ${top}`);
+        }
+        return w.skeletons === 0;
+      });
+      await sortBy(page, "Name", false);
+      await expectRows(page, podName, "name ascending again");
+    });
+
+    await check("typing a filter narrows the rows", async () => {
+      await filter(page, "pod-001234");
+      await waitTotal(page, 10);
+      await expectRows(page, (i) => podName(12_340 + i), "filtered rows");
+      await clearFilter(page);
+      await waitTotal(page, 100_000);
+    });
+
+    await check("pods deleted and added at the source change the window without interaction", async () => {
+      await byName(page);
+      await source(server, "delete", 1);
+      await expectRows(page, (i) => podName(i === 0 ? 0 : i + 1), "pod-0000001 gone");
+      await waitTotal(page, 99_999);
+      await source(server, "create", 1);
+      await expectRows(page, podName, "pod-0000001 back");
+      await source(server, "create", 100_000);
+      await waitTotal(page, 100_001);
+      await scrollTo(page, 1);
+      const end = await expectRows(page, podName, "last rows");
+      assert(end.rows.at(-1).name === podName(100_000), `last row is ${end.rows.at(-1).name}`);
+      await scrollTo(page, 0);
+      await source(server, "delete", 100_000);
+      await waitTotal(page, 100_000);
+    });
+
+    await check("the drawer follows its pod live and shows it gone", async () => {
+      await byName(page);
+      const drawer = page.locator("[data-live-detail]");
+      await (await rowByName(page, podName(5))).click();
+      await drawer.waitFor();
+      await until("image 1.0.0 in the drawer", async () => (await drawer.textContent()).includes(":1.0.0"));
+      await source(server, "update", 5);
+      await until("image 1.1.0 in the drawer", async () => (await drawer.textContent()).includes(":1.1.0"));
+      await source(server, "delete", 5);
+      await until("deleted banner", async () => (await drawer.textContent()).includes("no longer exists"));
+      await page.keyboard.press("Escape");
+      await source(server, "create", 5);
+    });
+
+    await check("the events tab and the namespace dropdown populate", async () => {
+      await byName(page);
+      await (await rowByName(page, podName(0))).click();
+      const drawer = page.locator("[data-live-detail]");
+      await drawer.waitFor();
+      await drawer.getByRole("button", {name: "Events", exact: true}).click();
+      await until("event rows", async () => (await page.locator("[data-live-events] [data-event-uid]").count()) > 0);
+      await page.keyboard.press("Escape");
+      await page.getByLabel("All Namespaces").first().click();
+      const options = await until("40 namespaces", async () => {
+        const o = await page.getByRole("option").allTextContents();
+        return o.filter((t) => /ns-0[0-3]\d/.test(t)).length === 40 && o;
+      });
+      assert(options.some((t) => t.includes("ns-039")), `options: ${options.slice(0, 5)}`);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("select all then bulk delete removes exactly the filtered pods", async () => {
+      await filter(page, "ns:ns-001 pod-00000");
+      const doomed = [1, 41, 81];
+      await waitTotal(page, doomed.length);
+      await page.locator("[data-select-all]").click();
+      await page.locator("[data-bulk-bar]").getByRole("button", {name: "Delete"}).click();
+      const dialog = page.locator("[data-bulk-dialog=delete]");
+      await dialog.waitFor();
+      await until("bulk count", async () => (await dialog.locator("[data-bulk-count]").textContent()).includes(String(doomed.length)));
+      await dialog.getByRole("button", {name: "Delete", exact: true}).click();
+      await waitTotal(page, 0, 30_000);
+      for (const i of doomed) {
+        assert((await apiStatus(server, podName(i), i)) === 404, `${podName(i)} still exists at the source`);
+      }
+      for (const i of [0, 2, 40, 121]) {
+        assert((await apiStatus(server, podName(i), i)) === 200, `${podName(i)} was deleted too`);
+      }
+      await page.keyboard.press("Escape");
+      for (const i of doomed) {
+        await source(server, "create", i);
+      }
+      await clearFilter(page);
+      await waitTotal(page, 100_000);
+    });
+
+    await check("export downloads the filtered view", async () => {
+      await filter(page, "pod-000012");
+      await waitTotal(page, 10);
+      await page.getByRole("button", {name: "Export"}).click();
+      const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", {name: "JSON"}).click()]);
+      const text = readFileSync(await download.path(), "utf8");
+      const names = [...text.matchAll(/"name":\s*"(pod-\d{7})"/g)].map((m) => m[1]);
+      const want = Array.from({length: 10}, (_, i) => podName(120 + i));
+      const got = [...new Set(names)].sort();
+      assert(JSON.stringify(got) === JSON.stringify(want), `exported ${got.length} pods: ${got.slice(0, 12)}`);
+      await clearFilter(page);
+      await waitTotal(page, 100_000);
+    });
+
+    await check("a dropped stream reconnects to the right list after source changes", async () => {
+      await byName(page);
+      proxy.cut();
+      await page.getByText("Reconnecting").first().waitFor({timeout: 15_000});
+      await source(server, "delete", 0);
+      await source(server, "delete", 2);
+      await source(server, "update", 3);
+      await page.waitForTimeout(1500);
+      assert((await totalText(page)).trim() === "100,000 items", `total while cut: ${await totalText(page)}`);
+      proxy.restore();
+      await waitTotal(page, 99_998, 30_000);
+      await expectRows(page, (i) => podName([1, 3, 4, 5][i] ?? i + 2), "rows after reconnect");
+      await source(server, "create", 0);
+      await source(server, "create", 2);
+      await waitTotal(page, 100_000);
+    });
+
+    await check("a session that never answers is dropped by the heartbeat and replaced", async () => {
+      await byName(page);
+      proxy.mute();
+      await page.getByText("Reconnecting").first().waitFor({timeout: 15_000});
+      await source(server, "delete", 0);
+      await page.waitForTimeout(3000);
+      proxy.restore();
+      await waitTotal(page, 99_999, 90_000);
+      await expectRows(page, (i) => podName(i + 1), "rows after the muted session");
+      await source(server, "create", 0);
+      await waitTotal(page, 100_000);
+    });
+  } finally {
+    await page.context().close();
+    await proxy.close();
+    await server.stop();
+  }
+}
+
+async function settingChecks(browser) {
+  const state = join(root, "state-setting");
+  let server = await startServer({spec: "pods=2000,churn=0", state});
+  const port = server.addr.split(":").at(-1);
+  try {
+    await check("with the setting off the old list path renders the pods", async () => {
+      const page = await newPage(browser, server);
+      try {
+        await openPods(page);
+        await page.waitForSelector("text=2000 items", {timeout: 60_000});
+        assert(await page.locator("text=new list engine").count() === 0, "the new engine badge is shown");
+        const names = await page.evaluate(() => document.body.innerText.match(/pod-\d{7}/g) ?? []);
+        assert(names.length >= 10, `only ${names.length} pod names on the page`);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    await check("the new list engine setting persists across a server restart", async () => {
+      const page = await newPage(browser, server);
+      try {
+        await page.evaluate(() => {
+          location.hash = "/settings";
+        });
+        const box = page.getByLabel("New list engine");
+        await box.check();
+        await until("config written", () => {
+          try {
+            return JSON.parse(readFileSync(join(state, "config", "klados", "config.json"), "utf8")).experimental?.newListEngine === true;
+          } catch {
+            return false;
+          }
+        });
+      } finally {
+        await page.context().close();
+      }
+      await server.stop();
+      server = await startServer({spec: "pods=2000,churn=0", state, port});
+      const fresh = await newPage(browser, server);
+      try {
+        await openPods(fresh);
+        await fresh.waitForSelector("text=new list engine");
+        await waitTotal(fresh, 2000);
+      } finally {
+        await fresh.context().close();
+      }
+    });
+  } finally {
+    await server.stop();
+  }
+}
+
+async function pluginChecks(browser) {
+  const state = join(root, "state-plugins");
+  writeConfig(state, {experimental: {newListEngine: true}});
+  const podPerms = {resources: [{group: "", version: "v1", resource: "pods", verbs: ["get", "list", "watch"]}]};
+  await installPlugin(state, "guest-echo", {permissions: podPerms, label: "Echo"});
+  await installPlugin(state, "guest-loop", {permissions: podPerms, label: "Loop"});
+  await installPlugin(state, "guest-noperm", {permissions: {}, label: "Noperm"});
+  const server = await startServer({spec: "pods=2000,churn=0", state});
+  const page = await newPage(browser, server);
+  try {
+    await openPods(page);
+    await waitTotal(page, 2000);
+
+    const cells = (col) => page.evaluate((c) => [...document.querySelectorAll(`[role=grid] [data-row-index] [data-col="${c}"]`)].map((el) => ({
+      text: el.textContent.trim(),
+      plugin: el.querySelector("[data-plugin-value]")?.textContent ?? null,
+      state: el.querySelector("[data-cell-state]")?.getAttribute("data-cell-state") ?? null,
+      row: el.closest("[data-row-index]").querySelector('[data-col="Name"]').textContent.trim(),
+    })), col);
+
+    await check("a plugin column renders its cells after the built-in ones", async () => {
+      await sortBy(page, "Name", false);
+      await expectRows(page, podName, "rows by name");
+      const got = await until("echo cells", async () => {
+        const c = await cells("guest-echo/out");
+        return c.length > 0 && c.every((x) => x.plugin === x.row) && c;
+      }, 30_000);
+      const order = await page.evaluate(() => [...document.querySelectorAll("[data-header-col]")].map((h) => h.getAttribute("data-header-col")));
+      const echo = order.indexOf("guest-echo/out");
+      const builtins = ["Name", "Namespace", "Restarts", "Age"].map((c) => order.indexOf(c));
+      assert(echo > Math.max(...builtins), `column order ${order}`);
+      assert(got.length > 10, `only ${got.length} echo cells`);
+    });
+
+    await check("a looping enricher leaves the list usable, its cells unavailable and the plugin degraded", async () => {
+      await until("every loop cell unavailable", async () => {
+        const c = await cells("guest-loop/out");
+        return c.length > 10 && c.every((x) => x.state === "UNAVAILABLE" && x.plugin === null);
+      }, 60_000);
+      const echo = await cells("guest-echo/out");
+      assert(echo.every((x) => x.plugin === x.row), `echo cells broke: ${JSON.stringify(echo.find((x) => x.plugin !== x.row))}`);
+      await sortBy(page, "Name", true);
+      await expectRows(page, (i) => podName(1999 - i), "rows by name descending");
+      await filter(page, "pod-0001999");
+      await waitTotal(page, 1);
+      await clearFilter(page);
+      await waitTotal(page, 2000);
+      await page.evaluate(() => {
+        location.hash = "/plugins";
+      });
+      const status = (name) => page.locator(`[data-plugin="${name}"]`).getAttribute("data-plugin-status");
+      await until("guest-loop shown errored", async () => (await status("guest-loop")) === "errored");
+      assert((await status("guest-echo")) === "active", `guest-echo is ${await status("guest-echo")}`);
+      await openPods(page);
+      await waitTotal(page, 2000);
+    });
+
+    await check("a plugin without get on pods gets no pod cells", async () => {
+      await expectRows(page, (i) => podName(1999 - i), "rows");
+      const c = await until("noperm cells", async () => {
+        const v = await cells("guest-noperm/out");
+        return v.length > 0 && v;
+      });
+      assert(c.every((x) => !x.plugin), `noperm cells have values: ${JSON.stringify(c.find((x) => x.plugin))}`);
+      await page.evaluate(() => {
+        location.hash = "/plugins";
+      });
+      const card = page.locator('[data-plugin="guest-noperm"]');
+      await until("refusal shown", async () => (await card.textContent()).includes("lacks get permission"));
+      await openPods(page);
+      await waitTotal(page, 2000);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}

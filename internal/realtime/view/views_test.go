@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -108,4 +109,73 @@ func TestFacetTablesAreBounded(t *testing.T) {
 	n := len(fam.facets.tables)
 	fam.mu.RUnlock()
 	testza.AssertTrue(t, n <= maxFacetTables, n)
+}
+
+// Each View in its grace holds a family, whose Coverage holds Stores and
+// their API watches, so repeated open-and-release (UpdateView to a new
+// scope) must not keep one per cycle for the whole grace.
+func TestChurnKeepsAtMostMaxIdleViews(t *testing.T) {
+	var views *Views
+	f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		views = NewWithOptions(context.Background(), deps.Stores, deps.Projector, Options{Grace: time.Minute})
+		return views
+	})
+	t.Cleanup(views.Close)
+	held, _ := f.View(realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: []string{"held"}}})
+	for i := range 500 {
+		q := realtime.Query{Scope: realtime.Scope{Context: "c", GVR: "core.v1.pods", Namespaces: []string{fmt.Sprintf("n%d", i)}}}
+		if i%2 == 1 {
+			q.Filter = realtime.Filter{Terms: []realtime.FilterTerm{{Field: realtime.FilterName, Value: "x"}}}
+		}
+		_, release := f.View(q)
+		release()
+	}
+	views.mu.Lock()
+	idle, families := 0, len(views.families)
+	for _, fam := range views.families {
+		for _, m := range fam.members {
+			if m.refs == 0 {
+				idle++
+			}
+		}
+	}
+	views.mu.Unlock()
+	testza.AssertTrue(t, idle <= DefaultMaxIdle, idle)
+	testza.AssertTrue(t, families <= DefaultMaxIdle+1, families)
+	realtimetest.Eventually(t, "Stores of dropped Views stopped", func() bool { return f.Sources.Running() <= DefaultMaxIdle+1 })
+	src, err := f.Sources.Latest(realtimetest.Key("held"))
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, src.Stopped(), "churn dropped a held View's Store")
+	testza.AssertEqual(t, 0, held.Window(realtime.WindowRequest{Limit: 1}).Total)
+}
+
+func TestFamilyOutlivesItsLastReferenceByTheGrace(t *testing.T) {
+	var views *Views
+	f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		views = NewWithOptions(context.Background(), deps.Stores, deps.Projector, Options{Grace: 150 * time.Millisecond})
+		return views
+	})
+	t.Cleanup(views.Close)
+	f.Acquire(realtimetest.Key(""))
+	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"})
+	q := realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n"}}
+	family := func() *family {
+		views.mu.Lock()
+		defer views.mu.Unlock()
+		for _, fam := range views.families {
+			return fam
+		}
+		return nil
+	}
+
+	v, release := f.View(q)
+	realtimetest.Eventually(t, "live", func() bool { return v.Window(realtime.WindowRequest{Limit: 1}).Total == 1 })
+	first := family()
+	release()
+	time.Sleep(50 * time.Millisecond)
+	again, releaseAgain := f.View(q)
+	testza.AssertTrue(t, family() == first, "re-acquired within the grace period: same family")
+	testza.AssertEqual(t, 1, again.Window(realtime.WindowRequest{Limit: 1}).Total, "no rebuild needed")
+	releaseAgain()
+	realtimetest.Eventually(t, "family closed after the grace", func() bool { return family() == nil })
 }

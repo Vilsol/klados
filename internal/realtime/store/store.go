@@ -38,6 +38,9 @@ type Store struct {
 	removed  bool
 	tooLarge bool
 	cutSize  int64
+	// The object bytes dropped for rows-only mode, which must fit again
+	// before the Store gets them back.
+	droppedSize int64
 
 	quit     chan struct{}
 	quitOnce sync.Once
@@ -188,6 +191,14 @@ func (st *Store) Bytes() int64 {
 // RowsOnly reports whether the Store dropped its stored objects.
 func (st *Store) RowsOnly() bool { return st.rowsOnly.Load() }
 
+// complete reports whether rec holds everything the Store keeps: its bytes,
+// unless the Store is rows-only. A relist after leaving rows-only mode
+// recommits Records that lack them although their resourceVersion is
+// unchanged.
+func (st *Store) complete(rec *realtime.Record) bool {
+	return rec.Object != nil || st.rowsOnly.Load()
+}
+
 func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
 	st.mu.Lock()
 	// The snapshot needs a batch boundary: commits so far are in it, the
@@ -256,6 +267,7 @@ func (st *Store) worker(in chan job) {
 	intern := newInterner()
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
+	gr := parseGroupResource(gvr)
 	for {
 		var j job
 		select {
@@ -265,7 +277,7 @@ func (st *Store) worker(in chan job) {
 		}
 		switch j.kind {
 		case jobUpsert:
-			j.rec = build(gvr, j.obj, proj.Columns(gvr), proj, intern)
+			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern)
 			j.obj = nil
 		case jobReproject:
 			j.rec = st.reprojected(j.base, j.full, intern)
@@ -302,7 +314,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner)
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	return withCells(base, cols, intern.cells(proj.Project(st.key.GVR, cols, obj)))
+	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj)))
 }
 
 // tx is one pass of the committer, applied under mu. Its changes join the
@@ -426,7 +438,7 @@ func (st *Store) commitLoop() {
 				if err != nil {
 					break
 				}
-				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(gvr, cols, obj)))
+				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj)))
 				cols = proj.Columns(gvr)
 			}
 		}
@@ -465,7 +477,7 @@ func (st *Store) apply(t *tx, j *job) {
 	case jobUpsert:
 		rec := j.rec
 		cur := st.byUID[rec.UID]
-		if cur != nil && rec.ResourceVersion != "" && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns {
+		if cur != nil && rec.ResourceVersion != "" && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
 			return
 		}
 		t.install(cur, rec)

@@ -3,7 +3,7 @@
   "name": "node-annotator",
   "version": "0.1.0",
   "displayName": "Node Annotator",
-  "description": "Enriches nodes with taint count and readiness summary. Demonstrates all SDK capabilities.",
+  "description": "Enriches nodes with taint count and readiness summary (plugins.nodeAnnotator). Demonstrates all SDK capabilities.",
   "minHostVersion": "0.1.0",
   "permissions": {
     "resources": [
@@ -20,7 +20,7 @@
   "extensions": {
     "enrichers": {
       "gvrs": ["core.v1.nodes"],
-      "wasm": "dist/plugin-tiny.wasm"
+      "wasm": "dist/plugin.wasm"
     },
     "descriptors": [
       "descriptors/nodes.yaml"
@@ -44,7 +44,15 @@
       { "id": "node-taint-overview", "label": "Taints", "gvr": "core.v1.nodes", "component": "ui/NodeTaintBadge.js" }
     ],
     "listColumns": [
-      { "id": "node-taint-column", "label": "Taints", "gvr": "core.v1.nodes", "component": "ui/NodeTaintBadge.js" }
+      {
+        "id": "taints",
+        "label": "Taints",
+        "gvr": "core.v1.nodes",
+        "component": "ui/NodeTaintCell.js",
+        "expr": "plugins.nodeAnnotator.taintCount",
+        "inputs": { "readiness": "plugins.nodeAnnotator.readinessSummary" },
+        "width": 90
+      }
     ],
     "contextMenu": [
       { "id": "node-copy-name", "label": "Copy Node Name", "gvr": "core.v1.nodes", "component": "ui/NodeContextItem.js" }

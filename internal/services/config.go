@@ -106,6 +106,10 @@ func (c *ConfigService) SetContextualAutocomplete(enabled bool) error {
 	})
 }
 
+func (c *ConfigService) SetNewListEngine(enabled bool) error {
+	return c.config.SetNewListEngine(enabled)
+}
+
 func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 	return c.config.Snapshot()
 }

@@ -136,6 +136,15 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 // deployment uses — Wails provides the native window, dialogs, and pop-outs.
 func desktopMain(assets embed.FS) error {
 	ctx := logging.Setup()
+	title := "Klados"
+	if fakeClusterSpec != "" {
+		stop, err := startFakeCluster(ctx)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		title = "Klados - FAKE CLUSTER (synthetic objects)"
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -198,7 +207,7 @@ func desktopMain(assets embed.FS) error {
 	desktop.serverURL = fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 
 	winOpts := application.WebviewWindowOptions{
-		Title:           "Klados",
+		Title:           title,
 		DevToolsEnabled: true,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,

@@ -6,6 +6,8 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
+  import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
+  import {experiments} from "$lib/stores/experiments.svelte";
   import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
@@ -176,7 +178,19 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
       <div class="flex-1 overflow-hidden relative" bind:this={contentEl}>
         {#each visibleTabs as tab (tab.id)}
           <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
-            {#if tab.kind === 'logs'}
+            {#if (tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending') && experiments.newListEngine}
+              <LivePodPanel
+                panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
+                tabId={tab.id}
+                tabKind={tab.kind}
+                managedId={tab.managedId}
+                obj={tab.obj}
+                ctxName={tab.ctxName}
+                namespace={tab.namespace}
+                name={tab.name}
+                initialContainer={tab.container ?? ''}
+              />
+            {:else if tab.kind === 'logs'}
               <LogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} initialContainer={tab.container ?? ''} />
             {:else if tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
               <TerminalPanel

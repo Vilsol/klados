@@ -2,6 +2,7 @@
   import Router from "svelte-spa-router";
   import {routes} from "./routes/routes";
   import Layout from "$lib/components/Layout.svelte";
+  import {experiments} from "$lib/stores/experiments.svelte";
   import {Notification, confirmDiscardEdits} from "@klados/ui";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import {onMount} from "svelte";
@@ -113,6 +114,7 @@
         // Session restore not available
       }
 
+      await experiments.load();
       await clusterStore.loadContexts();
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");

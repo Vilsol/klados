@@ -104,7 +104,7 @@ func TestCostLimit(t *testing.T) {
 	cols := p.Columns("core.v1.things")
 
 	start := time.Now()
-	cells := p.Project("core.v1.things", cols, obj())
+	cells := p.Project("", "core.v1.things", cols, obj())
 	elapsed := time.Since(start)
 	if elapsed > 250*time.Millisecond {
 		t.Fatalf("projection with hostile expressions took %v", elapsed)
@@ -131,7 +131,7 @@ func BenchmarkHostileColumn(b *testing.B) {
 	cols := p.Columns("core.v1.things")
 	obj := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"items": bigList(100_000)}}}
 	for b.Loop() {
-		p.Project("core.v1.things", cols, obj)
+		p.Project("", "core.v1.things", cols, obj)
 	}
 }
 

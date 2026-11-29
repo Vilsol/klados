@@ -11,7 +11,10 @@ import (
 // Every window and internal consumer asking for an equal key shares it.
 type SourceKey struct {
 	Context string
-	// Dot-separated GVR as in ParseGVR: "core.v1.pods".
+	// Dot-separated GVR as in ParseGVR: "core.v1.pods". Only the spelling
+	// discovery uses is well-formed: group ("core" for the empty group),
+	// version and resource in lowercase DNS syntax, so one resource has one
+	// key. Stores refuse any other with CodeInvalidArgument.
 	GVR string
 	// Empty for all namespaces, and always empty for cluster-scoped kinds.
 	Namespace string
@@ -61,13 +64,20 @@ type Sink interface {
 	// EndReplace with no open snapshot is ignored.
 	EndReplace(resourceVersion string)
 	// SetStatus publishes the Source's health. The Store reports the last
-	// status set, except StateTooLarge, which the Store sets itself.
+	// status set, except StateTooLarge, which the Store sets itself, and
+	// reports it only once every Sink call made before it is committed: a
+	// LIVE after a snapshot means the snapshot is visible.
 	SetStatus(Status)
 }
 
 // NamespacedSourceLimit is how many namespace-scoped Sources a multi-namespace
 // scope may use before it switches to one cluster-wide Source (section 5.2).
 const NamespacedSourceLimit = 5
+
+// MaxNamespacedStores is the most namespace-scoped Stores one scope uses when
+// it cannot switch to a cluster-wide Store, because the user may not list
+// cluster-wide. It bounds the API watches a single query can start.
+const MaxNamespacedStores = 32
 
 // Scope is what a list covers, before scope resolution.
 type Scope struct {
@@ -97,8 +107,14 @@ type ListAccess struct {
 	// cluster-wide list is allowed and learn otherwise from a 403.
 	Known       bool
 	ClusterWide bool
-	// Namespaces the user may list in when ClusterWide is false.
+	// Namespaces the user may list in when ClusterWide is false; with Known
+	// false, where a namespace fallback starts.
 	Namespaces []string
+	// ClusterWideDenied is set with Known false when permissions prove there
+	// is no cluster-wide list permission but do not name every permitted
+	// namespace. Stores then start where a cluster-wide 403 would have left
+	// them, without making the request.
+	ClusterWideDenied bool
 }
 
 // Stores hands out shared Stores with reference counts (section 5.4) and owns
@@ -107,7 +123,9 @@ type ListAccess struct {
 type Stores interface {
 	// Acquire returns the Store for exactly key, starting its Source if it is
 	// not running. release drops this reference; when none remain the Source
-	// stops after the grace period unless the key is acquired again.
+	// stops after the grace period unless the key is acquired again. An
+	// implementation may stop an unreferenced Store earlier (a bound on warm
+	// Stores, the memory budget), never a referenced one.
 	// Acquire never waits for the API server.
 	Acquire(ctx context.Context, key SourceKey) (store Store, release func(), err error)
 	// Lookup returns the Store for key if it exists (referenced or in its
@@ -132,6 +150,10 @@ type Stores interface {
 	//   - 1 to NamespacedSourceLimit namespaces: one Store each.
 	//   - More: the cluster-wide Store, filtered.
 	//   - Selected namespaces the user may not list are left out and the
+	//     Coverage reports PARTIAL.
+	//   - Without a cluster-wide Store to switch to (no cluster-wide list
+	//     permission), at most MaxNamespacedStores namespaces get Stores,
+	//     whether selected or all permitted; the rest are left out and the
 	//     Coverage reports PARTIAL.
 	//   - When a cluster-wide Store reports StateForbidden, the Stores mark
 	//     that (context, gvr) as namespace-only and re-resolve every
@@ -326,9 +348,10 @@ func IsDerivedCellID(id string) bool {
 //     Record whose ColumnSet lacks an id of Columns(gvr). If the set shrank
 //     before that reached every Record, it may stop early. A rows-only
 //     Store has no stored objects and relists instead.
-//   - After OnReproject(gvr, keys) the Store reprojects those Records (all
-//     of them when keys is nil) from their stored objects. A key with an
-//     empty UID matches by namespace and name.
+//   - After OnReproject(context, gvr, keys) the Stores of that context
+//     (every context when it is empty) reproject those Records (all of them
+//     when keys is nil) from their stored objects. A key with an empty UID
+//     matches by namespace and name.
 type Projector interface {
 	// Columns returns gvr's current column set: descriptor, plugin and
 	// user-defined columns (configured server-side), plus every derived id
@@ -337,11 +360,12 @@ type Projector interface {
 	Columns(gvr string) *ColumnSet
 	// Project returns one Cell per cols.IDs entry, in order, for any set
 	// Columns ever returned; ids it can no longer evaluate (a plugin
-	// unloaded) yield CellUnavailable. It may mutate obj (enrichers write
-	// into it), so a Store serialises the stored bytes before calling it.
-	// Untrusted expressions are cost-limited; a failure is a CellError
-	// cell, never a panic or a stall.
-	Project(gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
+	// unloaded) yield CellUnavailable. contextName is the Store's context,
+	// for enrichers that read state outside the object (node drain state).
+	// It may mutate obj (enrichers write into it), so a Store serialises the
+	// stored bytes before calling it. Untrusted expressions are
+	// cost-limited; a failure is a CellError cell, never a panic or a stall.
+	Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
 	// Require keeps ids in gvr's set until release, accepting any cell id:
 	//   - an id already in the set (every column and its sort: id) changes
 	//     nothing;
@@ -363,5 +387,6 @@ type Projector interface {
 	// for a reason outside the objects: an enricher's external input changed
 	// (node drain state, section 6.3) or a plugin's output must be redone.
 	// Services that own such state tell the Projector, never a Store.
-	OnReproject(fn func(gvr string, keys []ObjectKey)) (cancel func())
+	// contextName is empty when the change concerns every context.
+	OnReproject(fn func(contextName, gvr string, keys []ObjectKey)) (cancel func())
 }

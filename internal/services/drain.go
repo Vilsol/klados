@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sasha-s/go-deadlock"
@@ -22,6 +23,24 @@ type DrainService struct {
 	sessions   map[string]*DrainSession
 	mu         deadlock.Mutex
 	ctx        context.Context
+	onChange   []func(contextName, nodeName string)
+}
+
+// OnChange registers fn to run after a node's drain state (IsActive) changes.
+// It runs on the goroutine that changed it, outside the service's lock.
+func (s *DrainService) OnChange(fn func(contextName, nodeName string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onChange = append(s.onChange, fn)
+}
+
+func (s *DrainService) changed(contextName, nodeName string) {
+	s.mu.Lock()
+	hooks := slices.Clone(s.onChange)
+	s.mu.Unlock()
+	for _, fn := range hooks {
+		fn(contextName, nodeName)
+	}
 }
 
 func NewDrainService(appSvc *AppService) *DrainService {
@@ -68,6 +87,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 	}
 	s.mu.Unlock()
 
+	s.changed(contextName, nodeName)
 	s.emit(fmt.Sprintf("drain:%s:updated", contextName), nil)
 
 	go func() {
@@ -76,6 +96,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			s.mu.Lock()
 			delete(s.sessions, key)
 			s.mu.Unlock()
+			s.changed(contextName, nodeName)
 			s.emit(fmt.Sprintf("drain:%s:updated", contextName), nil)
 		}()
 

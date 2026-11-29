@@ -173,6 +173,10 @@ url = "https://nodejs.org/dist/v25.8.1/node-v25.8.1-win-x64.zip"
 version = "2.17.0"
 backend = "npm:@bufbuild/protoc-gen-es"
 
+[[tools."npm:playwright-core"]]
+version = "1.63.0"
+backend = "npm:playwright-core"
+
 [[tools.pnpm]]
 version = "10.33.0"
 backend = "aqua:pnpm/pnpm"

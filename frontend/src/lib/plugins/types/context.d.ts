@@ -18,6 +18,15 @@ export interface PluginContext {
   logs?: LogsContext;
   exec?: ExecContext;
   storage?: StorageContext;
+  events?: EventsContext;
+  [k: string]: unknown;
+}
+/**
+ * Only present if permissions.events: true
+ */
+export interface EventsContext {
+  /** Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed), returns unsubscribe function */
+  subscribe: (eventName: string, callback: (payload: unknown) => void) => () => void;
   [k: string]: unknown;
 }
 /**
@@ -28,8 +37,8 @@ export interface K8SContext {
   list: (gvr: string, ns?: string) => Promise<unknown[]>;
   /** Get a single resource by GVR, namespace, and name */
   get: (gvr: string, ns: string, name: string) => Promise<unknown>;
-  /** Subscribe to resource changes, returns unsubscribe function */
-  watch: (gvr: string, ns: string, callback: (event: unknown) => void) => () => void;
+  /** Subscribe to resource changes. With the new list engine off: the watch payloads {type, object} from now on, uncapped. With it on: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, failing above 2,000 objects. Returns the unsubscribe function */
+  watch: (gvr: string, ns: string, callback: (event: unknown) => void, onError?: (error: Error) => void) => () => void;
   [k: string]: unknown;
 }
 /**

@@ -1,0 +1,722 @@
+// Package synthetic is a fake Kubernetes cluster for tests, load tests and
+// running the app without a cluster (docs/REALTIME_REDESIGN.md, section
+// 14.2). A Cluster generates objects of several kinds at any size from a few
+// bytes of state each, changes them at a configurable rate, and serves them
+// the way an API server does: paginated lists at a resourceVersion and
+// watches that resume from one, with 410 Gone once the history is
+// compacted. It is reached in process through a source.Connector, or over
+// HTTP through Handler, so the real reflector Source reads it either way.
+package synthetic
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/watch"
+)
+
+const (
+	GVRPods        = "core.v1.pods"
+	GVRDeployments = "apps.v1.deployments"
+	GVRConfigMaps  = "core.v1.configmaps"
+	GVREvents      = "core.v1.events"
+	GVRNodes       = "core.v1.nodes"
+	GVRNamespaces  = "core.v1.namespaces"
+)
+
+type kindInfo struct {
+	gvr, group, version, resource, kind, prefix string
+	namespaced                                  bool
+}
+
+func (k kindInfo) name(i int) string {
+	if k.gvr == GVRNamespaces {
+		return fmt.Sprintf("ns-%03d", i)
+	}
+	return fmt.Sprintf("%s-%07d", k.prefix, i)
+}
+
+func (k kindInfo) apiVersion() string {
+	if k.group == "" {
+		return k.version
+	}
+	return k.group + "/" + k.version
+}
+
+const (
+	kindPods = iota
+	kindDeployments
+	kindConfigMaps
+	kindEvents
+	kindNodes
+	kindNamespaces
+)
+
+var kinds = []kindInfo{
+	kindPods:        {gvr: GVRPods, version: "v1", resource: "pods", kind: "Pod", prefix: "pod", namespaced: true},
+	kindDeployments: {gvr: GVRDeployments, group: "apps", version: "v1", resource: "deployments", kind: "Deployment", prefix: "app", namespaced: true},
+	kindConfigMaps:  {gvr: GVRConfigMaps, version: "v1", resource: "configmaps", kind: "ConfigMap", prefix: "config", namespaced: true},
+	kindEvents:      {gvr: GVREvents, version: "v1", resource: "events", kind: "Event", prefix: "event", namespaced: true},
+	kindNodes:       {gvr: GVRNodes, version: "v1", resource: "nodes", kind: "Node", prefix: "node"},
+	kindNamespaces:  {gvr: GVRNamespaces, version: "v1", resource: "namespaces", kind: "Namespace"},
+}
+
+func kindOf(gvr string) (int, bool) {
+	for i, k := range kinds {
+		if k.gvr == gvr {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// Config sizes a Cluster.
+type Config struct {
+	// Objects per GVR; GVRNamespaces is always Namespaces.
+	Count      map[string]int
+	Namespaces int
+	// Changes per second across all kinds once Start runs: pod updates and
+	// replacements, new and repeated events, deployment updates.
+	Churn int
+	// Changes kept for watches to resume from; older resourceVersions get
+	// 410 Gone.
+	History int
+	Seed    uint64
+}
+
+// ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
+// deployments, configmaps, events, nodes, namespaces, churn, history. Kinds
+// not named default to sizes derived from pods.
+func ParseSpec(spec string) (Config, error) {
+	cfg := Config{Count: map[string]int{}}
+	gvrs := map[string]string{"pods": GVRPods, "deployments": GVRDeployments, "configmaps": GVRConfigMaps, "events": GVREvents, "nodes": GVRNodes}
+	set := map[string]bool{}
+	for part := range strings.SplitSeq(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(part, "=")
+		n, err := strconv.Atoi(strings.ReplaceAll(val, "_", ""))
+		if !ok || err != nil || n < 0 {
+			return Config{}, fmt.Errorf("fake cluster spec %q: want key=number", part)
+		}
+		set[key] = true
+		switch key {
+		case "namespaces":
+			cfg.Namespaces = n
+		case "churn":
+			cfg.Churn = n
+		case "history":
+			cfg.History = n
+		default:
+			gvr, ok := gvrs[key]
+			if !ok {
+				return Config{}, fmt.Errorf("fake cluster spec: unknown key %q", key)
+			}
+			cfg.Count[gvr] = n
+		}
+	}
+	if !set["pods"] {
+		return Config{}, errors.New("fake cluster spec: pods=<count> is required")
+	}
+	pods := cfg.Count[GVRPods]
+	for key, n := range map[string]int{
+		"deployments": max(1, pods/20),
+		"configmaps":  pods / 10,
+		"events":      pods / 10,
+		"nodes":       min(5000, max(3, pods/100)),
+	} {
+		if !set[key] {
+			cfg.Count[gvrs[key]] = n
+		}
+	}
+	if !set["namespaces"] {
+		cfg.Namespaces = 40
+	}
+	return cfg, nil
+}
+
+func (c Config) String() string {
+	var parts []string
+	for _, k := range kinds {
+		parts = append(parts, fmt.Sprintf("%s=%d", k.resource, c.count(k.gvr)))
+	}
+	return strings.Join(append(parts, fmt.Sprintf("churn=%d/s", c.Churn)), ",")
+}
+
+func (c Config) count(gvr string) int {
+	if gvr == GVRNamespaces {
+		return c.Namespaces
+	}
+	return c.Count[gvr]
+}
+
+type entry struct {
+	gen, inc uint32
+	rv       uint64
+	alive    bool
+}
+
+// change is one entry of the watch history. A zero typ marks a change no
+// watch sees (DeleteUnseen).
+type change struct {
+	rv  uint64
+	typ watch.EventType
+	obj object
+}
+
+var (
+	// ErrDown is what lists and watches fail with while SetDown is on.
+	ErrDown    = errors.New("synthetic cluster is down: connection refused")
+	errExpired = errors.New("too old resource version")
+	errClosed  = errors.New("watch closed by the server")
+)
+
+// Cluster is safe for concurrent use.
+type Cluster struct {
+	cfg        Config
+	podsPerApp int
+
+	mu        sync.Mutex
+	rv        uint64
+	entries   [][]entry
+	history   []change
+	oldest    uint64
+	wake      chan struct{}
+	closeGen  int
+	down      bool
+	forbidden map[int]bool
+
+	changes atomic.Int64
+	lists   atomic.Int64
+}
+
+func New(cfg Config) *Cluster {
+	if cfg.Count == nil {
+		cfg.Count = map[string]int{}
+	}
+	if cfg.Namespaces <= 0 {
+		cfg.Namespaces = 1
+	}
+	if cfg.History <= 0 {
+		cfg.History = 1 << 17
+	}
+	c := &Cluster{
+		cfg:        cfg,
+		podsPerApp: max(1, cfg.count(GVRPods)/max(1, cfg.count(GVRDeployments))),
+		entries:    make([][]entry, len(kinds)),
+		history:    make([]change, cfg.History),
+		wake:       make(chan struct{}),
+		forbidden:  map[int]bool{},
+	}
+	c.rv = 1000
+	for k := range kinds {
+		n := cfg.count(kinds[k].gvr)
+		c.entries[k] = make([]entry, n)
+		for i := range c.entries[k] {
+			c.rv++
+			c.entries[k][i] = entry{rv: c.rv, alive: true}
+		}
+	}
+	c.oldest = c.rv + 1
+	return c
+}
+
+func (c *Cluster) Config() Config { return c.cfg }
+
+// Changes counts the changes made so far.
+func (c *Cluster) Changes() int64 { return c.changes.Load() }
+
+// Lists counts the lists started so far (first pages).
+func (c *Cluster) Lists() int64 { return c.lists.Load() }
+
+func (c *Cluster) namespace(kind, index int) string {
+	if kind == kindEvents {
+		index %= max(1, c.cfg.count(GVRPods))
+	}
+	return kinds[kindNamespaces].name(index % c.cfg.Namespaces)
+}
+
+// Namespaces lists the namespace names objects are spread over.
+func (c *Cluster) Namespaces() []string {
+	out := make([]string, c.cfg.Namespaces)
+	for i := range out {
+		out[i] = kinds[kindNamespaces].name(i)
+	}
+	return out
+}
+
+// record appends a change; callers hold mu.
+func (c *Cluster) record(typ watch.EventType, o object) {
+	c.history[c.rv%uint64(len(c.history))] = change{rv: c.rv, typ: typ, obj: o}
+	if c.rv >= c.oldest+uint64(len(c.history)) {
+		c.oldest = c.rv - uint64(len(c.history)) + 1
+	}
+	close(c.wake)
+	c.wake = make(chan struct{})
+	c.changes.Add(1)
+}
+
+func (c *Cluster) objectAt(kind, i int) object {
+	e := c.entries[kind][i]
+	return object{kind: kind, index: i, gen: e.gen, inc: e.inc, rv: e.rv}
+}
+
+func (c *Cluster) mutate(gvr string, i int, fn func(k int, e *entry) watch.EventType) error {
+	k, ok := kindOf(gvr)
+	if !ok {
+		return fmt.Errorf("synthetic: unknown kind %s", gvr)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if i < 0 || i > len(c.entries[k]) {
+		return fmt.Errorf("synthetic: %s index %d out of range", gvr, i)
+	}
+	if i == len(c.entries[k]) {
+		c.entries[k] = append(c.entries[k], entry{inc: 0})
+	}
+	e := &c.entries[k][i]
+	before := object{kind: k, index: i, gen: e.gen, inc: e.inc}
+	c.rv++
+	typ := fn(k, e)
+	switch typ {
+	case "":
+		c.record("", object{})
+	case watch.Deleted:
+		before.rv = c.rv
+		c.record(typ, before)
+	default:
+		e.rv = c.rv
+		c.record(typ, object{kind: k, index: i, gen: e.gen, inc: e.inc, rv: c.rv})
+	}
+	return nil
+}
+
+// Update changes object i of gvr (a status change); an absent one is
+// created.
+func (c *Cluster) Update(gvr string, i int) error {
+	return c.mutate(gvr, i, func(_ int, e *entry) watch.EventType {
+		if !e.alive {
+			e.alive, e.gen = true, 0
+			return watch.Added
+		}
+		e.gen++
+		return watch.Modified
+	})
+}
+
+// Delete deletes object i of gvr; watches see it.
+func (c *Cluster) Delete(gvr string, i int) error {
+	return c.mutate(gvr, i, func(_ int, e *entry) watch.EventType {
+		if !e.alive {
+			return ""
+		}
+		e.alive = false
+		e.inc++
+		return watch.Deleted
+	})
+}
+
+// DeleteUnseen deletes object i of gvr without any watch seeing it, as if
+// the deletion happened while the watch was down and its history is gone.
+// Only a relist shows it.
+func (c *Cluster) DeleteUnseen(gvr string, i int) error {
+	return c.mutate(gvr, i, func(_ int, e *entry) watch.EventType {
+		if e.alive {
+			e.alive = false
+			e.inc++
+		}
+		return ""
+	})
+}
+
+// Create creates object i of gvr under its name with a new UID, appending
+// when i is the current count.
+func (c *Cluster) Create(gvr string, i int) error {
+	return c.mutate(gvr, i, func(_ int, e *entry) watch.EventType {
+		if e.alive {
+			e.gen++
+			return watch.Modified
+		}
+		e.alive, e.gen = true, 0
+		return watch.Added
+	})
+}
+
+// UID is the current UID of object i of gvr.
+func (c *Cluster) UID(gvr string, i int) string {
+	k, _ := kindOf(gvr)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return uid(k, i, int(c.entries[k][i].inc))
+}
+
+// Name is the name of object i of gvr; Namespace its namespace.
+func (c *Cluster) Name(gvr string, i int) string {
+	k, _ := kindOf(gvr)
+	return kinds[k].name(i)
+}
+
+func (c *Cluster) Namespace(gvr string, i int) string {
+	k, _ := kindOf(gvr)
+	if !kinds[k].namespaced {
+		return ""
+	}
+	return c.namespace(k, i)
+}
+
+// Compact drops the whole watch history and closes every open watch, so
+// watches resume with 410 Gone and their reflectors relist.
+func (c *Cluster) Compact() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.oldest = c.rv + 1
+	c.closeWatchesLocked()
+}
+
+// CloseWatches ends every open watch, as an API server does on a timeout;
+// they resume from their last resourceVersion.
+func (c *Cluster) CloseWatches() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closeWatchesLocked()
+}
+
+func (c *Cluster) closeWatchesLocked() {
+	c.closeGen++
+	close(c.wake)
+	c.wake = make(chan struct{})
+}
+
+// SetDown makes every list and watch fail as if the API server were
+// unreachable, and ends open watches.
+func (c *Cluster) SetDown(down bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.down = down
+	if down {
+		c.closeWatchesLocked()
+	}
+}
+
+// Forbid makes lists and watches of gvr fail with 403.
+func (c *Cluster) Forbid(gvr string, forbidden bool) {
+	k, _ := kindOf(gvr)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forbidden[k] = forbidden
+	if forbidden {
+		c.closeWatchesLocked()
+	}
+}
+
+// selector is a parsed field selector: metadata.name, metadata.namespace,
+// spec.nodeName (pods) and involvedObject.uid (events).
+type selector map[string]string
+
+func parseSelector(s string) (selector, error) {
+	if s == "" {
+		return nil, nil
+	}
+	out := selector{}
+	for part := range strings.SplitSeq(s, ",") {
+		k, v, ok := strings.Cut(part, "=")
+		k = strings.TrimSuffix(k, "=")
+		if !ok {
+			return nil, fmt.Errorf("field selector %q not supported", s)
+		}
+		switch k {
+		case "metadata.name", "metadata.namespace", "spec.nodeName", "involvedObject.uid":
+			out[k] = strings.TrimPrefix(v, "=")
+		default:
+			return nil, fmt.Errorf("field label %q not supported", k)
+		}
+	}
+	return out, nil
+}
+
+func (c *Cluster) matches(sel selector, kind, i int) bool {
+	for k, v := range sel {
+		var got string
+		switch k {
+		case "metadata.name":
+			got = kinds[kind].name(i)
+		case "metadata.namespace":
+			got = c.namespace(kind, i)
+		case "spec.nodeName":
+			if kind != kindPods {
+				return false
+			}
+			got = kinds[kindNodes].name(i % max(1, c.cfg.count(GVRNodes)))
+		case "involvedObject.uid":
+			if kind != kindEvents {
+				return false
+			}
+			got = uid(kindPods, i%max(1, c.cfg.count(GVRPods)), 0)
+		}
+		if got != v {
+			return false
+		}
+	}
+	return true
+}
+
+// query is what one list or watch reads.
+type query struct {
+	kind      int
+	namespace string
+	sel       selector
+	// labels is only honoured over HTTP, where it is checked on the
+	// rendered object.
+	labels labels.Selector
+}
+
+func (c *Cluster) newQuery(gvr, namespace, fieldSelector string) (query, error) {
+	k, ok := kindOf(gvr)
+	if !ok {
+		return query{}, fmt.Errorf("synthetic: unknown kind %s", gvr)
+	}
+	sel, err := parseSelector(fieldSelector)
+	if err != nil {
+		return query{}, err
+	}
+	return query{kind: k, namespace: namespace, sel: sel}, nil
+}
+
+func (c *Cluster) in(q query, kind, i int) bool {
+	if kind != q.kind {
+		return false
+	}
+	if q.namespace != "" && kinds[kind].namespaced && c.namespace(kind, i) != q.namespace {
+		return false
+	}
+	return c.matches(q.sel, kind, i)
+}
+
+// errForbidden marks a list or watch of a forbidden kind.
+type errForbidden struct{ kind int }
+
+func (e errForbidden) Error() string { return kinds[e.kind].resource + " is forbidden" }
+
+func (c *Cluster) check(q query) error {
+	if c.down {
+		return ErrDown
+	}
+	if c.forbidden[q.kind] {
+		return errForbidden{q.kind}
+	}
+	return nil
+}
+
+// page lists up to limit (0: all) objects of q from index start; next is -1
+// at the end. Every page reports the resourceVersion at which it was read.
+func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, next int, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.check(q); err != nil {
+		return nil, 0, 0, err
+	}
+	if start == 0 {
+		c.lists.Add(1)
+	}
+	all := c.entries[q.kind]
+	next = -1
+	for i := start; i < len(all); i++ {
+		if !all[i].alive || !c.in(q, q.kind, i) {
+			continue
+		}
+		if limit > 0 && len(objs) == limit {
+			next = i
+			break
+		}
+		objs = append(objs, c.objectAt(q.kind, i))
+	}
+	return objs, c.rv, next, nil
+}
+
+// get returns the object of kind with that name, if it exists.
+func (c *Cluster) get(kind int, namespace, name string) (object, bool) {
+	prefix := kinds[kind].prefix + "-"
+	if kind == kindNamespaces {
+		prefix = "ns-"
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(name, prefix))
+	if err != nil || !strings.HasPrefix(name, prefix) || kinds[kind].name(n) != name {
+		return object{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n < 0 || n >= len(c.entries[kind]) || !c.entries[kind][n].alive {
+		return object{}, false
+	}
+	if kinds[kind].namespaced && c.namespace(kind, n) != namespace {
+		return object{}, false
+	}
+	return c.objectAt(kind, n), true
+}
+
+// stream follows the history of one watch.
+type stream struct {
+	c      *Cluster
+	q      query
+	cursor uint64
+	gen    int
+}
+
+// watch starts a stream after resourceVersion from ("" or "0": now).
+func (c *Cluster) watch(q query, from string) (*stream, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.check(q); err != nil {
+		return nil, err
+	}
+	s := &stream{c: c, q: q, cursor: c.rv + 1, gen: c.closeGen}
+	if from != "" && from != "0" {
+		rv, err := strconv.ParseUint(from, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid resourceVersion %q", from)
+		}
+		s.cursor = rv + 1
+	}
+	return s, nil
+}
+
+// next blocks for the next change the stream matches. It fails with
+// errExpired once the change it needs is no longer in the history, and with
+// errClosed when the watch was ended.
+func (s *stream) next(ctx context.Context) (watch.EventType, object, error) {
+	c := s.c
+	for {
+		c.mu.Lock()
+		if s.gen != c.closeGen || c.down {
+			c.mu.Unlock()
+			return "", object{}, errClosed
+		}
+		for s.cursor <= c.rv {
+			if s.cursor < c.oldest {
+				c.mu.Unlock()
+				return "", object{}, errExpired
+			}
+			ch := c.history[s.cursor%uint64(len(c.history))]
+			s.cursor++
+			if ch.typ != "" && c.in(s.q, ch.obj.kind, ch.obj.index) {
+				c.mu.Unlock()
+				return ch.typ, ch.obj, nil
+			}
+		}
+		wake := c.wake
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return "", object{}, ctx.Err()
+		case <-wake:
+		}
+	}
+}
+
+// Render appends the JSON of o.
+func (c *Cluster) render(b []byte, o object) []byte {
+	switch o.kind {
+	case kindPods:
+		return c.renderPod(b, o)
+	case kindDeployments:
+		return c.renderDeployment(b, o)
+	case kindConfigMaps:
+		return c.renderConfigMap(b, o)
+	case kindEvents:
+		return c.renderEvent(b, o)
+	case kindNodes:
+		return c.renderNode(b, o)
+	default:
+		return c.renderNamespace(b, o)
+	}
+}
+
+// Start changes objects at Config.Churn per second until ctx is done.
+func (c *Cluster) Start(ctx context.Context) {
+	if c.cfg.Churn <= 0 {
+		return
+	}
+	go c.churn(ctx)
+}
+
+func (c *Cluster) churn(ctx context.Context) {
+	rng := rand.New(rand.NewPCG(c.cfg.Seed, 0x5e7))
+	const tick = 10 * time.Millisecond
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	start := time.Now()
+	var done int64
+	type op struct {
+		gvr    string
+		weight int
+	}
+	var ops []op
+	for _, o := range []op{{GVRPods, 70}, {GVREvents, 20}, {GVRDeployments, 5}, {GVRConfigMaps, 5}} {
+		if c.cfg.count(o.gvr) > 0 {
+			ops = append(ops, o)
+		}
+	}
+	if len(ops) == 0 {
+		return
+	}
+	total := 0
+	for _, o := range ops {
+		total += o.weight
+	}
+	nextEvent := c.cfg.count(GVREvents)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		due := int64(time.Since(start).Seconds() * float64(c.cfg.Churn))
+		for ; done < due; done++ {
+			pick := rng.IntN(total)
+			var gvr string
+			for _, o := range ops {
+				if pick < o.weight {
+					gvr = o.gvr
+					break
+				}
+				pick -= o.weight
+			}
+			n := c.cfg.count(gvr)
+			i := rng.IntN(n)
+			switch {
+			case gvr == GVRPods && rng.IntN(14) == 0:
+				// A replaced pod: same name, new UID.
+				_ = c.Delete(gvr, i)
+				_ = c.Create(gvr, i)
+			case gvr == GVREvents && rng.IntN(2) == 0:
+				// A new event replaces the oldest, keeping the count.
+				slot := nextEvent % n
+				nextEvent++
+				_ = c.Delete(gvr, slot)
+				_ = c.Create(gvr, slot)
+			default:
+				_ = c.Update(gvr, i)
+			}
+		}
+	}
+}
+
+// GVRs lists the kinds a Cluster serves.
+func GVRs() []string {
+	out := make([]string, len(kinds))
+	for i, k := range kinds {
+		out[i] = k.gvr
+	}
+	return slices.Clip(out)
+}

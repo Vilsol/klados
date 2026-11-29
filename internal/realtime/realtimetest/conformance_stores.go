@@ -322,16 +322,25 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
-		done := make(chan struct{})
+		done, stop := make(chan struct{}), make(chan struct{})
+		// Commits keep coming before and after cancel, however a Store
+		// batches them.
 		go func() {
 			defer close(done)
-			for i := range 300 {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
 				f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("a", "ns", "a", fmt.Sprint(i), int64(i))) })
 			}
 		}()
 		Eventually(t, "some batches", func() bool { return rec.Batches() > 20 })
 		cancel()
 		atCancel := rec.Batches()
+		time.Sleep(30 * time.Millisecond)
+		close(stop)
 		<-done
 		if late := rec.Batches() - atCancel; late > 1 {
 			t.Fatalf("%d callbacks after cancel returned", late)
@@ -355,7 +364,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		wg.Go(func() {
 			for range 20 {
 				if f.Harness.Reproject != nil {
-					f.Harness.Reproject()
+					f.Harness.Reproject(key.Context)
 				}
 				time.Sleep(time.Millisecond)
 			}
@@ -507,10 +516,64 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			c, _ := r.Cell("gen")
 			return c.Int()
 		}
-		f.Proj.Reproject(key.GVR, []realtime.ObjectKey{{Namespace: "ns", Name: "a"}})
+		f.Proj.Reproject(key.Context, key.GVR, []realtime.ObjectKey{{Namespace: "ns", Name: "a"}})
 		Eventually(t, "a reprojected by name", func() bool { return gen("a") == 1 })
-		f.Proj.Reproject(key.GVR, nil)
+		f.Proj.Reproject(key.Context, key.GVR, nil)
 		Eventually(t, "all reprojected", func() bool { return gen("a") == 2 && gen("b") == 2 })
+	})
+
+	t.Run("OnReproject reaches only the Stores of its context", func(t *testing.T) {
+		f := fixture(t)
+		f.needScripted(t)
+		other := realtime.SourceKey{Context: "d", GVR: key.GVR}
+		st, _ := f.Acquire(key)
+		ost, _ := f.Acquire(other)
+		f.Live(key, [4]string{"a", "ns", "a", "1"})
+		f.Live(other, [4]string{"b", "ns", "b", "1"})
+		gen := func(s realtime.Store, u string) int64 {
+			r := s.Get(u)
+			if r == nil {
+				return -1
+			}
+			c, _ := r.Cell("gen")
+			return c.Int()
+		}
+		f.Proj.Reproject("d", key.GVR, nil)
+		Eventually(t, "d reprojected", func() bool { return gen(ost, "b") == 1 })
+		Never(t, "c reprojected", 30*time.Millisecond, func() bool { return gen(st, "a") != 0 })
+		f.Proj.Reproject("", key.GVR, nil)
+		Eventually(t, "every context reprojected", func() bool { return gen(st, "a") == 2 && gen(ost, "b") == 2 })
+	})
+
+	t.Run("Project gets the Store's context", func(t *testing.T) {
+		f := fixture(t)
+		f.needScripted(t)
+		f.Proj.SetColumns(key.GVR, []string{"metadata.name", "context"})
+		st, _ := f.Acquire(key)
+		f.Live(key, [4]string{"a", "ns", "a", "1"})
+		c, ok := st.Get("a").Cell("context")
+		if !ok || c.Str() != key.Context {
+			t.Fatalf("context cell %v %v", c, ok)
+		}
+	})
+
+	t.Run("a status is reported after the changes before it", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		f.Live(key)
+		f.Push(key, func(s realtime.Sink) {
+			for i := range 200 {
+				s.Upsert(Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1", int64(i)))
+			}
+			s.Delete("u7")
+			s.SetStatus(realtime.Status{State: realtime.StateLive, Message: "after"})
+		})
+		Eventually(t, "status", func() bool { return st.Status().Message == "after" })
+		for i := range 200 {
+			if got := st.Get(fmt.Sprintf("u%d", i)); (got == nil) != (i == 7) {
+				t.Fatalf("u%d not committed before the status that followed it", i)
+			}
+		}
 	})
 
 	t.Run("Source status passes through", func(t *testing.T) {
@@ -552,9 +615,15 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 
 	t.Run("scope: malformed requests are the only errors", func(t *testing.T) {
 		f := fixture(t)
-		for _, s := range []realtime.Scope{{Context: "c", GVR: "pods"}, {Context: "c", GVR: "core..pods"}} {
-			if _, _, err := f.Stores.AcquireScope(context.Background(), s); codeOf(err) != realtime.CodeInvalidArgument {
-				t.Fatalf("%q: %v", s.GVR, err)
+		// Only the canonical spelling of a resource is well-formed, so no
+		// resource is cached twice under two keys.
+		for _, gvr := range []string{"pods", "core..pods", "v1.pods", ".v1.pods", "core.v1.Pods", "Core.v1.pods",
+			"core.V1.pods", "core.v1/.pods", "core.v1.pods/", "core.v1.pods/status", " core.v1.pods"} {
+			if _, _, err := f.Stores.AcquireScope(context.Background(), realtime.Scope{Context: "c", GVR: gvr}); codeOf(err) != realtime.CodeInvalidArgument {
+				t.Fatalf("scope %q: %v", gvr, err)
+			}
+			if _, _, err := f.Stores.Acquire(context.Background(), realtime.SourceKey{Context: "c", GVR: gvr}); codeOf(err) != realtime.CodeInvalidArgument {
+				t.Fatalf("key %q: %v", gvr, err)
 			}
 		}
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true})
@@ -650,6 +719,26 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		}
 	})
 
+	t.Run("scope: without cluster-wide access, at most MaxNamespacedStores Stores", func(t *testing.T) {
+		f := fixture(t)
+		var ns []string
+		for i := range 3 * realtime.MaxNamespacedStores {
+			ns = append(ns, fmt.Sprintf("n%03d", i))
+		}
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Known: true, Namespaces: ns})
+		all, _ := coverage(t, f, pods())
+		sel, _ := coverage(t, f, pods(ns...))
+		for name, c := range map[string]realtime.Coverage{"all namespaces": all, "selected": sel} {
+			k := keysOf(c)
+			if len(k) != realtime.MaxNamespacedStores || k[0].Namespace != ns[0] || c.Current().Partial == "" {
+				t.Fatalf("%s: %d keys from %v, partial %q", name, len(k), k[0], c.Current().Partial)
+			}
+		}
+		if n := len(f.Sources.Keys()); n != realtime.MaxNamespacedStores {
+			t.Fatalf("%d Sources started", n)
+		}
+	})
+
 	t.Run("scope: a cluster-wide 403 re-resolves to namespaces", func(t *testing.T) {
 		f := fixture(t)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a", "b"}})
@@ -669,6 +758,36 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		if k := keysOf(c); len(k) != 2 || c.Current().Partial == "" {
 			t.Fatalf("keys %v partial %q", k, c.Current().Partial)
 		}
+	})
+
+	t.Run("scope: a known cluster-wide denial skips the cluster-wide list", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{ClusterWideDenied: true, Namespaces: []string{"a", "b"}})
+		c, _ := coverage(t, f, pods())
+		if k := keysOf(c); len(k) != 2 || k[0].Namespace == "" || c.Current().Partial == "" {
+			t.Fatalf("keys %v partial %q", k, c.Current().Partial)
+		}
+		if slices.Contains(f.Sources.Keys(), Key("")) {
+			t.Fatal("a cluster-wide Source was started although access was known to be denied")
+		}
+	})
+
+	t.Run("scope: a 403 after a permissions refresh re-resolves again", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		c, _ := coverage(t, f, pods())
+		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+		Eventually(t, "namespaces", func() bool { k := keysOf(c); return len(k) == 1 && k[0].Namespace == "a" })
+		// The refresh may forget the 403 and retry the cluster-wide list on
+		// the same Store, whose new Source refuses again at once.
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		Eventually(t, "namespaces again", func() bool {
+			if src, err := f.Sources.Latest(Key("")); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			k := keysOf(c)
+			return len(k) == 1 && k[0].Namespace == "a"
+		})
 	})
 
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {
