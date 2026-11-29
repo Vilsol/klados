@@ -321,7 +321,9 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium text-sm">{plugin.displayName || plugin.name}</span>
-                  <span class="text-xs text-muted">v{plugin.version}</span>
+                  {#if plugin.version}
+                    <span class="text-xs text-muted">v{plugin.version}</span>
+                  {/if}
                   <span class="text-xs font-medium {statusColor(plugin.status)} capitalize"> {plugin.status} </span>
                 </div>
                 {#if plugin.description}

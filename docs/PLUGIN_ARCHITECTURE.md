@@ -441,6 +441,10 @@ Events are queued on the plugin's executor (at most 256; the oldest is dropped).
 
 ## Error Handling
 
+### Load Errors
+
+A plugin that cannot load stays in the plugin list as errored with one message saying why, contributes nothing, and is logged once at ERROR as `plugin failed to load` with `plugin`, `dir` and `error`. That covers a `manifest.json` that does not parse or fails the schema (the message names each failing field, for example `at /extensions/listColumns/0: missing property 'gvr'`), a refused descriptor or list column, a missing or unreadable Wasm module, a module built for another ABI, and `_initialize` or `plugin_init` failing. When the manifest gives no usable name, the entry is named after the directory. Its directory stays watched, so fixing it reloads it.
+
 ### Wasm Errors
 
 A trap, a timeout or a guest exit degrades the plugin (see Breaker): it is marked errored with the reason in the plugin management UI, `plugin:error` is emitted once (a toast), the reason is logged with `plugin=<name>`, and the plugin is never called again until it is reloaded. Its list cells show as unavailable; nothing else is affected.

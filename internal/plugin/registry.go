@@ -251,6 +251,21 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	return nil
 }
 
+// RegisterFailed lists a plugin that could not load (see Failed), so the
+// plugin page shows it with its error. It contributes nothing.
+func (r *Registry) RegisterFailed(p *LoadedPlugin) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	name := p.Manifest.Name
+	if _, exists := r.pluginNames[name]; exists {
+		return fmt.Errorf("plugin %q already registered", name)
+	}
+	p.Status = StatusErrored
+	r.pluginNames[name] = struct{}{}
+	r.plugins = append(r.plugins, p)
+	return nil
+}
+
 // Deactivate removes a plugin's extension points (sidebar, tabs, commands, enrichers)
 // but keeps its entry in the registry for management UI display.
 func (r *Registry) Deactivate(name string, enricherReg *resource.EnricherRegistry) {

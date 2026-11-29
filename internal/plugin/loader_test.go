@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,7 +82,10 @@ func TestLoaderMissingRequiredField(t *testing.T) {
 	plugins, errs := loader.Load()
 	testza.AssertLen(t, plugins, 0)
 	testza.AssertLen(t, errs, 1)
-	testza.AssertContains(t, errs[0].Error(), "validating")
+	testza.AssertEqual(t, "plugin myplugin: invalid manifest.json: at /: missing property 'name'; update the plugin or fix its manifest, then reload it", errs[0].Error())
+	var le *LoadError
+	testza.AssertTrue(t, errors.As(errs[0], &le))
+	testza.AssertEqual(t, filepath.Join(dir, "myplugin"), le.Dir)
 }
 
 func TestLoaderWrongSchemaVersion(t *testing.T) {

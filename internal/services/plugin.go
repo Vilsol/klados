@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,9 +154,6 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	s.loader = loader
 
 	loaded, errs := loader.Load()
-	for _, e := range errs {
-		slox.Warn(ctx, "plugin load error", "error", e)
-	}
 
 	var disabled []string
 	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
@@ -165,13 +163,21 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	var registered []*plugin.LoadedPlugin
 	for _, p := range loaded {
 		if err := reg.Register(p, descReg); err != nil {
-			slox.Warn(ctx, "plugin register error", "plugin", p.Manifest.Name, "error", err)
+			s.listFailed(reg, p.Dir, err)
 			continue
 		}
 		s.mu.Lock()
 		s.pluginDirs[p.Manifest.Name] = p.Dir
 		s.mu.Unlock()
 		registered = append(registered, p)
+	}
+	for _, e := range errs {
+		var le *plugin.LoadError
+		if errors.As(e, &le) {
+			s.listFailed(reg, le.Dir, le.Err)
+			continue
+		}
+		slox.Warn(ctx, "plugin load error", "error", e)
 	}
 	s.registry = reg
 
@@ -310,9 +316,54 @@ func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
 // plugin built for an older ABI never half-works. It stays that way until
 // it is reloaded.
 func (s *PluginService) failPlugin(name string, err error) {
-	slox.Error(s.ctx, "plugin disabled: its Wasm module cannot be loaded", "plugin", name, "error", err)
+	dir, _ := s.dir(name)
+	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
 	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
 	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
+}
+
+// listFailed keeps a plugin whose manifest or descriptors are refused in
+// the plugin list, errored with err as its message, so it never vanishes
+// without a trace, and logs it the way failPlugin does. It returns the name
+// it is listed under: the manifest's, or the directory's when another
+// plugin holds that name ("" when both are taken).
+func (s *PluginService) listFailed(reg *plugin.Registry, dir string, err error) string {
+	fp := plugin.Failed(dir, err)
+	if reg.RegisterFailed(fp) != nil {
+		fp.Manifest.Name = filepath.Base(dir)
+		if reg.RegisterFailed(fp) != nil {
+			fp.Manifest.Name = ""
+		}
+	}
+	name := fp.Manifest.Name
+	if name != "" {
+		s.mu.Lock()
+		s.pluginDirs[name] = dir
+		s.mu.Unlock()
+	}
+	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	return name
+}
+
+// registerDir loads and registers the plugin in dir. One that fails stays
+// listed (listFailed) and its directory stays watched, so fixing it reloads
+// it.
+func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
+	p, err := s.loader.LoadPlugin(dir)
+	if err == nil {
+		err = s.registry.Register(p, s.resourceSvc.Registry())
+	}
+	if err != nil {
+		if name := s.listFailed(s.registry, dir, err); name != "" && s.watcher != nil {
+			_ = s.watcher.Watch(name, dir)
+		}
+		s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
+		return nil, err
+	}
+	s.mu.Lock()
+	s.pluginDirs[p.Manifest.Name] = dir
+	s.mu.Unlock()
+	return p, nil
 }
 
 // activeContext is the cluster for Wasm calls that name none: commands and
@@ -389,29 +440,18 @@ func (s *PluginService) reloadLocked(name string) error {
 		slox.Warn(s.ctx, "plugin unload failed during reload", "plugin", name, "error", err)
 	}
 
-	p, err := s.loader.LoadPlugin(dir)
+	p, err := s.registerDir(dir)
 	if err != nil {
-		slox.Warn(s.ctx, "plugin reload failed", "plugin", name, "error", err)
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
 		return err
 	}
-
-	if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-		slox.Warn(s.ctx, "plugin re-register failed", "plugin", name, "error", err)
-		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
-		return err
-	}
-
-	s.mu.Lock()
-	s.pluginDirs[name] = dir
-	s.mu.Unlock()
 	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 
 	if s.watcher != nil {
-		_ = s.watcher.Watch(name, dir)
+		_ = s.watcher.Watch(p.Manifest.Name, dir)
 	}
 
-	s.columnsChanged(s.registry.ColumnGVRs(name))
+	s.columnsChanged(s.registry.ColumnGVRs(p.Manifest.Name))
 	s.appService.Emit("plugin:loaded", map[string]string{"name": name})
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
@@ -508,23 +548,22 @@ func (s *PluginService) EnablePlugin(name string) error {
 
 	// Remove the disabled entry so Register won't see a duplicate.
 	s.registry.Remove(name)
+	s.mu.Lock()
+	delete(s.pluginDirs, name)
+	s.mu.Unlock()
 
-	p, err := s.loader.LoadPlugin(dir)
+	p, err := s.registerDir(dir)
 	if err != nil {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
-	}
-
-	if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-		return fmt.Errorf("re-registering plugin %q: %w", name, err)
 	}
 
 	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 
 	if s.watcher != nil {
-		_ = s.watcher.Watch(name, dir)
+		_ = s.watcher.Watch(p.Manifest.Name, dir)
 	}
 
-	s.columnsChanged(s.registry.ColumnGVRs(name))
+	s.columnsChanged(s.registry.ColumnGVRs(p.Manifest.Name))
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
 }
@@ -828,16 +867,10 @@ func (s *PluginService) InstallPlugin(path string) error {
 	}
 
 	if destDir != "" {
-		p, err := s.loader.LoadPlugin(destDir)
+		p, err := s.registerDir(destDir)
 		if err != nil {
 			return fmt.Errorf("loading plugin: %w", err)
 		}
-		if err := s.registry.Register(p, s.resourceSvc.Registry()); err != nil {
-			return fmt.Errorf("registering plugin: %w", err)
-		}
-		s.mu.Lock()
-		s.pluginDirs[p.Manifest.Name] = destDir
-		s.mu.Unlock()
 		s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
 		if s.watcher != nil {
 			_ = s.watcher.Watch(p.Manifest.Name, destDir)
