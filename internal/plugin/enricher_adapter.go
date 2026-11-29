@@ -40,30 +40,49 @@ func PluginKey(name string) string {
 
 // EnrichRuntime is the part of WasmRuntime PluginEnricher uses.
 type EnrichRuntime interface {
-	EnrichThen(ctx context.Context, contextName, gvr string, object []byte, then func(out []byte, err error)) ([]byte, error)
+	EnqueueEnrich(key, contextName, gvr string, object []byte, then func(out []byte, err error)) bool
 	State() (active bool, reason string)
 }
 
-// PluginEnricher runs a plugin enricher inline on the old list path
-// (resource.Enricher), which still calls enrichers per object on list and
-// watch. It goes through the plugin's executor like every other call, so a
-// looping guest is stopped at its deadline and degrades the plugin, after
-// which it is skipped. It waits at most Wait for the executor; a call that
-// finishes later still fills the cache (by uid and resourceVersion), so the
-// object's next list or watch event has the output without calling the
-// guest again. The old path has no way to push it sooner: until then the
-// plugin's cells of that object are blank. The output is written to
-// plugins.<key>, never merged into the object.
+// OldPathBudget is how long the old list path may wait for one plugin's
+// enricher in total during a burst of calls, such as one list response.
+// An idle plugin answers a 5 KB pod in about 1.2 ms, so a list of up to
+// about 80 pods normally gets every cell inline.
+const OldPathBudget = 100 * time.Millisecond
+
+// The wait allowance refills at 1/budgetRefill of real time.
+const budgetRefill = 10
+
+// PluginEnricher runs a plugin enricher on the old list path
+// (resource.Enricher), which calls enrichers per object on list and watch.
+// It goes through the plugin's executor like every other call, so a looping
+// guest is stopped at its deadline and degrades the plugin, after which it
+// is skipped.
+//
+// The old path's responses never wait on the plugin for more than Budget in
+// total: objects wait for the executor while the allowance lasts, then go
+// out with the plugin's cells blank while their calls run in the
+// background. A result that arrives after its object went out is cached (by
+// uid and resourceVersion) and, if that is still the newest version seen,
+// handed to OnLate with the output set, so the cells fill in. The output is
+// written to plugins.<key>, never merged into the object.
 type PluginEnricher struct {
 	Runtime    EnrichRuntime
 	GVR        string
 	PluginName string
 	Ctx        context.Context
-	// How long one object may wait for the executor; 0 means 600ms.
-	Wait time.Duration
+	// Inline wait allowance per burst; 0 means OldPathBudget.
+	Budget time.Duration
+	// Receives, on its own goroutine, a copy of an object whose output
+	// arrived late, with the output set. May be nil.
+	OnLate func(contextName string, obj *unstructured.Unstructured)
 
-	mu    sync.Mutex
-	cache map[string]cachedOutput
+	mu         sync.Mutex
+	cache      map[string]cachedOutput
+	seen       map[string]string
+	inflight   map[string]*inflightCall
+	allowance  time.Duration
+	lastRefill time.Time
 }
 
 type cachedOutput struct {
@@ -84,8 +103,10 @@ func (e *PluginEnricher) Enrich(contextName string, obj *unstructured.Unstructur
 		ctx = context.Background()
 	}
 	uid, rv := string(obj.GetUID()), obj.GetResourceVersion()
+	key := PluginKey(e.PluginName)
+	e.markSeen(uid, rv)
 	if v, ok := e.cached(uid, rv); ok {
-		setPluginOutput(obj.Object, PluginKey(e.PluginName), v)
+		setPluginOutput(obj.Object, key, v)
 		return nil
 	}
 
@@ -100,37 +121,146 @@ func (e *PluginEnricher) Enrich(contextName string, obj *unstructured.Unstructur
 		slox.Warn(ctx, "plugin enricher: marshal failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
 		return nil
 	}
-	wait := e.Wait
-	if wait <= 0 {
-		wait = 600 * time.Millisecond
-	}
-	callCtx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	out, err := e.Runtime.EnrichThen(callCtx, contextName, e.GVR, objJSON, func(out []byte, err error) {
-		if err != nil {
-			return
-		}
-		value, err := decodeOutput(out)
-		if err != nil {
-			slox.Warn(ctx, "plugin enricher: output does not decode", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
-			return
-		}
-		e.store(uid, rv, value)
-	})
-	if err != nil {
-		if !errors.Is(err, ErrDegraded) && !errors.Is(err, ErrClosed) {
-			slox.Debug(ctx, "plugin enricher: call failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
-		}
-		return nil
-	}
-	value, ok := e.cached(uid, rv)
-	if !ok {
-		if value, err = decodeOutput(out); err != nil {
+
+	call, started := e.join(uid, rv)
+	if started {
+		ok := e.Runtime.EnqueueEnrich("old-path/"+e.GVR+"/"+uid+"@"+rv, contextName, e.GVR, objJSON, func(out []byte, err error) {
+			e.finish(ctx, contextName, call, uid, rv, out, err)
+		})
+		if !ok {
+			e.finish(ctx, contextName, call, uid, rv, nil, ErrClosed)
 			return nil
 		}
 	}
-	setPluginOutput(obj.Object, PluginKey(e.PluginName), value)
+
+	if wait := e.takeAllowance(); wait >= minInlineWait {
+		start := time.Now()
+		timer := time.NewTimer(wait)
+		select {
+		case <-call.done:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		timer.Stop()
+		e.spend(time.Since(start))
+	}
+	call.mu.Lock()
+	defer call.mu.Unlock()
+	if call.finished {
+		setPluginOutput(obj.Object, key, call.value)
+	} else if call.snap == nil {
+		call.snap = obj.DeepCopy()
+	}
 	return nil
+}
+
+// Below this, an object does not wait at all: its call is queued and the
+// result goes to OnLate.
+const minInlineWait = time.Millisecond
+
+// inflightCall is the one guest call for an object version, shared by every
+// Enrich of that version while it is queued or running.
+type inflightCall struct {
+	done     chan struct{}
+	mu       sync.Mutex
+	finished bool
+	value    any
+	// Set once a caller went out without the result: push it on completion.
+	snap *unstructured.Unstructured
+}
+
+func (e *PluginEnricher) join(uid, rv string) (*inflightCall, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	k := uid + "@" + rv
+	if c, ok := e.inflight[k]; ok && uid != "" && rv != "" {
+		return c, false
+	}
+	c := &inflightCall{done: make(chan struct{})}
+	if uid != "" && rv != "" {
+		if e.inflight == nil {
+			e.inflight = map[string]*inflightCall{}
+		}
+		e.inflight[k] = c
+	}
+	return c, true
+}
+
+func (e *PluginEnricher) finish(ctx context.Context, contextName string, call *inflightCall, uid, rv string, out []byte, err error) {
+	var value any
+	if err == nil {
+		if value, err = decodeOutput(out); err != nil {
+			slox.Warn(ctx, "plugin enricher: output does not decode", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
+		}
+	} else if !errors.Is(err, ErrDegraded) && !errors.Is(err, ErrClosed) {
+		slox.Debug(ctx, "plugin enricher: call failed", "plugin", e.PluginName, "gvr", e.GVR, "error", err)
+	}
+	if err == nil {
+		e.store(uid, rv, value)
+	}
+	e.mu.Lock()
+	if e.inflight[uid+"@"+rv] == call {
+		delete(e.inflight, uid+"@"+rv)
+	}
+	e.mu.Unlock()
+
+	call.mu.Lock()
+	call.finished, call.value = err == nil, value
+	snap := call.snap
+	call.mu.Unlock()
+	close(call.done)
+
+	if snap == nil || err != nil || value == nil || e.OnLate == nil || !e.isLatest(uid, rv) {
+		return
+	}
+	setPluginOutput(snap.Object, PluginKey(e.PluginName), value)
+	go e.OnLate(contextName, snap)
+}
+
+// takeAllowance is how long the caller may wait: what is left of the
+// budget after refilling it for the time since the last call.
+func (e *PluginEnricher) takeAllowance() time.Duration {
+	budget := e.Budget
+	if budget <= 0 {
+		budget = OldPathBudget
+	}
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.lastRefill.IsZero() {
+		e.allowance = budget
+	} else {
+		e.allowance = min(budget, e.allowance+now.Sub(e.lastRefill)/budgetRefill)
+	}
+	e.lastRefill = now
+	return e.allowance
+}
+
+func (e *PluginEnricher) spend(d time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.allowance = max(0, e.allowance-d)
+}
+
+func (e *PluginEnricher) markSeen(uid, rv string) {
+	if uid == "" || rv == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.seen == nil || len(e.seen) >= maxCachedOutputs {
+		e.seen = map[string]string{}
+	}
+	e.seen[uid] = rv
+}
+
+func (e *PluginEnricher) isLatest(uid, rv string) bool {
+	if uid == "" || rv == "" {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.seen[uid] == rv
 }
 
 func (e *PluginEnricher) cached(uid, rv string) (any, bool) {

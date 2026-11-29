@@ -15,12 +15,14 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/watcher"
 )
 
 // PluginService owns the plugin lifecycle. Lifecycle operations (load,
@@ -312,7 +314,25 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 			p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
 			continue
 		}
-		enricherReg.Register(gvr, &plugin.PluginEnricher{Runtime: rt, GVR: gvr, PluginName: name, Ctx: s.ctx})
+		enricherReg.Register(gvr, &plugin.PluginEnricher{Runtime: rt, GVR: gvr, PluginName: name, Ctx: s.ctx, OnLate: s.pushLate(gvr)})
+	}
+}
+
+// pushLate fills in old-list cells whose plugin output arrived after the
+// object went out (plugin.OldPathBudget): the object, enriched again by the
+// whole chain (cached outputs, so cheap), goes out as a MODIFIED event on the
+// old watch topics it belongs to, the way the watcher sends it.
+func (s *PluginService) pushLate(gvr string) func(contextName string, obj *unstructured.Unstructured) {
+	return func(contextName string, obj *unstructured.Unstructured) {
+		for _, e := range s.resourceSvc.EnricherRegistry().GetAll(gvr) {
+			_ = e.Enrich(contextName, obj)
+		}
+		unstructured.RemoveNestedField(obj.Object, "metadata", "managedFields")
+		ev := watcher.WatchEvent{Type: "MODIFIED", Object: obj.Object}
+		s.appService.Emit(fmt.Sprintf("watch:%s:%s:", contextName, gvr), ev)
+		if ns := obj.GetNamespace(); ns != "" {
+			s.appService.Emit(fmt.Sprintf("watch:%s:%s:%s", contextName, gvr, ns), ev)
+		}
 	}
 }
 

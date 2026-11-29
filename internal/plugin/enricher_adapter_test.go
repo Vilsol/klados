@@ -31,24 +31,13 @@ type fakeRuntime struct {
 	delay time.Duration
 }
 
-func (f *fakeRuntime) EnrichThen(ctx context.Context, _, _ string, _ []byte, then func([]byte, error)) ([]byte, error) {
+func (f *fakeRuntime) EnqueueEnrich(_, _, _ string, _ []byte, then func([]byte, error)) bool {
 	f.calls.Add(1)
-	if f.delay > 0 {
-		done := make(chan struct{})
-		go func() {
-			time.Sleep(f.delay)
-			then(f.result, f.err)
-			close(done)
-		}()
-		select {
-		case <-done:
-			return f.result, f.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	then(f.result, f.err)
-	return f.result, f.err
+	go func() {
+		time.Sleep(f.delay)
+		then(f.result, f.err)
+	}()
+	return true
 }
 
 func (f *fakeRuntime) State() (bool, string) { return f.active, "" }
@@ -82,20 +71,50 @@ func TestPluginEnricherCachesByResourceVersion(t *testing.T) {
 	testza.AssertEqual(t, int64(2), rt.calls.Load())
 }
 
-// When the wait expires the object goes out without the plugin's output;
-// the late result is cached, so the object's next event carries it.
+// When the budget runs out the object goes out without the plugin's output;
+// the late result is cached, so the object's next event carries it, and is
+// handed to OnLate with the output set.
 func TestPluginEnricherLateResultFillsTheCache(t *testing.T) {
 	rt := &fakeRuntime{result: []byte(`{"a":1}`), active: true, delay: 100 * time.Millisecond}
 	e := newEnricher(rt)
-	e.Wait = 20 * time.Millisecond
+	e.Budget = 20 * time.Millisecond
+	lateObjs := make(chan *unstructured.Unstructured, 1)
+	e.OnLate = func(_ string, obj *unstructured.Unstructured) { lateObjs <- obj }
 	obj := pod()
 	testza.AssertNoError(t, e.Enrich("", obj))
 	testza.AssertNil(t, obj.Object["plugins"])
-	time.Sleep(200 * time.Millisecond)
+	want := map[string]any{"certManager": map[string]any{"a": int64(1)}}
+	select {
+	case late := <-lateObjs:
+		testza.AssertEqual(t, want, late.Object["plugins"])
+		testza.AssertEqual(t, "web-1", late.GetName())
+	case <-time.After(5 * time.Second):
+		t.Fatal("the late result never reached OnLate")
+	}
 	next := pod()
 	testza.AssertNoError(t, e.Enrich("", next))
-	testza.AssertEqual(t, map[string]any{"certManager": map[string]any{"a": int64(1)}}, next.Object["plugins"])
+	testza.AssertEqual(t, want, next.Object["plugins"])
 	testza.AssertEqual(t, int64(1), rt.calls.Load())
+}
+
+// A late result for a version that has since been superseded is cached but
+// never pushed: it would roll the object back.
+func TestPluginEnricherDropsLateResultsOfOldVersions(t *testing.T) {
+	rt := &fakeRuntime{result: []byte(`{"a":1}`), active: true, delay: 100 * time.Millisecond}
+	e := newEnricher(rt)
+	e.Budget = time.Millisecond
+	var pushed atomic.Int64
+	e.OnLate = func(_ string, obj *unstructured.Unstructured) {
+		testza.AssertEqual(t, "8", obj.GetResourceVersion())
+		pushed.Add(1)
+	}
+	testza.AssertNoError(t, e.Enrich("", pod()))
+	newer := pod()
+	newer.SetResourceVersion("8")
+	testza.AssertNoError(t, e.Enrich("", newer))
+	waitFor(t, 5*time.Second, "the newer version's push", func() bool { return pushed.Load() == 1 })
+	time.Sleep(150 * time.Millisecond)
+	testza.AssertEqual(t, int64(1), pushed.Load())
 }
 
 func TestPluginEnricherFailureLeavesObjectAlone(t *testing.T) {
@@ -187,13 +206,131 @@ func TestOldPathLoopingEnricherIsBounded(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 50, len(items))
 	testza.AssertTrue(t, time.Since(start) < 3*time.Second, time.Since(start))
-	active, _ := rt.State()
-	testza.AssertFalse(t, active)
+	waitFor(t, 5*time.Second, "the looping plugin to degrade", func() bool {
+		active, _ := rt.State()
+		return !active
+	})
 
 	start = time.Now()
 	_, _, err = engine.List(t.Context(), "kind-a", "core.v1.pods", "")
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, time.Since(start) < 500*time.Millisecond, time.Since(start))
+}
+
+func oldPathEngine(t *testing.T, pods int) (*resource.ResourceEngine, *resource.EnricherRegistry) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	podGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	var objs []runtime.Object
+	for i := range pods {
+		objs = append(objs, realtimetest.Obj(uid(i), "default", name(i), "1", int64(i)))
+	}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{podGVR: "PodList"}, objs...)
+	enrichers := resource.NewEnricherRegistry()
+	return resource.NewResourceEngine(fakeConnections{conn: &cluster.Connection{Dynamic: dyn}}, enrichers), enrichers
+}
+
+// lateOutputs collects what OnLate receives: plugin output by object name.
+type lateOutputs struct {
+	mu  sync.Mutex
+	got map[string]any
+}
+
+func (l *lateOutputs) onLate(key string) func(string, *unstructured.Unstructured) {
+	return func(_ string, obj *unstructured.Unstructured) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.got == nil {
+			l.got = map[string]any{}
+		}
+		l.got[obj.GetName()] = obj.Object["plugins"].(map[string]any)[key]
+	}
+}
+
+func (l *lateOutputs) names() map[string]bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string]bool{}
+	for n, v := range l.got {
+		if v.(map[string]any)["name"] == n {
+			out[n] = true
+		}
+	}
+	return out
+}
+
+// listSlack covers listing 100 pods from the fake client and marshalling
+// them for the plugin, under -race on a loaded machine.
+const listSlack = 900 * time.Millisecond
+
+// A plugin stuck in a looping command must not hold up the old list: the
+// response waits at most the budget, and the plugin's cells are blank.
+func TestOldPathListDoesNotWaitOnALoopingPlugin(t *testing.T) {
+	engine, enrichers := oldPathEngine(t, 100)
+	rt := newGuest(t, "echo", perms(map[string][]string{"core.v1.pods": {"get"}}, nil), plugin.HostAPIDeps{}, plugin.Limits{CommandTimeout: 5 * time.Second}, nil)
+	enrichers.Register("core.v1.pods", &plugin.PluginEnricher{Runtime: rt, GVR: "core.v1.pods", PluginName: rt.Name(), Ctx: t.Context()})
+	testza.AssertNoError(t, rt.Command("kind-a", "loop"))
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	items, _, err := engine.List(t.Context(), "kind-a", "core.v1.pods", "")
+	took := time.Since(start)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 100, len(items))
+	t.Logf("100-pod list took %s", took)
+	testza.AssertTrue(t, took < plugin.OldPathBudget+listSlack, took)
+	for _, item := range items {
+		testza.AssertNil(t, item["plugins"])
+	}
+}
+
+// While the executor is busy the list returns within the budget, and every
+// object's output arrives through OnLate once the plugin is free.
+func TestOldPathBusyPluginFillsCellsLater(t *testing.T) {
+	engine, enrichers := oldPathEngine(t, 100)
+	rt := newGuest(t, "echo", perms(map[string][]string{"core.v1.pods": {"get"}}, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
+	var late lateOutputs
+	enrichers.Register("core.v1.pods", &plugin.PluginEnricher{Runtime: rt, GVR: "core.v1.pods", PluginName: rt.Name(), Ctx: t.Context(), OnLate: late.onLate("guestEcho")})
+	testza.AssertTrue(t, rt.Enqueue("busy", func() { time.Sleep(time.Second) }))
+	time.Sleep(20 * time.Millisecond)
+
+	start := time.Now()
+	items, _, err := engine.List(t.Context(), "kind-a", "core.v1.pods", "")
+	took := time.Since(start)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 100, len(items))
+	t.Logf("100-pod list took %s", took)
+	testza.AssertTrue(t, took < plugin.OldPathBudget+listSlack, took)
+	waitFor(t, 30*time.Second, "every late output", func() bool { return len(late.names()) == 100 })
+}
+
+// An idle plugin's output reaches every object, inline while the budget
+// lasts and through OnLate after that.
+func TestOldPathIdlePluginReachesEveryObject(t *testing.T) {
+	engine, enrichers := oldPathEngine(t, 100)
+	rt := newGuest(t, "echo", perms(map[string][]string{"core.v1.pods": {"get"}}, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
+	var late lateOutputs
+	enrichers.Register("core.v1.pods", &plugin.PluginEnricher{Runtime: rt, GVR: "core.v1.pods", PluginName: rt.Name(), Ctx: t.Context(), OnLate: late.onLate("guestEcho")})
+
+	items, _, err := engine.List(t.Context(), "kind-a", "core.v1.pods", "")
+	testza.AssertNoError(t, err)
+	inline := map[string]bool{}
+	for _, item := range items {
+		u := unstructured.Unstructured{Object: item}
+		if p, ok := item["plugins"].(map[string]any); ok {
+			testza.AssertEqual(t, u.GetName(), p["guestEcho"].(map[string]any)["name"])
+			inline[u.GetName()] = true
+		}
+	}
+	t.Logf("%d of 100 inline", len(inline))
+	testza.AssertTrue(t, len(inline) > 0)
+	waitFor(t, 30*time.Second, "the rest through OnLate", func() bool {
+		got := late.names()
+		for n := range inline {
+			got[n] = true
+		}
+		return len(got) == 100
+	})
 }
 
 // Audit C4, scenario A: on the old path an enricher calling k8s.get on the
