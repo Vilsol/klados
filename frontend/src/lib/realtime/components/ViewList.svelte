@@ -21,7 +21,7 @@
   import {itemToYaml} from "$lib/utils/yamlClipboard";
   import type {ControllerCell} from "../cells";
   import type {RealtimeClient, Scheduler} from "../client";
-  import {realtimeClient} from "../index";
+  import {contextClient} from "../index";
   import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
   import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
   import {ViewSelection} from "../view-selection.svelte";
@@ -37,7 +37,7 @@
     gvr,
     namespaces = [],
     clusterScoped = false,
-    client = realtimeClient(),
+    client = contextClient(),
     scheduler,
     searchDebounceMs = 150,
     selectedUid = null,

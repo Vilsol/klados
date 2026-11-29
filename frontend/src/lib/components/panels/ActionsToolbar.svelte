@@ -23,6 +23,7 @@
   import {paths} from "$lib/paths";
   import type {ActionDef} from "$lib/registry/index";
   import {evalExpr} from "$lib/registry/index";
+  import {liveDetail} from "$lib/realtime/live-detail";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import type {KubernetesResource} from "$lib/types";
@@ -65,6 +66,8 @@
   let expandError = $state<string | null>(null);
   let expandChecking = $state(false);
 
+  const live = liveDetail();
+
   function isDisabled(action: ActionDef): boolean {
     if (!clusterStore.canMutate()) {
       return true;
@@ -73,7 +76,7 @@
       return false;
     }
     try {
-      return Boolean(evalExpr(action.disabledWhen, obj));
+      return live ? live.actionDisabled(action.name) : Boolean(evalExpr(action.disabledWhen, obj));
     } catch {
       return false;
     }

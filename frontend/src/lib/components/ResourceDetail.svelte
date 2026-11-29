@@ -60,6 +60,7 @@
   import MetricsTab from "./charts/MetricsTab.svelte";
   import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {liveDetail} from "$lib/realtime/live-detail";
 
   type PanelComponent = Component<KubernetesResource>;
 
@@ -163,6 +164,7 @@
     deleted?: boolean;
   } = $props();
 
+  const live = liveDetail();
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
 
   function openInBottomPanel(panel: string) {
@@ -255,7 +257,9 @@
   <ValidationWarningBanner {obj} />
 
   <!-- Pod failure diagnosis -->
-  {#if gvr === 'core.v1.pods'}
+  {#if gvr === 'core.v1.pods' && live}
+    <live.banner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
+  {:else if gvr === 'core.v1.pods'}
     <PodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
   {/if}
 
@@ -320,7 +324,7 @@
     {/each}
     {#each visiblePanels as panel}
       {#if activePanel === panel}
-        {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
+        {@const PanelCmp = (live?.panels.get(panel) ?? panelComponents.get(panel)) as PanelComponent}
         {#if panel === 'overview'}
           <PanelCmp
             {obj}

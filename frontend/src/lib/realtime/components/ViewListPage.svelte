@@ -4,7 +4,6 @@
   import {DetailDrawer, confirmDiscardEdits} from "@klados/ui";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetListMetrics} from "$api/github.com/Vilsol/klados/internal/services/metricsservice.js";
-  import ResourceDetail from "$lib/components/ResourceDetail.svelte";
   import type {MetricResult} from "$lib/components/charts/types";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
@@ -14,14 +13,16 @@
   import {sessionStore} from "$lib/stores/session.svelte";
   import type {KubernetesResource} from "$lib/types";
   import type {ControllerRef} from "$lib/utils/relationships";
+  import type {RealtimeClient} from "../client";
+  import {contextClient, provideClient} from "../index";
+  import {detailCellIds} from "../live-detail";
+  import {type K8sObject, ObjectStore} from "../object-store.svelte";
+  import LiveResourceDetail from "./detail/LiveResourceDetail.svelte";
   import ViewList from "./ViewList.svelte";
 
-  let {params = {}}: {params?: Record<string, string>} = $props();
-
-  interface K8sObject {
-    metadata?: {name?: string; namespace?: string; uid?: string; [k: string]: unknown};
-    [k: string]: unknown;
-  }
+  let {params = {}, client = contextClient()}: {params?: Record<string, string>; client?: RealtimeClient} = $props();
+  // svelte-ignore state_referenced_locally
+  provideClient(client);
 
   const ctxName = $derived(params.ctx ?? "");
   const gvr = $derived(params.gvr ?? "");
@@ -39,52 +40,69 @@
   let offset = 0;
   onDestroy(() => sessionStore.saveScrollPosition(tabIndex, offset));
 
-  let selectedItem = $state<K8sObject | null>(null);
-  let selectedGVR = $state("");
+  interface Selection {
+    gvr: string;
+    namespace: string;
+    name: string;
+  }
+
+  const objectStore = untrack(() => new ObjectStore({
+    client,
+    fallback: async (t) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
+  }));
+  onDestroy(() => objectStore.close());
+
+  let selected = $state<Selection | null>(null);
   let drawerHost = $state<HTMLDivElement | undefined>();
-  const selectedDescriptor = $derived(selectedGVR && registryLoaded() ? descriptorRegistry.get(selectedGVR) : descriptor);
+  const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
   $effect(() => {
     void gvr;
-    untrack(() => select(null, gvr));
+    untrack(() => select(null));
   });
 
-  function select(item: K8sObject | null, g: string) {
-    selectedItem = item;
-    selectedGVR = g;
-  }
-
-  function choose(item: K8sObject, g: string) {
-    if (selectedItem && selectedItem.metadata?.uid !== item.metadata?.uid && !confirmDiscardEdits(drawerHost)) {
+  function select(target: Selection | null) {
+    selected = target;
+    if (!target) {
+      objectStore.close();
       return;
     }
-    select(item, g);
+    objectStore.open({
+      context: ctxName,
+      gvr: target.gvr,
+      namespace: target.namespace,
+      name: target.name,
+      cellIds: detailCellIds(registryLoaded() ? descriptorRegistry.get(target.gvr) : null),
+    });
   }
 
-  async function openOwnerDrawer(ref: ControllerRef, namespace: string) {
+  function choose(target: Selection) {
+    const s = selected;
+    const same = s && s.gvr === target.gvr && s.namespace === target.namespace && s.name === target.name;
+    if (s && !same && !confirmDiscardEdits(drawerHost)) {
+      return;
+    }
+    select(target);
+  }
+
+  // A drawer that never found its object closes with a notice instead of waiting forever.
+  $effect(() => {
+    const phase = objectStore.status.phase;
+    if (selected && !objectStore.object && (phase === "missing" || phase === "forbidden" || phase === "failed" || phase === "unsupported")) {
+      notificationStore.push(phase === "missing" ? "Resource not found" : objectStore.status.message, "error");
+      untrack(() => select(null));
+    }
+  });
+
+  function openOwnerDrawer(ref: ControllerRef, namespace: string) {
     const ownerGVR = clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind);
-    if (!ownerGVR) {
-      return;
-    }
-    try {
-      const owner = await GetResource(ctxName, ownerGVR, namespace, ref.name);
-      if (owner) {
-        choose(owner as K8sObject, ownerGVR);
-      }
-    } catch {
-      notificationStore.push("Owner resource not found", "error");
+    if (ownerGVR) {
+      choose({gvr: ownerGVR, namespace, name: ref.name});
     }
   }
 
-  async function openResourceDrawer(g: string, namespace: string, name: string) {
-    try {
-      const item = await GetResource(ctxName, g, namespace, name);
-      if (item) {
-        choose(item as K8sObject, g);
-      }
-    } catch {
-      notificationStore.push("Resource not found", "error");
-    }
+  function openResourceDrawer(g: string, namespace: string, name: string) {
+    choose({gvr: g, namespace, name});
   }
 
   const sparklineGvrs = ["core.v1.pods", "core.v1.nodes"];
@@ -146,12 +164,13 @@
     {#if descriptor}
       {#key `${ctxName}/${gvr}`}
         <ViewList
+          {client}
           contextName={ctxName}
           {gvr}
           namespaces={selectedNamespaces}
           clusterScoped={descriptor.clusterScoped ?? false}
-          selectedUid={selectedGVR === gvr ? (selectedItem?.metadata?.uid ?? null) : null}
-          onselect={async (_row, fetchObject) => { const obj = await fetchObject(); if (obj) choose(obj, gvr) }}
+          selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
+          onselect={(row) => choose({gvr, namespace: row.namespace, name: row.name})}
           onopenowner={openOwnerDrawer}
           {sparklineGvrs}
           {sparklineData}
@@ -162,34 +181,26 @@
         />
       {/key}
 
-      {#if selectedItem}
+      {#if selected && objectStore.object}
         <DetailDrawer
-          item={selectedItem}
+          item={objectStore.object}
           {ctxName}
-          gvr={selectedGVR}
-          onclose={() => select(null, gvr)}
-          onFetchResource={async (ctx: string, g: string, ns: string, n: string) => {
-            try { return await GetResource(ctx, g, ns, n) } catch { return null }
-          }}
+          gvr={selected.gvr}
+          onclose={() => select(null)}
+          onFetchResource={async () => objectStore.object ?? null}
         >
-          {#snippet children({obj, onrefresh, onupdate}: {
-            obj: Record<string, KubernetesResource>;
-            onrefresh: () => void;
-            onupdate: (updated: Record<string, KubernetesResource>) => void;
-          })}
-            <ResourceDetail
-              {obj}
-              {onupdate}
-              deleted={false}
-              descriptor={selectedDescriptor ?? descriptor}
-              {ctxName}
-              gvr={selectedGVR}
-              namespace={obj.metadata?.namespace ?? ''}
-              name={obj.metadata?.name ?? ''}
-              {onrefresh}
-              onopenowner={openOwnerDrawer}
-              onopenresource={openResourceDrawer}
-            />
+          {#snippet children({obj}: {obj: Record<string, KubernetesResource>})}
+            {#if selected}
+              <LiveResourceDetail
+                store={objectStore}
+                {obj}
+                descriptor={selectedDescriptor ?? descriptor}
+                {ctxName}
+                gvr={selected.gvr}
+                onopenowner={openOwnerDrawer}
+                onopenresource={openResourceDrawer}
+              />
+            {/if}
           {/snippet}
         </DetailDrawer>
       {/if}

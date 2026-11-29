@@ -59,6 +59,29 @@ export function cellText(cell: Cell | undefined): string {
   }
 }
 
+/**
+ * The value an expression produced, in the shapes evalExpr returned for the
+ * same expression: numbers, strings, booleans, ISO strings for timestamps,
+ * parsed JSON. Null and state cells are undefined.
+ */
+export function cellValue(cell: Cell | undefined): unknown {
+  const v = cell?.v;
+  switch (v?.case) {
+    case "s":
+    case "b":
+    case "d":
+      return v.value;
+    case "i":
+      return Number(v.value);
+    case "t":
+      return new Date(timestampMs(v.value)).toISOString();
+    case "json":
+      return cellJson(cell);
+    default:
+      return ;
+  }
+}
+
 /** Milliseconds since the epoch for timestamp cells and ISO strings (CEL over JSON yields strings). */
 export function cellTimeMs(cell: Cell | undefined): number | undefined {
   const v = cell?.v;

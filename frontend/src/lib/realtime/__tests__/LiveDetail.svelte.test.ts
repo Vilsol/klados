@@ -1,0 +1,226 @@
+import {fireEvent, render, screen} from "@testing-library/svelte";
+import {Events} from "@wailsio/runtime";
+import {afterEach, describe, expect, it, vi} from "vitest";
+import {SourceState} from "../../../gen/klados/v1/realtime_pb";
+import {RealtimeClient} from "../client";
+import LiveResourceDetailPage from "../components/detail/LiveResourceDetailPage.svelte";
+import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
+import {FetchResponder, type Obj, sendObject} from "./scripted-objects";
+import {ScriptedView} from "./scripted-view";
+
+const old = vi.hoisted(() => ({
+  GetResource: vi.fn(),
+  GetEvents: vi.fn(),
+  StartWatch: vi.fn(),
+  StopWatch: vi.fn(),
+  ListResources: vi.fn(),
+  ListResourcesWithVersion: vi.fn(),
+}));
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => old);
+vi.mock("$lib/stores/cluster.svelte", () => ({
+  clusterStore: {
+    canMutate: () => true,
+    setActiveContext: vi.fn(),
+    getSelectedNamespaces: () => [],
+    resolveOwnerGVR: (apiVersion: string, kind: string) =>
+      new Map([
+        ["v1/Pod", "core.v1.pods"],
+        ["apps/v1/ReplicaSet", "apps.v1.replicasets"],
+      ]).get(`${apiVersion}/${kind}`),
+  },
+}));
+
+const {descriptorRegistry} = await import("$lib/registry/index");
+const {setRegistryLoaded} = await import("$lib/registry/loaded.svelte");
+
+descriptorRegistry.registerVirtual("core.v1.pods", {
+  group: "",
+  version: "v1",
+  resource: "pods",
+  kind: "Pod",
+  gvr: "core.v1.pods",
+  columns: [],
+  overviewFields: [{label: "Phase", expr: "status.phase", renderType: "text"}],
+  detailPanels: ["overview", "events", "related"],
+  actions: [{name: "restart", label: "Restart", disabledWhen: "status.phase == 'Running'"}],
+});
+setRegistryLoaded();
+
+const clients: RealtimeClient[] = [];
+afterEach(() => {
+  for (const c of clients.splice(0)) {
+    c.close();
+  }
+  vi.clearAllMocks();
+});
+
+function pod(uid: string, extra: Record<string, unknown> = {}): Obj {
+  return {apiVersion: "v1", kind: "Pod", metadata: {uid, name: "web-1", namespace: "default"}, status: {phase: "Running"}, ...extra};
+}
+
+function event(uid: string, reason: string, count = 1): Obj {
+  return {
+    kind: "Event",
+    metadata: {uid, name: `web-1.${uid}`, namespace: "default"},
+    type: "Warning",
+    reason,
+    message: `${reason} happened`,
+    count,
+    lastTimestamp: "2026-11-29T10:00:00Z",
+    involvedObject: {kind: "Pod", name: "web-1", namespace: "default", uid: "u1"},
+  };
+}
+
+async function mount() {
+  const server = new FakeServer();
+  const scheduler = new FakeScheduler();
+  const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5, backoff: {initialMs: 10, maxMs: 10}});
+  clients.push(client);
+  client.start();
+  const session = await server.session(0);
+  session.welcome();
+  await tick();
+  const r = render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "core.v1.pods", ns: "default", name: "web-1"}, client});
+  await session.waitFor("watchObject");
+  return {server, scheduler, client, session, ...r};
+}
+
+function watchId(session: FakeSession): number {
+  return session.of("watchObject").at(-1)?.watchId ?? 0;
+}
+
+const restart = () => screen.getByRole("button", {name: "Restart"});
+
+function expectNoOldPipeline() {
+  for (const fn of [old.GetEvents, old.StartWatch, old.StopWatch, old.ListResources, old.ListResourcesWithVersion]) {
+    expect(fn).not.toHaveBeenCalled();
+  }
+  const topics = vi.mocked(Events.On).mock.calls.map((c) => String(c[0]));
+  expect(topics.filter((t) => t.startsWith("watch:"))).toEqual([]);
+}
+
+describe("LiveResourceDetailPage", () => {
+  it("renders the watched object with server-evaluated overview fields and actions through add, change and delete", async () => {
+    const {session, container} = await mount();
+    expect(session.of("watchObject")[0]).toMatchObject({includeObject: true, cellIds: ["overview:Phase", "action:restart"]});
+    expect(screen.getByText("Loading...")).toBeTruthy();
+
+    const id = watchId(session);
+    // The cells say something evalExpr over the object never would: the page must show the server's values.
+    sendObject(session, id, {object: pod("u1"), version: 1n, cells: [{v: {case: "s", value: "server-phase-1"}}, {v: {case: "b", value: false}}]});
+    await tick();
+    expect(container.textContent).toContain("server-phase-1");
+    expect((restart() as HTMLButtonElement).disabled).toBe(false);
+
+    sendObject(session, id, {object: pod("u1"), version: 2n, cells: [{v: {case: "s", value: "server-phase-2"}}, {v: {case: "b", value: true}}]});
+    await tick();
+    expect(container.textContent).toContain("server-phase-2");
+    expect((restart() as HTMLButtonElement).disabled).toBe(true);
+
+    sendObject(session, id, {});
+    await tick();
+    expect(container.textContent).toContain("This object no longer exists in the cluster");
+    expect(screen.queryByRole("button", {name: "Restart"})).toBeNull();
+    expectNoOldPipeline();
+  });
+
+  it("shows a missing object and a forbidden one", async () => {
+    const {session, container} = await mount();
+    sendObject(session, watchId(session), {});
+    await tick();
+    expect(container.querySelector("[data-detail-missing]")).toBeTruthy();
+    sendObject(session, watchId(session), {state: SourceState.FORBIDDEN, message: "pods \"web-1\" is forbidden"});
+    await tick();
+    expect(container.querySelector("[data-detail-error]")?.textContent).toContain("forbidden");
+  });
+
+  it("lists the object's events from a field-selected view, live, and replays both after a reconnect", async () => {
+    const {server, scheduler, session, container} = await mount();
+    sendObject(session, watchId(session), {object: pod("u1"), version: 1n});
+    await tick();
+    await fireEvent.click(screen.getByRole("button", {name: "Events"}));
+    await session.waitFor("openView");
+    const open = session.of("openView")[0];
+    expect(open?.query).toMatchObject({gvr: "core.v1.events", namespaces: ["default"], fieldSelector: "involvedObject.uid=u1"});
+
+    const objects = new Map([["e1", {obj: event("e1", "BackOff"), version: 1n}]]);
+    const view = new ScriptedView(session, open?.viewId ?? 0, [{uid: "e1", name: "web-1.e1", namespace: "default", version: 1n}]);
+    const fetches = new FetchResponder(session, view);
+    view.push();
+    await session.waitFor("fetchObjects");
+    fetches.answer(objects);
+    await tick();
+    expect(container.querySelector("[data-event-uid=e1]")?.textContent).toContain("BackOff");
+
+    objects.set("e1", {obj: event("e1", "BackOff", 7), version: 2n});
+    objects.set("e2", {obj: event("e2", "Unhealthy"), version: 1n});
+    view.rows = [
+      {uid: "e1", name: "web-1.e1", namespace: "default", version: 2n},
+      {uid: "e2", name: "web-1.e2", namespace: "default", version: 1n},
+    ];
+    view.push();
+    await session.waitFor("fetchObjects", 2);
+    fetches.answer(objects);
+    await tick();
+    expect(container.querySelector("[data-event-uid=e1]")?.textContent).toContain("7");
+    expect(container.querySelector("[data-event-uid=e2]")).toBeTruthy();
+
+    view.rows = [{uid: "e2", name: "web-1.e2", namespace: "default", version: 1n}];
+    view.push();
+    await tick();
+    expect(container.querySelector("[data-event-uid=e1]")).toBeNull();
+    expect(container.querySelector("[data-event-uid=e2]")).toBeTruthy();
+
+    session.end();
+    await tick();
+    await scheduler.advance(20);
+    const next = await server.session(1);
+    next.welcome();
+    await next.waitFor("watchObject");
+    await next.waitFor("openView");
+    expect(next.of("openView")[0]?.query?.fieldSelector).toBe("involvedObject.uid=u1");
+    expect(container.querySelector("[data-event-uid=e2]")).toBeTruthy();
+    expectNoOldPipeline();
+  });
+
+  it("finds related objects through an owner-UID view of the known child kinds", async () => {
+    descriptorRegistry.registerVirtual("apps.v1.replicasets", {
+      group: "apps",
+      version: "v1",
+      resource: "replicasets",
+      kind: "ReplicaSet",
+      gvr: "apps.v1.replicasets",
+      columns: [],
+      overviewFields: [],
+      detailPanels: ["related"],
+      actions: [],
+    });
+    const server = new FakeServer();
+    const scheduler = new FakeScheduler();
+    const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
+    clients.push(client);
+    client.start();
+    const session = await server.session(0);
+    session.welcome();
+    await tick();
+    const {container} = render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "apps.v1.replicasets", ns: "default", name: "web-abc"}, client});
+    await session.waitFor("watchObject");
+    const rs = {apiVersion: "apps/v1", kind: "ReplicaSet", metadata: {uid: "rs1", name: "web-abc", namespace: "default"}};
+    sendObject(session, watchId(session), {object: rs as Obj, version: 1n});
+    await tick();
+    await session.waitFor("openView");
+    const open = session.of("openView")[0];
+    expect(open?.query).toMatchObject({gvr: "core.v1.pods", namespaces: ["default"], filter: {terms: [{field: 5, value: "rs1"}]}});
+    const view = new ScriptedView(session, open?.viewId ?? 0, [{uid: "p1", name: "web-abc-1", namespace: "default"}]);
+    view.push();
+    await tick();
+    expect(container.querySelector("[data-live-related]")?.textContent).toContain("default/web-abc-1");
+
+    view.rows = [];
+    view.push();
+    await tick();
+    expect(container.querySelector("[data-live-related]")?.textContent).toContain("No related resources found");
+    expect(session.of("fetchObjects")).toHaveLength(0);
+  });
+});

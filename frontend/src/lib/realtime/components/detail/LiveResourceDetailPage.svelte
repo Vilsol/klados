@@ -1,0 +1,88 @@
+<script lang="ts">
+  import {onDestroy, untrack} from "svelte";
+  import {push} from "svelte-spa-router";
+  import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {paths, namespaceFromParam} from "$lib/paths";
+  import {descriptorRegistry} from "$lib/registry/index";
+  import {registryLoaded} from "$lib/registry/loaded.svelte";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import type {RealtimeClient} from "../../client";
+  import {contextClient, provideClient} from "../../index";
+  import {detailCellIds} from "../../live-detail";
+  import {type K8sObject, ObjectStore} from "../../object-store.svelte";
+  import LiveResourceDetail from "./LiveResourceDetail.svelte";
+
+  let {params = {}, client = contextClient()}: {params?: Record<string, string>; client?: RealtimeClient} = $props();
+  // svelte-ignore state_referenced_locally
+  provideClient(client);
+
+  const ctxName = $derived(params.ctx ?? "");
+  const gvr = $derived(params.gvr ?? "");
+  const ns = $derived(namespaceFromParam(params.ns));
+  const name = $derived(params.name ?? "");
+  const resourceLabel = $derived(gvr.split(".").at(-1) ?? gvr);
+  const descriptor = $derived(registryLoaded() ? descriptorRegistry.get(gvr) : null);
+
+  $effect(() => {
+    if (ctxName) {
+      clusterStore.setActiveContext(ctxName);
+    }
+  });
+
+  const store = untrack(
+    () =>
+      new ObjectStore({
+        client,
+        fallback: async (t) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
+      }),
+  );
+  onDestroy(() => store.close());
+
+  $effect(() => {
+    const target = {context: ctxName, gvr, namespace: ns, name, cellIds: detailCellIds(descriptor)};
+    if (target.context && target.gvr && target.name) {
+      untrack(() => store.open(target));
+    }
+  });
+
+  const status = $derived(store.status);
+</script>
+
+<div class="flex flex-col h-full overflow-hidden">
+  <div class="shrink-0 px-4 py-2 border-b border-border flex items-center gap-1.5 text-xs text-muted overflow-x-auto">
+    <button type="button" onclick={() => push(paths.cluster(ctxName))} class="hover:text-fg transition-colors whitespace-nowrap">{ctxName}</button>
+    <span>/</span>
+    <button type="button" onclick={() => push(paths.list(ctxName, gvr))} class="hover:text-fg transition-colors whitespace-nowrap">
+      {resourceLabel}
+    </button>
+    {#if ns}
+      <span>/</span>
+      <span class="whitespace-nowrap">{ns}</span>
+    {/if}
+    <span>/</span>
+    <span class="text-fg font-medium whitespace-nowrap">{name}</span>
+  </div>
+
+  {#if !store.object}
+    {#if status.phase === "missing"}
+      <div class="p-4 text-sm text-destructive" data-detail-missing>{resourceLabel} "{name}" not found</div>
+    {:else if status.phase === "connecting" || status.phase === "syncing" || status.phase === "reconnecting"}
+      <div class="p-4 text-sm text-muted">Loading...</div>
+    {:else}
+      <div class="p-4 text-sm text-destructive" data-detail-error>{status.message}</div>
+    {/if}
+  {:else if descriptor}
+    <div class="flex-1 overflow-hidden">
+      <LiveResourceDetail
+        {store}
+        obj={store.object}
+        {descriptor}
+        {ctxName}
+        {gvr}
+        onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm))}
+      />
+    </div>
+  {:else}
+    <pre class="flex-1 overflow-auto text-xs font-mono bg-surface rounded border border-border m-4 p-3 whitespace-pre-wrap">{JSON.stringify(store.object, null, 2)}</pre>
+  {/if}
+</div>

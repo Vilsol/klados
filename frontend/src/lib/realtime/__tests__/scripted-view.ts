@@ -191,4 +191,14 @@ export class ScriptedView {
   get offset(): number {
     return this.lastOffset;
   }
+
+  /** The uid a row id currently stands for, if the client may still hold it. */
+  uidOf(rowId: number): string | undefined {
+    for (const [uid, id] of this.ids) {
+      if (id === rowId) {
+        return uid;
+      }
+    }
+    return ;
+  }
 }
