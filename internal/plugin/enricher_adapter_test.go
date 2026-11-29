@@ -133,6 +133,36 @@ type fakeConnections struct{ conn *cluster.Connection }
 
 func (f fakeConnections) GetConnection(string) (*cluster.Connection, error) { return f.conn, nil }
 
+// Audit C4, scenario B: a looping enricher froze the whole process. On the
+// old path the list now waits for one deadline, the plugin degrades, and the
+// rest of the list is served without it.
+func TestOldPathLoopingEnricherIsBounded(t *testing.T) {
+	scheme := runtime.NewScheme()
+	podGVR := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	var objs []runtime.Object
+	for i := range 50 {
+		objs = append(objs, realtimetest.Obj(uid(i), "default", name(i), "1", int64(i)))
+	}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{podGVR: "PodList"}, objs...)
+	enrichers := resource.NewEnricherRegistry()
+	engine := resource.NewResourceEngine(fakeConnections{conn: &cluster.Connection{Dynamic: dyn}}, enrichers)
+	rt := newGuest(t, "loop", perms(map[string][]string{"core.v1.pods": {"get"}}, nil), plugin.HostAPIDeps{}, plugin.Limits{CallTimeout: 100 * time.Millisecond}, nil)
+	enrichers.Register("core.v1.pods", &plugin.PluginEnricher{Runtime: rt, GVR: "core.v1.pods", PluginName: rt.Name(), Ctx: t.Context()})
+
+	start := time.Now()
+	items, _, err := engine.List(t.Context(), "kind-a", "core.v1.pods", "")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 50, len(items))
+	testza.AssertTrue(t, time.Since(start) < 3*time.Second, time.Since(start))
+	active, _ := rt.State()
+	testza.AssertFalse(t, active)
+
+	start = time.Now()
+	_, _, err = engine.List(t.Context(), "kind-a", "core.v1.pods", "")
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, time.Since(start) < 500*time.Millisecond, time.Since(start))
+}
+
 // Audit C4, scenario A: on the old path an enricher calling k8s.get on the
 // kind it enriches went ResourceEngine.Get -> enrich -> the same plugin and
 // deadlocked. The host API now reads without enriching.
