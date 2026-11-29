@@ -3,10 +3,13 @@ package synthetic_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +182,58 @@ func TestManagerConnectsToTheHandler(t *testing.T) {
 	testza.AssertFalse(t, perms.Inferred)
 	_, err = os.Stat(kubeconfig)
 	testza.AssertNoError(t, err)
+}
+
+func TestHandlerHonoursLabelSelectors(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 5}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	names := func(selector string) []string {
+		res, err := http.Get(srv.URL + "/api/v1/pods?labelSelector=" + url.QueryEscape(selector))
+		testza.AssertNoError(t, err)
+		defer res.Body.Close()
+		var list struct {
+			Items []struct {
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+			} `json:"items"`
+		}
+		testza.AssertNoError(t, json.NewDecoder(res.Body).Decode(&list))
+		out := []string{}
+		for _, i := range list.Items {
+			out = append(out, i.Metadata.Name)
+		}
+		return out
+	}
+	testza.AssertLen(t, names(""), 5)
+	testza.AssertLen(t, names("tier=backend"), 5)
+	testza.AssertLen(t, names("tier=backend,klados.io/purpose=pvc-browser"), 0)
+	testza.AssertLen(t, names("tier!=backend"), 0)
+
+	res, err := http.Get(srv.URL + "/api/v1/pods?labelSelector=" + url.QueryEscape("a=(b"))
+	testza.AssertNoError(t, err)
+	_ = res.Body.Close()
+	testza.AssertEqual(t, http.StatusBadRequest, res.StatusCode)
+}
+
+func TestHandlerDeleteChecksTheUIDPrecondition(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 2}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	del := func(i int, uid string) int {
+		body := `{"kind":"DeleteOptions","apiVersion":"v1","preconditions":{"uid":"` + uid + `"}}`
+		req, err := http.NewRequest(http.MethodDelete, srv.URL+"/api/v1/namespaces/ns-000/pods/"+c.Name(synthetic.GVRPods, i), strings.NewReader(body))
+		testza.AssertNoError(t, err)
+		res, err := http.DefaultClient.Do(req)
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	testza.AssertEqual(t, http.StatusConflict, del(0, "not-the-uid"))
+	testza.AssertEqual(t, http.StatusOK, del(0, c.UID(synthetic.GVRPods, 0)))
+	testza.AssertEqual(t, http.StatusNotFound, del(0, c.UID(synthetic.GVRPods, 0)))
+	testza.AssertEqual(t, http.StatusOK, del(1, c.UID(synthetic.GVRPods, 1)))
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {

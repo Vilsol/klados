@@ -6,9 +6,18 @@
 import {create} from "@bufbuild/protobuf";
 import {Code, ConnectError, createClient} from "@connectrpc/connect";
 import {afterEach, describe, expect, inject, it} from "vitest";
-import {type ClientMessage, ClientMessageSchema, RealtimeService, type WindowState} from "../../../gen/klados/v1/realtime_pb";
+import {
+  type ClientMessage,
+  ClientMessageSchema,
+  ErrorCode,
+  ObjectEvent_Type,
+  RealtimeService,
+  type SubError,
+  type WindowState,
+} from "../../../gen/klados/v1/realtime_pb";
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
+import {ObjectStore} from "../object-store.svelte";
 import {ViewObjects} from "../view-objects.svelte";
 import {ViewStore} from "../view-store.svelte";
 import {type ApplyResult, WindowModel} from "../window-model";
@@ -392,5 +401,126 @@ describe("view store contract", () => {
     await until(() => names().length === 2);
     expect(names()).toEqual(["pod-00001", "pod-00002"]);
     list.close();
+  }, 20_000);
+});
+
+/** Pushes into the Sources of the real object watches; retries until the watch's Source runs. */
+async function pushObject(pathAndQuery: string): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const res = await fetch(`${controlUrl}/${pathAndQuery}`, {method: "POST"});
+    expect(res.ok).toBe(true);
+    const {matched} = (await res.json()) as {matched: number};
+    if (matched > 0) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`no Source for ${pathAndQuery}`);
+    }
+    await sleep(10);
+  }
+}
+
+describe("object watch contract", () => {
+  const pod = "gvr=core.v1.pods&ns=a&name=web";
+
+  it("follows one object through changes, deletion and recreation under its name", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ObjectStore({client});
+    store.open({context: "c", gvr: "core.v1.pods", namespace: "a", name: "web", cellIds: ["spec.n", "overview:Node", "nope"]});
+
+    await pushObject(`object/live?${pod}`);
+    await until(() => store.status.phase === "missing");
+    expect(store.exists).toBe(false);
+
+    await pushObject(`object?${pod}&uid=u1&rv=1&n=3`);
+    frames.run();
+    await until(() => store.exists && store.status.phase === "live");
+    expect(store.uid).toBe("u1");
+    expect(store.object?.metadata?.name).toBe("web");
+    expect(store.cell("spec.n")?.v).toEqual({case: "i", value: 3n});
+    expect(store.cell("nope")?.v.case).toBe("state");
+
+    await pushObject(`object?${pod}&uid=u1&rv=2&n=4`);
+    frames.run();
+    await until(() => store.cell("spec.n")?.v.value === 4n);
+
+    await pushObject(`object/delete?${pod}&uid=u1`);
+    frames.run();
+    await until(() => store.deleted);
+    expect(store.object?.metadata?.uid).toBe("u1");
+
+    await pushObject(`object?${pod}&uid=u2&rv=5&n=1`);
+    frames.run();
+    await until(() => store.exists && store.uid === "u2");
+    expect(store.deleted).toBe(false);
+    store.close();
+  }, 20_000);
+
+  it("shows the object again, current, after the connection drops", async () => {
+    const frames = new ManualFrames();
+    const {client, states} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ObjectStore({client});
+    store.open({context: "c", gvr: "core.v1.pods", namespace: "b", name: "db"});
+    await pushObject("object?gvr=core.v1.pods&ns=b&name=db&uid=d1&rv=1&n=1");
+    frames.run();
+    await until(() => store.exists);
+
+    await control("drop");
+    await until(() => states.includes("reconnecting"), 3_000);
+    expect(store.object?.metadata?.uid).toBe("d1");
+    await until(() => client.state === "live", 10_000);
+    await pushObject("object?gvr=core.v1.pods&ns=b&name=db&uid=d1&rv=2&n=7");
+    frames.run();
+    const n = () => (store.object?.spec as {n?: number} | undefined)?.n;
+    await until(() => store.exists && store.status.phase === "live" && n() === 7, 10_000);
+    store.close();
+  }, 30_000);
+});
+
+describe("object stream contract", () => {
+  it("streams a snapshot then changes, and fails past the cap", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    expect(client.hasFeature("object_stream")).toBe(true);
+    const objects = new Map<string, string>();
+    let snapshotEnd = false;
+    let error: SubError | undefined;
+    client.watchObjects(
+      {context: "c", gvr: "core.v1.configmaps", namespace: "", plugin: "p"},
+      {
+        reset: () => objects.clear(),
+        events: (e) => {
+          snapshotEnd ||= e.snapshotEnd;
+          for (const ev of e.events) {
+            if (ev.type === ObjectEvent_Type.DELETED) {
+              objects.delete(ev.uid);
+            } else {
+              objects.set(ev.uid, ev.name);
+            }
+          }
+        },
+        error: (e) => {
+          error = e;
+        },
+      },
+    );
+    const cm = (i: number) => `object?gvr=core.v1.configmaps&ns=a&name=cm${i}&uid=c${i}&rv=1&n=${i}`;
+    await pushObject(cm(1));
+    frames.run();
+    await until(() => snapshotEnd && objects.get("c1") === "cm1");
+    await pushObject("object/delete?gvr=core.v1.configmaps&ns=a&name=cm1&uid=c1");
+    frames.run();
+    await until(() => !objects.has("c1"));
+    for (let i = 2; i <= 7; i++) {
+      await pushObject(cm(i));
+      frames.run();
+    }
+    await until(() => error !== undefined);
+    expect(error?.code).toBe(ErrorCode.RESOURCE_EXHAUSTED);
   }, 20_000);
 });

@@ -53,6 +53,9 @@ type Limits struct {
 	MaxInflightRequests int
 	MaxFetchObjects     int
 	MaxResolveKeys      int
+	MaxObjectStreams    int
+	// Advertised in Welcome; the ObjectStreams backend enforces it.
+	MaxObjectStreamObjects int
 }
 
 func DefaultConfig() Config {
@@ -65,14 +68,16 @@ func DefaultConfig() Config {
 		MaxCredit:          16 << 20,
 		MaxSessionsPerPeer: 64,
 		Limits: Limits{
-			MaxViews:            64,
-			MaxObjectWatches:    256,
-			MaxTopics:           256,
-			MaxWindowRows:       500,
-			MaxTopicQueueBytes:  256 << 10,
-			MaxInflightRequests: 16,
-			MaxFetchObjects:     1000,
-			MaxResolveKeys:      100_000,
+			MaxViews:               64,
+			MaxObjectWatches:       256,
+			MaxTopics:              256,
+			MaxWindowRows:          500,
+			MaxTopicQueueBytes:     256 << 10,
+			MaxInflightRequests:    16,
+			MaxFetchObjects:        1000,
+			MaxResolveKeys:         100_000,
+			MaxObjectStreams:       16,
+			MaxObjectStreamObjects: 2000,
 		},
 	}
 }
@@ -191,6 +196,7 @@ type session struct {
 
 	unknownLogged bool
 	watches       map[uint32]*watchSub
+	streams       map[uint32]*streamSub
 	topics        *topicQueue
 	requests      map[uint32]*request
 	control       []*kladosv1.ServerMessage
@@ -209,6 +215,7 @@ func newSession(ctx context.Context, h *Handler, stream kladosv1connect.Realtime
 		notes:    notes,
 		views:    map[uint32]*viewSub{},
 		watches:  map[uint32]*watchSub{},
+		streams:  map[uint32]*streamSub{},
 		topics:   newTopicQueue(h.cfg.Limits.MaxTopicQueueBytes, notes.poke),
 		requests: map[uint32]*request{},
 	}
@@ -329,17 +336,27 @@ func (s *session) sendWelcome() error {
 		HeartbeatInterval: durationpb.New(s.cfg.HeartbeatInterval),
 		HeartbeatTimeout:  durationpb.New(s.cfg.HeartbeatTimeout),
 		Limits: &kladosv1.Limits{
-			MaxViews:              uint32(l.MaxViews),
-			MaxObjectWatches:      uint32(l.MaxObjectWatches),
-			MaxTopics:             uint32(l.MaxTopics),
-			MaxWindowRows:         uint32(l.MaxWindowRows),
-			MaxClientMessageBytes: realtime.MaxClientMessageBytes,
-			MaxTopicQueueBytes:    uint32(l.MaxTopicQueueBytes),
-			MaxInflightRequests:   uint32(l.MaxInflightRequests),
-			MaxFetchObjects:       uint32(l.MaxFetchObjects),
-			MaxResolveKeys:        uint32(l.MaxResolveKeys),
+			MaxViews:               uint32(l.MaxViews),
+			MaxObjectWatches:       uint32(l.MaxObjectWatches),
+			MaxTopics:              uint32(l.MaxTopics),
+			MaxWindowRows:          uint32(l.MaxWindowRows),
+			MaxClientMessageBytes:  realtime.MaxClientMessageBytes,
+			MaxTopicQueueBytes:     uint32(l.MaxTopicQueueBytes),
+			MaxInflightRequests:    uint32(l.MaxInflightRequests),
+			MaxFetchObjects:        uint32(l.MaxFetchObjects),
+			MaxResolveKeys:         uint32(l.MaxResolveKeys),
+			MaxObjectStreams:       uint32(l.MaxObjectStreams),
+			MaxObjectStreamObjects: uint32(l.MaxObjectStreamObjects),
 		},
+		Features: s.features(),
 	}}})
+}
+
+func (s *session) features() []string {
+	if s.h.backend.ObjectStreams != nil {
+		return []string{"object_stream"}
+	}
+	return nil
 }
 
 // checkSize applies the client message limit on transports that do not
@@ -383,6 +400,10 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.fetchObjects(m.FetchObjects)
 	case *kladosv1.ClientMessage_GetFacets:
 		s.getFacets(m.GetFacets)
+	case *kladosv1.ClientMessage_WatchObjects:
+		s.watchObjects(m.WatchObjects)
+	case *kladosv1.ClientMessage_UnwatchObjects:
+		s.unwatchObjects(m.UnwatchObjects.GetStreamId())
 	default:
 		if !s.unknownLogged {
 			s.unknownLogged = true
@@ -445,18 +466,34 @@ func (s *session) flush() error {
 	for _, id := range s.topics.overflows() {
 		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_TopicOverflow{TopicOverflow: &kladosv1.TopicOverflow{SubId: id}}})
 	}
+	if err := s.sendQueuedControl(); err != nil {
+		return err
+	}
+	if err := s.flushData(); err != nil {
+		return err
+	}
+	// Flushing data can fail a subscription (a stream past its cap); its
+	// SubError must not wait for the next flush, which may never come.
+	return s.sendQueuedControl()
+}
+
+func (s *session) sendQueuedControl() error {
 	for _, msg := range s.control {
 		if err := s.sendControl(msg); err != nil {
 			return err
 		}
 	}
 	s.control = s.control[:0]
+	return nil
+}
+
+func (s *session) flushData() error {
 	if s.inBytes > 0 && s.inBytes >= s.credit {
 		return nil
 	}
 	// The class that goes first rotates, so a busy view cannot starve object
-	// watches, topics or requests of the credit an Ack frees.
-	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests}
+	// watches, topics, requests or streams of the credit an Ack frees.
+	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests, s.flushStreams}
 	s.classTurn = (s.classTurn + 1) % len(classes)
 	for i := range classes {
 		blocked, err := classes[(s.classTurn+i)%len(classes)]()
@@ -473,6 +510,9 @@ func (s *session) closeAll() {
 	}
 	for id := range s.watches {
 		s.unwatch(id)
+	}
+	for id := range s.streams {
+		s.unwatchObjects(id)
 	}
 	s.topics.closeAll()
 }

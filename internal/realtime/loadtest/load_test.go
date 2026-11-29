@@ -6,6 +6,7 @@ package loadtest
 import (
 	"context"
 	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +25,7 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -35,20 +37,24 @@ import (
 )
 
 var (
-	load      = flag.Bool("load", false, "run the load test")
-	pods      = flag.Int("pods", 100_000, "pods in the synthetic cluster")
-	churn     = flag.Int("churn", 1000, "changes per second during the steady phase")
-	seconds   = flag.Int("seconds", 20, "length of the steady phase")
-	overHTTP  = flag.Bool("http", true, "read the cluster over HTTP through the real REST client (false: in process)")
-	budget    = flag.Int64("budget", 1<<30, "cache budget in bytes; negative disables it")
-	probeRows = 100
-	serveURL  = flag.String("url", "", "check a running `klados serve --fake-cluster` at this http://host:port instead")
-	serveCtx  = flag.String("context", "FAKE-synthetic-cluster", "the context to open with -url")
-	profile   = flag.String("churnprofile", "", "write a CPU profile of the first steady phase here")
-	syncProf  = flag.String("syncprofile", "", "write a CPU profile of the cold sync here")
+	load       = flag.Bool("load", false, "run the load test")
+	pods       = flag.Int("pods", 100_000, "pods in the synthetic cluster")
+	churn      = flag.Int("churn", 1000, "changes per second during the steady phase")
+	seconds    = flag.Int("seconds", 20, "length of the steady phase")
+	overHTTP   = flag.Bool("http", true, "read the cluster over HTTP through the real REST client (false: in process)")
+	budget     = flag.Int64("budget", 1<<30, "cache budget in bytes; negative disables it")
+	probeRows  = 100
+	serveURL   = flag.String("url", "", "check a running `klados serve --fake-cluster` at this http://host:port instead")
+	serveCtx   = flag.String("context", "FAKE-synthetic-cluster", "the context to open with -url")
+	profile    = flag.String("churnprofile", "", "write a CPU profile of the first steady phase here")
+	syncProf   = flag.String("syncprofile", "", "write a CPU profile of the cold sync here")
+	withPlugin = flag.Bool("plugin", false, "enrich pods with a Wasm plugin, as the app does")
 )
 
-func TestMain(m *testing.M) { testenv.Main(m) }
+func TestMain(m *testing.M) {
+	goEnv = captureGoEnv()
+	testenv.Main(m)
+}
 
 func heap() uint64 {
 	runtime.GC()
@@ -270,7 +276,7 @@ func TestLoad(t *testing.T) {
 	info := realtimetest.NewClusterInfo()
 	info.SetClusterScoped(synthetic.GVRNodes)
 	info.SetClusterScoped(synthetic.GVRNamespaces)
-	eng := engine.New(context.Background(), engine.Config{
+	ecfg := engine.Config{
 		Info:    info,
 		Sources: source.NewFactory(conn, source.DefaultOptions(), nil),
 		Descriptor: func(gvr string) *resource.Descriptor {
@@ -279,7 +285,21 @@ func TestLoad(t *testing.T) {
 		},
 		Enrichers: enr,
 		Budget:    *budget,
-	})
+	}
+	var enrichment *plugin.Enrichment
+	if *withPlugin {
+		enrichment = plugin.NewEnrichment(context.Background())
+		t.Cleanup(enrichment.Close)
+		ecfg.WrapProjector, ecfg.WrapStores = enrichment.WrapProjector, enrichment.WrapStores
+		enrichingPlugin(t, enrichment)
+	}
+	pluginCalls := func() int64 {
+		if enrichment == nil {
+			return 0
+		}
+		return enrichment.Calls(pluginName, synthetic.GVRPods)
+	}
+	eng := engine.New(context.Background(), ecfg)
 	t.Cleanup(eng.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -297,7 +317,7 @@ func TestLoad(t *testing.T) {
 			break
 		}
 		if state == kladosv1.SourceState_SOURCE_STATE_TOO_LARGE {
-			stats := eng.Stores.Stats()
+			stats := eng.Cache.Stats()
 			t.Logf("\nrealtime load test: %d pods refused as TOO_LARGE after %.1f s: budget %d MiB, %d MiB estimated when cut",
 				n, time.Since(start).Seconds(), *budget>>20, stats.Bytes>>20)
 			return
@@ -313,7 +333,8 @@ func TestLoad(t *testing.T) {
 	firstRows := healthy.first.Sub(start)
 	healthy.mu.Unlock()
 	after := heap()
-	stats := eng.Stores.Stats()
+	stats := eng.Cache.Stats()
+	callsAtSync := pluginCalls()
 
 	// Steady churn: first with one acking window, then with a second window
 	// that never acks.
@@ -348,6 +369,13 @@ func TestLoad(t *testing.T) {
 
 	time.Sleep(time.Second)
 	total, state := healthy.snapshot()
+	callsAtEnd := pluginCalls()
+	pluginLine := "  plugin                            none\n"
+	if enrichment != nil {
+		pluginLine = fmt.Sprintf("  plugin %s                 %d enrich calls when LIVE, %d after %.0f s more (%.0f calls/s in the background)\n",
+			pluginName, callsAtSync, callsAtEnd, time.Since(start).Seconds()-syncTime.Seconds(),
+			float64(callsAtEnd-callsAtSync)/(time.Since(start).Seconds()-syncTime.Seconds()))
+	}
 
 	perObject := float64(after-before) / float64(n)
 	t.Logf("\n"+
@@ -361,7 +389,8 @@ func TestLoad(t *testing.T) {
 		"  change at source to window        p50 %v  p99 %v  max %v  (n=%d; design: p99 under 200 ms at 100k)\n"+
 		"  with a window that stops acking   %8.2f cores at %d changes/s; p50 %v  p99 %v  (n=%d)\n"+
 		"  stuck window received             %d data message(s); heap %d MB -> %d MB; goroutines %d -> %d\n"+
-		"  after churn                       total %d, state %v\n",
+		"  after churn                       total %d, state %v\n"+
+		"%s",
 		n, transport, *budget>>20, runtime.NumCPU(), runtime.GOMAXPROCS(0),
 		float64(before-base)/1e6,
 		perObject,
@@ -373,6 +402,7 @@ func TestLoad(t *testing.T) {
 		cores2, changes2/int64(half/time.Second), percentile(lat2, 0.5), percentile(lat2, 0.99), len(lat2),
 		stuckData, heapChurn1>>20, heapChurn2>>20, goroutines1, goroutines2,
 		total, state,
+		pluginLine,
 	)
 	if total != uint32(n) {
 		t.Errorf("final total %d, want %d", total, n)

@@ -1,5 +1,5 @@
 // Command contractserver serves the RealtimeService Session over the real
-// WebSocket transport, backed by scripted fakes, for the frontend contract
+// WebSocket transport, backed by scripted fakes and real object watches, for the frontend contract
 // test (frontend/src/lib/realtime/__tests__/contract.test.ts). Clients reach
 // it through a TCP proxy the test can stall or drop. It prints one JSON line
 // with its URLs and exits when stdin closes.
@@ -23,9 +23,11 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
+	"github.com/Vilsol/klados/internal/realtime/store"
 	"github.com/Vilsol/klados/internal/realtime/transport"
 )
 
@@ -41,9 +43,19 @@ func main() {
 	defer cancel()
 	views := realtimetest.NewViews()
 	topics := realtimetest.NewTopics()
+	// Object watches are the real ones (store.Objects over real Stores), fed
+	// by scripted Sources: POST /object, /object/delete and /object/live push
+	// into every running Source that covers the object.
+	sources := realtimetest.NewSources()
+	proj := realtimetest.NewProjector()
+	proj.Offer("core.v1.pods", "overview:Node")
+	stores := store.New(ctx, store.Config{Info: realtimetest.NewClusterInfo(), Projector: proj, Sources: sources.Factory, Grace: time.Second})
+	defer stores.Close()
+	objects := store.NewObjects(stores, proj)
 
 	server := connect.NewServer()
-	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{Views: views, Topics: topics}, cfg))
+	backend := realtime.Backend{Views: views, Topics: topics, Objects: objects, ObjectStreams: streams{stores}}
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
 	mux := http.NewServeMux()
 	transport.Mount(mux, server, []string{"*"})
 	upstream := listen()
@@ -77,6 +89,24 @@ func main() {
 		}
 		views.View(r.URL.Query().Get("gvr")).Set(recs...)
 	})
+	control.HandleFunc("POST /object", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		n, _ := strconv.ParseInt(q.Get("n"), 10, 64)
+		pushObject(w, sources, q.Get("gvr"), q.Get("ns"), q.Get("name"), func(s realtime.Sink) {
+			s.Upsert(realtimetest.Obj(q.Get("uid"), q.Get("ns"), q.Get("name"), q.Get("rv"), n))
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+	})
+	control.HandleFunc("POST /object/delete", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		pushObject(w, sources, q.Get("gvr"), q.Get("ns"), q.Get("name"), func(s realtime.Sink) { s.Delete(q.Get("uid")) })
+	})
+	control.HandleFunc("POST /object/live", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		pushObject(w, sources, q.Get("gvr"), q.Get("ns"), q.Get("name"), func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+	})
 	control.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		topics.Publish(r.URL.Query().Get("topic"), []byte(r.URL.Query().Get("payload")))
 	})
@@ -91,6 +121,44 @@ func main() {
 	})
 	fmt.Println(string(out))
 	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// pushObject runs fn on every running Source whose key covers the object
+// and answers how many there were, so a test can wait for a watch's Source.
+func pushObject(w http.ResponseWriter, sources *realtimetest.Sources, gvr, ns, name string, fn func(realtime.Sink)) {
+	matched := 0
+	for _, k := range sources.Keys() {
+		if k.GVR != gvr || (k.Namespace != "" && k.Namespace != ns) || (k.FieldSelector != "" && k.FieldSelector != "metadata.name="+name) {
+			continue
+		}
+		if src, err := sources.Latest(k); err == nil && !src.Stopped() && src.Do(fn) == nil {
+			matched++
+		}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]int{"matched": matched})
+}
+
+// streams are the plugin object streams over the same Stores, capped at 5
+// objects and without a permission check.
+type streams struct{ stores realtime.Stores }
+
+func (s streams) Open(ctx context.Context, _ string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
+	st, err := plugin.OpenObjectStream(ctx, s.stores, key, 5, notify)
+	if err != nil {
+		return nil, err
+	}
+	return stream{st}, nil
+}
+
+type stream struct{ *plugin.ObjectStream }
+
+func (s stream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
+	events, end, err := s.ObjectStream.Next(max)
+	out := make([]realtime.ObjectEvent, len(events))
+	for i, ev := range events {
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+	}
+	return out, end, err
 }
 
 func listen() net.Listener {

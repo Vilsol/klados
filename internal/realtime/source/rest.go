@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 
@@ -29,7 +28,6 @@ import (
 // never sits in memory as a whole (section 5.5).
 type RESTAPI struct {
 	client        rest.Interface
-	watcher       dynamic.ResourceInterface
 	resource      string
 	namespace     string
 	fieldSelector string
@@ -57,7 +55,7 @@ func ParseGVR(gvr string) (schema.GroupVersionResource, error) {
 
 // NewRESTAPI builds the API for key. kind is the resource's kind from
 // discovery, stamped on list items when the list does not name it.
-func NewRESTAPI(cfg *rest.Config, dyn dynamic.Interface, key realtime.SourceKey, kind string) (*RESTAPI, error) {
+func NewRESTAPI(cfg *rest.Config, key realtime.SourceKey, kind string) (*RESTAPI, error) {
 	gvr, err := ParseGVR(key.GVR)
 	if err != nil {
 		return nil, err
@@ -75,13 +73,8 @@ func NewRESTAPI(cfg *rest.Config, dyn dynamic.Interface, key realtime.SourceKey,
 	if err != nil {
 		return nil, err
 	}
-	var watcher dynamic.ResourceInterface = dyn.Resource(gvr)
-	if key.Namespace != "" {
-		watcher = dyn.Resource(gvr).Namespace(key.Namespace)
-	}
 	return &RESTAPI{
 		client:        client,
-		watcher:       watcher,
 		resource:      gvr.Resource,
 		namespace:     key.Namespace,
 		fieldSelector: key.FieldSelector,
@@ -116,7 +109,17 @@ func (a *RESTAPI) List(ctx context.Context, opts metav1.ListOptions, each func(*
 }
 
 func (a *RESTAPI) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
-	return a.watcher.Watch(ctx, a.options(opts))
+	opts = a.options(opts)
+	opts.Watch = true
+	req := a.client.Get().Resource(a.resource).VersionedParams(&opts, metav1.ParameterCodec)
+	if a.namespace != "" {
+		req = req.Namespace(a.namespace)
+	}
+	body, err := req.Stream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return decodeWatch(ctx, body), nil
 }
 
 // DecodeList reads a list response and calls each for every item as soon as

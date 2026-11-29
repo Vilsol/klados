@@ -9,10 +9,12 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/source"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // viewGrace keeps an unused View's index for list, detail, back.
@@ -32,9 +34,10 @@ func (r *Realtime) Close() {
 }
 
 // newRealtime builds the engine over the cluster Manager and keeps it in step
-// with the services that feed its columns: descriptors and plugins
-// (Invalidate), user columns and the cache budget in config, and node drain
-// state (Reproject).
+// with the services that feed its columns: descriptors with plugin columns
+// merged in, plugin enrichment over the Projector and Stores (the plugin
+// service invalidates on load and unload), user columns and the cache budget
+// in config, and node drain state (Reproject).
 func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *Realtime {
 	mgr := deps.App.ClusterManager()
 	info := mgr.RealtimeInfo(map[string]cluster.VirtualResource{
@@ -47,13 +50,16 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 	reg := deps.Resource.Registry()
 	settings := cfg.RealtimeSettings()
+	enrichment := deps.Plugin.Enrichment()
 	eng := engine.New(ctx, engine.Config{
 		Info:    info,
 		Sources: sources,
 		Descriptor: func(gvr string) *resource.Descriptor {
 			d, _ := reg.Get(gvr)
-			return d
+			return deps.Plugin.MergeDescriptor(gvr, d)
 		},
+		WrapProjector: enrichment.WrapProjector,
+		WrapStores:    enrichment.WrapStores,
 		UserColumns: func(gvr string) []resource.Column {
 			return userColumns(cfg.RealtimeSettings().UserColumns[gvr])
 		},
@@ -63,6 +69,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		ViewGrace: viewGrace,
 	})
 
+	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
 	})
@@ -87,7 +94,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 				return
 			case <-refresh:
 			}
-			eng.Stores.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
+			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
 			eng.Projector.Invalidate()
 		}
 	})
@@ -117,6 +124,29 @@ func userColumns(cols []config.UserColumn) []resource.Column {
 		}
 	}
 	return out
+}
+
+// pluginStreams serves frontend plugins' object streams from the plugin
+// service, which checks the plugin's permission and applies the cap.
+type pluginStreams struct{ svc *services.PluginService }
+
+func (p pluginStreams) Open(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
+	st, err := p.svc.OpenObjectStream(ctx, pluginName, key, notify)
+	if err != nil {
+		return nil, err
+	}
+	return pluginStream{st}, nil
+}
+
+type pluginStream struct{ *plugin.ObjectStream }
+
+func (s pluginStream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
+	events, end, err := s.ObjectStream.Next(max)
+	out := make([]realtime.ObjectEvent, len(events))
+	for i, ev := range events {
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+	}
+	return out, end, err
 }
 
 // hubTopics is the realtime.Topics of the app: the Hub's in-process bus.

@@ -93,7 +93,7 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 		c.Realtime.CacheBudgetBytes = 12345
 	}))
 	realtimetest.Eventually(t, "user column in the set", func() bool { return slices.Contains(proj.Columns(gvr).IDs, "Mine") })
-	realtimetest.Eventually(t, "budget applied", func() bool { return deps.Realtime.Stores.Stats().Budget == 12345 })
+	realtimetest.Eventually(t, "budget applied", func() bool { return deps.Realtime.Cache.Stats().Budget == 12345 })
 
 	reprojected := make(chan realtime.ObjectKey, 1)
 	cancelReproject := proj.OnReproject(func(contextName, g string, keys []realtime.ObjectKey) {

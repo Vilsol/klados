@@ -124,7 +124,7 @@ func TestNamespaceViewReusesAWarmClusterWideStore(t *testing.T) {
 	c.open(2, podsQuery(ns), 500)
 	c.wait(2, "one namespace", func(v *view) bool { return live(v) && v.total == 30 && v.row("pod-0000002") != nil })
 	testza.AssertEqual(t, lists, s.cluster.Lists(), "no new list for the namespace")
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores, "served by the cluster-wide Store")
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores, "served by the cluster-wide Store")
 
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 2))
 	c.wait(2, "changes reach the namespace view", func(v *view) bool { return v.total == 29 })
@@ -154,7 +154,7 @@ func TestTwoWindowsOnOneView(t *testing.T) {
 		}
 		c.wait(id, "the list", func(v *view) bool { return live(v) && v.total == 120 })
 	}
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores)
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores)
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 0))
 	a.wait(1, "a sees the delete", func(v *view) bool { return v.total == 119 })
 	b.wait(7, "b sees the delete", func(v *view) bool { return v.total == 119 })
@@ -237,11 +237,42 @@ func TestObjectWatchThroughTheSession(t *testing.T) {
 	c.waitObject(3, "the pod", func(o *kladosv1.ObjectState) bool {
 		return o.GetExists() && o.GetUid() == s.cluster.UID(synthetic.GVRPods, 8) && len(o.GetObjectJson()) > 1000 && len(o.GetCells()) == 2
 	})
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores, "a single-object Store")
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores, "a single-object Store")
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 8))
 	c.waitObject(3, "the deletion", func(o *kladosv1.ObjectState) bool { return !o.GetExists() })
 	testza.AssertNoError(t, s.cluster.Create(synthetic.GVRPods, 8))
 	c.waitObject(3, "the recreated pod under a new UID", func(o *kladosv1.ObjectState) bool {
 		return o.GetExists() && o.GetUid() == s.cluster.UID(synthetic.GVRPods, 8)
 	})
+}
+
+func TestPluginObjectStreamThroughTheSession(t *testing.T) {
+	s := newStack(t, small())
+	c := s.dial(true, 0)
+	realtimetest.Eventually(t, "welcome", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.welcome != nil
+	})
+	c.mu.Lock()
+	testza.AssertTrue(t, slices.Contains(c.welcome.GetFeatures(), "object_stream"))
+	c.mu.Unlock()
+
+	c.watchObjects(1, synthetic.GVRConfigMaps, "")
+	c.waitStream(1, "the snapshot", func(st *objectStream) bool { return st.snapshotEnd && len(st.objects) == 20 })
+	uid := s.cluster.UID(synthetic.GVRConfigMaps, 3)
+	testza.AssertNoError(t, s.cluster.Update(synthetic.GVRConfigMaps, 3))
+	c.waitStream(1, "a change", func(st *objectStream) bool {
+		last := st.events[len(st.events)-1]
+		return last.GetType() == kladosv1.ObjectEvent_TYPE_MODIFIED && last.GetUid() == uid && len(last.GetObjectJson()) > 0
+	})
+	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRConfigMaps, 3))
+	c.waitStream(1, "a deletion", func(st *objectStream) bool { return len(st.objects) == 19 && st.objects[uid] == nil })
+
+	c.watchObjects(2, synthetic.GVRPods, "")
+	c.waitStream(2, "pods are over the cap", func(st *objectStream) bool {
+		return st.err != nil && st.err.GetCode() == kladosv1.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED
+	})
+	c.watchObjects(3, synthetic.GVRPods, s.cluster.Namespace(synthetic.GVRPods, 0))
+	c.waitStream(3, "one namespace fits", func(st *objectStream) bool { return st.snapshotEnd && len(st.objects) == 30 })
 }

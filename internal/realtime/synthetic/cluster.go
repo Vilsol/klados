@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -475,6 +476,9 @@ type query struct {
 	kind      int
 	namespace string
 	sel       selector
+	// labels is only honoured over HTTP, where it is checked on the
+	// rendered object.
+	labels labels.Selector
 }
 
 func (c *Cluster) newQuery(gvr, namespace, fieldSelector string) (query, error) {

@@ -8,11 +8,12 @@ type notifier struct {
 	mu      sync.Mutex
 	views   map[uint32]struct{}
 	watches map[uint32]struct{}
+	streams map[uint32]struct{}
 	wake    chan struct{}
 }
 
 func newNotifier() *notifier {
-	return &notifier{views: map[uint32]struct{}{}, watches: map[uint32]struct{}{}, wake: make(chan struct{}, 1)}
+	return &notifier{views: map[uint32]struct{}{}, watches: map[uint32]struct{}{}, streams: map[uint32]struct{}{}, wake: make(chan struct{}, 1)}
 }
 
 func (n *notifier) poke() {
@@ -31,7 +32,7 @@ func (n *notifier) mark(set map[uint32]struct{}, id uint32) func() {
 	}
 }
 
-func (n *notifier) take() (views, watches []uint32) {
+func (n *notifier) take() (views, watches, streams []uint32) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for id := range n.views {
@@ -40,13 +41,22 @@ func (n *notifier) take() (views, watches []uint32) {
 	for id := range n.watches {
 		watches = append(watches, id)
 	}
+	for id := range n.streams {
+		streams = append(streams, id)
+	}
 	clear(n.views)
 	clear(n.watches)
-	return views, watches
+	clear(n.streams)
+	return views, watches, streams
 }
 
 func (s *session) collectNotes() {
-	views, watches := s.notes.take()
+	views, watches, streams := s.notes.take()
+	for _, id := range streams {
+		if sub := s.streams[id]; sub != nil {
+			sub.dirty = true
+		}
+	}
 	for _, id := range views {
 		if v := s.views[id]; v != nil {
 			v.dirty = true

@@ -37,6 +37,9 @@ type Views struct {
 	mu       sync.Mutex
 	families map[string]*family
 	closed   bool
+	// running counts family goroutines, including those of families already
+	// closed and still finishing a step.
+	running sync.WaitGroup
 }
 
 var _ realtime.Views = (*Views)(nil)
@@ -57,7 +60,7 @@ func NewWithOptions(ctx context.Context, stores realtime.Stores, proj realtime.P
 }
 
 // Close stops every family, including those still referenced, and waits for
-// their goroutines.
+// every family goroutine, also of families closed before.
 func (v *Views) Close() {
 	v.mu.Lock()
 	v.closed = true
@@ -74,8 +77,8 @@ func (v *Views) Close() {
 	v.mu.Unlock()
 	for _, fam := range list {
 		fam.close()
-		<-fam.stopped
 	}
+	v.running.Wait()
 }
 
 func scopeKey(s realtime.Scope, sort realtime.Sort) string {
@@ -302,7 +305,7 @@ func (f *family) start() {
 			f.poke()
 		}
 	})
-	go f.run()
+	f.views.running.Go(f.run)
 	f.poke()
 }
 

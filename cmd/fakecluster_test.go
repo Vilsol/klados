@@ -1,0 +1,91 @@
+package cmd
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+)
+
+func TestFakeClusterControl(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1})
+	srv := httptest.NewServer(fakeClusterHandler(c))
+	defer srv.Close()
+
+	post := func(op, gvr, index string) int {
+		res, err := http.Post(srv.URL+"/klados-fake/"+op+"?gvr="+gvr+"&index="+index, "", nil)
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	get := func(name string) (int, map[string]any) {
+		res, err := http.Get(srv.URL + "/api/v1/namespaces/ns-000/pods/" + name)
+		testza.AssertNoError(t, err)
+		defer res.Body.Close()
+		var obj map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&obj)
+		return res.StatusCode, obj
+	}
+	restarts := func(obj map[string]any) any {
+		return obj["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)["restartCount"]
+	}
+
+	testza.AssertEqual(t, http.StatusNoContent, post("update", synthetic.GVRPods, "0"))
+	code, obj := get("pod-0000000")
+	testza.AssertEqual(t, http.StatusOK, code)
+	testza.AssertEqual(t, float64(1), restarts(obj))
+
+	testza.AssertEqual(t, http.StatusNoContent, post("delete", synthetic.GVRPods, "1"))
+	code, _ = get("pod-0000001")
+	testza.AssertEqual(t, http.StatusNotFound, code)
+
+	testza.AssertEqual(t, http.StatusNoContent, post("create", synthetic.GVRPods, "3"))
+	code, _ = get("pod-0000003")
+	testza.AssertEqual(t, http.StatusOK, code)
+
+	testza.AssertEqual(t, http.StatusNotFound, post("explode", synthetic.GVRPods, "0"))
+	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "x"))
+	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "9"))
+	testza.AssertEqual(t, http.StatusBadRequest, post("update", "core.v1.secrets", "0"))
+
+	res, err := http.Get(srv.URL + "/klados-fake/update?gvr=" + synthetic.GVRPods + "&index=0")
+	testza.AssertNoError(t, err)
+	_ = res.Body.Close()
+	testza.AssertEqual(t, http.StatusNotFound, res.StatusCode)
+}
+
+func TestFakeClusterStateDirIsKeptAndKeepsTheSetting(t *testing.T) {
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "KUBECONFIG"} {
+		t.Setenv(k, os.Getenv(k))
+	}
+	t.Cleanup(xdg.Reload)
+	dir := t.TempDir()
+	spec, state := fakeClusterSpec, fakeClusterState
+	fakeClusterSpec, fakeClusterState = "pods=10", dir
+	t.Cleanup(func() { fakeClusterSpec, fakeClusterState = spec, state })
+
+	run := func() bool {
+		stop, err := startFakeCluster(t.Context())
+		testza.AssertNoError(t, err)
+		defer stop()
+		testza.AssertEqual(t, filepath.Join(dir, "config"), os.Getenv("XDG_CONFIG_HOME"))
+		cfg, err := config.Load()
+		testza.AssertNoError(t, err)
+		return cfg.NewListEngine()
+	}
+
+	testza.AssertFalse(t, run())
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, cfg.SetNewListEngine(true))
+	testza.AssertTrue(t, run())
+	testza.AssertFileExists(t, filepath.Join(dir, "kubeconfig"))
+}

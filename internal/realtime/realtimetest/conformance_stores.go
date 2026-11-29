@@ -557,6 +557,25 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		}
 	})
 
+	t.Run("a status is reported after the changes before it", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		f.Live(key)
+		f.Push(key, func(s realtime.Sink) {
+			for i := range 200 {
+				s.Upsert(Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1", int64(i)))
+			}
+			s.Delete("u7")
+			s.SetStatus(realtime.Status{State: realtime.StateLive, Message: "after"})
+		})
+		Eventually(t, "status", func() bool { return st.Status().Message == "after" })
+		for i := range 200 {
+			if got := st.Get(fmt.Sprintf("u%d", i)); (got == nil) != (i == 7) {
+				t.Fatalf("u%d not committed before the status that followed it", i)
+			}
+		}
+	})
+
 	t.Run("Source status passes through", func(t *testing.T) {
 		f := fixture(t)
 		st, _ := f.Acquire(key)
@@ -725,6 +744,24 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		if slices.Contains(f.Sources.Keys(), Key("")) {
 			t.Fatal("a cluster-wide Source was started although access was known to be denied")
 		}
+	})
+
+	t.Run("scope: a 403 after a permissions refresh re-resolves again", func(t *testing.T) {
+		f := fixture(t)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		c, _ := coverage(t, f, pods())
+		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+		Eventually(t, "namespaces", func() bool { k := keysOf(c); return len(k) == 1 && k[0].Namespace == "a" })
+		// The refresh may forget the 403 and retry the cluster-wide list on
+		// the same Store, whose new Source refuses again at once.
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		Eventually(t, "namespaces again", func() bool {
+			if src, err := f.Sources.Latest(Key("")); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			k := keysOf(c)
+			return len(k) == 1 && k[0].Namespace == "a"
+		})
 	})
 
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {
