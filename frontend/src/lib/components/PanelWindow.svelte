@@ -5,6 +5,8 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
+  import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
+  import {experiments} from "$lib/stores/experiments.svelte";
   import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
@@ -85,7 +87,9 @@
   <!-- Panel content -->
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
-      {#if panelData.kind === 'logs'}
+      {#if (panelData.kind === 'logs' || panelData.kind === 'terminal') && experiments.newListEngine}
+        <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
+      {:else if panelData.kind === 'logs'}
         <LogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
       {:else if panelData.kind === 'terminal'}
         <TerminalPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
