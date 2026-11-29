@@ -182,6 +182,10 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 	s.registry = reg
 
+	if err := plugin.SetCompilationCacheDir(filepath.Join(xdg.CacheHome, "klados", "wasm")); err != nil {
+		slox.Warn(ctx, "plugin compilation cache unavailable, compiling in memory", "error", err)
+	}
+
 	// Disabled plugins never run any guest code (audit H2).
 	enricherReg := s.resourceSvc.EnricherRegistry()
 	for _, p := range registered {
@@ -189,6 +193,9 @@ func (s *PluginService) Startup(ctx context.Context) error {
 			continue
 		}
 		s.initPluginRuntime(p, enricherReg)
+	}
+	if err := plugin.PruneCompilationCache(); err != nil {
+		slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
 	}
 
 	watcher, err := plugin.NewPluginWatcher(ctx, func(name string) {

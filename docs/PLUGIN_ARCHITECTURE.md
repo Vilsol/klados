@@ -404,6 +404,10 @@ With `experimental.newListEngine` off (the default), `ctx.k8s.watch` is unchange
 8. Invalidate the realtime column sets of the plugin's GVRs; notify the frontend
 ```
 
+### Compilation Cache
+
+Compiled modules are kept in `$XDG_CACHE_HOME/klados/wasm/host-<HostVersion>-abi<ABIVersion>/<sha256 of the module>/`, so a plugin compiles once per build of it instead of on every start (measured with the 3.2 MB test guest: about 0.6 s per plugin cold, under 20 ms warm). wazero adds its own version, OS and architecture below that and keys entries by the module bytes and the CPU's features, so a changed module, host or wazero never reads a stale entry. After startup, entries no loaded plugin used and other host generations are removed. A cache directory that cannot be created or written leaves compilation in memory (logged at WARN); an entry wazero cannot read or write is deleted and the module compiled in memory. Each runtime has its own cache, closed with it, so a reloaded or removed plugin's compiled code is released.
+
 ### Plugin Unload Sequence
 
 ```

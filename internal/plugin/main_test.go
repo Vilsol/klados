@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -58,6 +61,7 @@ type build struct {
 // SDK, once per test binary.
 func buildWasm(t testing.TB, dir string) []byte {
 	t.Helper()
+	useTestCompilationCache()
 	v, _ := builds.LoadOrStore(dir, &build{})
 	b := v.(*build)
 	b.once.Do(func() {
@@ -82,6 +86,24 @@ func buildWasm(t testing.TB, dir string) []byte {
 		t.Fatal(b.err)
 	}
 	return b.wasm
+}
+
+var (
+	testCacheOnce sync.Once
+	testCacheDir  string
+)
+
+// useTestCompilationCache keeps the guests compiled once per test binary.
+// Runtimes never share a cache, so without a directory every test would
+// compile the guest again. It lives in testenv's sandbox, which is resolved
+// by now.
+func useTestCompilationCache() {
+	testCacheOnce.Do(func() {
+		testCacheDir = filepath.Join(xdg.CacheHome, "klados-test-wasm")
+		if err := plugin.SetCompilationCacheDir(testCacheDir); err != nil {
+			panic(err)
+		}
+	})
 }
 
 func guestWasm(t testing.TB) []byte {

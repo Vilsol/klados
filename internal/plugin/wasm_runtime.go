@@ -98,10 +98,6 @@ var (
 	errTooLarge = errors.New("result exceeds the size limit")
 )
 
-// compilationCache is shared by every runtime, so a reload or a second
-// instance of the same module skips compilation.
-var compilationCache = wazero.NewCompilationCache()
-
 type runtimeState uint8
 
 const (
@@ -124,6 +120,7 @@ type WasmRuntime struct {
 	ctx    context.Context
 	limits Limits
 	rt     wazero.Runtime
+	cache  moduleCache
 	mod    api.Module
 	hapi   *hostAPI
 
@@ -163,12 +160,30 @@ func NewWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 }
 
 func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits) (*WasmRuntime, error) {
-	limits = limits.withDefaults()
 	base := context.WithoutCancel(ctx)
+	mc := cacheFor(base, pluginName, wasmBytes)
+	r, err := newWasmRuntime(base, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
+	if errors.Is(err, errCompile) && mc.dir != "" {
+		// wazero fails the compile when its cache entry is corrupt or cannot be written.
+		slox.Warn(base, "plugin compilation cache entry unusable, compiling in memory", "plugin", pluginName, "error", err)
+		mc.drop(base)
+		mc = moduleCache{cache: wazero.NewCompilationCache()}
+		r, err = newWasmRuntime(base, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
+	}
+	if err != nil {
+		mc.close(base)
+		return nil, err
+	}
+	r.cache = mc
+	return r, nil
+}
+
+func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits, cache wazero.CompilationCache) (*WasmRuntime, error) {
+	limits = limits.withDefaults()
 	cfg := wazero.NewRuntimeConfig().
 		WithCloseOnContextDone(true).
 		WithMemoryLimitPages(limits.MemoryPages).
-		WithCompilationCache(compilationCache)
+		WithCompilationCache(cache)
 	rt := wazero.NewRuntimeWithConfig(base, cfg)
 
 	r := &WasmRuntime{
@@ -210,7 +225,7 @@ func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName 
 
 	compiled, err := rt.CompileModule(base, wasmBytes)
 	if err != nil {
-		return fail(fmt.Errorf("compiling wasm: %w", err))
+		return fail(fmt.Errorf("%w: %w", errCompile, err))
 	}
 	if err := checkABIExport(compiled); err != nil {
 		return fail(err)
@@ -730,6 +745,7 @@ func (r *WasmRuntime) Close() error {
 			cancel()
 		}
 		err = r.rt.Close(r.ctx)
+		r.cache.close(r.ctx)
 	})
 	return err
 }

@@ -154,6 +154,11 @@ func TestPluginsThatFailToLoadStayListed(t *testing.T) {
 	testza.AssertEqual(t, len(wantErrors)+2, len(byName))
 	testza.AssertEqual(t, 0, len(svc.GetPluginListColumns("core.v1.pods")))
 	testza.AssertEqual(t, 0, len(svc.resourceSvc.EnricherRegistry().GetAll("core.v1.pods")))
+
+	// The modules that compiled (trapinit, node-annotator) are kept in the app's cache directory.
+	cached, err := filepath.Glob(filepath.Join(xdg.CacheHome, "klados", "wasm", "*", "*", "wazero-*", "*"))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 2, len(cached), cached)
 }
 
 // A plugin whose manifest is fixed loads on reload; one still broken stays
