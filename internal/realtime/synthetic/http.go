@@ -14,7 +14,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -285,17 +284,11 @@ func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query) {
 // HTTPConnector reaches a Cluster's Handler at url the way klados reaches a
 // real cluster: client-go's REST client and source.RESTAPI.
 func HTTPConnector(url string) (source.Connector, error) {
-	cfg := &rest.Config{Host: url, QPS: 1000, Burst: 1000}
-	dyn, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return httpConnector{cfg: cfg, dyn: dyn}, nil
+	return httpConnector{cfg: &rest.Config{Host: url, QPS: 1000, Burst: 1000}}, nil
 }
 
 type httpConnector struct {
 	cfg *rest.Config
-	dyn dynamic.Interface
 }
 
 func (h httpConnector) API(key realtime.SourceKey) (source.API, error) {
@@ -303,7 +296,7 @@ func (h httpConnector) API(key realtime.SourceKey) (source.API, error) {
 	if k, ok := kindOf(key.GVR); ok {
 		kind = kinds[k].kind
 	}
-	return source.NewRESTAPI(h.cfg, h.dyn, key, kind)
+	return source.NewRESTAPI(h.cfg, key, kind)
 }
 
 func (httpConnector) Changed(string) <-chan struct{} { return nil }

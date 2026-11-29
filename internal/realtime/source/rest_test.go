@@ -11,7 +11,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -78,10 +77,8 @@ func TestRESTAPIStreamsListsAndMapsErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := &rest.Config{Host: srv.URL}
-	dyn, err := dynamic.NewForConfig(cfg)
-	testza.AssertNoError(t, err)
 
-	api, err := source.NewRESTAPI(cfg, dyn, realtime.SourceKey{GVR: "core.v1.pods", Namespace: "ns", FieldSelector: "spec.nodeName=n1"}, "Pod")
+	api, err := source.NewRESTAPI(cfg, realtime.SourceKey{GVR: "core.v1.pods", Namespace: "ns", FieldSelector: "spec.nodeName=n1"}, "Pod")
 	testza.AssertNoError(t, err)
 	var names []string
 	meta, err := api.List(context.Background(), metav1.ListOptions{Limit: 500, ResourceVersion: "0"}, func(u *unstructured.Unstructured) { names = append(names, u.GetName()) })
@@ -91,7 +88,7 @@ func TestRESTAPIStreamsListsAndMapsErrors(t *testing.T) {
 	testza.AssertContains(t, gotQuery, "fieldSelector=spec.nodeName%3Dn1")
 	testza.AssertContains(t, gotQuery, "limit=500")
 
-	denied, err := source.NewRESTAPI(cfg, dyn, realtime.SourceKey{GVR: "core.v1.pods", Namespace: "denied"}, "Pod")
+	denied, err := source.NewRESTAPI(cfg, realtime.SourceKey{GVR: "core.v1.pods", Namespace: "denied"}, "Pod")
 	testza.AssertNoError(t, err)
 	_, err = denied.List(context.Background(), metav1.ListOptions{}, func(*unstructured.Unstructured) {})
 	testza.AssertTrue(t, apierrors.IsForbidden(err), "error %v", err)
