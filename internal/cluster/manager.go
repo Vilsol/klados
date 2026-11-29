@@ -110,6 +110,7 @@ type Manager struct {
 	ctx                 context.Context
 	discoveredResources map[string][]APIResource
 	discoveryInFlight   map[string]bool
+	connecting          map[string]*connectCall
 	onConnect           []func(string)
 	onDisconnect        []func(string)
 	onRecovery          []func(string)
@@ -126,7 +127,13 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		ctx:                 ctx,
 		discoveredResources: map[string][]APIResource{},
 		discoveryInFlight:   map[string]bool{},
+		connecting:          map[string]*connectCall{},
 	}
+}
+
+type connectCall struct {
+	done chan struct{}
+	err  error
 }
 
 // OnConnect registers fn to run synchronously after Connect creates a new
@@ -292,13 +299,49 @@ func (m *Manager) ListContexts() []KubeContext {
 	return out
 }
 
+// Connect is single-flight per context: concurrent callers for a context that
+// is being connected wait for that attempt and share its result.
 func (m *Manager) Connect(ctx context.Context, contextName string) error {
 	m.mu.Lock()
 	if _, ok := m.connections[contextName]; ok {
 		m.mu.Unlock()
 		return nil
 	}
+	if call, ok := m.connecting[contextName]; ok {
+		m.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	call := &connectCall{done: make(chan struct{})}
+	m.connecting[contextName] = call
+	m.mu.Unlock()
+	defer close(call.done)
 
+	conn, err := m.dial(ctx, contextName)
+
+	m.mu.Lock()
+	delete(m.connecting, contextName)
+	if err != nil {
+		m.mu.Unlock()
+		call.err = err
+		return err
+	}
+	m.connections[contextName] = conn
+	hooks := append([]func(string){}, m.onConnect...)
+	m.mu.Unlock()
+
+	m.emitStatus(contextName, StatusConnected)
+	m.runHooks(hooks, contextName)
+
+	return nil
+}
+
+func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, error) {
+	m.mu.Lock()
 	inCluster := contextName == InClusterContextName && inClusterAvailable()
 	var rawCtx *clientcmdapi.Context
 	// rawCfg is captured under the lock so a concurrent reload (kubeconfig
@@ -313,14 +356,14 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 	} else {
 		if m.rawConfig == nil {
 			m.mu.Unlock()
-			return fmt.Errorf("kubeconfigs not loaded")
+			return nil, fmt.Errorf("kubeconfigs not loaded")
 		}
 		rawCfg = m.rawConfig
 		var ok bool
 		rawCtx, ok = rawCfg.Contexts[contextName]
 		if !ok {
 			m.mu.Unlock()
-			return fmt.Errorf("context %q not found", contextName)
+			return nil, fmt.Errorf("context %q not found", contextName)
 		}
 	}
 	m.mu.Unlock()
@@ -339,7 +382,7 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 	}
 	if err != nil {
 		m.emitStatus(contextName, StatusError)
-		return fmt.Errorf("building rest config for %q: %w", contextName, err)
+		return nil, fmt.Errorf("building rest config for %q: %w", contextName, err)
 	}
 
 	restCfg.WarningHandler = FilteredWarningHandler
@@ -357,19 +400,19 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 	clientset, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(contextName, StatusError)
-		return fmt.Errorf("creating clientset for %q: %w", contextName, err)
+		return nil, fmt.Errorf("creating clientset for %q: %w", contextName, err)
 	}
 
 	dynClient, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(contextName, StatusError)
-		return fmt.Errorf("creating dynamic client for %q: %w", contextName, err)
+		return nil, fmt.Errorf("creating dynamic client for %q: %w", contextName, err)
 	}
 
 	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(contextName, StatusError)
-		return fmt.Errorf("creating discovery client for %q: %w", contextName, err)
+		return nil, fmt.Errorf("creating discovery client for %q: %w", contextName, err)
 	}
 
 	connCtx, cancel := context.WithCancel(ctx)
@@ -395,15 +438,7 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 		connCtx:   connCtx,
 	}
 
-	m.mu.Lock()
-	m.connections[contextName] = conn
-	hooks := append([]func(string){}, m.onConnect...)
-	m.mu.Unlock()
-
-	m.emitStatus(contextName, StatusConnected)
-	m.runHooks(hooks, contextName)
-
-	return nil
+	return conn, nil
 }
 
 // Activate starts monitoring and runs one-shot bootstrap (permissions, server
