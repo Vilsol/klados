@@ -113,24 +113,25 @@
         streamIds.push(id);
 
         const ws = new WebSocket(streamingStore.logStreamUrl(id));
+        ws.binaryType = "arraybuffer";
 
         store.addStream(podName, id, ws);
 
         let buf = "";
+        const decoder = new TextDecoder();
         ws.onmessage = (e) => {
-          if (typeof e.data !== "string") {
+          if (typeof e.data === "string") {
+            try {
+              const msg = JSON.parse(e.data);
+              if (msg.type === "eof" || msg.type === "error") {
+                store.markEnded(podName);
+              }
+            } catch {
+              /* empty */
+            }
             return;
           }
-          try {
-            const msg = JSON.parse(e.data);
-            if (msg.type === "eof" || msg.type === "error") {
-              store.markEnded(podName);
-              return;
-            }
-          } catch {
-            /* empty */
-          }
-          const parts = (buf + e.data).split("\n");
+          const parts = (buf + decoder.decode(new Uint8Array(e.data), {stream: true})).split("\n");
           buf = parts.pop() ?? "";
           for (const line of parts) {
             if (line) {

@@ -203,6 +203,14 @@ function live(id: string, status: string, extra: Record<string, unknown> = {}) {
   return {...saved(id), contextName: "test-ctx", status, ...extra};
 }
 
+function gridTemplate(el: HTMLElement): string {
+  return el.getAttribute("style")?.match(/grid-template-columns:\s*([^;]+)/)?.[1].trim() ?? "";
+}
+
+function lastTrackPx(template: string): number {
+  return Number(template.match(/(\d+(?:\.\d+)?)px$/)?.[1] ?? Number.NaN);
+}
+
 async function renderPage() {
   render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
   await waitFor(() => expect(mockListForwards).toHaveBeenCalledWith("test-ctx"));
@@ -279,6 +287,27 @@ describe("PortForwardPage", () => {
     await fireEvent.click(await screen.findByTitle("Retry"));
     expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
     expect(screen.getByTitle("Stop")).toBeTruthy();
+  });
+
+  it("sizes the actions column to fit the row with the most buttons", async () => {
+    mockListSaved.mockResolvedValue([saved("gone"), saved("off", {enabled: false, targetName: "db"})]);
+    mockListForwards.mockResolvedValue([live("gone", "target-gone")]);
+    await renderPage();
+
+    const cell = (await screen.findByTitle("Retry")).parentElement as HTMLElement;
+    const buttons = Array.from(cell.querySelectorAll("button"));
+    expect(buttons.map((b) => b.title)).toEqual(["Retry", "Stop", "Copy URL", "Remove"]);
+    // The width below assumes p-1 icon buttons with 13px icons, gap-1 apart.
+    expect(cell.className).toContain("gap-1");
+    for (const b of buttons) {
+      expect(b.className.split(" ")).toContain("p-1");
+      expect(b.querySelector("svg")?.getAttribute("width")).toBe("13");
+    }
+
+    const needed = buttons.length * (13 + 2 * 4) + (buttons.length - 1) * 4;
+    const templates = new Set(Array.from(document.querySelectorAll<HTMLElement>(".grid.flex-1"), gridTemplate));
+    expect(templates.size).toBe(1);
+    expect(lastTrackPx(gridTemplate(cell.parentElement as HTMLElement))).toBeGreaterThanOrEqual(needed);
   });
 
   it("Remove deletes the saved forward and drops the row", async () => {

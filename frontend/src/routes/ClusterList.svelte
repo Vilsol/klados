@@ -6,6 +6,7 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {KubeContext} from "$lib/stores/cluster.svelte";
   import DataTable, {type DataTableColumn} from "$lib/components/DataTable.svelte";
+  import {rowActionsTrack} from "$lib/components/rowActions";
   import ColumnMenu from "$lib/components/ColumnMenu.svelte";
   import KubeconfigImportDialog from "$lib/components/KubeconfigImportDialog.svelte";
   import {
@@ -178,7 +179,7 @@
   compact={false}
   loading={false}
   emptyMessage="No clusters found. Import a kubeconfig to get started."
-  suffixGridCols={["36px"]}
+  suffixGridCols={[rowActionsTrack(2)]}
   onsort={(col, dir) => { sortState = {column: col, direction: dir}; savePrefs() }}
   onresize={(col, width) => {
     visibleColumns = visibleColumns.map((c) => c.name === col ? {...c, width} : c);

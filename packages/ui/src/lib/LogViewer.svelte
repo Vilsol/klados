@@ -5,11 +5,10 @@
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
-  let { streamID, streamingConfig, showTimestamps = false, filename = 'logs', scrollToTopOnLoad = false, fontSize = 13, maxLines = MAX_LOG_LINES }: {
+  let { streamID, streamingConfig, showTimestamps = false, scrollToTopOnLoad = false, fontSize = 13, maxLines = MAX_LOG_LINES }: {
     streamID: string
     streamingConfig: StreamingConfig
     showTimestamps?: boolean
-    filename?: string
     scrollToTopOnLoad?: boolean
     fontSize?: number
     maxLines?: number
@@ -30,7 +29,7 @@
   let lineBuffer = ''
   let viewer = $state<ReturnType<typeof VirtualLogViewer>>()
 
-  export function downloadVisible() { viewer?.downloadVisible() }
+  export function visibleText(): string { return viewer?.visibleText() ?? '' }
   export function scrollToTop() { viewer?.scrollToTop() }
 
   $effect(() => {
@@ -99,26 +98,38 @@
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
 
     const socket = new WebSocket(buildURL(sid))
+    socket.binaryType = 'arraybuffer'
     ws = socket
+    // Log data arrives in binary frames that may end mid-character; text
+    // frames are control messages only.
+    const decoder = new TextDecoder()
 
     socket.onmessage = (e) => {
-      if (typeof e.data !== 'string') return
-      try {
-        const msg = JSON.parse(e.data)
-        if (msg.type === 'eof') { eofReached = true; setReady(); return }
-        if (msg.type === 'error') { lines.push(`[error: ${msg.message}]`); setReady(); return }
-        if (msg.type === 'history') {
-          const batch: string[] = msg.lines ?? []
-          viewer?.prependLines(batch)
-          lines = [...batch, ...lines]
-          historyLoading = false
-          if (!msg.has_more) eofHistory = true
-          return
-        }
-      } catch {
-        // not JSON — raw log line
+      if (typeof e.data !== 'string') {
+        ingestChunk(decoder.decode(new Uint8Array(e.data), { stream: true }))
+        return
       }
-      ingestChunk(e.data)
+      let msg: { type?: string; message?: string; lines?: string[]; has_more?: boolean }
+      try {
+        msg = JSON.parse(e.data)
+      } catch {
+        return
+      }
+      if (msg.type === 'eof') {
+        const rest = decoder.decode()
+        if (rest) ingestChunk(rest)
+        eofReached = true
+        setReady()
+        return
+      }
+      if (msg.type === 'error') { lines.push(`[error: ${msg.message}]`); setReady(); return }
+      if (msg.type === 'history') {
+        const batch: string[] = msg.lines ?? []
+        viewer?.prependLines(batch)
+        lines = [...batch, ...lines]
+        historyLoading = false
+        if (!msg.has_more) eofHistory = true
+      }
     }
     socket.onerror = () => { lines.push('[connection error]'); setReady() }
 
@@ -142,7 +153,6 @@
     {droppedLines}
     {maxLines}
     {showTimestamps}
-    {filename}
     {fontSize}
     onLoadHistory={() => loadHistory()}
   />

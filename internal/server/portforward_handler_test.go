@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
@@ -17,27 +17,27 @@ func TestPortForwardHandlerRefusesWhenDisabled(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"StartForward": func() error {
-			_, err := h.StartForward(ctx, connect.NewRequest(&kladosv1.PortForwardStartRequest{}))
+			_, err := h.StartForward(ctx, &kladosv1.PortForwardStartRequest{})
 			return err
 		},
 		"StopForward": func() error {
-			_, err := h.StopForward(ctx, connect.NewRequest(&kladosv1.PortForwardIDRequest{}))
+			_, err := h.StopForward(ctx, &kladosv1.PortForwardIDRequest{})
 			return err
 		},
 		"ConnectSavedForward": func() error {
-			_, err := h.ConnectSavedForward(ctx, connect.NewRequest(&kladosv1.PortForwardSavedRequest{}))
+			_, err := h.ConnectSavedForward(ctx, &kladosv1.PortForwardSavedRequest{})
 			return err
 		},
 		"SavePortForward": func() error {
-			_, err := h.SavePortForward(ctx, connect.NewRequest(&kladosv1.PortForwardSaveRequest{ForwardJson: []byte("{}")}))
+			_, err := h.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{ForwardJson: []byte("{}")})
 			return err
 		},
 		"RemoveSavedPortForward": func() error {
-			_, err := h.RemoveSavedPortForward(ctx, connect.NewRequest(&kladosv1.PortForwardSavedRequest{}))
+			_, err := h.RemoveSavedPortForward(ctx, &kladosv1.PortForwardSavedRequest{})
 			return err
 		},
 		"SetPortForwardEnabled": func() error {
-			_, err := h.SetPortForwardEnabled(ctx, connect.NewRequest(&kladosv1.PortForwardSetEnabledRequest{Enabled: true}))
+			_, err := h.SetPortForwardEnabled(ctx, &kladosv1.PortForwardSetEnabledRequest{Enabled: true})
 			return err
 		},
 	}
@@ -49,10 +49,10 @@ func TestPortForwardHandlerRefusesWhenDisabled(t *testing.T) {
 		})
 	}
 
-	resp, err := h.ListForwards(ctx, connect.NewRequest(&kladosv1.ContextRequest{Context: "ctx"}))
+	resp, err := h.ListForwards(ctx, &kladosv1.ContextRequest{Context: "ctx"})
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "[]", string(resp.Msg.GetResultJson()))
-	resp, err = h.ListSavedPortForwards(ctx, connect.NewRequest(&kladosv1.ContextRequest{Context: "ctx"}))
+	testza.AssertEqual(t, "[]", string(resp.GetResultJson()))
+	resp, err = h.ListSavedPortForwards(ctx, &kladosv1.ContextRequest{Context: "ctx"})
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "[]", string(resp.Msg.GetResultJson()))
+	testza.AssertEqual(t, "[]", string(resp.GetResultJson()))
 }

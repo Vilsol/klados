@@ -28,8 +28,19 @@ type Conn interface {
 	WriteMessage(messageType int, data []byte) error
 }
 
-// RFC 6455 text opcode, matching the constant of both websocket libraries.
-const textMessage = 1
+// RFC 6455 opcodes, matching the constants of both websocket libraries.
+const (
+	textMessage   = 1
+	binaryMessage = 2
+)
+
+// frame is one websocket message. Log bytes ride binary frames because a read
+// can end inside a multi-byte rune and browsers fail the connection on a text
+// frame that is not valid UTF-8; text frames carry only JSON control messages.
+type frame struct {
+	messageType int
+	data        []byte
+}
 
 type LogOptions struct {
 	Follow     bool   `json:"follow"`
@@ -45,7 +56,7 @@ type logStream struct {
 	podName string
 	opts    LogOptions
 	cancel  context.CancelFunc
-	buf     chan []byte
+	buf     chan frame
 }
 
 type ConnectionProvider interface {
@@ -84,7 +95,7 @@ func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (st
 		podName: podName,
 		opts:    opts,
 		cancel:  cancel,
-		buf:     make(chan []byte, logBufSize),
+		buf:     make(chan frame, logBufSize),
 	}
 
 	s.mu.Lock()
@@ -155,7 +166,7 @@ func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, 
 		slox.Warn(s.ctx, "log stream open failed", "container", opts.Container, "error", err)
 		msg, _ := json.Marshal(map[string]any{"type": "error", "message": err.Error()})
 		select {
-		case stream.buf <- msg:
+		case stream.buf <- frame{textMessage, msg}:
 		case <-ctx.Done():
 		}
 		return
@@ -170,7 +181,7 @@ func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, 
 				chunk := make([]byte, n)
 				copy(chunk, buf[:n])
 				select {
-				case stream.buf <- chunk:
+				case stream.buf <- frame{binaryMessage, chunk}:
 				case <-ctx.Done():
 					return
 				}
@@ -190,10 +201,91 @@ func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, 
 			}
 			line := []byte(prefix + scanner.Text() + "\n")
 			select {
-			case stream.buf <- line:
+			case stream.buf <- frame{binaryMessage, line}:
 			case <-ctx.Done():
 				return
 			}
+		}
+	}
+}
+
+// OpenLogs returns a pod's logs as one non-following stream, for downloads.
+// With no container set, every spec container follows the previous one, each
+// line prefixed with [name] as in the live view; containers whose logs cannot
+// be opened are skipped as long as one can.
+func (s *Streamer) OpenLogs(ctx context.Context, ctxName, ns, podName string, opts LogOptions) (io.ReadCloser, error) {
+	conn, err := s.connMgr.GetConnection(ctxName)
+	if err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
+	}
+	pods := conn.Clientset.CoreV1().Pods(ns)
+	open := func(container string) (io.ReadCloser, error) {
+		return pods.GetLogs(podName, &corev1.PodLogOptions{
+			Container:  container,
+			Timestamps: opts.Timestamps,
+			Previous:   opts.Previous,
+			TailLines:  opts.TailLines,
+		}).Stream(ctx)
+	}
+
+	if opts.Container != "" {
+		return open(opts.Container)
+	}
+
+	pod, err := pods.Get(ctx, podName, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("getting pod: %w", err)
+	}
+	var names []string
+	var streams []io.ReadCloser
+	var firstErr error
+	for _, c := range pod.Spec.Containers {
+		rc, err := open(c.Name)
+		if err != nil {
+			slox.Warn(s.ctx, "log download skipping container", "pod", podName, "container", c.Name, "error", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		names = append(names, c.Name)
+		streams = append(streams, rc)
+	}
+	if len(streams) == 0 {
+		return nil, fmt.Errorf("opening container logs: %w", firstErr)
+	}
+
+	pr, pw := io.Pipe()
+	go func() {
+		var err error
+		for i, rc := range streams {
+			if err == nil {
+				err = copyPrefixed(pw, rc, "["+names[i]+"] ")
+			}
+			_ = rc.Close()
+		}
+		_ = pw.CloseWithError(err)
+	}()
+	return pr, nil
+}
+
+func copyPrefixed(w io.Writer, r io.Reader, prefix string) error {
+	br := bufio.NewReader(r)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			if line[len(line)-1] != '\n' {
+				line = append(line, '\n')
+			}
+			if _, werr := w.Write(append([]byte(prefix), line...)); werr != nil {
+				return werr
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -252,8 +344,8 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 		}
 	}()
 
-	for chunk := range stream.buf {
-		if err := conn.WriteMessage(textMessage, chunk); err != nil {
+	for f := range stream.buf {
+		if err := conn.WriteMessage(f.messageType, f.data); err != nil {
 			slox.Warn(s.ctx, "log ws write error", "id", streamID, "error", err)
 			return
 		}

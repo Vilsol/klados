@@ -3,7 +3,7 @@ module github.com/Vilsol/klados
 go 1.26.0
 
 require (
-	connectrpc.com/connect v1.20.0
+	connectrpc.com/connect/v2 v2.0.2
 	github.com/MarvinJWendt/testza v0.5.2
 	github.com/Vilsol/slox v0.0.1
 	github.com/adrg/xdg v0.5.3

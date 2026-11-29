@@ -4,6 +4,7 @@
   import { FitAddon } from '@xterm/addon-fit'
   import { WebglAddon } from '@xterm/addon-webgl'
   import { ClipboardAddon } from '@xterm/addon-clipboard'
+  import { copyText } from './clipboard'
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
@@ -50,6 +51,20 @@
 
     const fitAddon = new FitAddon()
     term.loadAddon(fitAddon)
+
+    // Ctrl+C is the shell's interrupt, so outside macOS copy is Ctrl+Shift+C
+    // as in Linux terminals, and Ctrl+C while text is selected as in Windows
+    // Terminal.
+    term.attachCustomKeyEventHandler((e) => {
+      const isCopy = e.type === 'keydown' && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c'
+      if (!isCopy || (!e.shiftKey && !term.hasSelection())) return true
+      if (term.hasSelection()) {
+        copyText(term.getSelection())
+        if (!e.shiftKey) term.clearSelection()
+      }
+      e.preventDefault()
+      return false
+    })
 
     term.textarea?.addEventListener('focus', () => onSetShortcutMode?.('terminal'))
     term.textarea?.addEventListener('blur', () => onSetShortcutMode?.('normal'))

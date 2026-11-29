@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/services"
@@ -20,28 +20,28 @@ func NewPluginHandler(svc *services.PluginService) *PluginHandler {
 	return &PluginHandler{svc: svc}
 }
 
-func (h *PluginHandler) InvokeCommand(ctx context.Context, req *connect.Request[kladosv1.PluginInvokeCommandRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.InvokeCommand(req.Msg.GetPluginName(), req.Msg.GetCommandId()))
+func (h *PluginHandler) InvokeCommand(ctx context.Context, req *kladosv1.PluginInvokeCommandRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.InvokeCommand(req.GetPluginName(), req.GetCommandId()))
 }
 
-func (h *PluginHandler) ReloadPluginManual(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.ReloadPluginManual(req.Msg.GetName()))
+func (h *PluginHandler) ReloadPluginManual(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.ReloadPluginManual(req.GetName()))
 }
 
-func (h *PluginHandler) EnablePlugin(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.EnablePlugin(req.Msg.GetName()))
+func (h *PluginHandler) EnablePlugin(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.EnablePlugin(req.GetName()))
 }
 
-func (h *PluginHandler) DisablePlugin(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.DisablePlugin(req.Msg.GetName()))
+func (h *PluginHandler) DisablePlugin(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.DisablePlugin(req.GetName()))
 }
 
-func (h *PluginHandler) UninstallPlugin(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.UninstallPlugin(req.Msg.GetName()))
+func (h *PluginHandler) UninstallPlugin(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.UninstallPlugin(req.GetName()))
 }
 
-func (h *PluginHandler) InstallPlugin(ctx context.Context, req *connect.Request[kladosv1.PluginInstallRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	m := req.Msg
+func (h *PluginHandler) InstallPlugin(ctx context.Context, req *kladosv1.PluginInstallRequest) (*kladosv1.EmptyResponse, error) {
+	m := req
 	if len(m.GetArchiveData()) > 0 {
 		name := filepath.Base(m.GetArchiveName())
 		if name == "" || name == "." || !strings.HasSuffix(name, ".oci.tar.gz") && !strings.HasSuffix(name, ".oci.tar") {
@@ -49,125 +49,125 @@ func (h *PluginHandler) InstallPlugin(ctx context.Context, req *connect.Request[
 		}
 		dir, err := os.MkdirTemp("", "klados-plugin-upload-*")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		defer os.RemoveAll(dir)
 		tmp := filepath.Join(dir, name)
 		if err := os.WriteFile(tmp, m.GetArchiveData(), 0o600); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		return emptyResponse(h.svc.InstallPlugin(tmp))
 	}
 	return emptyResponse(h.svc.InstallPlugin(m.GetPath()))
 }
 
-func (h *PluginHandler) PackPlugin(ctx context.Context, req *connect.Request[kladosv1.PluginPackRequest]) (*connect.Response[kladosv1.PluginPackResponse], error) {
-	path, err := h.svc.PackPlugin(req.Msg.GetPluginDir())
+func (h *PluginHandler) PackPlugin(ctx context.Context, req *kladosv1.PluginPackRequest) (*kladosv1.PluginPackResponse, error) {
+	path, err := h.svc.PackPlugin(req.GetPluginDir())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.PluginPackResponse{ArchivePath: path}), nil
+	return &kladosv1.PluginPackResponse{ArchivePath: path}, nil
 }
 
-func (h *PluginHandler) SaveRegistryCredentials(ctx context.Context, req *connect.Request[kladosv1.PluginSaveRegistryCredentialsRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	m := req.Msg
+func (h *PluginHandler) SaveRegistryCredentials(ctx context.Context, req *kladosv1.PluginSaveRegistryCredentialsRequest) (*kladosv1.EmptyResponse, error) {
+	m := req
 	return emptyResponse(h.svc.SaveRegistryCredentials(m.GetHost(), m.GetUsername(), m.GetPassword()))
 }
 
-func (h *PluginHandler) AddInsecureRegistry(ctx context.Context, req *connect.Request[kladosv1.PluginHostRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.AddInsecureRegistry(req.Msg.GetHost()))
+func (h *PluginHandler) AddInsecureRegistry(ctx context.Context, req *kladosv1.PluginHostRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.AddInsecureRegistry(req.GetHost()))
 }
 
-func (h *PluginHandler) EmitClusterEvent(ctx context.Context, req *connect.Request[kladosv1.PluginEmitClusterEventRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	h.svc.EmitClusterEvent(req.Msg.GetEventName(), req.Msg.GetPayloadJson())
+func (h *PluginHandler) EmitClusterEvent(ctx context.Context, req *kladosv1.PluginEmitClusterEventRequest) (*kladosv1.EmptyResponse, error) {
+	h.svc.EmitClusterEvent(req.GetEventName(), req.GetPayloadJson())
 	return emptyResponse(nil)
 }
 
-func (h *PluginHandler) GetPluginStorageKey(ctx context.Context, req *connect.Request[kladosv1.PluginStorageKeyRequest]) (*connect.Response[kladosv1.PluginStorageValueResponse], error) {
-	val, err := h.svc.GetPluginStorageKey(req.Msg.GetPluginName(), req.Msg.GetKey())
+func (h *PluginHandler) GetPluginStorageKey(ctx context.Context, req *kladosv1.PluginStorageKeyRequest) (*kladosv1.PluginStorageValueResponse, error) {
+	val, err := h.svc.GetPluginStorageKey(req.GetPluginName(), req.GetKey())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.PluginStorageValueResponse{Value: val}), nil
+	return &kladosv1.PluginStorageValueResponse{Value: val}, nil
 }
 
-func (h *PluginHandler) SetPluginStorageKey(ctx context.Context, req *connect.Request[kladosv1.PluginSetStorageKeyRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	m := req.Msg
+func (h *PluginHandler) SetPluginStorageKey(ctx context.Context, req *kladosv1.PluginSetStorageKeyRequest) (*kladosv1.EmptyResponse, error) {
+	m := req
 	return emptyResponse(h.svc.SetPluginStorageKey(m.GetPluginName(), m.GetKey(), m.GetValue()))
 }
 
-func (h *PluginHandler) DeletePluginStorageKey(ctx context.Context, req *connect.Request[kladosv1.PluginStorageKeyRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.DeletePluginStorageKey(req.Msg.GetPluginName(), req.Msg.GetKey()))
+func (h *PluginHandler) DeletePluginStorageKey(ctx context.Context, req *kladosv1.PluginStorageKeyRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.DeletePluginStorageKey(req.GetPluginName(), req.GetKey()))
 }
 
-func (h *PluginHandler) ListPluginStorageKeys(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.StringListResponse], error) {
-	keys, err := h.svc.ListPluginStorageKeys(req.Msg.GetName())
+func (h *PluginHandler) ListPluginStorageKeys(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.StringListResponse, error) {
+	keys, err := h.svc.ListPluginStorageKeys(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.StringListResponse{Values: keys}), nil
+	return &kladosv1.StringListResponse{Values: keys}, nil
 }
 
-func (h *PluginHandler) ListPlugins(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) ListPlugins(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.ListPlugins())
 }
 
-func (h *PluginHandler) GetPluginDescriptors(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginDescriptors(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginDescriptors())
 }
 
-func (h *PluginHandler) GetPluginSidebarEntries(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginSidebarEntries(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginSidebarEntries())
 }
 
-func (h *PluginHandler) GetPluginDetailTabs(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginDetailTabs(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginDetailTabs())
 }
 
-func (h *PluginHandler) GetPluginCommands(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginCommands(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginCommands())
 }
 
-func (h *PluginHandler) GetPluginOverviewFields(ctx context.Context, req *connect.Request[kladosv1.PluginGVRRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
-	return jsonResponse(h.svc.GetPluginOverviewFields(req.Msg.GetGvr()))
+func (h *PluginHandler) GetPluginOverviewFields(ctx context.Context, req *kladosv1.PluginGVRRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.GetPluginOverviewFields(req.GetGvr()))
 }
 
-func (h *PluginHandler) GetPluginListColumns(ctx context.Context, req *connect.Request[kladosv1.PluginGVRRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
-	return jsonResponse(h.svc.GetPluginListColumns(req.Msg.GetGvr()))
+func (h *PluginHandler) GetPluginListColumns(ctx context.Context, req *kladosv1.PluginGVRRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.GetPluginListColumns(req.GetGvr()))
 }
 
-func (h *PluginHandler) GetPluginContextMenuItems(ctx context.Context, req *connect.Request[kladosv1.PluginGVRRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
-	return jsonResponse(h.svc.GetPluginContextMenuItems(req.Msg.GetGvr()))
+func (h *PluginHandler) GetPluginContextMenuItems(ctx context.Context, req *kladosv1.PluginGVRRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.GetPluginContextMenuItems(req.GetGvr()))
 }
 
-func (h *PluginHandler) GetPluginHeaderWidgets(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginHeaderWidgets(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginHeaderWidgets())
 }
 
-func (h *PluginHandler) GetPluginStatusBarWidgets(ctx context.Context, req *connect.Request[kladosv1.EmptyRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PluginHandler) GetPluginStatusBarWidgets(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetPluginStatusBarWidgets())
 }
 
-func (h *PluginHandler) GetPluginMetricQueries(ctx context.Context, req *connect.Request[kladosv1.PluginGVRRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
-	return jsonResponse(h.svc.GetPluginMetricQueries(req.Msg.GetGvr()))
+func (h *PluginHandler) GetPluginMetricQueries(ctx context.Context, req *kladosv1.PluginGVRRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.GetPluginMetricQueries(req.GetGvr()))
 }
 
-func (h *PluginHandler) GetPluginSettings(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.PluginSettingsResponse], error) {
-	val, err := h.svc.GetPluginSettings(req.Msg.GetName())
+func (h *PluginHandler) GetPluginSettings(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginSettingsResponse, error) {
+	val, err := h.svc.GetPluginSettings(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.PluginSettingsResponse{Value: val}), nil
+	return &kladosv1.PluginSettingsResponse{Value: val}, nil
 }
 
-func (h *PluginHandler) SetPluginSettings(ctx context.Context, req *connect.Request[kladosv1.PluginSetSettingsRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
-	return emptyResponse(h.svc.SetPluginSettings(req.Msg.GetName(), req.Msg.GetSettingsJson()))
+func (h *PluginHandler) SetPluginSettings(ctx context.Context, req *kladosv1.PluginSetSettingsRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.SetPluginSettings(req.GetName(), req.GetSettingsJson()))
 }
 
-func (h *PluginHandler) GetPluginSettingsSchema(ctx context.Context, req *connect.Request[kladosv1.PluginNameRequest]) (*connect.Response[kladosv1.PluginSettingsResponse], error) {
-	val, err := h.svc.GetPluginSettingsSchema(req.Msg.GetName())
+func (h *PluginHandler) GetPluginSettingsSchema(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginSettingsResponse, error) {
+	val, err := h.svc.GetPluginSettingsSchema(req.GetName())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&kladosv1.PluginSettingsResponse{Value: val}), nil
+	return &kladosv1.PluginSettingsResponse{Value: val}, nil
 }

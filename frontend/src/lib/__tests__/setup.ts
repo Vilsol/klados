@@ -17,6 +17,7 @@ vi.mock("@xterm/xterm", () => ({
     onData: vi.fn(),
     onResize: vi.fn(),
     onTitleChange: vi.fn(),
+    attachCustomKeyEventHandler: vi.fn(),
     textarea: null,
     cols: 80,
     rows: 24,

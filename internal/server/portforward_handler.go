@@ -3,9 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/config"
@@ -14,7 +13,7 @@ import (
 )
 
 func portForwardingDisabled() error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("port forwarding is not available in server mode"))
+	return connect.NewError(connect.CodeUnimplemented, "port forwarding is not available in server mode")
 }
 
 type PortForwardHandler struct {
@@ -28,11 +27,11 @@ func NewPortForwardHandler(svc *services.PortForwardService, enabled bool) *Port
 	return &PortForwardHandler{svc: svc, enabled: enabled}
 }
 
-func (h *PortForwardHandler) StartForward(ctx context.Context, req *connect.Request[kladosv1.PortForwardStartRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PortForwardHandler) StartForward(ctx context.Context, req *kladosv1.PortForwardStartRequest) (*kladosv1.JsonResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
-	m := req.Msg
+	m := req
 	spec, err := h.svc.StartForward(
 		m.GetContext(), m.GetNamespace(),
 		portforward.TargetKind(m.GetTargetKind()),
@@ -40,65 +39,65 @@ func (h *PortForwardHandler) StartForward(ctx context.Context, req *connect.Requ
 		int(m.GetLocalPort()), int(m.GetRemotePort()),
 	)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
 	return jsonResponse(spec)
 }
 
-func (h *PortForwardHandler) StopForward(ctx context.Context, req *connect.Request[kladosv1.PortForwardIDRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *PortForwardHandler) StopForward(ctx context.Context, req *kladosv1.PortForwardIDRequest) (*kladosv1.EmptyResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
-	return emptyResponse(h.svc.StopForward(req.Msg.GetForwardId()))
+	return emptyResponse(h.svc.StopForward(req.GetForwardId()))
 }
 
-func (h *PortForwardHandler) ConnectSavedForward(ctx context.Context, req *connect.Request[kladosv1.PortForwardSavedRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PortForwardHandler) ConnectSavedForward(ctx context.Context, req *kladosv1.PortForwardSavedRequest) (*kladosv1.JsonResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
-	spec, err := h.svc.ConnectSavedForward(req.Msg.GetContext(), req.Msg.GetSavedId())
+	spec, err := h.svc.ConnectSavedForward(req.GetContext(), req.GetSavedId())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err)
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
 	return jsonResponse(spec)
 }
 
-func (h *PortForwardHandler) ListForwards(ctx context.Context, req *connect.Request[kladosv1.ContextRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PortForwardHandler) ListForwards(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	if !h.enabled {
 		return jsonResponse([]portforward.ForwardSpec{})
 	}
-	return jsonResponse(h.svc.ListForwards(req.Msg.GetContext()))
+	return jsonResponse(h.svc.ListForwards(req.GetContext()))
 }
 
-func (h *PortForwardHandler) SavePortForward(ctx context.Context, req *connect.Request[kladosv1.PortForwardSaveRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *PortForwardHandler) SavePortForward(ctx context.Context, req *kladosv1.PortForwardSaveRequest) (*kladosv1.EmptyResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
 	var fwd config.SavedPortForward
-	if err := json.Unmarshal(req.Msg.GetForwardJson(), &fwd); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if err := json.Unmarshal(req.GetForwardJson(), &fwd); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	return emptyResponse(h.svc.SavePortForward(req.Msg.GetContext(), fwd))
+	return emptyResponse(h.svc.SavePortForward(req.GetContext(), fwd))
 }
 
-func (h *PortForwardHandler) RemoveSavedPortForward(ctx context.Context, req *connect.Request[kladosv1.PortForwardSavedRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *PortForwardHandler) RemoveSavedPortForward(ctx context.Context, req *kladosv1.PortForwardSavedRequest) (*kladosv1.EmptyResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
-	return emptyResponse(h.svc.RemoveSavedPortForward(req.Msg.GetContext(), req.Msg.GetSavedId()))
+	return emptyResponse(h.svc.RemoveSavedPortForward(req.GetContext(), req.GetSavedId()))
 }
 
-func (h *PortForwardHandler) SetPortForwardEnabled(ctx context.Context, req *connect.Request[kladosv1.PortForwardSetEnabledRequest]) (*connect.Response[kladosv1.EmptyResponse], error) {
+func (h *PortForwardHandler) SetPortForwardEnabled(ctx context.Context, req *kladosv1.PortForwardSetEnabledRequest) (*kladosv1.EmptyResponse, error) {
 	if !h.enabled {
 		return nil, portForwardingDisabled()
 	}
-	m := req.Msg
+	m := req
 	return emptyResponse(h.svc.SetPortForwardEnabled(m.GetContext(), m.GetId(), m.GetEnabled()))
 }
 
-func (h *PortForwardHandler) ListSavedPortForwards(ctx context.Context, req *connect.Request[kladosv1.ContextRequest]) (*connect.Response[kladosv1.JsonResponse], error) {
+func (h *PortForwardHandler) ListSavedPortForwards(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	if !h.enabled {
 		return jsonResponse([]config.SavedPortForward{})
 	}
-	return jsonResponse(h.svc.ListSavedPortForwards(req.Msg.GetContext()))
+	return jsonResponse(h.svc.ListSavedPortForwards(req.GetContext()))
 }

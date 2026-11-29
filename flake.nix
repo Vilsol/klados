@@ -24,6 +24,21 @@
           pkgs = pkgsFor system;
           # pnpm 10.34.5, pinned via nixpkgs-pnpm above.
           pinnedPnpm = nixpkgs-pnpm.legacyPackages.${system}.pnpm_10;
+          # nixpkgs ships the connect-go v1 generator; the code needs v2.
+          # Keep the version in step with mise.toml and go.mod.
+          protoc-gen-connect-go-v2 = pkgs.buildGoModule (finalAttrs: {
+            pname = "protoc-gen-connect-go";
+            version = "2.0.2";
+            src = pkgs.fetchFromGitHub {
+              owner = "connectrpc";
+              repo = "connect-go";
+              tag = "v${finalAttrs.version}";
+              hash = "sha256-iZfWjbMOE2bWo6IbhwzfSYJCtm5yit/wMLKCY05gs4Q=";
+            };
+            vendorHash = "sha256-0XmH9V7Bbuzj//87Ev6KRy6ijsgh7K6JRhhM5WY7K38=";
+            subPackages = [ "cmd/protoc-gen-connect-go" ];
+            meta.mainProgram = "protoc-gen-connect-go";
+          });
         in
         rec {
           klados = pkgs.callPackage
@@ -50,7 +65,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-OcLSyZjYs4krbmDcxNf4TINzsfFe5ceSvrn6W4XL1Aw=";
+                vendorHash = "sha256-CSlku6HJb5X1TktwZPREBW1UFSbxiZo+y+/UBL7oiwM=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
@@ -146,7 +161,7 @@
                   platforms = lib.platforms.linux;
                 };
               }))
-            { pnpm = pinnedPnpm; };
+            { pnpm = pinnedPnpm; protoc-gen-connect-go = protoc-gen-connect-go-v2; };
 
           default = klados;
         });

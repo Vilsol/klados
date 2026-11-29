@@ -61,6 +61,9 @@ var httpProbes = []probe{
 	{http.MethodGet, "/plugins/p/index.js", ""},
 	{http.MethodGet, "/", ""},
 	{http.MethodGet, "/c/ctx", ""},
+	{http.MethodGet, "/download/logs?context=c&namespace=n&pod=p", ""},
+	{http.MethodPost, "/save/logs?context=c&namespace=n&pod=p", ""},
+	{http.MethodPost, "/save/text?filename=x.log", "x"},
 }
 
 var wsPaths = []string{"/ws/logs/stream-1", "/ws/exec/session-1"}
@@ -257,6 +260,9 @@ func TestDesktop_TokenQuerySetsCookie(t *testing.T) {
 		"/plugins/p/index.js":                   http.StatusNotFound,
 		"/":                                     http.StatusOK,
 		"/c/ctx":                                http.StatusOK,
+		"/download/logs?context=c&namespace=n&pod=p": http.StatusServiceUnavailable,
+		"/save/logs?context=c&namespace=n&pod=p":     http.StatusServiceUnavailable,
+		"/save/text?filename=x.log":                  http.StatusNotImplemented,
 	}
 	for _, p := range httpProbes {
 		resp := doRequest(t, srv, p, header)

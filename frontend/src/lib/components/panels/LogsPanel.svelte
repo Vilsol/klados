@@ -4,6 +4,9 @@
   import {LogOptions} from "$api/github.com/Vilsol/klados/internal/logs/models.js";
   import {streamingStore} from "$lib/stores/streaming.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {downloadLogs, downloadText, saveLogs, saveText} from "$lib/utils/download";
   import {LogViewer, Combobox} from "@klados/ui";
   import {getLogger} from "$lib/logger";
   import {resolveLogContainer} from "$lib/kubernetes/containers";
@@ -158,63 +161,42 @@
     }
   }
 
-  const filename = $derived(`${namespace}-${name}-${selectedContainer || "all"}`);
+  const filename = $derived(`${namespace}-${name}-${effectContainer || "all"}`);
 
   let downloading = $state(false);
 
-  async function downloadAll() {
-    if (downloading || !streamingStore.config) {
+  async function saveWith(save: () => Promise<string | null>) {
+    if (downloading) {
       return;
     }
     downloading = true;
     try {
-      const id = await StartLogStream(
-        ctxName,
-        namespace,
-        name,
-        new LogOptions({
-          container: selectedContainer,
-          follow: false,
-          timestamps: true,
-        }),
-      );
-      const allLines: string[] = [];
-      let buf = "";
-      await new Promise<void>((resolve) => {
-        const socket = new WebSocket(streamingStore.logStreamUrl(id));
-        socket.onmessage = (e) => {
-          if (typeof e.data !== "string") {
-            return;
-          }
-          try {
-            const msg = JSON.parse(e.data);
-            if (msg.type === "eof" || msg.type === "error") {
-              socket.close();
-              resolve();
-              return;
-            }
-          } catch {
-            /* empty */
-          }
-          const parts = (buf + e.data).split("\n");
-          buf = parts.pop() ?? "";
-          allLines.push(...parts);
-        };
-        socket.onerror = () => resolve();
-        socket.onclose = () => resolve();
-      });
-      if (buf) {
-        allLines.push(buf);
+      const path = await save();
+      if (path) {
+        notificationStore.success(`Saved logs to ${path}`);
       }
-      const blob = new Blob([allLines.join("\n")], {type: "text/plain"});
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${filename}.log`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-      StopLogStream(id);
+    } catch (e) {
+      notificationStore.error("Failed to save logs", e instanceof Error ? e.message : String(e));
     } finally {
       downloading = false;
+    }
+  }
+
+  function downloadAll() {
+    const target = {context: ctxName, namespace, pod: name, container: effectContainer, previous, timestamps};
+    if (capabilitiesStore.nativeDialogs) {
+      saveWith(() => saveLogs(target));
+    } else {
+      downloadLogs(target);
+    }
+  }
+
+  function downloadVisible() {
+    const text = logViewer?.visibleText() ?? "";
+    if (capabilitiesStore.nativeDialogs) {
+      saveWith(() => saveText(`${filename}.log`, text));
+    } else {
+      downloadText(`${filename}.log`, text);
     }
   }
 
@@ -293,7 +275,7 @@
           <div class="absolute top-full right-0 mt-1 min-w-[5rem] rounded border border-border bg-bg shadow-lg z-50">
             <button
               type="button"
-              onclick={() => { logViewer?.downloadVisible(); downloadDropdownOpen = false }}
+              onclick={() => { downloadVisible(); downloadDropdownOpen = false }}
               class="w-full text-left px-3 py-1.5 text-xs text-muted hover:bg-surface-hover transition-colors"
             >
               Visible
@@ -322,7 +304,6 @@
           {streamID}
           streamingConfig={streamingStore.config}
           {showTimestamps}
-          {filename}
           {scrollToTopOnLoad}
           fontSize={sessionStore.terminalFontSize}
         />
