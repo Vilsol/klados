@@ -240,28 +240,55 @@ func (r *Record) Cell(id string) (Cell, bool) {
 // ColumnSet is the ordered list of cell ids a Store computes for its GVR
 // (section 6.3). Shared by every Record computed against it. Cell id syntax
 // is documented on klados.v1.Cell; SortCellID and CELCellID build the two
-// derived forms.
+// derived forms. Aliases name an existing cell under a second id, so
+// sort:<column> costs nothing for a column without a sortExpr.
 type ColumnSet struct {
 	// Increases with every change of the GVR's set.
 	Version uint64
+	// The computed cells, in Record.Cells order.
 	IDs     []string
 	index   map[string]int
+	aliases map[string]string
 }
 
 func NewColumnSet(version uint64, ids []string) *ColumnSet {
+	return NewAliasedColumnSet(version, ids, nil)
+}
+
+// NewAliasedColumnSet is NewColumnSet plus aliases (alias id -> id in ids).
+// An alias whose target is not in ids is dropped.
+func NewAliasedColumnSet(version uint64, ids []string, aliases map[string]string) *ColumnSet {
 	index := make(map[string]int, len(ids))
 	for i, id := range ids {
 		index[id] = i
 	}
-	return &ColumnSet{Version: version, IDs: ids, index: index}
+	kept := map[string]string{}
+	for alias, target := range aliases {
+		if _, ok := index[target]; ok {
+			kept[alias] = target
+		}
+	}
+	return &ColumnSet{Version: version, IDs: ids, index: index, aliases: kept}
 }
 
+// Index resolves id, or an alias of one, to its position in Record.Cells.
 func (c *ColumnSet) Index(id string) (int, bool) {
 	if c == nil {
 		return 0, false
 	}
-	i, ok := c.index[id]
-	return i, ok
+	if i, ok := c.index[id]; ok {
+		return i, true
+	}
+	if target, ok := c.aliases[id]; ok {
+		return c.index[target], true
+	}
+	return 0, false
+}
+
+// Has reports whether id (or an alias) is in the set.
+func (c *ColumnSet) Has(id string) bool {
+	_, ok := c.Index(id)
+	return ok
 }
 
 // SortCellID is the derived cell a View sorts by for a column: the column's
@@ -280,7 +307,15 @@ func IsDerivedCellID(id string) bool {
 
 // Projector turns objects into cells (section 6): Go enrichers, then CEL.
 // The projection side implements it; Stores call it from their ingest
-// workers, concurrently for different objects.
+// workers, concurrently for different objects. RunProjectorConformance
+// checks every rule below.
+//
+// What is computed at ingest, so that no click costs a backfill: every
+// descriptor, plugin and user-defined column of the GVR, and sort:<id> for
+// each of them (an alias of <id> when the column has no sortExpr). Only
+// cel:<expr> ids, and ids a descriptor offers but does not list as a column
+// (overview:, action:, <column>:<input> when nothing displays them), are
+// added on demand through Require and cost a backfill when first required.
 //
 // Column-set protocol, which keeps every Record's cells current:
 //   - A Store never commits a Record computed against a ColumnSet older
@@ -307,12 +342,22 @@ type Projector interface {
 	// Untrusted expressions are cost-limited; a failure is a CellError
 	// cell, never a panic or a stall.
 	Project(gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
-	// Require adds derived ids (SortCellID, CELCellID) to gvr's set until
-	// release; requirements are reference counted, and the set changes only
-	// when an id is first required or last released. An id that does not
-	// compile is an *Error with CodeInvalidArgument and nothing is added.
+	// Require keeps ids in gvr's set until release, accepting any cell id:
+	//   - an id already in the set (every column and its sort: id) changes
+	//     nothing;
+	//   - an id the Projector can compute but does not keep (cel:, an
+	//     overview:, action: or input id of the GVR's descriptor) is added
+	//     on first require and removed on last release; requirements are
+	//     reference counted;
+	//   - an id it cannot compute at all (an unknown column, a plugin that
+	//     is gone) is not added and is not an error: its cells stay absent,
+	//     which clients see as CELL_STATE_UNAVAILABLE.
+	// The only error is a cel: id that does not compile (CodeInvalidArgument,
+	// nothing added), which Views report as StateInvalidQuery.
 	Require(gvr string, ids []string) (release func(), err error)
-	// OnColumnsChanged calls fn with a GVR whose column set changed.
+	// OnColumnsChanged calls fn with a GVR whose column set changed. When fn
+	// runs, Columns(gvr) already returns the new set, so a Store that
+	// backfills from inside or after the callback sees it.
 	OnColumnsChanged(fn func(gvr string)) (cancel func())
 	// OnReproject calls fn when cells of existing objects are out of date
 	// for a reason outside the objects: an enricher's external input changed

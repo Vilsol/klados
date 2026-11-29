@@ -33,8 +33,11 @@
 //  4. For one publisher, callbacks run one at a time, in publish order.
 //     Different publishers may call concurrently.
 //  5. A cancel function is idempotent, never waits for a running callback,
-//     and may be called from inside one. Once cancel returns, no new
-//     callback starts; one already running may finish.
+//     and may be called from inside one. A delivery that began before
+//     cancel returned may still call the callback once afterwards (it had
+//     already picked its subscribers); no delivery that begins after cancel
+//     returns calls it. Consumers tolerate that one late call, for example
+//     by checking a flag of their own before using state they free.
 //  6. The ctx passed to Acquire, AcquireScope and Watch carries the logger
 //     and nothing else: cancelling it releases nothing, and shared Sources
 //     never run on it. release ends the reference and is idempotent.

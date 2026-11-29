@@ -9,8 +9,9 @@ import "google/protobuf/timestamp.proto";
 // watches and topic subscriptions. Design: docs/REALTIME_REDESIGN.md, section 7.
 //
 // Transport: in the browser the Session rides a WebSocket (connect-bidi-web,
-// mounted at /websocket behind the same middleware as every other route); Go
-// callers may also use HTTP/2 or connectinprocess. Unary RPCs stay on fetch.
+// mounted at /websocket behind the same middleware as every other route), the
+// only network path to it; Go tests use connectinprocess. Unary RPCs stay on
+// fetch.
 service RealtimeService {
   // One Session per browser window or pop-out. It ends when the window goes
   // away; every subscription it holds ends with it.
@@ -421,9 +422,9 @@ message Row {
 //   "<column id>:<input>"  a renderer input the column declares (section 6.6)
 //   "overview:<label>"     a descriptor overview field
 //   "action:<name>"        bool, true when the action's disabledWhen holds
-// and two derived forms the server adds while a view needs them:
-//   "sort:<column id>"     the column's sort key (Sort)
-//   "cel:<expression>"     a CEL expression's value (Filter.cel)
+// and two derived forms:
+//   "sort:<column id>"     the column's sort key (Sort), kept for every column
+//   "cel:<expression>"     a CEL expression's value (Filter.cel), on demand
 // Column ids are the descriptor column's id, which defaults to its name.
 message Cell {
   oneof v {

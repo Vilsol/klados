@@ -17,7 +17,10 @@ type ObjectRef struct {
 // both without field selector) and otherwise acquires a single-object Store
 // keyed with the field selector "metadata.name=<name>". It holds a reference
 // to whichever Store it uses, and requires cellIDs from the Projector for
-// the watch's lifetime so the Record carries them.
+// the watch's lifetime so the Record carries them. cellIDs come from the
+// client and never make Watch fail: when Require refuses them (a cel: id
+// that does not compile), Watch requires the ids one by one and leaves the
+// refused ones out, so their cells are UNAVAILABLE.
 type Objects interface {
 	// Watch never waits for the API server (package rule 7). Errors only
 	// with CodeInvalidArgument.
