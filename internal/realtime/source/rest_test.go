@@ -33,6 +33,10 @@ func TestDecodeListBuiltin(t *testing.T) {
 	testza.AssertEqual(t, "42", meta.ResourceVersion)
 	testza.AssertEqual(t, "next", meta.Continue)
 	testza.AssertLen(t, items, 2)
+	// Items are decoded in parallel and arrive in completion order.
+	if items[0].GetName() != "a" {
+		items[0], items[1] = items[1], items[0]
+	}
 	testza.AssertEqual(t, "Pod", items[0].GetKind())
 	testza.AssertEqual(t, "v1", items[0].GetAPIVersion())
 	n, _, _ := unstructured.NestedInt64(items[0].Object, "spec", "n")
