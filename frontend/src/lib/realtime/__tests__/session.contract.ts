@@ -6,7 +6,15 @@
 import {create} from "@bufbuild/protobuf";
 import {Code, ConnectError, createClient} from "@connectrpc/connect";
 import {afterEach, describe, expect, inject, it} from "vitest";
-import {type ClientMessage, ClientMessageSchema, RealtimeService, type WindowState} from "../../../gen/klados/v1/realtime_pb";
+import {
+  type ClientMessage,
+  ClientMessageSchema,
+  ErrorCode,
+  ObjectEvent_Type,
+  RealtimeService,
+  type SubError,
+  type WindowState,
+} from "../../../gen/klados/v1/realtime_pb";
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
 import {ObjectStore} from "../object-store.svelte";
@@ -471,4 +479,48 @@ describe("object watch contract", () => {
     await until(() => store.exists && store.status.phase === "live" && n() === 7, 10_000);
     store.close();
   }, 30_000);
+});
+
+describe("object stream contract", () => {
+  it("streams a snapshot then changes, and fails past the cap", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    expect(client.hasFeature("object_stream")).toBe(true);
+    const objects = new Map<string, string>();
+    let snapshotEnd = false;
+    let error: SubError | undefined;
+    client.watchObjects(
+      {context: "c", gvr: "core.v1.configmaps", namespace: "", plugin: "p"},
+      {
+        reset: () => objects.clear(),
+        events: (e) => {
+          snapshotEnd ||= e.snapshotEnd;
+          for (const ev of e.events) {
+            if (ev.type === ObjectEvent_Type.DELETED) {
+              objects.delete(ev.uid);
+            } else {
+              objects.set(ev.uid, ev.name);
+            }
+          }
+        },
+        error: (e) => {
+          error = e;
+        },
+      },
+    );
+    const cm = (i: number) => `object?gvr=core.v1.configmaps&ns=a&name=cm${i}&uid=c${i}&rv=1&n=${i}`;
+    await pushObject(cm(1));
+    frames.run();
+    await until(() => snapshotEnd && objects.get("c1") === "cm1");
+    await pushObject("object/delete?gvr=core.v1.configmaps&ns=a&name=cm1&uid=c1");
+    frames.run();
+    await until(() => !objects.has("c1"));
+    for (let i = 2; i <= 7; i++) {
+      await pushObject(cm(i));
+      frames.run();
+    }
+    await until(() => error !== undefined);
+    expect(error?.code).toBe(ErrorCode.RESOURCE_EXHAUSTED);
+  }, 20_000);
 });

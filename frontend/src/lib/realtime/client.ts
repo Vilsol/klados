@@ -13,6 +13,7 @@ import {
   type FacetRequestSchema,
   type FacetResult,
   type FetchedObject,
+  type ObjectEvents,
   type ObjectKey,
   type ObjectState,
   RealtimeService,
@@ -23,6 +24,7 @@ import {
   type ViewQuerySchema,
   type ViewStatus,
   type WatchObjectSchema,
+  type WatchObjectsSchema,
   type Welcome,
   type WindowSchema,
   type WindowState,
@@ -80,6 +82,17 @@ export interface ViewHandlers {
   status?(status: ViewStatus): void;
   window?(state: WindowState): void;
   /** The server closed the view; the handle is dead. */
+  error?(error: SubError): void;
+}
+
+export type WatchObjectsInit = Omit<MessageInitShape<typeof WatchObjectsSchema>, "streamId" | "$typeName">;
+
+/** A frontend plugin's object stream (Welcome feature "object_stream"). */
+export interface ObjectStreamHandlers {
+  /** A new Session replays the snapshot: drop everything received so far. */
+  reset?(): void;
+  events?(events: ObjectEvents): void;
+  /** Refused (permission) or past the server's object cap; the stream is closed. */
   error?(error: SubError): void;
 }
 
@@ -313,6 +326,13 @@ export class RealtimeClient {
     const view = new ViewHandle(this, ++this.nextId, query, window, handlers);
     this.add(view);
     return view;
+  }
+
+  /** Needs the "object_stream" feature (hasFeature). */
+  watchObjects(target: WatchObjectsInit, handlers: ObjectStreamHandlers): ObjectStreamHandle {
+    const stream = new ObjectStreamHandle(this, ++this.nextId, target, handlers);
+    this.add(stream);
+    return stream;
   }
 
   watchObject(target: WatchObjectInit, handlers: WatchHandlers): WatchHandle {
@@ -612,6 +632,9 @@ export class RealtimeClient {
       case "objectState":
         this.subs.get(`${SubKind.OBJECT_WATCH}:${m.value.watchId}`)?.dispatch(m);
         return;
+      case "objectEvents":
+        this.subs.get(`${SubKind.OBJECT_STREAM}:${m.value.streamId}`)?.dispatch(m);
+        return;
       case "topicsSubscribed":
       case "topicEvents":
       case "topicOverflow":
@@ -770,6 +793,46 @@ export class WatchHandle implements Subscription {
   dispatch(msg: Msg): void {
     if (msg.case === "objectState") {
       safely(this.handlers.state, msg.value);
+    }
+  }
+
+  fail(error: SubError): void {
+    this.closed = true;
+    safely(this.handlers.error, error);
+  }
+}
+
+export class ObjectStreamHandle implements Subscription {
+  readonly kind = SubKind.OBJECT_STREAM;
+  private closed = false;
+
+  constructor(
+    private readonly client: RealtimeClient,
+    readonly id: number,
+    private readonly target: WatchObjectsInit,
+    private readonly handlers: ObjectStreamHandlers,
+  ) {}
+
+  close(): void {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.client.remove(this.kind, this.id);
+    this.client.send(clientMessage({case: "unwatchObjects", value: {streamId: this.id}}));
+  }
+
+  open(): ClientMessage {
+    return clientMessage({case: "watchObjects", value: {...this.target, streamId: this.id}});
+  }
+
+  reset(): void {
+    safely(this.handlers.reset);
+  }
+
+  dispatch(msg: Msg): void {
+    if (msg.case === "objectEvents") {
+      safely(this.handlers.events, msg.value);
     }
   }
 

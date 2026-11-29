@@ -23,6 +23,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -53,7 +54,8 @@ func main() {
 	objects := store.NewObjects(stores, proj)
 
 	server := connect.NewServer()
-	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, realtime.Backend{Views: views, Topics: topics, Objects: objects}, cfg))
+	backend := realtime.Backend{Views: views, Topics: topics, Objects: objects, ObjectStreams: streams{stores}}
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
 	mux := http.NewServeMux()
 	transport.Mount(mux, server, []string{"*"})
 	upstream := listen()
@@ -134,6 +136,29 @@ func pushObject(w http.ResponseWriter, sources *realtimetest.Sources, gvr, ns, n
 		}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]int{"matched": matched})
+}
+
+// streams are the plugin object streams over the same Stores, capped at 5
+// objects and without a permission check.
+type streams struct{ stores realtime.Stores }
+
+func (s streams) Open(ctx context.Context, _ string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
+	st, err := plugin.OpenObjectStream(ctx, s.stores, key, 5, notify)
+	if err != nil {
+		return nil, err
+	}
+	return stream{st}, nil
+}
+
+type stream struct{ *plugin.ObjectStream }
+
+func (s stream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
+	events, end, err := s.ObjectStream.Next(max)
+	out := make([]realtime.ObjectEvent, len(events))
+	for i, ev := range events {
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+	}
+	return out, end, err
 }
 
 func listen() net.Listener {
