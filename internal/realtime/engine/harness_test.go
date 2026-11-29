@@ -103,6 +103,7 @@ func (v *view) row(name string) *kladosv1.Row {
 
 type client struct {
 	t      *testing.T
+	ctx    context.Context
 	stream kladosv1connect.RealtimeServiceSessionClientStream
 	cancel func()
 	ack    bool
@@ -126,7 +127,7 @@ func (s *stack) dial(ack bool, credit uint64) *client {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	c := &client{t: s.t, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, received: make(chan struct{}, 1)}
+	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, received: make(chan struct{}, 1)}
 	s.t.Cleanup(c.close)
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: session.ProtocolVersion, CreditBytes: credit}}})
 	go c.read()
@@ -139,7 +140,7 @@ func (c *client) close() {
 }
 
 func (c *client) send(m *kladosv1.ClientMessage) {
-	if err := c.stream.Send(m); err != nil {
+	if err := c.stream.Send(m); err != nil && c.ctx.Err() == nil {
 		c.t.Errorf("send: %v", err)
 	}
 }

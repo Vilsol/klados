@@ -193,6 +193,11 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 			}
 		}
 		for i, v := range views {
+			// Asynchronous Stores may still have been committing the last
+			// push when an earlier query's check passed.
+			Eventually(t, fmt.Sprintf("query %d settled", i), func() bool {
+				return slices.Equal(window(v), Expect(cluster, all, queries[i], nil))
+			})
 			want := Expect(cluster, all, queries[i], nil)
 			if v.Window(realtime.WindowRequest{Limit: 1}).Total != len(want) {
 				t.Fatalf("query %d: total %d, want %d", i, v.Window(realtime.WindowRequest{}).Total, len(want))
@@ -442,9 +447,23 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
 		v, _ := f.View(podQuery())
-		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
-		f.Live(Key("a"), [4]string{"x", "a", "x", "1"})
-		Eventually(t, "rows from the namespaced Store", func() bool { return slices.Equal(window(v), []string{"x"}) })
+		// The API keeps refusing: Stores may apply the access change after the
+		// 403, forget it and retry the cluster-wide list (a permissions
+		// refresh clears 403 marks), which a real API server refuses again.
+		Eventually(t, "rows from the namespaced Store", func() bool {
+			if src, err := f.Sources.Latest(Key("")); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			if src, err := f.Sources.Latest(Key("a")); err == nil {
+				_ = src.Do(func(s realtime.Sink) {
+					s.BeginReplace()
+					s.Upsert(Obj("x", "a", "x", "1", 0))
+					s.EndReplace("1")
+					s.SetStatus(realtime.Status{State: realtime.StateLive})
+				})
+			}
+			return slices.Equal(window(v), []string{"x"})
+		})
 	})
 
 	t.Run("facets count the scope, not the filter", func(t *testing.T) {

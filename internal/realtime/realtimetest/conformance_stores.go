@@ -322,16 +322,25 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		st, _ := f.Acquire(key)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
-		done := make(chan struct{})
+		done, stop := make(chan struct{}), make(chan struct{})
+		// Commits keep coming before and after cancel, however a Store
+		// batches them.
 		go func() {
 			defer close(done)
-			for i := range 300 {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
 				f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("a", "ns", "a", fmt.Sprint(i), int64(i))) })
 			}
 		}()
 		Eventually(t, "some batches", func() bool { return rec.Batches() > 20 })
 		cancel()
 		atCancel := rec.Batches()
+		time.Sleep(30 * time.Millisecond)
+		close(stop)
 		<-done
 		if late := rec.Batches() - atCancel; late > 1 {
 			t.Fatalf("%d callbacks after cancel returned", late)
