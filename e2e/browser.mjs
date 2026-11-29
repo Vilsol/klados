@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -29,6 +29,13 @@ if (!args.bin || !args.wasm) {
 const CTX = "FAKE-synthetic-cluster";
 const PODS = "core.v1.pods";
 const LIST = `/c/${CTX}/${PODS}`;
+// Declared up here: the checks run from top-level code above their functions.
+const SLOW_CHECKS = [
+  "a slow load shows its first rows early and a click on one during the load opens it",
+  "rows already shown do not move while a slow load runs",
+  "the requested sort is applied once at the end, with the hovered row staying put",
+  "a slow load of a non-empty kind never says empty or unsupported",
+];
 const root = mkdtempSync(join(tmpdir(), "klados-e2e-"));
 const started = new Set();
 const results = [];
@@ -62,8 +69,8 @@ function sandboxEnv(home) {
   };
 }
 
-/** Starts `klados serve --fake-cluster spec` in its own sandbox HOME. */
-async function startServer({spec, state, port = 0}) {
+/** Starts `klados serve --fake-cluster spec` in its own sandbox HOME; env adds variables (KLADOS_LOG_LEVEL). */
+async function startServer({spec, state, port = 0, env = {}}) {
   if (!spec) {
     throw new Error("a fake cluster spec is required");
   }
@@ -75,7 +82,7 @@ async function startServer({spec, state, port = 0}) {
   if (state) {
     argv.push("--fake-cluster-state", state);
   }
-  const proc = spawn(args.bin, argv, {env: sandboxEnv(home), stdio: ["ignore", "pipe", "pipe"]});
+  const proc = spawn(args.bin, argv, {env: {...sandboxEnv(home), ...env}, stdio: ["ignore", "pipe", "pipe"]});
   started.add(proc);
   let log = "";
   const exited = new Promise((r) => proc.once("exit", r));
@@ -99,6 +106,8 @@ async function startServer({spec, state, port = 0}) {
   return {
     addr,
     api,
+    /** Everything the server logged so far, without colours. */
+    log: () => log,
     async stop() {
       proc.kill("SIGTERM");
       const t = setTimeout(() => proc.kill("SIGKILL"), 10_000);
@@ -142,6 +151,15 @@ async function check(name, fn) {
       console.log(`     screenshot: ${base}.png`);
     }
   }
+}
+
+/** A check that cannot run in this build, reported as SKIP with the reason. */
+function skip(name, reason) {
+  if (args.only && !new RegExp(args.only).test(name)) {
+    return;
+  }
+  results.push({name, ok: true, skipped: reason, ms: 0});
+  console.log(`SKIP ${name}\n     ${reason}`);
 }
 
 let currentPage;
@@ -391,7 +409,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -405,7 +423,8 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} passed in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+const skipped = results.filter((r) => r.skipped).length;
+console.log(`\n${results.length - failed.length - skipped}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""} in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 process.exitCode = failed.length > 0 ? 1 : 0;
 
 // ---------------------------------------------------------------------------
@@ -709,6 +728,203 @@ async function pluginChecks(browser) {
       await until("refusal shown", async () => (await card.textContent()).includes("lacks get permission"));
       await openPods(page);
       await waitTotal(page, 2000);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A slow load (docs/REALTIME_REDESIGN.md, section 18, real-cluster findings):
+// the fake cluster waits ttfb_ms before the first byte of every response and
+// sends bodies at bytes_per_s. The page records what it draws on every
+// animation frame; the frontend debug counters (section 21) are read from
+// the server log.
+
+/** Records, on every animation frame that changes it, what the list draws. */
+function recordFrames() {
+  const frames = [];
+  let last = "";
+  const tick = () => {
+    const grid = document.querySelector("[role=grid]");
+    const top = grid?.getBoundingClientRect().top ?? 0;
+    const chip = document.querySelector("[data-phase]");
+    const panel = document.querySelector("[data-status-message]")?.textContent ?? "";
+    const f = {
+      phase: chip?.getAttribute("data-phase") ?? "",
+      label: chip?.textContent?.trim() ?? "",
+      empty: /No resources (found|match)/.test(grid?.textContent ?? ""),
+      panel,
+      provisional: !!document.querySelector("[data-provisional]"),
+      sorted: !!document.querySelector("[data-sort-applied]"),
+      scroll: Math.round(grid?.scrollTop ?? 0),
+      rows: [...document.querySelectorAll("[role=grid] [data-uid]")].map((el) => [el.getAttribute("data-uid"), Math.round(el.getBoundingClientRect().top - top)]),
+    };
+    const key = JSON.stringify(f);
+    if (key !== last) {
+      last = key;
+      frames.push({t: Math.round(performance.now()), ...f});
+    }
+    requestAnimationFrame(tick);
+  };
+  window.__kladosFrames = frames;
+  requestAnimationFrame(tick);
+}
+
+/** key=value attributes of the last server log line with message msg and gvr. */
+function logAttrs(log, msg, gvr) {
+  const lines = log.split("\n").filter((l) => l.includes(` ${msg} `) && l.includes(`gvr=${gvr}`));
+  const line = lines.at(-1);
+  if (!line) {
+    return undefined;
+  }
+  const out = {};
+  for (const [, k, v] of line.matchAll(/(\w+)=("[^"]*"|\S+)/g)) {
+    out[k] = v.replace(/^"|"$/g, "");
+  }
+  return out;
+}
+
+async function slowLoadChecks(browser) {
+  let server;
+  try {
+    server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=150000", env: {KLADOS_LOG_LEVEL: "debug"}});
+  } catch (e) {
+    // Until the fake cluster can throttle, these cannot run here; the same
+    // assertions run through the scripted Session in the contract suite
+    // ("slow load contract") and ViewList's "a slow load" tests.
+    const missing = /unknown key "(ttfb_ms|bytes_per_s)"/.exec(String(e?.message ?? e));
+    if (!missing) {
+      throw e;
+    }
+    for (const name of SLOW_CHECKS) {
+      skip(name, `the fake cluster has no ${missing[1]} key yet`);
+    }
+    return;
+  }
+  const page = await newPage(browser, server);
+  const frames = () => page.evaluate(() => window.__kladosFrames);
+  const live = (f) => f.phase === "live";
+  let hovered;
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    // Newest first, as on the owner's clusters: arrival order (namespace,
+    // name) is not that order, so the load is provisional and re-sorted
+    // once. The sort changes while the first load runs; record from there.
+    await sortBy(page, "Age", true);
+    await new Promise((r) => setTimeout(r, 300));
+    await page.evaluate(() => {
+      window.__kladosFrames.length = 0;
+    });
+
+    await check(SLOW_CHECKS[0], async () => {
+      const first = await until("rows while syncing", async () => {
+        const f = (await frames()).at(-1);
+        if (f && live(f)) {
+          throw new Error("the load finished before the check could act on it; slow the fake cluster down");
+        }
+        return f?.rows.length >= 6 && f;
+      }, 120_000);
+      const [uid] = first.rows[3];
+      const row = page.locator(`[role=grid] [data-uid="${uid}"]`);
+      const name = (await row.locator('[data-col="Name"]').textContent()).trim();
+      await row.locator('[data-col="Name"]').click();
+      const drawer = page.locator("[data-live-detail]");
+      await drawer.waitFor({timeout: 10_000});
+      // The drawer's title is outside [data-live-detail]: look for the name anywhere but the list.
+      await until(`${name} in the drawer`, () => page.evaluate((n) => [...document.querySelectorAll("body *")].some((el) => el.children.length === 0 && el.textContent.trim() === n && !el.closest("[role=grid]")), name), 10_000);
+      assert(!live((await frames()).at(-1)), "the load finished before the drawer opened; slow the fake cluster down");
+      await page.keyboard.press("Escape");
+      // Scroll into the middle of what has arrived (the first screen ends up
+      // on the last one once sorted, where the list cannot scroll far enough
+      // to keep a row in place), point at a row and keep pointing: it must
+      // stay under the pointer.
+      await until("600 rows while syncing", async () => {
+        const f = (await frames()).at(-1);
+        if (live(f)) {
+          throw new Error("the load finished before the check could act on it; slow the fake cluster down");
+        }
+        return Number((await totalText(page)).replace(/\D/g, "")) >= 600;
+      }, 120_000);
+      await page.evaluate(() => {
+        const el = document.querySelector("[role=grid]");
+        el.scrollTop = 300 * 36;
+        el.dispatchEvent(new Event("scroll"));
+      });
+      const mid = await until("rows after scrolling", async () => {
+        const f = (await frames()).at(-1);
+        return f.rows.length > 5 && f.rows.every(([u]) => u) && f;
+      });
+      const [uid2] = mid.rows[4];
+      const box = await page.locator(`[role=grid] [data-uid="${uid2}"]`).boundingBox();
+      await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
+      await new Promise((r) => setTimeout(r, 300));
+      const at = new Map((await frames()).at(-1).rows);
+      hovered = {uid: uid2, y: at.get(uid2)};
+      assert(!live((await frames()).at(-1)), "the load finished before a row was hovered; slow the fake cluster down");
+    });
+
+    try {
+      await until("live", async () => live((await frames()).at(-1)), 300_000);
+    } catch (e) {
+      for (const name of SLOW_CHECKS.slice(1)) {
+        await check(name, () => {
+          throw e;
+        });
+      }
+      return;
+    }
+    // The sort cue and any last window land within a moment of LIVE.
+    await new Promise((r) => setTimeout(r, 500));
+    const all = await frames();
+    const resort = all.findIndex((f, i) => i > 0 && all[i - 1].provisional && !f.provisional);
+
+    await check(SLOW_CHECKS[1], async () => {
+      const counters = logAttrs(server.log(), "rt.fe.view.live", PODS);
+      assert(counters, "no rt.fe.view.live line in the server log");
+      const keys = ["loading_updates", "loading_disturbed", "inserted_above", "moved", "resorts", "resort_moved", "first_rows_ms"];
+      console.log(`     rt.fe.view.live ${keys.map((k) => `${k}=${counters[k]}`).join(" ")}`);
+      const loading = all.slice(0, resort >= 0 ? resort : all.findIndex(live));
+      assert(loading.filter((f) => f.rows.length > 0).length >= 3, `only ${loading.length} frames recorded while loading`);
+      for (let i = 1; i < loading.length; i++) {
+        if (loading[i].scroll !== loading[i - 1].scroll) {
+          // The check scrolled; the rows move on screen with it.
+          continue;
+        }
+        const before = new Map(loading[i - 1].rows);
+        for (const [uid, y] of loading[i].rows) {
+          const was = before.get(uid);
+          assert(was === undefined || Math.abs(was - y) <= 1, `${uid} moved from ${was} to ${y} at ${loading[i].t} ms while loading`);
+        }
+      }
+      for (const key of ["loading_disturbed", "inserted_above", "moved"]) {
+        assert(counters[key] === "0", `${key}=${counters[key]} (${JSON.stringify(counters)})`);
+      }
+    });
+
+    await check(SLOW_CHECKS[2], async () => {
+      assert(hovered, "no row was hovered during the load");
+      assert(all.some((f) => f.provisional), "the list never showed its load order");
+      const applied = all.filter((f, i) => i > 0 && all[i - 1].provisional && !f.provisional).length;
+      assert(applied === 1, `the sort was applied ${applied} times`);
+      assert(all.slice(resort).some((f) => f.sorted), "no cue when the sort was applied");
+      const after = new Map(all.at(-1).rows);
+      assert(Math.abs((after.get(hovered.uid) ?? Number.NaN) - hovered.y) <= 1, `hovered ${hovered.uid} was at ${hovered.y}, now at ${after.get(hovered.uid)}`);
+      const counters = logAttrs(server.log(), "rt.fe.view.live", PODS);
+      assert(Number(counters?.resorts ?? 0) <= 1, `resorts=${counters?.resorts}`);
+    });
+
+    await check(SLOW_CHECKS[3], async () => {
+      const bad = all.find((f) => f.empty || f.panel !== "" || f.phase === "unsupported" || /unsupported|unknown resource/i.test(f.label));
+      assert(!bad, `drew ${JSON.stringify({...bad, rows: bad?.rows.length})} at ${bad?.t} ms`);
+      const syncing = all.filter((f) => f.phase === "syncing");
+      // "Syncing 300 of 1,159" once the Sources report how many they expect, a count before that.
+      assert(syncing.some((f) => /Syncing [\d,]+/.test(f.label)), `no progress shown: ${[...new Set(syncing.map((f) => f.label))].slice(0, 5)}`);
+      const shown = server.log().split("\n").filter((l) => l.includes(" rt.fe.view.display ") && l.includes(`gvr=${PODS}`));
+      const empty = shown.find((l) => / shown=empty /.test(l) || / label=Unsupported/.test(l));
+      assert(!empty, `the debug log has ${empty}`);
     });
   } finally {
     await page.context().close();
