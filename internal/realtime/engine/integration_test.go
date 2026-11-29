@@ -124,7 +124,7 @@ func TestNamespaceViewReusesAWarmClusterWideStore(t *testing.T) {
 	c.open(2, podsQuery(ns), 500)
 	c.wait(2, "one namespace", func(v *view) bool { return live(v) && v.total == 30 && v.row("pod-0000002") != nil })
 	testza.AssertEqual(t, lists, s.cluster.Lists(), "no new list for the namespace")
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores, "served by the cluster-wide Store")
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores, "served by the cluster-wide Store")
 
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 2))
 	c.wait(2, "changes reach the namespace view", func(v *view) bool { return v.total == 29 })
@@ -154,7 +154,7 @@ func TestTwoWindowsOnOneView(t *testing.T) {
 		}
 		c.wait(id, "the list", func(v *view) bool { return live(v) && v.total == 120 })
 	}
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores)
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores)
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 0))
 	a.wait(1, "a sees the delete", func(v *view) bool { return v.total == 119 })
 	b.wait(7, "b sees the delete", func(v *view) bool { return v.total == 119 })
@@ -237,7 +237,7 @@ func TestObjectWatchThroughTheSession(t *testing.T) {
 	c.waitObject(3, "the pod", func(o *kladosv1.ObjectState) bool {
 		return o.GetExists() && o.GetUid() == s.cluster.UID(synthetic.GVRPods, 8) && len(o.GetObjectJson()) > 1000 && len(o.GetCells()) == 2
 	})
-	testza.AssertEqual(t, 1, s.eng.Stores.Stats().Stores, "a single-object Store")
+	testza.AssertEqual(t, 1, s.eng.Cache.Stats().Stores, "a single-object Store")
 	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRPods, 8))
 	c.waitObject(3, "the deletion", func(o *kladosv1.ObjectState) bool { return !o.GetExists() })
 	testza.AssertNoError(t, s.cluster.Create(synthetic.GVRPods, 8))

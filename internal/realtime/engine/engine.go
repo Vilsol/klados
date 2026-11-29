@@ -21,6 +21,10 @@ type Config struct {
 	Descriptor  func(gvr string) *resource.Descriptor
 	UserColumns func(gvr string) []resource.Column
 	Enrichers   *resource.EnricherRegistry
+	// Optional layers over the Projector and the Stores (plugin
+	// enrichment). Every other part is given the wrapped ones.
+	WrapProjector func(realtime.Projector) realtime.Projector
+	WrapStores    func(realtime.Stores) realtime.Stores
 	// Zero values take the store package's defaults.
 	Budget int64
 	Grace  time.Duration
@@ -31,10 +35,16 @@ type Config struct {
 }
 
 type Engine struct {
+	// Projector is the cel-go Projector itself, for Invalidate and
+	// Reproject; Columns is what the Stores, Views and Objects use.
 	Projector *projection.Projector
-	Stores    *store.Stores
-	Views     *view.Views
-	Objects   *store.Objects
+	Columns   realtime.Projector
+	// Cache is the store package's Stores, for Stats and SetBudget; Stores
+	// is what the Views and Objects use.
+	Cache   *store.Stores
+	Stores  realtime.Stores
+	Views   *view.Views
+	Objects *store.Objects
 }
 
 // New starts the engine; ctx carries the logger. Close stops it.
@@ -44,19 +54,29 @@ func New(ctx context.Context, cfg Config) *Engine {
 		UserColumns: cfg.UserColumns,
 		Enrichers:   cfg.Enrichers,
 	})
-	stores := store.New(ctx, store.Config{
+	var columns realtime.Projector = proj
+	if cfg.WrapProjector != nil {
+		columns = cfg.WrapProjector(proj)
+	}
+	cache := store.New(ctx, store.Config{
 		Info:      cfg.Info,
-		Projector: proj,
+		Projector: columns,
 		Sources:   cfg.Sources,
 		Grace:     cfg.Grace,
 		Budget:    cfg.Budget,
 		Workers:   cfg.Workers,
 	})
+	var stores realtime.Stores = cache
+	if cfg.WrapStores != nil {
+		stores = cfg.WrapStores(cache)
+	}
 	return &Engine{
 		Projector: proj,
+		Columns:   columns,
+		Cache:     cache,
 		Stores:    stores,
-		Views:     view.NewWithOptions(ctx, stores, proj, view.Options{Grace: cfg.ViewGrace}),
-		Objects:   store.NewObjects(stores, proj),
+		Views:     view.NewWithOptions(ctx, stores, columns, view.Options{Grace: cfg.ViewGrace}),
+		Objects:   store.NewObjects(stores, columns),
 	}
 }
 
@@ -68,5 +88,5 @@ func (e *Engine) Backend(topics realtime.Topics) realtime.Backend {
 // Close stops every View, Store and Source.
 func (e *Engine) Close() {
 	e.Views.Close()
-	e.Stores.Close()
+	e.Cache.Close()
 }

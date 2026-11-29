@@ -69,6 +69,11 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 		{"volumebrowser", volumeBrowserSvc.Startup},
 		{"drain", drainSvc.Startup},
 		{"metrics", metricsSvc.Startup},
+		// Before the plugins load, so every plugin finds the engine.
+		{"realtime", func(ctx context.Context) error {
+			deps.Realtime = newRealtime(ctx, hub, cfg, deps)
+			return nil
+		}},
 		{"plugin", pluginSvc.Startup},
 		{"helm", helmSvc.Startup},
 	} {
@@ -76,8 +81,6 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 			return Deps{}, fmt.Errorf("starting %s service: %w", s.name, err)
 		}
 	}
-	deps.Realtime = newRealtime(ctx, hub, cfg, deps)
-
 	return deps, nil
 }
 

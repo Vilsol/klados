@@ -297,7 +297,7 @@ func TestLoad(t *testing.T) {
 			break
 		}
 		if state == kladosv1.SourceState_SOURCE_STATE_TOO_LARGE {
-			stats := eng.Stores.Stats()
+			stats := eng.Cache.Stats()
 			t.Logf("\nrealtime load test: %d pods refused as TOO_LARGE after %.1f s: budget %d MiB, %d MiB estimated when cut",
 				n, time.Since(start).Seconds(), *budget>>20, stats.Bytes>>20)
 			return
@@ -313,7 +313,7 @@ func TestLoad(t *testing.T) {
 	firstRows := healthy.first.Sub(start)
 	healthy.mu.Unlock()
 	after := heap()
-	stats := eng.Stores.Stats()
+	stats := eng.Cache.Stats()
 
 	// Steady churn: first with one acking window, then with a second window
 	// that never acks.

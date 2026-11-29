@@ -32,9 +32,10 @@ func (r *Realtime) Close() {
 }
 
 // newRealtime builds the engine over the cluster Manager and keeps it in step
-// with the services that feed its columns: descriptors and plugins
-// (Invalidate), user columns and the cache budget in config, and node drain
-// state (Reproject).
+// with the services that feed its columns: descriptors with plugin columns
+// merged in, plugin enrichment over the Projector and Stores (the plugin
+// service invalidates on load and unload), user columns and the cache budget
+// in config, and node drain state (Reproject).
 func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *Realtime {
 	mgr := deps.App.ClusterManager()
 	info := mgr.RealtimeInfo(map[string]cluster.VirtualResource{
@@ -47,13 +48,16 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 	reg := deps.Resource.Registry()
 	settings := cfg.RealtimeSettings()
+	enrichment := deps.Plugin.Enrichment()
 	eng := engine.New(ctx, engine.Config{
 		Info:    info,
 		Sources: sources,
 		Descriptor: func(gvr string) *resource.Descriptor {
 			d, _ := reg.Get(gvr)
-			return d
+			return deps.Plugin.MergeDescriptor(gvr, d)
 		},
+		WrapProjector: enrichment.WrapProjector,
+		WrapStores:    enrichment.WrapStores,
 		UserColumns: func(gvr string) []resource.Column {
 			return userColumns(cfg.RealtimeSettings().UserColumns[gvr])
 		},
@@ -63,6 +67,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		ViewGrace: viewGrace,
 	})
 
+	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
 	})
@@ -87,7 +92,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 				return
 			case <-refresh:
 			}
-			eng.Stores.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
+			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
 			eng.Projector.Invalidate()
 		}
 	})
