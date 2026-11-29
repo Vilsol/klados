@@ -1,8 +1,11 @@
 package source
 
 import (
+	"compress/gzip"
 	"context"
 	"io"
+	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +31,11 @@ type reqStats struct {
 	// the rate limiter's wait.
 	ttfb      time.Duration
 	rateLimit time.Duration
+	// Set by gzipTransport: whether the response was gzip-compressed, and
+	// its body bytes as they crossed the wire (bytes counts them after
+	// decompression).
+	gzip      atomic.Bool
+	wireBytes atomic.Int64
 	bytes     atomic.Int64
 	readNs    atomic.Int64
 	splitNs   atomic.Int64
@@ -57,6 +65,74 @@ func (b countingBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.st.readNs.Add(int64(time.Since(t)))
 	b.st.bytes.Add(int64(n))
+	return n, err
+}
+
+// wire is the response body's size on the wire.
+func (st *reqStats) wire() int64 {
+	if st.gzip.Load() {
+		return st.wireBytes.Load()
+	}
+	return st.bytes.Load()
+}
+
+// gzipTransport makes visible what Go's transport otherwise does out of
+// sight. For a request with reqStats (debug logging) it asks for gzip itself,
+// exactly as the transport would, and decompresses the response itself, so
+// the log can tell whether the server compressed it and how many bytes
+// crossed the wire. Other requests pass through, and the transport's own
+// transparent gzip applies.
+type gzipTransport struct{ next http.RoundTripper }
+
+func (g gzipTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	st := reqStatsOf(req.Context())
+	if st == nil || req.Header.Get("Accept-Encoding") != "" || req.Header.Get("Range") != "" {
+		return g.next.RoundTrip(req)
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := g.next.RoundTrip(req)
+	if err != nil || !strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		return resp, err
+	}
+	st.gzip.Store(true)
+	resp.Header.Del("Content-Encoding")
+	resp.Header.Del("Content-Length")
+	resp.ContentLength = -1
+	resp.Uncompressed = true
+	resp.Body = &gunzipBody{wire: resp.Body, st: st}
+	return resp, nil
+}
+
+// gunzipBody decompresses lazily, so the gzip header is read with the body,
+// not while the caller waits for the response headers.
+type gunzipBody struct {
+	wire io.ReadCloser
+	st   *reqStats
+	zr   *gzip.Reader
+}
+
+func (b *gunzipBody) Read(p []byte) (int, error) {
+	if b.zr == nil {
+		zr, err := gzip.NewReader(wireCounter{b.wire, b.st})
+		if err != nil {
+			return 0, err
+		}
+		b.zr = zr
+	}
+	return b.zr.Read(p)
+}
+
+func (b *gunzipBody) Close() error { return b.wire.Close() }
+
+type wireCounter struct {
+	r  io.Reader
+	st *reqStats
+}
+
+func (w wireCounter) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	w.st.wireBytes.Add(int64(n))
 	return n, err
 }
 
@@ -179,6 +255,10 @@ func (d *diag) request(st *reqStats, ttfb time.Duration) {
 	if d.open {
 		d.load.Requests++
 		d.load.Bytes += st.bytes.Load()
+		d.load.WireBytes += st.wire()
+		if st.gzip.Load() {
+			d.load.Gzipped++
+		}
 		d.load.TTFB += ttfb
 		d.load.Read += time.Duration(st.readNs.Load())
 		d.load.Decode += time.Duration(st.decodeNs.Load() + st.splitNs.Load())
@@ -202,7 +282,7 @@ func (d *diag) pageDone(st *reqStats, ttfb, total time.Duration, cont bool, rema
 	if remaining != nil {
 		rem = *remaining
 	}
-	args := []any{"store", d.store, "page", n, "items", p.n, "bytes", st.bytes.Load(),
+	args := []any{"store", d.store, "page", n, "items", p.n, "bytes", st.bytes.Load(), "wire_bytes", st.wire(), "gzip", st.gzip.Load(),
 		"ttfb_ms", realtime.Ms(ttfb), "read_ms", realtime.Ms(time.Duration(st.readNs.Load())),
 		"split_ms", realtime.Ms(time.Duration(st.splitNs.Load())), "decode_ms", realtime.Ms(time.Duration(st.decodeNs.Load())),
 		"sink_ms", realtime.Ms(time.Duration(sink)), "ratelimit_ms", realtime.Ms(st.rateLimit), "total_ms", realtime.Ms(total),
@@ -228,6 +308,7 @@ func (d *diag) end(rv string) (realtime.LoadStats, bool) {
 	load := d.load
 	if st := d.stream; st != nil {
 		load.Bytes += st.bytes.Load()
+		load.WireBytes += st.wire()
 		load.Read += time.Duration(st.readNs.Load())
 		load.Decode += time.Duration(st.decodeNs.Load() + st.splitNs.Load())
 	}
@@ -240,7 +321,7 @@ func (d *diag) end(rv string) (realtime.LoadStats, bool) {
 	total := d.total
 	d.mu.Unlock()
 	slox.Debug(d.ctx, "rt.source.synced", "store", d.store, "strategy", load.Strategy, "rv", rv, "items", load.Items,
-		"bytes", load.Bytes, "requests", load.Requests, "ttfb_ms", realtime.Ms(load.TTFB), "read_ms", realtime.Ms(load.Read),
+		"bytes", load.Bytes, "wire_bytes", load.WireBytes, "gzipped", load.Gzipped, "requests", load.Requests, "ttfb_ms", realtime.Ms(load.TTFB), "read_ms", realtime.Ms(load.Read),
 		"decode_ms", realtime.Ms(load.Decode), "sink_ms", realtime.Ms(load.SinkWait), "ratelimit_ms", realtime.Ms(load.RateLimit),
 		"total_ms", realtime.Ms(load.Wall), "first", objKey(total.first), "last", objKey(total.prev), "inversions", total.inversions,
 		"since_start_ms", d.sinceStart())

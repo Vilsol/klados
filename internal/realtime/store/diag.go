@@ -219,7 +219,7 @@ func (d *storeDiag) endLoad(key realtime.SourceKey, records, removed, skipped in
 	// One line per completed load, readable at a glance; the other rt. lines
 	// break each part down. Times summed over parallel workers are CPU time.
 	slox.Debug(d.ctx, "rt.load", "kind", key.GVR, "context", key.Context, "scope", scope, "strategy", s.Strategy,
-		"items", s.Items, "records", records, "bytes", s.Bytes, "total_ms", realtime.Ms(wall),
+		"items", s.Items, "records", records, "bytes", s.Bytes, "wire_bytes", s.WireBytes, "gzipped", s.Gzipped, "total_ms", realtime.Ms(wall),
 		"network_ms", realtime.Ms(s.TTFB+s.Read), "decode_ms", realtime.Ms(s.Decode),
 		"enrich_project_ms", realtime.Ms(l.project), "commit_ms", realtime.Ms(l.apply+l.recompute),
 		"sink_wait_ms", realtime.Ms(s.SinkWait), "first_commit_ms", realtime.Ms(first), "requests", s.Requests, "store", d.store)

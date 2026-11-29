@@ -29,23 +29,30 @@ type Options struct {
 	ResetAfter time.Duration
 	// How often a list-only API (no watch verb) is listed again.
 	PollInterval time.Duration
-	// Stream initial lists through a watch with sendInitialEvents when the
-	// API server supports it; otherwise list in pages.
+	// Stream initial lists through a watch with sendInitialEvents
+	// (WatchList) when the API server supports it. Off by default: the
+	// initial snapshot is then a LIST with resourceVersion "0", which the
+	// API server answers from its watch cache without waiting for etcd and
+	// gzip-compresses, and the watch starts from its resourceVersion. A
+	// WatchList snapshot is consistent (as fresh as etcd) but waits for the
+	// watch cache to catch up first, and watch responses are never
+	// compressed (docs/REALTIME_REDESIGN.md, section 5.5).
 	WatchList bool
 	// How often a syncing Source reports its progress.
 	ProgressInterval time.Duration
-	// Page size of paginated lists.
+	// Page size of a polling Source's lists. (The reflector's own lists ask
+	// for client-go's default of 500; a resourceVersion "0" list served from
+	// the watch cache ignores it.)
 	PageSize int64
 }
 
 // DefaultOptions are the reflector's own defaults (800 ms doubling to 30 s,
-// reset after 2 minutes), with WatchList on.
+// reset after 2 minutes), with WatchList off.
 func DefaultOptions() Options {
 	return Options{
 		Backoff:          wait.Backoff{Duration: 800 * time.Millisecond, Factor: 2, Jitter: 1, Steps: math.MaxInt32, Cap: 30 * time.Second},
 		ResetAfter:       2 * time.Minute,
 		PollInterval:     30 * time.Second,
-		WatchList:        true,
 		ProgressInterval: time.Second,
 		PageSize:         500,
 	}
@@ -512,7 +519,7 @@ func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 		lw.sink.BeginReplace()
 		lw.h.begin()
 		if lw.d != nil {
-			lw.d.begin("paged", opts.ResourceVersion, string(opts.ResourceVersionMatch), opts.Limit)
+			lw.d.begin("list", opts.ResourceVersion, string(opts.ResourceVersionMatch), opts.Limit)
 		}
 	}
 	meta, err := lw.listPage(ctx, api, opts, func(u *unstructured.Unstructured) {

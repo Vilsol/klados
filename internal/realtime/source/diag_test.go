@@ -98,7 +98,7 @@ func TestDebugLogCountsPagesAndOrder(t *testing.T) {
 	testza.AssertContains(t, pages[0], "first=z/a last=a/b inversions=1")
 	testza.AssertContains(t, pages[1], "continue=false")
 	synced := lines(logs, "rt.source.synced")[0]
-	testza.AssertContains(t, synced, "strategy=paged")
+	testza.AssertContains(t, synced, "strategy=list")
 	testza.AssertContains(t, synced, "items=3")
 	testza.AssertContains(t, synced, "inversions=1")
 }

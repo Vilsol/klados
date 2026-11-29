@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"runtime"
 	"strings"
 	"sync"
@@ -72,6 +73,9 @@ func NewRESTAPI(cfg *rest.Config, key realtime.SourceKey, kind string) (*RESTAPI
 	c.AcceptContentTypes = "application/json"
 	if c.RateLimiter != nil {
 		c.RateLimiter = timedLimiter{c.RateLimiter}
+	}
+	if !c.DisableCompression {
+		c.Wrap(func(rt http.RoundTripper) http.RoundTripper { return gzipTransport{rt} })
 	}
 	client, err := rest.RESTClientFor(c)
 	if err != nil {

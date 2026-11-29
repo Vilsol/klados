@@ -16,6 +16,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/source"
 	"github.com/Vilsol/klados/internal/realtime/store"
 )
 
@@ -205,6 +206,94 @@ func TestBookmarkResumesWithoutRelist(t *testing.T) {
 		testza.AssertNotNil(t, c.New)
 		testza.AssertEqual(t, "b", c.New.UID, "a bookmark produced a change")
 	}
+}
+
+// By default the snapshot is a LIST from the watch cache (resourceVersion
+// "0", no freshness wait), even where WatchList is served, and the watch
+// starts at the list's resourceVersion: whatever changed after the cache's
+// answer arrives on it.
+func TestDefaultSnapshotListsFromTheWatchCache(t *testing.T) {
+	opts := testOptions()
+	opts.WatchList = source.DefaultOptions().WatchList
+	e := newEnv(t, opts, store.Config{})
+	fc := e.conn.cluster("")
+	fc.watchList = true
+	fc.put(pod("a", "ns", "a"), pod("b", "ns", "b"))
+	st := e.acquire(podKey(""))
+	waitState(t, st, realtime.StateLive)
+	realtimetest.Eventually(t, "watching", func() bool { return fc.watches.Load() == 1 })
+	fc.mu.Lock()
+	list, w := fc.listOpts[0], fc.watchOpts[0]
+	fc.mu.Unlock()
+	testza.AssertEqual(t, "0", list.ResourceVersion)
+	testza.AssertEqual(t, metav1.ResourceVersionMatch(""), list.ResourceVersionMatch)
+	testza.AssertNil(t, w.SendInitialEvents, "no WatchList unless asked for")
+	testza.AssertEqual(t, "3", w.ResourceVersion, "the watch starts where the list ended")
+
+	fc.remove("b")
+	fc.add(pod("c", "ns", "c"))
+	realtimetest.Eventually(t, "the watch caught up", func() bool { return st.Get("b") == nil && st.Get("c") != nil })
+	testza.AssertEqual(t, int32(1), fc.lists.Load())
+}
+
+// A snapshot from a stale cache can be older than the watch history: the
+// watch from its resourceVersion is refused with 410, which relists from that
+// resourceVersion (not "0" again), and when even that is too old, from etcd
+// (resourceVersion ""). None of it is an ERROR.
+func TestExpiredSnapshotRelists(t *testing.T) {
+	e := newEnv(t, testOptions(), store.Config{})
+	fc := e.conn.cluster("")
+	fc.put(pod("a", "ns", "a"), pod("b", "ns", "b"))
+	fc.setWatchErr(func(call int, _ metav1.ListOptions) error {
+		if call == 1 {
+			// Changed since the snapshot, and the history is gone.
+			fc.removeSilently("b")
+			fc.put(pod("c", "ns", "c"))
+			return apierrors.NewResourceExpired("too old resource version: 3 (10)")
+		}
+		return nil
+	})
+	fc.setListErr(func(call int, opts metav1.ListOptions) error {
+		if call == 2 {
+			return apierrors.NewResourceExpired("too old resource version: 3 (10)")
+		}
+		return nil
+	})
+	states := &stateRecorder{}
+	st := e.acquire(podKey(""))
+	_, cancel := st.Subscribe(states)
+	defer cancel()
+	realtimetest.Eventually(t, "relisted", func() bool { return fc.lists.Load() == 3 })
+	waitState(t, st, realtime.StateLive)
+	realtimetest.Eventually(t, "reconciled", func() bool { return st.Get("b") == nil && st.Get("c") != nil && st.Get("a") != nil })
+	fc.mu.Lock()
+	var rvs []string
+	for _, o := range fc.listOpts {
+		rvs = append(rvs, o.ResourceVersion)
+	}
+	fc.mu.Unlock()
+	testza.AssertEqual(t, []string{"0", "3", ""}, rvs)
+	testza.AssertFalse(t, states.saw(realtime.StateError), "an expired snapshot is a relist, not an error")
+}
+
+// A server without a watch cache answers the resourceVersion "0" list from
+// etcd in pages of the limit the reflector asks for.
+func TestServerWithoutWatchCachePagesTheSnapshot(t *testing.T) {
+	e := newEnv(t, testOptions(), store.Config{})
+	fc := e.conn.cluster("")
+	fc.pageLimit = 2
+	for i := range 7 {
+		fc.put(pod(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("p%d", i)))
+	}
+	st := e.acquire(podKey(""))
+	waitState(t, st, realtime.StateLive)
+	testza.AssertEqual(t, 7, st.(*store.Store).Len())
+	testza.AssertEqual(t, int32(4), fc.lists.Load())
+	fc.mu.Lock()
+	first := fc.listOpts[0]
+	fc.mu.Unlock()
+	testza.AssertEqual(t, "0", first.ResourceVersion)
+	testza.AssertEqual(t, int64(500), first.Limit)
 }
 
 func TestWatchListStreamsTheInitialList(t *testing.T) {

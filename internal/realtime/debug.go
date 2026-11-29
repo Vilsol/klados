@@ -50,13 +50,17 @@ func StateName(s SourceState) string {
 // EndReplace. A Source hands it to a Sink that implements LoadReporter just
 // before EndReplace, and only while debug logging is on.
 type LoadStats struct {
-	// "watchlist" (a watch with sendInitialEvents), "paged" (LIST pages) or
-	// "poll" (a list-only API).
+	// "watchlist" (a watch with sendInitialEvents), "list" (LIST, one
+	// response or pages) or "poll" (a list-only API).
 	Strategy        string
 	ResourceVersion string
 	Requests        int
 	Items           int
-	Bytes           int64
+	// Body bytes after decompression, and as they crossed the wire.
+	Bytes     int64
+	WireBytes int64
+	// Requests whose response was gzip-compressed.
+	Gzipped int
 	// Time to response headers, summed over requests.
 	TTFB time.Duration
 	// Time blocked reading the response body from the network.
