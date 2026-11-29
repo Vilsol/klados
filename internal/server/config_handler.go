@@ -47,6 +47,10 @@ func (h *ConfigHandler) GetCompactRows(ctx context.Context, req *kladosv1.EmptyR
 	return &kladosv1.ConfigBoolResponse{Value: h.svc.GetCompactRows()}, nil
 }
 
+func (h *ConfigHandler) SetNewListEngine(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.SetNewListEngine(req.GetEnabled()))
+}
+
 func (h *ConfigHandler) SetCompactRows(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.SetCompactRows(req.GetEnabled()))
 }

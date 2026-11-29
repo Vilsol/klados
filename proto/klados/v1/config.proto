@@ -17,6 +17,8 @@ service ConfigService {
   rpc GetCompactRows(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetCompactRows(ConfigSetBoolRequest) returns (EmptyResponse);
   rpc SetContextualAutocomplete(ConfigSetBoolRequest) returns (EmptyResponse);
+  // Sets experimental.newListEngine; GetConfig reads it.
+  rpc SetNewListEngine(ConfigSetBoolRequest) returns (EmptyResponse);
   rpc GetConfig(EmptyRequest) returns (JsonResponse);
   rpc GetResolvedPrefs(ContextRequest) returns (JsonResponse);
   rpc GetColumnPrefs(ConfigGVRRequest) returns (JsonResponse);
