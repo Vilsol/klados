@@ -65,8 +65,9 @@ func (c *ClusterService) Connect(contextName string) error {
 		return err
 	}
 
-	c.session.ConnectedClusters = appendUnique(c.session.ConnectedClusters, contextName)
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = appendUnique(s.ConnectedClusters, contextName)
+	})
 
 	if ps := c.appService.PluginService(); ps != nil {
 		ps.EmitClusterEvent("cluster:connected", clusterEventPayload(contextName))
@@ -88,8 +89,9 @@ func (c *ClusterService) Disconnect(contextName string) error {
 		return err
 	}
 
-	c.session.ConnectedClusters = removeString(c.session.ConnectedClusters, contextName)
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = removeString(s.ConnectedClusters, contextName)
+	})
 
 	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
 		if err := vbm.StopForContext(c.ctx, contextName); err != nil {
@@ -126,11 +128,12 @@ func (c *ClusterService) ListNamespaces(contextName string) ([]string, error) {
 }
 
 func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
-	if c.session.ActiveNamespaces == nil {
-		c.session.ActiveNamespaces = make(map[string]string)
-	}
-	c.session.ActiveNamespaces[contextName] = namespace
-	c.session.SaveDebounced()
+	c.session.Update(func(s *session.Session) {
+		if s.ActiveNamespaces == nil {
+			s.ActiveNamespaces = make(map[string]string)
+		}
+		s.ActiveNamespaces[contextName] = namespace
+	})
 
 	if ps := c.appService.PluginService(); ps != nil {
 		payload, _ := json.Marshal(map[string]string{"context": contextName, "namespace": namespace})
@@ -140,12 +143,9 @@ func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
 }
 
 func (c *ClusterService) GetActiveNamespace(contextName string) string {
-	if c.session.ActiveNamespaces != nil {
-		if ns, ok := c.session.ActiveNamespaces[contextName]; ok {
-			return ns
-		}
-	}
-	return ""
+	var ns string
+	c.session.Read(func(s *session.Session) { ns = s.ActiveNamespaces[contextName] })
+	return ns
 }
 
 func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus {

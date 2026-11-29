@@ -32,7 +32,11 @@ func NewAppHandler(svc *services.AppService, caps Capabilities, desktop Desktop)
 }
 
 func (h *AppHandler) GetSession(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.GetSession())
+	sess, err := h.svc.GetSession()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return jsonResponse(sess)
 }
 
 func (h *AppHandler) SaveUIState(ctx context.Context, req *kladosv1.SaveUIStateRequest) (*kladosv1.EmptyResponse, error) {

@@ -65,10 +65,9 @@ func TestEmptyStateDefaults(t *testing.T) {
 
 func TestDebouncedSaveWritesOnce(t *testing.T) {
 	s := tempSession(t)
-	s.ConnectedClusters = []string{"a"}
 
 	for range 5 {
-		s.SaveDebounced()
+		s.Update(func(s *Session) { s.ConnectedClusters = []string{"a"} })
 	}
 
 	time.Sleep(700 * time.Millisecond)
