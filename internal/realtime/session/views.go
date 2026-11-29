@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Vilsol/slox"
+
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -52,6 +54,9 @@ type viewSub struct {
 	statusRev     uint32
 	lastStatus    realtime.Status
 	statusPending bool
+
+	// Debug logging only; nil otherwise.
+	diag *viewDiag
 }
 
 // progressInterval bounds ViewStatus updates that only change synced, which
@@ -76,19 +81,37 @@ func (s *session) openView(m *kladosv1.OpenView) {
 		return
 	}
 	v := &viewSub{id: id, rowOf: map[string]uint32{}, held: map[uint32]heldRow{}}
+	var t time.Time
+	if s.d != nil {
+		s.d.viewsOpened++
+		v.diag = &viewDiag{ctx: s.viewCtx(id)}
+		v.diag.started(m.GetQueryRev())
+		t = time.Now()
+	}
 	if err := s.bindView(v, m.GetQuery(), m.GetQueryRev()); err != nil {
+		if v.diag != nil {
+			slox.Debug(v.diag.ctx, "rt.session.view.refused", "error", err)
+		}
 		s.subError(kladosv1.SubKind_SUB_KIND_VIEW, id, err)
 		return
 	}
 	v.win = s.toWindow(m.GetWindow())
 	s.views[id] = v
+	if v.diag != nil {
+		args := append(queryArgs(m.GetQuery(), m.GetQueryRev(), m.GetWindow()), "acquire_ms", realtime.Ms(time.Since(t)))
+		slox.Debug(v.diag.ctx, "rt.session.view.open", args...)
+	}
 }
 
 func (s *session) bindView(v *viewSub, q *kladosv1.ViewQuery, rev uint32) error {
 	if s.h.backend.Views == nil {
 		return errNoViews
 	}
-	view, release, err := s.h.backend.Views.Acquire(s.ctx, toQuery(q))
+	ctx := s.ctx
+	if v.diag != nil {
+		ctx = slox.With(s.ctx, "session", s.id, "view", v.id)
+	}
+	view, release, err := s.h.backend.Views.Acquire(ctx, toQuery(q))
 	if err != nil {
 		return err
 	}
@@ -113,10 +136,20 @@ func (s *session) updateView(m *kladosv1.UpdateView) {
 		return
 	}
 	var err error
+	var t time.Time
+	prev := v.rev
+	if v.diag != nil {
+		t = time.Now()
+	}
 	if m.GetQueryRev() <= v.rev {
 		err = realtime.Errorf(realtime.CodeInvalidArgument, "query_rev %d does not increase on %d", m.GetQueryRev(), v.rev)
 	} else {
 		err = s.bindView(v, m.GetQuery(), m.GetQueryRev())
+	}
+	if v.diag != nil && err == nil {
+		v.diag.started(m.GetQueryRev())
+		args := append(queryArgs(m.GetQuery(), m.GetQueryRev(), m.GetWindow()), "prev_rev", prev, "acquire_ms", realtime.Ms(time.Since(t)))
+		slox.Debug(v.diag.ctx, "rt.session.view.update", args...)
 	}
 	if err != nil {
 		s.closeView(id)
@@ -138,6 +171,10 @@ func (s *session) setWindow(m *kladosv1.SetWindow) {
 		return
 	}
 	v.win = s.toWindow(m.GetWindow())
+	if v.diag != nil {
+		v.diag.setWindows++
+		v.diag.markDirty(v.dirty)
+	}
 	v.dirty = true
 }
 
@@ -145,6 +182,9 @@ func (s *session) closeView(id uint32) {
 	v := s.views[id]
 	if v == nil {
 		return
+	}
+	if v.diag != nil {
+		v.diag.closed("close")
 	}
 	delete(s.views, id)
 	v.cancel()
@@ -171,6 +211,9 @@ func (s *session) queueStatuses() {
 		progress := st.Synced != v.lastStatus.Synced && time.Since(v.statusAt) >= progressInterval
 		if !changed && !progress && !v.statusPending {
 			continue
+		}
+		if v.diag != nil {
+			v.diag.statusQueued(st, !changed && !v.statusPending)
 		}
 		v.statusPending = false
 		v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
@@ -230,7 +273,14 @@ func (v *viewSub) anchors() []realtime.Anchor {
 // changed. sent is false only when the credit did not allow it; v stays
 // dirty then.
 func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
+	var t time.Time
+	if v.diag != nil {
+		t = time.Now()
+	}
 	res := v.view.Window(realtime.WindowRequest{Offset: v.win.offset, Limit: v.win.limit, Anchors: v.anchors()})
+	if v.diag != nil {
+		v.diag.windowRead(time.Since(t))
+	}
 	reset := !v.sentAny || v.cacheRev != v.rev
 	if uint64(v.nextRow)+uint64(len(res.Records)) > maxRowID {
 		s.closeView(v.id)
@@ -271,6 +321,10 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 		if len(rows) == 0 && len(forget) == 0 && res.Total == v.lastTotal && res.Offset == v.lastOffset &&
 			anchorRow == v.lastAnchor && slices.Equal(ids, v.lastIDs) {
 			v.dirty = false
+			if v.diag != nil {
+				v.diag.unchanged++
+				v.diag.dirtyAt = time.Time{}
+			}
 			return true, nil
 		}
 	}
@@ -291,6 +345,9 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	}
 
 	v.dirty = false
+	if v.diag != nil {
+		v.diag.windowSent(res.Total, len(rows), int(s.d.lastSize), res.Offset)
+	}
 	v.nextRow = nextRow
 	v.cacheRev = v.rev
 	v.sentAny = true

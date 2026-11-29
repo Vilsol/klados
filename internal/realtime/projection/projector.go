@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -88,7 +89,10 @@ type def struct {
 	ev      *evaluator
 }
 
-var _ realtime.Projector = (*Projector)(nil)
+var (
+	_ realtime.Projector      = (*Projector)(nil)
+	_ realtime.StatsProjector = (*Projector)(nil)
+)
 
 func New(ctx context.Context, opts Options) *Projector {
 	p := &Projector{ctx: ctx, opts: opts, comp: newCompiler(opts.CostLimit)}
@@ -383,7 +387,17 @@ func onDemand(desc *resource.Descriptor, e *gvrEntry, id string) (def, bool) {
 // Project runs the enrichers of gvr on obj (which the caller owns) and
 // evaluates every id of cols. contextName reaches enrichers that read state
 // outside the object (node drain state).
-func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) (cells []realtime.Cell) {
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+	return p.project(contextName, gvr, cols, obj, nil)
+}
+
+// ProjectWithStats is Project, adding its times and missing values to st
+// instead of logging them (realtime.StatsProjector).
+func (p *Projector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, st *realtime.ProjectStats) []realtime.Cell {
+	return p.project(contextName, gvr, cols, obj, st)
+}
+
+func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, stats *realtime.ProjectStats) (cells []realtime.Cell) {
 	cells = make([]realtime.Cell, len(cols.IDs))
 	defer func() {
 		if r := recover(); r != nil {
@@ -393,20 +407,33 @@ func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, o
 			}
 		}
 	}()
+	var t time.Time
+	if stats != nil {
+		t = time.Now()
+	}
 	p.enrich(contextName, gvr, obj)
+	if stats != nil {
+		now := time.Now()
+		stats.Enrich += now.Sub(t)
+		t = now
+	}
+	l := evalLog{once: &p.logs, stats: stats, obj: obj}
 	st := p.entry(gvr).cur.Load()
 	if st.set == cols {
 		for i, ev := range st.evals {
-			cells[i] = ev.eval(obj.Object, &p.logs)
+			cells[i] = ev.eval(obj.Object, &l)
 		}
-		return cells
+	} else {
+		for i, id := range cols.IDs {
+			if ev := st.byID[id]; ev != nil {
+				cells[i] = ev.eval(obj.Object, &l)
+			} else {
+				cells[i] = realtime.StateCell(realtime.CellUnavailable)
+			}
+		}
 	}
-	for i, id := range cols.IDs {
-		if ev := st.byID[id]; ev != nil {
-			cells[i] = ev.eval(obj.Object, &p.logs)
-		} else {
-			cells[i] = realtime.StateCell(realtime.CellUnavailable)
-		}
+	if stats != nil {
+		stats.Cells += time.Since(t)
 	}
 	return cells
 }

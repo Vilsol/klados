@@ -44,7 +44,7 @@ func benchFamily(recs []*realtime.Record, s realtime.Sort) *family {
 	for _, r := range recs {
 		f.scoped[r.UID] = r
 	}
-	f.rebuild(f.scoped, nil)
+	f.rebuild(f.scoped, nil, "bench")
 	return f
 }
 

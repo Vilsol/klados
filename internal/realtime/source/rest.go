@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -69,6 +70,9 @@ func NewRESTAPI(cfg *rest.Config, key realtime.SourceKey, kind string) (*RESTAPI
 	c.NegotiatedSerializer = scheme.Codecs.WithoutConversion()
 	c.ContentType = "application/json"
 	c.AcceptContentTypes = "application/json"
+	if c.RateLimiter != nil {
+		c.RateLimiter = timedLimiter{c.RateLimiter}
+	}
 	client, err := rest.RESTClientFor(c)
 	if err != nil {
 		return nil, err
@@ -100,12 +104,28 @@ func (a *RESTAPI) List(ctx context.Context, opts metav1.ListOptions, each func(*
 	if a.namespace != "" {
 		req = req.Namespace(a.namespace)
 	}
-	body, err := req.Stream(ctx)
+	st := reqStatsOf(ctx)
+	body, err := stream(ctx, req, st)
 	if err != nil {
 		return metav1.ListMeta{}, err
 	}
 	defer body.Close()
-	return DecodeList(body, a.apiVersion, a.kind, each)
+	return decodeList(body, a.apiVersion, a.kind, each, st)
+}
+
+// stream sends req; with st (debug logging) it measures the time to the
+// response headers and counts the body.
+func stream(ctx context.Context, req *rest.Request, st *reqStats) (io.ReadCloser, error) {
+	if st == nil {
+		return req.Stream(ctx)
+	}
+	t := time.Now()
+	body, err := req.Stream(ctx)
+	st.ttfb = time.Since(t) - st.rateLimit
+	if err != nil {
+		return nil, err
+	}
+	return countingBody{body, st}, nil
 }
 
 func (a *RESTAPI) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
@@ -115,17 +135,23 @@ func (a *RESTAPI) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Int
 	if a.namespace != "" {
 		req = req.Namespace(a.namespace)
 	}
-	body, err := req.Stream(ctx)
+	st := reqStatsOf(ctx)
+	body, err := stream(ctx, req, st)
 	if err != nil {
 		return nil, err
 	}
-	return decodeWatch(ctx, body), nil
+	return decodeWatch(ctx, body, st), nil
 }
 
 // DecodeList reads a list response and calls each for every item as soon as
 // it is decoded. Items lacking apiVersion or kind (built-in lists omit them)
 // get the list's, or apiVersion and kind.
 func DecodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
+	return decodeList(r, apiVersion, kind, each, nil)
+}
+
+// decodeList is DecodeList; st, when set, collects split and decode times.
+func decodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Unstructured), st *reqStats) (metav1.ListMeta, error) {
 	var meta metav1.ListMeta
 	dec := json.NewDecoder(bufio.NewReaderSize(r, 64<<10))
 	dec.UseNumber()
@@ -155,7 +181,7 @@ func DecodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Un
 				return meta, err
 			}
 		case "items":
-			if err := decodeItems(dec, &apiVersion, &kind, each); err != nil {
+			if err := decodeItems(dec, &apiVersion, &kind, each, st); err != nil {
 				return meta, err
 			}
 		default:
@@ -168,7 +194,7 @@ func DecodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Un
 	return meta, expectDelim(dec, '}')
 }
 
-func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstructured.Unstructured)) error {
+func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstructured.Unstructured), st *reqStats) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -189,9 +215,17 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 	var workers sync.WaitGroup
 	for range decodeWorkers {
 		workers.Go(func() {
+			var t time.Time
 			for raw := range raws {
+				if st != nil {
+					t = time.Now()
+				}
 				var m map[string]any
-				if err := utiljson.Unmarshal(raw, &m); err != nil {
+				err := utiljson.Unmarshal(raw, &m)
+				if st != nil {
+					st.decodeNs.Add(int64(time.Since(t)))
+				}
+				if err != nil {
 					failed.CompareAndSwap(nil, &err)
 					continue
 				}
@@ -215,7 +249,16 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 	var scanErr error
 	for dec.More() && failed.Load() == nil {
 		var raw json.RawMessage
-		if scanErr = dec.Decode(&raw); scanErr != nil {
+		if st != nil {
+			// The split includes blocking reads, which countingBody times;
+			// split_ms is reported without them.
+			t, read := time.Now(), st.readNs.Load()
+			scanErr = dec.Decode(&raw)
+			st.splitNs.Add(int64(time.Since(t)) - (st.readNs.Load() - read))
+		} else {
+			scanErr = dec.Decode(&raw)
+		}
+		if scanErr != nil {
 			break
 		}
 		raws <- raw

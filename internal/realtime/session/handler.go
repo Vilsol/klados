@@ -89,12 +89,14 @@ type Handler struct {
 	cfg      Config
 	peersMu  sync.Mutex
 	sessions map[string]int
+	// Debug logging is on (section 21).
+	dbg bool
 }
 
 // NewHandler serves Sessions from backend until ctx ends, which closes every
 // Session with unavailable.
 func NewHandler(ctx context.Context, backend realtime.Backend, cfg Config) *Handler {
-	return &Handler{ctx: ctx, backend: backend, cfg: cfg, sessions: map[string]int{}}
+	return &Handler{ctx: ctx, backend: backend, cfg: cfg, sessions: map[string]int{}, dbg: realtime.DebugEnabled(ctx)}
 }
 
 var _ kladosv1connect.RealtimeServiceHandler = (*Handler)(nil)
@@ -160,6 +162,11 @@ func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeSe
 	defer s.closeAll()
 	err := s.run(in, recvErr)
 	slox.Debug(h.ctx, "realtime session ended", "session", s.id, "label", s.label, "error", err)
+	if d := s.d; d != nil {
+		slox.Debug(h.ctx, "rt.session.close", "session", s.id, "label", s.label, "duration_ms", realtime.Ms(time.Since(d.opened)),
+			"views_opened", d.viewsOpened, "views_open", len(s.views), "data_msgs", d.dataMsgs, "data_bytes", d.dataBytes,
+			"control_msgs", d.controlMsgs, "stalls", d.stalls, "stall_ms", realtime.Ms(d.stallTime), "error", err)
+	}
 	return err
 }
 
@@ -189,6 +196,8 @@ type session struct {
 	pending   bool
 
 	notes *notifier
+	// Debug logging only; nil otherwise.
+	d *sessionDiag
 
 	views      map[uint32]*viewSub
 	viewCursor uint32
@@ -206,7 +215,12 @@ func newSession(ctx context.Context, h *Handler, stream kladosv1connect.Realtime
 	idBytes := make([]byte, 8)
 	_, _ = rand.Read(idBytes)
 	notes := newNotifier()
+	var d *sessionDiag
+	if h.dbg {
+		d = &sessionDiag{opened: time.Now()}
+	}
 	return &session{
+		d:        d,
 		ctx:      ctx,
 		h:        h,
 		cfg:      h.cfg,
@@ -240,6 +254,10 @@ func (s *session) run(in <-chan *kladosv1.ClientMessage, recvErr <-chan error) e
 	}
 	s.lastPing = time.Now()
 	slox.Debug(s.h.ctx, "realtime session started", "session", s.id, "label", s.label, "credit", s.credit)
+	if s.d != nil {
+		slox.Debug(s.h.ctx, "rt.session.open", "session", s.id, "label", s.label, "credit", s.credit, "peer", peerOf(s.ctx),
+			"heartbeat_s", s.cfg.HeartbeatInterval.Seconds(), "tick_ms", realtime.Ms(s.cfg.Tick), "hello_ms", realtime.Ms(time.Since(s.d.opened)))
+	}
 
 	check := min(s.cfg.HeartbeatInterval, s.cfg.HeartbeatTimeout/4)
 	ticker := time.NewTicker(check)
@@ -268,9 +286,17 @@ func (s *session) run(in <-chan *kladosv1.ClientMessage, recvErr <-chan error) e
 			immediate = true
 		case now := <-ticker.C:
 			if now.Sub(s.lastRecv) >= s.cfg.HeartbeatTimeout {
+				if s.d != nil {
+					slox.Debug(s.h.ctx, "rt.session.heartbeat.timeout", "session", s.id, "silent_ms", realtime.Ms(now.Sub(s.lastRecv)))
+				}
 				return protocolError(connect.CodeDeadlineExceeded, "heartbeat timeout")
 			}
 			if now.Sub(s.lastPing) >= s.cfg.HeartbeatInterval {
+				if s.d != nil && now.Sub(s.lastRecv) >= s.cfg.HeartbeatInterval {
+					// Nothing from the client since before the previous ping.
+					slox.Debug(s.h.ctx, "rt.session.heartbeat.miss", "session", s.id, "silent_ms", realtime.Ms(now.Sub(s.lastRecv)),
+						"timeout_ms", realtime.Ms(s.cfg.HeartbeatTimeout))
+				}
 				s.lastPing = now
 				s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_Ping{Ping: &kladosv1.Ping{}}})
 				immediate = true
@@ -353,10 +379,14 @@ func (s *session) sendWelcome() error {
 }
 
 func (s *session) features() []string {
+	var out []string
 	if s.h.backend.ObjectStreams != nil {
-		return []string{"object_stream"}
+		out = append(out, "object_stream")
 	}
-	return nil
+	if s.h.dbg {
+		out = append(out, FeatureDebugLog)
+	}
+	return out
 }
 
 // checkSize applies the client message limit on transports that do not
@@ -439,6 +469,9 @@ func (s *session) subError(kind kladosv1.SubKind, id uint32, err error) {
 func (s *session) sendControl(msg *kladosv1.ServerMessage) error {
 	s.seq++
 	msg.Seq = s.seq
+	if s.d != nil {
+		s.d.controlMsgs++
+	}
 	return s.stream.Send(msg)
 }
 
@@ -453,6 +486,11 @@ func (s *session) sendData(msg *kladosv1.ServerMessage) (sent bool, err error) {
 	s.seq++
 	s.inFlight = append(s.inFlight, sentData{seq: s.seq, size: size})
 	s.inBytes += size
+	if s.d != nil {
+		s.d.dataMsgs++
+		s.d.dataBytes += int64(size)
+		s.d.lastSize = size
+	}
 	return true, s.stream.Send(msg)
 }
 
@@ -464,6 +502,9 @@ func (s *session) flush() error {
 	s.collectNotes()
 	s.queueStatuses()
 	for _, id := range s.topics.overflows() {
+		if s.d != nil {
+			slox.Debug(s.h.ctx, "rt.session.topic.overflow", "session", s.id, "sub", id)
+		}
 		s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_TopicOverflow{TopicOverflow: &kladosv1.TopicOverflow{SubId: id}}})
 	}
 	if err := s.sendQueuedControl(); err != nil {
@@ -489,6 +530,9 @@ func (s *session) sendQueuedControl() error {
 
 func (s *session) flushData() error {
 	if s.inBytes > 0 && s.inBytes >= s.credit {
+		if s.d != nil {
+			s.flushBlocked(s.viewsDirty())
+		}
 		return nil
 	}
 	// The class that goes first rotates, so a busy view cannot starve object
@@ -498,10 +542,26 @@ func (s *session) flushData() error {
 	for i := range classes {
 		blocked, err := classes[(s.classTurn+i)%len(classes)]()
 		if err != nil || blocked {
+			if s.d != nil && err == nil {
+				s.flushBlocked(true)
+			}
 			return err
 		}
 	}
+	if s.d != nil {
+		s.flushBlocked(false)
+	}
 	return nil
+}
+
+// viewsDirty reports whether a view waits to send (debug log only).
+func (s *session) viewsDirty() bool {
+	for _, v := range s.views {
+		if v.dirty {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *session) closeAll() {

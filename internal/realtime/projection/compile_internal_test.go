@@ -39,8 +39,8 @@ func TestFastPathMatchesCEL(t *testing.T) {
 			}
 		}
 	}
-	var l logOnce
-	l.ctx = context.Background()
+	l := evalLog{once: &logOnce{}}
+	l.once.ctx = context.Background()
 	for _, kind := range []evalKind{kindValue, kindAge, kindAction} {
 		for _, expr := range exprs {
 			fast, err := c.compile("g", "id", expr, kind)
@@ -141,8 +141,8 @@ func BenchmarkCostTracking(b *testing.B) {
 	obj := map[string]any{"metadata": map[string]any{"ownerReferences": []any{
 		map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web", "uid": "u", "controller": true},
 	}}}
-	var l logOnce
-	l.ctx = context.Background()
+	l := evalLog{once: &logOnce{}}
+	l.once.ctx = context.Background()
 	for _, bc := range []struct {
 		name  string
 		limit uint64

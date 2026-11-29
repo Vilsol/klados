@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -49,6 +50,9 @@ type Stores struct {
 	ctx    context.Context
 	cfg    Config
 	budget *budget
+	// Debug logging is on (section 21).
+	dbg     bool
+	nextCov atomic.Uint64
 
 	mu        sync.Mutex
 	stores    map[realtime.SourceKey]*Store
@@ -89,6 +93,7 @@ func New(ctx context.Context, cfg Config) *Stores {
 		deniedNS:  map[contextGVR]map[string]bool{},
 		coverages: map[*coverage]struct{}{},
 		stop:      make(chan struct{}),
+		dbg:       realtime.DebugEnabled(ctx),
 	}
 	s.budget = newBudget(cfg.Budget)
 	s.cancels = append(s.cancels,
@@ -173,12 +178,22 @@ func (s *Stores) acquire(key realtime.SourceKey) *Store {
 		}
 	}
 	st.refs++
+	warm := !fresh && st.grace != nil
 	if st.grace != nil {
 		st.grace.Stop()
 		st.grace = nil
 	}
 	closed := s.closed
+	refs, idleFor := st.refs, time.Duration(0)
+	if warm {
+		idleFor = time.Since(st.lastUsed)
+	}
 	s.mu.Unlock()
+	if s.dbg {
+		status := st.Status()
+		slox.Debug(s.ctx, "rt.store.acquire", "store", realtime.LogKey(key), "refs", refs, "fresh", fresh, "warm", warm,
+			"idle_ms", realtime.Ms(idleFor), "state", realtime.StateName(status.State), "records", st.Len())
+	}
 	if fresh {
 		if closed {
 			go st.shutdown()
@@ -193,6 +208,10 @@ func (s *Stores) release(st *Store) {
 	s.mu.Lock()
 	st.refs--
 	st.lastUsed = time.Now()
+	if s.dbg {
+		slox.Debug(s.ctx, "rt.store.release", "store", realtime.LogKey(st.key), "refs", st.refs, "removed", st.removed,
+			"grace_s", s.cfg.Grace.Seconds())
+	}
 	if st.refs > 0 || st.removed {
 		s.mu.Unlock()
 		return
@@ -209,6 +228,9 @@ func (s *Stores) release(st *Store) {
 		st.grace = nil
 		s.removeLocked(st)
 		s.mu.Unlock()
+		if s.dbg {
+			slox.Debug(s.ctx, "rt.store.expire", "store", realtime.LogKey(st.key), "idle_ms", realtime.Ms(time.Since(st.lastUsed)))
+		}
 		st.shutdown()
 	})
 	st.grace = timer
@@ -239,6 +261,9 @@ func (s *Stores) trimIdleLocked() []*Store {
 	evict := idle[:len(idle)-s.cfg.MaxIdle]
 	for _, st := range evict {
 		s.removeLocked(st)
+		if s.dbg {
+			slox.Debug(s.ctx, "rt.store.evict", "store", realtime.LogKey(st.key), "reason", "max_idle", "max_idle", s.cfg.MaxIdle)
+		}
 	}
 	return evict
 }
@@ -300,7 +325,7 @@ func (s *Stores) storeStateChanged(st *Store, state realtime.SourceState) {
 	}
 	s.mu.Unlock()
 	slox.Info(s.ctx, "realtime store: list forbidden, resolving scopes again", "context", cg.context, "gvr", cg.gvr, "namespace", st.key.Namespace)
-	s.reresolve(func(c *coverage) bool { return c.uses(st.key) })
+	s.reresolve("forbidden", func(c *coverage) bool { return c.uses(st.key) })
 }
 
 // infoChanged handles a discovery or permissions refresh of context: the
@@ -337,29 +362,29 @@ func (s *Stores) infoChanged(context string) {
 	for _, st := range retry {
 		st.restartSource()
 	}
-	s.reresolve(func(c *coverage) bool { return c.scope.Context == context })
+	s.reresolve("cluster_info_changed", func(c *coverage) bool { return c.scope.Context == context })
 }
 
-func (s *Stores) reresolve(match func(*coverage) bool) {
+func (s *Stores) reresolve(trigger string, match func(*coverage) bool) {
 	s.mu.Lock()
 	list := slices.Collect(maps.Keys(s.coverages))
 	s.mu.Unlock()
 	for _, c := range list {
 		if match(c) {
-			c.resolve()
+			c.resolve(s.ctx, trigger)
 		}
 	}
 }
 
-func (s *Stores) AcquireScope(_ context.Context, sc realtime.Scope) (realtime.Coverage, func(), error) {
+func (s *Stores) AcquireScope(ctx context.Context, sc realtime.Scope) (realtime.Coverage, func(), error) {
 	if err := validateKey(sc.GVR, sc.FieldSelector); err != nil {
 		return nil, nil, err
 	}
-	c := &coverage{parent: s, scope: s.Normalize(sc)}
+	c := &coverage{parent: s, scope: s.Normalize(sc), id: s.nextCov.Add(1)}
 	s.mu.Lock()
 	s.coverages[c] = struct{}{}
 	s.mu.Unlock()
-	c.resolve()
+	c.resolve(ctx, "acquire")
 	var once sync.Once
 	return c, func() {
 		once.Do(func() {

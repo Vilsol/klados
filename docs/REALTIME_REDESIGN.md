@@ -41,6 +41,7 @@ Words used throughout:
 18. [Questions for the owner](#18-questions-for-the-owner)
 19. [Implementation plan](#19-implementation-plan)
 20. [Appendix: how the numbers were measured](#20-appendix-how-the-numbers-were-measured)
+21. [Debug logging](#21-debug-logging)
 
 ---
 
@@ -1008,3 +1009,95 @@ Everything ran in a scratch directory outside the repository; nothing was added 
 - **CEL compatibility check.** cel-go v0.27.0 with `ext.Strings()`, free identifiers collected with `ast.PreOrderVisit`, declared as `dyn`, bound to the object's top-level fields; cost limit 10,000.
 - **connect-bidi-web.** Cloned at commit `32c8b96` (2026-08-11); `go build ./...` and `go test ./connectwebsocket/ ./internal/...` pass at its pinned connect-go v2 pseudo-version and after `go get connectrpc.com/connect/v2@v2.0.2`.
 - **Migration tool.** `connectrpc.com/connect/v2/cmd/connect-go-v2-migrate@v1.0.0`, dry run on a copy of this tree with generated stubs: 15 rewrites ready, 1 manual item, 2 files deferred until stubs are regenerated.
+
+---
+
+## 21. Debug logging
+
+Run with `KLADOS_LOG_LEVEL=debug`. Every line the engine adds is a debug line whose message starts with `rt.` (frontend lines arrive as `[klados] rt.fe.…` with `source=frontend`); at debug level the timestamp has milliseconds. Durations are numbers in milliseconds (`*_ms`, rounded to 0.01), sizes are bytes. Below debug level nothing is measured: components check the level once when they are built and keep no timers, counters or strings. Nothing is logged per object; lines are per page, per batch or per second. Secret values, tokens, kubeconfigs and headers are never logged; object names and namespaces are.
+
+**Following one list.** `session` and `view` (the client's view id) are on every Session and frontend line, and on the view and scope lines logged while the view is opened. `rt.view.acquire` names the family (`fam`), `rt.view.bind` and `rt.scope.resolve` name its Stores (`stores=[context/gvr/namespace]`, `*` for all namespaces), and every Store and Source line carries `store=` with that key. `rev` is the query revision: an `UpdateView` starts a new timeline with `since_open_ms` from 0.
+
+**Times summed over goroutines are CPU time**, not wall time: `decode_ms` (up to 4 decode workers), and `prep_ms`, `project_ms`, `enrich_ms`, `cells_ms` (one ingest worker per core, up to 8). Compare them with `total_ms` to see what bounds a load.
+
+### Source (`store=`)
+
+| Line | When | Keys |
+|---|---|---|
+| `rt.source.run`, `rt.source.stop` | Source starts, stops | `watchlist` (WatchList allowed), `page_size` |
+| `rt.source.cycle` | each list-and-watch cycle starts | `cycle`, `reason`: `start`, `expired` (410), `retry`, `retry_after_error`, `connection_changed`, `connection_changed_after_forbidden`/`_unsupported`, `poll` |
+| `rt.source.cycle.end` | a cycle ended | `duration_ms`, `error`, `poll_only`, `connection_changed`, `cancelled` |
+| `rt.source.snapshot.start` | a snapshot (initial list or relist) opens | `strategy`: `watchlist` (watch with sendInitialEvents), `paged` (LIST pages), `poll`; `rv` it starts from (`0` = watch cache), `rv_match`, `limit` (page size asked for) |
+| `rt.source.page` | one LIST response | `page`, `items`, `bytes` (body after transport decompression), `ttfb_ms` (to headers), `read_ms` (blocked on the network), `split_ms` (scanning the body into items, one goroutine, reads excluded), `decode_ms` (item decode, CPU over workers), `sink_ms` (blocked handing objects to the Store: backpressure), `ratelimit_ms` (client-side rate limiter), `total_ms`, `continue` (a continue token followed), `remaining` (server's remainingItemCount, `-1` when not sent), `rv`, `first`/`last` (namespace/name of the first and last object in arrival order), `inversions` (objects that arrived before their predecessor in namespace-then-name order, across pages too) |
+| `rt.source.stream` | every 1000 objects of a watchlist snapshot, and its end | `items`, `first`, `last`, `inversions`, `snapshot_items`, `elapsed_ms` |
+| `rt.source.synced` | the reflector's Replace: the snapshot is complete | totals of the pages above (`decode_ms` here includes `split_ms`), `requests`, `total_ms` from snapshot start, `inversions` over the whole snapshot |
+| `rt.source.watch.start` | a watch opened | `watch` (counter), `kind`: `watchlist`, `resume` (from a resourceVersion), `fresh`; `rv`, `timeout_s`, `bookmarks`, `ttfb_ms`, `ratelimit_ms` |
+| `rt.source.watch.fail` | a watch request failed (a server without WatchList shows here, then a `paged` snapshot follows) | `rv`, `watchlist`, `error` |
+| `rt.source.watch.error` | an ERROR event on a watch | `code` (reason), `expired` (410/expired), `error` |
+| `rt.source.watch.end` | a watch ended | `reason`: `closed` (server or network) or `stopped` (we stopped it); `duration_ms`, `bytes`, event counts `added`/`modified`/`deleted`/`bookmarks`/`errors`, `last_rv`, `decode_ms` |
+| `rt.source.backoff` | after waiting between cycles | `delay_ms` planned, `waited_ms`, `woke` (`timer`, `connection_changed`), `reason`, `error` |
+| `rt.source.wait` | stopped retrying until the connection changes | `state` (`FORBIDDEN`, `UNSUPPORTED`) |
+
+### Store and scope
+
+| Line | When | Keys |
+|---|---|---|
+| `rt.scope.resolve` | a scope is resolved into Stores (on open, after a 403, after a discovery or permissions refresh) | `cov` (id), `trigger` (`acquire`, `forbidden`, `cluster_info_changed`), the scope, `why` (`cluster_scoped`, `all_namespaces_cluster_wide`, `all_namespaces_access_unknown`, `all_namespaces_one_by_one`, `selected_namespaces`, `namespaces_over_limit_cluster_wide`, `warm_cluster_wide_store`, `no_permitted_namespace`, `not_in_discovery`), `stores`, `filter` (namespaces filtered in the View), `partial`, `state`/`message` (a status instead of Stores, e.g. `UNSUPPORTED unknown resource …` while discovery does not know the kind), `changed`, `resolve_ms` |
+| `rt.store.acquire` | a reference is taken | `refs` after, `fresh` (new Store), `warm` (reused from its grace period), `idle_ms`, `state`, `records` |
+| `rt.store.release` | a reference is dropped | `refs` after, `grace_s` |
+| `rt.store.expire`, `rt.store.evict` | grace ended; evicted past `max_idle` warm Stores | `idle_ms`; `reason` |
+| `rt.store.shutdown` | Store stopped | `records`, `bytes`, `lifetime_ms` |
+| `rt.store.status` | every status the Store publishes (SYNCING progress at most once a second) | `from`, `to`, `message`, `synced`, `records`, `in_state_ms` |
+| `rt.store.ingest` | per second or per 4096 jobs while ingesting, and at a snapshot's end | committer `passes`, `jobs`, `upserts`, `deletes`, `unchanged` (same resourceVersion, not recommitted), `changes` committed; worker `objects`, `bytes` (stored JSON), `prep_ms` (strip and serialise), `project_ms` (whole projection incl. plugin layer), `enrich_ms` (Go enrichers), `cells_ms` (expressions); committer `recompute_ms` (column-set catch-up), `commit_ms` (under the index lock), `dispatch_wait_ms` (waiting for listeners: slow Views); `secret_values` (Secret data/stringData values blanked, a count), `records`, `snapshot` (inside an open snapshot), `interval_ms` |
+| `rt.proj.missing` | with an ingest line, per cell id whose expression found no value | `cell`, `count` (objects), `example` (namespace/name of one), `error` |
+| `rt.store.synced` | a snapshot is committed: every object is in the index | the ingest totals of the snapshot, `removed` (deleted by the diff), `unchanged` (incl. relisted objects not even queued), `first_commit_ms` (snapshot start to the first committed record), `total_ms` |
+| `rt.store.budget` | each memory budget decision | `action`: `evict`, `rows_only`, `refuse`, `restore_objects`, `retry_refused`; `bytes`, `object_bytes`, `used`, `limit` |
+| `rt.load` | **one line per completed load, to read at a glance** | `kind`, `context`, `scope`, `strategy`, `items` received, `records` kept, `bytes` received, `total_ms` (wall, snapshot start to committed), `network_ms` (TTFB plus body reads), `decode_ms` (CPU), `enrich_project_ms` (CPU), `commit_ms`, `sink_wait_ms`, `first_commit_ms`, `requests`, `store` |
+
+### Views (`fam=`)
+
+| Line | When | Keys |
+|---|---|---|
+| `rt.view.family` | a family (scope and sort) is created | scope, `sort`, `descending`, `sort_cell` |
+| `rt.view.acquire` | a Session takes a View | `member` (normalised filter), `new_member`, `warm` (was in its grace), `refs`, `family_refs`, `built`, `state` |
+| `rt.view.release`, `rt.view.drop`, `rt.view.family.close` | references dropped, member dropped, family closed | `refs`, `family_closed` |
+| `rt.view.bind` | the family (re)subscribes to its Stores | `rebind`, `stores`, `records` in the snapshot, `cov_filter`, `cov_state`, `partial`, `subscribe_ms` |
+| `rt.view.rebuild` | a full rebuild (`cause`: `bind`, `bulk` burst) | `rows`, `members`, `facets`, `sort_pending`, `collect_ms`, `sort_ms`, `filter_ms` (every member's filter), `facets_ms`, `total_ms` |
+| `rt.view.member.build` | a new filter on an existing family (typing in search) | `rows`, `scanned`, `from_base`, `cel_pending`, `build_ms` |
+| `rt.view.steps` | per second while changes arrive | `steps`, `batches`, `changes`, `applied` (one by one), `bulk_rebuilds`, `recounts`, `apply_ms`, `bulk_ms`, `build_members_ms`, `publish_ms`, `step_ms`, `notified` (members told), `rows` |
+| `rt.view.resync` | queued changes overflowed; full re-read | `reason` |
+| `rt.view.facets` | a facets request | `requests`, `computed` (tables built now), `facets_ms` |
+
+A sort change is a new family (`rt.view.family`, `rt.view.bind`, `rt.view.rebuild`); a filter change is `rt.view.member.build`.
+
+### Session (`session=`, `view=`)
+
+| Line | When | Keys |
+|---|---|---|
+| `rt.session.open`, `rt.session.close` | Session after Welcome; Session ended | `label`, `credit`, `peer`, `hello_ms`; `duration_ms`, `views_opened`, `data_msgs`, `data_bytes`, `control_msgs`, `stalls`, `stall_ms`, `error` |
+| `rt.session.view.open`, `rt.session.view.update` | OpenView, UpdateView | `rev`, `context`, `gvr`, `namespaces`, `field_selector`, `sort`, `descending`, `terms` (`name:x`, `-label:k=v`), `cel`, `columns`, window `offset`/`limit`/`anchored`, `acquire_ms` |
+| `rt.session.view.refused` | OpenView failed | `error` |
+| `rt.session.view.status` | each ViewStatus sent | `state`, `message`, `synced`, `progress_only`, `since_open_ms` |
+| `rt.session.view.first_window`, `rt.session.view.first_rows` | first WindowState of the revision; first with a non-zero total | `total`, `rows`, `offset`, `state` (last status sent), `since_open_ms` |
+| `rt.session.view.live` | first LIVE (or PARTIAL, POLLING) of the revision | `since_open_ms`, `first_window_ms`, `first_rows_ms` (`-1` = not yet), and the totals below |
+| `rt.session.view.close` | view closed (also at Session end) | `open_ms`, `live`, `live_ms`, totals |
+| `rt.session.credit` | at most once a second after stalls | `stalls` (flushes stopped by credit), `stall_ms`, `stall_max_ms`, `in_flight_bytes`, `credit` |
+| `rt.session.heartbeat.miss`, `rt.session.heartbeat.timeout` | a ping interval without client messages; the Session ends | `silent_ms` |
+| `rt.session.topic.overflow` | a topic subscription overflowed (events dropped) | `sub` |
+
+View totals: `marks` (change notifications), `set_windows`, `windows` sent, `unchanged` (computed, nothing visible changed: coalesced), `rows_sent`, `bytes`, `reads`/`read_ms`/`read_max_ms` (View.Window calls), `waits`/`wait_ms`/`wait_max_ms` (from a change to its WindowState leaving: tick coalescing plus waiting for credit), `statuses`, `progress_statuses`.
+
+### Frontend (`source=frontend`, `session`, `view`, `rev`, `context`, `gvr`, `namespaces`, `since_open_ms` on the page's clock)
+
+Sent only when Welcome lists the feature `debug_log`, which the server adds while it logs at debug level.
+
+| Line | When | Keys |
+|---|---|---|
+| `rt.fe.session.welcome`, `rt.fe.session.end`, `rt.fe.session.reconnect` | Session reached Welcome; ended; reconnecting | `connect_ms`, `subscriptions`; `was_live`, `code`, `error`, `duration_ms`; `attempt`, `delay_ms` |
+| `rt.fe.view.first_window` | first WindowState applied | `total` |
+| `rt.fe.view.first_rows` | first rows on screen | `applied_ms`, `painted_ms` (after the next animation frame) |
+| `rt.fe.view.display` | what the list shows changed | `shown`: `status` (a blocking status such as Unsupported or Forbidden, text in `label`/`message`), `skeleton`, `empty` (the "No resources found" text), `rows`; `label` (status chip), `message`, `phase`, `prev`, `prev_visible_ms` (how long the previous display was on screen) |
+| `rt.fe.view.live` | first live phase of the revision | `phase`, totals |
+| `rt.fe.view.end` | view closed or its query changed | `reason`, `live_ms`, totals |
+
+Frontend totals: `updates` (WindowStates applied), `loading_updates` (before live), `disturbed`/`loading_disturbed` (updates that changed the visible rows' positions), `inserted_above` (new rows that landed above or between rows that stayed on screen), `moved` (rows that stayed on screen at a different position), `replaced` (updates after which none of the rows on screen before was still on screen), `displays`, and the milestones `first_window_ms`, `first_rows_ms`, `painted_ms` (`-1` = not reached).

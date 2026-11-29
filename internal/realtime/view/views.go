@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Vilsol/slox"
+
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -40,6 +42,10 @@ type Views struct {
 	// running counts family goroutines, including those of families already
 	// closed and still finishing a step.
 	running sync.WaitGroup
+
+	// Debug logging is on (section 21).
+	dbg     bool
+	nextFam atomic.Uint64
 }
 
 var _ realtime.Views = (*Views)(nil)
@@ -66,7 +72,7 @@ func NewWithOptions(ctx context.Context, stores realtime.Stores, proj realtime.P
 	if opts.MaxIdle <= 0 {
 		opts.MaxIdle = DefaultMaxIdle
 	}
-	return &Views{ctx: ctx, stores: stores, proj: proj, opts: opts, families: map[string]*family{}}
+	return &Views{ctx: ctx, stores: stores, proj: proj, opts: opts, families: map[string]*family{}, dbg: realtime.DebugEnabled(ctx)}
 }
 
 // Close stops every family, including those still referenced, and waits for
@@ -131,7 +137,7 @@ func (v *Views) Acquire(ctx context.Context, q realtime.Query) (realtime.View, f
 		fam := v.families[fkey]
 		if fam != nil {
 			if m := fam.members[mkey]; m != nil {
-				return v.take(fam, m)
+				return v.take(ctx, fam, m, false)
 			}
 		}
 		v.mu.Unlock()
@@ -160,22 +166,30 @@ func (v *Views) Acquire(ctx context.Context, q realtime.Query) (realtime.View, f
 		if v.families[fkey] == fam && fam.members[mkey] == nil {
 			fam.members[mkey] = m
 			fam.publishMembers()
-			return v.take(fam, m)
+			return v.take(ctx, fam, m, true)
 		}
 		v.mu.Unlock()
 		m.release()
 	}
 }
 
-// take adds a reference to m. Views.mu held; take unlocks it.
-func (v *Views) take(fam *family, m *member) (realtime.View, func(), error) {
+// take adds a reference to m. Views.mu held; take unlocks it. ctx carries
+// the logger of the caller (a Session's ids), fresh says m is new.
+func (v *Views) take(ctx context.Context, fam *family, m *member, fresh bool) (realtime.View, func(), error) {
 	m.refs++
 	fam.refs++
+	warm := m.idle != nil
 	if m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
 	}
+	refs, famRefs := m.refs, fam.refs
 	v.mu.Unlock()
+	if fam.d != nil {
+		st := m.Status()
+		slox.Debug(ctx, "rt.view.acquire", "fam", fam.d.id, "member", m.key, "new_member", fresh, "warm", warm, "refs", refs,
+			"family_refs", famRefs, "built", m.Version() > 0, "state", realtime.StateName(st.State))
+	}
 	fam.poke()
 	var once sync.Once
 	return m, func() { once.Do(func() { v.release(fam, m) }) }, nil
@@ -185,6 +199,10 @@ func (v *Views) release(fam *family, m *member) {
 	v.mu.Lock()
 	m.refs--
 	fam.refs--
+	if fam.d != nil {
+		slox.Debug(v.ctx, "rt.view.release", "fam", fam.d.id, "member", m.key, "refs", m.refs, "family_refs", fam.refs,
+			"grace_s", v.opts.Grace.Seconds())
+	}
 	if m.refs == 0 && v.opts.Grace > 0 && !v.closed && v.families[fam.key] == fam {
 		// Timers are compared by identity, so a release, re-acquire and
 		// release within the grace period keeps the View a full period.
@@ -254,6 +272,9 @@ func (v *Views) drop(fam *family, m *member) {
 		delete(v.families, fam.key)
 	}
 	v.mu.Unlock()
+	if fam.d != nil {
+		slox.Debug(v.ctx, "rt.view.drop", "fam", fam.d.id, "member", m.key, "family_closed", closeFamily)
+	}
 	m.release()
 	if closeFamily {
 		fam.close()
@@ -305,6 +326,9 @@ type family struct {
 	sortCheck bool
 	bound     bool
 
+	// Debug logging only; nil otherwise.
+	d *famDiag
+
 	// mu guards what readers see. Only the family goroutine writes it, and
 	// it reads without the lock.
 	mu          sync.RWMutex
@@ -326,6 +350,11 @@ func (v *Views) newFamily(ctx context.Context, scope realtime.Scope, sort realti
 		rebind: true, scoped: map[string]*realtime.Record{},
 	}
 	f.list.Store(&[]*member{})
+	if v.dbg {
+		f.d = &famDiag{id: v.nextFam.Add(1), lastLine: time.Now()}
+		slox.Debug(ctx, "rt.view.family", "fam", f.d.id, "context", scope.Context, "gvr", scope.GVR, "namespaces", scope.Namespaces,
+			"field_selector", scope.FieldSelector, "sort", sort.ColumnID, "descending", sort.Descending, "sort_cell", f.sortID)
+	}
 	if f.sortID != "" {
 		if release, err := v.proj.Require(scope.GVR, []string{f.sortID}); err == nil {
 			f.releaseReq = release
@@ -376,8 +405,16 @@ func (f *family) publishMembers() {
 func (f *family) run() {
 	defer close(f.stopped)
 	for {
+		var flush <-chan time.Time
+		if f.d != nil && f.d.cur.steps > 0 {
+			flush = time.After(stepsEvery)
+		}
 		select {
 		case <-f.done:
+			if f.d != nil {
+				f.flushSteps()
+				f.logf("rt.view.family.close")
+			}
 			for _, c := range f.cancels {
 				c()
 			}
@@ -385,6 +422,9 @@ func (f *family) run() {
 			f.cancelCols()
 			f.discard()
 			return
+		case <-flush:
+			f.flushSteps()
+			continue
 		case <-f.wake:
 		}
 		select {
@@ -446,10 +486,18 @@ func (f *family) sortIsPending(r *realtime.Record) bool {
 }
 
 func (f *family) step() {
+	var t0 time.Time
+	var s stepStats
+	if f.d != nil {
+		t0 = time.Now()
+	}
 	f.pendMu.Lock()
 	batches, rebind, resync := f.pending, f.rebind, f.resync
 	f.pending, f.npending, f.rebind, f.resync = nil, 0, false, false
 	f.pendMu.Unlock()
+	if f.d != nil && resync {
+		f.logf("rt.view.resync", "reason", "pending_changes_over_limit")
+	}
 
 	members := *f.list.Load()
 	cols := f.views.proj.Columns(f.scope.GVR)
@@ -474,20 +522,45 @@ func (f *family) step() {
 				changes = append(changes, b.changes...)
 			}
 		}
+		var t time.Time
+		if f.d != nil {
+			s.batches, s.changes = len(batches), len(changes)
+			t = time.Now()
+		}
 		if len(changes) > max(bulkFloor, len(f.scoped)/8) {
 			f.bulk(changes, members)
+			if f.d != nil {
+				s.bulk, s.bulkTime = 1, time.Since(t)
+			}
 		} else if len(changes) > 0 {
 			f.apply(changes, members)
+			if f.d != nil {
+				s.applied, s.apply = len(changes), time.Since(t)
+			}
 		}
 		if recount {
 			f.recount(members)
+			s.recounts++
 		}
+	}
+	var t time.Time
+	if f.d != nil {
+		t = time.Now()
 	}
 	f.buildNew(members)
 	f.pendMu.Lock()
 	f.limit = max(pendingFloor, len(f.scoped)/20)
 	f.pendMu.Unlock()
-	f.publish(members)
+	if f.d != nil {
+		s.buildNew = time.Since(t)
+		t = time.Now()
+	}
+	s.notified = f.publish(members)
+	if f.d != nil {
+		s.publish = time.Since(t)
+		s.total = time.Since(t0)
+		f.stepDone(s)
+	}
 }
 
 // bulkFloor is the batch size below which changes are always applied one by
@@ -497,6 +570,10 @@ var bulkFloor = 4096
 // bind (re)subscribes to the Coverage's Stores, re-resolving the Coverage
 // when rebind is set, and rebuilds everything from their snapshots.
 func (f *family) bind(rebind bool, members []*member) {
+	var t time.Time
+	if f.d != nil {
+		t = time.Now()
+	}
 	for _, c := range f.cancels {
 		c()
 	}
@@ -529,7 +606,18 @@ func (f *family) bind(rebind bool, members []*member) {
 		}
 	}
 	f.bound = true
-	f.rebuild(scoped, members)
+	var subscribed time.Duration
+	if f.d != nil {
+		subscribed = time.Since(t)
+		keys := make([]string, len(f.stores))
+		for i, st := range f.stores {
+			keys[i] = realtime.LogKey(st.Key())
+		}
+		f.logf("rt.view.bind", "rebind", rebind, "stores", keys, "records", len(scoped), "cov_filter", f.covState.Filter,
+			"cov_state", realtime.StateName(f.covState.Status.State), "partial", f.covState.Partial,
+			"subscribe_ms", realtime.Ms(subscribed))
+	}
+	f.rebuild(scoped, members, "bind")
 }
 
 func setOf(xs []string) map[string]bool {
@@ -541,8 +629,20 @@ func setOf(xs []string) map[string]bool {
 }
 
 // rebuild replaces every order with one computed from scoped, building off
-// the lock and swapping under it.
-func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) {
+// the lock and swapping under it. cause is for the debug log.
+func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member, cause string) {
+	var rs rebuildStats
+	var t0, t time.Time
+	if f.d != nil {
+		t0 = time.Now()
+		t = t0
+	}
+	lap := func(d *time.Duration) {
+		if f.d != nil {
+			now := time.Now()
+			*d, t = now.Sub(t), now
+		}
+	}
 	entries := make([]entry, 0, len(scoped))
 	sortPending := 0
 	for _, r := range scoped {
@@ -551,9 +651,11 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) 
 			sortPending++
 		}
 	}
+	lap(&rs.collect)
 	sortEntries(entries, f.sorter)
 	base := newOrder(f.sorter)
 	base.build(entries)
+	lap(&rs.sort)
 
 	type built struct {
 		idx     *order
@@ -568,6 +670,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) 
 		idx, pending := m.filterFrom(chunks, len(entries))
 		next[m] = built{idx, pending}
 	}
+	lap(&rs.filter)
 
 	f.mu.RLock()
 	keys := slices.Collect(maps.Keys(f.facets.tables))
@@ -576,6 +679,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) 
 	for _, k := range keys {
 		tables[k] = countFacet(k, base)
 	}
+	lap(&rs.facetTime)
 
 	f.mu.Lock()
 	oldBase := f.base
@@ -595,6 +699,11 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, members []*member) 
 		m.built = true
 	}
 	f.mu.Unlock()
+	if f.d != nil {
+		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", len(keys),
+			"sort_pending", sortPending, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
+			"filter_ms", realtime.Ms(rs.filter), "facets_ms", realtime.Ms(rs.facetTime), "total_ms", realtime.Ms(time.Since(t0)))
+	}
 }
 
 // bulk applies a burst too large for one-by-one moves: a fresh scoped map
@@ -613,7 +722,7 @@ func (f *family) bulk(changes []realtime.Change, members []*member) {
 			}
 		}
 	}
-	f.rebuild(scoped, members)
+	f.rebuild(scoped, members, "bulk")
 }
 
 // apply moves each changed Record to its new place in every order.
@@ -741,10 +850,18 @@ func (f *family) buildNew(members []*member) {
 				parent = p.idx
 			}
 		}
+		var t time.Time
+		if f.d != nil {
+			t = time.Now()
+		}
 		idx, pending := m.filterFrom(parent.blocks, parent.Len())
 		f.mu.Lock()
 		m.idx, m.celPending, m.built, m.changed = idx, pending, true, true
 		f.mu.Unlock()
+		if f.d != nil {
+			f.logf("rt.view.member.build", "member", m.key, "rows", idx.Len(), "scanned", parent.Len(), "from_base", parent == f.base,
+				"cel_pending", pending, "build_ms", realtime.Ms(time.Since(t)))
+		}
 	}
 }
 
@@ -769,8 +886,9 @@ func implies(a, b realtime.Filter) bool {
 }
 
 // publish brings statuses and versions up to date and notifies the members
-// whose result or status changed, after releasing the lock.
-func (f *family) publish(members []*member) {
+// whose result or status changed, after releasing the lock. It returns how
+// many it notified.
+func (f *family) publish(members []*member) int {
 	worst := realtime.Status{State: realtime.StateLive}
 	for _, s := range f.stores {
 		ss := s.Status()
@@ -805,6 +923,7 @@ func (f *family) publish(members []*member) {
 	for _, m := range notify {
 		m.subs.notify()
 	}
+	return len(notify)
 }
 
 func (f *family) statusOf(m *member, worst realtime.Status) realtime.Status {

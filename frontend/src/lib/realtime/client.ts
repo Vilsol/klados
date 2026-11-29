@@ -29,6 +29,7 @@ import {
   type WindowSchema,
   type WindowState,
 } from "../../gen/klados/v1/realtime_pb";
+import {diagLog} from "./diag";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -244,6 +245,7 @@ interface Connection {
   maxMessageBytes: number;
   failure: ConnectError | undefined;
   cancelTimer: (() => void) | undefined;
+  openedAt: number;
 }
 
 export class RealtimeClient {
@@ -297,6 +299,18 @@ export class RealtimeClient {
   hasFeature(name: string): boolean {
     return this.welcome?.features.includes(name) ?? false;
   }
+
+  /** The id of the last Session that reached Welcome; "" before. */
+  get sessionId(): string {
+    return this.welcome?.sessionId ?? "";
+  }
+
+  /** The server logs at debug level, so rt.fe.* diagnostics are worth sending (diag.ts). */
+  get debugLog(): boolean {
+    return this.#debugLog;
+  }
+
+  #debugLog = false;
 
   /** Calls listener on every state change; returns an unsubscribe function. */
   onState(listener: (state: ConnectionState) => void): () => void {
@@ -481,8 +495,19 @@ export class RealtimeClient {
   private async run(): Promise<void> {
     let attempt = 0;
     while (!this.closed) {
+      const started = this.scheduler.now();
       const {wasLive, failure} = await this.connectOnce();
       this.failure = failure;
+      if (this.#debugLog) {
+        diagLog("rt.fe.session.end", {
+          session: this.sessionId,
+          was_live: wasLive,
+          code: failure ? Code[failure.code] : "",
+          error: failure?.rawMessage ?? "",
+          duration_ms: Math.round(this.scheduler.now() - started),
+          closed: this.closed,
+        });
+      }
       if (this.closed) {
         return;
       }
@@ -501,8 +526,12 @@ export class RealtimeClient {
       this.setState("reconnecting");
       const base = Math.min(this.backoff.maxMs, this.backoff.initialMs * 2 ** attempt);
       attempt++;
+      const delay = base / 2 + (this.random() * base) / 2;
+      if (this.#debugLog) {
+        diagLog("rt.fe.session.reconnect", {session: this.sessionId, attempt, delay_ms: Math.round(delay)});
+      }
       await new Promise<void>((resolve) => {
-        const cancel = this.scheduler.setTimeout(resolve, base / 2 + (this.random() * base) / 2);
+        const cancel = this.scheduler.setTimeout(resolve, delay);
         this.wakeBackoff = () => {
           cancel();
           resolve();
@@ -525,6 +554,7 @@ export class RealtimeClient {
 
   private async connectOnce(): Promise<{wasLive: boolean; failure: ConnectError | undefined}> {
     const conn: Connection = {
+      openedAt: this.scheduler.now(),
       outbox: new Outbox(),
       abort: new AbortController(),
       live: false,
@@ -609,6 +639,15 @@ export class RealtimeClient {
           : DEFAULT_HEARTBEAT_TIMEOUT_MS;
         this.welcome = welcome;
         this.failure = undefined;
+        this.#debugLog = welcome.features.includes("debug_log");
+        if (this.#debugLog) {
+          diagLog("rt.fe.session.welcome", {
+            session: welcome.sessionId,
+            label: this.opts.label ?? "",
+            connect_ms: Math.round(this.scheduler.now() - conn.openedAt),
+            subscriptions: this.subs.size,
+          });
+        }
         conn.maxMessageBytes = welcome.limits?.maxClientMessageBytes || DEFAULT_MAX_MESSAGE_BYTES;
         this.maxMessageBytes = conn.maxMessageBytes;
         conn.live = true;

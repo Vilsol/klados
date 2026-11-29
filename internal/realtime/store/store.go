@@ -29,6 +29,8 @@ type Store struct {
 	parent *Stores
 	key    realtime.SourceKey
 	ctx    context.Context
+	// Debug logging only; nil otherwise.
+	d *storeDiag
 
 	// Guarded by parent.mu.
 	refs     int
@@ -144,10 +146,17 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		status:    realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
 		listeners: map[int]*listener{},
 	}
+	if parent.dbg {
+		st.d = newStoreDiag(parent.ctx, key, parent.cfg.Workers, parent.cfg.Projector)
+	}
 	st.shards = make([]chan job, parent.cfg.Workers)
 	for i := range st.shards {
 		st.shards[i] = make(chan job, parent.cfg.QueueSize)
-		st.done.Go(func() { st.worker(st.shards[i]) })
+		var ws *workerStats
+		if st.d != nil {
+			ws = st.d.workers[i]
+		}
+		st.done.Go(func() { st.worker(st.shards[i], ws) })
 	}
 	st.done.Go(st.commitLoop)
 	st.done.Go(st.dispatchLoop)
@@ -263,7 +272,7 @@ func (st *Store) wait(done chan struct{}) {
 	}
 }
 
-func (st *Store) worker(in chan job) {
+func (st *Store) worker(in chan job, ws *workerStats) {
 	intern := newInterner()
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
@@ -277,7 +286,7 @@ func (st *Store) worker(in chan job) {
 		}
 		switch j.kind {
 		case jobUpsert:
-			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern)
+			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern, ws)
 			j.obj = nil
 		case jobReproject:
 			j.rec = st.reprojected(j.base, j.full, intern)
@@ -323,10 +332,13 @@ type tx struct {
 	st    *Store
 	after []func()
 	delta int64
+	// For the debug log.
+	changes, unchanged int
 }
 
 func (t *tx) change(old, new *realtime.Record) {
 	st := t.st
+	t.changes++
 	st.open = append(st.open, realtime.Change{Old: old, New: new})
 	t.delta += estimate(new) - estimate(old)
 	if old != nil {
@@ -342,6 +354,13 @@ func (t *tx) setStatus(s realtime.Status) {
 	st.finalizeLocked()
 	if s.Since.IsZero() {
 		s.Since = time.Now()
+	}
+	if d := st.d; d != nil {
+		prev, records := st.status, len(st.byUID)
+		t.after = append(t.after, func() {
+			slox.Debug(d.ctx, "rt.store.status", "store", d.store, "from", realtime.StateName(prev.State), "to", realtime.StateName(s.State),
+				"message", s.Message, "synced", s.Synced, "records", records, "in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
+		})
 	}
 	st.status = s
 	st.seq++
@@ -398,10 +417,14 @@ func (st *Store) commitLoop() {
 	intern := newInterner()
 	pending := make([]job, 0, maxBatch)
 	open := false
+	d := st.d
 	for {
-		var tick <-chan time.Time
+		var tick, flush <-chan time.Time
 		if open {
 			tick = time.After(openDelay)
+		}
+		if d != nil && d.cur.jobs > 0 {
+			flush = time.After(ingestEvery)
 		}
 		pending = pending[:0]
 		select {
@@ -409,6 +432,9 @@ func (st *Store) commitLoop() {
 			pending = append(pending, j)
 		case <-st.wake:
 		case <-tick:
+		case <-flush:
+			d.flush(st.Len())
+			continue
 		case <-st.quit:
 			return
 		}
@@ -420,6 +446,10 @@ func (st *Store) commitLoop() {
 			default:
 				break drain
 			}
+		}
+		var t0 time.Time
+		if d != nil {
+			t0 = time.Now()
 		}
 		// The column-set check runs here, in the single committer and before
 		// the index lock, so a worker that raced a set change cannot win
@@ -442,6 +472,19 @@ func (st *Store) commitLoop() {
 				cols = proj.Columns(gvr)
 			}
 		}
+		var p ingest
+		if d != nil {
+			p = ingest{passes: 1, jobs: len(pending), recompute: time.Since(t0)}
+			for i := range pending {
+				switch pending[i].kind {
+				case jobUpsert:
+					p.upserts++
+				case jobDelete:
+					p.deletes++
+				}
+			}
+			t0 = time.Now()
+		}
 		t := &tx{st: st}
 		st.mu.Lock()
 		for i := range pending {
@@ -455,7 +498,12 @@ func (st *Store) commitLoop() {
 		st.ready = nil
 		open = len(st.open) > 0
 		st.bytes += t.delta
+		records := len(st.byUID)
 		st.mu.Unlock()
+		if d != nil {
+			p.apply, p.changes, p.unchanged = time.Since(t0), t.changes, t.unchanged
+			t0 = time.Now()
+		}
 		if t.delta != 0 {
 			st.parent.budget.add(t.delta)
 		}
@@ -464,6 +512,13 @@ func (st *Store) commitLoop() {
 			case st.events <- e:
 			case <-st.quit:
 				return
+			}
+		}
+		if d != nil {
+			p.dispatchWait = time.Since(t0)
+			d.pass(p)
+			if d.due() {
+				d.flush(records)
 			}
 		}
 		for _, fn := range t.after {
@@ -478,6 +533,7 @@ func (st *Store) apply(t *tx, j *job) {
 		rec := j.rec
 		cur := st.byUID[rec.UID]
 		if cur != nil && rec.ResourceVersion != "" && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
+			t.unchanged++
 			return
 		}
 		t.install(cur, rec)
@@ -605,6 +661,10 @@ func (st *Store) shutdown() {
 	st.srcMu.Unlock()
 	st.done.Wait()
 	st.mu.Lock()
+	if d := st.d; d != nil {
+		slox.Debug(d.ctx, "rt.store.shutdown", "store", d.store, "records", len(st.byUID), "bytes", st.bytes,
+			"lifetime_ms", realtime.Ms(time.Since(st.created)))
+	}
 	freed := st.bytes
 	st.bytes, st.objBytes = 0, 0
 	st.mu.Unlock()

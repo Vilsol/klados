@@ -17,6 +17,8 @@ type sink struct {
 
 	mu   sync.Mutex
 	open bool
+	// Unchanged objects of the open snapshot not even queued (debug log).
+	skipped int
 	// seen holds the UIDs upserted since BeginReplace. It is owned by the
 	// Source side and handed to the committer at EndReplace.
 	seen map[string]struct{}
@@ -34,6 +36,19 @@ func (s *sink) BeginReplace() {
 	}
 	s.open = true
 	s.seen = make(map[string]struct{}, max(64, s.st.Len()))
+	if d := s.st.d; d != nil {
+		s.skipped = 0
+		d.beginLoad()
+	}
+}
+
+// ReportLoad takes the Source's totals for the debug log's load summary.
+func (s *sink) ReportLoad(l realtime.LoadStats) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := s.st.d; d != nil && !s.stale() {
+		d.reportSource(l)
+	}
 }
 
 func (s *sink) Upsert(obj *unstructured.Unstructured) {
@@ -55,6 +70,9 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	// for objects that raced through.
 	if rv := obj.GetResourceVersion(); rv != "" {
 		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
+			if s.open && st.d != nil {
+				s.skipped++
+			}
 			return
 		}
 	}
@@ -79,15 +97,21 @@ func (s *sink) EndReplace(string) {
 	if s.stale() || !s.open {
 		return
 	}
-	seen := s.seen
+	seen, skipped := s.seen, s.skipped
 	s.open, s.seen = false, nil
 	st := s.st
 	st.barrier(func(t *tx) {
 		st.relistPending.Store(false)
+		removed := 0
 		for uid, rec := range st.byUID {
 			if _, ok := seen[uid]; !ok {
 				t.remove(rec)
+				removed++
 			}
+		}
+		if d := st.d; d != nil {
+			records := len(st.byUID)
+			t.after = append(t.after, func() { d.endLoad(st.key, records, removed, skipped) })
 		}
 	})
 }

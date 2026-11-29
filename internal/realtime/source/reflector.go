@@ -83,8 +83,9 @@ func NewFactory(conn Connector, opts Options, virtual map[string]realtime.Source
 func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 	g := &guard{inner: sink}
 	defer g.close()
+	d := newDiag(ctx, r.key)
 	h := &health{sink: g, interval: r.opts.ProgressInterval}
-	lw := &listerWatcher{r: r, h: h, sink: g}
+	lw := &listerWatcher{r: r, h: h, sink: g, d: d}
 	watchBackoff := r.opts.Backoff
 	refl := cache.NewReflectorWithOptions(lw, nil, lw.store(), cache.ReflectorOptions{
 		Name:            fmt.Sprintf("klados %s/%s/%s", r.key.Context, r.key.GVR, r.key.Namespace),
@@ -92,6 +93,11 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 		Backoff:         &watchBackoff,
 	})
 	backoff := r.opts.Backoff
+	if d != nil {
+		slox.Debug(ctx, "rt.source.run", "store", d.store, "watchlist", r.opts.WatchList, "page_size", r.opts.PageSize)
+		defer func() { slox.Debug(ctx, "rt.source.stop", "store", d.store, "since_start_ms", d.sinceStart()) }()
+	}
+	reason := "start"
 	for {
 		changed := r.conn.Changed(r.key.Context)
 		// A cycle runs on the connection it started with: a disconnect, a
@@ -107,6 +113,10 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			}
 		}()
 		start := time.Now()
+		if d != nil {
+			d.cycles++
+			slox.Debug(ctx, "rt.source.cycle", "store", d.store, "cycle", d.cycles, "reason", reason, "since_start_ms", d.sinceStart())
+		}
 		h.cycle()
 		lw.reset()
 		err := refl.ListAndWatchWithContext(cycle)
@@ -115,15 +125,25 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			r.poll(cycle, lw, h)
 		}
 		endCycle()
+		if d != nil {
+			slox.Debug(ctx, "rt.source.cycle.end", "store", d.store, "cycle", d.cycles, "duration_ms", realtime.Ms(time.Since(start)),
+				"error", failure, "poll_only", pollOnly, "connection_changed", closed(changed), "cancelled", ctx.Err() != nil)
+		}
 		if ctx.Err() != nil {
 			return
 		}
 		if closed(changed) {
 			backoff = r.opts.Backoff
+			reason = "connection_changed"
 			continue
 		}
 		if pollOnly {
+			reason = "poll"
 			continue
+		}
+		reason = "retry"
+		if failure != nil {
+			reason = "retry_after_error"
 		}
 		if time.Since(start) >= r.opts.ResetAfter {
 			backoff = r.opts.Backoff
@@ -137,28 +157,35 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			// Not retried on a timer (section 5.5): only a reconnect, or the
 			// Store restarting the Source after a permissions refresh.
 			h.set(realtime.StateForbidden, message(failure))
+			d.waitForChange(realtime.StateForbidden)
 			select {
 			case <-ctx.Done():
 				return
 			case <-changed:
 			}
+			reason = "connection_changed_after_forbidden"
 			continue
 		case unsupported(failure):
 			h.set(realtime.StateUnsupported, message(failure))
+			d.waitForChange(realtime.StateUnsupported)
 			select {
 			case <-ctx.Done():
 				return
 			case <-changed:
 			}
+			reason = "connection_changed_after_unsupported"
 			continue
 		case apierrors.IsResourceExpired(failure) || apierrors.IsGone(failure):
 			// The history moved past the watch: an ordinary relist, not an error.
 			h.set(realtime.StateRelisting, "")
+			reason = "expired"
 		default:
 			h.set(realtime.StateError, message(failure))
 			slox.Warn(ctx, "realtime source: list and watch failed", "key", r.key, "error", failure)
 		}
 		delay := backoff.Step()
+		waited := time.Now()
+		woke := "timer"
 		t := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -166,9 +193,14 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			return
 		case <-wake:
 			backoff = r.opts.Backoff
+			woke = "connection_changed"
 		case <-t.C:
 		}
 		t.Stop()
+		if d != nil {
+			slox.Debug(ctx, "rt.source.backoff", "store", d.store, "delay_ms", realtime.Ms(delay), "waited_ms", realtime.Ms(time.Since(waited)),
+				"woke", woke, "reason", reason, "error", failure)
+		}
 	}
 }
 
@@ -263,6 +295,14 @@ func (g *guard) EndReplace(rv string) {
 	defer g.mu.Unlock()
 	if !g.closed {
 		g.inner.EndReplace(rv)
+	}
+}
+
+func (g *guard) ReportLoad(s realtime.LoadStats) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if lr, ok := g.inner.(realtime.LoadReporter); ok && !g.closed {
+		lr.ReportLoad(s)
 	}
 }
 
@@ -368,6 +408,8 @@ type listerWatcher struct {
 	r    *Reflector
 	h    *health
 	sink *guard
+	// Debug logging only; nil otherwise.
+	d *diag
 
 	mu       sync.Mutex
 	lastErr  error
@@ -423,8 +465,28 @@ func (h *health) isLive() bool {
 }
 
 func (lw *listerWatcher) upsert(u *unstructured.Unstructured) {
+	if lw.d == nil {
+		lw.sink.Upsert(u)
+		lw.h.upserted()
+		return
+	}
+	ns, name := u.GetNamespace(), u.GetName()
+	t := time.Now()
 	lw.sink.Upsert(u)
+	lw.d.upserted(ns, name, time.Since(t))
 	lw.h.upserted()
+}
+
+// listPage is api.List, measured into a page line while debug logging is on.
+func (lw *listerWatcher) listPage(ctx context.Context, api API, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
+	if lw.d == nil {
+		return api.List(ctx, opts, each)
+	}
+	st := &reqStats{}
+	t := time.Now()
+	meta, err := api.List(withReqStats(ctx, st), opts, each)
+	lw.d.pageDone(st, st.ttfb, time.Since(t), meta.Continue != "", meta.RemainingItemCount, meta.ResourceVersion, err)
+	return meta, err
 }
 
 func (lw *listerWatcher) List(opts metav1.ListOptions) (runtime.Object, error) {
@@ -449,8 +511,11 @@ func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 	if opts.Continue == "" {
 		lw.sink.BeginReplace()
 		lw.h.begin()
+		if lw.d != nil {
+			lw.d.begin("paged", opts.ResourceVersion, string(opts.ResourceVersionMatch), opts.Limit)
+		}
 	}
-	meta, err := api.List(ctx, opts, func(u *unstructured.Unstructured) {
+	meta, err := lw.listPage(ctx, api, opts, func(u *unstructured.Unstructured) {
 		if ctx.Err() == nil {
 			lw.upsert(u)
 		}
@@ -472,12 +537,24 @@ func (lw *listerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListO
 		lw.fail(err)
 		return nil, err
 	}
-	if opts.SendInitialEvents != nil && *opts.SendInitialEvents {
+	initial := opts.SendInitialEvents != nil && *opts.SendInitialEvents
+	if initial {
 		lw.sink.BeginReplace()
 		lw.h.begin()
+		if lw.d != nil {
+			lw.d.begin("watchlist", opts.ResourceVersion, string(opts.ResourceVersionMatch), 0)
+		}
+	}
+	var st *reqStats
+	if lw.d != nil {
+		st = &reqStats{}
+		ctx = withReqStats(ctx, st)
 	}
 	w, err := api.Watch(ctx, opts)
 	if err != nil {
+		if lw.d != nil {
+			lw.d.watchFailed(st, st.ttfb, opts.ResourceVersion, initial, err)
+		}
 		lw.fail(err)
 		// The reflector retries these itself without ending the cycle, so
 		// they surface here or not at all.
@@ -488,7 +565,11 @@ func (lw *listerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListO
 	}
 	lw.succeed()
 	lw.h.recovered()
-	return observe(w, lw), nil
+	var wd *watchDiag
+	if lw.d != nil {
+		wd = lw.d.watchStarted(st, st.ttfb, opts.ResourceVersion, initial, opts.TimeoutSeconds, opts.AllowWatchBookmarks)
+	}
+	return observe(w, lw, wd), nil
 }
 
 // listAll lists every page into one snapshot (polling).
@@ -500,9 +581,12 @@ func (lw *listerWatcher) listAll(ctx context.Context) error {
 	lw.sink.BeginReplace()
 	lw.h.begin()
 	opts := metav1.ListOptions{Limit: lw.r.opts.PageSize}
+	if lw.d != nil {
+		lw.d.begin("poll", "", "", opts.Limit)
+	}
 	rv := ""
 	for {
-		meta, err := api.List(ctx, opts, lw.upsert)
+		meta, err := lw.listPage(ctx, api, opts, lw.upsert)
 		if err != nil {
 			return err
 		}
@@ -510,6 +594,7 @@ func (lw *listerWatcher) listAll(ctx context.Context) error {
 			rv = meta.ResourceVersion
 		}
 		if meta.Continue == "" {
+			lw.reportLoad(rv)
 			lw.sink.EndReplace(rv)
 			return nil
 		}
@@ -563,7 +648,18 @@ func (s *reflectorStore) Delete(obj any) error {
 	return nil
 }
 
+// reportLoad ends the snapshot's debug totals and hands them to the Sink.
+func (lw *listerWatcher) reportLoad(rv string) {
+	if lw.d == nil {
+		return
+	}
+	if load, ok := lw.d.end(rv); ok {
+		lw.sink.ReportLoad(load)
+	}
+}
+
 func (s *reflectorStore) Replace(_ []any, resourceVersion string) error {
+	s.lw.reportLoad(resourceVersion)
 	s.lw.sink.EndReplace(resourceVersion)
 	s.lw.h.live()
 	return nil
@@ -590,13 +686,18 @@ type observedWatch struct {
 	once  sync.Once
 }
 
-func observe(w watch.Interface, lw *listerWatcher) watch.Interface {
+func observe(w watch.Interface, lw *listerWatcher, wd *watchDiag) watch.Interface {
 	o := &observedWatch{inner: w, out: make(chan watch.Event), done: make(chan struct{})}
 	go func() {
 		defer close(o.out)
+		reason := "closed"
+		if wd != nil {
+			defer func() { wd.end(reason) }()
+		}
 		for {
 			select {
 			case <-o.done:
+				reason = "stopped"
 				return
 			case e, ok := <-w.ResultChan():
 				if !ok {
@@ -605,9 +706,13 @@ func observe(w watch.Interface, lw *listerWatcher) watch.Interface {
 				if e.Type == watch.Error {
 					lw.fail(apierrors.FromObject(e.Object))
 				}
+				if wd != nil {
+					wd.event(e)
+				}
 				select {
 				case o.out <- e:
 				case <-o.done:
+					reason = "stopped"
 					return
 				}
 			}

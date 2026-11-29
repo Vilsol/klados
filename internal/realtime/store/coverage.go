@@ -6,6 +6,9 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
+
+	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -16,6 +19,8 @@ type resolution struct {
 	filter  []string
 	partial string
 	status  realtime.Status
+	// Which rule of the policy decided, for the debug log; not compared.
+	why string
 }
 
 func (r resolution) equal(o resolution) bool {
@@ -33,10 +38,10 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 	}
 	namespaced, known := s.cfg.Info.Namespaced(sc.Context, sc.GVR)
 	if !known {
-		return resolution{status: realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}}
+		return resolution{status: realtime.Status{State: realtime.StateUnsupported, Message: "unknown resource " + sc.GVR}, why: "not_in_discovery"}
 	}
 	if !namespaced {
-		return resolution{keys: []realtime.SourceKey{key("")}}
+		return resolution{keys: []realtime.SourceKey{key("")}, why: "cluster_scoped"}
 	}
 	access := s.cfg.Info.ListAccess(sc.Context, sc.GVR)
 	cg := contextGVR{sc.Context, sc.GVR}
@@ -56,11 +61,15 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 	}
 
 	if len(sc.Namespaces) > 0 && sc.FieldSelector == "" && clusterWide && s.Lookup(key("")) != nil {
-		return resolution{keys: []realtime.SourceKey{key("")}, filter: sc.Namespaces}
+		return resolution{keys: []realtime.SourceKey{key("")}, filter: sc.Namespaces, why: "warm_cluster_wide_store"}
 	}
 	if len(sc.Namespaces) == 0 {
 		if clusterWide {
-			return resolution{keys: []realtime.SourceKey{key("")}}
+			why := "all_namespaces_cluster_wide"
+			if !access.Known {
+				why = "all_namespaces_access_unknown"
+			}
+			return resolution{keys: []realtime.SourceKey{key("")}, why: why}
 		}
 		var allowed []string
 		for _, ns := range access.Namespaces {
@@ -71,9 +80,9 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 		slices.Sort(allowed)
 		allowed = slices.Compact(allowed)
 		if len(allowed) == 0 {
-			return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " cluster-wide or in any known namespace"}}
+			return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " cluster-wide or in any known namespace"}, why: "no_permitted_namespace"}
 		}
-		r := resolution{partial: fmt.Sprintf("Showing %d namespaces (no cluster-wide list permission)", len(allowed))}
+		r := resolution{partial: fmt.Sprintf("Showing %d namespaces (no cluster-wide list permission)", len(allowed)), why: "all_namespaces_one_by_one"}
 		if len(allowed) > realtime.MaxNamespacedStores {
 			r.partial = fmt.Sprintf("Showing %d of the %d namespaces you may list (no cluster-wide list permission; at most %d are listed one by one)",
 				realtime.MaxNamespacedStores, len(allowed), realtime.MaxNamespacedStores)
@@ -84,7 +93,7 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 		}
 		return r
 	}
-	var r resolution
+	r := resolution{why: "selected_namespaces"}
 	var allowed []string
 	for _, ns := range sc.Namespaces {
 		if permitted(ns) {
@@ -95,10 +104,10 @@ func (s *Stores) resolveScope(sc realtime.Scope) resolution {
 		r.partial = fmt.Sprintf("Showing %d of %d selected namespaces (no list permission for the others)", len(allowed), len(sc.Namespaces))
 	}
 	if len(allowed) == 0 {
-		return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " in the selected namespaces"}}
+		return resolution{status: realtime.Status{State: realtime.StateForbidden, Message: "No permission to list " + sc.GVR + " in the selected namespaces"}, why: "no_permitted_namespace"}
 	}
 	if len(allowed) > realtime.NamespacedSourceLimit && clusterWide {
-		r.keys, r.filter = []realtime.SourceKey{key("")}, allowed
+		r.keys, r.filter, r.why = []realtime.SourceKey{key("")}, allowed, "namespaces_over_limit_cluster_wide"
 		return r
 	}
 	if len(allowed) > realtime.MaxNamespacedStores {
@@ -131,6 +140,7 @@ type coverage struct {
 	parent *Stores
 	scope  realtime.Scope
 	subs   fanout[struct{}]
+	id     uint64
 
 	// resolveMu serialises resolutions so an older answer never replaces a
 	// newer one.
@@ -146,16 +156,32 @@ type coverage struct {
 
 var _ realtime.Coverage = (*coverage)(nil)
 
-func (c *coverage) resolve() {
+// resolve applies the policy again; ctx carries the logger, trigger says
+// why for the debug log.
+func (c *coverage) resolve(ctx context.Context, trigger string) {
 	c.resolveMu.Lock()
+	var t time.Time
+	if c.parent.dbg {
+		t = time.Now()
+	}
 	r := c.parent.resolveScope(c.scope)
 	c.mu.Lock()
-	if c.closed || (c.resolved && r.equal(c.res)) {
-		c.mu.Unlock()
+	unchanged := c.closed || (c.resolved && r.equal(c.res))
+	c.mu.Unlock()
+	if c.parent.dbg {
+		keys := make([]string, len(r.keys))
+		for i, k := range r.keys {
+			keys[i] = realtime.LogKey(k)
+		}
+		slox.Debug(ctx, "rt.scope.resolve", "cov", c.id, "trigger", trigger, "context", c.scope.Context, "gvr", c.scope.GVR,
+			"namespaces", c.scope.Namespaces, "field_selector", c.scope.FieldSelector, "why", r.why, "stores", keys,
+			"filter", r.filter, "partial", r.partial, "state", realtime.StateName(r.status.State), "message", r.status.Message,
+			"changed", !unchanged, "resolve_ms", realtime.Ms(time.Since(t)))
+	}
+	if unchanged {
 		c.resolveMu.Unlock()
 		return
 	}
-	c.mu.Unlock()
 	// Make before break: the new Stores are referenced before the old ones
 	// are released, so a Store both answers use keeps running.
 	stores := make([]realtime.Store, 0, len(r.keys))

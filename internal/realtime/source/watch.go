@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -25,7 +26,9 @@ import (
 // *unstructured.Unstructured with int64 and float64 numbers, Error events as
 // *metav1.Status. The stream ends at EOF, at a frame that does not decode
 // (after an Error event saying so), or on Stop.
-func decodeWatch(ctx context.Context, body io.ReadCloser) watch.Interface {
+//
+// st, when set (debug logging), collects split and decode times.
+func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats) watch.Interface {
 	ctx, cancel := context.WithCancel(ctx)
 	w := &streamWatch{out: make(chan watch.Event), cancel: cancel}
 	type frame struct {
@@ -43,7 +46,14 @@ func decodeWatch(ctx context.Context, body io.ReadCloser) watch.Interface {
 	for range decodeWorkers {
 		workers.Go(func() {
 			for f := range frames {
-				f.done <- decodeEvent(f.raw)
+				if st == nil {
+					f.done <- decodeEvent(f.raw)
+					continue
+				}
+				t := time.Now()
+				ev := decodeEvent(f.raw)
+				st.decodeNs.Add(int64(time.Since(t)))
+				f.done <- ev
 			}
 		})
 	}
@@ -53,7 +63,15 @@ func decodeWatch(ctx context.Context, body io.ReadCloser) watch.Interface {
 		dec := json.NewDecoder(bufio.NewReaderSize(body, 64<<10))
 		for {
 			var raw json.RawMessage
-			if err := dec.Decode(&raw); err != nil {
+			var err error
+			if st != nil {
+				t, read := time.Now(), st.readNs.Load()
+				err = dec.Decode(&raw)
+				st.splitNs.Add(int64(time.Since(t)) - (st.readNs.Load() - read))
+			} else {
+				err = dec.Decode(&raw)
+			}
+			if err != nil {
 				// A connection that broke, between frames or inside one, ends
 				// the stream quietly, as client-go's StreamWatcher does: the
 				// reflector then resumes from the last resourceVersion

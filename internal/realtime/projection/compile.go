@@ -195,7 +195,7 @@ const (
 	logCost
 )
 
-func (e *evaluator) eval(obj map[string]any, l *logOnce) realtime.Cell {
+func (e *evaluator) eval(obj map[string]any, l *evalLog) realtime.Cell {
 	if e.fixed != nil {
 		return *e.fixed
 	}
@@ -209,7 +209,7 @@ func (e *evaluator) eval(obj map[string]any, l *logOnce) realtime.Cell {
 	return e.fromCEL(val, l)
 }
 
-func (e *evaluator) walk(obj map[string]any, l *logOnce) realtime.Cell {
+func (e *evaluator) walk(obj map[string]any, l *evalLog) realtime.Cell {
 	var cur any = obj
 	for _, seg := range e.path {
 		m, ok := cur.(map[string]any)
@@ -221,6 +221,9 @@ func (e *evaluator) walk(obj map[string]any, l *logOnce) realtime.Cell {
 		}
 		v, ok := m[seg]
 		if !ok {
+			if !l.wants(e, logMissing) {
+				return e.noValue()
+			}
 			return e.failed(errors.New("no such key: "+seg), l)
 		}
 		cur = v
@@ -228,15 +231,12 @@ func (e *evaluator) walk(obj map[string]any, l *logOnce) realtime.Cell {
 	return e.fromNative(cur, l)
 }
 
-func (e *evaluator) failed(err error, l *logOnce) realtime.Cell {
+func (e *evaluator) failed(err error, l *evalLog) realtime.Cell {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "no such key") || strings.Contains(msg, "no such attribute"):
 		l.log(e, logMissing, msg)
-		if e.kind == kindAction {
-			return realtime.BoolCell(false)
-		}
-		return realtime.Cell{}
+		return e.noValue()
 	case strings.Contains(msg, "cost limit"):
 		l.log(e, logCost, msg)
 	default:
@@ -248,7 +248,15 @@ func (e *evaluator) failed(err error, l *logOnce) realtime.Cell {
 	return realtime.StateCell(realtime.CellError)
 }
 
-func (e *evaluator) fromNative(v any, l *logOnce) realtime.Cell {
+// noValue is the cell of an expression that found no value.
+func (e *evaluator) noValue() realtime.Cell {
+	if e.kind == kindAction {
+		return realtime.BoolCell(false)
+	}
+	return realtime.Cell{}
+}
+
+func (e *evaluator) fromNative(v any, l *evalLog) realtime.Cell {
 	if e.kind == kindAction {
 		return realtime.BoolCell(v == true)
 	}
@@ -285,7 +293,7 @@ func (e *evaluator) str(s string) realtime.Cell {
 	return realtime.StringCell(s)
 }
 
-func (e *evaluator) fromCEL(val ref.Val, l *logOnce) realtime.Cell {
+func (e *evaluator) fromCEL(val ref.Val, l *evalLog) realtime.Cell {
 	if opt, ok := val.(*types.Optional); ok {
 		if !opt.HasValue() {
 			return e.fromNative(nil, l)
