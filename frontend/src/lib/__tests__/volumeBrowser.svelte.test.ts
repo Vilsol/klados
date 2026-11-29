@@ -1,4 +1,9 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
+import {Code, ConnectError} from "@connectrpc/connect";
+import {errorFromJson} from "@connectrpc/connect/protocol-connect";
+import {create, toBinary} from "@bufbuild/protobuf";
+import {base64Encode} from "@bufbuild/protobuf/wire";
+import {VolumeBrowserCollisionSchema} from "../../gen/klados/v1/volumebrowser_pb";
 
 const spawnMock = vi.fn();
 const replaceMock = vi.fn();
@@ -41,6 +46,20 @@ vi.mock("$lib/stores/preferences.svelte", () => ({
 
 import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
 
+// Decoded from the wire body the way the Connect transport decodes it.
+function collisionError(existingPodName: string, existingId: string): ConnectError {
+  const value = toBinary(VolumeBrowserCollisionSchema, create(VolumeBrowserCollisionSchema, {existingPodName, existingId}));
+  return errorFromJson(
+    {
+      code: "already_exists",
+      message: "collision",
+      details: [{type: VolumeBrowserCollisionSchema.typeName, value: base64Encode(value, "std_raw")}],
+    },
+    undefined,
+    new ConnectError("", Code.Unknown),
+  );
+}
+
 describe("volumeBrowserStore.spawn", () => {
   beforeEach(() => {
     spawnMock.mockReset();
@@ -70,7 +89,7 @@ describe("volumeBrowserStore.spawn", () => {
   });
 
   it("collision → Replace path", async () => {
-    spawnMock.mockRejectedValueOnce({existingPodName: "pvc-browser-old", existingId: "old-id", error: "collision"});
+    spawnMock.mockRejectedValueOnce(collisionError("pvc-browser-old", "old-id"));
     replaceMock.mockResolvedValue({id: "new-id", namespace: "ns1", podName: "pvc-browser-new"});
 
     const p = volumeBrowserStore.spawn("ctx", "ns1", "data-pvc");
@@ -88,7 +107,7 @@ describe("volumeBrowserStore.spawn", () => {
   });
 
   it("collision → cancel path", async () => {
-    spawnMock.mockRejectedValueOnce({existingPodName: "p", existingId: "id", error: "collision"});
+    spawnMock.mockRejectedValueOnce(collisionError("p", "id"));
     const p = volumeBrowserStore.spawn("ctx", "ns1", "data-pvc");
     await Promise.resolve();
     await Promise.resolve();
@@ -99,7 +118,7 @@ describe("volumeBrowserStore.spawn", () => {
   });
 
   it("collision → attach path uses existing pod without calling Replace", async () => {
-    spawnMock.mockRejectedValueOnce({existingPodName: "existing-pod", existingId: "ex-id", error: "collision"});
+    spawnMock.mockRejectedValueOnce(collisionError("existing-pod", "ex-id"));
     const p = volumeBrowserStore.spawn("ctx", "ns1", "data-pvc");
     await Promise.resolve();
     await Promise.resolve();

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/services"
@@ -25,13 +26,19 @@ func decodeSpawnRequest(data []byte) (services.SpawnRequestDTO, error) {
 	return req, err
 }
 
-// spawnError preserves the structured CollisionError fields the frontend
-// inspects, riding them in the connect error details message.
+// spawnError carries a CollisionError as a VolumeBrowserCollision detail so
+// the frontend can offer to attach to or replace the existing pod.
 func spawnError(err error) error {
 	var collision *services.CollisionError
 	if errors.As(err, &collision) {
-		detail, _ := json.Marshal(collision)
-		return connect.NewError(connect.CodeAlreadyExists, string(detail))
+		detail, detailErr := connectproto.NewErrorDetail(&kladosv1.VolumeBrowserCollision{
+			ExistingPodName: collision.ExistingPodName,
+			ExistingId:      collision.ExistingID,
+		})
+		if detailErr != nil {
+			return connect.NewError(connect.CodeInternal, detailErr.Error()).WithCause(detailErr)
+		}
+		return connect.NewError(connect.CodeAlreadyExists, collision.Error()).WithCause(err).WithDetail(detail)
 	}
 	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 }

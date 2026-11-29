@@ -19,7 +19,6 @@ import (
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
 )
 
@@ -269,16 +268,6 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 			})
 		}
 	})
-}
-
-func TestSpawnErrorCarriesCollisionAsMessage(t *testing.T) {
-	collision := &services.CollisionError{ExistingPodName: "pod-1", ExistingID: "id-1"}
-	cerr, ok := errors.AsType[*connect.Error](spawnError(fmt.Errorf("spawn: %w", collision)))
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, connect.CodeAlreadyExists, cerr.Code())
-	want, err := json.Marshal(collision)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, string(want), cerr.Message())
 }
 
 func TestConnectSubscribeDeliversEvents(t *testing.T) {
