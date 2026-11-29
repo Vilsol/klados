@@ -307,9 +307,24 @@ describe("ViewList", () => {
     await env.session.waitFor("getFacets");
     const req = env.session.of("getFacets")[0];
     expect(req?.facets[0]).toMatchObject({kind: FacetRequest_Kind.NAMESPACE, prefix: "kube"});
+
+    // Keystrokes while a request runs: only the latest goes out, after it.
+    for (const v of ["ns:kube-", "ns:kube-s"]) {
+      input.value = v;
+      await fireEvent.input(input);
+    }
+    await flush(env.scheduler);
+    expect(env.session.of("getFacets")).toHaveLength(1);
+    env.session.send({case: "facets", value: {requestId: req?.requestId ?? 0, last: true, results: [{kind: FacetRequest_Kind.NAMESPACE}]}});
+    await env.session.waitFor("getFacets", 2);
+    await flush(env.scheduler);
+    expect(env.session.of("getFacets")).toHaveLength(2);
+    const latest = env.session.of("getFacets")[1];
+    expect(latest?.facets[0]?.prefix).toBe("kube-s");
+
     env.session.send({
       case: "facets",
-      value: {requestId: req?.requestId ?? 0, last: true, results: [{kind: FacetRequest_Kind.NAMESPACE, values: [{value: "kube-system", count: 41}]}]},
+      value: {requestId: latest?.requestId ?? 0, last: true, results: [{kind: FacetRequest_Kind.NAMESPACE, values: [{value: "kube-system", count: 41}]}]},
     });
     await flush(env.scheduler);
     expect(env.container.textContent).toContain("kube-system");

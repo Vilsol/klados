@@ -270,13 +270,31 @@
     });
   }
 
+  // One facet request in flight: the Session caps requests and has no cancel, so keystrokes
+  // that are superseded while one runs never go out.
+  let facetSeq = 0;
+  let facetInFlight: Promise<unknown> | undefined;
+
   async function suggest(value: string): Promise<Suggestion[]> {
     const req = suggestionRequest(value);
+    const seq = ++facetSeq;
     if ("static" in req) {
       return req.static;
     }
-    const [result] = await store.facets([req.facet]);
-    return facetSuggestions(result);
+    while (facetInFlight) {
+      await facetInFlight.catch(() => undefined);
+      if (seq !== facetSeq) {
+        return [];
+      }
+    }
+    const pending = store.facets([req.facet]);
+    facetInFlight = pending;
+    try {
+      const [result] = await pending;
+      return facetSuggestions(result);
+    } finally {
+      facetInFlight = undefined;
+    }
   }
 
   function requestDelete(row: Row) {
