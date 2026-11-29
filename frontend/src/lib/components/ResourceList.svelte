@@ -22,6 +22,7 @@
   import {itemToYaml} from "$lib/utils/yamlClipboard";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
   import DataTable, {type DataTableColumn} from "./DataTable.svelte";
+  import {rowActionsTrack} from "./rowActions";
   import SmartSearch from "./SmartSearch.svelte";
   import SavedFilterDropdown from "./SavedFilterDropdown.svelte";
   import {filterItems} from "$lib/search/filter";
@@ -383,6 +384,10 @@
 
   const prefixGridCols = $derived(canMutate ? ["36px"] : []);
 
+  const actionCount = $derived(
+    rowActions ? filtered.reduce((n, item) => Math.max(n, rowActions(item).length), 0) : canMutate ? 1 : 0,
+  );
+
   const suffixGridCols = $derived.by(() => {
     const parts: string[] = [];
     for (const _ of pluginColumns) {
@@ -391,7 +396,7 @@
     for (const _ of sparklineColumns) {
       parts.push("80px");
     }
-    parts.push("36px");
+    parts.push(rowActionsTrack(actionCount));
     return parts;
   });
 </script>
