@@ -1,3 +1,4 @@
+import {getContext, setContext} from "svelte";
 import {httpUrl, serverOrigin} from "../transport/base";
 import {RealtimeClient} from "./client";
 import {createRealtimeTransport} from "./transport";
@@ -15,4 +16,16 @@ export function realtimeClient(): RealtimeClient {
     shared.start();
   }
   return shared;
+}
+
+const CLIENT_KEY = Symbol("klados:realtime-client");
+
+/** Makes client the RealtimeClient of every component below the caller (tests inject a scripted one). */
+export function provideClient(client: RealtimeClient): void {
+  setContext(CLIENT_KEY, client);
+}
+
+/** The client a component above provided, else this window's. Call during component init. */
+export function contextClient(): RealtimeClient {
+  return getContext<RealtimeClient | undefined>(CLIENT_KEY) ?? realtimeClient();
 }
