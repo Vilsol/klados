@@ -14,7 +14,7 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Name", Expr: "metadata.name", RenderType: RenderText},
 			{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText, Width: 150},
 			{Name: "Ready", Expr: "status.readyDisplay", RenderType: RenderText, Width: 80},
-			{Name: "Containers", Expr: "status.containerCount", RenderType: RenderContainers, Width: 140},
+			{Name: "Containers", Expr: "status.containerCount", RenderType: RenderContainers, Width: 140, Inputs: map[string]string{"squares": "status.containerSquares"}},
 			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},
@@ -748,6 +748,26 @@ var builtinDescriptors = []*Descriptor{
 
 func BuiltinDescriptors() []*Descriptor {
 	return builtinDescriptors
+}
+
+// ControlledByColumn is the controller owner reference as a JSON cell
+// ({apiVersion, kind, name, uid}, null without a controller), sorted by
+// kind/name. Every kind has it, as the frontend's list does today; it is not
+// part of any descriptor's Columns so the descriptors it serves stay as they
+// are. controllerRef is a function of the projection's CEL environment.
+var ControlledByColumn = Column{
+	Name:       "Controlled By",
+	Expr:       "controllerRef(metadata)",
+	SortExpr:   "cel.bind(r, controllerRef(metadata), r == null ? null : dyn(r.kind + '/' + r.name))",
+	RenderType: RenderControlledBy,
+}
+
+// FallbackColumns are the columns of a kind without a descriptor, as the
+// frontend's fallback descriptor has them.
+var FallbackColumns = []Column{
+	{Name: "Name", Expr: "metadata.name", RenderType: RenderText},
+	{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText},
+	{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 }
 
 func RegisterBuiltin(reg *Registry, enricherReg *EnricherRegistry, drainSvc enrichers.DrainStateProvider) error {

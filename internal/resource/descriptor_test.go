@@ -224,3 +224,38 @@ func TestRegistry_Register_OverviewField_CEL_Error(t *testing.T) {
 	err = reg.Register(d)
 	testza.AssertNotNil(t, err)
 }
+
+func TestColumnID(t *testing.T) {
+	testza.AssertEqual(t, "Ready", resource.Column{Name: "Ready"}.ColumnID())
+	testza.AssertEqual(t, "ready", resource.Column{ID: "ready", Name: "Ready"}.ColumnID())
+}
+
+func TestColumn_NewFieldsAreOmittedWhenEmpty(t *testing.T) {
+	raw, err := json.Marshal(resource.Column{Name: "Name", Expr: "metadata.name", RenderType: resource.RenderText})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"name":"Name","expr":"metadata.name","renderType":"text"}`, string(raw))
+}
+
+func TestRegistry_Validate_SortExprAndInputs(t *testing.T) {
+	reg, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	ok := &resource.Descriptor{Version: "v1", Resource: "things", Columns: []resource.Column{
+		{Name: "A", Expr: "spec.a", SortExpr: "int(spec.a)", Inputs: map[string]string{"raw": "spec"}},
+	}}
+	testza.AssertNoError(t, reg.Validate(ok))
+	badSort := &resource.Descriptor{Version: "v1", Resource: "things", Columns: []resource.Column{{Name: "A", Expr: "spec.a", SortExpr: "spec.("}}}
+	testza.AssertNotNil(t, reg.Validate(badSort))
+	badInput := &resource.Descriptor{Version: "v1", Resource: "things", Columns: []resource.Column{{Name: "A", Expr: "spec.a", Inputs: map[string]string{"x": "spec.("}}}}
+	testza.AssertNotNil(t, reg.Validate(badInput))
+}
+
+func TestBuiltinColumnIDsAreUnique(t *testing.T) {
+	for _, d := range resource.BuiltinDescriptors() {
+		seen := map[string]bool{resource.ControlledByColumn.ColumnID(): true}
+		for _, c := range d.Columns {
+			id := c.ColumnID()
+			testza.AssertFalse(t, seen[id], d.GVR()+" "+id)
+			seen[id] = true
+		}
+	}
+}

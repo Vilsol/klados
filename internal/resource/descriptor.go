@@ -14,7 +14,8 @@ const (
 	RenderBadge      RenderType = "badge"
 	RenderAge        RenderType = "age"
 	RenderProgress   RenderType = "progress"
-	RenderContainers RenderType = "containers"
+	RenderContainers   RenderType = "containers"
+	RenderControlledBy RenderType = "controlledBy"
 )
 
 type AlignType string
@@ -26,12 +27,29 @@ const (
 )
 
 type Column struct {
+	// ID is what views, sorts and column preferences reference; empty means
+	// Name (see ColumnID).
+	ID         string     `json:"id,omitempty"`
 	Name       string     `json:"name"`
 	Expr       string     `json:"expr"`
 	RenderType RenderType `json:"renderType"`
 	Width      int        `json:"width,omitempty"`
 	Align      AlignType  `json:"align,omitempty"`
 	Hidden     bool       `json:"hidden,omitempty"`
+	// SortExpr orders the column by another expression than the one shown;
+	// empty sorts by Expr.
+	SortExpr string `json:"sortExpr,omitempty"`
+	// Inputs are extra named expressions the renderer receives next to the
+	// value, as cells "<id>:<name>".
+	Inputs map[string]string `json:"inputs,omitempty"`
+}
+
+// ColumnID returns the column's stable id: ID, or Name when ID is empty.
+func (c Column) ColumnID() string {
+	if c.ID != "" {
+		return c.ID
+	}
+	return c.Name
 }
 
 type OverviewField struct {
@@ -105,17 +123,8 @@ func NewRegistry() (*Registry, error) {
 }
 
 func (r *Registry) Register(d *Descriptor) error {
-	for _, col := range d.Columns {
-		_, issues := r.celEnv.Parse(col.Expr)
-		if issues != nil && issues.Err() != nil {
-			return fmt.Errorf("column %q expr %q: %w", col.Name, col.Expr, issues.Err())
-		}
-	}
-	for _, f := range d.OverviewFields {
-		_, issues := r.celEnv.Parse(f.Expr)
-		if issues != nil && issues.Err() != nil {
-			return fmt.Errorf("overview field %q expr %q: %w", f.Label, f.Expr, issues.Err())
-		}
+	if err := r.Validate(d); err != nil {
+		return err
 	}
 	if !d.Available {
 		d.Available = true
@@ -150,16 +159,32 @@ func (r *Registry) IsAvailable(gvr string) bool {
 // Validate checks all CEL expressions in d without storing it.
 func (r *Registry) Validate(d *Descriptor) error {
 	for _, col := range d.Columns {
-		_, issues := r.celEnv.Parse(col.Expr)
-		if issues != nil && issues.Err() != nil {
-			return fmt.Errorf("column %q expr %q: %w", col.Name, col.Expr, issues.Err())
+		if err := r.parse(col.Expr); err != nil {
+			return fmt.Errorf("column %q expr %q: %w", col.Name, col.Expr, err)
+		}
+		if col.SortExpr != "" {
+			if err := r.parse(col.SortExpr); err != nil {
+				return fmt.Errorf("column %q sortExpr %q: %w", col.Name, col.SortExpr, err)
+			}
+		}
+		for name, expr := range col.Inputs {
+			if err := r.parse(expr); err != nil {
+				return fmt.Errorf("column %q input %q expr %q: %w", col.Name, name, expr, err)
+			}
 		}
 	}
 	for _, f := range d.OverviewFields {
-		_, issues := r.celEnv.Parse(f.Expr)
-		if issues != nil && issues.Err() != nil {
-			return fmt.Errorf("overview field %q expr %q: %w", f.Label, f.Expr, issues.Err())
+		if err := r.parse(f.Expr); err != nil {
+			return fmt.Errorf("overview field %q expr %q: %w", f.Label, f.Expr, err)
 		}
+	}
+	return nil
+}
+
+func (r *Registry) parse(expr string) error {
+	_, issues := r.celEnv.Parse(expr)
+	if issues != nil && issues.Err() != nil {
+		return issues.Err()
 	}
 	return nil
 }
