@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/watch"
@@ -104,13 +105,37 @@ func (c *Cluster) listPage(q query, opts metav1.ListOptions) ([]byte, error) {
 		b = append(b, '"')
 	}
 	b = append(b, `},"items":[`...)
-	for i, o := range objs {
-		if i > 0 {
+	n := 0
+	for _, o := range objs {
+		mark := len(b)
+		if n > 0 {
 			b = append(b, ',')
 		}
+		at := len(b)
 		b = c.render(b, o)
+		if !q.labelsMatch(b[at:]) {
+			b = b[:mark]
+			continue
+		}
+		n++
 	}
 	return append(b, "]}"...), nil
+}
+
+// labelsMatch reports whether a rendered object carries the query's labels.
+func (q query) labelsMatch(rendered []byte) bool {
+	if q.labels == nil || q.labels.Empty() {
+		return true
+	}
+	var o struct {
+		Metadata struct {
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+	if utiljson.Unmarshal(rendered, &o) != nil {
+		return false
+	}
+	return q.labels.Matches(labels.Set(o.Metadata.Labels))
 }
 
 func (a api) List(_ context.Context, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {

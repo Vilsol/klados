@@ -13,6 +13,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 
@@ -160,6 +161,9 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		fields = strings.Trim(fields+",metadata.name="+name, ",")
 	}
 	query, err := c.newQuery(k.gvr, namespace, fields)
+	if err == nil {
+		query.labels, err = labels.Parse(q.Get("labelSelector"))
+	}
 	if err != nil {
 		writeStatus(w, apierrors.NewBadRequest(err.Error()))
 		return
@@ -273,7 +277,11 @@ func (c *Cluster) serveWatch(w http.ResponseWriter, r *http.Request, q query) {
 		buf = append(buf[:0], `{"type":"`...)
 		buf = append(buf, typ...)
 		buf = append(buf, `","object":`...)
+		at := len(buf)
 		buf = c.render(buf, o)
+		if !q.labelsMatch(buf[at:]) {
+			continue
+		}
 		buf = append(buf, "}\n"...)
 		if _, err := out.Write(buf); err != nil {
 			return
