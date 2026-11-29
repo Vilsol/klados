@@ -1,8 +1,9 @@
 // Package realtime holds the contracts between the parts of the realtime
 // list engine (docs/REALTIME_REDESIGN.md):
 //
-//	Source --(Sink)--> Store --(StoreListener)--> View --> Session --> client
-//	                     \--------------------------> ObjectWatch --/
+//	Source --(Sink)--> Store --(StoreListener)--> View --------> Session --> client
+//	                   |   \------------------------> ObjectWatch --/
+//	                   Projector (cells, per object at ingest)
 //
 // Sources and Stores are built in internal/realtime/source and
 // internal/realtime/store, projection and Views in internal/realtime/projection
@@ -97,6 +98,26 @@ type Store interface {
 	// does. The snapshot is in no particular order; the caller owns the
 	// slice.
 	Subscribe(l StoreListener) (snapshot []*Record, cancel func())
+	// Reproject recomputes the cells of uids from their stored objects, for
+	// enrichers that read state outside the object (section 6.3). Unknown
+	// UIDs are ignored; a rows-only Store recomputes on the next update.
+	Reproject(uids []string)
+}
+
+// Projector turns objects into cells (section 6): Go enrichers, then CEL.
+// The projection package implements it; Stores call it from their ingest
+// workers, concurrently, for different objects.
+type Projector interface {
+	// Columns returns gvr's current column set. Every call returns the same
+	// *ColumnSet until the set changes.
+	Columns(gvr string) *ColumnSet
+	// Project returns one Cell per cols.IDs entry, in order. It may mutate
+	// obj (enrichers write into it), so a Store serialises the stored bytes
+	// before calling it; those bytes stay free of enricher output.
+	Project(gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
+	// OnColumnsChanged calls fn with the GVR whose column set changed; the
+	// Store for it then backfills (section 6.3). fn must not block.
+	OnColumnsChanged(fn func(gvr string)) (cancel func())
 }
 
 // StoreListener receives a Store's commits in commit order. Both methods run
