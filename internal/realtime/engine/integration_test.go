@@ -245,3 +245,34 @@ func TestObjectWatchThroughTheSession(t *testing.T) {
 		return o.GetExists() && o.GetUid() == s.cluster.UID(synthetic.GVRPods, 8)
 	})
 }
+
+func TestPluginObjectStreamThroughTheSession(t *testing.T) {
+	s := newStack(t, small())
+	c := s.dial(true, 0)
+	realtimetest.Eventually(t, "welcome", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.welcome != nil
+	})
+	c.mu.Lock()
+	testza.AssertTrue(t, slices.Contains(c.welcome.GetFeatures(), "object_stream"))
+	c.mu.Unlock()
+
+	c.watchObjects(1, synthetic.GVRConfigMaps, "")
+	c.waitStream(1, "the snapshot", func(st *objectStream) bool { return st.snapshotEnd && len(st.objects) == 20 })
+	uid := s.cluster.UID(synthetic.GVRConfigMaps, 3)
+	testza.AssertNoError(t, s.cluster.Update(synthetic.GVRConfigMaps, 3))
+	c.waitStream(1, "a change", func(st *objectStream) bool {
+		last := st.events[len(st.events)-1]
+		return last.GetType() == kladosv1.ObjectEvent_TYPE_MODIFIED && last.GetUid() == uid && len(last.GetObjectJson()) > 0
+	})
+	testza.AssertNoError(t, s.cluster.Delete(synthetic.GVRConfigMaps, 3))
+	c.waitStream(1, "a deletion", func(st *objectStream) bool { return len(st.objects) == 19 && st.objects[uid] == nil })
+
+	c.watchObjects(2, synthetic.GVRPods, "")
+	c.waitStream(2, "pods are over the cap", func(st *objectStream) bool {
+		return st.err != nil && st.err.GetCode() == kladosv1.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED
+	})
+	c.watchObjects(3, synthetic.GVRPods, s.cluster.Namespace(synthetic.GVRPods, 0))
+	c.waitStream(3, "one namespace fits", func(st *objectStream) bool { return st.snapshotEnd && len(st.objects) == 30 })
+}

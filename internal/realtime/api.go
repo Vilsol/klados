@@ -73,4 +73,6 @@ type Backend struct {
 	Views   Views
 	Objects Objects
 	Topics  Topics
+	// Optional; Welcome lists "object_stream" when set.
+	ObjectStreams ObjectStreams
 }

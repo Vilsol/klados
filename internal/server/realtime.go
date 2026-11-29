@@ -9,10 +9,12 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/source"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // viewGrace keeps an unused View's index for list, detail, back.
@@ -122,6 +124,29 @@ func userColumns(cols []config.UserColumn) []resource.Column {
 		}
 	}
 	return out
+}
+
+// pluginStreams serves frontend plugins' object streams from the plugin
+// service, which checks the plugin's permission and applies the cap.
+type pluginStreams struct{ svc *services.PluginService }
+
+func (p pluginStreams) Open(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
+	st, err := p.svc.OpenObjectStream(ctx, pluginName, key, notify)
+	if err != nil {
+		return nil, err
+	}
+	return pluginStream{st}, nil
+}
+
+type pluginStream struct{ *plugin.ObjectStream }
+
+func (s pluginStream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
+	events, end, err := s.ObjectStream.Next(max)
+	out := make([]realtime.ObjectEvent, len(events))
+	for i, ev := range events {
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+	}
+	return out, end, err
 }
 
 // hubTopics is the realtime.Topics of the app: the Hub's in-process bus.

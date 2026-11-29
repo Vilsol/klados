@@ -218,6 +218,9 @@ func (s *Server) connectServer() *connect.Server {
 	backend := realtime.Backend{Topics: hubTopics{s.hub}}
 	if s.deps.Realtime != nil {
 		backend = s.deps.Realtime.Backend(backend.Topics)
+		if s.deps.Plugin != nil {
+			backend.ObjectStreams = pluginStreams{s.deps.Plugin}
+		}
 	}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, backend, session.DefaultConfig()))
 	return server

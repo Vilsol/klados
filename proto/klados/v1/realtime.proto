@@ -65,6 +65,9 @@ message ClientMessage {
     GetFacets get_facets = 12;
     Ack ack = 13;
     Pong pong = 14;
+    // Feature "object_stream".
+    WatchObjects watch_objects = 15;
+    UnwatchObjects unwatch_objects = 16;
   }
 }
 
@@ -73,7 +76,7 @@ message ClientMessage {
 // client then drops the Session and reconnects.
 //
 // Credit classes (section 7.5): data messages (WindowState, ObjectState,
-// TopicEvents, KeysPage, ObjectsPage, Facets) consume credit. Control messages
+// TopicEvents, KeysPage, ObjectsPage, Facets, ObjectEvents) consume credit. Control messages
 // (Welcome, ViewStatus, TopicsSubscribed, TopicOverflow, SubError, Ping) do
 // not; each is bounded by rate or by the client's own requests instead.
 message ServerMessage {
@@ -91,6 +94,8 @@ message ServerMessage {
     SubError sub_error = 11;
     Ping ping = 12;
     TopicsSubscribed topics_subscribed = 13;
+    // Feature "object_stream"; a data message.
+    ObjectEvents object_events = 14;
   }
 }
 
@@ -126,8 +131,8 @@ message Welcome {
   // for this long. The client applies the same timeout to server messages.
   google.protobuf.Duration heartbeat_timeout = 5;
   Limits limits = 6;
-  // Additive capabilities beyond protocol_version 1, by name. None are
-  // defined yet; candidates are "object_stream" (question 10) and
+  // Additive capabilities beyond protocol_version 1, by name:
+  // "object_stream" (WatchObjects, question 10). A candidate is
   // "cancel_request".
   repeated string features = 7;
 }
@@ -152,6 +157,10 @@ message Limits {
   uint32 max_fetch_objects = 8;
   // Keys one ResolveKeys may return before failing with RESOURCE_EXHAUSTED.
   uint32 max_resolve_keys = 9;
+  // Feature "object_stream": streams at once, and objects one stream may
+  // cover before it fails with RESOURCE_EXHAUSTED.
+  uint32 max_object_streams = 10;
+  uint32 max_object_stream_objects = 11;
 }
 
 // Acknowledges that every ServerMessage up to and including applied_seq has
@@ -202,6 +211,7 @@ enum SubKind {
   SUB_KIND_TOPICS = 3;
   // ResolveKeys, FetchObjects and GetFacets share one request_id space.
   SUB_KIND_REQUEST = 4;
+  SUB_KIND_OBJECT_STREAM = 5;
 }
 
 enum ErrorCode {
@@ -517,6 +527,50 @@ message WatchObject {
 
 message Unwatch {
   uint32 watch_id = 1;
+}
+
+// Feature "object_stream": a frontend plugin's ctx.k8s.watch (section 9).
+// Every object of one kind in one namespace (empty: all), as a snapshot
+// followed by changes, at most Limits.max_object_stream_objects of them; past
+// that the stream fails with RESOURCE_EXHAUSTED and the plugin should use a
+// view. The server refuses with PERMISSION_DENIED unless plugin holds the
+// watch permission for gvr. Changes are latest-wins per object: an object
+// that changes several times while the client is out of credit is sent
+// once, in its newest state.
+message WatchObjects {
+  uint32 stream_id = 1;
+  string context = 2;
+  string gvr = 3;
+  string namespace = 4;
+  // The plugin the stream is for, whose permissions apply.
+  string plugin = 5;
+}
+
+message UnwatchObjects {
+  uint32 stream_id = 1;
+}
+
+message ObjectEvents {
+  uint32 stream_id = 1;
+  repeated ObjectEvent events = 2;
+  // Set on the message that carries the snapshot's last event (also when the
+  // snapshot is empty); every later event is a change.
+  bool snapshot_end = 3;
+}
+
+message ObjectEvent {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_ADDED = 1;
+    TYPE_MODIFIED = 2;
+    TYPE_DELETED = 3;
+  }
+  Type type = 1;
+  string uid = 2;
+  string namespace = 3;
+  string name = 4;
+  // Stripped object JSON; empty for DELETED and from rows-only Stores.
+  bytes object_json = 5;
 }
 
 // The object's current state; latest wins, like WindowState.

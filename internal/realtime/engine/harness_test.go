@@ -15,6 +15,7 @@ import (
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -62,7 +63,9 @@ func newStack(t *testing.T, cfg synthetic.Config) *stack {
 	cfgSession.Tick = 5 * time.Millisecond
 	cfgSession.MinCredit = 1
 	server := connect.NewServer()
-	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, eng.Backend(nil), cfgSession))
+	backend := eng.Backend(nil)
+	backend.ObjectStreams = testStreams{stores: eng.Stores}
+	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfgSession))
 	return &stack{t: t, cluster: c, eng: eng, server: server}
 }
 
@@ -111,6 +114,8 @@ type client struct {
 	mu       sync.Mutex
 	views    map[uint32]*view
 	objects  map[uint32]*kladosv1.ObjectState
+	streams  map[uint32]*objectStream
+	welcome  *kladosv1.Welcome
 	data     int
 	lastSeq  uint64
 	ended    error
@@ -127,7 +132,7 @@ func (s *stack) dial(ack bool, credit uint64) *client {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, received: make(chan struct{}, 1)}
+	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, streams: map[uint32]*objectStream{}, received: make(chan struct{}, 1)}
 	s.t.Cleanup(c.close)
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: session.ProtocolVersion, CreditBytes: credit}}})
 	go c.read()
@@ -205,7 +210,29 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 	case msg.GetObjectState() != nil:
 		c.data++
 		c.objects[msg.GetObjectState().GetWatchId()] = msg.GetObjectState()
+	case msg.GetWelcome() != nil:
+		c.welcome = msg.GetWelcome()
+	case msg.GetObjectEvents() != nil:
+		c.data++
+		ev := msg.GetObjectEvents()
+		st := c.streams[ev.GetStreamId()]
+		if st == nil {
+			return
+		}
+		st.snapshotEnd = st.snapshotEnd || ev.GetSnapshotEnd()
+		for _, e := range ev.GetEvents() {
+			st.events = append(st.events, e)
+			if e.GetType() == kladosv1.ObjectEvent_TYPE_DELETED {
+				delete(st.objects, e.GetUid())
+			} else {
+				st.objects[e.GetUid()] = e
+			}
+		}
 	case msg.GetSubError() != nil:
+		if st := c.streams[msg.GetSubError().GetId()]; st != nil && msg.GetSubError().GetKind() == kladosv1.SubKind_SUB_KIND_OBJECT_STREAM {
+			st.err = msg.GetSubError()
+			return
+		}
 		c.t.Errorf("sub error %v", msg.GetSubError())
 	}
 }
@@ -327,4 +354,53 @@ func (s *stack) podStore() realtime.Store {
 	}
 	s.t.Cleanup(release)
 	return st
+}
+
+// objectStream is a client's copy of one object stream.
+type objectStream struct {
+	events      []*kladosv1.ObjectEvent
+	objects     map[string]*kladosv1.ObjectEvent
+	snapshotEnd bool
+	err         *kladosv1.SubError
+}
+
+func (c *client) watchObjects(id uint32, gvr, namespace string) {
+	c.mu.Lock()
+	c.streams[id] = &objectStream{objects: map[string]*kladosv1.ObjectEvent{}}
+	c.mu.Unlock()
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObjects{WatchObjects: &kladosv1.WatchObjects{
+		StreamId: id, Context: ctxName, Gvr: gvr, Namespace: namespace, Plugin: "test",
+	}}})
+}
+
+func (c *client) waitStream(id uint32, what string, cond func(*objectStream) bool) {
+	c.t.Helper()
+	realtimetest.Eventually(c.t, what, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return cond(c.streams[id])
+	})
+}
+
+// testStreams is the plugin object stream over the engine's Stores, with
+// a cap of 100 objects and no permission check.
+type testStreams struct{ stores realtime.Stores }
+
+func (s testStreams) Open(ctx context.Context, _ string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
+	st, err := plugin.OpenObjectStream(ctx, s.stores, key, 100, notify)
+	if err != nil {
+		return nil, err
+	}
+	return testStream{st}, nil
+}
+
+type testStream struct{ *plugin.ObjectStream }
+
+func (s testStream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
+	events, end, err := s.ObjectStream.Next(max)
+	out := make([]realtime.ObjectEvent, len(events))
+	for i, ev := range events {
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+	}
+	return out, end, err
 }
