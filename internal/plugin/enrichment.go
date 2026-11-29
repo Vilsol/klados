@@ -295,14 +295,18 @@ func (p *enrichedProjector) OnColumnsChanged(fn func(gvr string)) func() {
 	return p.inner.OnColumnsChanged(fn)
 }
 
-func (p *enrichedProjector) OnReproject(fn func(gvr string, keys []realtime.ObjectKey)) func() {
+// Plugin output is keyed by kind and uid, not by cluster, so a plugin's
+// reprojection is announced for every context ("").
+func (p *enrichedProjector) OnReproject(fn func(contextName, gvr string, keys []realtime.ObjectKey)) func() {
 	a := p.inner.OnReproject(fn)
-	b := p.e.reproject.Subscribe(func(ev reprojectEvent) { fn(ev.gvr, ev.keys) })
+	b := p.e.reproject.Subscribe(func(ev reprojectEvent) { fn("", ev.gvr, ev.keys) })
 	return func() { a(); b() }
 }
 
-func (p *enrichedProjector) Project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
-	return p.e.project(gvr, cols, obj, p.inner.Project)
+func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+		return p.inner.Project(contextName, gvr, cols, obj)
+	})
 }
 
 func (e *Enrichment) project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, inner func(string, *realtime.ColumnSet, *unstructured.Unstructured) []realtime.Cell) []realtime.Cell {
