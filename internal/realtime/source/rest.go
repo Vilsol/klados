@@ -207,36 +207,46 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 	}
 	// Only the split into items is serial; decoding each item into a map
 	// (most of the cost) runs on decodeWorkers goroutines, and each is
-	// called from one goroutine at a time in completion order. Items of one
-	// list are distinct objects, so their order does not matter.
-	raws := make(chan []byte, decodeQueue)
-	objs := make(chan *unstructured.Unstructured, decodeQueue)
+	// called from one goroutine, in the order the items arrived: the split
+	// queues one result slot per item in arrival order and the consumer
+	// waits on the slots in that order, as decodeWatch does for frames.
+	type item struct {
+		raw  []byte
+		done chan *unstructured.Unstructured
+	}
+	raws := make(chan item, decodeQueue)
+	ordered := make(chan chan *unstructured.Unstructured, decodeQueue)
 	var failed atomic.Pointer[error]
 	var workers sync.WaitGroup
 	for range decodeWorkers {
 		workers.Go(func() {
 			var t time.Time
-			for raw := range raws {
+			for it := range raws {
 				if st != nil {
 					t = time.Now()
 				}
 				var m map[string]any
-				err := utiljson.Unmarshal(raw, &m)
+				err := utiljson.Unmarshal(it.raw, &m)
 				if st != nil {
 					st.decodeNs.Add(int64(time.Since(t)))
 				}
 				if err != nil {
 					failed.CompareAndSwap(nil, &err)
+					it.done <- nil
 					continue
 				}
-				objs <- &unstructured.Unstructured{Object: m}
+				it.done <- &unstructured.Unstructured{Object: m}
 			}
 		})
 	}
 	consumed := make(chan struct{})
 	go func() {
 		defer close(consumed)
-		for u := range objs {
+		for done := range ordered {
+			u := <-done
+			if u == nil || failed.Load() != nil {
+				continue
+			}
 			if _, ok := u.Object["apiVersion"]; !ok && *apiVersion != "" {
 				u.Object["apiVersion"] = *apiVersion
 			}
@@ -261,11 +271,13 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 		if scanErr != nil {
 			break
 		}
-		raws <- raw
+		done := make(chan *unstructured.Unstructured, 1)
+		ordered <- done
+		raws <- item{raw: raw, done: done}
 	}
 	close(raws)
+	close(ordered)
 	workers.Wait()
-	close(objs)
 	<-consumed
 	if scanErr != nil {
 		return scanErr

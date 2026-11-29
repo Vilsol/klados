@@ -1,6 +1,7 @@
 package realtimetest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -381,6 +382,67 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			last[c.New.UID] = c.New.Version
 			if c.Old != nil && c.Old.Version >= c.New.Version {
 				t.Fatalf("%s: change from %d to %d", c.New.UID, c.Old.Version, c.New.Version)
+			}
+		}
+	})
+
+	t.Run("commits follow the order of Sink calls", func(t *testing.T) {
+		f := fixture(t)
+		st, _ := f.Acquire(key)
+		rec := NewRecorder(t)
+		_, cancel := st.Subscribe(rec)
+		defer cancel()
+		// UIDs in a scrambled order, so neither UID order nor a hash of it
+		// matches the order of the calls; every tenth object is deleted again
+		// right after its upsert.
+		const n = 2000
+		var want []string
+		f.Push(key, func(s realtime.Sink) {
+			s.BeginReplace()
+			for i := range n {
+				u := fmt.Sprintf("u%04d", (i*7919)%n)
+				s.Upsert(Obj(u, "ns", "n"+u, "1", int64(i)))
+				want = append(want, "+"+u)
+				if i%10 == 9 {
+					s.Delete(u)
+					want = append(want, "-"+u)
+				}
+			}
+			s.EndReplace("1")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+		Eventually(t, "live", func() bool { return rec.LastStatus().State == realtime.StateLive })
+		var got []string
+		for _, c := range rec.Changes() {
+			if c.New != nil {
+				got = append(got, "+"+c.New.UID)
+			} else {
+				got = append(got, "-"+c.Old.UID)
+			}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%d changes, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("change %d is %s, want %s (commits out of Sink order)", i, got[i], want[i])
+			}
+		}
+		snap, cancelSnap := st.Subscribe(NewRecorder(t))
+		cancelSnap()
+		slices.SortFunc(snap, func(a, b *realtime.Record) int { return cmp.Compare(a.Version, b.Version) })
+		var kept []string
+		for _, w := range want {
+			if w[0] == '+' && st.Get(w[1:]) != nil {
+				kept = append(kept, w[1:])
+			}
+		}
+		if len(snap) != len(kept) {
+			t.Fatalf("snapshot of %d, want %d", len(snap), len(kept))
+		}
+		for i, r := range snap {
+			if r.UID != kept[i] {
+				t.Fatalf("snapshot by Version: %d is %s, want %s", i, r.UID, kept[i])
 			}
 		}
 	})

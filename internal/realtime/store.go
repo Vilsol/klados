@@ -29,7 +29,9 @@ type Source interface {
 	// Run fills sink until ctx is cancelled. It reports health through
 	// sink.SetStatus rather than returning errors; it returns only after ctx
 	// is done, and never calls sink after returning. All Sink calls come from
-	// the goroutine running Run.
+	// the goroutine running Run, in the order the data arrived: a list's
+	// items and a watch's events reach Upsert and Delete in the order the
+	// server sent them, however many goroutines decode them.
 	Run(ctx context.Context, sink Sink)
 }
 
@@ -45,6 +47,12 @@ type SourceFactory func(key SourceKey) (Source, error)
 // A snapshot streams: BeginReplace, any number of Upserts, EndReplace. The
 // Store never needs the whole list in memory, and Records upserted during an
 // open snapshot are visible at once (progressive first paint, section 5.1).
+//
+// Order: the Store commits Upserts and Deletes in the order they were called
+// (across objects too, not only per object), and listeners see the changes
+// in that order, batch after batch and within a batch. Together with the
+// Source rule this is arrival order end to end: the first load of a kind
+// appears in the order the server lists it.
 type Sink interface {
 	// BeginReplace opens a snapshot. A BeginReplace while one is open
 	// restarts it.
@@ -201,7 +209,8 @@ type Store interface {
 	// Subscribe registers l and returns the Store's contents at that instant,
 	// atomically: every commit after the snapshot reaches l, none before it
 	// does. The snapshot is in no particular order; the caller owns the
-	// slice.
+	// slice. Versions are taken at commit, so sorting it by Record.Version
+	// gives the order of each Record's commit.
 	Subscribe(l StoreListener) (snapshot []*Record, cancel func())
 }
 
