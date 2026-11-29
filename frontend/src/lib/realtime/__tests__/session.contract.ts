@@ -9,6 +9,7 @@ import {afterEach, describe, expect, inject, it} from "vitest";
 import {type ClientMessage, ClientMessageSchema, RealtimeService, type WindowState} from "../../../gen/klados/v1/realtime_pb";
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
+import {ViewObjects} from "../view-objects.svelte";
 import {ViewStore} from "../view-store.svelte";
 import {type ApplyResult, WindowModel} from "../window-model";
 
@@ -352,5 +353,44 @@ describe("view store contract", () => {
     expect(env.first).toBe(304);
     expect(screen(env.store, env.first)).toEqual(reading);
     expect(env.store.stale).toBe(false);
+  }, 20_000);
+
+  it("freezes a selection with ResolveKeys: a replacement afterwards is a different key, not the frozen one", async () => {
+    await control("rows?gvr=bulk&n=3&version=1");
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    let total = 0;
+    const view = client.openView({gvr: "bulk"}, {limit: 10}, {window: (w) => { total = w.total; }});
+    await until(() => total === 3);
+    const frozen = await client.resolveKeys(view);
+    expect(frozen.map((k) => k.uid)).toEqual(["uid-00000", "uid-00001", "uid-00002"]);
+
+    // uid-00001 goes away and a new object arrives: what runs is still the frozen list.
+    await control("rows?gvr=bulk&n=3&version=2&del=1&insert=1");
+    frames.run();
+    await sleep(100);
+    const now = await client.resolveKeys(view);
+    expect(now.map((k) => k.uid)).toEqual(["ins-00000", "uid-00000", "uid-00002"]);
+    expect(frozen.map((k) => k.uid)).toEqual(["uid-00000", "uid-00001", "uid-00002"]);
+  }, 20_000);
+
+  it("keeps a rows-only ViewObjects (the namespace list, the Related tab) equal to the server's set", async () => {
+    await control("rows?gvr=namespaces&n=2&version=1");
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const list = new ViewObjects({client, objects: false});
+    list.open({context: "", gvr: "namespaces", namespaces: []});
+    const names = () => list.rows.map((r) => r.name);
+    await until(() => names().length === 2);
+    await control("rows?gvr=namespaces&n=3&version=2");
+    frames.run();
+    await until(() => names().length === 3);
+    await control("rows?gvr=namespaces&n=3&version=3&del=0");
+    frames.run();
+    await until(() => names().length === 2);
+    expect(names()).toEqual(["pod-00001", "pod-00002"]);
+    list.close();
   }, 20_000);
 });
