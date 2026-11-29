@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -173,24 +176,63 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 	if d, ok := tok.(json.Delim); !ok || d != '[' {
 		return fmt.Errorf("list items: unexpected %v", tok)
 	}
-	for dec.More() {
-		var m map[string]any
-		if err := dec.Decode(&m); err != nil {
-			return err
+	// Only the split into items is serial; decoding each item into a map
+	// (most of the cost) runs on decodeWorkers goroutines, and each is
+	// called from one goroutine at a time in completion order. Items of one
+	// list are distinct objects, so their order does not matter.
+	raws := make(chan []byte, decodeQueue)
+	objs := make(chan *unstructured.Unstructured, decodeQueue)
+	var failed atomic.Pointer[error]
+	var workers sync.WaitGroup
+	for range decodeWorkers {
+		workers.Go(func() {
+			for raw := range raws {
+				var m map[string]any
+				if err := utiljson.Unmarshal(raw, &m); err != nil {
+					failed.CompareAndSwap(nil, &err)
+					continue
+				}
+				objs <- &unstructured.Unstructured{Object: m}
+			}
+		})
+	}
+	consumed := make(chan struct{})
+	go func() {
+		defer close(consumed)
+		for u := range objs {
+			if _, ok := u.Object["apiVersion"]; !ok && *apiVersion != "" {
+				u.Object["apiVersion"] = *apiVersion
+			}
+			if _, ok := u.Object["kind"]; !ok && *kind != "" {
+				u.Object["kind"] = *kind
+			}
+			each(u)
 		}
-		if err := utiljson.ConvertMapNumbers(m, 0); err != nil {
-			return err
+	}()
+	var scanErr error
+	for dec.More() && failed.Load() == nil {
+		var raw json.RawMessage
+		if scanErr = dec.Decode(&raw); scanErr != nil {
+			break
 		}
-		if _, ok := m["apiVersion"]; !ok && *apiVersion != "" {
-			m["apiVersion"] = *apiVersion
-		}
-		if _, ok := m["kind"]; !ok && *kind != "" {
-			m["kind"] = *kind
-		}
-		each(&unstructured.Unstructured{Object: m})
+		raws <- raw
+	}
+	close(raws)
+	workers.Wait()
+	close(objs)
+	<-consumed
+	if scanErr != nil {
+		return scanErr
+	}
+	if err := failed.Load(); err != nil {
+		return *err
 	}
 	return expectDelim(dec, ']')
 }
+
+var decodeWorkers = max(1, min(runtime.GOMAXPROCS(0)/2, 4))
+
+const decodeQueue = 64
 
 func expectDelim(dec *json.Decoder, want json.Delim) error {
 	tok, err := dec.Token()
