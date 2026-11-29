@@ -139,6 +139,24 @@ describe("ViewList bulk actions and export", () => {
     expect(document.querySelector("[data-bulk-count]")?.textContent).toContain("narrow the filter");
   });
 
+  it("applies a saved filter as server-side filter terms", async () => {
+    const {preferencesStore} = await import("$lib/stores/preferences.svelte");
+    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: {"core.v1.pods": [{name: "frontend", labels: {app: "web"}, search: "api"}]}};
+    const {session, scheduler} = await mount(3);
+    await fireEvent.click(screen.getByTitle("Saved filters"));
+    await fireEvent.click(screen.getByText("frontend"));
+    await flush(scheduler);
+    await session.waitFor("updateView");
+    const terms = session.of("updateView").at(-1)?.query?.filter?.terms;
+    expect(terms).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({field: FilterTerm_Field.LABEL, value: "app=web"}),
+        expect.objectContaining({field: FilterTerm_Field.NAME, value: "api"}),
+      ]),
+    );
+    preferencesStore.prefs = {...preferencesStore.prefs, savedFilters: null};
+  });
+
   it("exports the filtered view's whole query", async () => {
     const exporter = vi.fn().mockResolvedValue(undefined);
     const {session, scheduler, container} = await mount(3, undefined, exporter);
