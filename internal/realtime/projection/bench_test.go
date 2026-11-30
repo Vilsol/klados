@@ -6,6 +6,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -51,5 +52,25 @@ func BenchmarkProjectPod(b *testing.B) {
 				i++
 			}
 		})
+	}
+}
+
+// BenchmarkProjectPodMetadata is BenchmarkProjectPod/enrichers+cells for the
+// pod's metadata object under a first sweep (section 22.6).
+func BenchmarkProjectPodMetadata(b *testing.B) {
+	reg, enr := builtins(b)
+	p := projection.New(context.Background(), projection.Options{Descriptor: descriptorsOf(reg), Enrichers: enr})
+	cols := p.Columns("core.v1.pods")
+	src := benchPod(b)
+	meta := &unstructured.Unstructured{Object: map[string]any{"apiVersion": src.GetAPIVersion(), "kind": src.GetKind(), "metadata": src.Object["metadata"]}}
+	objs := make([]*unstructured.Unstructured, 1024)
+	for i := range objs {
+		objs[i] = meta.DeepCopy()
+	}
+	partial := &realtime.Partial{Upgrades: true}
+	i := 0
+	for b.Loop() {
+		p.Project("", "core.v1.pods", cols, objs[i%len(objs)], partial)
+		i++
 	}
 }
