@@ -1713,10 +1713,10 @@ What changed in this design because of it: the `Fidelity` type, its ordering and
 | Figure | Design | Measured | Gap |
 |---|---|---|---|
 | Metadata sweep wire bytes, pods (100k, gzip) | 25 to 35 % of the full list (22.2) | 13.5 MB, 30 % of 44.7 MB | within |
-| Rows LIVE, metadata first against one full sweep (loopback, not bandwidth-bound) | about 2.4 times sooner from decode CPU (22.2) | 2.24 s against 4.68 s, 2.1 times | 0.3 times short |
-| Details complete with metadata first | full sweep after the metadata one | 6.96 s (single sweep 4.68 s) | +2.3 s, as designed |
-| Extra memory while both sweeps hold the objects, 100k pods | 100 to 200 MB (22.4) | peak heap 1,788 MB against 1,424 MB, +364 MB | **1.8 to 3.6 times the estimate** (peak heap includes garbage) |
-| Heap per object after retirement | at most +20 % against one sweep (22.14) | 7,586 B against 7,137 B, +6.3 % (whole load-test heap; see the correction below the table) | within |
+| Rows LIVE, metadata first against one full sweep (loopback, not bandwidth-bound) | about 2.4 times sooner from decode CPU (22.2) | 2.24 s against 4.68 s, 2.1 times; after the second review round 2.15 and 2.17 s against 4.74 and 4.61 s, 2.2 times | 0.2 times short |
+| Details complete with metadata first | full sweep after the metadata one | 6.96 s (single sweep 4.68 s); after the second review round 6.73 and 6.79 s (single sweep 4.74 and 4.61 s) | +2.1 s, as designed |
+| Extra memory while both sweeps hold the objects, 100k pods | 100 to 200 MB (22.4) | peak heap 1,788 MB against 1,424 MB, +364 MB; after the second review round (a step's entry replaces the first sweep's) 1,496 and 1,454 MB against 1,398 and 1,387 MB, +98 and +67 MB | within (was 1.8 to 3.6 times the estimate) |
+| Heap per object after retirement | at most +20 % against one sweep (22.14) | 7,586 B against 7,137 B, +6.3 %; after the second review round 7,539 and 7,536 B, +5.6 % (whole load-test heap; the Store alone is +24 B, see the correction below the table) | within |
 | First-sweep entries surviving retirement | 0 | 0 dropped, 0 kept, 0 expired; 0 of 100,000 Records not full | within |
 | Secrets list wire bytes (10k Helm at 50 KB, 2k others) | at most 2 % of the full list (22.14); 50 to 75 times less (22.10) | 4.62 MB against 375.6 MB: 1.23 %, 81 times less; 0 payload bytes | within |
 | Secrets list LIVE | well under a second after the first byte (22.10) | 0.11 s | within |
