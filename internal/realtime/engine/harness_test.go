@@ -55,6 +55,7 @@ type stackOptions struct {
 	// Plans of the Stores; nil loads every Store by DefaultPlan.
 	plans     realtime.LoadPlans
 	autoLimit int
+	budget    int64
 }
 
 func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
@@ -79,6 +80,7 @@ func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
 		ViewGrace:  time.Second,
 		Plans:      o.plans,
 		AutoLimit:  o.autoLimit,
+		Budget:     o.budget,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -108,8 +110,11 @@ type view struct {
 	state  kladosv1.SourceState
 	msg    string
 	states []kladosv1.SourceState
-	// Every ViewStatus of the current query, in order.
+	// Every ViewStatus received, in order.
 	statuses []*kladosv1.ViewStatus
+	// Rows of the window with a pending cell when a status ending the
+	// details arrived (proto ViewStatus: never ahead of its rows).
+	doneOverPending int
 }
 
 func (v *view) last() *kladosv1.ViewStatus {
@@ -151,6 +156,8 @@ type client struct {
 	mu      sync.Mutex
 	views   map[uint32]*view
 	objects map[uint32]*kladosv1.ObjectState
+	// Every ObjectState of each watch, in order.
+	objectLog map[uint32][]*kladosv1.ObjectState
 	streams map[uint32]*objectStream
 	fetched []*kladosv1.FetchedObject
 	// Object watch failures are recorded here when set, instead of failing
@@ -173,7 +180,7 @@ func (s *stack) dial(ack bool, credit uint64) *client {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, streams: map[uint32]*objectStream{}, received: make(chan struct{}, 1)}
+	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, objectLog: map[uint32][]*kladosv1.ObjectState{}, streams: map[uint32]*objectStream{}, received: make(chan struct{}, 1)}
 	s.t.Cleanup(c.close)
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: session.ProtocolVersion, CreditBytes: credit}}})
 	go c.read()
@@ -247,11 +254,19 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			return
 		}
 		v.state, v.msg = vs.GetState(), vs.GetMessage()
+		if vs.GetDetailsPending() == 0 && v.last().GetDetailsPending() > 0 && vs.GetQueryRev() == v.rev {
+			for _, id := range v.ids {
+				if r := v.rows[id]; r != nil && slices.ContainsFunc(r.GetCells(), func(c *kladosv1.Cell) bool { return c.GetState() == kladosv1.CellState_CELL_STATE_PENDING }) {
+					v.doneOverPending++
+				}
+			}
+		}
 		v.states = append(v.states, vs.GetState())
 		v.statuses = append(v.statuses, vs)
 	case msg.GetObjectState() != nil:
 		c.data++
 		c.objects[msg.GetObjectState().GetWatchId()] = msg.GetObjectState()
+		c.objectLog[msg.GetObjectState().GetWatchId()] = append(c.objectLog[msg.GetObjectState().GetWatchId()], msg.GetObjectState())
 	case msg.GetWelcome() != nil:
 		c.welcome = msg.GetWelcome()
 	case msg.GetObjectEvents() != nil:

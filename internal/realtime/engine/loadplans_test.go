@@ -123,12 +123,20 @@ type planStack struct {
 
 func newPlanStack(t *testing.T, cfg synthetic.Config, settings config.LoadingSettings, autoLimit int) *planStack {
 	t.Helper()
+	return newPlanStackWith(t, cfg, settings, stackOptions{autoLimit: autoLimit})
+}
+
+// newPlanStackWith takes the descriptors and Plans from newPlanStack, the
+// rest from o.
+func newPlanStackWith(t *testing.T, cfg synthetic.Config, settings config.LoadingSettings, o stackOptions) *planStack {
+	t.Helper()
 	g := newGatedCluster(t, cfg)
 	conn, err := synthetic.HTTPConnector(g.url)
 	testza.AssertNoError(t, err)
 	d := builtinDescriptors()
 	plans := engine.NewPlans(context.Background(), d.get, nil, settings)
-	s := newStackWith(t, conn, stackOptions{descriptors: d, plans: plans, autoLimit: autoLimit})
+	o.descriptors, o.plans = d, plans
+	s := newStackWith(t, conn, o)
 	s.cluster = g.Cluster
 	return &planStack{stack: s, g: g, d: d, plans: plans}
 }
