@@ -40,6 +40,9 @@ type reqStats struct {
 	readNs    atomic.Int64
 	splitNs   atomic.Int64
 	decodeNs  atomic.Int64
+	// For a metadata request: 1 when the server honoured it, 2 when it
+	// answered with full objects; 0 otherwise.
+	partial atomic.Int32
 }
 
 type reqStatsKey struct{}
@@ -288,6 +291,9 @@ func (d *diag) pageDone(st *reqStats, ttfb, total time.Duration, cont bool, rema
 		"sink_ms", realtime.Ms(time.Duration(sink)), "ratelimit_ms", realtime.Ms(st.rateLimit), "total_ms", realtime.Ms(total),
 		"continue", cont, "remaining", rem, "rv", rv,
 		"first", objKey(p.first), "last", objKey(p.prev), "inversions", p.inversions}
+	if p := st.partial.Load(); p != 0 {
+		args = append(args, "partial", p == 1)
+	}
 	if err != nil {
 		args = append(args, "error", err)
 	}

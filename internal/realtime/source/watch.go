@@ -27,8 +27,9 @@ import (
 // *metav1.Status. The stream ends at EOF, at a frame that does not decode
 // (after an Error event saying so), or on Stop.
 //
-// st, when set (debug logging), collects split and decode times.
-func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats) watch.Interface {
+// st, when set (debug logging), collects split and decode times. fix, when
+// set, rewrites each event's object in place (metadata steps).
+func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats, fix func(map[string]any)) watch.Interface {
 	ctx, cancel := context.WithCancel(ctx)
 	w := &streamWatch{out: make(chan watch.Event), cancel: cancel}
 	type frame struct {
@@ -47,13 +48,13 @@ func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats) watch.In
 		workers.Go(func() {
 			for f := range frames {
 				if st == nil {
-					f.done <- decodeEvent(f.raw)
+					f.done <- fixed(decodeEvent(f.raw), fix)
 					continue
 				}
 				t := time.Now()
 				ev := decodeEvent(f.raw)
 				st.decodeNs.Add(int64(time.Since(t)))
-				f.done <- ev
+				f.done <- fixed(ev, fix)
 			}
 		})
 	}
@@ -117,6 +118,13 @@ func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats) watch.In
 		}
 	}()
 	return w
+}
+
+func fixed(ev watch.Event, fix func(map[string]any)) watch.Event {
+	if u, ok := ev.Object.(*unstructured.Unstructured); ok && fix != nil && ev.Type != watch.Error {
+		fix(u.Object)
+	}
+	return ev
 }
 
 type streamWatch struct {
