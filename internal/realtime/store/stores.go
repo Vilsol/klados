@@ -43,13 +43,14 @@ type Config struct {
 	// Length of each worker's queue and of the commit queue.
 	QueueSize int
 	// Load plans of Stores without a field selector (realtime package
-	// comment, "Load plans"); nil loads every Store by DefaultPlan. Not read
-	// yet: every Store loads by DefaultPlan.
+	// comment, "Load plans"); nil loads every Store by DefaultPlan.
 	Plans realtime.LoadPlans
 	// Replace realtime.RetireTimeout and realtime.AutoFullSweepLimit when
 	// not zero (tests).
 	RetireTimeout time.Duration
 	AutoLimit     int
+	// Start every Store in rows-only mode, as the budget would (tests).
+	RowsOnly bool
 }
 
 // Stores is the realtime.Stores of the app: shared, reference-counted Stores
@@ -119,6 +120,9 @@ func New(ctx context.Context, cfg Config) *Stores {
 		}),
 		cfg.Info.OnChange(func(context string) { go s.infoChanged(context) }),
 	)
+	if cfg.Plans != nil {
+		s.cancels = append(s.cancels, cfg.Plans.OnChange(func(context string) { go s.planChanged(context) }))
+	}
 	s.wg.Go(s.enforceLoop)
 	return s
 }
@@ -223,7 +227,7 @@ func (s *Stores) acquireLocked(key realtime.SourceKey) *Store {
 		if closed {
 			go st.shutdown()
 		} else {
-			st.startSource()
+			st.start()
 		}
 	}
 	return st

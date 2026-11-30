@@ -121,6 +121,9 @@ func (s *Stores) free() int64 {
 // relists to get them. The headroom keeps a Store from flapping between the
 // two modes.
 func (s *Stores) restoreRowsOnly() {
+	if s.cfg.RowsOnly {
+		return
+	}
 	free := s.free()
 	s.mu.Lock()
 	var list []*Store
@@ -171,16 +174,15 @@ func (st *Store) objectBytes() int64 {
 	return st.objBytes
 }
 
-// cut stops st's Source and empties it with StateTooLarge.
+// cut stops st's Sources and empties it with StateTooLarge.
 func (s *Stores) cut(st *Store) {
 	size := st.Bytes()
 	s.mu.Lock()
 	st.tooLarge = true
+	st.refused.Store(true)
 	st.cutSize = max(st.cutSize, size)
 	s.mu.Unlock()
-	st.srcMu.Lock()
-	st.stopSourceLocked()
-	st.srcMu.Unlock()
+	st.stopSources(true)
 	st.wait(st.clearRecords(realtime.Status{State: realtime.StateTooLarge, Message: tooLargeMessage}))
 }
 
@@ -204,18 +206,16 @@ func (s *Stores) retryTooLarge() {
 		}
 		free -= need
 		st.tooLarge = false
+		st.refused.Store(false)
 		retry = append(retry, st)
 	}
 	s.mu.Unlock()
 	for _, st := range retry {
 		slox.Info(s.ctx, "realtime cache: budget freed, retrying a refused store", "key", st.key)
 		s.budgetLine("retry_refused", st)
-		// It holds no Records any more, so it starts over with objects.
-		st.rowsOnly.Store(false)
-		st.srcMu.Lock()
-		st.stopSourceLocked()
-		st.wait(st.barrier(func(t *tx) { t.setStatus(realtime.Status{State: realtime.StateSyncing}) }))
-		st.startSourceLocked()
-		st.srcMu.Unlock()
+		// It holds no Records any more, so it starts over by its plan,
+		// with objects.
+		st.sourcesOn()
+		st.barrier(func(t *tx) { t.restart(st.plan, "retry_refused") })
 	}
 }
