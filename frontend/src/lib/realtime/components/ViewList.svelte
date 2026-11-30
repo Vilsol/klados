@@ -112,6 +112,8 @@
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived(store.shownStatus);
   const details = $derived(store.details);
+  // For metadata-only rows only (Row.fidelity): a server that does not send
+  // it leaves every pending cell neutral rather than guess why it waits.
   const cellDetails = $derived(!details ? undefined : details.kind === "loading" ? "loading" : "not-loaded");
   const sortName = $derived(columns.sort ? (columns.visible.find((c) => c.id === columns.sort?.columnId)?.name ?? columns.sort.columnId) : "namespace and name");
 
@@ -299,7 +301,12 @@
       }
       if (obj.fidelity === ObjectFidelity.METADATA) {
         // Only its metadata is cached (a metadata-first load); this one action reads the whole object.
-        return ((await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null) ?? undefined;
+        const whole = (await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
+        if (!whole) {
+          notificationStore.push(`${row.name} is no longer available`, "error");
+          return undefined;
+        }
+        return whole;
       }
       return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
     } catch (e) {
@@ -429,7 +436,7 @@
     <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
     <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
     <ViewStatusChip {status} />
-    {#if details?.kind === "on-demand"}
+    {#if store.detailsOnDemand}
       <button
         type="button"
         onclick={() => store.loadDetails()}
@@ -584,7 +591,7 @@
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
       pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
-      details={cellDetails}
+      details={row.fidelity === ObjectFidelity.METADATA ? cellDetails : undefined}
     />
   {/snippet}
 

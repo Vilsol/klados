@@ -6,6 +6,7 @@ import {
   CellSchema as Schema,
   CellState,
   FetchedObjectSchema,
+  ObjectFidelity,
   type Row,
   RowSchema,
 } from "../../../gen/klados/v1/realtime_pb";
@@ -223,6 +224,17 @@ describe("ObjectCache", () => {
     expect(store.fetchObjects).toHaveBeenCalledTimes(2);
     await cache.get(makeRow(1n, "b", 2));
     expect(store.fetchObjects).toHaveBeenCalledTimes(3);
+  });
+
+  it("never hands out a metadata-only object as the row's object", async () => {
+    const store = fakeStore();
+    store.fetchObjects.mockResolvedValueOnce([
+      create(FetchedObjectSchema, {rowId: 1, objectJson: new TextEncoder().encode(JSON.stringify({metadata: {name: "obj-1"}})), fidelity: ObjectFidelity.METADATA}),
+    ]);
+    const cache = new ObjectCache(store);
+    expect(await cache.get(makeRow(1n))).toBeUndefined();
+    // The full Record has a new version, so it is fetched again.
+    expect(await cache.get(makeRow(2n))).toEqual({metadata: {name: "obj-1"}});
   });
 
   it("does not cache a failed fetch", async () => {

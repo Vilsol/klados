@@ -14,6 +14,9 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -418,4 +421,39 @@ func TestSecretsPlanStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A field label the kind does not support is a 400, as a real apiserver
+// answers it ("field label not supported"), over HTTP and in process, on
+// lists and watches; the plan's 400 fallback depends on it.
+func TestUnsupportedFieldLabelsAreBadRequests(t *testing.T) {
+	c, srv := secretsCluster(t, synthetic.Config{})
+	for _, path := range []string{
+		"/api/v1/pods?fieldSelector=" + url.QueryEscape("type=helm.sh/release.v1"),
+		"/api/v1/pods?watch=true&fieldSelector=" + url.QueryEscape("type!=helm.sh/release.v1"),
+		"/api/v1/secrets?fieldSelector=" + url.QueryEscape("spec.nodeName=node-0"),
+		"/api/v1/secrets?fieldSelector=" + url.QueryEscape("involvedObject.uid=u"),
+	} {
+		var st struct {
+			Kind    string `json:"kind"`
+			Code    int    `json:"code"`
+			Reason  string `json:"reason"`
+			Message string `json:"message"`
+		}
+		res := getJSON(t, srv.URL+path, "", &st)
+		testza.AssertEqual(t, http.StatusBadRequest, res.StatusCode, path)
+		testza.AssertEqual(t, "Status", st.Kind, path)
+		testza.AssertEqual(t, "BadRequest", st.Reason, path)
+		testza.AssertContains(t, st.Message, "field label not supported", path)
+	}
+	for _, sel := range []string{"metadata.name=x", "metadata.namespace=ns-000"} {
+		testza.AssertEqual(t, http.StatusOK, getJSON(t, srv.URL+"/api/v1/pods?fieldSelector="+url.QueryEscape(sel), "", nil).StatusCode, sel)
+	}
+
+	api, err := c.Connector().API(realtime.SourceKey{Context: "c", GVR: synthetic.GVRPods})
+	testza.AssertNoError(t, err)
+	_, err = api.List(context.Background(), metav1.ListOptions{FieldSelector: "type=helm.sh/release.v1"}, func(*unstructured.Unstructured) {})
+	testza.AssertTrue(t, apierrors.IsBadRequest(err), err)
+	_, err = c.Connector().API(realtime.SourceKey{Context: "c", GVR: synthetic.GVRSecrets, FieldSelector: "spec.nodeName=n"})
+	testza.AssertTrue(t, apierrors.IsBadRequest(err), err)
 }

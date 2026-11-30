@@ -4,7 +4,7 @@
 // one FetchObjects, because the Session caps requests in flight. The cache
 // holds about a window plus overscan.
 
-import type {FetchedObject, Row} from "../../gen/klados/v1/realtime_pb";
+import {type FetchedObject, ObjectFidelity, type Row} from "../../gen/klados/v1/realtime_pb";
 
 export const OBJECT_CACHE_SIZE = 300;
 const MAX_IDS_PER_FETCH = 200;
@@ -21,8 +21,12 @@ interface Waiter {
 
 const decoder = new TextDecoder();
 
+/** A metadata-only object (load plans) is not the object; its row's version changes when the whole one arrives. */
 function decode(obj: FetchedObject | undefined): unknown {
-  return obj && !obj.unavailable && obj.objectJson.length > 0 ? JSON.parse(decoder.decode(obj.objectJson)) : undefined;
+  if (!obj || obj.unavailable || obj.objectJson.length === 0 || obj.fidelity === ObjectFidelity.METADATA) {
+    return ;
+  }
+  return JSON.parse(decoder.decode(obj.objectJson));
 }
 
 export class ObjectCache {

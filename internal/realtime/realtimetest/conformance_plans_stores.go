@@ -481,6 +481,33 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		}
 	})
 
+	t.Run("plan: a tombstone no step contradicts expires after RetireTimeout", func(t *testing.T) {
+		// The Helm step stays quiet (its watermark at 5), so watermarks never
+		// pass the non-Helm step's delete at 10; only the timeout ends it.
+		setup := func(t *testing.T) (*StoresFixture, realtime.Store) {
+			f, st := fixture(t, secrets)
+			f.Snapshot(key, HelmRef, "5")
+			f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
+			Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
+			f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
+			Eventually(t, "deleted", gone(st, "u"))
+			return f, st
+		}
+		lagging := func(f *StoresFixture) {
+			f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
+		}
+		f, st := setup(t)
+		lagging(f)
+		f.Fence(st, key, HelmRef)
+		if st.Get("u") != nil {
+			t.Fatal("an older state of a deleted object resurfaced within RetireTimeout")
+		}
+		g, gst := setup(t)
+		time.Sleep(planRetireTimeout + 500*time.Millisecond)
+		lagging(g)
+		Eventually(t, "the tombstone expired: a later state of the UID is shown", func() bool { return gst.Get("u") != nil })
+	})
+
 	t.Run("plan: with one step a delete hides nothing (as before plans)", func(t *testing.T) {
 		f, st := fixture(t, realtime.DefaultPlan())
 		f.Live(key, [4]string{"u", "ns", "u", "5"})
@@ -1010,6 +1037,31 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 			r := st.Get("a")
 			c, ok := r.Cell("metadata.uid")
 			return ok && c.Str() == "a" && cellKind(r, "status.phase") == realtime.CellPending && r.MetadataOnly
+		})
+	})
+
+	t.Run("plan: a column-set change reprojects entries kept after retirement", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		f.PushStep(key, FirstStep, func(s realtime.Sink) {
+			s.BeginReplace()
+			s.EndReplace("10")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+			// Created after the full step's list: kept at retirement.
+			s.Upsert(MetaObj("k", "ns", "k", "12"))
+		})
+		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.Snapshot(key, FullStep, "11")
+		Eventually(t, "retired, k kept", func() bool {
+			return st.Status().Details == (realtime.Details{}) && shows(st, "k", realtime.FidelityMetadata, "12")()
+		})
+		f.Proj.SetColumns(gvr, append(slices.Clone(planColumns), "metadata.uid"))
+		Eventually(t, "the kept entry reprojected", func() bool {
+			r := st.Get("k")
+			if r == nil {
+				return false
+			}
+			c, ok := r.Cell("metadata.uid")
+			return ok && c.Str() == "k" && r.MetadataOnly
 		})
 	})
 

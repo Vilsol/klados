@@ -117,13 +117,18 @@ type Config struct {
 	// IgnoreMetadata answers metadata requests (as=PartialObjectMetadata)
 	// with full objects, as some aggregated API servers do.
 	IgnoreMetadata bool
+	// FailFull names a resource ("pods") whose full lists and watches over
+	// HTTP fail with 500, while its metadata requests and single-object
+	// requests work: a metadata-first list's details stay in trouble.
+	FailFull string
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
 // deployments, configmaps, events, nodes, namespaces, secrets (Opaque and
 // TLS), helm_secrets (Helm release Secrets, in addition to secrets),
 // helm_payload_kb (size of a release value, default 70), partial (false:
-// ignore metadata requests), churn, history, ttfb_ms, bytes_per_s,
+// ignore metadata requests), fail_full (a resource whose full lists and
+// watches fail), churn, history, ttfb_ms, bytes_per_s,
 // link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -143,6 +148,13 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want partial=true or partial=false", part)
 			}
 			cfg.IgnoreMetadata = !honour
+			continue
+		}
+		if key == "fail_full" {
+			if !ok || !slices.ContainsFunc(kinds, func(k kindInfo) bool { return k.resource == val }) {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want fail_full=<resource>", part)
+			}
+			cfg.FailFull = val
 			continue
 		}
 		n, err := strconv.Atoi(strings.ReplaceAll(val, "_", ""))
@@ -211,6 +223,9 @@ func (c Config) String() string {
 	}
 	if c.IgnoreMetadata {
 		parts = append(parts, "partial=false")
+	}
+	if c.FailFull != "" {
+		parts = append(parts, "fail_full="+c.FailFull)
 	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {
@@ -523,7 +538,12 @@ type term struct {
 	not          bool
 }
 
-func parseSelector(s string) (selector, error) {
+// fieldKinds are the kinds that may select on a field label beyond
+// metadata.name and metadata.namespace; any other kind refuses it, as a
+// real apiserver does with 400 "field label not supported".
+var fieldKinds = map[string]int{"spec.nodeName": kindPods, "involvedObject.uid": kindEvents, "type": kindSecrets}
+
+func parseSelector(kind int, s string) (selector, error) {
 	if s == "" {
 		return nil, nil
 	}
@@ -538,12 +558,10 @@ func parseSelector(s string) (selector, error) {
 		if t.not && strings.HasPrefix(v, "=") {
 			return nil, fmt.Errorf("field selector %q not supported", s)
 		}
-		switch t.field {
-		case "metadata.name", "metadata.namespace", "spec.nodeName", "involvedObject.uid", "type":
-			out = append(out, t)
-		default:
-			return nil, fmt.Errorf("field label %q not supported", t.field)
+		if k, ok := fieldKinds[t.field]; (!ok || k != kind) && t.field != "metadata.name" && t.field != "metadata.namespace" {
+			return nil, fmt.Errorf("field label not supported: %s", t.field)
 		}
+		out = append(out, t)
 	}
 	return out, nil
 }
@@ -557,19 +575,10 @@ func (c *Cluster) matches(sel selector, kind, i int) bool {
 		case "metadata.namespace":
 			got = c.namespace(kind, i)
 		case "spec.nodeName":
-			if kind != kindPods {
-				return false
-			}
 			got = kinds[kindNodes].name(i % max(1, c.cfg.count(GVRNodes)))
 		case "involvedObject.uid":
-			if kind != kindEvents {
-				return false
-			}
 			got = uid(kindPods, i%max(1, c.cfg.count(GVRPods)), 0)
 		case "type":
-			if kind != kindSecrets {
-				return false
-			}
 			got = c.secretType(i)
 		}
 		if (got == t.value) == t.not {
@@ -594,7 +603,7 @@ func (c *Cluster) newQuery(gvr, namespace, fieldSelector string) (query, error) 
 	if !ok {
 		return query{}, fmt.Errorf("synthetic: unknown kind %s", gvr)
 	}
-	sel, err := parseSelector(fieldSelector)
+	sel, err := parseSelector(k, fieldSelector)
 	if err != nil {
 		return query{}, err
 	}

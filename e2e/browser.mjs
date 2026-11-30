@@ -13,7 +13,7 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {parseArgs} from "node:util";
+import {isDeepStrictEqual, parseArgs} from "node:util";
 
 const require = createRequire(import.meta.url);
 const {chromium} = require("playwright-core");
@@ -39,6 +39,10 @@ const SLOW_CHECKS = [
 const SECRETS = "core.v1.secrets";
 // helm_payload_kb=50 in the plans group.
 const HELM_PAYLOAD = 50 << 10;
+// The plans group's metadata-first servers: a metadata sweep of about 200 KB
+// (rows live after about 6 s), then a full one of about 670 KB (details
+// complete about 15 s later).
+const PLAN_SPEC = "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=50000";
 const root = mkdtempSync(join(tmpdir(), "klados-e2e-"));
 const started = new Set();
 const results = [];
@@ -776,9 +780,17 @@ function recordFrames() {
     const top = grid?.getBoundingClientRect().top ?? 0;
     const chip = document.querySelector("[data-phase]");
     const panel = document.querySelector("[data-status-message]")?.textContent ?? "";
+    // Cells drawn per data-cell-state (pending, not-loaded, unavailable, error).
+    const cells = {};
+    for (const el of grid?.querySelectorAll("[data-cell-state]") ?? []) {
+      const s = el.getAttribute("data-cell-state");
+      cells[s] = (cells[s] ?? 0) + 1;
+    }
     const f = {
       phase: chip?.getAttribute("data-phase") ?? "",
       label: chip?.textContent?.trim() ?? "",
+      details: chip?.getAttribute("data-details-status") ?? "",
+      cells,
       empty: /No resources (found|match)/.test(grid?.textContent ?? ""),
       panel,
       provisional: !!document.querySelector("[data-provisional]"),
@@ -1085,6 +1097,118 @@ function viewStatuses(log, gvr) {
 async function planChecks(browser) {
   await secretsPlanChecks(browser);
   await metadataFirstChecks(browser);
+  await deferredSortChecks(browser);
+  await onDemandChecks(browser);
+  await onDemandSortChecks(browser);
+  await clusterLoadingSettingChecks(browser);
+  await detailsTroubleChecks(browser);
+}
+
+// fail_full=pods fails every full pods list and watch of the fake cluster
+// while its metadata requests work.
+async function detailsTroubleChecks(browser) {
+  const state = join(root, "state-trouble");
+  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading: {metadataFirst: true}}});
+  const server = await startServer({spec: "pods=300,churn=0,fail_full=pods", state, env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await check("the details chip says trouble while the full sweep fails, over complete rows whose details show not loaded", async () => {
+      const f = await untilFrame(page, "details trouble", (f) => f.phase === "live" && f.details === "trouble", 60_000);
+      // Nothing is loading, so no shimmer.
+      assert(f.cells["not-loaded"] > 0 && !f.cells.pending, `cells under the trouble chip: ${JSON.stringify(f.cells)}`);
+      const st = viewStatuses(server.log(), PODS).at(-1);
+      assert(st?.details_state && st.details_state !== "UNSPECIFIED", `last view status: ${JSON.stringify(st)}`);
+      await waitTotal(page, 300);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+async function plansServer(name, loading) {
+  const state = join(root, `state-${name}`);
+  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading}});
+  return startServer({spec: PLAN_SPEC, state, env: {KLADOS_LOG_LEVEL: "debug"}});
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function allFrames(page) {
+  return page.evaluate(() => window.__kladosFrames);
+}
+
+/** Polls the last recorded frame until pred holds for it; returns it. */
+function untilFrame(page, label, pred, timeout = 20_000) {
+  return until(label, async () => {
+    const f = await page.evaluate(() => window.__kladosFrames.at(-1));
+    return f && pred(f) && f;
+  }, timeout);
+}
+
+/** Points at the row with uid and keeps pointing; returns where it is drawn. */
+async function hoverRow(page, uid) {
+  const box = await page.locator(`[role=grid] [data-uid="${uid}"]`).boundingBox();
+  await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
+  await sleep(300);
+  const f = await page.evaluate(() => window.__kladosFrames.at(-1));
+  return {uid, y: new Map(f.rows).get(uid)};
+}
+
+/** The first row that moved on screen between two frames with the same scroll position. */
+function firstMove(frames) {
+  for (let i = 1; i < frames.length; i++) {
+    if (frames[i].scroll !== frames[i - 1].scroll) {
+      continue;
+    }
+    const before = new Map(frames[i - 1].rows);
+    for (const [uid, y] of frames[i].rows) {
+      const was = before.get(uid);
+      if (was !== undefined && Math.abs(was - y) > 1) {
+        return `${uid} moved from ${was} to ${y} at ${frames[i].t} ms`;
+      }
+    }
+  }
+  return undefined;
+}
+
+function sortApplications(frames) {
+  return frames.filter((f, i) => i > 0 && frames[i - 1].provisional && !f.provisional).length;
+}
+
+/** Requests and objects the fake API server served as full pods lists. */
+async function podsFull(server) {
+  return (await servedStats(server))["pods list full"] ?? {requests: 0, objects: 0};
+}
+
+/** The full pods list that something outside the engine makes on connect, once it has started. */
+async function podsFullOnConnect(server) {
+  const s = await until("a full pods list on connect", async () => {
+    const p = await podsFull(server);
+    return p.requests >= 1 && p;
+  }, 10_000).catch(() => podsFull(server));
+  console.log(`     full pods lists before the list opened: ${JSON.stringify(s)}`);
+  return s;
+}
+
+function logLines(server, msg, match) {
+  return server.log().split("\n").filter((l) => l.includes(` ${msg} `) && l.includes(match));
+}
+
+function upgrades(server) {
+  return logLines(server, "rt.store.upgrade", `/${PODS}/`);
+}
+
+/** Waits for rt.fe.view.details of the pods list and prints its counters. */
+async function detailsLine(server) {
+  const line = await until("rt.fe.view.details in the server log", () => logAttrs(server.log(), "rt.fe.view.details", PODS), 10_000);
+  const keys = ["details_ms", "details_updates", "details_disturbed", "resorts", "resort_moved", "loading_disturbed", "first_rows_ms"];
+  console.log(`     rt.fe.view.details ${keys.map((k) => `${k}=${line[k]}`).join(" ")}`);
+  return line;
 }
 
 async function secretsPlanChecks(browser) {
@@ -1150,18 +1274,32 @@ async function secretsPlanChecks(browser) {
 }
 
 async function metadataFirstChecks(browser) {
-  const state = join(root, "state-plans");
-  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading: {metadataFirst: true}}});
-  const server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=100000", state, env: {KLADOS_LOG_LEVEL: "debug"}});
+  const server = await plansServer("plans", {metadataFirst: true});
   const page = await newPage(browser, server);
+  let shimmer;
   try {
+    await page.evaluate(recordFrames);
     await openPods(page);
+
+    await check("with metadata first the cells that need details shimmer once the rows are live", async () => {
+      const f = await untilFrame(page, "rows live with pending cells", (f) => f.phase === "live" && (f.cells.pending > 0 || !f.details), 120_000);
+      assert(f.details === "loading", `the details were complete when the rows went live (chip: ${JSON.stringify(f)}); slow the fake cluster down`);
+      const uids = await page.evaluate(() => [...document.querySelectorAll("[role=grid] [data-uid]")]
+        .filter((r) => r.querySelector('[data-col="Status"] [data-cell-state="pending"]'))
+        .map((r) => r.getAttribute("data-uid")));
+      assert(uids.length >= 10, `only ${uids.length} rows with a shimmering Status`);
+      const from = (await allFrames(page)).length;
+      const hovered = await hoverRow(page, f.rows[4][0]);
+      const now = await untilFrame(page, "the last frame", () => true);
+      assert(now.details === "loading", "the details were complete before a row was hovered; slow the fake cluster down");
+      shimmer = {uids, hovered, from};
+    });
 
     await check("with metadata first the rows are complete before the details, and loading_disturbed is 0", async () => {
       await waitTotal(page, 1500, 120_000);
       await until("live", async () => (await phase(page)) === "live", 120_000);
       const atLive = viewStatuses(server.log(), PODS);
-      const pendingCells = await page.locator('[role=grid] [data-cell-state="PENDING"]').count();
+      const pendingCells = await page.locator('[role=grid] [data-cell-state="pending"]').count();
       const doneEarly = atLive.find((s) => s.state === "LIVE" && s.details_pending === "0");
       assert(!doneEarly, `the details were complete when the rows went live: ${JSON.stringify(doneEarly)}`);
       const done = await until("details complete", () => {
@@ -1184,6 +1322,226 @@ async function metadataFirstChecks(browser) {
       const sweeps = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${PODS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
       console.log(`     ${sweeps.join("\n     ")}`);
       assert(sweeps.length === 2 && sweeps.some((l) => /fidelity=metadata/.test(l)) && sweeps.some((l) => /fidelity=full/.test(l)), "want rt.load lines of a metadata and a full sweep of pods");
+    });
+
+    await check("the shimmering cells fill in once the details are complete, and the chip goes from loading to nothing", async () => {
+      assert(shimmer, "no shimmering cells were seen");
+      await untilFrame(page, "no pending cells and no details chip", (f) => !f.details && !f.cells.pending, 30_000);
+      const rows = await page.evaluate((uids) => uids.map((uid) => {
+        const r = document.querySelector(`[role=grid] [data-uid="${uid}"]`);
+        return r && {uid, state: r.querySelector("[data-cell-state]")?.getAttribute("data-cell-state") ?? null, status: r.querySelector('[data-col="Status"]').textContent.trim()};
+      }).filter(Boolean), shimmer.uids);
+      assert(rows.length === shimmer.uids.length, `${shimmer.uids.length - rows.length} of the ${shimmer.uids.length} shimmering rows left the window`);
+      const bad = rows.find((r) => r.state !== null || r.status !== "Running");
+      assert(!bad, `a row that shimmered shows ${JSON.stringify(bad)}`);
+      const chips = [...new Set((await allFrames(page)).filter((f) => f.phase === "live").map((f) => f.details))];
+      assert(JSON.stringify(chips) === JSON.stringify(["loading", ""]), `details chip while live: ${chips}`);
+    });
+
+    await check("the details fill in with details_disturbed 0 and resorts at most 1, logging rt.fe.view.details once", async () => {
+      const line = await detailsLine(server);
+      await sleep(1000);
+      const n = logLines(server, "rt.fe.view.details", `gvr=${PODS}`).length;
+      assert(n === 1, `rt.fe.view.details logged ${n} times`);
+      assert(Number(line.details_updates) > 0, `no window arrived while the details loaded: ${JSON.stringify(line)}`);
+      assert(line.details_disturbed === "0", `details_disturbed=${line.details_disturbed}`);
+      assert(Number(line.resorts) <= 1, `resorts=${line.resorts}`);
+    });
+
+    await check("the hovered row stays put while the details fill in", async () => {
+      assert(shimmer?.hovered, "no row was hovered while the details loaded");
+      const all = await allFrames(page);
+      const during = all.slice(shimmer.from);
+      assert(during.filter((f) => f.details === "loading").length >= 2, `only ${during.length} frames recorded while the details loaded`);
+      const moved = firstMove(during);
+      assert(!moved, `${moved} while the details filled in`);
+      const y = new Map(all.at(-1).rows).get(shimmer.hovered.uid);
+      assert(Math.abs((y ?? Number.NaN) - shimmer.hovered.y) <= 1, `hovered ${shimmer.hovered.uid} was at ${shimmer.hovered.y}, now at ${y}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** Metadata first, then a sort by a detail column while the full sweep runs. */
+async function deferredSortChecks(browser) {
+  const server = await plansServer("deferred-sort", {metadataFirst: true});
+  const page = await newPage(browser, server);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await check("a sort by Status during the full sweep stays in load order and applies once when the details are complete, with the hovered row staying put", async () => {
+      const live = await untilFrame(page, "rows live, details loading", (f) => f.phase === "live", 120_000);
+      assert(live.details === "loading", "the details were complete when the rows went live; slow the fake cluster down");
+      await sortBy(page, "Status", false);
+      const marked = await untilFrame(page, "in load order", (f) => f.provisional || !f.details, 10_000);
+      assert(marked.provisional, "the details were complete before the sort showed load order; slow the fake cluster down");
+      // Into the middle, so the anchor can keep the row in place wherever the sort puts it.
+      await page.evaluate(() => {
+        const el = document.querySelector("[role=grid]");
+        el.scrollTop = 300 * 36;
+        el.dispatchEvent(new Event("scroll"));
+      });
+      const mid = await untilFrame(page, "rows after scrolling", (f) => f.scroll >= 299 * 36 && f.rows.length > 5);
+      const from = (await allFrames(page)).length;
+      const hovered = await hoverRow(page, mid.rows[4][0]);
+      const now = await untilFrame(page, "the last frame", () => true);
+      assert(now.details === "loading" && now.provisional, "the details were complete before a row was hovered; slow the fake cluster down");
+      await untilFrame(page, "details complete and sorted", (f) => !f.details && !f.provisional, 120_000);
+      // The sort cue and any last window land within a moment.
+      await sleep(500);
+      const all = (await allFrames(page)).slice(from);
+      const resort = all.findIndex((f, i) => i > 0 && all[i - 1].provisional && !f.provisional);
+      assert(sortApplications(all) === 1, `the sort was applied ${sortApplications(all)} times`);
+      assert(all.slice(0, resort).some((f) => f.details === "loading"), "no frame showed the details loading in load order");
+      const moved = firstMove(all.slice(0, resort));
+      assert(!moved, `${moved} while the details filled in`);
+      assert(all.slice(resort).some((f) => f.sorted), "no cue when the sort was applied");
+      const y = new Map(all.at(-1).rows).get(hovered.uid);
+      assert(Math.abs((y ?? Number.NaN) - hovered.y) <= 1, `hovered ${hovered.uid} was at ${hovered.y}, now at ${y}`);
+      const line = await detailsLine(server);
+      assert(line.details_disturbed === "0", `details_disturbed=${line.details_disturbed}`);
+      assert(Number(line.resorts) <= 1, `resorts=${line.resorts}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** Metadata first with the full sweep on demand: what waits, what does not start it, and Load details. */
+async function onDemandChecks(browser) {
+  const server = await plansServer("on-demand", {metadataFirst: true, fullSweep: "onDemand"});
+  const page = await newPage(browser, server);
+  const before = await podsFullOnConnect(server);
+  const button = page.getByRole("button", {name: "Load details"});
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+
+    await check("with the full sweep on demand the chip says details not loaded, cells are not loaded and no pod is listed in full", async () => {
+      await untilFrame(page, "details on demand", (f) => f.phase === "live" && f.details === "on-demand" && f.cells["not-loaded"] > 0, 120_000);
+      await button.waitFor({timeout: 5000});
+      // Whatever would start the full sweep by itself has had time to.
+      await sleep(3000);
+      const stats = await servedStats(server);
+      assert(stats["pods list metadata"]?.requests === 1 && stats["pods list metadata"]?.objects === 1500, `want one metadata sweep: ${JSON.stringify(stats)}`);
+      const full = stats["pods list full"] ?? {requests: 0};
+      assert(full.requests === before.requests, `${full.requests - before.requests} full pods lists since the list opened: ${JSON.stringify(stats)}`);
+      assert(upgrades(server).length === 0, `the full steps started: ${upgrades(server)[0]}`);
+      const all = await allFrames(page);
+      assert(!all.some((f) => f.details === "loading" || f.cells.pending), "the list showed details loading");
+      assert(all.at(-1).details === "on-demand", `the chip is ${all.at(-1).details} now`);
+    });
+
+    await check("opening the drawer of a pod does not start the full sweep", async () => {
+      // The full lists made on connect may still be arriving: count from after them.
+      const mark = await until("the full pods lists made on connect to finish", async () => {
+        const p = await podsFull(server);
+        return p.objects >= 1500 * before.requests && p;
+      }, 30_000);
+      await page.locator('[role=grid] [data-row-index] [data-col="Name"]').nth(2).click();
+      await page.locator("[role=dialog] [data-live-detail]").waitFor({timeout: 30_000});
+      await sleep(3000);
+      const now = await podsFull(server);
+      console.log(`     full pods lists for the drawer: ${now.requests - mark.requests} request(s), ${now.objects - mark.objects} object(s)`);
+      assert(now.objects - mark.objects <= 1, `${now.objects - mark.objects} pods listed in full for the drawer`);
+      assert(upgrades(server).length === 0, `the drawer started the full steps: ${upgrades(server)[0]}`);
+      await page.keyboard.press("Escape");
+      const f = await untilFrame(page, "the last frame", () => true);
+      assert(f.details === "on-demand" && f.cells["not-loaded"] > 0 && !f.cells.pending, `after the drawer: ${JSON.stringify({details: f.details, cells: f.cells})}`);
+    });
+
+    await check("Load details starts the full sweep once, and the chip goes from loading to nothing", async () => {
+      const mark = await podsFull(server);
+      const from = (await allFrames(page)).length;
+      const t0 = Date.now();
+      await button.click();
+      const line = await until("rt.store.upgrade in the server log", () => upgrades(server)[0], 10_000);
+      console.log(`     ${line.replace(/^.*?rt\.store\.upgrade/, "rt.store.upgrade")}`);
+      await until("a new full pods list", async () => (await podsFull(server)).requests > mark.requests, 10_000);
+      assert(logLines(server, "rt.view.upgrade", "reason=button").length === 1, "no rt.view.upgrade reason=button line");
+      await untilFrame(page, "details complete", (f) => f.phase === "live" && !f.details && !f.cells.pending && !f.cells["not-loaded"], 120_000);
+      console.log(`     Load details to details complete: about ${Date.now() - t0} ms`);
+      const after = (await allFrames(page)).slice(from);
+      assert(after.some((f) => f.details === "loading"), `the chip never said loading: ${[...new Set(after.map((f) => f.details))]}`);
+      assert(await button.count() === 0, "the Load details button is still shown");
+      await until("every pod listed in full", async () => (await podsFull(server)).objects - mark.objects >= 1500, 10_000);
+      assert(upgrades(server).length === 1, `${upgrades(server).length} rt.store.upgrade lines`);
+      await detailsLine(server);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** A fresh server with the full sweep on demand: a sort by a detail column is demand. */
+async function onDemandSortChecks(browser) {
+  const server = await plansServer("on-demand-sort", {metadataFirst: true, fullSweep: "onDemand"});
+  const page = await newPage(browser, server);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await check("with the full sweep on demand a sort by Status starts it, and the sort applies once the details are complete", async () => {
+      await untilFrame(page, "details on demand", (f) => f.phase === "live" && f.details === "on-demand", 120_000);
+      const mark = await podsFull(server);
+      const from = (await allFrames(page)).length;
+      await sortBy(page, "Status", false);
+      const line = await until("rt.store.upgrade in the server log", () => upgrades(server)[0], 10_000);
+      console.log(`     ${line.replace(/^.*?rt\.store\.upgrade/, "rt.store.upgrade")}`);
+      assert(logLines(server, "rt.view.upgrade", "reason=sort").length >= 1, "no rt.view.upgrade reason=sort line");
+      await until("a new full pods list", async () => (await podsFull(server)).requests > mark.requests, 10_000);
+      await untilFrame(page, "details complete and sorted", (f) => !f.details && !f.provisional && !f.cells.pending && !f.cells["not-loaded"], 120_000);
+      await sleep(500);
+      const after = (await allFrames(page)).slice(from);
+      assert(after.some((f) => f.details === "loading" && f.provisional), "the list never showed details loading in load order");
+      assert(sortApplications(after) === 1, `the sort was applied ${sortApplications(after)} times`);
+      assert(upgrades(server).length === 1, `${upgrades(server).length} rt.store.upgrade lines`);
+      const counters = await detailsLine(server);
+      assert(counters.details_disturbed === "0", `details_disturbed=${counters.details_disturbed}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** The per-cluster override set through the cluster's settings page. */
+async function clusterLoadingSettingChecks(browser) {
+  const state = join(root, "state-plans-settings");
+  const kept = {
+    columnPrefs: {[PODS]: {columns: {Name: {width: 321}}, order: ["Name", "Namespace", "Status", "Age"]}},
+    savedFilters: {[PODS]: [{name: "e2e kept filter", search: "pod-00001"}]},
+  };
+  writeConfig(state, {experimental: {newListEngine: true}, clusters: {[CTX]: kept}});
+  const server = await startServer({spec: "pods=300,churn=0", state, env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  const configFile = join(state, "config", "klados", "config.json");
+  try {
+    await check("metadata first turned on in a cluster's settings loads its next list metadata first and keeps its saved filters and column preferences", async () => {
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/settings/clusters/${CTX}`);
+      await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
+      const saved = await until("the override in the config file", () => {
+        try {
+          const c = JSON.parse(readFileSync(configFile, "utf8")).clusters?.[CTX];
+          return c?.realtime?.loading?.metadataFirst === true && c;
+        } catch {
+          return false;
+        }
+      }, 10_000);
+      assert(saved.realtime.loading.fullSweep === undefined, `fullSweep saved as ${saved.realtime.loading.fullSweep}`);
+      assert(isDeepStrictEqual(saved.columnPrefs, kept.columnPrefs), `column preferences now ${JSON.stringify(saved.columnPrefs)}`);
+      assert(isDeepStrictEqual(saved.savedFilters, kept.savedFilters), `saved filters now ${JSON.stringify(saved.savedFilters)}`);
+      assert(!(await servedStats(server))["pods list metadata"], "pods were listed as metadata before the list opened");
+      await openPods(page);
+      await waitTotal(page, 300, 60_000);
+      await until("a metadata pods list", async () => (await servedStats(server))["pods list metadata"]?.requests === 1, 30_000);
+      const plan = logLines(server, "rt.store.plan", `/${PODS}/`)[0];
+      console.log(`     ${plan?.replace(/^.*?rt\.store\.plan/, "rt.store.plan") ?? "no rt.store.plan line"}`);
     });
   } finally {
     await page.context().close();

@@ -12,6 +12,7 @@ import {
   ClientMessageSchema,
   ErrorCode,
   ObjectEvent_Type,
+  ObjectFidelity,
   RealtimeService,
   SourceState,
   type SubError,
@@ -656,6 +657,7 @@ describe("details contract", () => {
     expect(store.provisional).toBe(true);
     const r5 = store.rowAt(5);
     expect(r5 && store.cell(r5, "spec.n")?.v).toEqual({case: "state", value: CellState.PENDING});
+    expect(r5?.fidelity).toBe(ObjectFidelity.METADATA);
     const pinnedUid = store.rowAt(pinned)?.uid;
 
     // The full sweep starts once the metadata sweep has loaded.
@@ -681,6 +683,7 @@ describe("details contract", () => {
     expect(store.rowAt(94)?.uid).toBe(pinnedUid);
     expect(pinned).toBe(94);
     expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
+    expect(store.rowAt(94)?.fidelity).toBe(ObjectFidelity.UNSPECIFIED);
     expect(store.listStatus.label).toBe("Live");
     store.close();
   }, 30_000);

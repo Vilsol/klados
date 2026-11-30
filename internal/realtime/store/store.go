@@ -67,6 +67,10 @@ type Store struct {
 	srcOn  bool
 	active map[*step]struct{}
 	runs   sync.WaitGroup
+	// relistMu serialises relists (restartSource) end to end: two of them
+	// overlapping would start two runs of one step. The committer never
+	// takes it.
+	relistMu sync.Mutex
 
 	rowsOnly      atomic.Bool
 	relistPending atomic.Bool
@@ -94,18 +98,21 @@ type Store struct {
 	steps        []*step
 	frozen       *step
 	frozenTimer  *time.Timer
-	tombs        map[string]uint64
+	tombs        map[string]tombstone
+	tombTimer    *time.Timer
 	held         int64
 	nextSeq      uint64
 	firstLoaded  bool
 	autoDecided  bool
 	autoOnDemand bool
 	fellBack     bool
-	begun        bool
-	statusDirty  atomic.Bool
-	stepsStarted time.Time
-	frozenWM     uint64
-	tombWM       uint64
+	// toSingle found a Store whose entries are not its visible Records.
+	singleRefused bool
+	begun         bool
+	statusDirty   atomic.Bool
+	stepsStarted  time.Time
+	frozenWM      uint64
+	tombWM        uint64
 	// The committer's interner, for reprojection while settling.
 	intern *interner
 
@@ -629,7 +636,9 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 		t.install(cur, rec)
 	case jobReproject:
-		if j.step.dead.Load() || j.rec == nil {
+		// The retired first sweep is stopped, but its kept entries are
+		// visible and follow column-set changes like any other.
+		if (j.step.dead.Load() && j.step != st.frozen) || j.rec == nil {
 			return
 		}
 		if st.multi {
@@ -692,9 +701,7 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 func (t *tx) delete(s *step, uid, rv string) {
 	st := t.st
 	s.advance(rv)
-	if v, err := strconv.ParseUint(rv, 10, 64); err == nil && v > st.tombs[uid] {
-		st.tombs[uid] = v
-	}
+	t.recordTomb(uid, rv)
 	held := st.heldVisible(uid)
 	if rec := s.entries[uid]; rec != nil {
 		delete(s.entries, uid)
@@ -793,6 +800,8 @@ func (st *Store) sourceRunning() bool {
 // restartSource relists: every running step's Source is replaced, and each
 // step's next snapshot reconciles its entries.
 func (st *Store) restartSource() {
+	st.relistMu.Lock()
+	defer st.relistMu.Unlock()
 	st.runMu.Lock()
 	var steps []*step
 	var dones []chan struct{}
@@ -868,6 +877,9 @@ func (st *Store) shutdown() {
 	if st.frozenTimer != nil {
 		st.frozenTimer.Stop()
 	}
+	if st.tombTimer != nil {
+		st.tombTimer.Stop()
+	}
 	if d := st.d; d != nil {
 		slox.Debug(d.ctx, "rt.store.shutdown", "store", d.store, "records", len(st.byUID), "bytes", st.bytes,
 			"lifetime_ms", realtime.Ms(time.Since(st.created)))
@@ -917,6 +929,15 @@ func (st *Store) backfillLoop() {
 			full bool
 		}
 		var targets []target
+		add := func(rec *realtime.Record, s *step, full bool) {
+			// A replaced first-sweep entry whose bytes the budget dropped is
+			// not shown; it is reprojected if it ever is (settle), not
+			// relisted for now.
+			if s == st.first && rec.Object == nil && !st.rowsOnly.Load() && st.byUID[rec.UID] != rec {
+				return
+			}
+			targets = append(targets, target{rec, s, full})
+		}
 		st.mu.RLock()
 		// In single mode the one step's entries are the visible Records.
 		sets := []*step{}
@@ -932,7 +953,7 @@ func (st *Store) backfillLoop() {
 			}
 			if all {
 				for _, rec := range entries {
-					targets = append(targets, target{rec, s, true})
+					add(rec, s, true)
 				}
 				continue
 			}
@@ -944,13 +965,13 @@ func (st *Store) backfillLoop() {
 					rec = entries[v.UID]
 				}
 				if rec != nil {
-					targets = append(targets, target{rec, s, true})
+					add(rec, s, true)
 				}
 			}
 			if columns {
 				for _, rec := range entries {
 					if rec.Columns != cols {
-						targets = append(targets, target{rec, s, false})
+						add(rec, s, false)
 					}
 				}
 			}

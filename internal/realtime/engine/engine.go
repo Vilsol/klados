@@ -35,6 +35,8 @@ type Config struct {
 	// Load plans of the Stores (store.Config.Plans); nil loads every Store
 	// by DefaultPlan.
 	Plans realtime.LoadPlans
+	// AutoLimit replaces realtime.AutoFullSweepLimit when not zero (tests).
+	AutoLimit int
 }
 
 type Engine struct {
@@ -69,6 +71,7 @@ func New(ctx context.Context, cfg Config) *Engine {
 		Budget:    cfg.Budget,
 		Workers:   cfg.Workers,
 		Plans:     cfg.Plans,
+		AutoLimit: cfg.AutoLimit,
 	})
 	var stores realtime.Stores = cache
 	if cfg.WrapStores != nil {

@@ -41,9 +41,9 @@
     column: ViewColumn;
     now: number;
     /**
-     * How a pending cell reads while a metadata-first load leaves details
-     * missing: a shimmer while they load, a quiet "not loaded" otherwise.
-     * Undefined keeps the generic pending marker (a plugin enricher, a backfill).
+     * Set only for a metadata-only row (Row.fidelity) while details are
+     * missing: its pending cells shimmer while they load and read "not
+     * loaded" otherwise. Undefined keeps the neutral pending marker.
      */
     details?: "loading" | "not-loaded";
     /** The Name column's `Name:health` input. */

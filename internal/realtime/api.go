@@ -123,12 +123,15 @@
 // committed later (a lagging step delivering an older state of a deleted
 // object). A tombstone is dropped once no entry of its UID remains and
 // either the Store has a single step (no first sweep, no entries kept from
-// it) or every other running step's watermark has reached it, and when the
-// Store stops or restarts. A step's watermark is the highest resourceVersion
+// it), every other running step's watermark has reached it, or it was
+// recorded RetireTimeout ago or longer (no step lags another by more, the
+// assumption retirement makes too), and when the Store stops or restarts. A step's watermark is the highest resourceVersion
 // it has delivered: list resourceVersions of EndReplace, objects' and
 // deletes' (there is no bookmark path; steps not started yet do not count).
 // So with several steps a tombstone waits until every other step has
-// delivered something newer: at most one per deleted UID. EndReplace's diff
+// delivered something newer, or for RetireTimeout: at most one per UID
+// deleted within the last RetireTimeout, also while a step is quiet for
+// good (the Helm step of the Secrets plan). EndReplace's diff
 // and a Delete with an empty or unparsable rv record none.
 //
 // Names. An object whose (namespace, name) belongs to another visible UID

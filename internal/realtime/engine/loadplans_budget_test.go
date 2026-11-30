@@ -1,0 +1,66 @@
+package engine_test
+
+import (
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+)
+
+// The drawer of a metadata row while demand upgrades its covering Store:
+// once whole, it stays whole and present.
+func TestObjectWatchOnAMetadataRecordWhileItsStoreUpgrades(t *testing.T) {
+	s, c := onDemandStack(t)
+	ns := s.cluster.Namespace(synthetic.GVRPods, 4)
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObject{WatchObject: &kladosv1.WatchObject{
+		WatchId: 3, Context: ctxName, Gvr: synthetic.GVRPods, Namespace: ns, Name: "pod-0000004", IncludeObject: true, CellIds: []string{"Restarts"},
+	}}})
+	c.waitObject(3, "the whole pod", func(o *kladosv1.ObjectState) bool {
+		return o.GetExists() && o.GetFidelity() == kladosv1.ObjectFidelity_OBJECT_FIDELITY_FULL
+	})
+	c.mu.Lock()
+	before := len(c.objectLog[3])
+	c.mu.Unlock()
+	loadDetails(c, 1)
+	c.wait(1, "details", func(v *view) bool { return v.total == 60 && detailsDone(v) })
+	realtimetest.Eventually(t, "only the covering Store", func() bool { return s.eng.Cache.Stats().Stores == 1 })
+	testza.AssertNoError(t, s.cluster.Update(synthetic.GVRPods, 4))
+	c.waitObject(3, "the change", func(o *kladosv1.ObjectState) bool { return o.GetCells()[0].GetI() == 1 })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, o := range c.objectLog[3][before:] {
+		if !o.GetExists() || o.GetFidelity() != kladosv1.ObjectFidelity_OBJECT_FIDELITY_FULL {
+			t.Fatalf("the drawer showed exists %t, fidelity %v during the upgrade", o.GetExists(), o.GetFidelity())
+		}
+	}
+}
+
+// A budget the single sweep fits but the two sweeps' overlap does not: the
+// Store gives up its objects rather than its rows, and loads its details.
+func TestBudgetWithTwoSweepsOverlapping(t *testing.T) {
+	plain := newPlanStack(t, pods(300), config.LoadingSettings{}, 0)
+	pc := plain.dial(true, 0)
+	pc.open(1, podsQuery(), 500)
+	pc.wait(1, "one full sweep", func(v *view) bool { return live(v) && v.total == 300 && detailsDone(v) })
+	single := plain.eng.Cache.Stats().Bytes
+
+	s := newPlanStackWith(t, pods(300), metadataFirst(config.FullSweepAlways), stackOptions{budget: single + single/4})
+	c := s.dial(true, 0)
+	c.open(1, podsQuery(), 500)
+	c.wait(1, "details within the budget", func(v *view) bool { return v.total == 300 && detailsDone(v) })
+	st := s.eng.Cache.Stats()
+	testza.AssertEqual(t, 0, st.TooLarge, "%+v", st)
+	t.Logf("single sweep %d bytes; with metadata first: %+v", single, st)
+
+	// A budget only the metadata sweep fits: refused with TOO_LARGE, not
+	// left loading.
+	small := newPlanStackWith(t, pods(300), metadataFirst(config.FullSweepAlways), stackOptions{budget: single / 4})
+	sc := small.dial(true, 0)
+	sc.open(1, podsQuery(), 500)
+	sc.wait(1, "too large", func(v *view) bool { return v.state == kladosv1.SourceState_SOURCE_STATE_TOO_LARGE })
+	t.Logf("budget %d: %+v", single/4, small.eng.Cache.Stats())
+}

@@ -56,7 +56,8 @@ type Source interface {
 // and synthetic Sources are registered as factories; they serve only the
 // default step (LoadPlans gives virtual GVRs DefaultPlan) and may fail any
 // other with an error, which the Store reports as StateError for that step.
-// It must not wait for the API server.
+// It must not wait for the API server and must not call into the Stores or
+// a Store: Stores call it from their committer, holding their locks.
 type SourceFactory func(key SourceKey, step LoadStep) (Source, error)
 
 // Sink is the write side of a Store, used by its Source from one goroutine.

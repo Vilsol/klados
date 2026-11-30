@@ -30,6 +30,7 @@ type stack struct {
 	cluster *synthetic.Cluster
 	eng     *engine.Engine
 	server  *connect.Server
+	info    *realtimetest.ClusterInfo
 }
 
 const ctxName = "fake"
@@ -45,6 +46,21 @@ func newStack(t *testing.T, cfg synthetic.Config) *stack {
 // newStackOver is the stack over any cluster connection.
 func newStackOver(t *testing.T, conn source.Connector) *stack {
 	t.Helper()
+	return newStackWith(t, conn, stackOptions{})
+}
+
+// stackOptions are what load-plan tests change in the stack.
+type stackOptions struct {
+	// Descriptors replaces the built-in descriptors, for Projector and Plans.
+	descriptors *descriptors
+	// Plans of the Stores; nil loads every Store by DefaultPlan.
+	plans     realtime.LoadPlans
+	autoLimit int
+	budget    int64
+}
+
+func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
+	t.Helper()
 	info := realtimetest.NewClusterInfo()
 	info.SetClusterScoped(synthetic.GVRNodes)
 	info.SetClusterScoped(synthetic.GVRNamespaces)
@@ -52,13 +68,20 @@ func newStackOver(t *testing.T, conn source.Connector) *stack {
 	opts.Backoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 2, Jitter: 0.1, Steps: 1 << 30, Cap: 100 * time.Millisecond}
 	opts.ProgressInterval = 0
 	reg, enr := builtins(t)
+	descriptor := descriptorsOf(reg)
+	if o.descriptors != nil {
+		descriptor = o.descriptors.get
+	}
 	eng := engine.New(context.Background(), engine.Config{
 		Info:       info,
 		Sources:    source.NewFactory(conn, opts, nil),
-		Descriptor: descriptorsOf(reg),
+		Descriptor: descriptor,
 		Enrichers:  enr,
 		Grace:      time.Minute,
 		ViewGrace:  time.Second,
+		Plans:      o.plans,
+		AutoLimit:  o.autoLimit,
+		Budget:     o.budget,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -74,7 +97,7 @@ func newStackOver(t *testing.T, conn source.Connector) *stack {
 	backend := eng.Backend(nil)
 	backend.ObjectStreams = testStreams{stores: eng.Stores}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfgSession))
-	return &stack{t: t, eng: eng, server: server}
+	return &stack{t: t, eng: eng, server: server, info: info}
 }
 
 // view is a client's copy of one view, kept the way RealtimeClient and
@@ -88,6 +111,40 @@ type view struct {
 	state  kladosv1.SourceState
 	msg    string
 	states []kladosv1.SourceState
+	// Every ViewStatus received, in order.
+	statuses []*kladosv1.ViewStatus
+	// Rows of the window with a pending cell when a status ending the
+	// details arrived (proto ViewStatus: never ahead of its rows).
+	doneOverPending int
+	// The last WindowState's provisional_order, and how often the details
+	// ended over a provisional order.
+	provisional         bool
+	doneOverProvisional int
+	// WindowStates that changed the order of rows already shown.
+	reorders int
+}
+
+// reordered reports whether the rows of before that next still holds come
+// in another order.
+func reordered(before, next []string) bool {
+	in := func(ids []string) map[string]bool {
+		m := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			m[id] = true
+		}
+		return m
+	}
+	inBefore, inNext := in(before), in(next)
+	a := slices.DeleteFunc(slices.Clone(before), func(id string) bool { return id == "?" || !inNext[id] })
+	b := slices.DeleteFunc(slices.Clone(next), func(id string) bool { return id == "?" || !inBefore[id] })
+	return !slices.Equal(a, b)
+}
+
+func (v *view) last() *kladosv1.ViewStatus {
+	if len(v.statuses) == 0 {
+		return &kladosv1.ViewStatus{}
+	}
+	return v.statuses[len(v.statuses)-1]
 }
 
 // names is the window's row names in order; "?" for a row not received.
@@ -122,6 +179,8 @@ type client struct {
 	mu      sync.Mutex
 	views   map[uint32]*view
 	objects map[uint32]*kladosv1.ObjectState
+	// Every ObjectState of each watch, in order.
+	objectLog map[uint32][]*kladosv1.ObjectState
 	streams map[uint32]*objectStream
 	fetched []*kladosv1.FetchedObject
 	// Object watch failures are recorded here when set, instead of failing
@@ -144,7 +203,7 @@ func (s *stack) dial(ack bool, credit uint64) *client {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, streams: map[uint32]*objectStream{}, received: make(chan struct{}, 1)}
+	c := &client{t: s.t, ctx: ctx, stream: stream, cancel: cancel, ack: ack, views: map[uint32]*view{}, objects: map[uint32]*kladosv1.ObjectState{}, objectLog: map[uint32][]*kladosv1.ObjectState{}, streams: map[uint32]*objectStream{}, received: make(chan struct{}, 1)}
 	s.t.Cleanup(c.close)
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: session.ProtocolVersion, CreditBytes: credit}}})
 	go c.read()
@@ -202,8 +261,9 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			return
 		}
 		if ws.GetQueryRev() > v.rev {
-			v.rev, v.rows = ws.GetQueryRev(), map[uint32]*kladosv1.Row{}
+			v.rev, v.rows, v.ids = ws.GetQueryRev(), map[uint32]*kladosv1.Row{}, nil
 		}
+		shown := v.names()
 		for _, id := range ws.GetForgetRowIds() {
 			delete(v.rows, id)
 		}
@@ -211,6 +271,10 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			v.rows[r.GetRowId()] = r
 		}
 		v.ids, v.total, v.offset = ws.GetRowIds(), ws.GetTotal(), ws.GetOffset()
+		if reordered(shown, v.names()) {
+			v.reorders++
+		}
+		v.provisional = ws.GetProvisionalOrder()
 	case msg.GetViewStatus() != nil:
 		vs := msg.GetViewStatus()
 		v := c.views[vs.GetViewId()]
@@ -218,10 +282,22 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			return
 		}
 		v.state, v.msg = vs.GetState(), vs.GetMessage()
+		if vs.GetDetailsPending() == 0 && v.last().GetDetailsPending() > 0 && vs.GetQueryRev() == v.rev {
+			for _, id := range v.ids {
+				if r := v.rows[id]; r != nil && slices.ContainsFunc(r.GetCells(), func(c *kladosv1.Cell) bool { return c.GetState() == kladosv1.CellState_CELL_STATE_PENDING }) {
+					v.doneOverPending++
+				}
+			}
+			if v.provisional {
+				v.doneOverProvisional++
+			}
+		}
 		v.states = append(v.states, vs.GetState())
+		v.statuses = append(v.statuses, vs)
 	case msg.GetObjectState() != nil:
 		c.data++
 		c.objects[msg.GetObjectState().GetWatchId()] = msg.GetObjectState()
+		c.objectLog[msg.GetObjectState().GetWatchId()] = append(c.objectLog[msg.GetObjectState().GetWatchId()], msg.GetObjectState())
 	case msg.GetWelcome() != nil:
 		c.welcome = msg.GetWelcome()
 	case msg.GetObjectEvents() != nil:

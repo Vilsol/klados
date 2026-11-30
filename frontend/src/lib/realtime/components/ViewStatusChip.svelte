@@ -29,7 +29,7 @@
 
 <span
   class="relative inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded border overflow-hidden tabular-nums
-    {status.details === 'trouble' ? 'text-amber-500 border-amber-500/40' : status.details ? 'text-muted border-border' : TONE[status.phase]}"
+    {status.phase !== 'live' || !status.details ? TONE[status.phase] : status.details === 'trouble' ? 'text-amber-500 border-amber-500/40' : 'text-muted border-border'}"
   title={status.message || status.label}
   data-phase={status.phase}
   data-details-status={status.details}

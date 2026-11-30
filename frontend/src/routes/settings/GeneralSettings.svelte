@@ -11,6 +11,8 @@
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import {experiments} from "$lib/stores/experiments.svelte";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
 
   let theme = $state<string>("system");
@@ -39,17 +41,28 @@
         if (config.volumeBrowser) {
           volumeBrowser = config.volumeBrowser as VBConfig;
         }
-        const loading = config.realtime?.loading;
-        metadataFirst = loading?.metadataFirst ?? false;
-        fullSweep = loading?.fullSweep === "onDemand" || loading?.fullSweep === "auto" ? loading.fullSweep : "always";
+        seedLoading(config);
       }
     })();
   });
 
+  function seedLoading(config: {realtime?: {loading?: {metadataFirst?: boolean; fullSweep?: string}}} | null) {
+    const loading = config?.realtime?.loading;
+    metadataFirst = loading?.metadataFirst ?? false;
+    fullSweep = loading?.fullSweep === "onDemand" || loading?.fullSweep === "auto" ? loading.fullSweep : "always";
+  }
+
   function setLoading(next: {metadataFirst: boolean; fullSweep: FullSweep}) {
     metadataFirst = next.metadataFirst;
     fullSweep = next.fullSweep;
-    SetRealtimeLoading(next);
+    SetRealtimeLoading(next).catch(async (e: unknown) => {
+      notificationStore.error("Failed to save list loading settings", serverMessage(e));
+      try {
+        seedLoading(await GetConfig());
+      } catch {
+        // The controls keep the value; the toast already says it was not saved.
+      }
+    });
   }
 
   function saveVolumeBrowser(next: VBConfig) {

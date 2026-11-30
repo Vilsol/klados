@@ -28,6 +28,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
 }));
 
+import {Code, ConnectError} from "@connectrpc/connect";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import GeneralSettings from "../GeneralSettings.svelte";
 
 describe("GeneralSettings list loading", () => {
@@ -53,5 +55,19 @@ describe("GeneralSettings list loading", () => {
     expect(SetRealtimeLoading).toHaveBeenLastCalledWith({metadataFirst: true, fullSweep: "auto"});
     await fireEvent.click(screen.getByRole("checkbox", {name: "Metadata first"}));
     expect(SetRealtimeLoading).toHaveBeenLastCalledWith({metadataFirst: false, fullSweep: "auto"});
+  });
+
+  it("shows a failed save and puts the controls back to the stored value", async () => {
+    config = {realtime: {loading: {metadataFirst: true, fullSweep: "always"}}};
+    const error = vi.spyOn(notificationStore, "error");
+    SetRealtimeLoading.mockRejectedValueOnce(new ConnectError("config directory is read-only", Code.Internal));
+    render(GeneralSettings);
+    await waitFor(() => expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true));
+
+    await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to save list loading settings", "config directory is read-only"));
+    await waitFor(() => expect((screen.getByRole("radio", {name: "Always"}) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole("radio", {name: "Auto"}) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true);
   });
 });

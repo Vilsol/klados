@@ -160,6 +160,10 @@ Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias r
 
 `internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`.
 
+### Load plans (realtime engine)
+
+Behind `experimental.newListEngine`, `internal/realtime` loads each kind by a **load plan** (`docs/REALTIME_REDESIGN.md` section 22; the package comment of `internal/realtime/api.go` is the spec): steps that partition the kind by field selector, each a list-and-watch in full or as metadata only (`Accept: …;as=PartialObjectMetadataList`), all inside one Store, plus an optional metadata-only first sweep that retires once the steps have loaded. `engine.Plans` builds them from the descriptor's `loadPlan` (built-in Secrets: Helm release Secrets as metadata only, Keys a constant 1; Events opt out of metadata first) and the `realtime.loading` settings (`metadataFirst`, off by default; `fullSweep` `always` (default) / `onDemand` / `auto`), global with a per-cluster override in `ClusterPrefs.realtime.loading`. Metadata Records show detail cells as `PENDING`; on demand the full sweep starts on "Load details", a sort or CEL filter on a detail column, or an export, never on opening the drawer (that fetches the one object). A change of a warm Store's steps restarts it, which publishes deletes for live objects to every listener. End-to-end tests over the fake cluster's HTTP API: `internal/realtime/engine/loadplans_*_test.go`.
+
 ### Frontend (`frontend/src/`)
 
 | Path | Responsibility |

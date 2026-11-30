@@ -167,8 +167,11 @@ type ViewExport struct {
 	ctx     context.Context
 	views   realtime.Views
 	desktop Desktop
-	// Timeout bounds the wait for the View to finish syncing.
+	// The wait for the View to finish syncing and loading details ends
+	// after Timeout without progress (rows or details), and after MaxWait
+	// in all.
 	Timeout time.Duration
+	MaxWait time.Duration
 }
 
 const (
@@ -182,7 +185,7 @@ const (
 )
 
 func NewViewExport(ctx context.Context, views realtime.Views, desktop Desktop) *ViewExport {
-	return &ViewExport{ctx: ctx, views: views, desktop: desktop, Timeout: 30 * time.Second}
+	return &ViewExport{ctx: ctx, views: views, desktop: desktop, Timeout: 30 * time.Second, MaxWait: 10 * time.Minute}
 }
 
 type exportRequest struct {
@@ -267,7 +270,7 @@ func (e *ViewExport) open(w http.ResponseWriter, r *http.Request, req exportRequ
 		if loading(st.State) {
 			http.Error(w, "view did not finish syncing: "+st.Message, http.StatusGatewayTimeout)
 		} else {
-			http.Error(w, fmt.Sprintf("view did not finish loading details: %d of %d pending", st.Details.Pending, st.Details.Pending+st.Details.Loaded), http.StatusGatewayTimeout)
+			http.Error(w, fmt.Sprintf("the list's details are still loading (%d of %d objects of this kind pending)", st.Details.Pending, st.Details.Pending+st.Details.Loaded), http.StatusGatewayTimeout)
 		}
 		return nil, nil
 	}
@@ -314,8 +317,11 @@ func (e *ViewExport) settle(ctx context.Context, view realtime.View) (realtime.S
 		}
 	})
 	defer cancel()
-	timer := time.NewTimer(e.Timeout)
-	defer timer.Stop()
+	idle := time.NewTimer(e.Timeout)
+	defer idle.Stop()
+	capped := time.NewTimer(e.MaxWait)
+	defer capped.Stop()
+	best := view.Status()
 	for {
 		st := view.Status()
 		complete := st.State == realtime.StateLive || st.State == realtime.StatePartial || st.State == realtime.StatePolling
@@ -323,14 +329,35 @@ func (e *ViewExport) settle(ctx context.Context, view realtime.View) (realtime.S
 		if !loading(st.State) && !(complete && detailsLoading) {
 			return st, nil
 		}
+		var moved bool
+		if best, moved = advance(best, st); moved {
+			idle.Reset(e.Timeout)
+		}
 		select {
 		case <-changed:
-		case <-timer.C:
+		case <-idle.C:
+			return st, context.DeadlineExceeded
+		case <-capped.C:
 			return st, context.DeadlineExceeded
 		case <-ctx.Done():
 			return st, ctx.Err()
 		}
 	}
+}
+
+// advance folds st into best, the marks of progress so far, and reports
+// whether st is progress: another state, or a count past its mark (more
+// synced, loaded or details loaded, fewer details pending). Counts going
+// back and forth are not progress.
+func advance(best, st realtime.Status) (realtime.Status, bool) {
+	moved := st.State != best.State || st.Synced > best.Synced || st.Loaded > best.Loaded ||
+		st.Details.Loaded > best.Details.Loaded || st.Details.Pending < best.Details.Pending
+	best.State = st.State
+	best.Synced = max(best.Synced, st.Synced)
+	best.Loaded = max(best.Loaded, st.Loaded)
+	best.Details.Loaded = max(best.Details.Loaded, st.Details.Loaded)
+	best.Details.Pending = min(best.Details.Pending, st.Details.Pending)
+	return best, moved
 }
 
 func (e *ViewExport) Download(w http.ResponseWriter, r *http.Request) {

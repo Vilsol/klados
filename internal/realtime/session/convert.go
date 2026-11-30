@@ -31,7 +31,7 @@ func toQuery(q *kladosv1.ViewQuery) realtime.Query {
 }
 
 func toRow(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
-	return &kladosv1.Row{
+	row := &kladosv1.Row{
 		RowId:     id,
 		Uid:       rec.UID,
 		Namespace: rec.Namespace,
@@ -39,6 +39,11 @@ func toRow(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
 		Version:   rec.Version,
 		Cells:     toCells(rec, columns),
 	}
+	// Feature load_details (always announced): full rows leave it unset.
+	if rec.MetadataOnly {
+		row.Fidelity = kladosv1.ObjectFidelity_OBJECT_FIDELITY_METADATA
+	}
+	return row
 }
 
 func toCells(rec *realtime.Record, ids []string) []*kladosv1.Cell {

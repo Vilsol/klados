@@ -34,7 +34,7 @@ var fakeClusterState string
 const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
 	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history; ` +
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
-	`partial=false answers metadata requests with full objects; ` +
+	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 

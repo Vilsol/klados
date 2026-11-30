@@ -188,6 +188,12 @@ export class ViewStore {
     return detailsStatus(s);
   }
 
+  /** The full sweep waits for demand (ViewStatus.details_on_demand), whatever else details report. */
+  get detailsOnDemand(): boolean {
+    const s = this.status;
+    return !!s && s.queryRev === this.queryRev && s.detailsOnDemand && this.#client.hasFeature("load_details");
+  }
+
   /** The Load details button: starts the full sweep that waits for demand. */
   loadDetails(): void {
     const handle = this.#live();

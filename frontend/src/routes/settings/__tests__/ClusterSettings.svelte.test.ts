@@ -33,6 +33,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
 }));
 vi.mock("$lib/stores/cluster.svelte.js", () => ({clusterStore: {loadContexts: vi.fn()}}));
 
+import {Code, ConnectError} from "@connectrpc/connect";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import ClusterSettings from "../ClusterSettings.svelte";
 
 const savedFilters = {"core.v1.pods": [{name: "web", query: "name:web"}]};
@@ -70,6 +72,20 @@ describe("ClusterSettings", () => {
     await fireEvent.input(input, {target: {value: "P"}});
     await waitFor(() => expect(SetClusterPrefs).toHaveBeenCalled());
     expect(Object.keys(lastSaved().savedFilters as object)).toEqual(["core.v1.pods", "apps.v1.deployments"]);
+  });
+
+  it("shows a failed save and puts the controls back to the stored value", async () => {
+    const error = vi.spyOn(notificationStore, "error");
+    SetClusterPrefs.mockRejectedValueOnce(new ConnectError("config directory is read-only", Code.Internal));
+    render(ClusterSettings, {ctxName: "prod"});
+    const on = (await screen.findByRole("radio", {name: "On"})) as HTMLInputElement;
+    await waitFor(() => expect(on.checked).toBe(true));
+
+    await fireEvent.click(screen.getByRole("radio", {name: "Off"}));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to save cluster settings", "config directory is read-only"));
+    await waitFor(() => expect((screen.getByRole("radio", {name: "On"}) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole("radio", {name: "Off"}) as HTMLInputElement).checked).toBe(false);
+    expect(stored.realtime).toEqual({loading: {metadataFirst: true}});
   });
 
   it("shows inherit as the first choice and sends the per-cluster loading override", async () => {

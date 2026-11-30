@@ -30,9 +30,11 @@ type Plans struct {
 	settings config.LoadingSettings
 	kinds    map[string]kindPlan
 	gen      uint64
-	logged   map[*resource.LoadPlanSpec]bool
-	subs     map[uint64]func(string)
-	nextSub  uint64
+	// The fault last logged per kind, so a plugin reload with the same
+	// invalid plan logs nothing new.
+	logged  map[string]string
+	subs    map[uint64]func(string)
+	nextSub uint64
 }
 
 type kindPlan struct {
@@ -58,7 +60,7 @@ func NewPlans(ctx context.Context, descriptor func(gvr string) *resource.Descrip
 		virtual:    virtual,
 		settings:   settings,
 		kinds:      map[string]kindPlan{},
-		logged:     map[*resource.LoadPlanSpec]bool{},
+		logged:     map[string]string{},
 		subs:       map[uint64]func(string){},
 	}
 }
@@ -121,8 +123,8 @@ func (p *Plans) compute(gvr string) kindPlan {
 	plan, err := d.LoadPlan.Plan()
 	if err != nil {
 		p.mu.Lock()
-		first := !p.logged[d.LoadPlan]
-		p.logged[d.LoadPlan] = true
+		first := p.logged[gvr] != err.Error()
+		p.logged[gvr] = err.Error()
 		p.mu.Unlock()
 		if first {
 			slox.Warn(p.ctx, "ignoring an invalid load plan", "gvr", gvr, "error", err)
@@ -165,19 +167,20 @@ func (p *Plans) Refresh(settings config.LoadingSettings) {
 	}
 
 	p.mu.Lock()
-	old, oldKinds := p.settings, p.kinds
+	// Compared before the swap: once fresh is p.kinds, Plan adds to it.
+	all := config.LoadingSettings{Global: p.settings.Global}.For("") != config.LoadingSettings{Global: settings.Global}.For("")
+	for gvr, k := range fresh {
+		if prev, ok := p.kinds[gvr]; ok && !prev.equal(k) {
+			all = true
+		}
+	}
+	old := p.settings
 	p.settings, p.kinds = settings, fresh
 	p.gen++
 	ids := slices.Sorted(maps.Keys(p.subs))
 	p.mu.Unlock()
 
 	var changed []string
-	all := config.LoadingSettings{Global: old.Global}.For("") != config.LoadingSettings{Global: settings.Global}.For("")
-	for gvr, k := range fresh {
-		if prev, ok := oldKinds[gvr]; ok && !prev.equal(k) {
-			all = true
-		}
-	}
 	if all {
 		changed = []string{""}
 	} else {

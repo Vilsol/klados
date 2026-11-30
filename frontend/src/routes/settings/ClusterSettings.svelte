@@ -10,6 +10,8 @@
   import {ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
   import {ConfirmDialog} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {serverMessage} from "$lib/utils/errors";
 
   type FullSweep = "always" | "onDemand" | "auto";
   const FULL_SWEEP_LABEL: Record<FullSweep, string> = {always: "Always", onDemand: "On demand", auto: "Auto"};
@@ -42,6 +44,22 @@
   let fullSweep = $state<"inherit" | FullSweep>("inherit");
   let globalLoading = $state<{metadataFirst: boolean; fullSweep: FullSweep}>({metadataFirst: false, fullSweep: "always"});
 
+  function seed(prefs: ClusterPrefs) {
+    displayName = prefs.displayName ?? "";
+    accentColor = prefs.accentColor ?? "";
+    readOnlyOverride = prefs.readOnly != null;
+    readOnlyValue = prefs.readOnly ?? false;
+    compactOverride = prefs.compactRows != null;
+    compactValue = prefs.compactRows ?? false;
+    favoriteNamespaces = prefs.favoriteNamespaces ?? [];
+    prometheusUrl = prefs.metrics?.prometheusUrl ?? "";
+    volumeBrowserOverride = prefs.volumeBrowser != null;
+    volumeBrowser = (prefs.volumeBrowser as VBConfig | undefined) ?? {};
+    const loading = prefs.realtime?.loading;
+    metadataFirst = loading?.metadataFirst == null ? "inherit" : loading.metadataFirst ? "on" : "off";
+    fullSweep = isFullSweep(loading?.fullSweep) ? loading.fullSweep : "inherit";
+  }
+
   onMount(() => {
     GetConfig().then(
       (config: {realtime?: {loading?: {metadataFirst?: boolean; fullSweep?: string}}} | null) => {
@@ -53,19 +71,7 @@
     (async () => {
       const prefs = await GetClusterPrefs(ctxName);
       if (prefs) {
-        displayName = prefs.displayName ?? "";
-        accentColor = prefs.accentColor ?? "";
-        readOnlyOverride = prefs.readOnly != null;
-        readOnlyValue = prefs.readOnly ?? false;
-        compactOverride = prefs.compactRows != null;
-        compactValue = prefs.compactRows ?? false;
-        favoriteNamespaces = prefs.favoriteNamespaces ?? [];
-        prometheusUrl = prefs.metrics?.prometheusUrl ?? "";
-        volumeBrowserOverride = prefs.volumeBrowser != null;
-        volumeBrowser = (prefs.volumeBrowser as VBConfig | undefined) ?? {};
-        const loading = prefs.realtime?.loading;
-        metadataFirst = loading?.metadataFirst == null ? "inherit" : loading.metadataFirst ? "on" : "off";
-        fullSweep = isFullSweep(loading?.fullSweep) ? loading.fullSweep : "inherit";
+        seed(prefs);
       }
       try {
         info = await GetClusterInfo(ctxName);
@@ -120,7 +126,12 @@
           realtime: realtimePrefs(current.realtime),
         } as ClusterPrefs);
       } catch (e) {
-        console.warn("saving cluster settings failed", e);
+        notificationStore.error("Failed to save cluster settings", serverMessage(e));
+        try {
+          seed((await GetClusterPrefs(ctxName)) ?? {});
+        } catch {
+          // The controls keep the value; the toast already says it was not saved.
+        }
       }
     });
   }
