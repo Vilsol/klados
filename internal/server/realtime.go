@@ -24,7 +24,10 @@ const viewGrace = 30 * time.Second
 // desktop shell and klados serve and by every window.
 type Realtime struct {
 	*engine.Engine
-	stop func()
+	// The Stores' load plans, refreshed on config:updated and
+	// plugins:loaded.
+	Plans *engine.Plans
+	stop  func()
 }
 
 // Close stops the engine; Sessions still open see their Stores go away.
@@ -114,7 +117,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		close(done)
 		wg.Wait()
 	})
-	return &Realtime{Engine: eng, stop: stop}
+	return &Realtime{Engine: eng, Plans: plans, stop: stop}
 }
 
 func userColumns(cols []config.UserColumn) []resource.Column {
