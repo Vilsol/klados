@@ -1174,7 +1174,7 @@ Frontend totals: `updates` (WindowStates applied), `loading_updates` (before liv
 
 ## 22. Load plans: metadata first, Secrets without Helm payloads
 
-Status: proposed, for the owner's review. Step 2 of the work that started with the real-cluster findings (section 18, "After the owner tried the new engine on real clusters"). Baseline: `audit/wave-9` at `f3c191e` ("Merge audit/wave-8: cache-served first load, stable loading order, correct list status"). Nothing here is built.
+Status: approved (22.17); task 1, the contract, is built (22.12, 22.18). Step 2 of the work that started with the real-cluster findings (section 18, "After the owner tried the new engine on real clusters"). Baseline: `audit/wave-9` at `f3c191e` ("Merge audit/wave-8: cache-served first load, stable loading order, correct list status"). Only task 1 is built.
 
 ### 22.1 What this step is for
 
@@ -1434,43 +1434,44 @@ Two-sweep plans add at most one list of the kind's metadata per cold load, and a
 
 ### 22.12 Contract changes (the contract-first task)
 
-**Go, `internal/realtime`.** The `Fidelity` type comes from the object-watch change (22.19): `FidelityNone` (no object bytes, rows-only), `FidelityMetadata`, `FidelityFull`, higher is more, with `Record.Fidelity()` derived from `Record.Object` (none when nil, else full). This step adds the field that lets it say metadata, and uses the same type for steps:
+**As built (task 1).** The normative text is the package comment of `internal/realtime/api.go` ("Load plans"), the doc comments of `internal/realtime/plan.go`, `store.go` (`SourceFactory`, `Sink`, `Store.Upgrade`, `Record.MetadataOnly`, `Projector.Project`), `view.go` (`View`, `View.Upgrade`, `WindowResult.Provisional`, `Status.Details`) and `objects.go` (`Record.Fidelity`, `ObjectEvent.Fidelity`). This section summarises them; where the two differ, the code wins.
+
+**Go, `internal/realtime/plan.go`** (new):
 
 ```go
-type Record struct {
-	// ... existing fields ...
-	// MetadataOnly is set when a metadata step built the Record: Object
-	// holds apiVersion, kind, metadata and the fields the step's selector
-	// fixes. Fidelity() returns FidelityMetadata for it (FidelityNone when
-	// Object is nil, rows-only).
-	MetadataOnly bool
-}
-
-// LoadStep is one list-and-watch of a Store's plan.
 type LoadStep struct {
 	FieldSelector string          // ANDed with the key's; field=value and field!=value terms only
 	Fidelity      Fidelity        // FidelityFull or FidelityMetadata
-	Cells         map[string]Cell // metadata steps only: constant cells by column id
+	Cells         map[string]Cell // metadata steps only: constant cells by column id (also answer sort:<id>)
 }
+func (s LoadStep) Equal(o LoadStep) bool
+
+type FullSweep uint8 // FullSweepAlways, FullSweepOnDemand, FullSweepAuto (Q4)
+const AutoFullSweepLimit = 50_000
 
 type LoadPlan struct {
-	First    *LoadStep  // metadata sweep of everything, retired once Steps have loaded; nil without metadata first
-	Steps    []LoadStep // the steady state; their selectors partition the kind
-	OnDemand bool       // full Steps wait for Store.Upgrade (fullSweep: onDemand); only with First
+	First     *LoadStep  // LoadStep{Fidelity: FidelityMetadata}; nil without metadata first
+	Steps     []LoadStep // the steady state; a partition of the kind
+	FullSweep FullSweep  // FullSweepAlways without First
 }
+func DefaultPlan() LoadPlan
+func (p LoadPlan) Equal(q LoadPlan) bool
+func (p LoadPlan) IsDefault() bool
+const MaxLoadSteps, MaxStepCells = 8, 16
+const RetireTimeout = 60 * time.Second
 
-// LoadPlans decides the plan of every Store without a field selector; the
-// engine implements it over descriptors and settings.
 type LoadPlans interface {
 	Plan(context, gvr string) LoadPlan
 	OnChange(fn func(context string)) (cancel func()) // "" means every context
 }
 
-func DefaultPlan() LoadPlan                    // one full step without selector
-func ValidatePlan(p LoadPlan) error            // the rules of 22.3
-func SelectorFills(sel string) map[string]string // top-level field=value terms
+func ValidatePlan(p LoadPlan) error
+func SelectorFills(sel string) map[string]string
+func PartialFor(step LoadStep, upgrades bool) *Partial // nil for a full step; upgrades for First only
+func CompareResourceVersions(a, b string) int        // unparsable compare equal
+func StepDone(SourceState) bool                       // LoadComplete's classification, per step
+func CombineSteps(steps, last []Status) Status        // a Store's status over several steps
 
-// Partial tells the Projector what a metadata object holds.
 type Partial struct {
 	Fields   []string        // top-level fields filled besides apiVersion, kind and metadata
 	Cells    map[string]Cell // the step's constant cells
@@ -1478,22 +1479,50 @@ type Partial struct {
 }
 
 type Details struct {
-	Pending  int64 // Records only the first sweep holds
-	Loaded   int64 // Records a step delivered since the steps started
-	OnDemand bool  // full steps wait for Upgrade
+	Pending  int64 // visible Records no step of the current Steps holds yet
+	Loaded   int64 // visible Records a step of the current Steps holds
+	OnDemand bool  // full steps wait for Store.Upgrade
 }
-
-func DetailsProgress(stores []Status) Details // summed over a View's Stores
-// Settles reports whether a View may apply its sort (22.7): LoadComplete,
-// and no Store still loading details while sortPendingForDetails > 0.
+func (d Details) Loading() bool                 // Pending > 0 && !OnDemand
+func DetailsProgress(stores []Status) Details    // summed; OnDemand only from Stores with Pending > 0
 func Settles(cov CoverageState, stores []Status, sortPendingForDetails int) bool
+
+type StepRole uint8 // RoleStep, RoleFirst, RoleRetiring
+type Entry struct {
+	Role            StepRole
+	Fidelity        Fidelity // the step's, also in rows-only mode
+	ResourceVersion string
+	Seq             uint64   // start order of the step, last tie-break
+	Hidden          bool     // a tombstone above ResourceVersion
+}
+func Visible(entries []Entry) int // index of the shown entry, -1 for none
 ```
 
-Changed signatures and fields: `SourceFactory func(key SourceKey, step LoadStep) (Source, error)`; `Sink.Delete(uid, resourceVersion string)`; `Record.MetadataOnly` and `Record.Fidelity()` returning metadata for it; `Status.Details`; `Store.Upgrade()` (idempotent; starts full steps that wait for demand); `View.Upgrade()` (asks its Stores); `ObjectEvent.Fidelity`; `Projector.Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, partial *Partial) []Cell` (nil for full objects, which keeps every existing call's meaning). Package comment: steps inside a Store, the visible-Record rule, retirement, and that `Sink` rules hold per step.
+**Changed signatures and fields:** `SourceFactory func(key SourceKey, step LoadStep) (Source, error)`; `Sink.Delete(uid, resourceVersion string)`; `Record.MetadataOnly` and `Record.Fidelity()` returning metadata for it; `Status.Details`; `Store.Upgrade()`; `View.Upgrade()`; `ObjectEvent.Fidelity`; `Projector.Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, partial *Partial) []Cell` and `StatsProjector.ProjectWithStats(..., partial *Partial, st *ProjectStats)`, nil for full objects.
 
-**Proto, `realtime.proto` (additive, behind `Welcome.features` "load_details"):** `ViewStatus.details_pending = 9`, `details_loaded = 10`, `details_on_demand = 11`; `ClientMessage.load_details = 17` (`LoadDetails{view_id}`; unknown view ids are ignored like other requests on closed views); `FetchedObject.fidelity = 7` and `ObjectEvent.fidelity = 6`, both of the `ObjectFidelity` enum the object-watch change adds with `ObjectState.fidelity = 11` (which this step only starts filling with `OBJECT_FIDELITY_METADATA`). Cells need nothing new: `PENDING` and `UNAVAILABLE` exist. If the object-watch change has not merged when task 1 starts, task 1 adds its `Fidelity` type, `Record.Fidelity()`, `ObjectFidelity` and `ObjectState.fidelity` exactly as that branch has them (`worktree-agent-a454c6ac0a2cfae47`, commit `592a846`), so the two land compatibly in either order.
+**Proto, `realtime.proto`** (additive, behind `Welcome.features` "load_details"): `ViewStatus.details_pending = 9`, `details_loaded = 10` (uint32), `details_on_demand = 11`; `ClientMessage.load_details = 17` (`LoadDetails{view_id}`, unknown ids ignored); `FetchedObject.fidelity = 7` and `ObjectEvent.fidelity = 6`, both `ObjectFidelity` (the enum and `ObjectState.fidelity = 11` came with the object-watch change, which merged before task 1). An older client never sends `LoadDetails` and ignores the new fields; an older server sends none of them, and the frontend reads `UNSPECIFIED` as `FULL` when bytes are present.
 
-**Descriptor and config:** `resource.Descriptor.LoadPlan` (`loadPlan`: `metadataFirst`, `steps[]` of `fieldSelector`, `fidelity`, `cells`), `config.RealtimeConfig.Loading`, `config.ClusterPrefs.Realtime`.
+**Descriptor and config** (types only; task 4 gives them behaviour): `resource.Descriptor.LoadPlan *LoadPlanSpec` (`loadPlan`: `metadataFirst` = `resource.LoadPlanNever` or empty, `steps[]` of `fieldSelector`, `fidelity` "full"/"metadata", `cells` map of scalars); `config.RealtimeConfig.Loading` and `config.ClusterPrefs.Realtime.Loading`, both `config.LoadingConfig{MetadataFirst *bool; FullSweep string}` with `config.FullSweepAlways`, `FullSweepOnDemand`, `FullSweepAuto`; `store.Config.Plans`, `RetireTimeout`, `AutoLimit` (fields only, not read yet).
+
+**Decisions made while writing the contract (task 1).** Each is in the code comments as well.
+
+1. **`auto` (Q4)** replaces the drafted `OnDemand bool` with `LoadPlan.FullSweep`: `FullSweepAuto` behaves as always unless the first sweep's first snapshot leaves more than `AutoFullSweepLimit` (50,000) visible Records, then as on demand. Decided once per Store; a re-plan keeps it.
+2. **Order of steps.** Without First every step starts with the Store. With First, First starts alone; when it is done (`StepDone`, latched) the metadata steps of `Steps` start, and the full steps too unless the plan waits for demand. An `Upgrade` before First is done is remembered, so the two sweeps never list at the same time (22.15, last item).
+3. **Tombstones** (the "delete at R" rule made precise). A tombstone hides entries of the UID below it **also when they are committed later**, which is what stops a lagging step's older list from bringing a deleted object back. It is dropped once no entry of its UID remains and either the Store has a single step, or every other running step's watermark (highest resourceVersion it delivered: lists, objects, deletes) has reached it. With one step it is dropped at once, so the default plan behaves exactly as before. EndReplace diffs and deletes without a resourceVersion record none: a diff deletion's RV is unknown, and the list's RV would hide the destination entry of an object that moved.
+4. **Names across steps.** "Same name, new UID replaces the old one" stays as it was within one step (and when resourceVersions do not parse). Across steps the newer resourceVersion wins and the loser gets a tombstone at the winner's RV, so a lagging step cannot hand a recreated name back to the deleted UID (a StatefulSet pod recreated during a metadata-first load).
+5. **Versions.** When an older entry becomes visible again (the full step deletes, the first sweep's entry remains), the Store republishes it as a copy with a fresh `NextVersion`, so per-UID Versions keep rising for listeners and the client's `uid@version` caches.
+6. **Retirement.** One rule replaces the two clauses of 22.4: a first-only entry survives retirement only while some step's watermark is below its RV; it is dropped when a step delivers the UID, when every step's watermark passes it, or after `RetireTimeout`. Unparsable RVs never survive. Retirement waits for every step of `Steps`, including on-demand ones not yet started: an on-demand Store keeps its first sweep until demand.
+7. **Re-planning.** Equal steps (`LoadStep.Equal`) are carried over with their Source and entries; every other started step, and First when the new plan has none, becomes `RoleRetiring` and retires by the same rule. A re-plan never starts a first sweep (a loaded Store gains nothing from it, and a cold one would run two sweeps at once), and a started full step is never stopped because the plan became on demand.
+8. **Status.** With First: First's status. Without First but with retiring steps: `CombineSteps` over the retiring steps (they hold the rows). Otherwise `CombineSteps` over `Steps` (worst state, progress as `LoadProgress` with per-step last progress, so a finished step counts at its size). `Status()` is exact at every commit; listeners may get Details-only changes coalesced, but a status never overtakes its changes, the last one delivered at idle equals `Status()`, and `OnDemand` changes and `Pending` reaching 0 are delivered after their batch.
+9. **The 400 signal.** A Source reports a request the API server refused as malformed (HTTP 400) as `StateInvalidQuery` (task 2 changes the reflector, which reports `ERROR` today). A refused step of a non-default plan makes the Store re-plan to `DefaultPlan().Steps` (First and FullSweep kept) and keep that fallback until it stops; a refused First is dropped. With the default plan the state passes through, so the one visible change for a Store without a plan is `INVALID_QUERY` instead of `ERROR` for a request that can never succeed.
+10. **Partitions.** A plan with several steps must have exactly one `F!=v1,F!=v2,…` step excluding exactly the values of the `F=v` steps; without it objects of other values would never load. A single step has no selector.
+11. **`Provisional`.** A View whose sort cells are pending for details reports `Provisional` until it settles, even when arrival order happens to equal the order those state cells give (all ties, by UID). Otherwise the list header would say "sorted" over an order that is about to change.
+12. **Settling.** Only matching Records count towards `sortPendingForDetails`; once the last of them is full the View may settle before the step's `EndReplace`. A Store whose details wait for demand does not hold the sort back (its pending Records sort last).
+13. **Demand.** A View calls `Upgrade` on Stores reporting `Details.OnDemand` while a sort or CEL cell of its own is pending for details, and after that (or after `View.Upgrade`) also on every Store a later Coverage change binds. `Store.Upgrade` may be called from any goroutine, inside its own callbacks too, and takes effect asynchronously.
+14. **View details** are Store-wide (`DetailsProgress` of the Stores), not filtered to the View's rows: the chip's "4,000 of 10,000" counts the kind.
+15. **Projector rule order** on a metadata object: a constant cell (for `C` or `sort:C`), else evaluate when every free identifier is `metadata`, `apiVersion`, `kind` or a filled field and the id is not a plugin column, else `PENDING`/`UNAVAILABLE`. An id reading nothing from the object (the fake's `gen`) is computable.
+16. **Debug log.** Sources need no step index in their signature: the Store attaches `step` (`first`, `0`, `1`, …) to the ctx logger it runs each step's Source with, so `rt.source.*` lines carry it (22.13).
+17. **Test knobs in `StoresDeps`:** `Plans`, `RetireTimeout`, `AutoLimit`, `RowsOnly` (start every Store rows-only). Real Stores must honour them in their suite constructors.
 
 ### 22.13 Debug log additions (section 21)
 
@@ -1599,21 +1628,22 @@ Seven coarse tasks in four waves. Task 1 runs alone and fixes every interface th
 | 6 | **Fake cluster, load test, browser checks.** Everything under "The fake cluster" in 22.14, the `--fake-cluster` keys, the load-test profiles, the `plans` browser group. | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `internal/realtime/loadtest/`, `mise.toml` (task), `e2e/browser.mjs` | 1 (2 for its integration runs) | 3 |
 | 7 | **Integration pass.** The new suites on the real pairs in `internal/realtime/engine`; engine integration tests through the real reflector over the fake cluster (Secrets without payloads, metadata first end to end, on demand, re-planning, a relist during the full sweep); measurements on the fake cluster recorded here as "as built"; `docs/PLUGIN_ARCHITECTURE.md` for `loadPlan` and `partial`. | `internal/realtime/engine/*_test.go`, docs | 2 to 6 | 4 (alone) |
 
-**What task 1 must contain, so tasks 2 to 4 cannot build incompatible halves:**
+**What task 1 built** (`audit/wave-10` plus the task 1 commits): every type, signature and proto field of 22.12, generated; the normative helpers as code (`ValidatePlan`, `SelectorFills`, `PartialFor`, `CombineSteps`, `StepDone`, `CompareResourceVersions`, `DetailsProgress`, `Settles`, `Visible`), unit-tested in `internal/realtime/plan_test.go`; reference implementations in `internal/realtime/realtimetest` (`RefStores` with steps, entries, `Visible`, tombstones, names across steps, retirement with kept entries, re-planning, the 400 fallback, `Upgrade`, auto, details and rows-only, in `refstore.go`; the scripted `Projector` honouring `Partial`; `RefViews` with `Settles`, the `Provisional` rule, CEL-details status and demand; `Sources` keyed by step with `StepRef`, `LatestStep`, `StartedStep`; scripted `Plans` with `SecretsPlan` and `MetadataFirstPlan`); four opt-in suites, passing on the references; mechanical updates elsewhere with no behaviour change (`Project(…, nil)`, `Sink.Delete(uid, "")`, factories taking and ignoring the default step, no-op `Store.Upgrade` and `View.Upgrade` in the real Stores and Views, `ObjectEvent.Fidelity` carried through the plugin object stream).
 
-- The exact Go types and signatures of 22.12, and the proto fields, generated.
-- The normative helpers as code, not prose: `ValidatePlan`, `SelectorFills`, `DetailsProgress`, `Settles`, and the visible-Record choice as a function (`realtime.Visible(entries)` over `(step role, fidelity, resourceVersion, hidden)`), so the Store side and the reference agree by construction.
-- The rule for what the Projector must return per id given a `Partial`, stated on `Project` and checked by `RunPartialProjectorConformance`, so the Stores (which build `Partial`) and the Projector (which reads it) meet in one place.
-- The `realtimetest.Sources` step keying and a scripted `LoadPlans` (`realtimetest.Plans`) that tests set per key, so the Stores and Views suites drive plans without config.
-- Reference implementations that pass every new case, and the call sites outside `internal/realtime` updated mechanically (no behaviour change), with the full gate green.
+**The suites, and the wrong implementations each was checked against** (each mutant was run against the reference and failed the suite):
 
-**Starting points (after task 1):**
+- `RunLoadPlanStoresConformance(t, newStores)`: per-step snapshots, deletes, the unchanged-RV shortcut, upgrades with an equal RV, no downgrade by a newer metadata event, moves between steps in every order and every interleaving of a move there and back, tombstones (below only, later commits too, the delete lost between sweeps, nothing with one step), names across steps, start order, retirement (dropped, kept until delivered, passed or timed out), relists and worst-step status, status and exact monotone details never ahead of changes, on demand, auto, re-planning, the 400 fallback, invalid plans, keyed Stores ignoring plans, backfill of metadata Records, rows-only. Mutants: full steps starting with the first sweep; demand ignored; never retiring; retirement dropping every first-only entry; retirement keeping every first-only entry; newest entry winning regardless of fidelity (downgrade); a tombstone hiding equal versions; no tombstones; tombstones dropped as soon as no entry remains; no Version re-stamp; the incoming UID always winning a name; a status published before its changes; a re-plan dropping old steps at once; no 400 fallback; one step's EndReplace deleting every step's entries; Delete removing every step's entry; the RV shortcut checking the visible Record; plans applied to keyed Stores.
+- `RunLoadPlanViewsConformance(t, newViews)` and `…WithStores`: a metadata sort settles at the end of the metadata sweep and nothing moves after; a detail sort stays provisional and in place until details end, then applies once; a View made during the details binds in commit order and settles with them; a CEL filter on a detail column excludes metadata Records, reports `SYNCING` with details and demands; on demand, a detail sort demands and a metadata sort waits for `View.Upgrade`; total and facets exact from metadata; details summed over Stores; a refused step still lets the View settle; `Settles`. Mutants: settling at `LoadComplete`; no demand; `Provisional` from the order alone; a CEL filter waiting for details reported `LIVE`; and, from the Stores side, no fallback.
+- `RunPartialProjectorConformance(t, newHarness)` with a `PartialHarness` (`Metadata`, `Detail`, `Filled`/`FilledField`, `BoundCEL`, `Plugin` ids): computable ids equal the full object's, detail ids exactly `PENDING`/`UNAVAILABLE`, filled fields, constant cells for a column and its sort cell, plugin columns never computed (even with a forged `plugins` field), CEL bound identifiers are not free. Mutants: a pending cell returned as null; `Partial` ignored; plugin columns computed.
+- `RunLoadPlanObjectsConformance(t, newObjects)` and `…WithStores`: a metadata Record in a warm Store serves a cells-only watch, and a full watch holds a single-object Store and never reports the metadata Record as full. Mutant: a metadata Record counted as full.
 
-- **Task 2, Stores and Sources.** Start from `sink.go` (one `sink` per step; `seen` and `open` become per step; `EndReplace`'s diff walks the step's entries, not `st.byUID`) and `store.go` (`apply` and the unchanged shortcut look up the step's entry; `install` and `remove` go through `realtime.Visible`; `startSourceLocked` starts a Source per step from `cfg.Sources(key, step)`). Retirement is a barrier op in the committer once every step has reported a loaded state, like `EndReplace`. In `source/rest.go` the Accept header and the item rewrite go into `RESTAPI.List` and `Watch` (the struct already holds `apiVersion` and `kind`); `options` ANDs the step selector. `objects.go` needs no change once the object-watch change has merged (its rule (c) reads `Record.Fidelity()`); add its Objects case for a metadata Record to the suite. Run `RunLoadPlanStoresConformance` and the existing suites; keep `TestFirstLoadIsCommittedInArrivalOrder` and the ordering rules per step.
-- **Task 3, Projection and Views.** In `projection/compile.go` keep `freeVariables`' identifier set (and a plain path's first segment) on the `evaluator`; in `projector.go` the per-id loop of `project` consults `Partial` before evaluating. In `view/views.go` the settle check at the end of `family.step` and in `bind` becomes `realtime.Settles(...)` with a counter maintained where `sortPending` is (`sortIsPending` already tells pending sort cells apart). Demand: when that counter or a member's pending CEL count is non-zero and a Store reports `Details.OnDemand`, call `Store.Upgrade` once per family. In `internal/plugin/enrichment.go`, skip queueing Records with `MetadataOnly` set (the object-watch change touches this file too; merge on top of it).
-- **Task 4, Plans, settings, Session.** `engine.Config` gains `Plans`; implement it over `Descriptor` (already a func on the config) and a settings getter, with `OnChange` from the existing `config:updated` and `plugins:loaded` handling in `server.Bootstrap`. `config/resolve.go`'s `ResolveForCluster` is the pattern for the per-cluster value. In the Session, `ViewStatus` is built in `session/views.go`; the "after the rows" ordering for `LIVE` already exists there and the end of details reuses it.
-- **Task 5, Frontend.** `view-store.svelte.ts` holds the status and `shownStatus`; `ViewStatusChip.svelte` and `list-status.ts` render the chip; `ViewCell.svelte` renders cell states; `ViewTable.svelte` and `ViewList.svelte` hold the "in load order" marker. Test with `__tests__/fake.ts` and extend `session.contract.ts` against the contract server for the new fields.
-- **Task 6, Fake cluster.** Kinds are the `kinds` table in `synthetic/cluster.go`; selectors are parsed in the function around `cluster.go:450` (add `type` and `!=`); responses are rendered in `render.go` and served in `http.go`, which is where the Accept header is read.
+**Starting points (after task 1).** Every new Go test package needs a `TestMain` calling `testenv.Main`. Run suites with a short `-timeout` and `-race`; the plan suites take a few seconds each.
+
+- **Task 2, Stores and Sources.** Owns `internal/realtime/store/`, `internal/realtime/source/`. Implements `realtime.Store` with steps (the package comment of `api.go`, "Load plans", is the specification; `realtimetest/refstore.go` is a slow, simple reading of it), `Store.Upgrade` (a no-op stub today in `store.go`), per-step `Sink`s, `Sink.Delete(uid, rv)` and the reflector's 400 as `StateInvalidQuery`. Reads `store.Config.Plans`, `RetireTimeout`, `AutoLimit` (fields exist, unread); add a rows-only start option for the suite's `StoresDeps.RowsOnly`. In `sink.go` one `sink` per step (`seen`, `open`, the shortcut per step, EndReplace walking the step's entries); in `store.go` entries per UID per step, `install`/`remove` through `realtime.Visible`, tombstones and watermarks, retirement as a committer barrier once `realtime.StepDone` holds for every step, the Version re-stamp, `startSourceLocked` per step from `cfg.Sources(key, step)` with `step=` on the ctx logger; status by `realtime.CombineSteps` or First's, Details at commit. In `source/`: `NewFactory` passes `step` to the reflector (today it ignores it), `RESTAPI` ANDs the selector, sends the metadata Accept headers, rewrites `apiVersion`/`kind`, fills `SelectorFills` fields, cuts full responses down (`partial=false`), and the reflector passes the watch event's RV to `Delete` (`""` for `DeletedFinalStateUnknown`). Wire `RunLoadPlanStoresConformance` and `RunLoadPlanObjectsConformanceWithStores` into `store/conformance_test.go` with a constructor that maps every `StoresDeps` field; keep every existing suite and `TestFirstLoadIsCommittedInArrivalOrder` green. Budget: entries of both fidelities count; rows-only runs full steps and keeps no bytes. Debug lines of 22.13 (`rt.store.plan`, `rt.store.retire`, `rt.store.upgrade`, details on `rt.store.status`).
+- **Task 3, Projection, Views, plugin enrichment.** Owns `internal/realtime/projection/`, `internal/realtime/view/`, `internal/plugin/` (`enrichment.go`, `watch.go`, `objectstream.go`, `columns.go`). Implements `Projector.Project`/`ProjectWithStats` with `partial` (today ignored; `projector.go`): keep `freeVariables`' identifier set and a plain path's first segment on the evaluator in `compile.go`, apply the three-step rule of `Project`'s comment in `project`'s per-id loop. Add a `PartialHarness` for the real Projector in `projection/conformance_test.go` (`Metadata`: `Name`, `Namespace`, `Age`-like ids of the pods descriptor; `Detail`: `Ready`/`Status`; `Filled`: a user column such as `{Name: "T", Expr: "type"}` with `FilledField` "type"; `BoundCEL`: `metadata.labels.exists(spec, spec == "app")`) and run `RunPartialProjectorConformance`. Views: in `view/views.go` the settle check becomes `realtime.Settles` with a counter of matching `MetadataOnly` Records whose sort cell is pending (next to `sortPending`, told apart by `MetadataOnly`), `Provisional` true while that counter is non-zero and unsettled, CEL cells pending for details give `SYNCING` with details in the message (not "computing N rows"), `Status.Details` from `realtime.DetailsProgress`, demand and `member.Upgrade` (a no-op stub in `member.go` today) by the `View` comment; run `RunLoadPlanViewsConformance` in `view/conformance_test.go`. Plugins: skip queueing `MetadataOnly` Records in `enrichment.go` (they are enqueued as usual when the full Record commits); `partial: true` on Wasm watch event envelopes for `Fidelity() == FidelityMetadata`; `objectstream.go` already carries `Fidelity`; `MergeDescriptor` keeps the built-in `LoadPlan` and drops a plugin's for a built-in GVR.
+- **Task 4, Plans, settings, Session.** Owns `internal/realtime/engine/`, `internal/resource/descriptor.go`, `internal/resource/builtin.go`, `internal/config/`, `proto/klados/v1/config.proto`, `internal/server/` (config handler and `realtime.go` wiring), `internal/realtime/session/`. Implements `realtime.LoadPlans` over descriptors (`Descriptor.LoadPlan`, `IsVirtual` gives `DefaultPlan`; convert `LoadStepSpec` with `realtime.ValidatePlan` at load, logging once) and settings (`config.LoadingConfig`, per cluster over global, `FullSweep` strings to `realtime.FullSweep`, no First when the descriptor says `resource.LoadPlanNever` or the plan has no full step), `OnChange` from `config:updated` and `plugins:loaded` in `server.Bootstrap`; `engine.Config.Plans` into `store.Config.Plans`. The Secrets plan is `realtimetest.SecretsPlan(false, …)` as a descriptor; Events opt out. The global setter RPC and per-cluster fields (the `LoadingConfig` types exist; `RealtimeSettings` already deep-copies them). Session: `ViewStatus.details_*` from `View.Status().Details` with the once-a-second limit, the end of details (`details_pending` reaching 0) sent like LIVE after a WindowState computed after it, `LoadDetails` calling `View.Upgrade`, `Welcome.features` "load_details", `FetchedObject.fidelity`, `ObjectEvent.fidelity` (from `realtime.ObjectEvent.Fidelity`) and `ObjectState.fidelity` metadata.
+- **Task 5, Frontend.** Owns `frontend/src/lib/realtime/`, `GeneralSettings.svelte`, `ClusterSettings.svelte`, the config facade, `internal/realtime/transport/contractserver/`. Reads the proto fields of 22.12 behind `features.includes("load_details")`; an older server sends none. Pending cells with `details_on_demand` render as "not loaded", without it as shimmer; `provisional_order` keeps the "in load order" marker while the sort waits for details. The contract server builds real Stores from `realtimetest.Sources` (now keyed by step) and can set `realtimetest.Plans` to script details.
+- **Task 6, Fake cluster, load test, browser checks.** Owns `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `internal/realtime/loadtest/`, `mise.toml`, `e2e/browser.mjs`. Everything under "The fake cluster" in 22.14; no Go contract of task 1 changes for it. Its integration runs need task 2's metadata requests.
 
 ### 22.19 Concurrent work on object watches
 
