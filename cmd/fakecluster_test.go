@@ -54,12 +54,33 @@ func TestFakeClusterControl(t *testing.T) {
 	testza.AssertEqual(t, http.StatusNotFound, post("explode", synthetic.GVRPods, "0"))
 	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "x"))
 	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "9"))
-	testza.AssertEqual(t, http.StatusBadRequest, post("update", "core.v1.secrets", "0"))
+	testza.AssertEqual(t, http.StatusBadRequest, post("update", "core.v1.serviceaccounts", "0"))
 
 	res, err := http.Get(srv.URL + "/klados-fake/update?gvr=" + synthetic.GVRPods + "&index=0")
 	testza.AssertNoError(t, err)
 	_ = res.Body.Close()
 	testza.AssertEqual(t, http.StatusNotFound, res.StatusCode)
+}
+
+// GET /klados-fake/stats is what the fake API server served, by request
+// kind, for browser checks.
+func TestFakeClusterStats(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRSecrets: 4}, HelmSecrets: 2, HelmPayloadBytes: 1024, Namespaces: 1})
+	srv := httptest.NewServer(fakeClusterHandler(c))
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/api/v1/secrets")
+	testza.AssertNoError(t, err)
+	_ = res.Body.Close()
+
+	res, err = http.Get(srv.URL + "/klados-fake/stats")
+	testza.AssertNoError(t, err)
+	defer res.Body.Close()
+	testza.AssertEqual(t, "application/json", res.Header.Get("Content-Type"))
+	var stats map[string]synthetic.RequestStats
+	testza.AssertNoError(t, json.NewDecoder(res.Body).Decode(&stats))
+	testza.AssertEqual(t, synthetic.RequestStats{Requests: 1, Objects: 4, Bytes: stats["secrets list full"].Bytes,
+		WireBytes: stats["secrets list full"].Bytes, PayloadBytes: 2048}, stats["secrets list full"])
+	testza.AssertTrue(t, stats["secrets list full"].Bytes > 2048)
 }
 
 func TestFakeClusterStateDirIsKeptAndKeepsTheSetting(t *testing.T) {

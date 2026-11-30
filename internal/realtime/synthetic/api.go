@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,6 +86,9 @@ type listing struct {
 	objs []object
 	rv   uint64
 	next int
+	// Written as a PartialObjectMetadataList; counted to ct.
+	meta bool
+	ct   *counter
 }
 
 // list reads one page. Like an API server's watch cache, it ignores the
@@ -116,7 +120,11 @@ func (l *listing) writeTo(w io.Writer) error {
 	k := kinds[l.q.kind]
 	bw := bufio.NewWriterSize(w, 64<<10)
 	b := make([]byte, 0, 16<<10)
-	b = append(b, `{"kind":"`+k.kind+`List","apiVersion":"`+k.apiVersion()+`","metadata":{"resourceVersion":"`...)
+	if l.meta {
+		b = append(b, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"`...)
+	} else {
+		b = append(b, `{"kind":"`+k.kind+`List","apiVersion":"`+k.apiVersion()+`","metadata":{"resourceVersion":"`...)
+	}
 	b = strconv.AppendUint(b, l.rv, 10)
 	b = append(b, '"')
 	if l.next >= 0 {
@@ -137,7 +145,7 @@ func (l *listing) writeTo(w io.Writer) error {
 			b = append(b, ',')
 		}
 		at := len(b)
-		b = l.c.render(b, o)
+		b = l.c.render(b, o, l.meta, l.ct)
 		if !l.q.labelsMatch(b[at:]) {
 			continue
 		}
@@ -168,14 +176,30 @@ func (q query) labelsMatch(rendered []byte) bool {
 	return q.labels.Matches(labels.Set(o.Metadata.Labels))
 }
 
+// withSelector is q with the terms of an options' field selector ANDed in
+// (the selector of a load plan's step).
+func (q query) withSelector(fieldSelector string) (query, error) {
+	extra, err := parseSelector(fieldSelector)
+	if err != nil {
+		return query{}, apierrors.NewBadRequest(err.Error())
+	}
+	q.sel = append(slices.Clip(q.sel), extra...)
+	return q, nil
+}
+
 func (a api) List(_ context.Context, opts metav1.ListOptions, each func(*unstructured.Unstructured)) (metav1.ListMeta, error) {
-	l, err := a.c.list(a.q, opts)
+	q, err := a.q.withSelector(opts.FieldSelector)
 	if err != nil {
 		return metav1.ListMeta{}, err
 	}
+	l, err := a.c.list(q, opts)
+	if err != nil {
+		return metav1.ListMeta{}, err
+	}
+	l.ct = a.c.counter(q.kind, "list", false)
 	pr, pw := io.Pipe()
 	defer pr.Close()
-	go func() { pw.CloseWithError(l.writeTo(pw)) }()
+	go func() { pw.CloseWithError(l.writeTo(countingWriter{pw, &l.ct.bytes})) }()
 	k := kinds[a.q.kind]
 	return source.DecodeList(pr, k.apiVersion(), k.kind, each)
 }
@@ -184,9 +208,13 @@ func (a api) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interfac
 	if opts.SendInitialEvents != nil && *opts.SendInitialEvents {
 		return nil, apierrors.NewBadRequest("sendInitialEvents is not supported")
 	}
-	s, err := a.c.watch(a.q, opts.ResourceVersion)
+	q, err := a.q.withSelector(opts.FieldSelector)
 	if err != nil {
-		return nil, apiError(a.q, err)
+		return nil, err
+	}
+	s, err := a.c.watch(q, opts.ResourceVersion)
+	if err != nil {
+		return nil, apiError(q, err)
 	}
 	var cancel context.CancelFunc
 	if opts.TimeoutSeconds != nil {
@@ -195,7 +223,7 @@ func (a api) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Interfac
 		ctx, cancel = context.WithCancel(ctx)
 	}
 	w := &watcher{ch: make(chan watch.Event, 64), cancel: cancel}
-	go w.run(ctx, a.c, s, opts.AllowWatchBookmarks)
+	go w.run(ctx, a.c, s, opts.AllowWatchBookmarks, a.c.counter(q.kind, "watch", false))
 	return w, nil
 }
 
@@ -207,7 +235,7 @@ type watcher struct {
 func (w *watcher) Stop()                          { w.cancel() }
 func (w *watcher) ResultChan() <-chan watch.Event { return w.ch }
 
-func (w *watcher) run(ctx context.Context, c *Cluster, s *stream, bookmarks bool) {
+func (w *watcher) run(ctx context.Context, c *Cluster, s *stream, bookmarks bool, ct *counter) {
 	defer close(w.ch)
 	defer w.cancel()
 	send := func(ev watch.Event) bool {
@@ -243,7 +271,8 @@ func (w *watcher) run(ctx context.Context, c *Cluster, s *stream, bookmarks bool
 		default:
 			return
 		}
-		buf = c.render(buf[:0], o)
+		buf = c.render(buf[:0], o, false, ct)
+		ct.bytes.Add(int64(len(buf)))
 		m := map[string]any{}
 		if err := utiljson.Unmarshal(buf, &m); err != nil {
 			return

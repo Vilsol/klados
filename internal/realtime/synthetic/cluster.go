@@ -31,6 +31,7 @@ const (
 	GVREvents      = "core.v1.events"
 	GVRNodes       = "core.v1.nodes"
 	GVRNamespaces  = "core.v1.namespaces"
+	GVRSecrets     = "core.v1.secrets"
 )
 
 type kindInfo struct {
@@ -59,6 +60,7 @@ const (
 	kindEvents
 	kindNodes
 	kindNamespaces
+	kindSecrets
 )
 
 var kinds = []kindInfo{
@@ -68,6 +70,7 @@ var kinds = []kindInfo{
 	kindEvents:      {gvr: GVREvents, version: "v1", resource: "events", kind: "Event", prefix: "event", namespaced: true},
 	kindNodes:       {gvr: GVRNodes, version: "v1", resource: "nodes", kind: "Node", prefix: "node"},
 	kindNamespaces:  {gvr: GVRNamespaces, version: "v1", resource: "namespaces", kind: "Namespace"},
+	kindSecrets:     {gvr: GVRSecrets, version: "v1", resource: "secrets", kind: "Secret", prefix: "secret", namespaced: true},
 }
 
 func kindOf(gvr string) (int, bool) {
@@ -104,22 +107,44 @@ type Config struct {
 	BytesPerSecond     int
 	LinkBytesPerSecond int
 	Gzip               bool
+	// Of Count[GVRSecrets], how many are Helm release Secrets (type
+	// helm.sh/release.v1, Helm's labels, one data key release), spread
+	// evenly among the others; the others are Opaque and kubernetes.io/tls.
+	// HelmPayloadBytes is the length of a release value as served (Helm's
+	// base64 of the gzipped release, base64-encoded again by the API).
+	HelmSecrets      int
+	HelmPayloadBytes int
+	// IgnoreMetadata answers metadata requests (as=PartialObjectMetadata)
+	// with full objects, as some aggregated API servers do.
+	IgnoreMetadata bool
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
-// deployments, configmaps, events, nodes, namespaces, churn, history,
-// ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods.
-// Lists are gzip-compressed.
+// deployments, configmaps, events, nodes, namespaces, secrets (Opaque and
+// TLS), helm_secrets (Helm release Secrets, in addition to secrets),
+// helm_payload_kb (size of a release value, default 70), partial (false:
+// ignore metadata requests), churn, history, ttfb_ms, bytes_per_s,
+// link_bytes_per_s. Kinds not named default to sizes derived from pods;
+// Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
 	cfg := Config{Count: map[string]int{}, Gzip: true}
 	gvrs := map[string]string{"pods": GVRPods, "deployments": GVRDeployments, "configmaps": GVRConfigMaps, "events": GVREvents, "nodes": GVRNodes}
 	set := map[string]bool{}
+	payloadKB := 70
 	for part := range strings.SplitSeq(spec, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
 		key, val, ok := strings.Cut(part, "=")
+		if key == "partial" {
+			honour, err := strconv.ParseBool(val)
+			if !ok || err != nil {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want partial=true or partial=false", part)
+			}
+			cfg.IgnoreMetadata = !honour
+			continue
+		}
 		n, err := strconv.Atoi(strings.ReplaceAll(val, "_", ""))
 		if !ok || err != nil || n < 0 {
 			return Config{}, fmt.Errorf("fake cluster spec %q: want key=number", part)
@@ -138,6 +163,13 @@ func ParseSpec(spec string) (Config, error) {
 			cfg.BytesPerSecond = n
 		case "link_bytes_per_s":
 			cfg.LinkBytesPerSecond = n
+		case "secrets":
+			cfg.Count[GVRSecrets] += n
+		case "helm_secrets":
+			cfg.Count[GVRSecrets] += n
+			cfg.HelmSecrets = n
+		case "helm_payload_kb":
+			payloadKB = n
 		default:
 			gvr, ok := gvrs[key]
 			if !ok {
@@ -163,6 +195,9 @@ func ParseSpec(spec string) (Config, error) {
 	if !set["namespaces"] {
 		cfg.Namespaces = 40
 	}
+	if cfg.HelmSecrets > 0 {
+		cfg.HelmPayloadBytes = payloadKB << 10
+	}
 	return cfg, nil
 }
 
@@ -170,6 +205,12 @@ func (c Config) String() string {
 	var parts []string
 	for _, k := range kinds {
 		parts = append(parts, fmt.Sprintf("%s=%d", k.resource, c.count(k.gvr)))
+	}
+	if c.HelmSecrets > 0 {
+		parts = append(parts, fmt.Sprintf("helm_secrets=%d,helm_payload_kb=%d", c.HelmSecrets, c.HelmPayloadBytes>>10))
+	}
+	if c.IgnoreMetadata {
+		parts = append(parts, "partial=false")
 	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {
@@ -229,6 +270,13 @@ type Cluster struct {
 
 	changes atomic.Int64
 	lists   atomic.Int64
+
+	// Random base64 that Secret values are cut from (secrets.go), made at
+	// the first Secret.
+	noiseOnce sync.Once
+	noise     string
+	// *counter by request kind (stats.go).
+	stats sync.Map
 }
 
 func New(cfg Config) *Cluster {
@@ -271,8 +319,14 @@ func (c *Cluster) Changes() int64 { return c.changes.Load() }
 func (c *Cluster) Lists() int64 { return c.lists.Load() }
 
 func (c *Cluster) namespace(kind, index int) string {
-	if kind == kindEvents {
+	switch kind {
+	case kindEvents:
 		index %= max(1, c.cfg.count(GVRPods))
+	case kindSecrets:
+		// The revisions of a Helm release share its namespace.
+		if r, ok := c.helmRelease(index); ok {
+			index = r.release
+		}
 	}
 	return kinds[kindNamespaces].name(index % c.cfg.Namespaces)
 }
@@ -394,7 +448,16 @@ func (c *Cluster) UID(gvr string, i int) string {
 // Name is the name of object i of gvr; Namespace its namespace.
 func (c *Cluster) Name(gvr string, i int) string {
 	k, _ := kindOf(gvr)
-	return kinds[k].name(i)
+	return c.name(k, i)
+}
+
+func (c *Cluster) name(kind, i int) string {
+	if kind == kindSecrets {
+		if r, ok := c.helmRelease(i); ok {
+			return r.name()
+		}
+	}
+	return kinds[kind].name(i)
 }
 
 func (c *Cluster) Namespace(gvr string, i int) string {
@@ -450,37 +513,47 @@ func (c *Cluster) Forbid(gvr string, forbidden bool) {
 	}
 }
 
-// selector is a parsed field selector: metadata.name, metadata.namespace,
-// spec.nodeName (pods) and involvedObject.uid (events).
-type selector map[string]string
+// selector is a parsed field selector, terms ANDed: metadata.name,
+// metadata.namespace, spec.nodeName (pods), involvedObject.uid (events) and
+// type (Secrets), each with =, == or !=.
+type selector []term
+
+type term struct {
+	field, value string
+	not          bool
+}
 
 func parseSelector(s string) (selector, error) {
 	if s == "" {
 		return nil, nil
 	}
-	out := selector{}
+	var out selector
 	for part := range strings.SplitSeq(s, ",") {
 		k, v, ok := strings.Cut(part, "=")
-		k = strings.TrimSuffix(k, "=")
 		if !ok {
 			return nil, fmt.Errorf("field selector %q not supported", s)
 		}
-		switch k {
-		case "metadata.name", "metadata.namespace", "spec.nodeName", "involvedObject.uid":
-			out[k] = strings.TrimPrefix(v, "=")
+		t := term{value: strings.TrimPrefix(v, "=")}
+		t.field, t.not = strings.CutSuffix(k, "!")
+		if t.not && strings.HasPrefix(v, "=") {
+			return nil, fmt.Errorf("field selector %q not supported", s)
+		}
+		switch t.field {
+		case "metadata.name", "metadata.namespace", "spec.nodeName", "involvedObject.uid", "type":
+			out = append(out, t)
 		default:
-			return nil, fmt.Errorf("field label %q not supported", k)
+			return nil, fmt.Errorf("field label %q not supported", t.field)
 		}
 	}
 	return out, nil
 }
 
 func (c *Cluster) matches(sel selector, kind, i int) bool {
-	for k, v := range sel {
+	for _, t := range sel {
 		var got string
-		switch k {
+		switch t.field {
 		case "metadata.name":
-			got = kinds[kind].name(i)
+			got = c.name(kind, i)
 		case "metadata.namespace":
 			got = c.namespace(kind, i)
 		case "spec.nodeName":
@@ -493,8 +566,13 @@ func (c *Cluster) matches(sel selector, kind, i int) bool {
 				return false
 			}
 			got = uid(kindPods, i%max(1, c.cfg.count(GVRPods)), 0)
+		case "type":
+			if kind != kindSecrets {
+				return false
+			}
+			got = c.secretType(i)
 		}
-		if got != v {
+		if (got == t.value) == t.not {
 			return false
 		}
 	}
@@ -581,7 +659,10 @@ func (c *Cluster) get(kind int, namespace, name string) (object, bool) {
 		prefix = "ns-"
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(name, prefix))
-	if err != nil || !strings.HasPrefix(name, prefix) || kinds[kind].name(n) != name {
+	if kind == kindSecrets && err != nil {
+		n, err = c.helmIndex(name)
+	}
+	if err != nil || n < 0 || (!strings.HasPrefix(name, prefix) && kind != kindSecrets) || c.name(kind, n) != name {
 		return object{}, false
 	}
 	c.mu.Lock()
@@ -655,20 +736,27 @@ func (s *stream) next(ctx context.Context) (watch.EventType, object, error) {
 }
 
 // Render appends the JSON of o.
-func (c *Cluster) render(b []byte, o object) []byte {
+// as the PartialObjectMetadata of a metadata request when meta is set, and
+// counts it to ct when that is not nil.
+func (c *Cluster) render(b []byte, o object, meta bool, ct *counter) []byte {
+	if ct != nil {
+		ct.objects.Add(1)
+	}
 	switch o.kind {
 	case kindPods:
-		return c.renderPod(b, o)
+		return c.renderPod(b, o, meta)
 	case kindDeployments:
-		return c.renderDeployment(b, o)
+		return c.renderDeployment(b, o, meta)
 	case kindConfigMaps:
-		return c.renderConfigMap(b, o)
+		return c.renderConfigMap(b, o, meta)
 	case kindEvents:
-		return c.renderEvent(b, o)
+		return c.renderEvent(b, o, meta)
 	case kindNodes:
-		return c.renderNode(b, o)
+		return c.renderNode(b, o, meta)
+	case kindSecrets:
+		return c.renderSecret(b, o, meta, ct)
 	default:
-		return c.renderNamespace(b, o)
+		return c.renderNamespace(b, o, meta)
 	}
 }
 
