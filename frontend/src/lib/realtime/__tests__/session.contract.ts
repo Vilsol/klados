@@ -7,6 +7,7 @@ import {create} from "@bufbuild/protobuf";
 import {Code, ConnectError, createClient} from "@connectrpc/connect";
 import {afterEach, describe, expect, inject, it} from "vitest";
 import {
+  CellState,
   type ClientMessage,
   ClientMessageSchema,
   ErrorCode,
@@ -603,5 +604,117 @@ describe("slow load contract", () => {
     expect(shifts.reduce((a, b) => a + b, 0)).toBe(289);
     expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
     expect(shown).toEqual(["skeleton/syncing", "rows/syncing", "rows/live"]);
+  }, 30_000);
+});
+
+// Load plans through the real View, reference Stores and Session: a
+// metadata-first load whose details fill in place under a sort that needs
+// them, and details that wait for demand (section 22.9).
+describe("details contract", () => {
+  async function matched(pathAndQuery: string): Promise<number> {
+    const res = await fetch(`${controlUrl}/${pathAndQuery}`, {method: "POST"});
+    expect(res.ok).toBe(true);
+    return ((await res.json()) as {matched: number}).matched;
+  }
+
+  const firstSweep = async (gvr: string, n: number, pump: (cond: () => boolean) => Promise<void>, store: ViewStore) => {
+    await pushObject(`load?gvr=${gvr}&step=first&op=begin&expected=${n}`);
+    await pushObject(`load?gvr=${gvr}&step=first&op=rows&from=0&to=${n}&expected=${n}`);
+    await pushObject(`load?gvr=${gvr}&step=first&op=end&expected=${n}`);
+    await pump(() => store.total === n && store.status?.state === SourceState.LIVE && (store.status?.detailsPending ?? 0) === n);
+  };
+
+  it("fills details in place under a sort that needs them, then sorts once keeping the pinned row", async () => {
+    const gvr = "apps.v1.deployments";
+    await control(`plan?context=c&gvr=${gvr}&sweep=always`);
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    expect(client.hasFeature("load_details")).toBe(true);
+    const store = new ViewStore({client, scheduler: frames});
+    let pinned = 5;
+    let first = 0;
+    store.setPin(() => pinned);
+    store.onAnchorShift((n) => {
+      pinned += n;
+      first += n;
+    });
+    const SCREEN = 20;
+    const screen = () => Array.from({length: SCREEN}, (_, i) => store.rowAt(first + i)?.uid);
+    const pump = (cond: () => boolean) =>
+      until(() => {
+        frames.run();
+        return cond();
+      });
+    store.open({context: "c", gvr, namespaces: [], terms: [], sort: {columnId: "spec.n", descending: true}, columnIds: ["metadata.name", "spec.n"]});
+    store.setViewport(0, SCREEN);
+    await firstSweep(gvr, 100, pump, store);
+
+    // Rows are complete; spec.n waits for details, so the sort does too.
+    expect(store.details).toMatchObject({kind: "loading", label: "Loading details 0 of 100"});
+    expect(store.listStatus).toMatchObject({phase: "live", details: "loading"});
+    expect(store.provisional).toBe(true);
+    const r5 = store.rowAt(5);
+    expect(r5 && store.cell(r5, "spec.n")?.v).toEqual({case: "state", value: CellState.PENDING});
+    const pinnedUid = store.rowAt(pinned)?.uid;
+
+    // The full sweep starts once the metadata sweep has loaded.
+    await pushObject(`load?gvr=${gvr}&op=begin&expected=100`);
+    let before = screen();
+    for (let batch = 0; batch < 4; batch++) {
+      await pushObject(`load?gvr=${gvr}&op=rows&from=${batch * 25}&to=${(batch + 1) * 25}&expected=100`);
+      if (batch < 3) {
+        await pump(() => {
+          const r = store.rowAt(batch * 25);
+          return !!r && store.cell(r, "spec.n")?.v.case === "i";
+        });
+        expect(screen()).toEqual(before);
+        expect(store.provisional).toBe(true);
+        before = screen();
+      }
+      await sleep(20);
+    }
+    await pushObject(`load?gvr=${gvr}&op=end&expected=100`);
+    await pump(() => store.sortApplied === 1 && store.details === undefined);
+    // Sorted by spec.n, highest first, in one state: the pinned row moved from 5 to 94 and stayed in place on screen.
+    expect(store.provisional).toBe(false);
+    expect(store.rowAt(94)?.uid).toBe(pinnedUid);
+    expect(pinned).toBe(94);
+    expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
+    expect(store.listStatus.label).toBe("Live");
+    store.close();
+  }, 30_000);
+
+  it("waits for Load details when the full sweep is on demand", async () => {
+    const gvr = "apps.v1.replicasets";
+    await control(`plan?context=c&gvr=${gvr}&sweep=onDemand`);
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ViewStore({client, scheduler: frames});
+    const pump = (cond: () => boolean) =>
+      until(() => {
+        frames.run();
+        return cond();
+      });
+    store.open({context: "c", gvr, namespaces: [], terms: [], sort: {columnId: "metadata.name", descending: false}, columnIds: ["metadata.name", "spec.n"]});
+    store.setViewport(0, 20);
+    await firstSweep(gvr, 20, pump, store);
+    await pump(() => store.details?.kind === "on-demand");
+    expect(store.listStatus).toMatchObject({phase: "live", label: "Details not loaded", details: "on-demand"});
+    // Sorted by a metadata column: not provisional, and nothing asks for details.
+    expect(store.provisional).toBe(false);
+    await sleep(100);
+    expect(await matched(`load?gvr=${gvr}&op=begin&expected=20`)).toBe(0);
+
+    store.loadDetails();
+    await pushObject(`load?gvr=${gvr}&op=begin&expected=20`);
+    await pump(() => store.details?.kind === "loading");
+    await pushObject(`load?gvr=${gvr}&op=rows&from=0&to=20&expected=20`);
+    await pushObject(`load?gvr=${gvr}&op=end&expected=20`);
+    await pump(() => store.details === undefined);
+    const r = store.rowAt(3);
+    expect(r && store.cell(r, "spec.n")?.v).toEqual({case: "i", value: 3n});
+    store.close();
   }, 30_000);
 });
