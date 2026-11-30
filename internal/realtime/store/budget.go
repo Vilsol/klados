@@ -214,7 +214,9 @@ func (s *Stores) retryTooLarge() {
 		slox.Info(s.ctx, "realtime cache: budget freed, retrying a refused store", "key", st.key)
 		s.budgetLine("retry_refused", st)
 		// It holds no Records any more, so it starts over by its plan,
-		// with objects.
+		// with objects. rowsOnly is reset here, not only in the restart, so
+		// restoreRowsOnly below does not relist it as well.
+		st.rowsOnly.Store(st.parent.cfg.RowsOnly)
 		st.sourcesOn()
 		st.barrier(func(t *tx) { t.restart(st.plan, "retry_refused") })
 	}
