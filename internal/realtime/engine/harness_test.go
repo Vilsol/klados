@@ -30,6 +30,7 @@ type stack struct {
 	cluster *synthetic.Cluster
 	eng     *engine.Engine
 	server  *connect.Server
+	info    *realtimetest.ClusterInfo
 }
 
 const ctxName = "fake"
@@ -96,7 +97,7 @@ func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
 	backend := eng.Backend(nil)
 	backend.ObjectStreams = testStreams{stores: eng.Stores}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfgSession))
-	return &stack{t: t, eng: eng, server: server}
+	return &stack{t: t, eng: eng, server: server, info: info}
 }
 
 // view is a client's copy of one view, kept the way RealtimeClient and

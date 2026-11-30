@@ -40,6 +40,8 @@ type gatedCluster struct {
 	holdFull chan struct{}
 	holdMeta chan struct{}
 	failFull bool
+	// Cluster-wide pod lists and watches answer 403; namespaced ones work.
+	denyClusterWide bool
 	// Lists that waited for a hold.
 	held atomic.Int64
 }
@@ -57,7 +59,14 @@ func newGatedCluster(t *testing.T, cfg synthetic.Config) *gatedCluster {
 			if !meta {
 				hold, fail = g.holdFull, g.failFull
 			}
+			denied := g.denyClusterWide && r.URL.Path == "/api/v1/pods"
 			g.mu.Unlock()
+			if denied {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"pods is forbidden","reason":"Forbidden","code":403}`))
+				return
+			}
 			if fail {
 				http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"synthetic outage","code":500}`, http.StatusInternalServerError)
 				return
