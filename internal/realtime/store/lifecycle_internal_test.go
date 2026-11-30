@@ -146,7 +146,9 @@ func TestNoSourceOutlivesItsStore(t *testing.T) {
 		"upgrade and retirement": {plan: first, run: func(t *testing.T, l *lifecycle, st *Store) {
 			l.snapshot(realtimetest.FirstStep, "10", [4]string{"a", "ns", "a", "5"})
 			st.Upgrade()
-			go st.restartSource()
+			realtimetest.Eventually(t, "full step", func() bool { return l.sources.Started(l.key) == 1 })
+			// Synchronous: a push to a Source the relist is replacing fails.
+			st.restartSource()
 			l.snapshot(realtimetest.FullStep, "11", [4]string{"a", "ns", "a", "5"})
 			realtimetest.Eventually(t, "retired", func() bool {
 				return st.Status().Details == (realtime.Details{}) && st.Status().State == realtime.StateLive
