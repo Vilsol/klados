@@ -19,6 +19,14 @@ func TestViewsConformance(t *testing.T) {
 	})
 }
 
+func TestLoadPlanViewsConformance(t *testing.T) {
+	realtimetest.RunLoadPlanViewsConformance(t, func(t *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		v := view.New(context.Background(), deps.Stores, deps.Projector)
+		t.Cleanup(v.Close)
+		return v
+	})
+}
+
 func TestViewsConformanceWithGrace(t *testing.T) {
 	realtimetest.RunViewsConformance(t, func(t *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
 		v := view.NewWithOptions(context.Background(), deps.Stores, deps.Projector, view.Options{Grace: 20 * time.Millisecond})
