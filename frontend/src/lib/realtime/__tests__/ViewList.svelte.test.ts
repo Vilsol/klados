@@ -6,6 +6,7 @@ import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
 import {SETTLE_MS} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import {FetchResponder} from "./scripted-objects";
 import {ScriptedView, rows} from "./scripted-view";
 
@@ -660,6 +661,15 @@ describe("ViewList", () => {
       fetch.answer(new Map([["uid-0000001", {obj: whole, version: 1n, fidelity: ObjectFidelity.FULL}]]));
       expect(await full).toEqual(whole);
       expect(GetResource).not.toHaveBeenCalled();
+
+      // Gone from the cluster between the row and the read: say so instead of doing nothing.
+      const push = vi.spyOn(notificationStore, "push");
+      GetResource.mockResolvedValue(null);
+      const gone = fetchObject();
+      await env.session.waitFor("fetchObjects", 3);
+      fetch.answer(new Map([["uid-0000001", {obj: meta, version: 1n, fidelity: ObjectFidelity.METADATA}]]));
+      expect(await gone).toBeUndefined();
+      expect(push).toHaveBeenCalledWith("pod-0000001 is no longer available", "error");
     });
 
     it("ignores details fields from a server without load plans", async () => {

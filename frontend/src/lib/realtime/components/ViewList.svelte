@@ -298,7 +298,12 @@
       }
       if (obj.fidelity === ObjectFidelity.METADATA) {
         // Only its metadata is cached (a metadata-first load); this one action reads the whole object.
-        return ((await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null) ?? undefined;
+        const whole = (await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
+        if (!whole) {
+          notificationStore.push(`${row.name} is no longer available`, "error");
+          return undefined;
+        }
+        return whole;
       }
       return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
     } catch (e) {
