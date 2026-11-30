@@ -45,6 +45,20 @@ func newStack(t *testing.T, cfg synthetic.Config) *stack {
 // newStackOver is the stack over any cluster connection.
 func newStackOver(t *testing.T, conn source.Connector) *stack {
 	t.Helper()
+	return newStackWith(t, conn, stackOptions{})
+}
+
+// stackOptions are what load-plan tests change in the stack.
+type stackOptions struct {
+	// Descriptors replaces the built-in descriptors, for Projector and Plans.
+	descriptors *descriptors
+	// Plans of the Stores; nil loads every Store by DefaultPlan.
+	plans     realtime.LoadPlans
+	autoLimit int
+}
+
+func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
+	t.Helper()
 	info := realtimetest.NewClusterInfo()
 	info.SetClusterScoped(synthetic.GVRNodes)
 	info.SetClusterScoped(synthetic.GVRNamespaces)
@@ -52,13 +66,19 @@ func newStackOver(t *testing.T, conn source.Connector) *stack {
 	opts.Backoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 2, Jitter: 0.1, Steps: 1 << 30, Cap: 100 * time.Millisecond}
 	opts.ProgressInterval = 0
 	reg, enr := builtins(t)
+	descriptor := descriptorsOf(reg)
+	if o.descriptors != nil {
+		descriptor = o.descriptors.get
+	}
 	eng := engine.New(context.Background(), engine.Config{
 		Info:       info,
 		Sources:    source.NewFactory(conn, opts, nil),
-		Descriptor: descriptorsOf(reg),
+		Descriptor: descriptor,
 		Enrichers:  enr,
 		Grace:      time.Minute,
 		ViewGrace:  time.Second,
+		Plans:      o.plans,
+		AutoLimit:  o.autoLimit,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -88,6 +108,15 @@ type view struct {
 	state  kladosv1.SourceState
 	msg    string
 	states []kladosv1.SourceState
+	// Every ViewStatus of the current query, in order.
+	statuses []*kladosv1.ViewStatus
+}
+
+func (v *view) last() *kladosv1.ViewStatus {
+	if len(v.statuses) == 0 {
+		return &kladosv1.ViewStatus{}
+	}
+	return v.statuses[len(v.statuses)-1]
 }
 
 // names is the window's row names in order; "?" for a row not received.
@@ -219,6 +248,7 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 		}
 		v.state, v.msg = vs.GetState(), vs.GetMessage()
 		v.states = append(v.states, vs.GetState())
+		v.statuses = append(v.statuses, vs)
 	case msg.GetObjectState() != nil:
 		c.data++
 		c.objects[msg.GetObjectState().GetWatchId()] = msg.GetObjectState()
