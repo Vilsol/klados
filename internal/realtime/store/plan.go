@@ -182,7 +182,6 @@ func (t *tx) restart(plan realtime.LoadPlan, reason string) {
 	st := t.st
 	t.clear()
 	st.rowsOnly.Store(st.parent.cfg.RowsOnly)
-	st.status.Details = realtime.Details{}
 	t.setStatus(realtime.Status{State: realtime.StateSyncing})
 	t.begin(plan, reason)
 }
