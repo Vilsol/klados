@@ -116,6 +116,28 @@ type view struct {
 	// Rows of the window with a pending cell when a status ending the
 	// details arrived (proto ViewStatus: never ahead of its rows).
 	doneOverPending int
+	// The last WindowState's provisional_order, and how often the details
+	// ended over a provisional order.
+	provisional         bool
+	doneOverProvisional int
+	// WindowStates that changed the order of rows already shown.
+	reorders int
+}
+
+// reordered reports whether the rows of before that next still holds come
+// in another order.
+func reordered(before, next []string) bool {
+	in := func(ids []string) map[string]bool {
+		m := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			m[id] = true
+		}
+		return m
+	}
+	inBefore, inNext := in(before), in(next)
+	a := slices.DeleteFunc(slices.Clone(before), func(id string) bool { return id == "?" || !inNext[id] })
+	b := slices.DeleteFunc(slices.Clone(next), func(id string) bool { return id == "?" || !inBefore[id] })
+	return !slices.Equal(a, b)
 }
 
 func (v *view) last() *kladosv1.ViewStatus {
@@ -239,8 +261,9 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			return
 		}
 		if ws.GetQueryRev() > v.rev {
-			v.rev, v.rows = ws.GetQueryRev(), map[uint32]*kladosv1.Row{}
+			v.rev, v.rows, v.ids = ws.GetQueryRev(), map[uint32]*kladosv1.Row{}, nil
 		}
+		shown := v.names()
 		for _, id := range ws.GetForgetRowIds() {
 			delete(v.rows, id)
 		}
@@ -248,6 +271,10 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 			v.rows[r.GetRowId()] = r
 		}
 		v.ids, v.total, v.offset = ws.GetRowIds(), ws.GetTotal(), ws.GetOffset()
+		if reordered(shown, v.names()) {
+			v.reorders++
+		}
+		v.provisional = ws.GetProvisionalOrder()
 	case msg.GetViewStatus() != nil:
 		vs := msg.GetViewStatus()
 		v := c.views[vs.GetViewId()]
@@ -260,6 +287,9 @@ func (c *client) apply(msg *kladosv1.ServerMessage) {
 				if r := v.rows[id]; r != nil && slices.ContainsFunc(r.GetCells(), func(c *kladosv1.Cell) bool { return c.GetState() == kladosv1.CellState_CELL_STATE_PENDING }) {
 					v.doneOverPending++
 				}
+			}
+			if v.provisional {
+				v.doneOverProvisional++
 			}
 		}
 		v.states = append(v.states, vs.GetState())
