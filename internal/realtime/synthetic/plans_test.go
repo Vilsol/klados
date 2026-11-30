@@ -161,6 +161,9 @@ func TestSecretsAndTypeSelectors(t *testing.T) {
 	testza.AssertEqual(t, 2, len(types), "%v", types)
 	testza.AssertTrue(t, types["Opaque"] > 0 && types["kubernetes.io/tls"] > 0, "%v", types)
 	testza.AssertLen(t, listSecrets(t, srv, "type=Opaque", "").Items, types["Opaque"])
+	testza.AssertEqual(t, 10, types["kubernetes.io/tls"], "a third of the others are TLS")
+	_, mixed := secretsCluster(t, synthetic.Config{Count: map[string]int{synthetic.GVRSecrets: 1200}, HelmSecrets: 1000, HelmPayloadBytes: 64})
+	testza.AssertLen(t, listSecrets(t, mixed, "type=kubernetes.io/tls", "").Items, 67, "whatever the share of Helm release Secrets")
 
 	// Spread evenly: the list's arrival order mixes them.
 	all := listSecrets(t, srv, "", "")

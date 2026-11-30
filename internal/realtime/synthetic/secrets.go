@@ -63,10 +63,21 @@ func (c *Cluster) secretType(i int) string {
 	if _, ok := c.helmRelease(i); ok {
 		return helmType
 	}
-	if i%3 == 0 {
+	if c.tls(i) {
 		return "kubernetes.io/tls"
 	}
 	return "Opaque"
+}
+
+// tls reports whether Secret i, not a Helm release Secret, is a TLS Secret:
+// every third of those.
+func (c *Cluster) tls(i int) bool {
+	n, h := c.cfg.count(GVRSecrets), c.cfg.HelmSecrets
+	if h > 0 && i < n {
+		// Less the Helm release Secrets before it.
+		i -= i * h / n
+	}
+	return i%3 == 0
 }
 
 // noise is random bytes base64-encoded twice, at least size long, without
@@ -124,7 +135,7 @@ func (c *Cluster) renderSecret(b []byte, o object, meta bool, ct *counter) []byt
 		}
 		return helmSecretTemplate.render(b, v, false)
 	}
-	if o.index%3 == 0 {
+	if c.tls(o.index) {
 		v["crt"] = c.value(o, 2, 5868)
 		v["key"] = c.value(o, 3, 2272)
 		return tlsSecretTemplate.render(b, v, meta)

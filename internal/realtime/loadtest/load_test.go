@@ -114,6 +114,19 @@ type client struct {
 	arrived map[string]time.Time
 	data    int
 	first   time.Time
+	// Every ViewStatus, in arrival order.
+	statuses []seenStatus
+}
+
+// seenStatus is a ViewStatus as the client saw it, with the window it had
+// then.
+type seenStatus struct {
+	at                 time.Time
+	state              kladosv1.SourceState
+	total              uint32
+	rows, pendingCells int
+	pending, loaded    uint32
+	onDemand           bool
 }
 
 func dial(t *testing.T, tr connect.Transport, ack bool) *client {
@@ -160,6 +173,16 @@ func (c *client) read() {
 		}
 		if vs := msg.GetViewStatus(); vs != nil {
 			c.state = vs.GetState()
+			seen := seenStatus{at: now, state: vs.GetState(), total: c.total, rows: len(c.rows),
+				pending: vs.GetDetailsPending(), loaded: vs.GetDetailsLoaded(), onDemand: vs.GetDetailsOnDemand()}
+			for _, r := range c.rows {
+				for _, cell := range r.GetCells() {
+					if cell.GetState() == kladosv1.CellState_CELL_STATE_PENDING {
+						seen.pendingCells++
+					}
+				}
+			}
+			c.statuses = append(c.statuses, seen)
 		}
 		c.mu.Unlock()
 		if msg.GetPing() != nil {
@@ -172,11 +195,14 @@ func (c *client) read() {
 }
 
 func (c *client) open(contextName, gvr string) {
+	c.openView(contextName, gvr, []string{"Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"}, uint32(probeRows))
+}
+
+func (c *client) openView(contextName, gvr string, columns []string, limit uint32) {
 	_ = c.stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenView{OpenView: &kladosv1.OpenView{
 		ViewId: 1, QueryRev: 1,
-		Query: &kladosv1.ViewQuery{Context: contextName, Gvr: gvr, Sort: &kladosv1.Sort{ColumnId: "Name"},
-			ColumnIds: []string{"Name", "Namespace", "Ready", "Containers", "Status", "Restarts", "Age"}},
-		Window: &kladosv1.Window{Limit: uint32(probeRows)},
+		Query:  &kladosv1.ViewQuery{Context: contextName, Gvr: gvr, Sort: &kladosv1.Sort{ColumnId: "Name"}, ColumnIds: columns},
+		Window: &kladosv1.Window{Limit: limit},
 	}}})
 }
 
