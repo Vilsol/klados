@@ -84,7 +84,6 @@ func TestVisible(t *testing.T) {
 		{"none", nil, -1},
 		{"higher fidelity beats a newer version", []realtime.Entry{e(realtime.RoleFirst, meta, "9", 1), e(realtime.RoleStep, full, "5", 2)}, 1},
 		{"a step beats the first sweep", []realtime.Entry{e(realtime.RoleFirst, meta, "9", 2), e(realtime.RoleStep, meta, "5", 1)}, 1},
-		{"the first sweep beats a retiring step", []realtime.Entry{e(realtime.RoleRetiring, meta, "9", 3), e(realtime.RoleFirst, meta, "5", 1)}, 1},
 		{"then the newer version", []realtime.Entry{e(realtime.RoleStep, full, "10", 1), e(realtime.RoleStep, full, "9", 2)}, 0},
 		{"unparsable versions tie, the later step wins", []realtime.Entry{e(realtime.RoleStep, full, "x", 2), e(realtime.RoleStep, full, "9", 1)}, 0},
 		{"hidden entries are skipped", []realtime.Entry{{Role: realtime.RoleStep, Fidelity: full, ResourceVersion: "5", Hidden: true}, e(realtime.RoleFirst, meta, "9", 1)}, 1},

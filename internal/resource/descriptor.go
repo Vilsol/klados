@@ -117,7 +117,9 @@ type LoadStepSpec struct {
 	// "full" (default) or "metadata".
 	Fidelity string `json:"fidelity,omitempty"`
 	// Metadata steps only: constant cells by column id; strings, numbers
-	// and bools.
+	// and bools. A number with no fraction (JSON and YAML decode it as a
+	// float64) becomes an IntCell, like the enricher-computed cells it
+	// stands in for.
 	Cells map[string]any `json:"cells,omitempty"`
 }
 

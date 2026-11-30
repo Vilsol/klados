@@ -19,7 +19,9 @@ type PartialHarness struct {
 	// nothing): computed on a metadata object exactly as on the full one.
 	Metadata []string
 	// Ids reading a top-level field other than those (spec, status, or what
-	// an enricher writes): never computed from a metadata object.
+	// an enricher writes): never computed from a metadata object. Detail[0]
+	// has a sort expression of its own, so SortCellID(Detail[0]) is an id of
+	// the set, not an alias.
 	Detail []string
 	// Filled is an id reading only the top-level field FilledField (and
 	// metadata); the suite sets that field to "x".
@@ -36,7 +38,7 @@ type PartialHarness struct {
 func FakePartialHarness(t *testing.T) PartialHarness {
 	h := FakeProjectorHarness(t)
 	p := h.Projector.(*Projector)
-	p.SetColumns(ProjectorGVR, []string{"metadata.name", "metadata.labels", "spec.n", "gen", "type", "plugins.p.x"})
+	p.SetColumns(ProjectorGVR, []string{"metadata.name", "metadata.labels", "spec.n", realtime.SortCellID("spec.n"), "gen", "type", "plugins.p.x"})
 	bound := `metadata.labels.exists(spec, spec == "app")`
 	p.DefineCELReading(bound, []string{"metadata"}, func(o *unstructured.Unstructured) realtime.Cell {
 		_, ok := o.GetLabels()["app"]
@@ -145,12 +147,13 @@ func RunPartialProjectorConformance(t *testing.T, newHarness func(*testing.T) Pa
 		h := newHarness(t)
 		cols := h.Projector.Columns(gvr)
 		id := h.Detail[0]
+		if !slices.Contains(cols.IDs, realtime.SortCellID(id)) {
+			t.Fatalf("harness: %s has no sort expression of its own (%v)", id, cols.IDs)
+		}
 		got := project(h, cols, metadataOf(object(h)), &realtime.Partial{Cells: map[string]realtime.Cell{id: realtime.IntCell(1)}})
-		for _, cid := range cols.IDs {
-			if cid == id || cid == realtime.SortCellID(id) {
-				if got[cid] != realtime.IntCell(1) {
-					t.Fatalf("constant %s: %+v", cid, got[cid])
-				}
+		for _, cid := range []string{id, realtime.SortCellID(id)} {
+			if got[cid] != realtime.IntCell(1) {
+				t.Fatalf("constant %s: %+v", cid, got[cid])
 			}
 		}
 	})

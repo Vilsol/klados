@@ -223,6 +223,100 @@ func RunLoadPlanViewsConformanceWithStores(t *testing.T, newViews func(*testing.
 		Eventually(t, "Upgrade starts them", func() bool { return g.Sources.StartedStep(key, FullStep) == 1 })
 	})
 
+	t.Run("plan views: on demand, a detail sort waits in arrival order for the details it demands", func(t *testing.T) {
+		f, st, v := setup(t, MetadataFirstPlan(realtime.FullSweepOnDemand), q(byN))
+		w := watchLoad(t, v, byN)
+		arrival := firstSweep(f, st, v)
+		Eventually(t, "demanded", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.BeginReplace() })
+		for i := range n - 1 {
+			upgrade(f, st, i)
+			Eventually(t, "upgrade keeps its place", func() bool {
+				r := v.Get(uid(i))
+				return r != nil && !r.MetadataOnly && slices.Equal(window(v), arrival)
+			})
+			if !provisional(v) {
+				t.Fatalf("sorted under on demand with %d rows pending for details", n-i-1)
+			}
+		}
+		upgrade(f, st, n-1)
+		endFull(f)
+		Eventually(t, "sorted once", func() bool {
+			return !provisional(v) && slices.Equal(window(v), Expect(st, arrival, q(byN), nil))
+		})
+		w.check(t, "on demand detail sort")
+
+		// A View made after the metadata sweep, before anything demanded the
+		// details: the Store says OnDemand when the View binds, and the View
+		// still waits.
+		g := NewPlanViewsFixture(t, newViews, newStores)
+		g.Plans.Set(key.Context, key.GVR, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		gst, _ := g.Acquire(key)
+		var objs []*unstructured.Unstructured
+		for i := range n {
+			objs = append(objs, meta(i))
+		}
+		g.Snapshot(key, FirstStep, "10", objs...)
+		Eventually(t, "on demand", func() bool { return gst.Status().Details.OnDemand && gst.Status().State == realtime.StateLive })
+		late, _ := g.View(q(byN))
+		Eventually(t, "bound", func() bool { return len(window(late)) == n })
+		if !provisional(late) {
+			t.Fatal("a detail sort applied while every sort cell waits for on-demand details")
+		}
+		Eventually(t, "demanded", func() bool { return g.Sources.StartedStep(key, FullStep) == 1 })
+	})
+
+	t.Run("plan views: only matching Records hold the sort back", func(t *testing.T) {
+		fq := q(byN)
+		fq.Filter.Terms = []realtime.FilterTerm{{Field: realtime.FilterName, Value: name(n - 1), Negated: true}}
+		f, st, v := setup(t, MetadataFirstPlan(realtime.FullSweepAlways), fq)
+		firstSweep2 := func() {
+			var objs []*unstructured.Unstructured
+			for i := range n {
+				objs = append(objs, meta(i))
+			}
+			f.Snapshot(key, FirstStep, "10", objs...)
+		}
+		firstSweep2()
+		Eventually(t, "rows", func() bool { return len(window(v)) == n-1 && v.Status().Details.Pending == n })
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.BeginReplace() })
+		for i := range n - 1 {
+			upgrade(f, st, i)
+		}
+		// The one Record the filter excludes still waits for details; the
+		// View's own rows are all full.
+		Eventually(t, "settled without the excluded Record", func() bool { return !provisional(v) && v.Status().Details.Pending == 1 })
+	})
+
+	t.Run("plan views: after demand, Stores a later Coverage binds are upgraded too", func(t *testing.T) {
+		f := NewPlanViewsFixture(t, newViews, newStores)
+		f.Plans.Set(key.Context, key.GVR, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		f.Info.SetAccess("c", key.GVR, realtime.ListAccess{Namespaces: []string{"a"}})
+		v, _ := f.View(q(byName))
+		Eventually(t, "cluster-wide first sweep", func() bool { return f.Sources.StartedStep(key, FirstStep) == 1 })
+		v.Upgrade()
+		// The cluster-wide list is refused: the Coverage moves to namespace a.
+		Eventually(t, "rebound to namespace a", func() bool {
+			if src, err := f.Sources.LatestStep(key, FirstStep); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			return f.Sources.StartedStep(Key("a"), FirstStep) == 1
+		})
+		f.Snapshot(Key("a"), FirstStep, "10", MetaObj("a1", "a", "a1", "5"))
+		Eventually(t, "the newly bound Store upgraded", func() bool { return f.Sources.StartedStep(Key("a"), FullStep) == 1 })
+	})
+
+	t.Run("plan views: a failing full sweep reaches the View's details", func(t *testing.T) {
+		f, st, v := setup(t, MetadataFirstPlan(realtime.FullSweepAlways), q(byName))
+		firstSweep(f, st, v)
+		Eventually(t, "full step", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateError, Message: "boom"}) })
+		Eventually(t, "details trouble", func() bool {
+			s := v.Status()
+			return s.State == realtime.StateLive && s.Details.State == realtime.StateError && s.Details.Message == "boom"
+		})
+	})
+
 	t.Run("plan views: total and facets are exact from metadata", func(t *testing.T) {
 		f := NewPlanViewsFixture(t, newViews, newStores)
 		f.Plans.Set(key.Context, key.GVR, MetadataFirstPlan(realtime.FullSweepAlways))
@@ -264,7 +358,9 @@ func RunLoadPlanViewsConformanceWithStores(t *testing.T, newViews func(*testing.
 			{Details: realtime.Details{Pending: 2, Loaded: 1}},
 			{Details: realtime.Details{OnDemand: true}},
 			{Details: realtime.Details{Pending: 1, OnDemand: true}},
-		}); d != (realtime.Details{Pending: 3, Loaded: 1, OnDemand: true}) {
+			{Details: realtime.Details{State: realtime.StateError, Message: "e"}},
+			{Details: realtime.Details{State: realtime.StateDisconnected, Message: "d"}},
+		}); d != (realtime.Details{Pending: 3, Loaded: 1, OnDemand: true, State: realtime.StateDisconnected, Message: "d"}) {
 			t.Fatalf("DetailsProgress %+v", d)
 		}
 		if realtime.DetailsProgress([]realtime.Status{{Details: realtime.Details{OnDemand: true}}}).OnDemand {
@@ -309,7 +405,8 @@ func RunLoadPlanViewsConformanceWithStores(t *testing.T, newViews func(*testing.
 			{[]realtime.Status{live}, 0, true},
 			{[]realtime.Status{loading}, 0, true},
 			{[]realtime.Status{loading}, 2, false},
-			{[]realtime.Status{onDemand}, 2, true},
+			{[]realtime.Status{onDemand}, 2, false},
+			{[]realtime.Status{onDemand}, 0, true},
 			{[]realtime.Status{live, loading}, 1, false},
 			{[]realtime.Status{{State: realtime.StateSyncing}}, 0, false},
 		} {

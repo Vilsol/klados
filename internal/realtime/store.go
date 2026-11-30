@@ -266,7 +266,8 @@ type Store interface {
 	// blocks and never waits for the API server, and may be called from any
 	// goroutine, also from inside a callback of this Store: the effect (steps
 	// starting, Details.OnDemand clearing) is asynchronous and reaches
-	// listeners as a status. A no-op without waiting full steps.
+	// listeners as a status. A no-op without waiting full steps. Callers log
+	// their reason; the Store's rt.store.upgrade line has none.
 	Upgrade()
 }
 

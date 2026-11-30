@@ -67,9 +67,9 @@ const (
 	// has loaded (demand: "Load details", a sort or CEL filter on a cell
 	// pending for details, an export). Metadata steps start without demand.
 	FullSweepOnDemand
-	// Always, unless the first sweep's first snapshot delivered more than
-	// AutoFullSweepLimit objects: then OnDemand. Decided once per Store, when
-	// that snapshot completes; a re-plan keeps the decision.
+	// Always, unless the Store holds more than AutoFullSweepLimit visible
+	// Records when its first sweep has loaded: then OnDemand. Decided once
+	// per Store, at that moment.
 	FullSweepAuto
 )
 
@@ -338,9 +338,8 @@ func StepDone(state SourceState) bool {
 	return false
 }
 
-// CombineSteps is a Store's status over several steps without a first
-// sweep, and over the retiring steps while they hold the rows (Store rules,
-// "Status"): the worst state with that step's Message, Synced summed, and
+// CombineSteps is a Store's status over its steps without a first sweep
+// (Store rules, "Status"): the worst state with that step's Message, Synced summed, and
 // Loaded and Expected as LoadProgress over the steps (last holds per step
 // the last status that had progress, see KeepProgress) while any step's
 // snapshot is open, else 0. Since is left zero: the Store sets it when
@@ -365,37 +364,43 @@ func CombineSteps(steps, last []Status) Status {
 	return out
 }
 
-// Details is the progress of a Store's full sweep while a first sweep (or
-// the steps of a replaced plan) still holds rows (Status.Details). Zero when
-// neither exists, which is every Store without a plan.
+// Details is the progress of a Store's full sweep while its first sweep
+// still holds rows (Status.Details). Zero without a first sweep, which is
+// every Store without a plan, and after retirement.
 type Details struct {
-	// Visible Records whose UID no step of the current plan's Steps holds
-	// yet (only the first sweep or retiring steps hold them): they wait for
-	// a step. Exact: counted at commit.
+	// Visible Records whose UID no step of Steps holds yet (only the first
+	// sweep holds them): they wait for a step. Exact: counted at commit.
 	Pending int64
-	// Visible Records whose UID a step of the current plan's Steps holds,
-	// while a first sweep or retiring steps exist. Pending+Loaded is the
+	// Visible Records whose UID a step of Steps holds. Pending+Loaded is the
 	// Store's Record count; Loaded only rises while nothing is deleted.
 	Loaded int64
 	// The full steps wait for Store.Upgrade (FullSweepOnDemand, or
 	// FullSweepAuto above its limit) and have not been started.
 	OnDemand bool
+	// Trouble of the full sweep: the worst state (by Worst) among the full
+	// steps that have started and are not done (StepDone false), with that
+	// step's Message, unless it is StateSyncing or StateUnspecified, which
+	// are loading as usual. Zero otherwise. The Store's own state stays the
+	// first sweep's: rows are complete even while their details fail
+	// (StateError, StateDisconnected), and this is how a client learns why
+	// details do not arrive.
+	State   SourceState
+	Message string
 }
-
-// Loading reports whether d's full sweep is still running towards its end:
-// Records are pending and nothing waits for demand.
-func (d Details) Loading() bool { return d.Pending > 0 && !d.OnDemand }
 
 // DetailsProgress sums the Details of a View's Stores (the statuses they last
 // delivered): Pending and Loaded added, OnDemand when any Store with pending
-// Records waits for demand. Store-wide counts, not filtered to the View's
-// rows (ViewStatus.details_*).
+// Records waits for demand, State and Message of the worst Store's.
+// Store-wide counts, not filtered to the View's rows (ViewStatus.details_*).
 func DetailsProgress(stores []Status) Details {
 	var d Details
 	for _, s := range stores {
 		d.Pending += s.Details.Pending
 		d.Loaded += s.Details.Loaded
 		d.OnDemand = d.OnDemand || (s.Details.OnDemand && s.Details.Pending > 0)
+		if st := s.Details.State; st != StateUnspecified && (d.State == StateUnspecified || Worst(d.State, st) != d.State) {
+			d.State, d.Message = st, s.Details.Message
+		}
 	}
 	return d
 }
@@ -403,11 +408,13 @@ func DetailsProgress(stores []Status) Details {
 // Settles reports whether a View may apply its sort (section 22.7): its
 // first load is complete (LoadComplete) and, while sortPendingForDetails > 0
 // (matching Records whose sort cell is CellPending because they are
-// metadata Records, Record.MetadataOnly), no Store of the View is still
-// loading details (Details.Loading). A Store whose details wait for demand
-// does not hold the sort back: its pending Records sort last, as pending
-// cells do. Once a View has applied its sort it never returns to arrival
-// order, whatever Settles says later.
+// metadata Records, Record.MetadataOnly), no Store of the View has pending
+// details (Details.Pending > 0), whether they are loading or wait for
+// demand: a sort on a pending cell is itself demand (View, "Demand"), so
+// waiting for it costs only the time the full sweep takes, and applying the
+// sort earlier would move every row as details arrive. Once a View has
+// applied its sort it never returns to arrival order, whatever Settles says
+// later.
 func Settles(cov CoverageState, stores []Status, sortPendingForDetails int) bool {
 	if !LoadComplete(cov, stores) {
 		return false
@@ -416,7 +423,7 @@ func Settles(cov CoverageState, stores []Status, sortPendingForDetails int) bool
 		return true
 	}
 	for _, s := range stores {
-		if s.Details.Loading() {
+		if s.Details.Pending > 0 {
 			return false
 		}
 	}
@@ -427,13 +434,10 @@ func Settles(cov CoverageState, stores []Status, sortPendingForDetails int) bool
 type StepRole uint8
 
 const (
-	// A step of the current plan's Steps.
+	// A step of the plan's Steps.
 	RoleStep StepRole = iota
-	// The current plan's first sweep.
+	// The plan's first sweep, also its entries kept after retirement.
 	RoleFirst
-	// A step (or first sweep) of a plan the Store has replaced, kept until
-	// the current Steps have loaded (re-planning).
-	RoleRetiring
 )
 
 // Entry describes what one step holds for one UID, for Visible.
@@ -453,8 +457,8 @@ type Entry struct {
 
 // Visible returns the index of the entry whose Record a Store shows for one
 // UID, or -1 when there is none or every entry is hidden. Among the entries
-// not hidden: higher Fidelity first, then Role (RoleStep, RoleFirst,
-// RoleRetiring), then the newer ResourceVersion (CompareResourceVersions),
+// not hidden: higher Fidelity first, then Role (RoleStep before RoleFirst),
+// then the newer ResourceVersion (CompareResourceVersions),
 // then the higher Seq.
 func Visible(entries []Entry) int {
 	best := -1

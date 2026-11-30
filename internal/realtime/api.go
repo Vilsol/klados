@@ -58,8 +58,8 @@
 // A Store loads its key by a LoadPlan (section 22, plan.go): steps, each a
 // list-and-watch with its own Source and Sink, and optionally a first sweep
 // of metadata run before them. RunLoadPlanStoresConformance,
-// RunLoadPlanViewsConformance, RunPartialProjectorConformance and the
-// load-plan case of RunObjectsConformance check the rules below. Terms:
+// RunLoadPlanViewsConformance, RunPartialProjectorConformance and
+// RunLoadPlanObjectsConformance check the rules below. Terms:
 //
 //   - An entry is the Record one step built for one UID. A Store keeps one
 //     entry per step that holds the UID (normally one).
@@ -70,24 +70,37 @@
 //     always has a Version above every Version published for that UID
 //     before: an entry that becomes visible again is republished as a copy
 //     with a fresh NextVersion. No visible entry left is a delete.
-//   - Pending and Loaded are Details (plan.go). A pending cell is
-//     CellPending: its value waits for a later step. Unavailable is
-//     CellUnavailable: no step will compute it. Details are the full
-//     sweep's progress while a first sweep (or retiring steps) holds rows.
-//   - A step is done when StepDone holds for its last status. Retired: the
-//     first sweep's (or a replaced plan's) Sources are stopped and their
-//     entries dropped.
+//   - Pending and Loaded are Details (plan.go): the full sweep's progress
+//     while a first sweep holds rows. A pending cell is CellPending: its
+//     value waits for a later step. Unavailable is CellUnavailable: no step
+//     will compute it.
+//   - A step is done when StepDone holds for its last status; it has loaded
+//     when its last status is LIVE, POLLING or RELISTING. Retired: the first
+//     sweep's Source is stopped and its entries dropped.
+//   - Restart: the Store stops every step, drops every entry and tombstone in
+//     one commit (listeners see each visible Record deleted), and starts
+//     again by the given plan, SYNCING, as if it had just been acquired. Only
+//     a demand (Upgrade) survives a restart.
 //   - A View has settled once it applied its sort (Settles; it never
 //     returns to arrival order).
+//
+// The cross-object comparisons below (tombstones against other steps'
+// entries and watermarks, names across steps, retirement) compare
+// resourceVersions of different objects, which is valid only for etcd
+// revisions (core kinds and CRDs). A Store with more than one step (a first
+// sweep, or several Steps) that is handed an object whose resourceVersion
+// does not parse as an unsigned integer restarts by DefaultPlan instead of
+// committing it, and keeps that plan until it stops.
 //
 // Which Stores have a plan. A Store whose key has a field selector
 // (single-object Stores, the events tab) always uses DefaultPlan and never
 // calls LoadPlans; so does a Store whose Stores implementation has no
-// LoadPlans. Every other Store asks LoadPlans.Plan when it starts and after
-// LoadPlans.OnChange for its context, and validates the answer
-// (ValidatePlan; DefaultPlan when it fails). A Store with DefaultPlan
-// behaves exactly as before plans: one Source from SourceFactory(key,
-// DefaultPlan().Steps[0]), Details always zero.
+// LoadPlans. Every other Store asks LoadPlans.Plan when it starts, and
+// validates the answer (ValidatePlan; DefaultPlan when it fails). A Store
+// with DefaultPlan behaves exactly as before plans: one Source from
+// SourceFactory(key, DefaultPlan().Steps[0]), Details always zero. A plan
+// whose only step is a metadata step (no First) is valid: the whole kind as
+// metadata Records.
 //
 // Sink rules hold per step. BeginReplace, EndReplace, the unchanged
 // resourceVersion shortcut, the progress of Status.Loaded and the ordering
@@ -104,69 +117,69 @@
 // entry of the UID whose resourceVersion is below it is hidden, also one
 // committed later (a lagging step delivering an older state of a deleted
 // object). A tombstone is dropped once no entry of its UID remains and
-// either the Store has a single step (no first sweep, no retiring steps) or
-// every other running step's watermark (the highest resourceVersion it has
-// delivered: list resourceVersions of EndReplace, objects' and deletes';
-// steps not started yet do not count) has reached it; and when the Store
-// stops. EndReplace's diff and a Delete
-// with an empty or unparsable rv record none.
+// either the Store has a single step (no first sweep, no entries kept from
+// it) or every other running step's watermark has reached it, and when the
+// Store stops or restarts. A step's watermark is the highest resourceVersion
+// it has delivered: list resourceVersions of EndReplace, objects' and
+// deletes' (there is no bookmark path; steps not started yet do not count).
+// So with several steps a tombstone waits until every other step has
+// delivered something newer: at most one per deleted UID. EndReplace's diff
+// and a Delete with an empty or unparsable rv record none.
 //
 // Names. An object whose (namespace, name) belongs to another visible UID
-// replaces it (Sink.Upsert) when both come from the same step, or when the
-// two winning entries' resourceVersions do not both parse. Across steps the
-// newer resourceVersion wins: every entry of the losing UID is dropped in
-// the same commit and a tombstone at the winner's resourceVersion is
-// recorded for it.
+// replaces it (Sink.Upsert) when both winning entries come from the same
+// step. Across steps the newer resourceVersion wins. Either way every entry
+// of the losing UID is dropped in the same commit and a tombstone at the
+// winner's resourceVersion is recorded for it (with one step it is dropped
+// at once, as above).
 //
 // Order of steps. Without First, every step of Steps starts when the Store
-// starts. With First, First starts alone; when it is done, the metadata
+// starts. With First, First starts alone; once it has loaded, the metadata
 // steps of Steps start, and the full steps start too unless the plan waits
 // for demand (FullSweepOnDemand, or FullSweepAuto with more than
-// AutoFullSweepLimit visible Records at that moment). Waiting full steps
-// start on the first Store.Upgrade after First is done (an earlier Upgrade
-// is remembered), once; the two sweeps never list at the same time. A
-// started step runs until the Store stops, is re-planned without it, or
-// retires it.
+// AutoFullSweepLimit visible Records at that moment). A First that cannot
+// load (FORBIDDEN, UNSUPPORTED) starts nothing: it is the Store's status and
+// recovers like any Source. Waiting full steps start on the first
+// Store.Upgrade after First has loaded (an earlier Upgrade is remembered),
+// once; the two sweeps never list at the same time. A started step runs
+// until the Store stops or restarts.
 //
 // Retirement. When every step of Steps is done (also the waiting ones: an
 // on-demand plan never retires before demand), the Store stops First's
-// Source and the retiring steps' Sources and drops their entries in one
-// commit, except entries of a UID no step of Steps holds whose
-// resourceVersion is above some step's watermark (created after that
-// step's list, its watch about to deliver it). Those are kept, frozen, until
-// a step delivers the UID, every step's watermark reaches them, or
-// RetireTimeout passes, then dropped. Entries whose resourceVersion does
-// not parse are never kept. After retirement Details are zero.
+// Source and drops its entries in one commit, except entries of a UID no
+// step of Steps holds whose resourceVersion is above some step's watermark
+// (created after that step's list, its watch about to deliver it). Those
+// are kept, frozen, until a step delivers the UID, every step's watermark
+// reaches them, or RetireTimeout passes, then dropped. After retirement
+// Details are zero; a kept entry's cells stay as they are (PENDING) until
+// it goes.
 //
-// Re-planning. After LoadPlans.OnChange, a Store whose new plan differs
-// keeps each running step of Steps that the new plan also has (LoadStep.Equal:
-// same Source, entries and state) and keeps First when both plans have one.
-// Every other running step, and First when the new plan has none, becomes
-// RoleRetiring: still running, its entries still shown by the Visible
-// order, retired by the rule above against the new Steps. A re-plan never
-// starts a first sweep (a Store that has loaded gains nothing from one), and
-// a started full step is never stopped for FullSweepOnDemand. Steps of the
-// new plan start by the order of steps above. No row disappears because a
-// setting changed.
+// Plan changes. A Store keeps the plan it started with. After
+// LoadPlans.OnChange for its context it asks Plan again: when the new
+// plan's Steps differ (LoadStep.Equal, in order; a descriptor change), it
+// restarts by the new plan, one relist; otherwise, when its full steps wait
+// for demand and the new plan has no First or FullSweepAlways (metadata
+// first turned off, or "always" chosen), it upgrades itself. Nothing else
+// changes for a started Store: settings apply to Stores started afterwards.
 //
 // A refused step. A step whose Source reports StateInvalidQuery (the API
-// server answered 400: a field it cannot select on) is stopped and the
-// Store re-plans with DefaultPlan().Steps in place of the plan's Steps,
-// First and FullSweep kept; it keeps that fallback until it stops, whatever
-// OnChange brings. A refused First is dropped (FullSweep with it). With
-// DefaultPlan the status passes through as any other.
+// server answered 400: a field it cannot select on) makes a Store whose
+// plan is not DefaultPlan restart by DefaultPlan, and keep it until it
+// stops, whatever OnChange brings; a step that had loaded and is refused on
+// a relist does the same, its rows relisted. With DefaultPlan the status
+// passes through as any other.
 //
 // Status. With First, a Store reports First's status (State, Message,
 // Synced, Loaded, Expected), so LIVE means every row is there, possibly as a
 // metadata Record, and Lookup, LoadComplete and the syncing progress keep
-// their meaning. Without First but with retiring steps, it reports
-// CombineSteps over the retiring steps. Otherwise CombineSteps over Steps.
-// Details are computed at every commit (Status() is exact). A status
-// delivered to listeners never overtakes the changes it describes, and when
-// the Store's committer is idle the last status delivered equals Status():
-// a Store may coalesce Details-only changes over several batches, but a
-// change of Details.OnDemand, and Pending reaching 0, are delivered after
-// the batch that caused them.
+// their meaning; how the full steps fare is Details.State and Message.
+// Otherwise CombineSteps over Steps. Details are computed at every commit
+// (Status() is exact). A status delivered to listeners never overtakes the
+// changes it describes (every change it counts was delivered before it), and
+// when the Store's committer is idle the last status delivered equals
+// Status(): a Store may coalesce Details-only changes over several batches,
+// but changes of Details.OnDemand or Details.State, and Pending reaching 0,
+// are delivered after the batch that caused them.
 //
 // Projection. A Record built by a metadata step has MetadataOnly set and
 // its cells come from Project with that step's Partial (PartialFor, Upgrades

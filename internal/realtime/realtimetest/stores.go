@@ -62,12 +62,12 @@ func NewRefStores(deps StoresDeps) *RefStores {
 		deps.Info.OnChange(func(ctx string) { go s.reresolve(func(c *refCoverage) bool { return c.scope.Context == ctx }) }),
 	)
 	if deps.Plans != nil {
-		s.cancels = append(s.cancels, deps.Plans.OnChange(func(ctx string) { go s.replan(ctx) }))
+		s.cancels = append(s.cancels, deps.Plans.OnChange(func(ctx string) { go s.planChanged(ctx) }))
 	}
 	return s
 }
 
-func (s *RefStores) replan(contextName string) {
+func (s *RefStores) planChanged(contextName string) {
 	s.mu.Lock()
 	var list []*refStore
 	for k, st := range s.stores {
@@ -77,7 +77,7 @@ func (s *RefStores) replan(contextName string) {
 	}
 	s.mu.Unlock()
 	for _, st := range list {
-		st.replan()
+		st.planChanged()
 	}
 }
 

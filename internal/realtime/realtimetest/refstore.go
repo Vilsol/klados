@@ -74,12 +74,12 @@ type refStore struct {
 	fellBack bool
 	first    *refStep
 	steps    []*refStep
-	retiring []*refStep
-	// Retired steps whose entries newer than every list are kept a while.
-	frozen                    []*refStep
+	// The retired first sweep while entries newer than every list are kept.
+	frozen                    *refStep
 	frozenTime                *time.Timer
 	nextSeq                   uint64
-	firstDone                 bool
+	firstLoaded               bool
+	restarts                  int
 	demanded                  bool
 	autoDecided, autoOnDemand bool
 
@@ -121,7 +121,16 @@ func (st *refStore) start() {
 	st.commitMu.Lock()
 	defer st.commitMu.Unlock()
 	st.mu.Lock()
+	st.beginLocked(plan)
+	st.mu.Unlock()
+	st.flush(nil)
+}
+
+// beginLocked sets up plan's steps and starts what may start. Callers hold
+// commitMu and mu.
+func (st *refStore) beginLocked(plan realtime.LoadPlan) {
 	st.plan = plan
+	st.first, st.steps = nil, nil
 	if plan.First != nil {
 		st.first = st.newStep(realtime.RoleFirst, *plan.First)
 	}
@@ -129,8 +138,35 @@ func (st *refStore) start() {
 		st.steps = append(st.steps, st.newStep(realtime.RoleStep, s))
 	}
 	st.advanceLocked()
-	st.mu.Unlock()
-	st.flush(nil)
+}
+
+// restartLocked stops every step and drops every entry and tombstone, then
+// begins plan (realtime package comment, "Restart"); the caller settles
+// every UID. Only the demand survives. Callers hold commitMu and mu.
+func (st *refStore) restartLocked(plan realtime.LoadPlan) {
+	for _, s := range st.allSteps() {
+		st.stopStepLocked(s)
+	}
+	if st.frozenTime != nil {
+		st.frozenTime.Stop()
+	}
+	st.frozen, st.frozenTime = nil, nil
+	clear(st.entries)
+	clear(st.tombs)
+	st.restarts++
+	st.firstLoaded, st.autoDecided, st.autoOnDemand = false, false, false
+	st.beginLocked(plan)
+}
+
+// multiStep reports whether rules that compare resourceVersions of
+// different objects apply. Callers hold mu.
+func (st *refStore) multiStep() bool { return st.first != nil || st.frozen != nil || len(st.steps) > 1 }
+
+// fallBackLocked restarts by DefaultPlan for good (a refused step, an
+// unparsable resourceVersion). Callers hold commitMu and mu.
+func (st *refStore) fallBackLocked() {
+	st.fellBack = true
+	st.restartLocked(realtime.DefaultPlan())
 }
 
 func (st *refStore) stop() {
@@ -151,8 +187,10 @@ func (st *refStore) allSteps() []*refStep {
 		out = append(out, st.first)
 	}
 	out = append(out, st.steps...)
-	out = append(out, st.retiring...)
-	return append(out, st.frozen...)
+	if st.frozen != nil {
+		out = append(out, st.frozen)
+	}
+	return out
 }
 
 // startStepLocked runs a Source for s. Callers hold mu.
@@ -195,10 +233,11 @@ func (st *refStore) advanceLocked() {
 	}
 	if st.first != nil {
 		st.startStepLocked(st.first)
-		if realtime.StepDone(st.first.status.State) {
-			st.firstDone = true
+		switch st.first.status.State {
+		case realtime.StateLive, realtime.StatePolling, realtime.StateRelisting:
+			st.firstLoaded = true
 		}
-		if !st.firstDone {
+		if !st.firstLoaded {
 			return
 		}
 		if st.plan.FullSweep == realtime.FullSweepAuto && !st.autoDecided {
@@ -215,7 +254,7 @@ func (st *refStore) advanceLocked() {
 			st.startStepLocked(s)
 		}
 	}
-	if st.first == nil && len(st.retiring) == 0 {
+	if st.first == nil {
 		return
 	}
 	for _, s := range st.steps {
@@ -226,36 +265,28 @@ func (st *refStore) advanceLocked() {
 	st.retireLocked()
 }
 
-// retireLocked stops the first sweep and the retiring steps and drops their
-// entries, keeping those newer than some step's watermark. Callers hold
-// commitMu and mu.
+// retireLocked stops the first sweep and drops its entries, keeping those
+// newer than some step's watermark. Callers hold commitMu and mu.
 func (st *refStore) retireLocked() {
-	var gone []*refStep
-	if st.first != nil {
-		gone = append(gone, st.first)
-	}
-	gone = append(gone, st.retiring...)
-	st.first, st.retiring = nil, nil
-	st.plan.First, st.plan.FullSweep = nil, realtime.FullSweepAlways
-	for _, s := range gone {
-		st.stopStepLocked(s)
-		keep := false
-		for uid, byStep := range st.entries {
-			e := byStep[s]
-			if e == nil {
-				continue
-			}
-			if st.heldByStep(uid) || st.everyStepReached(e.rec.ResourceVersion) {
-				delete(byStep, s)
-				continue
-			}
-			keep = true
+	s := st.first
+	st.first = nil
+	st.stopStepLocked(s)
+	keep := false
+	for uid, byStep := range st.entries {
+		e := byStep[s]
+		if e == nil {
+			continue
 		}
-		if keep {
-			st.frozen = append(st.frozen, s)
+		if st.heldByStep(uid) || st.everyStepReached(e.rec.ResourceVersion) {
+			delete(byStep, s)
+			continue
 		}
+		keep = true
 	}
-	if len(st.frozen) > 0 && st.frozenTime == nil {
+	if keep {
+		st.frozen = s
+	}
+	if st.frozen != nil && st.frozenTime == nil {
 		timeout := st.parent.deps.RetireTimeout
 		if timeout == 0 {
 			timeout = realtime.RetireTimeout
@@ -268,9 +299,9 @@ func (st *refStore) expireFrozen() {
 	st.commitMu.Lock()
 	defer st.commitMu.Unlock()
 	st.mu.Lock()
-	for _, s := range st.frozen {
+	if st.frozen != nil {
 		for _, byStep := range st.entries {
-			delete(byStep, s)
+			delete(byStep, st.frozen)
 		}
 	}
 	st.frozen, st.frozenTime = nil, nil
@@ -281,25 +312,27 @@ func (st *refStore) expireFrozen() {
 // pruneFrozenLocked drops kept entries a step has delivered or every step's
 // watermark has passed, adding their UIDs to touched. Callers hold mu.
 func (st *refStore) pruneFrozenLocked(touched map[string]bool) {
-	for _, s := range st.frozen {
-		for uid, byStep := range st.entries {
-			if e := byStep[s]; e != nil && (st.heldByStep(uid) || st.everyStepReached(e.rec.ResourceVersion)) {
+	s := st.frozen
+	if s == nil {
+		return
+	}
+	left := false
+	for uid, byStep := range st.entries {
+		if e := byStep[s]; e != nil {
+			if st.heldByStep(uid) || st.everyStepReached(e.rec.ResourceVersion) {
 				delete(byStep, s)
 				touched[uid] = true
+			} else {
+				left = true
 			}
 		}
 	}
-	st.frozen = slices.DeleteFunc(st.frozen, func(s *refStep) bool {
-		for _, byStep := range st.entries {
-			if byStep[s] != nil {
-				return false
-			}
+	if !left {
+		st.frozen = nil
+		if st.frozenTime != nil {
+			st.frozenTime.Stop()
+			st.frozenTime = nil
 		}
-		return true
-	})
-	if len(st.frozen) == 0 && st.frozenTime != nil {
-		st.frozenTime.Stop()
-		st.frozenTime = nil
 	}
 }
 
@@ -324,9 +357,7 @@ func (st *refStore) everyStepReached(rv string) bool {
 	return true
 }
 
-func (st *refStore) singleStep() bool {
-	return st.first == nil && len(st.retiring) == 0 && len(st.frozen) == 0 && len(st.steps) == 1
-}
+func (st *refStore) singleStep() bool { return !st.multiStep() }
 
 // pruneTombsLocked drops tombstones of UIDs without entries that no step
 // can still contradict. Callers hold mu.
@@ -583,16 +614,20 @@ func (st *refStore) computeStatusLocked() realtime.Status {
 		}
 		return cur, last
 	}
-	switch {
-	case st.first != nil:
+	if st.first == nil {
+		out = realtime.CombineSteps(statuses(st.steps))
+	} else {
 		f := st.first.status
 		out = realtime.Status{State: f.State, Message: f.Message, Synced: f.Synced, Loaded: f.Loaded, Expected: f.Expected}
-	case len(st.retiring) > 0:
-		out = realtime.CombineSteps(statuses(st.retiring))
-	default:
-		out = realtime.CombineSteps(statuses(st.steps))
-	}
-	if st.first != nil || len(st.retiring) > 0 {
+		for _, s := range st.steps {
+			if !s.started || s.step.Fidelity != realtime.FidelityFull || realtime.StepDone(s.status.State) ||
+				s.status.State == realtime.StateSyncing || s.status.State == realtime.StateUnspecified {
+				continue
+			}
+			if out.Details.State == realtime.StateUnspecified || realtime.Worst(out.Details.State, s.status.State) != out.Details.State {
+				out.Details.State, out.Details.Message = s.status.State, s.status.Message
+			}
+		}
 		for uid := range st.visible {
 			if st.heldByStep(uid) {
 				out.Details.Loaded++
@@ -670,8 +705,8 @@ func (st *refStore) reproject(keys []realtime.ObjectKey) {
 	}
 }
 
-// replan applies the Re-planning rules of the package comment.
-func (st *refStore) replan() {
+// planChanged applies "Plan changes" of the realtime package comment.
+func (st *refStore) planChanged() {
 	plan := st.parent.planFor(st.key)
 	st.commitMu.Lock()
 	defer st.commitMu.Unlock()
@@ -681,78 +716,16 @@ func (st *refStore) replan() {
 		return
 	}
 	if st.fellBack {
-		plan.Steps = realtime.DefaultPlan().Steps
+		plan = realtime.DefaultPlan()
 	}
-	if st.first == nil {
-		plan.First = nil
+	if !slices.EqualFunc(plan.Steps, st.plan.Steps, realtime.LoadStep.Equal) {
+		st.restartLocked(plan)
+	} else if st.waitsForDemand() && (plan.First == nil || plan.FullSweep == realtime.FullSweepAlways) {
+		st.demanded = true
+		st.advanceLocked()
 	}
-	if plan.First == nil {
-		plan.FullSweep = realtime.FullSweepAlways
-	}
-	if plan.Equal(st.plan) {
-		st.mu.Unlock()
-		return
-	}
-	st.applyPlanLocked(plan)
 	st.mu.Unlock()
 	st.flush(nil)
-}
-
-// applyPlanLocked switches to plan, carrying equal steps over. Callers hold
-// commitMu and mu.
-func (st *refStore) applyPlanLocked(plan realtime.LoadPlan) {
-	old := st.steps
-	st.steps = nil
-	for _, ns := range plan.Steps {
-		i := slices.IndexFunc(old, func(s *refStep) bool { return s.step.Equal(ns) })
-		if i >= 0 {
-			st.steps = append(st.steps, old[i])
-			old = slices.Delete(old, i, i+1)
-			continue
-		}
-		st.steps = append(st.steps, st.newStep(realtime.RoleStep, ns))
-	}
-	for _, s := range old {
-		if s.started {
-			s.role = realtime.RoleRetiring
-			st.retiring = append(st.retiring, s)
-		}
-	}
-	if st.first != nil && plan.First == nil {
-		st.first.role = realtime.RoleRetiring
-		st.retiring = append(st.retiring, st.first)
-		st.first = nil
-	}
-	st.plan = plan
-	st.advanceLocked()
-}
-
-// refuse handles a step whose Source reported StateInvalidQuery. Callers
-// hold commitMu and mu.
-func (st *refStore) refuseLocked(s *refStep) bool {
-	switch {
-	case s == st.first:
-		st.stopStepLocked(s)
-		for _, byStep := range st.entries {
-			delete(byStep, s)
-		}
-		st.first = nil
-		st.plan.First, st.plan.FullSweep = nil, realtime.FullSweepAlways
-		st.advanceLocked()
-		return true
-	case s.role == realtime.RoleStep && !st.fellBack && !st.plan.IsDefault():
-		st.fellBack = true
-		st.stopStepLocked(s)
-		for _, byStep := range st.entries {
-			delete(byStep, s)
-		}
-		st.steps = slices.DeleteFunc(st.steps, func(x *refStep) bool { return x == s })
-		plan := st.plan
-		plan.Steps = realtime.DefaultPlan().Steps
-		st.applyPlanLocked(plan)
-		return true
-	}
-	return false
 }
 
 type forbiddenWatch struct{ st *refStore }
@@ -782,7 +755,12 @@ func (k *refSink) do(status bool, fn func() map[string]bool) {
 		st.mu.Unlock()
 		return
 	}
+	restarts := st.restarts
 	touched := fn()
+	if st.restarts != restarts {
+		touched = nil
+		status = true
+	}
 	st.mu.Unlock()
 	if status {
 		st.flushStatus()
@@ -822,6 +800,10 @@ func (k *refSink) Upsert(obj *unstructured.Unstructured) {
 	}
 	e := st.project(stripped(obj), s)
 	k.do(false, func() map[string]bool {
+		if _, err := strconv.ParseUint(rv, 10, 64); err != nil && st.multiStep() {
+			st.fallBackLocked()
+			return nil
+		}
 		st.put(uid, s, e)
 		return map[string]bool{uid: true}
 	})
@@ -875,9 +857,11 @@ func (k *refSink) SetStatus(status realtime.Status) {
 		}
 		s.status = status
 		realtime.KeepProgress(&s.last, status)
-		if status.State != realtime.StateInvalidQuery || !k.st.refuseLocked(s) {
-			k.st.advanceLocked()
+		if status.State == realtime.StateInvalidQuery && !k.st.fellBack && !k.st.plan.IsDefault() {
+			k.st.fallBackLocked()
+			return nil
 		}
+		k.st.advanceLocked()
 		return nil
 	})
 }

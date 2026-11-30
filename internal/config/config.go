@@ -107,7 +107,8 @@ type LoadingConfig struct {
 	// A metadata-only sweep before the full one; default false.
 	MetadataFirst *bool `json:"metadataFirst,omitempty"`
 	// When the full sweep after a metadata-first sweep runs: FullSweepAlways
-	// (default), FullSweepOnDemand or FullSweepAuto; "" inherits.
+	// (default), FullSweepOnDemand or FullSweepAuto; "" and any other value
+	// are unset (inherit, else the default).
 	FullSweep string `json:"fullSweep,omitempty"`
 }
 

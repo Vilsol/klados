@@ -155,7 +155,7 @@ func NewPlanStoresFixture(t *testing.T, newStores func(*testing.T, StoresDeps) r
 	})
 }
 
-const planRetireTimeout = time.Second
+const planRetireTimeout = 4 * time.Second
 
 // RunLoadPlanStoresConformance checks the load-plan rules of a
 // realtime.Stores implementation (the realtime package comment, "Load
@@ -530,6 +530,16 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		if r := gst.GetByName("ns", "web"); r == nil || r.UID != "new" || gst.Get("old") != nil {
 			t.Fatal("an older UID from another step took the name of a newer one")
 		}
+		// The loser keeps its tombstone: once the winner is deleted too, a
+		// late state of the loser has no name to lose to and must stay
+		// hidden.
+		g.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("new", "25") })
+		Eventually(t, "new deleted", gone(gst, "new"))
+		g.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("old", "ns", "web", "6", 1)) })
+		g.Fence(gst, key, FullStep)
+		if gst.Get("old") != nil {
+			t.Fatal("the losing UID of a name came back without its tombstone")
+		}
 	})
 
 	t.Run("plan: the full steps start once the first sweep is done; then it retires", func(t *testing.T) {
@@ -557,12 +567,13 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 			// Created after the first list.
 			s.Upsert(MetaObj("d", "ns", "d", "12"))
 			s.Upsert(MetaObj("e", "ns", "e", "13"))
-			s.Upsert(MetaObj("g", "ns", "g", "14"))
+			s.Upsert(MetaObj("h", "ns", "h", "15"))
+			s.Upsert(MetaObj("g", "ns", "g", "17"))
 		})
 		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
 		Eventually(t, "LIVE with every row pending", func() bool {
 			s := st.Status()
-			return s.State == realtime.StateLive && s.Details == realtime.Details{Pending: 6}
+			return s.State == realtime.StateLive && s.Details == realtime.Details{Pending: 7}
 		})
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
@@ -570,30 +581,101 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		// The full step lists at 11: a and c (b was deleted before it, and the
 		// first sweep's watch has not said so); d and e came later.
 		f.Snapshot(key, FullStep, "11", Obj("a", "ns", "a", "5", 1), Obj("c", "ns", "c", "7", 3))
-		Eventually(t, "first sweep stopped", first.Stopped)
 		Eventually(t, "retired", func() bool { return st.Status().Details == (realtime.Details{}) })
-		if st.Get("b") != nil {
-			t.Fatal("an entry not newer than the step's list survived retirement")
-		}
-		for _, u := range []string{"d", "e", "g"} {
-			if !shows(st, u, realtime.FidelityMetadata, map[string]string{"d": "12", "e": "13", "g": "14"}[u])() {
+		// Checked at once: RetireTimeout runs from here.
+		for u, rv := range map[string]string{"d": "12", "e": "13", "h": "15", "g": "17"} {
+			if !shows(st, u, realtime.FidelityMetadata, rv)() {
 				t.Fatalf("%s, newer than the step's list, did not survive retirement", u)
 			}
 		}
+		if st.Get("b") != nil {
+			t.Fatal("an entry not newer than the step's list survived retirement")
+		}
+		Eventually(t, "first sweep stopped", first.Stopped)
 		// d: delivered by the step.
 		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("d", "ns", "d", "12", 4)) })
 		Eventually(t, "d delivered", shows(st, "d", realtime.FidelityFull, "12"))
 		// e: the step's watch passes 13 without it, so it was deleted.
 		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "13", 5)) })
 		Eventually(t, "e dropped once the watch passed it", gone(st, "e"))
+		// h: a delete in the step's watch passes 15 too; well before
+		// RetireTimeout, which would drop it anyway.
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Delete("x", "16") })
+		for start := time.Now(); st.Get("h") != nil; time.Sleep(time.Millisecond) {
+			if time.Since(start) > planRetireTimeout/4 {
+				t.Fatal("h not dropped once a delete in the step's watch passed it")
+			}
+		}
+		if st.Get("g") == nil {
+			t.Fatal("g dropped before RetireTimeout")
+		}
 		if everGone(rec, "d") {
 			t.Fatal("a row created during the sweep disappeared before the step delivered it")
 		}
 		// g: neither; dropped after RetireTimeout.
-		if st.Get("g") == nil {
-			t.Fatal("g dropped early")
+		deadline := time.Now().Add(planRetireTimeout + 10*time.Second)
+		for st.Get("g") != nil {
+			if time.Now().After(deadline) {
+				t.Fatal("g not dropped after RetireTimeout")
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		Eventually(t, "g dropped after RetireTimeout", gone(st, "g"))
+	})
+
+	t.Run("plan: a first sweep that cannot load starts no step", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		f.PushStep(key, FirstStep, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden, Message: "no"}) })
+		Eventually(t, "forbidden", func() bool { return st.Status().State == realtime.StateForbidden })
+		Never(t, "a step after a refused first sweep", 50*time.Millisecond, func() bool { return f.Sources.StartedStep(key, FullStep) > 0 })
+	})
+
+	t.Run("plan: a step beats the first sweep at equal fidelity", func(t *testing.T) {
+		f, st := fixture(t, SecretsPlan(true, realtime.FullSweepOnDemand))
+		f.Snapshot(key, FirstStep, "10", MetaObj("h1", "ns", "h1", "6"))
+		f.Snapshot(key, HelmRef, "10", helm("h1", "h1", "6"))
+		Eventually(t, "from the metadata step", func() bool {
+			r := st.Get("h1")
+			if r == nil {
+				return false
+			}
+			typ, _ := r.Cell("type")
+			keys, _ := r.Cell("Keys")
+			return typ.Str() == HelmType && keys == realtime.IntCell(1)
+		})
+		// A newer event of the first sweep does not take it back.
+		f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Upsert(MetaObj("h1", "ns", "h1", "8")) })
+		f.Fence(st, key, FirstStep)
+		if typ, _ := st.Get("h1").Cell("type"); typ.Str() != HelmType {
+			t.Fatal("the first sweep's entry won over a step's at equal fidelity")
+		}
+	})
+
+	t.Run("plan: an unparsable resourceVersion with several steps restarts by the default plan", func(t *testing.T) {
+		f, st := fixture(t, secrets)
+		f.Snapshot(key, HelmRef, "10", helm("h1", "h1", "6"))
+		helmSrc, err := f.Sources.LatestStep(key, HelmRef)
+		must(t, err)
+		f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Upsert(full("n1", "n1", "a5", 1)) })
+		Eventually(t, "default step started", func() bool { return f.Sources.Started(key) == 1 })
+		Eventually(t, "the plan's steps stopped", helmSrc.Stopped)
+		if st.Get("n1") != nil {
+			t.Fatal("an object with an unparsable resourceVersion was committed under a plan")
+		}
+		f.Snapshot(key, FullStep, "b1", full("n1", "n1", "a5", 1), TypedObj("h1", "ns", "h1", "b6", HelmType, 0, realtime.FidelityFull))
+		Eventually(t, "loaded by the default plan", func() bool { return st.Get("n1") != nil && st.Get("h1") != nil })
+		f.Plans.Set(key.Context, gvr, SecretsPlan(false, realtime.FullSweepAlways))
+		Never(t, "the plan again", 50*time.Millisecond, func() bool { return f.Sources.StartedStep(key, NonHelmRef) > 1 })
+
+		// Under a first sweep, the review's case: names and retirement would
+		// compare such versions; the Store restarts instead.
+		g, gst := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		g.Snapshot(key, FirstStep, "a", MetaObj("old", "ns", "web", "a5"))
+		Eventually(t, "restarted by the default plan", func() bool { return g.Sources.StartedStep(key, FirstStep) == 1 && gst.Get("old") == nil })
+		g.Snapshot(key, FullStep, "a21", Obj("new", "ns", "web", "a20", 1))
+		Eventually(t, "the live object, in full", func() bool {
+			r := gst.GetByName("ns", "web")
+			return r != nil && r.UID == "new" && r.Fidelity() == realtime.FidelityFull
+		})
 	})
 
 	t.Run("plan: relisting one step leaves the others alone; status is the worst step", func(t *testing.T) {
@@ -659,6 +741,46 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		check.verify()
 	})
 
+	t.Run("plan: a failing full step shows in Details, not in the Store's state", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		f.Snapshot(key, FirstStep, "10", MetaObj("a", "ns", "a", "5"))
+		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing}) })
+		f.Fence(st, key, FullStep)
+		if d := st.Status().Details; d.State != realtime.StateUnspecified || d.Message != "" {
+			t.Fatalf("a full step loading as usual is trouble: %+v", d)
+		}
+		f.PushStep(key, FullStep, func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateError, Message: "list timed out"})
+		})
+		Eventually(t, "trouble in Details", func() bool {
+			s := st.Status()
+			return s.State == realtime.StateLive && s.Details.State == realtime.StateError && s.Details.Message == "list timed out" && s.Details.Pending == 1
+		})
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateSyncing}) })
+		Eventually(t, "cleared", func() bool { return st.Status().Details.State == realtime.StateUnspecified })
+	})
+
+	t.Run("plan: Upgrade from inside a callback of the Store", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		l := &upgradeOnStatus{st: st}
+		_, cancel := st.Subscribe(l)
+		defer cancel()
+		// A Store whose Upgrade waits for its own committer would deadlock
+		// here; the push runs aside so the test fails instead of hanging.
+		go func() {
+			if src, err := f.Sources.LatestStep(key, FirstStep); err == nil {
+				_ = src.Do(func(s realtime.Sink) {
+					s.BeginReplace()
+					s.Upsert(MetaObj("a", "ns", "a", "5"))
+					s.EndReplace("10")
+					s.SetStatus(realtime.Status{State: realtime.StateLive})
+				})
+			}
+		}()
+		Eventually(t, "the full step started by an Upgrade from OnStatus", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+	})
+
 	t.Run("plan: on demand, full steps start only after Upgrade, once", func(t *testing.T) {
 		f, st := fixture(t, SecretsPlan(true, realtime.FullSweepOnDemand))
 		st.Upgrade()
@@ -706,53 +828,63 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		}
 	})
 
-	t.Run("plan: re-planning keeps every row while the new plan loads", func(t *testing.T) {
-		f, st := fixture(t, realtime.DefaultPlan())
-		f.Live(key)
-		f.Push(key, func(s realtime.Sink) {
-			s.BeginReplace()
-			s.Upsert(full("n1", "n1", "5", 1))
-			s.Upsert(full("n2", "n2", "5", 2))
-			s.Upsert(TypedObj("h1", "ns", "h1", "6", HelmType, 3, realtime.FidelityFull))
-			s.EndReplace("10")
-			s.SetStatus(realtime.Status{State: realtime.StateLive})
+	t.Run("plan: settings changes reach a started Store only as an Upgrade", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		f.Snapshot(key, FirstStep, "10", MetaObj("a", "ns", "a", "5"))
+		Eventually(t, "on demand", func() bool { return st.Status().Details.OnDemand })
+		first, err := f.Sources.LatestStep(key, FirstStep)
+		must(t, err)
+		// fullSweep changed to always: an Upgrade, nothing restarts.
+		f.Plans.Set(key.Context, gvr, MetadataFirstPlan(realtime.FullSweepAlways))
+		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		if first.Stopped() || f.Sources.StartedStep(key, FirstStep) != 1 || st.Get("a") == nil {
+			t.Fatal("a settings change restarted the Store")
+		}
+
+		g, gst := fixture(t, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		g.Snapshot(key, FirstStep, "10", MetaObj("a", "ns", "a", "5"))
+		Eventually(t, "on demand", func() bool { return gst.Status().Details.OnDemand })
+		// Metadata first turned off: an Upgrade; the first sweep retires as
+		// usual once the full step has loaded.
+		g.Plans.Set(key.Context, gvr, realtime.DefaultPlan())
+		Eventually(t, "full step started", func() bool { return g.Sources.StartedStep(key, FullStep) == 1 })
+		g.Snapshot(key, FullStep, "11", Obj("a", "ns", "a", "5", 1))
+		Eventually(t, "retired", func() bool {
+			return gst.Status().Details == (realtime.Details{}) && shows(gst, "a", realtime.FidelityFull, "5")()
 		})
-		Eventually(t, "loaded", func() bool { return len(uids(st, "n1", "n2", "h1")) == 3 })
+
+		// Metadata first turned on for a loaded Store: nothing.
+		h, hst := fixture(t, realtime.DefaultPlan())
+		h.Live(key, [4]string{"a", "ns", "a", "5"})
+		h.Plans.Set(key.Context, gvr, MetadataFirstPlan(realtime.FullSweepAlways))
+		Never(t, "a first sweep on a started Store", 50*time.Millisecond, func() bool { return h.Sources.StartedStep(key, FirstStep) > 0 })
+		if h.Sources.Started(key) != 1 || hst.Get("a") == nil {
+			t.Fatal("turning metadata first on restarted a started Store")
+		}
+	})
+
+	t.Run("plan: a change of a started Store's steps restarts it", func(t *testing.T) {
+		f, st := fixture(t, realtime.DefaultPlan())
+		f.Live(key, [4]string{"n1", "ns", "n1", "5"})
 		old, err := f.Sources.Latest(key)
 		must(t, err)
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
 		defer cancel()
 		f.Plans.Set(key.Context, gvr, secrets)
-		Eventually(t, "new steps started", func() bool {
+		Eventually(t, "old step stopped", old.Stopped)
+		Eventually(t, "restarted: rows dropped, SYNCING", func() bool {
+			return st.Get("n1") == nil && everGone(rec, "n1") && st.Status().State == realtime.StateSyncing
+		})
+		Eventually(t, "new steps", func() bool {
 			return f.Sources.StartedStep(key, NonHelmRef) == 1 && f.Sources.StartedStep(key, HelmRef) == 1
 		})
-		Eventually(t, "the replaced plan still shows the rows", func() bool {
-			s := st.Status()
-			return s.State == realtime.StateLive && s.Details == realtime.Details{Pending: 3}
-		})
-		f.Snapshot(key, NonHelmRef, "11", full("n1", "n1", "5", 1), full("n2", "n2", "5", 2))
-		Eventually(t, "progress", func() bool { return st.Status().Details == realtime.Details{Pending: 1, Loaded: 2} })
-		if old.Stopped() || !shows(st, "h1", realtime.FidelityFull, "6")() {
-			t.Fatal("the replaced plan retired before every new step loaded")
-		}
-		f.Snapshot(key, HelmRef, "11", helm("h1", "h1", "6"))
-		Eventually(t, "old step retired", old.Stopped)
-		Eventually(t, "h1 now from the metadata step", shows(st, "h1", realtime.FidelityMetadata, "6"))
-		for _, u := range []string{"n1", "n2", "h1"} {
-			if everGone(rec, u) {
-				t.Fatalf("%s disappeared while the plan changed", u)
-			}
-		}
-		// A re-plan never starts a first sweep.
-		f.Plans.Set(key.Context, gvr, SecretsPlan(true, realtime.FullSweepAlways))
-		Never(t, "a first sweep on a loaded Store", 50*time.Millisecond, func() bool { return f.Sources.StartedStep(key, FirstStep) > 0 })
-		if f.Sources.StartedStep(key, NonHelmRef) != 1 || f.Sources.StartedStep(key, HelmRef) != 1 {
-			t.Fatal("equal steps were restarted by a re-plan")
-		}
+		f.Snapshot(key, NonHelmRef, "11", full("n1", "n1", "5", 1))
+		f.Snapshot(key, HelmRef, "11")
+		Eventually(t, "relisted", func() bool { return st.Get("n1") != nil && st.Status().State == realtime.StateLive })
 	})
 
-	t.Run("plan: a step refused with 400 falls back to the default plan", func(t *testing.T) {
+	t.Run("plan: a step refused with 400 restarts the Store by the default plan", func(t *testing.T) {
 		f, st := fixture(t, secrets)
 		f.Snapshot(key, HelmRef, "10", helm("h1", "h1", "6"))
 		helmSrc, err := f.Sources.LatestStep(key, HelmRef)
@@ -761,14 +893,11 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 			s.SetStatus(realtime.Status{State: realtime.StateInvalidQuery, Message: "field label not supported: type"})
 		})
 		Eventually(t, "default step started", func() bool { return f.Sources.Started(key) == 1 })
+		Eventually(t, "the plan's other step stopped", helmSrc.Stopped)
 		if s := st.Status().State; s == realtime.StateInvalidQuery {
 			t.Fatal("the refused step's state reached the Store")
 		}
-		if st.Get("h1") == nil {
-			t.Fatal("the fallback dropped the rows of the other step")
-		}
 		f.Snapshot(key, FullStep, "11", full("n1", "n1", "5", 1), TypedObj("h1", "ns", "h1", "6", HelmType, 0, realtime.FidelityFull))
-		Eventually(t, "other step retired", helmSrc.Stopped)
 		Eventually(t, "live on the default plan", func() bool {
 			s := st.Status()
 			return s.State == realtime.StateLive && s.Details == (realtime.Details{}) && shows(st, "h1", realtime.FidelityFull, "6")()
@@ -842,10 +971,19 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 	})
 }
 
+// upgradeOnStatus calls the Store's Upgrade from inside OnStatus.
+type upgradeOnStatus struct{ st realtime.Store }
+
+func (upgradeOnStatus) OnChanges([]realtime.Change) {}
+func (u *upgradeOnStatus) OnStatus(s realtime.Status) {
+	if s.Details.OnDemand {
+		u.st.Upgrade()
+	}
+}
+
 // detailsListener checks, at every status a Store delivers, that its
-// Details match the Records delivered so far exactly (a status never
-// overtakes its changes), and that they move one way while nothing is
-// deleted.
+// Details count no change not yet delivered (a status never overtakes its
+// changes), and that they move one way while nothing is deleted.
 type detailsListener struct {
 	t    *testing.T
 	mu   sync.Mutex
@@ -898,7 +1036,9 @@ func (d *detailsListener) OnStatus(s realtime.Status) {
 			full++
 		}
 	}
-	if meta != s.Details.Pending || full != s.Details.Loaded {
+	// Coalescing may deliver a status that trails the changes, never one
+	// ahead of them: it counts no upgrade not yet delivered.
+	if s.Details.Loaded > full || s.Details.Pending+s.Details.Loaded != meta+full {
 		d.errs = append(d.errs, fmt.Sprintf("status %+v delivered with %d metadata and %d full Records", s.Details, meta, full))
 	}
 }

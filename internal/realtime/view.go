@@ -237,9 +237,11 @@ type Views interface {
 // stays in arrival order until the Stores' details end, then applies once.
 // A metadata Record replaced by a full one is a change, not an arrival: it
 // keeps its place in arrival order. A View created while details load binds
-// in arrival order when Settles is false for it, by the same rule. After the
-// sort is applied, Records whose sort cell is still pending (details on
-// demand) sort last.
+// in arrival order when Settles is false for it, by the same rule. Under
+// FullSweepOnDemand a detail sort demands the details (below) and waits for
+// them like any other. After the sort is applied, Records whose sort cell is
+// still pending (entries a retirement kept, rows that arrive later) sort
+// last.
 //
 // Cells pending for details are not a backfill: a sort cell pending for
 // details leaves the state alone (LIVE stays LIVE, only Provisional says the
@@ -252,6 +254,10 @@ type Views interface {
 // a Store reports Details.OnDemand, the View calls that Store's Upgrade (at
 // least once; Upgrade is idempotent). After View.Upgrade, or after such
 // demand, the View also upgrades every Store a later Coverage change binds.
+// Columns of any kind count, plugin columns too: "not demand" in section
+// 22.9 means rendering them, not sorting or filtering by them. The View
+// logs why it upgraded (rt.view.upgrade reason=sort|filter|button|export);
+// Stores do not know the reason.
 type View interface {
 	// Version increases only when the View's result changes: the order, the
 	// total, or any matching Record. Batches that touch no matching Record
