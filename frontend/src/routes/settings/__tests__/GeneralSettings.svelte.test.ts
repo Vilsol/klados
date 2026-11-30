@@ -1,0 +1,57 @@
+import {describe, it, expect, vi, beforeEach} from "vitest";
+import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
+
+vi.mock("codemirror-json-schema", () => ({
+  stateExtensions: () => [],
+  handleRefresh: () => [],
+}));
+vi.mock("codemirror-json-schema/yaml", () => ({
+  yamlSchemaLinter: () => [],
+  yamlSchemaHover: () => [],
+  yamlSchema: () => [],
+}));
+vi.mock("codemirror-yaml-completion", () => ({
+  yamlSchemaCompletion: () => [],
+}));
+
+let config: Record<string, unknown> = {};
+const SetRealtimeLoading = vi.fn().mockResolvedValue(undefined);
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetConfig: async () => config,
+  SetTheme: vi.fn(),
+  SetFontSize: vi.fn(),
+  SetStartupBehavior: vi.fn(),
+  SetTerminalWebGL: vi.fn(),
+  SetVolumeBrowser: vi.fn(),
+  SetNewListEngine: vi.fn().mockResolvedValue(undefined),
+  SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
+}));
+
+import GeneralSettings from "../GeneralSettings.svelte";
+
+describe("GeneralSettings list loading", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    config = {};
+  });
+
+  it("defaults to metadata first off and the full sweep always", async () => {
+    render(GeneralSettings);
+    const box = (await screen.findByRole("checkbox", {name: "Metadata first"})) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect((screen.getByRole("radio", {name: "Always"}) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("seeds the controls from realtime.loading and saves both fields on a change", async () => {
+    config = {realtime: {loading: {metadataFirst: true, fullSweep: "onDemand"}}};
+    render(GeneralSettings);
+    await waitFor(() => expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole("radio", {name: "On demand"}) as HTMLInputElement).checked).toBe(true);
+
+    await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
+    expect(SetRealtimeLoading).toHaveBeenLastCalledWith({metadataFirst: true, fullSweep: "auto"});
+    await fireEvent.click(screen.getByRole("checkbox", {name: "Metadata first"}));
+    expect(SetRealtimeLoading).toHaveBeenLastCalledWith({metadataFirst: false, fullSweep: "auto"});
+  });
+});

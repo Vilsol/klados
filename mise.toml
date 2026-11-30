@@ -41,12 +41,25 @@ run = "pnpm install --frozen-lockfile"
 # 100k pods, 40 s for 1M under the default 1 GiB budget (which refuses it as
 # TOO_LARGE), 90 s for 1M in rows-only mode under 2 GiB; up to 4 GB of memory.
 [tasks."load:realtime"]
-description = "Realtime engine load test at 100k and 1M pods (about 3 minutes, not in ci)"
+description = "Realtime engine load test at 100k and 1M pods, then the load-plan profiles (about 5 minutes, not in ci)"
 depends = ["generate:proto", "ci:embed-placeholder"]
 run = [
-  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=100000",
-  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000",
-  "go test -count=1 -run TestLoad -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000 -budget=2147483648",
+  "go test -count=1 -run 'TestLoad$' -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=100000",
+  "go test -count=1 -run 'TestLoad$' -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000",
+  "go test -count=1 -run 'TestLoad$' -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000 -budget=2147483648",
+  { task = "load:plans" },
+]
+
+# The load-plan profiles alone (docs/REALTIME_REDESIGN.md, section 22.14):
+# 100k pods in one full sweep and with metadata first, then 10k Helm release
+# Secrets with 50 KB payloads and 2k others. On half the cores.
+[tasks."load:plans"]
+description = "Load-plan load test: metadata first at 100k pods, Secrets without Helm payloads (not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+env = { GOMAXPROCS = "6" }
+run = [
+  "go test -count=1 -run 'TestLoadPlanPods$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000",
+  "go test -count=1 -run 'TestLoadPlanSecrets$' -v -timeout 10m ./internal/realtime/loadtest -args -load -helm=10000 -helm_kb=50 -secrets=2000",
 ]
 
 # Not part of the gate: drives the real UI in headless Chromium against

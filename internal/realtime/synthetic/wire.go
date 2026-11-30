@@ -14,16 +14,16 @@ import (
 const gzipThreshold = 128 << 10
 
 // wire applies Config.TTFB, BytesPerSecond, LinkBytesPerSecond and Gzip to
-// next's responses.
+// next's responses, and counts the bytes each sends (Stats).
 func (c *Cluster) wire(next http.Handler) http.Handler {
-	if c.cfg.TTFB <= 0 && c.cfg.BytesPerSecond <= 0 && c.cfg.LinkBytesPerSecond <= 0 && !c.cfg.Gzip {
-		return next
-	}
 	var shared *link
 	if c.cfg.LinkBytesPerSecond > 0 {
 		shared = &link{bps: float64(c.cfg.LinkBytesPerSecond)}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t := &tap{}
+		w = &tapped{ResponseWriter: w, tap: t}
+		r = r.WithContext(context.WithValue(r.Context(), tapKey{}, t))
 		q := r.URL.Query()
 		watching := q.Get("watch") == "true" || q.Get("watch") == "1"
 		_, _, _, name, ok := route(r.URL.Path)

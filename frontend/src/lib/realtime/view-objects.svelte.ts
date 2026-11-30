@@ -4,7 +4,7 @@
 // come from FetchObjects for rows that are new or changed, cached by
 // uid@version, so the webview holds at most one window of objects.
 
-import {ErrorCode, type FetchedObject, type ObjectKey, type Row, type SubError, type ViewStatus, type WindowState} from "../../gen/klados/v1/realtime_pb";
+import {ErrorCode, type FetchedObject, ObjectFidelity, type ObjectKey, type Row, type SubError, type ViewStatus, type WindowState} from "../../gen/klados/v1/realtime_pb";
 import type {ConnectionState, RealtimeClient, ViewHandle, ViewQueryInit} from "./client";
 import {type ListStatus, listStatus} from "./list-status";
 import type {K8sObject} from "./object-store.svelte";
@@ -38,6 +38,15 @@ interface Cached<T> {
   version: bigint;
   /** Undefined when the server had no bytes for it (rows-only Store). */
   obj: T | undefined;
+  fidelity: ObjectFidelity;
+}
+
+/** A FetchedObject's fidelity; servers that predate the field send bytes only in full. */
+function fetchedFidelity(f: FetchedObject): ObjectFidelity {
+  if (f.unavailable || f.objectJson.length === 0) {
+    return ObjectFidelity.NONE;
+  }
+  return f.fidelity === ObjectFidelity.UNSPECIFIED ? ObjectFidelity.FULL : f.fidelity;
 }
 
 const DEFAULT_LIMIT = 500;
@@ -70,6 +79,12 @@ export class ViewObjects<T extends object = K8sObject> {
   loaded = $state(false);
   /** Rows the server could not send an object for. */
   unavailable = $state(0);
+  /**
+   * Rows whose object is metadata only (a metadata-first load still filling
+   * in, a Helm release Secret); left out of items, which hold whole objects.
+   * Their Record version changes when the full object arrives, which refetches them.
+   */
+  partial = $state(0);
 
   readonly #client: RealtimeClient;
   readonly #limit: number;
@@ -180,6 +195,11 @@ export class ViewObjects<T extends object = K8sObject> {
     this.#windowListener?.();
   }
 
+  /** How much of uid's object was fetched; UNSPECIFIED when it has not been. */
+  fidelity(uid: string): ObjectFidelity {
+    return this.#cache.get(uid)?.fidelity ?? ObjectFidelity.UNSPECIFIED;
+  }
+
   /** Every key matching the query (not only the window), from one view version. */
   resolveKeys(): Promise<ObjectKey[]> {
     const handle = this.#handle;
@@ -226,14 +246,15 @@ export class ViewObjects<T extends object = K8sObject> {
             if (!row || row.uid !== f.uid) {
               continue;
             }
-            if (f.unavailable || f.objectJson.length === 0) {
-              this.#cache.set(row.uid, {version: row.version, obj: undefined});
+            const fidelity = fetchedFidelity(f);
+            if (fidelity === ObjectFidelity.NONE) {
+              this.#cache.set(row.uid, {version: row.version, obj: undefined, fidelity});
               continue;
             }
             try {
-              this.#cache.set(row.uid, {version: f.version, obj: JSON.parse(decoder.decode(f.objectJson)) as T});
+              this.#cache.set(row.uid, {version: f.version, obj: JSON.parse(decoder.decode(f.objectJson)) as T, fidelity});
             } catch {
-              this.#cache.set(row.uid, {version: f.version, obj: undefined});
+              this.#cache.set(row.uid, {version: f.version, obj: undefined, fidelity: ObjectFidelity.NONE});
             }
           }
           this.#publish();
@@ -247,6 +268,7 @@ export class ViewObjects<T extends object = K8sObject> {
   #publish(): void {
     const items: T[] = [];
     let unavailable = 0;
+    let partial = 0;
     let complete = true;
     for (const row of this.rows) {
       const cached = this.#cache.get(row.uid);
@@ -254,7 +276,9 @@ export class ViewObjects<T extends object = K8sObject> {
         complete = false;
         continue;
       }
-      if (cached.obj) {
+      if (cached.obj && cached.fidelity === ObjectFidelity.METADATA) {
+        partial++;
+      } else if (cached.obj) {
         items.push(cached.obj);
       } else {
         unavailable++;
@@ -265,6 +289,7 @@ export class ViewObjects<T extends object = K8sObject> {
     }
     this.items = items;
     this.unavailable = unavailable;
+    this.partial = partial;
     if (complete) {
       this.loaded = true;
     }

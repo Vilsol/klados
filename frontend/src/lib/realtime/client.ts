@@ -764,6 +764,14 @@ export class ViewHandle implements Subscription {
     this.client.send(clientMessage({case: "setWindow", value: {viewId: this.id, window}}));
   }
 
+  /** Starts the full sweep that waits for demand (feature "load_details"); not replayed after a reconnect. */
+  loadDetails(): void {
+    if (this.closed) {
+      return;
+    }
+    this.client.send(clientMessage({case: "loadDetails", value: {viewId: this.id}}));
+  }
+
   close(): void {
     if (this.closed) {
       return;

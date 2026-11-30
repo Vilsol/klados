@@ -1,11 +1,12 @@
 import {fireEvent, render} from "@testing-library/svelte";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
-import {FacetRequest_Kind, FilterTerm_Field, SourceState} from "../../../gen/klados/v1/realtime_pb";
+import {CellState, FacetRequest_Kind, FilterTerm_Field, ObjectFidelity, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
 import {SETTLE_MS} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
+import {FetchResponder} from "./scripted-objects";
 import {ScriptedView, rows} from "./scripted-view";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
@@ -21,8 +22,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   GetResolvedPrefs: vi.fn().mockResolvedValue(null),
 }));
 
+const GetResource = vi.fn();
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   DeleteResource: vi.fn(),
+  GetResource: (...args: unknown[]) => GetResource(...args),
 }));
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
@@ -70,14 +73,14 @@ async function flush(scheduler: FakeScheduler) {
   await tick();
 }
 
-async function mount(total: number, props: Record<string, unknown> = {}): Promise<Env> {
+async function mount(total: number, props: Record<string, unknown> = {}, features: string[] = []): Promise<Env> {
   const server = new FakeServer();
   const scheduler = new FakeScheduler();
   const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
   clients.push(client);
   client.start();
   const session = await server.session(0);
-  session.welcome();
+  session.welcome(45, features);
   await tick();
   const onselect = vi.fn();
   const {container} = render(ViewList, {contextName: "kind", gvr: "core.v1.pods", client, scheduler, searchDebounceMs: 0, onselect, ...props});
@@ -525,6 +528,116 @@ describe("ViewList", () => {
       await flush(env.scheduler);
       expect(env.grid.scrollTop).toBe(0);
       expect(screenY(env, "new-0000000")).toBe(0);
+    });
+  });
+
+  // A metadata-first load (section 22.9): the server sends PENDING cells for
+  // columns that need the whole object, and details progress in ViewStatus.
+  describe("details of a metadata-first load", () => {
+    const pendingAge = (n: number) => rows(n).map((r) => ({...r, cells: {...r.cells, Age: {v: {case: "state" as const, value: CellState.PENDING}}}}));
+    const status = (env: Env, extra: {detailsPending?: number; detailsLoaded?: number; detailsOnDemand?: boolean; detailsState?: SourceState; detailsMessage?: string}) =>
+      env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: 1, state: SourceState.LIVE, ...extra}});
+    const chip = (env: Env) => env.container.querySelector<HTMLElement>("[data-phase]");
+    const cellHooks = (env: Env) => [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].map((el) => el.getAttribute("data-cell-state"));
+    const button = (env: Env) => [...env.container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Load details");
+
+    it("shimmers pending cells and shows the details progress while the full sweep runs", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(5);
+      env.view.push();
+      status(env, {detailsPending: 3, detailsLoaded: 2});
+      await flush(env.scheduler);
+      expect(chip(env)?.textContent?.trim()).toBe("Loading details 2 of 5");
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("loading");
+      expect(chip(env)?.querySelector("[data-progress]")?.getAttribute("data-progress")).toBe("0.4");
+      expect(cellHooks(env)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
+      expect(button(env)).toBeUndefined();
+
+      env.view.rows = rows(5);
+      env.view.rows.forEach((r, i) => {
+        r.version = 2n;
+        r.cells = {...r.cells, Age: {v: {case: "s", value: `${i}`}}};
+      });
+      env.view.push();
+      status(env, {});
+      await flush(env.scheduler);
+      expect(chip(env)?.textContent?.trim()).toBe("Live");
+      expect(chip(env)?.hasAttribute("data-details-status")).toBe(false);
+      expect(cellHooks(env)).toEqual([]);
+    });
+
+    it("offers Load details while details wait for demand, and sends it", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(3);
+      env.view.push();
+      status(env, {detailsPending: 3, detailsOnDemand: true});
+      await flush(env.scheduler);
+      expect(chip(env)?.textContent?.trim()).toBe("Details not loaded");
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("on-demand");
+      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded", "not-loaded"]);
+      const b = button(env);
+      if (!b) {
+        throw new Error("no Load details button");
+      }
+      await fireEvent.click(b);
+      await env.session.waitFor("loadDetails");
+      expect(env.session.of("loadDetails")).toEqual([expect.objectContaining({viewId: env.view.viewId})]);
+      expect(b.disabled).toBe(true);
+
+      status(env, {detailsPending: 3});
+      await flush(env.scheduler);
+      expect(button(env)).toBeUndefined();
+      expect(cellHooks(env)).toEqual(["pending", "pending", "pending"]);
+    });
+
+    it("says why details do not arrive", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(2);
+      env.view.push();
+      status(env, {detailsPending: 2, detailsState: SourceState.ERROR, detailsMessage: "etcd timeout"});
+      await flush(env.scheduler);
+      expect(chip(env)?.textContent?.trim()).toBe("Details failing");
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("trouble");
+      expect(chip(env)?.getAttribute("title")).toContain("etcd timeout");
+      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded"]);
+    });
+
+    it("reads a row holding only metadata from the API instead of handing it on as the whole object", async () => {
+      const env = await mount(3, {}, ["load_details"]);
+      const fetch = new FetchResponder(env.session, env.view);
+      const meta = {kind: "Pod", metadata: {uid: "uid-0000001", name: "pod-0000001", namespace: "default"}};
+      const whole = {...meta, spec: {nodeName: "n1"}};
+      GetResource.mockResolvedValue(whole);
+      const target = rowEl(env, "uid-0000001");
+      if (!target) {
+        throw new Error("row 1 not rendered");
+      }
+      await fireEvent.click(target);
+      const fetchObject = env.onselect.mock.calls.at(-1)?.[1] as () => Promise<unknown>;
+      const got = fetchObject();
+      await env.session.waitFor("fetchObjects");
+      fetch.answer(new Map([["uid-0000001", {obj: meta, version: 1n, fidelity: ObjectFidelity.METADATA}]]));
+      expect(await got).toEqual(whole);
+      expect(GetResource).toHaveBeenCalledWith("kind", "core.v1.pods", "default", "pod-0000001");
+
+      GetResource.mockClear();
+      const full = fetchObject();
+      await env.session.waitFor("fetchObjects", 2);
+      fetch.answer(new Map([["uid-0000001", {obj: whole, version: 1n, fidelity: ObjectFidelity.FULL}]]));
+      expect(await full).toEqual(whole);
+      expect(GetResource).not.toHaveBeenCalled();
+    });
+
+    it("ignores details fields from a server without load plans", async () => {
+      const env = await mount(0);
+      env.view.rows = pendingAge(2);
+      env.view.push();
+      status(env, {detailsPending: 2, detailsOnDemand: true});
+      await flush(env.scheduler);
+      expect(chip(env)?.textContent?.trim()).toBe("Live");
+      expect(button(env)).toBeUndefined();
+      expect(cellHooks(env)).toEqual(["pending", "pending"]);
+      expect(env.container.querySelector('[data-col="Age"] [data-cell-state]')?.textContent).toBe("…");
     });
   });
 });

@@ -68,7 +68,11 @@ export type ExportFormat = "yaml" | "json";
 interface SavedExport {
   path: string;
   skipped?: number;
+  /** Objects written as metadata only (load plans: Helm release Secrets, details that did not load). */
+  partial?: number;
   state?: string;
+  /** Why details did not load, when the export is partial ("ERROR", "FORBIDDEN", …). */
+  details?: string;
 }
 
 /**
@@ -91,7 +95,12 @@ export async function exportView(queryJson: string, format: ExportFormat): Promi
       throw new Error((await res.text()).trim() || res.statusText);
     }
     const saved = (await res.json()) as SavedExport;
-    const notes = [saved.skipped ? `${saved.skipped} skipped` : "", saved.state ? `list was ${saved.state.toLowerCase()}` : ""].filter(Boolean);
+    const notes = [
+      saved.skipped ? `${saved.skipped} skipped` : "",
+      saved.partial ? `${saved.partial} metadata only` : "",
+      saved.details ? `details ${saved.details.toLowerCase().replaceAll("_", " ")}` : "",
+      saved.state ? `list was ${saved.state.toLowerCase()}` : "",
+    ].filter(Boolean);
     notificationStore.success(`Saved to ${saved.path}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`);
   } catch (e) {
     notificationStore.error("Export failed", e instanceof Error ? e.message : String(e));

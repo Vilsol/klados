@@ -69,8 +69,13 @@ export class ObjectStore {
   connection = $state<ConnectionState>("connecting");
   /** The latest ObjectState of the current target; undefined until the first arrives on this Session. */
   state = $state.raw<ObjectState | undefined>(undefined);
-  /** The last object seen for the current target; kept while syncing, reconnecting and after a delete. */
+  /** The last object seen for the current target; kept while syncing, reconnecting and after a delete. Never a metadata-only object. */
   object = $state.raw<K8sObject | undefined>(undefined);
+  /**
+   * The latest metadata-only object (load plans, section 22.8) while the
+   * whole one is on its way; undefined once a full one arrives.
+   */
+  metadataObject = $state.raw<K8sObject | undefined>(undefined);
   /** The server refused or closed the watch. */
   error = $state.raw<SubError | undefined>(undefined);
   /** The object existed at some point since open: tells "deleted" from "never found". */
@@ -154,6 +159,7 @@ export class ObjectStore {
     this.error = undefined;
     if (renamed) {
       this.object = undefined;
+      this.metadataObject = undefined;
       this.seen = false;
       this.#objectVersion = 0n;
     }
@@ -198,8 +204,14 @@ export class ObjectStore {
     }
     if (s.objectJson.length > 0) {
       try {
-        this.object = JSON.parse(decoder.decode(s.objectJson)) as K8sObject;
+        const obj = JSON.parse(decoder.decode(s.objectJson)) as K8sObject;
         this.#objectVersion = s.version;
+        if (s.fidelity === ObjectFidelity.METADATA) {
+          this.metadataObject = obj;
+          return;
+        }
+        this.object = obj;
+        this.metadataObject = undefined;
       } catch (err) {
         // biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
         console.error("realtime: object watch sent bytes that do not parse", err);

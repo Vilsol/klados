@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow|drawer|plans] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -36,6 +36,9 @@ const SLOW_CHECKS = [
   "the requested sort is applied once at the end, with the hovered row staying put",
   "a slow load of a non-empty kind never says empty or unsupported",
 ];
+const SECRETS = "core.v1.secrets";
+// helm_payload_kb=50 in the plans group.
+const HELM_PAYLOAD = 50 << 10;
 const root = mkdtempSync(join(tmpdir(), "klados-e2e-"));
 const started = new Set();
 const results = [];
@@ -414,7 +417,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -716,7 +719,7 @@ async function pluginChecks(browser) {
     await check("a looping enricher leaves the list usable, its cells unavailable and the plugin degraded", async () => {
       await until("every loop cell unavailable", async () => {
         const c = await cells("guest-loop/out");
-        return c.length > 10 && c.every((x) => x.state === "UNAVAILABLE" && x.plugin === null);
+        return c.length > 10 && c.every((x) => x.state === "unavailable" && x.plugin === null);
       }, 60_000);
       const echo = await cells("guest-echo/out");
       assert(echo.every((x) => x.plugin === x.row), `echo cells broke: ${JSON.stringify(echo.find((x) => x.plugin !== x.row))}`);
@@ -1033,6 +1036,154 @@ async function slowLoadChecks(browser) {
       const shown = server.log().split("\n").filter((l) => l.includes(" rt.fe.view.display ") && l.includes(`gvr=${PODS}`));
       const empty = shown.find((l) => / shown=empty /.test(l) || / label=Unsupported/.test(l));
       assert(!empty, `the debug log has ${empty}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Load plans (docs/REALTIME_REDESIGN.md, section 22.14): Secrets without
+// Helm payloads and metadata first, against the fake cluster with ttfb_ms
+// and bytes_per_s. What the fake API server served is read from
+// GET /klados-fake/stats; the rest from the debug log (sections 21, 22.13).
+
+async function openList(page, gvr) {
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, `/c/${CTX}/${gvr}`);
+}
+
+/** What the fake API server served so far, by request kind ("secrets list metadata"). */
+async function servedStats(server) {
+  return (await fetch(`${server.api}/klados-fake/stats`)).json();
+}
+
+function payloadBytes(stats) {
+  return Object.values(stats).reduce((n, s) => n + s.payloadBytes, 0);
+}
+
+function phase(page) {
+  return page.locator("[data-phase]").first().getAttribute("data-phase");
+}
+
+/**
+ * The rt.session.view.status lines of the last view the server opened on
+ * gvr, as attribute maps, in order.
+ */
+function viewStatuses(log, gvr) {
+  const attrs = (line) => Object.fromEntries([...line.matchAll(/(\w+)=("[^"]*"|\S+)/g)].map(([, k, v]) => [k, v.replace(/^"|"$/g, "")]));
+  const lines = log.split("\n");
+  const open = lines.filter((l) => l.includes(" rt.session.view.open ") && l.includes(`gvr=${gvr} `)).map(attrs).at(-1);
+  if (!open) {
+    return [];
+  }
+  return lines.filter((l) => l.includes(" rt.session.view.status ")).map(attrs).filter((a) => a.session === open.session && a.view === open.view);
+}
+
+async function planChecks(browser) {
+  await secretsPlanChecks(browser);
+  await metadataFirstChecks(browser);
+}
+
+async function secretsPlanChecks(browser) {
+  const server = await startServer({spec: "pods=10,secrets=300,helm_secrets=900,helm_payload_kb=50,churn=0,ttfb_ms=500,bytes_per_s=200000", env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  // On connect the Helm service probes for a release Secret (a full list,
+  // limit 1, outside the realtime engine), which serves one payload: count
+  // from after it.
+  const probe = await until("the Helm probe on connect", async () => {
+    const s = await servedStats(server);
+    return s["secrets list full"]?.requests >= 1 && s;
+  }, 10_000).catch(() => ({}));
+  const before = payloadBytes(probe);
+  console.log(`     before the list: ${before} Helm payload bytes served (the connect probe: ${JSON.stringify(probe["secrets list full"] ?? null)})`);
+  try {
+    await openList(page, SECRETS);
+
+    await check("the Secrets list reaches live without serving a Helm payload and shows Type for Helm rows", async () => {
+      await page.waitForSelector("text=new list engine");
+      await waitTotal(page, 1200, 120_000);
+      await until("live", async () => (await phase(page)) === "live", 60_000);
+      const stats = await servedStats(server);
+      console.log(`     served: ${Object.entries(stats).map(([k, s]) => `${k}: ${s.requests} requests, ${s.objects} objects, ${s.wireBytes} wire bytes, ${s.payloadBytes} payload bytes`).join("; ")}`);
+      const load = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${SECRETS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
+      console.log(`     ${load.join("\n     ")}`);
+      assert(payloadBytes(stats) === before, `the list served ${payloadBytes(stats) - before} Helm payload bytes: ${JSON.stringify(stats)}`);
+      assert(stats["secrets list metadata"]?.objects === 900, `Helm release Secrets not listed as metadata: ${JSON.stringify(stats)}`);
+      // Three revisions of one release.
+      await filter(page, "release-00007.");
+      await waitTotal(page, 3);
+      const rows = await until("Helm rows", async () => {
+        const r = await page.evaluate(() => [...document.querySelectorAll("[role=grid] [data-row-index]")].map((row) => ({
+          name: row.querySelector('[data-col="Name"]')?.textContent?.trim() ?? "",
+          type: row.querySelector('[data-col="Type"]')?.textContent?.trim() ?? "",
+        })));
+        return r.length === 3 && r.every((x) => x.name.startsWith("sh.helm.release.v1.release-00007.v")) && r;
+      });
+      const bad = rows.find((r) => r.type !== "helm.sh/release.v1");
+      assert(!bad, `Type of ${bad?.name} is "${bad?.type}"`);
+    });
+
+    await check("the drawer of a Helm release Secret shows its release key", async () => {
+      await (await rowByName(page, "sh.helm.release.v1.release-00007.v1")).click();
+      const drawer = page.locator("[role=dialog]");
+      await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+      await drawer.getByRole("button", {name: "Data", exact: true}).click();
+      const secret = drawer.locator("[data-live-secret]");
+      await secret.waitFor({timeout: 30_000});
+      await until("the release key", async () => (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim()).includes("release"), 30_000);
+      const keys = (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim());
+      assert(keys.length === 1, `keys shown: ${keys}`);
+      // Opening it downloads that one Secret's payload, once (section 22.10).
+      const served = payloadBytes(await servedStats(server)) - before;
+      console.log(`     Helm payload bytes served for the drawer: ${served}`);
+      assert(served > 0 && served <= HELM_PAYLOAD, `${served} payload bytes served, want that Secret's ${HELM_PAYLOAD} at most once`);
+      await page.keyboard.press("Escape");
+      await clearFilter(page);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+async function metadataFirstChecks(browser) {
+  const state = join(root, "state-plans");
+  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading: {metadataFirst: true}}});
+  const server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=100000", state, env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  try {
+    await openPods(page);
+
+    await check("with metadata first the rows are complete before the details, and loading_disturbed is 0", async () => {
+      await waitTotal(page, 1500, 120_000);
+      await until("live", async () => (await phase(page)) === "live", 120_000);
+      const atLive = viewStatuses(server.log(), PODS);
+      const pendingCells = await page.locator('[role=grid] [data-cell-state="PENDING"]').count();
+      const doneEarly = atLive.find((s) => s.state === "LIVE" && s.details_pending === "0");
+      assert(!doneEarly, `the details were complete when the rows went live: ${JSON.stringify(doneEarly)}`);
+      const done = await until("details complete", () => {
+        const all = viewStatuses(server.log(), PODS);
+        const i = all.findIndex((s) => s.state === "LIVE" && s.details_pending === "0");
+        return i >= 0 && {all, i};
+      }, 180_000);
+      const firstLive = done.all.find((s) => s.state === "LIVE");
+      console.log(`     rows live after ${firstLive.since_open_ms} ms with details_pending=${firstLive.details_pending} (${pendingCells} pending cells drawn); details complete after ${done.all[done.i].since_open_ms} ms`);
+      assert(Number(firstLive.details_pending) > 0, `the first LIVE status had no details pending: ${JSON.stringify(firstLive)}`);
+      const retire = server.log().split("\n").find((l) => l.includes(" rt.store.retire ") && l.includes(`/${PODS}/`));
+      console.log(`     ${retire?.replace(/^.*?rt\.store\.retire/, "rt.store.retire") ?? "no rt.store.retire line"}`);
+      const counters = await until("rt.fe.view.live in the server log", () => logAttrs(server.log(), "rt.fe.view.live", PODS), 10_000);
+      console.log(`     rt.fe.view.live ${Object.entries(counters).filter(([k]) => /disturbed|updates|resorts|moved|details/.test(k)).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+      assert(counters.loading_disturbed === "0", `loading_disturbed=${counters.loading_disturbed}`);
+      const stats = await servedStats(server);
+      // The cluster overview lists pods in full too, outside the engine.
+      assert(stats["pods list metadata"]?.requests === 1 && stats["pods list metadata"]?.objects === 1500 && stats["pods list full"]?.objects >= 1500,
+        `want one metadata sweep and a full one: ${JSON.stringify(stats)}`);
+      const sweeps = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${PODS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
+      console.log(`     ${sweeps.join("\n     ")}`);
+      assert(sweeps.length === 2 && sweeps.some((l) => /fidelity=metadata/.test(l)) && sweeps.some((l) => /fidelity=full/.test(l)), "want rt.load lines of a metadata and a full sweep of pods");
     });
   } finally {
     await page.context().close();

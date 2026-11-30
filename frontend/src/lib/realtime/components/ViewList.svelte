@@ -3,8 +3,8 @@
   import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
   import {ConfirmDialog, copyText} from "@klados/ui";
-  import {type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
-  import {DeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
+  import {DeleteResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
   import SmartSearch from "$lib/components/SmartSearch.svelte";
@@ -111,6 +111,8 @@
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived(store.shownStatus);
+  const details = $derived(store.details);
+  const cellDetails = $derived(!details ? undefined : details.kind === "loading" ? "loading" : "not-loaded");
   const sortName = $derived(columns.sort ? (columns.visible.find((c) => c.id === columns.sort?.columnId)?.name ?? columns.sort.columnId) : "namespace and name");
 
   // "Sorted" for a moment once the requested sort replaces the load order.
@@ -295,6 +297,10 @@
         notificationStore.push(`${row.name} is no longer available`, "error");
         return undefined;
       }
+      if (obj.fidelity === ObjectFidelity.METADATA) {
+        // Only its metadata is cached (a metadata-first load); this one action reads the whole object.
+        return ((await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null) ?? undefined;
+      }
       return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
     } catch (e) {
       notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
@@ -423,8 +429,23 @@
     <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
     <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
     <ViewStatusChip {status} />
+    {#if details?.kind === "on-demand"}
+      <button
+        type="button"
+        onclick={() => store.loadDetails()}
+        disabled={store.detailsRequested}
+        class="px-2 py-0.5 text-xs rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-50 disabled:cursor-default"
+        title="Load the whole objects, for the columns that need them"
+      >Load details</button>
+    {/if}
     {#if store.provisional && store.total > 0}
-      <span class="text-xs text-muted italic" data-provisional title="Rows are shown in the order they load, so new ones only appear below. Sorted by {sortName} when loading finishes.">in load order</span>
+      <span
+        class="text-xs text-muted italic"
+        data-provisional
+        title={details?.kind === "loading"
+          ? `Rows stay in the order they loaded while their details fill in. Sorted by ${sortName} when the details have loaded.`
+          : `Rows are shown in the order they load, so new ones only appear below. Sorted by ${sortName} when loading finishes.`}
+      >in load order</span>
     {:else if sortCue}
       <span class="text-xs text-accent" data-sort-applied>sorted by {sortName}</span>
     {/if}
@@ -563,6 +584,7 @@
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
       pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
+      details={cellDetails}
     />
   {/snippet}
 

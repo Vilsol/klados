@@ -75,6 +75,14 @@ export class ClusterPrefs {
              */
             this["volumeBrowser"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Overrides of realtime.loading for this cluster; unset fields inherit.
+             * @member
+             * @type {{ loading?: { metadataFirst?: boolean | null, fullSweep?: string } | null } | null | undefined}
+             */
+            this["realtime"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

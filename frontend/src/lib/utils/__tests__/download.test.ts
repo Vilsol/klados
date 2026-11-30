@@ -1,0 +1,34 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+
+vi.mock("codemirror-json-schema", () => ({stateExtensions: () => [], handleRefresh: () => []}));
+vi.mock("codemirror-json-schema/yaml", () => ({yamlSchemaLinter: () => [], yamlSchemaHover: () => [], yamlSchema: () => []}));
+vi.mock("codemirror-yaml-completion", () => ({yamlSchemaCompletion: () => []}));
+vi.mock("$lib/stores/capabilities.svelte", () => ({capabilitiesStore: {nativeDialogs: true}}));
+
+import {notificationStore} from "$lib/stores/notification.svelte";
+import {exportView} from "../download";
+
+describe("exportView on desktop", () => {
+  const success = vi.spyOn(notificationStore, "success");
+  let saved: Record<string, unknown> = {};
+
+  beforeEach(() => {
+    success.mockClear();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(saved), {status: 200})));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("names skipped, metadata-only and the details state next to the path", async () => {
+    saved = {path: "/tmp/secrets.yaml", skipped: 2, partial: 900, details: "ERROR"};
+    await exportView("{}", "yaml");
+    expect(success).toHaveBeenCalledWith("Saved to /tmp/secrets.yaml (2 skipped, 900 metadata only, details error)");
+  });
+
+  it("says nothing extra for a complete export", async () => {
+    saved = {path: "/tmp/pods.json", skipped: 0, partial: 0};
+    await exportView("{}", "json");
+    expect(success).toHaveBeenCalledWith("Saved to /tmp/pods.json");
+  });
+});

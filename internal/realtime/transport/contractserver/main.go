@@ -58,7 +58,9 @@ func main() {
 	// reference Stores, fed by scripted Sources through POST /load, so a
 	// load runs through the real View and Session rules.
 	loadSources := realtimetest.NewSources()
-	loadStores := realtimetest.NewRefStores(realtimetest.StoresDeps{Info: realtimetest.NewClusterInfo(), Projector: proj, Sources: loadSources.Factory, Grace: time.Second})
+	// POST /plan gives a kind a metadata-first plan, so loads have details.
+	plans := realtimetest.NewPlans()
+	loadStores := realtimetest.NewRefStores(realtimetest.StoresDeps{Info: realtimetest.NewClusterInfo(), Projector: proj, Sources: loadSources.Factory, Grace: time.Second, Plans: plans})
 	defer loadStores.Close()
 	realViews := view.New(ctx, loadStores, proj)
 	defer realViews.Close()
@@ -119,20 +121,31 @@ func main() {
 	})
 	// A load in steps: op=begin opens the snapshot, op=rows upserts objects
 	// [from, to) in namespace-then-name order, op=end closes it and goes
-	// LIVE; each step reports progress of expected objects.
+	// LIVE; each step reports progress of expected objects. step=first
+	// drives the metadata sweep of a metadata-first plan (POST /plan), whose
+	// objects are metadata only; otherwise the full step.
 	control.HandleFunc("POST /load", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		from, _ := strconv.Atoi(q.Get("from"))
 		to, _ := strconv.Atoi(q.Get("to"))
 		expected, _ := strconv.ParseInt(q.Get("expected"), 10, 64)
-		pushObject(w, loadSources, q.Get("gvr"), "load", "", func(s realtime.Sink) {
+		step := realtimetest.DefaultStep
+		if q.Get("step") == "first" {
+			step = realtimetest.FirstStep
+		}
+		pushStep(w, loadSources, step, q.Get("gvr"), "load", "", func(s realtime.Sink) {
 			switch q.Get("op") {
 			case "begin":
 				s.BeginReplace()
 				s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: expected})
 			case "rows":
 				for i := from; i < to; i++ {
-					s.Upsert(realtimetest.Obj(fmt.Sprintf("s-%05d", i), "load", fmt.Sprintf("secret-%05d", i), "1", int64(i)))
+					uid, name := fmt.Sprintf("s-%05d", i), fmt.Sprintf("secret-%05d", i)
+					if step == realtimetest.FirstStep {
+						s.Upsert(realtimetest.MetaObj(uid, "load", name, "1"))
+					} else {
+						s.Upsert(realtimetest.Obj(uid, "load", name, "1", int64(i)))
+					}
 				}
 				s.SetStatus(realtime.Status{State: realtime.StateSyncing, Synced: to, Loaded: int64(to), Expected: expected})
 			case "end":
@@ -140,6 +153,23 @@ func main() {
 				s.SetStatus(realtime.Status{State: realtime.StateLive, Loaded: expected, Expected: expected})
 			}
 		})
+	})
+	// sweep=always|onDemand gives (context, gvr) a metadata-first plan for
+	// Stores started afterwards; no sweep restores the default plan.
+	control.HandleFunc("POST /plan", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		plan := realtime.DefaultPlan()
+		switch q.Get("sweep") {
+		case "always":
+			plan = realtimetest.MetadataFirstPlan(realtime.FullSweepAlways)
+		case "onDemand":
+			plan = realtimetest.MetadataFirstPlan(realtime.FullSweepOnDemand)
+		case "":
+		default:
+			http.Error(w, "sweep must be always or onDemand", http.StatusBadRequest)
+			return
+		}
+		plans.Set(q.Get("context"), q.Get("gvr"), plan)
 	})
 	control.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		topics.Publish(r.URL.Query().Get("topic"), []byte(r.URL.Query().Get("payload")))
@@ -160,12 +190,20 @@ func main() {
 // pushObject runs fn on every running Source whose key covers the object
 // and answers how many there were, so a test can wait for a watch's Source.
 func pushObject(w http.ResponseWriter, sources *realtimetest.Sources, gvr, ns, name string, fn func(realtime.Sink)) {
+	pushStep(w, sources, realtimetest.DefaultStep, gvr, ns, name, fn)
+}
+
+// pushStep is pushObject for the Sources of one step of the Stores' plans.
+func pushStep(w http.ResponseWriter, sources *realtimetest.Sources, step realtimetest.StepRef, gvr, ns, name string, fn func(realtime.Sink)) {
 	matched := 0
 	for _, k := range sources.Keys() {
 		if k.GVR != gvr || (k.Namespace != "" && k.Namespace != ns) || (k.FieldSelector != "" && k.FieldSelector != "metadata.name="+name) {
 			continue
 		}
-		if src, err := sources.Latest(k); err == nil && !src.Stopped() && src.Do(fn) == nil {
+		if sources.StartedStep(k, step) == 0 {
+			continue
+		}
+		if src, err := sources.LatestStep(k, step); err == nil && !src.Stopped() && src.Do(fn) == nil {
 			matched++
 		}
 	}

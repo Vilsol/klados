@@ -43,6 +43,14 @@ export function SetNewListEngine(enabled) {
     return configSvc.setNewListEngine({ enabled }).then(() => undefined);
 }
 
+/**
+ * Replaces realtime.loading: {metadataFirst?: boolean, fullSweep?: "always" | "onDemand" | "auto"};
+ * a field left out takes the default.
+ */
+export function SetRealtimeLoading(loading) {
+    return configSvc.setRealtimeLoading({ loadingJson: toJsonBytes(loading) }).then(() => undefined);
+}
+
 export function GetConfig() {
     return configSvc.getConfig({}).then((r) => fromJsonBytes(r.resultJson));
 }
