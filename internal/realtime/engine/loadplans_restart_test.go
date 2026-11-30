@@ -13,8 +13,10 @@ import (
 
 // R7 (section 22.12, decision 19) as built for the drawer: while a
 // restarted covering Store lists again, the watch is served by a
-// single-object Store, so the object never shows as deleted. (List
-// listeners and plugin object streams do see the deletes.)
+// single-object Store; until it answers, the watch says the object is
+// loading (exists false under a loading state, which ObjectStore shows as
+// syncing over the last known object), never deleted. (List listeners and
+// plugin object streams do see the deletes.)
 func TestObjectWatchFromTheCoveringStoreSurvivesARestart(t *testing.T) {
 	s := newPlanStack(t, pods(60), config.LoadingSettings{}, 0)
 	c := s.dial(true, 0)
@@ -44,8 +46,10 @@ func TestObjectWatchFromTheCoveringStoreSurvivesARestart(t *testing.T) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, o := range c.objectLog[3][before:] {
-		if !o.GetExists() || o.GetFidelity() != fullFidelity {
-			t.Fatalf("the drawer showed exists %t, fidelity %v during the restart", o.GetExists(), o.GetFidelity())
+		loading := o.GetState() == kladosv1.SourceState_SOURCE_STATE_SYNCING || o.GetState() == kladosv1.SourceState_SOURCE_STATE_RELISTING ||
+			o.GetState() == kladosv1.SourceState_SOURCE_STATE_UNSPECIFIED
+		if o.GetExists() && o.GetFidelity() != fullFidelity || !o.GetExists() && !loading {
+			t.Fatalf("the drawer showed exists %t, fidelity %v, state %v during the restart", o.GetExists(), o.GetFidelity(), o.GetState())
 		}
 	}
 }
