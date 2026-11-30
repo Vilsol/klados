@@ -98,7 +98,8 @@ type Store struct {
 	steps        []*step
 	frozen       *step
 	frozenTimer  *time.Timer
-	tombs        map[string]uint64
+	tombs        map[string]tombstone
+	tombTimer    *time.Timer
 	held         int64
 	nextSeq      uint64
 	firstLoaded  bool
@@ -696,9 +697,7 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 func (t *tx) delete(s *step, uid, rv string) {
 	st := t.st
 	s.advance(rv)
-	if v, err := strconv.ParseUint(rv, 10, 64); err == nil && v > st.tombs[uid] {
-		st.tombs[uid] = v
-	}
+	t.recordTomb(uid, rv)
 	held := st.heldVisible(uid)
 	if rec := s.entries[uid]; rec != nil {
 		delete(s.entries, uid)
@@ -873,6 +872,9 @@ func (st *Store) shutdown() {
 	st.mu.Lock()
 	if st.frozenTimer != nil {
 		st.frozenTimer.Stop()
+	}
+	if st.tombTimer != nil {
+		st.tombTimer.Stop()
 	}
 	if d := st.d; d != nil {
 		slox.Debug(d.ctx, "rt.store.shutdown", "store", d.store, "records", len(st.byUID), "bytes", st.bytes,

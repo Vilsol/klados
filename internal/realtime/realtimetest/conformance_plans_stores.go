@@ -481,6 +481,33 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		}
 	})
 
+	t.Run("plan: a tombstone no step contradicts expires after RetireTimeout", func(t *testing.T) {
+		// The Helm step stays quiet (its watermark at 5), so watermarks never
+		// pass the non-Helm step's delete at 10; only the timeout ends it.
+		setup := func(t *testing.T) (*StoresFixture, realtime.Store) {
+			f, st := fixture(t, secrets)
+			f.Snapshot(key, HelmRef, "5")
+			f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
+			Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
+			f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
+			Eventually(t, "deleted", gone(st, "u"))
+			return f, st
+		}
+		lagging := func(f *StoresFixture) {
+			f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
+		}
+		f, st := setup(t)
+		lagging(f)
+		f.Fence(st, key, HelmRef)
+		if st.Get("u") != nil {
+			t.Fatal("an older state of a deleted object resurfaced within RetireTimeout")
+		}
+		g, gst := setup(t)
+		time.Sleep(planRetireTimeout + 500*time.Millisecond)
+		lagging(g)
+		Eventually(t, "the tombstone expired: a later state of the UID is shown", func() bool { return gst.Get("u") != nil })
+	})
+
 	t.Run("plan: with one step a delete hides nothing (as before plans)", func(t *testing.T) {
 		f, st := fixture(t, realtime.DefaultPlan())
 		f.Live(key, [4]string{"u", "ns", "u", "5"})

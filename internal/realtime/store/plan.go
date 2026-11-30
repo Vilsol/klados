@@ -156,7 +156,7 @@ func (t *tx) begin(plan realtime.LoadPlan, reason string) {
 		st.steps = append(st.steps, st.newStep(realtime.RoleStep, spec, strconv.Itoa(i), st.multi))
 	}
 	if st.multi {
-		st.tombs = map[string]uint64{}
+		st.tombs = map[string]tombstone{}
 	}
 	st.firstLoaded, st.autoDecided, st.autoOnDemand = false, false, false
 	st.held = 0
@@ -198,6 +198,10 @@ func (t *tx) clear() {
 	if st.frozenTimer != nil {
 		st.frozenTimer.Stop()
 		st.frozenTimer = nil
+	}
+	if st.tombTimer != nil {
+		st.tombTimer.Stop()
+		st.tombTimer = nil
 	}
 	for _, rec := range st.byUID {
 		if !st.multi {
@@ -334,11 +338,7 @@ func (t *tx) retire() {
 		t.retired()
 		return
 	}
-	timeout := st.parent.cfg.RetireTimeout
-	if timeout <= 0 {
-		timeout = realtime.RetireTimeout
-	}
-	st.frozenTimer = time.AfterFunc(timeout, func() {
+	st.frozenTimer = time.AfterFunc(st.retireTimeout(), func() {
 		st.barrier(func(t *tx) {
 			if st.frozen != f {
 				return
@@ -478,7 +478,7 @@ func (t *tx) settle(uid string, heldBefore bool) {
 			return
 		}
 		rv, _ := strconv.ParseUint(rec.ResourceVersion, 10, 64)
-		list[n] = realtime.Entry{Role: s.role, Fidelity: s.spec.Fidelity, ResourceVersion: rec.ResourceVersion, Seq: s.seq, Hidden: tombed && rv < tomb}
+		list[n] = realtime.Entry{Role: s.role, Fidelity: s.spec.Fidelity, ResourceVersion: rec.ResourceVersion, Seq: s.seq, Hidden: tombed && rv < tomb.rv}
 		owners[n] = s
 		n++
 	}
@@ -595,9 +595,7 @@ func (t *tx) dropUID(uid, survivor string, known *bool) {
 	if known != nil {
 		heldBefore = *known
 	}
-	if v, err := strconv.ParseUint(survivor, 10, 64); err == nil && v > st.tombs[uid] {
-		st.tombs[uid] = v
-	}
+	t.recordTomb(uid, survivor)
 	for _, s := range st.allSteps() {
 		if rec := s.entries[uid]; rec != nil {
 			delete(s.entries, uid)
@@ -617,11 +615,61 @@ func (t *tx) dropUID(uid, survivor string, known *bool) {
 	t.pruneTomb(uid)
 }
 
+// tombstone hides older entries of a deleted UID (package comment,
+// "Deletes").
+type tombstone struct {
+	rv uint64
+	// When it was recorded or last raised, for its expiry.
+	at time.Time
+}
+
+// recordTomb records a tombstone of uid at a parsable rv, or raises it.
+func (t *tx) recordTomb(uid, rv string) {
+	st := t.st
+	v, err := strconv.ParseUint(rv, 10, 64)
+	if err != nil {
+		return
+	}
+	if cur, ok := st.tombs[uid]; ok && cur.rv >= v {
+		return
+	}
+	st.tombs[uid] = tombstone{rv: v, at: time.Now()}
+	if st.tombTimer == nil {
+		st.armTombTimer(st.retireTimeout())
+	}
+}
+
+func (st *Store) retireTimeout() time.Duration {
+	if t := st.parent.cfg.RetireTimeout; t > 0 {
+		return t
+	}
+	return realtime.RetireTimeout
+}
+
+// armTombTimer expires tombstones after d. Callers hold mu.
+func (st *Store) armTombTimer(d time.Duration) {
+	st.tombTimer = time.AfterFunc(d, func() {
+		st.barrier(func(t *tx) {
+			st.tombTimer = nil
+			t.pruneAllTombs()
+			var oldest time.Time
+			for _, tb := range st.tombs {
+				if oldest.IsZero() || tb.at.Before(oldest) {
+					oldest = tb.at
+				}
+			}
+			if !oldest.IsZero() {
+				st.armTombTimer(max(time.Until(oldest.Add(st.retireTimeout())), 10*time.Millisecond))
+			}
+		})
+	})
+}
+
 // pruneTomb drops uid's tombstone once no entry of uid remains and no
-// running step can still contradict it.
+// running step can still contradict it, or it is older than RetireTimeout.
 func (t *tx) pruneTomb(uid string) {
 	st := t.st
-	rv, ok := st.tombs[uid]
+	tb, ok := st.tombs[uid]
 	if !ok {
 		return
 	}
@@ -630,9 +678,9 @@ func (t *tx) pruneTomb(uid string) {
 			return
 		}
 	}
-	if !st.singleStep() {
+	if !st.singleStep() && time.Since(tb.at) < st.retireTimeout() {
 		for _, s := range st.runningSteps() {
-			if s.watermark < rv {
+			if s.watermark < tb.rv {
 				return
 			}
 		}

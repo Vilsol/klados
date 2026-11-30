@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -70,4 +72,41 @@ func TestPendingReachingZeroIsPublishedAtOnce(t *testing.T) {
 	if dirty || details.Pending != 0 {
 		t.Fatalf("Pending reaching 0 left for the idle publish (dirty %t, %+v)", dirty, details)
 	}
+}
+
+// With the Secrets plan a quiet Helm step never passes the non-Helm step's
+// deletes; their tombstones still go once RetireTimeout has passed, so they
+// stay bounded without bookmarks.
+func TestTombstonesOfAQuietStepExpire(t *testing.T) {
+	l := newLifecycle(t, realtimetest.SecretsPlan(false, realtime.FullSweepAlways), Config{RetireTimeout: 300 * time.Millisecond})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	l.snapshot(realtimetest.HelmRef, "100")
+	l.snapshot(realtimetest.NonHelmRef, "100")
+	l.push(realtimetest.NonHelmRef, func(s realtime.Sink) {
+		for i := range 500 {
+			uid := fmt.Sprintf("tok-%d", i)
+			s.Upsert(realtimetest.TypedObj(uid, "ns", uid, strconv.Itoa(101+2*i), "Opaque", 1, realtime.FidelityFull))
+			s.Delete(uid, strconv.Itoa(102+2*i))
+		}
+	})
+	tombs := func() int {
+		st.mu.RLock()
+		defer st.mu.RUnlock()
+		return len(st.tombs)
+	}
+	realtimetest.Eventually(t, "applied", func() bool {
+		st.mu.RLock()
+		defer st.mu.RUnlock()
+		return st.steps[0].watermark >= 1100
+	})
+	if n := tombs(); n == 0 {
+		t.Fatal("the deletes left no tombstone at all within RetireTimeout")
+	}
+	realtimetest.Eventually(t, "tombstones expired", func() bool { return tombs() == 0 })
 }
