@@ -40,9 +40,10 @@ func (r *Realtime) Close() {
 // in config, and node drain state (Reproject).
 func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *Realtime {
 	mgr := deps.App.ClusterManager()
-	info := mgr.RealtimeInfo(map[string]cluster.VirtualResource{
+	virtual := map[string]cluster.VirtualResource{
 		helm.VirtualGVR: {Namespaced: true, Backing: "core.v1.secrets"},
-	})
+	}
+	info := mgr.RealtimeInfo(virtual)
 	conn := mgr.RealtimeConnector()
 	settings := cfg.RealtimeSettings()
 	opts := source.DefaultOptions()
@@ -52,13 +53,19 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 	reg := deps.Resource.Registry()
 	enrichment := deps.Plugin.Enrichment()
+	descriptor := func(gvr string) *resource.Descriptor {
+		d, _ := reg.Get(gvr)
+		return deps.Plugin.MergeDescriptor(gvr, d)
+	}
+	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
+		_, ok := virtual[gvr]
+		return ok
+	}, cfg.LoadingSettings())
 	eng := engine.New(ctx, engine.Config{
-		Info:    info,
-		Sources: sources,
-		Descriptor: func(gvr string) *resource.Descriptor {
-			d, _ := reg.Get(gvr)
-			return deps.Plugin.MergeDescriptor(gvr, d)
-		},
+		Info:          info,
+		Sources:       sources,
+		Descriptor:    descriptor,
+		Plans:         plans,
 		WrapProjector: enrichment.WrapProjector,
 		WrapStores:    enrichment.WrapStores,
 		UserColumns: func(gvr string) []resource.Column {
@@ -97,6 +104,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 			}
 			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
 			eng.Projector.Invalidate()
+			plans.Refresh(cfg.LoadingSettings())
 		}
 	})
 	stop := sync.OnceFunc(func() {

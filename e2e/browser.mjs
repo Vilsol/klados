@@ -450,14 +450,31 @@ async function bigClusterChecks(browser) {
     await check("scrolling by name to the middle and the end shows real rows", async () => {
       await sortBy(page, "Name", false);
       await expectRows(page, podName, "top rows by name");
+      // The rows shown before a scroll also pass expectRows, so wait for the window to move.
       await scrollTo(page, 0.5);
-      const mid = await expectRows(page, podName, "middle rows");
-      assert(Math.abs(mid.rows[0].index - 50_000) < 200, `middle window starts at ${mid.rows[0].index}`);
+      await until("middle rows", async () => {
+        const mid = await expectRows(page, podName, "middle rows");
+        if (Math.abs(mid.rows[0].index - 50_000) >= 200) {
+          throw new Error(`middle window starts at ${mid.rows[0].index}`);
+        }
+        return true;
+      });
       await scrollTo(page, 1);
-      const end = await expectRows(page, podName, "last rows");
-      assert(end.rows.at(-1).name === podName(99_999), `last row is ${end.rows.at(-1).name}`);
+      await until("last rows", async () => {
+        const end = await expectRows(page, podName, "last rows");
+        if (end.rows.at(-1).name !== podName(99_999)) {
+          throw new Error(`last row is ${end.rows.at(-1).name}`);
+        }
+        return true;
+      });
       await scrollTo(page, 0);
-      await expectRows(page, podName, "back to top");
+      await until("back to top", async () => {
+        const top = await expectRows(page, podName, "back to top");
+        if (top.rows[0].index !== 0) {
+          throw new Error(`top window starts at ${top.rows[0].index}`);
+        }
+        return true;
+      });
     });
 
     await check("sorting by name descending and by restarts reorders the rows", async () => {

@@ -28,6 +28,9 @@ import (
 // response body one item at a time, so a list the server sends whole (a
 // resourceVersion="0" list from the watch cache ignores the page limit)
 // never sits in memory as a whole (section 5.5).
+//
+// For a step of a load plan (ForStep) it ANDs the step's selector into its
+// requests and, for a metadata step, asks for PartialObjectMetadata.
 type RESTAPI struct {
 	client        rest.Interface
 	resource      string
@@ -35,6 +38,37 @@ type RESTAPI struct {
 	fieldSelector string
 	apiVersion    string
 	kind          string
+	// Set for a metadata step.
+	cut *metadataCut
+	// The APIs of this one's steps, by stepKey.
+	steps sync.Map
+}
+
+var _ StepAPI = (*RESTAPI)(nil)
+
+type stepKey struct {
+	selector string
+	fidelity realtime.Fidelity
+}
+
+// ForStep returns the API of one step of the key's load plan: the key's
+// selector ANDed with the step's and, for a metadata step, metadata
+// requests whose items are rewritten as section 22.5 says.
+func (a *RESTAPI) ForStep(step realtime.LoadStep) API {
+	if isDefaultStep(step) {
+		return a
+	}
+	k := stepKey{step.FieldSelector, step.Fidelity}
+	if v, ok := a.steps.Load(k); ok {
+		return v.(*RESTAPI)
+	}
+	s := &RESTAPI{client: a.client, resource: a.resource, namespace: a.namespace,
+		fieldSelector: andSelector(a.fieldSelector, step.FieldSelector), apiVersion: a.apiVersion, kind: a.kind}
+	if step.Fidelity == realtime.FidelityMetadata {
+		s.cut = newMetadataCut(step, true)
+	}
+	v, _ := a.steps.LoadOrStore(k, s)
+	return v.(*RESTAPI)
 }
 
 // ParseGVR splits a dot-separated GVR ("core.v1.pods",
@@ -109,6 +143,14 @@ func (a *RESTAPI) List(ctx context.Context, opts metav1.ListOptions, each func(*
 		req = req.Namespace(a.namespace)
 	}
 	st := reqStatsOf(ctx)
+	if c := a.cut; c != nil {
+		req = req.SetHeader("Accept", metadataListAccept)
+		next := each
+		each = func(u *unstructured.Unstructured) {
+			c.apply(ctx, u.Object, a.apiVersion, a.kind, st)
+			next(u)
+		}
+	}
 	body, err := stream(ctx, req, st)
 	if err != nil {
 		return metav1.ListMeta{}, err
@@ -140,11 +182,16 @@ func (a *RESTAPI) Watch(ctx context.Context, opts metav1.ListOptions) (watch.Int
 		req = req.Namespace(a.namespace)
 	}
 	st := reqStatsOf(ctx)
+	var fix func(map[string]any)
+	if c := a.cut; c != nil {
+		req = req.SetHeader("Accept", metadataWatchAccept)
+		fix = func(obj map[string]any) { c.apply(ctx, obj, a.apiVersion, a.kind, nil) }
+	}
 	body, err := stream(ctx, req, st)
 	if err != nil {
 		return nil, err
 	}
-	return decodeWatch(ctx, body, st), nil
+	return decodeWatch(ctx, body, st, fix), nil
 }
 
 // DecodeList reads a list response and calls each for every item as soon as

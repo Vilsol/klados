@@ -5,6 +5,7 @@ import (
 	"hash/maphash"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,8 +16,8 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// Store is one cache filled by one Source (section 5.1). Ingest is a
-// pipeline:
+// Store is one cache filled by one Source per step of its load plan
+// (sections 5.1 and 22.4; plan.go). Ingest is a pipeline:
 //
 //	Source goroutine --Sink--> shard queues --workers--> committer --> dispatcher --> listeners
 //
@@ -54,18 +55,25 @@ type Store struct {
 	commitCh chan job
 	// Numbers jobs as they are queued; the committer applies them in order.
 	jobSeq atomic.Uint64
-	events   chan event
-	wake     chan struct{}
-	seed     maphash.Seed
+	// Every job up to this number is applied.
+	applied atomic.Uint64
+	events  chan event
+	wake    chan struct{}
+	seed    maphash.Seed
 
-	// srcMu serialises Source starts, stops and restarts.
-	srcMu     sync.Mutex
-	srcCancel context.CancelFunc
-	srcDone   chan struct{}
-	srcGen    atomic.Uint64
+	// runMu guards the runs of the steps' Sources; it is never held while
+	// waiting. srcOn is false while the Store is refused or stopping.
+	runMu  sync.Mutex
+	srcOn  bool
+	active map[*step]struct{}
+	runs   sync.WaitGroup
 
 	rowsOnly      atomic.Bool
 	relistPending atomic.Bool
+	// Mirrors tooLarge for the committer, which must not take parent.mu.
+	refused           atomic.Bool
+	demanded          atomic.Bool
+	invalidPlanLogged atomic.Bool
 
 	// mu guards the index. Only the committer writes under it.
 	mu       sync.RWMutex
@@ -77,6 +85,31 @@ type Store struct {
 	ready    []event
 	bytes    int64
 	objBytes int64
+
+	// The plan and its steps (plan.go). Guarded by mu, written by the
+	// committer.
+	plan         realtime.LoadPlan
+	multi        bool
+	first        *step
+	steps        []*step
+	frozen       *step
+	frozenTimer  *time.Timer
+	tombs        map[string]uint64
+	held         int64
+	nextSeq      uint64
+	firstLoaded  bool
+	autoDecided  bool
+	autoOnDemand bool
+	fellBack     bool
+	begun        bool
+	statusDirty  atomic.Bool
+	stepsStarted time.Time
+	frozenWM     uint64
+	tombWM       uint64
+	// The committer's interner, for reprojection while settling.
+	intern *interner
+
+	retireDropped, retireKept, retireExpired int
 
 	lmu       sync.Mutex
 	listeners map[int]*listener
@@ -107,8 +140,10 @@ const (
 type job struct {
 	seq    uint64
 	kind   jobKind
+	step   *step
 	obj    *unstructured.Unstructured
 	uid    string
+	rv     string
 	base   *realtime.Record
 	full   bool
 	rec    *realtime.Record
@@ -150,7 +185,11 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		byName:    map[nsName]*realtime.Record{},
 		status:    realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
 		listeners: map[int]*listener{},
+		srcOn:     true,
+		active:    map[*step]struct{}{},
+		intern:    newInterner(),
 	}
+	st.rowsOnly.Store(parent.cfg.RowsOnly)
 	if parent.dbg {
 		st.d = newStoreDiag(parent.ctx, key, parent.cfg.Workers, parent.cfg.Projector)
 	}
@@ -213,10 +252,6 @@ func (st *Store) complete(rec *realtime.Record) bool {
 	return rec.Object != nil || st.rowsOnly.Load()
 }
 
-// Upgrade is a no-op: every Store loads by DefaultPlan, so no full step
-// waits for demand.
-func (st *Store) Upgrade() {}
-
 func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
 	st.mu.Lock()
 	// The snapshot needs a batch boundary: commits so far are in it, the
@@ -252,13 +287,16 @@ func (st *Store) shardOf(uid string) int {
 // enqueue numbers j and queues it on shard. Every numbered job reaches the
 // committer (workers forward even the ones they drop), which waits for the
 // numbers in order; only shutdown leaves a gap.
-func (st *Store) enqueue(shard int, j job) bool {
+func (st *Store) enqueue(shard int, j job) bool { return st.enqueueSeq(shard, j) != 0 }
+
+// enqueueSeq is enqueue returning the job's number, 0 at shutdown.
+func (st *Store) enqueueSeq(shard int, j job) uint64 {
 	j.seq = st.jobSeq.Add(1)
 	select {
 	case st.shards[shard] <- j:
-		return true
+		return j.seq
 	case <-st.quit:
-		return false
+		return 0
 	}
 }
 
@@ -297,11 +335,11 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 		}
 		switch j.kind {
 		case jobUpsert:
-			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, intern, ws)
+			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, ws)
 			j.obj = nil
 		case jobReproject:
 			// A nil Record still goes on: the committer waits for its number.
-			j.rec = st.reprojected(j.base, j.full, intern)
+			j.rec = st.reprojected(j.base, j.full, j.step.partial, intern)
 		}
 		select {
 		case st.commitCh <- j:
@@ -315,7 +353,7 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 // remapping when no new id is needed and nothing outside the object changed,
 // otherwise from the stored object. Nil when neither is possible (rows-only);
 // the caller relists instead.
-func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner) *realtime.Record {
+func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime.Partial, intern *interner) *realtime.Record {
 	proj := st.parent.cfg.Projector
 	cols := proj.Columns(st.key.GVR)
 	if !full {
@@ -332,7 +370,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner)
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, nil)))
+	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
 }
 
 // tx is one pass of the committer, applied under mu. Its changes join the
@@ -345,10 +383,22 @@ type tx struct {
 	changes, unchanged int
 }
 
+// change publishes and accounts a change of a single-mode Store, whose
+// visible Records are its only entries.
 func (t *tx) change(old, new *realtime.Record) {
-	st := t.st
+	t.publish(old, new)
+	t.account(old, new)
+}
+
+// publish adds a change of the visible Record to the open batch.
+func (t *tx) publish(old, new *realtime.Record) {
 	t.changes++
-	st.open = append(st.open, realtime.Change{Old: old, New: new})
+	t.st.open = append(t.st.open, realtime.Change{Old: old, New: new})
+}
+
+// account counts a change of an entry against the budget.
+func (t *tx) account(old, new *realtime.Record) {
+	st := t.st
 	t.delta += estimate(new) - estimate(old)
 	if old != nil {
 		st.objBytes -= int64(len(old.Object))
@@ -369,10 +419,12 @@ func (t *tx) setStatus(s realtime.Status) {
 		t.after = append(t.after, func() {
 			slox.Debug(d.ctx, "rt.store.status", "store", d.store, "from", realtime.StateName(prev.State), "to", realtime.StateName(s.State),
 				"message", s.Message, "synced", s.Synced, "loaded", s.Loaded, "expected", s.Expected, "records", records,
-				"in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)))
+				"in_state_ms", realtime.Ms(s.Since.Sub(prev.Since)), "details_pending", s.Details.Pending, "details_loaded", s.Details.Loaded,
+				"details_on_demand", s.Details.OnDemand, "details_state", realtime.StateName(s.Details.State))
 		})
 	}
 	st.status = s
+	st.statusDirty.Store(false)
 	st.seq++
 	st.ready = append(st.ready, event{seq: st.seq, status: &s})
 }
@@ -424,7 +476,7 @@ func (t *tx) install(cur, rec *realtime.Record) {
 func (st *Store) commitLoop() {
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
-	intern := newInterner()
+	intern := st.intern
 	pending := make([]job, 0, maxBatch)
 	// Jobs that arrived before an earlier-numbered one, by number.
 	held := map[uint64]job{}
@@ -441,6 +493,12 @@ func (st *Store) commitLoop() {
 		}
 		pending = pending[:0]
 		if _, ready := held[next]; !ready {
+			if st.statusDirty.Load() && len(st.commitCh) == 0 {
+				if !st.publishStatus() {
+					return
+				}
+				continue
+			}
 			select {
 			case j := <-st.commitCh:
 				held[j.seq] = j
@@ -492,7 +550,7 @@ func (st *Store) commitLoop() {
 				if err != nil {
 					break
 				}
-				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj, nil)))
+				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj, p.step.partial)))
 				cols = proj.Columns(gvr)
 			}
 		}
@@ -515,6 +573,8 @@ func (st *Store) commitLoop() {
 			st.apply(t, &pending[i])
 			pending[i] = job{}
 		}
+		st.applied.Store(next - 1)
+		t.endPass()
 		if len(st.events) == 0 || len(st.open) >= maxOpen {
 			st.finalizeLocked()
 		}
@@ -554,6 +614,13 @@ func (st *Store) commitLoop() {
 func (st *Store) apply(t *tx, j *job) {
 	switch j.kind {
 	case jobUpsert:
+		if j.step.dead.Load() {
+			return
+		}
+		if st.multi {
+			t.upsert(j.step, j.rec)
+			return
+		}
 		rec := j.rec
 		cur := st.byUID[rec.UID]
 		if cur != nil && rec.ResourceVersion != "" && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
@@ -562,12 +629,32 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 		t.install(cur, rec)
 	case jobReproject:
+		if j.step.dead.Load() || j.rec == nil {
+			return
+		}
+		if st.multi {
+			uid := j.base.UID
+			if j.step.entries[uid] != j.base {
+				return
+			}
+			held := st.heldVisible(uid)
+			t.putEntry(j.step, j.base, j.rec)
+			t.settle(uid, held)
+			return
+		}
 		cur := st.byUID[j.base.UID]
-		if j.rec == nil || cur != j.base {
+		if cur != j.base {
 			return
 		}
 		t.install(cur, j.rec)
 	case jobDelete:
+		if j.step.dead.Load() {
+			return
+		}
+		if st.multi {
+			t.delete(j.step, j.uid, j.rv)
+			return
+		}
 		if cur := st.byUID[j.uid]; cur != nil {
 			t.remove(cur)
 		}
@@ -578,6 +665,65 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 		t.after = append(t.after, func() { close(m.done) })
 	}
+}
+
+// upsert commits rec as s's entry in multi mode.
+func (t *tx) upsert(s *step, rec *realtime.Record) {
+	st := t.st
+	if _, err := strconv.ParseUint(rec.ResourceVersion, 10, 64); err != nil {
+		slox.Info(st.ctx, "realtime store: an unparsable resourceVersion under a load plan, restarting by the default plan",
+			"key", st.key, "uid", rec.UID, "resource_version", rec.ResourceVersion)
+		t.fallBack("fallback_rv")
+		return
+	}
+	s.advance(rec.ResourceVersion)
+	cur := s.entries[rec.UID]
+	if cur != nil && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
+		t.unchanged++
+		return
+	}
+	held := st.heldVisible(rec.UID)
+	t.putEntry(s, cur, rec)
+	t.settle(rec.UID, held)
+}
+
+// delete removes s's entry of uid in multi mode, recording a tombstone at a
+// parsable rv.
+func (t *tx) delete(s *step, uid, rv string) {
+	st := t.st
+	s.advance(rv)
+	if v, err := strconv.ParseUint(rv, 10, 64); err == nil && v > st.tombs[uid] {
+		st.tombs[uid] = v
+	}
+	held := st.heldVisible(uid)
+	if rec := s.entries[uid]; rec != nil {
+		delete(s.entries, uid)
+		t.account(rec, nil)
+	}
+	t.settle(uid, held)
+}
+
+// publishStatus delivers a status whose Details counts changed without a
+// status of their own, once the committer is idle. It reports false when
+// the Store is shutting down.
+func (st *Store) publishStatus() bool {
+	t := &tx{st: st}
+	st.mu.Lock()
+	t.setStatus(st.status)
+	ready := st.ready
+	st.ready = nil
+	st.mu.Unlock()
+	for _, e := range ready {
+		select {
+		case st.events <- e:
+		case <-st.quit:
+			return false
+		}
+	}
+	for _, fn := range t.after {
+		fn()
+	}
+	return true
 }
 
 func (st *Store) dispatchLoop() {
@@ -609,59 +755,98 @@ func (st *Store) dispatchLoop() {
 	}
 }
 
-// startSource runs a fresh Source from the factory. Callers hold srcMu.
-func (st *Store) startSourceLocked() {
-	gen := st.srcGen.Add(1)
-	src, err := st.parent.cfg.Sources(st.key, realtime.DefaultPlan().Steps[0])
-	if err != nil {
-		slox.Warn(st.ctx, "realtime store: no source", "key", st.key, "error", err)
-		st.barrier(func(t *tx) { t.setStatus(realtime.Status{State: realtime.StateError, Message: err.Error()}) })
-		st.srcCancel, st.srcDone = nil, nil
+// start begins plan, behind everything queued; Acquire calls it for a fresh
+// Store.
+func (st *Store) start() {
+	st.mu.Lock()
+	if st.begun {
+		st.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithCancel(st.ctx)
-	done := make(chan struct{})
-	st.srcCancel, st.srcDone = cancel, done
-	go func() {
-		defer close(done)
-		src.Run(ctx, &sink{st: st, gen: gen})
-	}()
-}
-
-// stopSourceLocked cancels the running Source and waits for Run to return.
-// Callers hold srcMu.
-func (st *Store) stopSourceLocked() {
-	if st.srcCancel == nil {
-		return
+	st.begun = true
+	// Before any Source runs nothing else writes the index, so the first
+	// steps start here, synchronously, and the committer delivers what the
+	// start published.
+	t := &tx{st: st}
+	t.begin(st.parent.planFor(st), "start")
+	st.mu.Unlock()
+	for _, fn := range t.after {
+		fn()
 	}
-	st.srcCancel()
-	<-st.srcDone
-	st.srcCancel, st.srcDone = nil, nil
+	select {
+	case st.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (st *Store) sourceRunning() bool {
-	st.srcMu.Lock()
-	defer st.srcMu.Unlock()
-	return st.srcCancel != nil
-}
-
-func (st *Store) startSource() {
-	st.srcMu.Lock()
-	defer st.srcMu.Unlock()
-	st.startSourceLocked()
-}
-
-// restartSource replaces the Source: a relist that Replace reconciles.
-func (st *Store) restartSource() {
-	st.srcMu.Lock()
-	defer st.srcMu.Unlock()
-	select {
-	case <-st.quit:
-		return
-	default:
+	st.runMu.Lock()
+	defer st.runMu.Unlock()
+	for s := range st.active {
+		if s.src {
+			return true
+		}
 	}
-	st.stopSourceLocked()
-	st.startSourceLocked()
+	return false
+}
+
+// restartSource relists: every running step's Source is replaced, and each
+// step's next snapshot reconciles its entries.
+func (st *Store) restartSource() {
+	st.runMu.Lock()
+	var steps []*step
+	var dones []chan struct{}
+	for s := range st.active {
+		steps = append(steps, s)
+		if s.cancel != nil {
+			s.cancel()
+			dones = append(dones, s.done)
+		}
+	}
+	st.runMu.Unlock()
+	for _, done := range dones {
+		select {
+		case <-done:
+		case <-st.quit:
+			return
+		}
+	}
+	for _, s := range steps {
+		if err := st.runStep(s); err != nil {
+			slox.Warn(s.ctx, "realtime store: no source", "key", st.key, "error", err)
+			msg := err.Error()
+			st.barrier(func(t *tx) { t.stepStatus(s, realtime.Status{State: realtime.StateError, Message: msg}) })
+		}
+	}
+}
+
+// stopSources stops every step's Source and waits for them; with off they
+// stay stopped until sourcesOn.
+func (st *Store) stopSources(off bool) {
+	st.runMu.Lock()
+	if off {
+		st.srcOn = false
+	}
+	var dones []chan struct{}
+	for s := range st.active {
+		if s.cancel != nil {
+			s.cancel()
+			dones = append(dones, s.done)
+		}
+		if off {
+			delete(st.active, s)
+		}
+	}
+	st.runMu.Unlock()
+	for _, done := range dones {
+		<-done
+	}
+}
+
+func (st *Store) sourcesOn() {
+	st.runMu.Lock()
+	st.srcOn = true
+	st.runMu.Unlock()
 }
 
 // requestRelist restarts the Source once for a reprojection that needs the
@@ -672,15 +857,17 @@ func (st *Store) requestRelist() {
 	}
 }
 
-// shutdown stops the Source, then the pipeline, and returns the Store's
+// shutdown stops the Sources, then the pipeline, and returns the Store's
 // memory to the budget.
 func (st *Store) shutdown() {
-	st.srcMu.Lock()
-	st.stopSourceLocked()
+	st.stopSources(true)
+	st.runs.Wait()
 	st.quitOnce.Do(func() { close(st.quit) })
-	st.srcMu.Unlock()
 	st.done.Wait()
 	st.mu.Lock()
+	if st.frozenTimer != nil {
+		st.frozenTimer.Stop()
+	}
 	if d := st.d; d != nil {
 		slox.Debug(d.ctx, "rt.store.shutdown", "store", d.store, "records", len(st.byUID), "bytes", st.bytes,
 			"lifetime_ms", realtime.Ms(time.Since(st.created)))
@@ -726,28 +913,44 @@ func (st *Store) backfillLoop() {
 		cols := proj.Columns(st.key.GVR)
 		type target struct {
 			rec  *realtime.Record
+			step *step
 			full bool
 		}
 		var targets []target
 		st.mu.RLock()
-		if all {
-			for _, rec := range st.byUID {
-				targets = append(targets, target{rec, true})
+		// In single mode the one step's entries are the visible Records.
+		sets := []*step{}
+		if st.multi {
+			sets = st.allSteps()
+		} else if len(st.steps) == 1 {
+			sets = st.steps
+		}
+		for _, s := range sets {
+			entries := s.entries
+			if !st.multi {
+				entries = st.byUID
 			}
-		} else {
+			if all {
+				for _, rec := range entries {
+					targets = append(targets, target{rec, s, true})
+				}
+				continue
+			}
 			for _, k := range keys {
-				rec := st.byUID[k.UID]
-				if k.UID == "" {
-					rec = st.byName[nsName{k.Namespace, k.Name}]
+				var rec *realtime.Record
+				if k.UID != "" {
+					rec = entries[k.UID]
+				} else if v := st.byName[nsName{k.Namespace, k.Name}]; v != nil {
+					rec = entries[v.UID]
 				}
 				if rec != nil {
-					targets = append(targets, target{rec, true})
+					targets = append(targets, target{rec, s, true})
 				}
 			}
 			if columns {
-				for _, rec := range st.byUID {
+				for _, rec := range entries {
 					if rec.Columns != cols {
-						targets = append(targets, target{rec, false})
+						targets = append(targets, target{rec, s, false})
 					}
 				}
 			}
@@ -764,7 +967,7 @@ func (st *Store) backfillLoop() {
 					break
 				}
 			}
-			if !st.enqueue(st.shardOf(tg.rec.UID), job{kind: jobReproject, base: tg.rec, full: tg.full}) {
+			if !st.enqueue(st.shardOf(tg.rec.UID), job{kind: jobReproject, step: tg.step, base: tg.rec, full: tg.full}) {
 				return
 			}
 		}
@@ -784,24 +987,45 @@ func (st *Store) bfPending() bool {
 func (st *Store) dropObjects() chan struct{} {
 	st.rowsOnly.Store(true)
 	return st.barrier(func(t *tx) {
-		for _, rec := range st.byUID {
-			if rec.Object == nil {
-				continue
+		if !st.multi {
+			for _, rec := range st.byUID {
+				if rec.Object == nil {
+					continue
+				}
+				cp := *rec
+				cp.Object = nil
+				t.install(rec, &cp)
 			}
-			cp := *rec
-			cp.Object = nil
-			t.install(rec, &cp)
+			return
+		}
+		for _, s := range st.allSteps() {
+			for uid, rec := range s.entries {
+				if rec.Object == nil {
+					continue
+				}
+				cp := *rec
+				cp.Object = nil
+				cp.Version = realtime.NextVersion()
+				s.entries[uid] = &cp
+				t.account(rec, &cp)
+				if st.byUID[uid] == rec {
+					st.byUID[uid] = &cp
+					if st.byName[nsName{rec.Namespace, rec.Name}] == rec {
+						st.byName[nsName{rec.Namespace, rec.Name}] = &cp
+					}
+					t.publish(rec, &cp)
+				}
+			}
 		}
 	})
 }
 
-// clearRecords deletes every Record and sets status, behind everything
-// queued.
+// clearRecords stops every step, deletes every Record and sets status,
+// behind everything queued.
 func (st *Store) clearRecords(status realtime.Status) chan struct{} {
 	return st.barrier(func(t *tx) {
-		for _, rec := range st.byUID {
-			t.remove(rec)
-		}
+		t.clear()
+		st.multi = false
 		t.setStatus(status)
 	})
 }

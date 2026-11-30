@@ -378,8 +378,12 @@ func (s *session) sendWelcome() error {
 	}}})
 }
 
+// FeatureLoadDetails in Welcome.features: load plans (section 22), with
+// ViewStatus.details_*, LoadDetails and object fidelities.
+const FeatureLoadDetails = "load_details"
+
 func (s *session) features() []string {
-	var out []string
+	out := []string{FeatureLoadDetails}
 	if s.h.backend.ObjectStreams != nil {
 		out = append(out, "object_stream")
 	}
@@ -416,6 +420,8 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.setWindow(m.SetWindow)
 	case *kladosv1.ClientMessage_CloseView:
 		s.closeView(m.CloseView.GetViewId())
+	case *kladosv1.ClientMessage_LoadDetails:
+		s.loadDetails(m.LoadDetails.GetViewId())
 	case *kladosv1.ClientMessage_WatchObject:
 		s.watchObject(m.WatchObject)
 	case *kladosv1.ClientMessage_Unwatch:

@@ -265,6 +265,13 @@ var builtinDescriptors = []*Descriptor{
 		},
 		DetailPanels: []string{"overview", "secret", "labels", "events", "yaml"},
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
+		// Helm release Secrets as metadata only: their payloads are what makes
+		// a Secrets list slow, and nothing their rows show needs them. Helm
+		// writes one data key, release (section 22.10).
+		LoadPlan: &LoadPlanSpec{Steps: []LoadStepSpec{
+			{FieldSelector: "type!=helm.sh/release.v1"},
+			{FieldSelector: "type=helm.sh/release.v1", Fidelity: "metadata", Cells: map[string]any{"Keys": 1}},
+		}},
 	},
 	{
 		Group: "", Version: "v1", Resource: "persistentvolumes", Kind: "PersistentVolume",
@@ -659,6 +666,8 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Source", Expr: "source.component", RenderType: RenderText, Width: 150, Hidden: true},
 		},
 		DetailPanels: []string{},
+		// Almost none of an event's columns come from metadata.
+		LoadPlan: &LoadPlanSpec{MetadataFirst: LoadPlanNever},
 	},
 	{
 		Group: "admissionregistration.k8s.io", Version: "v1", Resource: "mutatingwebhookconfigurations", Kind: "MutatingWebhookConfiguration",

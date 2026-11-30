@@ -8,12 +8,13 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// sink is a Store's write side for one run of its Source. Calls are
+// sink is a Store's write side for one run of one step's Source. Calls are
 // serialised by mu, so a Source that strays from its Run goroutine stays
-// safe; calls from a replaced run (gen) are ignored.
+// safe; calls from a stopped step or a replaced run (gen) are ignored.
 type sink struct {
-	st  *Store
-	gen uint64
+	st   *Store
+	step *step
+	gen  uint64
 
 	mu   sync.Mutex
 	open bool
@@ -22,11 +23,14 @@ type sink struct {
 	// seen holds the UIDs upserted since BeginReplace. It is owned by the
 	// Source side and handed to the committer at EndReplace.
 	seen map[string]struct{}
+	// The number of the last delete queued: until it is applied the index
+	// may still hold what it deletes, so the unchanged shortcut is off.
+	lastDelete uint64
 }
 
 var _ realtime.Sink = (*sink)(nil)
 
-func (s *sink) stale() bool { return s.st.srcGen.Load() != s.gen }
+func (s *sink) stale() bool { return s.step.dead.Load() || s.step.gen.Load() != s.gen }
 
 func (s *sink) BeginReplace() {
 	s.mu.Lock()
@@ -38,7 +42,7 @@ func (s *sink) BeginReplace() {
 	s.seen = make(map[string]struct{}, max(64, s.st.Len()))
 	if d := s.st.d; d != nil {
 		s.skipped = 0
-		d.beginLoad()
+		d.beginLoad(s.step.load)
 	}
 }
 
@@ -47,7 +51,7 @@ func (s *sink) ReportLoad(l realtime.LoadStats) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if d := s.st.d; d != nil && !s.stale() {
-		d.reportSource(l)
+		d.reportSource(s.step.load, l)
 	}
 }
 
@@ -65,21 +69,21 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	if s.open {
 		s.seen[uid] = struct{}{}
 	}
-	// Fast path for relists: an unchanged object computed against the
-	// current column set is not even queued. The committer repeats the check
-	// for objects that raced through.
-	if rv := obj.GetResourceVersion(); rv != "" {
-		if cur := st.Get(uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
+	// Fast path for relists: an object unchanged in this step, computed
+	// against the current column set, is not even queued. The committer
+	// repeats the check for objects that raced through.
+	if rv := obj.GetResourceVersion(); rv != "" && st.applied.Load() >= s.lastDelete {
+		if cur := st.entry(s.step, uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
 			if s.open && st.d != nil {
 				s.skipped++
 			}
 			return
 		}
 	}
-	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, obj: obj})
+	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, step: s.step, obj: obj})
 }
 
-func (s *sink) Delete(uid, _ string) {
+func (s *sink) Delete(uid, resourceVersion string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stale() || uid == "" {
@@ -88,30 +92,43 @@ func (s *sink) Delete(uid, _ string) {
 	if s.open {
 		delete(s.seen, uid)
 	}
-	s.st.enqueue(s.st.shardOf(uid), job{kind: jobDelete, uid: uid})
+	s.lastDelete = s.st.enqueueSeq(s.st.shardOf(uid), job{kind: jobDelete, step: s.step, uid: uid, rv: resourceVersion})
 }
 
-func (s *sink) EndReplace(string) {
+func (s *sink) EndReplace(resourceVersion string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stale() || !s.open {
 		return
 	}
-	seen, skipped := s.seen, s.skipped
+	seen, skipped, step := s.seen, s.skipped, s.step
 	s.open, s.seen = false, nil
 	st := s.st
 	st.barrier(func(t *tx) {
+		if step.dead.Load() {
+			return
+		}
 		st.relistPending.Store(false)
 		removed := 0
-		for uid, rec := range st.byUID {
-			if _, ok := seen[uid]; !ok {
-				t.remove(rec)
-				removed++
+		if st.multi {
+			step.advance(resourceVersion)
+			for uid := range step.entries {
+				if _, ok := seen[uid]; !ok {
+					t.dropEntry(step, uid)
+					removed++
+				}
+			}
+		} else {
+			for uid, rec := range st.byUID {
+				if _, ok := seen[uid]; !ok {
+					t.remove(rec)
+					removed++
+				}
 			}
 		}
 		if d := st.d; d != nil {
 			records := len(st.byUID)
-			t.after = append(t.after, func() { d.endLoad(st.key, records, removed, skipped) })
+			t.after = append(t.after, func() { d.endLoad(st.key, step, records, removed, skipped) })
 		}
 	})
 }
@@ -135,18 +152,43 @@ func (s *sink) SetStatus(status realtime.Status) {
 		return
 	}
 	status.Loaded, status.Expected = progress(s.open, len(s.seen), status.Expected)
-	st := s.st
-	st.barrier(func(t *tx) {
-		if st.status.State == realtime.StateTooLarge {
-			return
-		}
-		prev := st.status.State
+	step := s.step
+	s.st.barrier(func(t *tx) { t.stepStatus(step, status) })
+}
+
+// stepStatus applies a status step's Source set.
+func (t *tx) stepStatus(s *step, status realtime.Status) {
+	st := t.st
+	if s.dead.Load() || st.status.State == realtime.StateTooLarge {
+		return
+	}
+	s.status = status
+	realtime.KeepProgress(&s.last, status)
+	if status.State == realtime.StateInvalidQuery && !st.fellBack && !st.plan.IsDefault() {
+		t.fallBack("fallback_400")
+		return
+	}
+	prev := st.status.State
+	if st.multi {
+		t.advance()
+		t.refresh(true)
+	} else {
 		t.setStatus(status)
-		// A 403 is reported again even when the Store already was
-		// FORBIDDEN: after a permissions refresh forgot the mark, a Source
-		// restarted on the same Store may refuse straight away.
-		if status.State != prev || status.State == realtime.StateForbidden {
-			t.after = append(t.after, func() { go st.parent.storeStateChanged(st, status.State) })
-		}
-	})
+	}
+	// A 403 is reported again even when the Store already was FORBIDDEN:
+	// after a permissions refresh forgot the mark, a Source restarted on the
+	// same Store may refuse straight away.
+	if cur := st.status.State; cur != prev || (cur == realtime.StateForbidden && status.State == realtime.StateForbidden) {
+		t.after = append(t.after, func() { go st.parent.storeStateChanged(st, cur) })
+	}
+}
+
+// entry is s's entry for uid: the visible Record in single mode.
+func (st *Store) entry(s *step, uid string) *realtime.Record {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if s.entries == nil {
+		return st.byUID[uid]
+	}
+	return s.entries[uid]
 }

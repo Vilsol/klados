@@ -87,7 +87,12 @@ type def struct {
 	// aliasOf names the cell a sort: id reads when the column has no sortExpr.
 	aliasOf string
 	ev      *evaluator
+	// The cell belongs to a plugin's column.
+	plugin bool
 }
+
+// renderPlugin is plugin.RenderPlugin, the render type of plugin columns.
+const renderPlugin resource.RenderType = "plugin"
 
 var (
 	_ realtime.Projector      = (*Projector)(nil)
@@ -256,7 +261,7 @@ func (p *Projector) rebuildLocked(gvr string, e *gvrEntry) (changed, reproject b
 		}
 		ev := d.ev
 		if ev == nil {
-			if old := reuse[d.id]; old != nil && old.expr == d.expr && old.kind == d.kind {
+			if old := reuse[d.id]; old != nil && old.expr == d.expr && old.kind == d.kind && old.pluginColumn == d.plugin {
 				ev = old
 			} else {
 				ev = p.compileDef(gvr, *d)
@@ -287,7 +292,7 @@ func aliasMap(defs []def) map[string]string {
 
 func sameDefs(a, b []def) bool {
 	return slices.EqualFunc(a, b, func(x, y def) bool {
-		return x.id == y.id && x.expr == y.expr && x.kind == y.kind && x.aliasOf == y.aliasOf
+		return x.id == y.id && x.expr == y.expr && x.kind == y.kind && x.aliasOf == y.aliasOf && x.plugin == y.plugin
 	})
 }
 
@@ -295,8 +300,9 @@ func (p *Projector) compileDef(gvr string, d def) *evaluator {
 	ev, err := p.comp.compile(gvr, d.id, d.expr, d.kind)
 	if err != nil {
 		slox.Warn(p.ctx, "column expression does not compile", "gvr", gvr, "id", d.id, "expr", d.expr, "error", err)
-		return broken(gvr, d.id, d.expr)
+		ev = broken(gvr, d.id, d.expr)
 	}
+	ev.pluginColumn = d.plugin
 	return ev
 }
 
@@ -329,19 +335,20 @@ func (p *Projector) definitions(gvr string, e *gvrEntry) []def {
 	}
 	for _, c := range cols {
 		id := c.ColumnID()
-		if realtime.IsDerivedCellID(id) || !add(def{id: id, expr: c.Expr, kind: kindFor(c.RenderType)}) {
+		plugin := c.RenderType == renderPlugin
+		if realtime.IsDerivedCellID(id) || !add(def{id: id, expr: c.Expr, kind: kindFor(c.RenderType), plugin: plugin}) {
 			p.logs.once(fmt.Sprintf("dup|%s|%s", gvr, id), "column skipped: duplicate or reserved id", "gvr", gvr, "id", id)
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(c.Inputs)) {
-			add(def{id: id + ":" + name, expr: c.Inputs[name]})
+			add(def{id: id + ":" + name, expr: c.Inputs[name], plugin: plugin})
 		}
 		common := resource.CommonInputs[id]
 		for _, name := range slices.Sorted(maps.Keys(common)) {
-			add(def{id: id + ":" + name, expr: common[name]})
+			add(def{id: id + ":" + name, expr: common[name], plugin: plugin})
 		}
 		if c.SortExpr != "" {
-			add(def{id: realtime.SortCellID(id), expr: c.SortExpr, kind: kindFor(c.RenderType)})
+			add(def{id: realtime.SortCellID(id), expr: c.SortExpr, kind: kindFor(c.RenderType), plugin: plugin})
 		} else {
 			add(def{id: realtime.SortCellID(id), aliasOf: id})
 		}
@@ -386,19 +393,19 @@ func onDemand(desc *resource.Descriptor, e *gvrEntry, id string) (def, bool) {
 
 // Project runs the enrichers of gvr on obj (which the caller owns) and
 // evaluates every id of cols. contextName reaches enrichers that read state
-// outside the object (node drain state). partial is not read yet: no Store
-// builds metadata Records.
-func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, _ *realtime.Partial) []realtime.Cell {
-	return p.project(contextName, gvr, cols, obj, nil)
+// outside the object (node drain state). For a metadata object (partial not
+// nil) ids follow the rules on realtime.Projector.Project.
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
+	return p.project(contextName, gvr, cols, obj, partial, nil)
 }
 
 // ProjectWithStats is Project, adding its times and missing values to st
 // instead of logging them (realtime.StatsProjector).
-func (p *Projector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, _ *realtime.Partial, st *realtime.ProjectStats) []realtime.Cell {
-	return p.project(contextName, gvr, cols, obj, st)
+func (p *Projector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial, st *realtime.ProjectStats) []realtime.Cell {
+	return p.project(contextName, gvr, cols, obj, partial, st)
 }
 
-func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, stats *realtime.ProjectStats) (cells []realtime.Cell) {
+func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial, stats *realtime.ProjectStats) (cells []realtime.Cell) {
 	cells = make([]realtime.Cell, len(cols.IDs))
 	defer func() {
 		if r := recover(); r != nil {
@@ -420,7 +427,11 @@ func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, o
 	}
 	l := evalLog{once: &p.logs, stats: stats, obj: obj}
 	st := p.entry(gvr).cur.Load()
-	if st.set == cols {
+	if partial != nil {
+		for i, id := range cols.IDs {
+			cells[i] = partialCell(id, st.byID[id], obj.Object, partial, &l)
+		}
+	} else if st.set == cols {
 		for i, ev := range st.evals {
 			cells[i] = ev.eval(obj.Object, &l)
 		}
@@ -437,6 +448,31 @@ func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, o
 		stats.Cells += time.Since(t)
 	}
 	return cells
+}
+
+// partialCell is id's cell on a metadata object; ev is nil when the
+// Projector no longer knows id.
+func partialCell(id string, ev *evaluator, obj map[string]any, partial *realtime.Partial, l *evalLog) realtime.Cell {
+	if len(partial.Cells) > 0 {
+		if c, ok := partial.Cells[id]; ok {
+			return c
+		}
+		if col, ok := strings.CutPrefix(id, "sort:"); ok {
+			if c, ok := partial.Cells[col]; ok {
+				return c
+			}
+		}
+	}
+	switch {
+	case ev == nil:
+		return realtime.StateCell(realtime.CellUnavailable)
+	case ev.computable(partial.Fields):
+		return ev.eval(obj, l)
+	case partial.Upgrades:
+		return realtime.StateCell(realtime.CellPending)
+	default:
+		return realtime.StateCell(realtime.CellUnavailable)
+	}
 }
 
 func (p *Projector) enrich(contextName, gvr string, obj *unstructured.Unstructured) {

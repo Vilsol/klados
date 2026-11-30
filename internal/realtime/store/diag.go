@@ -30,13 +30,13 @@ type workerStats struct {
 	prep, projected       time.Duration
 }
 
-func (w *workerStats) project(proj realtime.Projector, key realtime.SourceKey, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+func (w *workerStats) project(proj realtime.Projector, key realtime.SourceKey, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
 	if w.sp == nil {
-		return proj.Project(key.Context, key.GVR, cols, obj, nil)
+		return proj.Project(key.Context, key.GVR, cols, obj, partial)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.sp.ProjectWithStats(key.Context, key.GVR, cols, obj, nil, &w.ps)
+	return w.sp.ProjectWithStats(key.Context, key.GVR, cols, obj, partial, &w.ps)
 }
 
 func (w *workerStats) built(prep, project time.Duration, secretValues, bytes int) {
@@ -89,13 +89,19 @@ type storeDiag struct {
 	lastLine time.Time
 
 	mu sync.Mutex
-	// The open snapshot: from the Sink's BeginReplace to its EndReplace barrier.
-	loadOpen    bool
-	loadStart   time.Time
+	// The steps' open snapshots.
+	loads map[*loadDiag]struct{}
+}
+
+// loadDiag is one step's open snapshot: from its Sink's BeginReplace to its
+// EndReplace barrier. Guarded by storeDiag.mu. The Store's ingest while it is
+// open counts towards it, also that of other steps loading at the time.
+type loadDiag struct {
+	open        bool
+	start       time.Time
 	firstCommit time.Duration
 	load        ingest
 	source      *realtime.LoadStats
-	skipped     int
 }
 
 // ingestEvery bounds rt.store.ingest lines: one per this much time, or per
@@ -106,7 +112,7 @@ const (
 )
 
 func newStoreDiag(ctx context.Context, key realtime.SourceKey, workers int, proj realtime.Projector) *storeDiag {
-	d := &storeDiag{ctx: ctx, store: realtime.LogKey(key), lastLine: time.Now()}
+	d := &storeDiag{ctx: ctx, store: realtime.LogKey(key), lastLine: time.Now(), loads: map[*loadDiag]struct{}{}}
 	sp, _ := proj.(realtime.StatsProjector)
 	for range workers {
 		d.workers = append(d.workers, &workerStats{sp: sp})
@@ -118,8 +124,10 @@ func newStoreDiag(ctx context.Context, key realtime.SourceKey, workers int, proj
 func (d *storeDiag) pass(p ingest) {
 	d.cur.add(p)
 	d.mu.Lock()
-	if d.loadOpen && d.firstCommit == 0 && p.changes > 0 {
-		d.firstCommit = time.Since(d.loadStart)
+	for l := range d.loads {
+		if l.firstCommit == 0 && p.changes > 0 {
+			l.firstCommit = time.Since(l.start)
+		}
 	}
 	d.mu.Unlock()
 }
@@ -158,9 +166,9 @@ func (d *storeDiag) flush(records int) {
 	interval := time.Since(d.lastLine)
 	d.lastLine = time.Now()
 	d.mu.Lock()
-	open := d.loadOpen
-	if open {
-		d.load.add(c)
+	open := len(d.loads) > 0
+	for l := range d.loads {
+		l.load.add(c)
 	}
 	d.mu.Unlock()
 	if c.jobs == 0 && c.objects == 0 && len(missing) == 0 {
@@ -178,49 +186,54 @@ func (d *storeDiag) flush(records int) {
 	}
 }
 
-func (d *storeDiag) beginLoad() {
+func (d *storeDiag) beginLoad(l *loadDiag) {
 	d.mu.Lock()
-	d.loadOpen, d.loadStart, d.firstCommit, d.load, d.source, d.skipped = true, time.Now(), 0, ingest{}, nil, 0
+	*l = loadDiag{open: true, start: time.Now()}
+	d.loads[l] = struct{}{}
 	d.mu.Unlock()
 }
 
-func (d *storeDiag) reportSource(s realtime.LoadStats) {
+func (d *storeDiag) reportSource(l *loadDiag, s realtime.LoadStats) {
 	d.mu.Lock()
-	d.source = &s
+	l.source = &s
 	d.mu.Unlock()
 }
 
-// endLoad runs in the committer once the snapshot's EndReplace committed:
-// every object of it is in the index. removed counts Records the snapshot
-// no longer had.
-func (d *storeDiag) endLoad(key realtime.SourceKey, records, removed, skipped int) {
+// endLoad runs in the committer once a step's snapshot EndReplace committed:
+// every object of it is in the index. removed counts entries the snapshot no
+// longer had.
+func (d *storeDiag) endLoad(key realtime.SourceKey, s *step, records, removed, skipped int) {
 	d.flush(records)
+	l := s.load
 	d.mu.Lock()
-	if !d.loadOpen {
+	if !l.open {
 		d.mu.Unlock()
 		return
 	}
-	d.loadOpen = false
-	l, src, wall, first := d.load, d.source, time.Since(d.loadStart), d.firstCommit
+	l.open = false
+	delete(d.loads, l)
+	load, src, wall, first := l.load, l.source, time.Since(l.start), l.firstCommit
 	d.mu.Unlock()
 	scope := key.Namespace
 	if scope == "" {
 		scope = "*"
 	}
-	var s realtime.LoadStats
+	var ls realtime.LoadStats
 	if src != nil {
-		s = *src
+		ls = *src
 	}
-	slox.Debug(d.ctx, "rt.store.synced", "store", d.store, "records", records, "removed", removed, "unchanged", l.unchanged+skipped,
-		"objects", l.objects, "bytes", l.bytes, "prep_ms", realtime.Ms(l.prep), "project_ms", realtime.Ms(l.project),
-		"enrich_ms", realtime.Ms(l.enrich), "cells_ms", realtime.Ms(l.cells), "recompute_ms", realtime.Ms(l.recompute),
-		"commit_ms", realtime.Ms(l.apply), "dispatch_wait_ms", realtime.Ms(l.dispatchWait), "secret_values", l.secretValues,
-		"first_commit_ms", realtime.Ms(first), "total_ms", realtime.Ms(wall))
-	// One line per completed load, readable at a glance; the other rt. lines
-	// break each part down. Times summed over parallel workers are CPU time.
-	slox.Debug(d.ctx, "rt.load", "kind", key.GVR, "context", key.Context, "scope", scope, "strategy", s.Strategy,
-		"items", s.Items, "records", records, "bytes", s.Bytes, "wire_bytes", s.WireBytes, "gzipped", s.Gzipped, "total_ms", realtime.Ms(wall),
-		"network_ms", realtime.Ms(s.TTFB+s.Read), "decode_ms", realtime.Ms(s.Decode),
-		"enrich_project_ms", realtime.Ms(l.project), "commit_ms", realtime.Ms(l.apply+l.recompute),
-		"sink_wait_ms", realtime.Ms(s.SinkWait), "first_commit_ms", realtime.Ms(first), "requests", s.Requests, "store", d.store)
+	fidelity := fidelityLabel(s.spec.Fidelity)
+	slox.Debug(d.ctx, "rt.store.synced", "store", d.store, "step", s.name, "fidelity", fidelity, "records", records, "removed", removed,
+		"unchanged", load.unchanged+skipped, "objects", load.objects, "bytes", load.bytes, "prep_ms", realtime.Ms(load.prep),
+		"project_ms", realtime.Ms(load.project), "enrich_ms", realtime.Ms(load.enrich), "cells_ms", realtime.Ms(load.cells),
+		"recompute_ms", realtime.Ms(load.recompute), "commit_ms", realtime.Ms(load.apply), "dispatch_wait_ms", realtime.Ms(load.dispatchWait),
+		"secret_values", load.secretValues, "first_commit_ms", realtime.Ms(first), "total_ms", realtime.Ms(wall))
+	// One line per completed load of a step, readable at a glance; the other
+	// rt. lines break each part down. Times summed over parallel workers are
+	// CPU time.
+	slox.Debug(d.ctx, "rt.load", "kind", key.GVR, "context", key.Context, "scope", scope, "step", s.name, "fidelity", fidelity,
+		"selector", s.spec.FieldSelector, "strategy", ls.Strategy, "items", ls.Items, "records", records, "bytes", ls.Bytes,
+		"wire_bytes", ls.WireBytes, "gzipped", ls.Gzipped, "total_ms", realtime.Ms(wall), "network_ms", realtime.Ms(ls.TTFB+ls.Read),
+		"decode_ms", realtime.Ms(ls.Decode), "enrich_project_ms", realtime.Ms(load.project), "commit_ms", realtime.Ms(load.apply+load.recompute),
+		"sink_wait_ms", realtime.Ms(ls.SinkWait), "first_commit_ms", realtime.Ms(first), "requests", ls.Requests, "store", d.store)
 }

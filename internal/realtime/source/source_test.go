@@ -46,10 +46,11 @@ func TestRelistRemovesObjectsDeletedWhileWatchWasDown(t *testing.T) {
 
 	realtimetest.Eventually(t, "c reconciled away and d added", func() bool { return st.Get("c") == nil && st.Get("d") != nil })
 	waitState(t, st, realtime.StateLive)
-	m := rec.Apply(snap)
-	testza.AssertNil(t, m["c"])
-	testza.AssertNotNil(t, m["d"])
-	testza.AssertLen(t, m, 3)
+	// The listener gets the last batch a moment after the index has it.
+	realtimetest.Eventually(t, "the listener saw the same", func() bool {
+		m := rec.Apply(snap)
+		return m["c"] == nil && m["d"] != nil && len(m) == 3
+	})
 }
 
 func TestGoneRelistsAndReconciles(t *testing.T) {

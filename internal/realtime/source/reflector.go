@@ -67,13 +67,31 @@ func DefaultOptions() Options {
 type Reflector struct {
 	conn Connector
 	key  realtime.SourceKey
+	step realtime.LoadStep
 	opts Options
 }
 
 var _ realtime.Source = (*Reflector)(nil)
 
+// New builds the Reflector of key's default step.
 func New(conn Connector, key realtime.SourceKey, opts Options) *Reflector {
-	return &Reflector{conn: conn, key: key, opts: opts}
+	return NewStep(conn, key, realtime.DefaultPlan().Steps[0], opts)
+}
+
+// NewStep builds the Reflector of one step of key's load plan: it lists and
+// watches the key's selector ANDed with the step's, and a metadata step
+// yields metadata objects (realtime.SourceFactory).
+func NewStep(conn Connector, key realtime.SourceKey, step realtime.LoadStep, opts Options) *Reflector {
+	return &Reflector{conn: conn, key: key, step: step, opts: opts}
+}
+
+// api resolves the step's API on the current connection.
+func (r *Reflector) api() (API, error) {
+	api, err := r.conn.API(r.key)
+	if err != nil {
+		return nil, err
+	}
+	return forStep(api, r.step), nil
 }
 
 // NewFactory builds Reflectors for cluster keys and defers to virtual for the
@@ -83,7 +101,7 @@ func NewFactory(conn Connector, opts Options, virtual map[string]realtime.Source
 		if f, ok := virtual[key.GVR]; ok {
 			return f(key, step)
 		}
-		return New(conn, key, opts), nil
+		return NewStep(conn, key, step, opts), nil
 	}
 }
 
@@ -181,6 +199,19 @@ func (r *Reflector) Run(ctx context.Context, sink realtime.Sink) {
 			case <-changed:
 			}
 			reason = "connection_changed_after_unsupported"
+			continue
+		case apierrors.IsBadRequest(failure):
+			// A request that can never succeed (a field the kind cannot
+			// select on): not retried on a timer, like a 403. A Store with a
+			// load plan falls back to its default plan on it.
+			h.set(realtime.StateInvalidQuery, message(failure))
+			d.waitForChange(realtime.StateInvalidQuery)
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+			}
+			reason = "connection_changed_after_invalid_query"
 			continue
 		case apierrors.IsResourceExpired(failure) || apierrors.IsGone(failure):
 			// The history moved past the watch: an ordinary relist, not an error.
@@ -530,7 +561,7 @@ func (lw *listerWatcher) Watch(opts metav1.ListOptions) (watch.Interface, error)
 }
 
 func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
-	api, err := lw.r.conn.API(lw.r.key)
+	api, err := lw.r.api()
 	if err != nil {
 		lw.fail(err)
 		return nil, err
@@ -564,7 +595,7 @@ func (lw *listerWatcher) ListWithContext(ctx context.Context, opts metav1.ListOp
 }
 
 func (lw *listerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
-	api, err := lw.r.conn.API(lw.r.key)
+	api, err := lw.r.api()
 	if err != nil {
 		lw.fail(err)
 		return nil, err
@@ -606,7 +637,7 @@ func (lw *listerWatcher) WatchWithContext(ctx context.Context, opts metav1.ListO
 
 // listAll lists every page into one snapshot (polling).
 func (lw *listerWatcher) listAll(ctx context.Context) error {
-	api, err := lw.r.conn.API(lw.r.key)
+	api, err := lw.r.api()
 	if err != nil {
 		return err
 	}
@@ -670,12 +701,19 @@ func (s *reflectorStore) Add(obj any) error {
 
 func (s *reflectorStore) Update(obj any) error { return s.Add(obj) }
 
+// Delete passes the deletion's resourceVersion: a watch DELETED event's
+// object is the object as deleted. A DeletedFinalStateUnknown has none.
 func (s *reflectorStore) Delete(obj any) error {
+	final := true
 	if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		obj = d.Obj
+		obj, final = d.Obj, false
 	}
 	if u := asUnstructured(obj); u != nil {
-		s.lw.sink.Delete(string(u.GetUID()), "")
+		rv := ""
+		if final {
+			rv = u.GetResourceVersion()
+		}
+		s.lw.sink.Delete(string(u.GetUID()), rv)
 	}
 	return nil
 }

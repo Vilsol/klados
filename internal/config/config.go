@@ -119,6 +119,67 @@ const (
 	FullSweepAuto     = "auto"
 )
 
+// IsFullSweep reports whether s is one of the LoadingConfig.FullSweep values.
+func IsFullSweep(s string) bool {
+	return s == FullSweepAlways || s == FullSweepOnDemand || s == FullSweepAuto
+}
+
+func (l LoadingConfig) clone() LoadingConfig {
+	l.MetadataFirst = cloneBoolPtr(l.MetadataFirst)
+	return l
+}
+
+// LoadingSettings is realtime.loading and the loading override of every
+// cluster that has one, deep-copied.
+type LoadingSettings struct {
+	Global   LoadingConfig
+	Clusters map[string]LoadingConfig
+}
+
+// ResolvedLoading is the loading settings in force for one context.
+type ResolvedLoading struct {
+	MetadataFirst bool
+	// FullSweepAlways, FullSweepOnDemand or FullSweepAuto.
+	FullSweep string
+}
+
+// For resolves contextName's settings field by field: the cluster's value
+// when set, else the global one, else the default (off, always).
+func (s LoadingSettings) For(contextName string) ResolvedLoading {
+	out := ResolvedLoading{FullSweep: FullSweepAlways}
+	for _, l := range []LoadingConfig{s.Global, s.Clusters[contextName]} {
+		if l.MetadataFirst != nil {
+			out.MetadataFirst = *l.MetadataFirst
+		}
+		if IsFullSweep(l.FullSweep) {
+			out.FullSweep = l.FullSweep
+		}
+	}
+	return out
+}
+
+func (c *Config) LoadingSettings() LoadingSettings {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := LoadingSettings{Global: c.Realtime.Loading.clone(), Clusters: map[string]LoadingConfig{}}
+	for name, p := range c.Clusters {
+		if p != nil && p.Realtime != nil && p.Realtime.Loading != nil {
+			out.Clusters[name] = p.Realtime.Loading.clone()
+		}
+	}
+	return out
+}
+
+// SetRealtimeLoading replaces realtime.loading with a copy of l. A FullSweep
+// that is neither empty nor a known value is refused.
+func (c *Config) SetRealtimeLoading(l LoadingConfig) error {
+	if l.FullSweep != "" && !IsFullSweep(l.FullSweep) {
+		return fmt.Errorf("unknown fullSweep %q", l.FullSweep)
+	}
+	l = l.clone()
+	return c.Update(func(cfg *Config) { cfg.Realtime.Loading = l })
+}
+
 type SavedFilter struct {
 	Name        string            `json:"name"`
 	Labels      map[string]string `json:"labels,omitempty"`

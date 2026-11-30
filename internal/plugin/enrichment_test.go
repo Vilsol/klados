@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
@@ -43,6 +45,111 @@ func newRig(t testing.TB, columns map[string][]resource.Column) *rig {
 	st := store.New(ctx, store.Config{Info: realtimetest.NewClusterInfo(), Projector: e.WrapProjector(inner), Sources: sources.Factory, Grace: time.Second})
 	t.Cleanup(st.Close)
 	return &rig{e: e, stores: e.WrapStores(st), sources: sources, k8s: &fakeK8s{}}
+}
+
+var podsKey = realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"}
+
+// newPlanRig is newRig over the reference Stores, which build metadata
+// Records: pods load by realtimetest.MetadataFirstPlan.
+func newPlanRig(t testing.TB, columns map[string][]resource.Column) *rig {
+	t.Helper()
+	ctx := t.Context()
+	e := plugin.NewEnrichment(ctx)
+	t.Cleanup(e.Close)
+	inner := projection.New(ctx, projection.Options{Descriptor: func(gvr string) *resource.Descriptor {
+		return &resource.Descriptor{Columns: columns[gvr]}
+	}})
+	plans := realtimetest.NewPlans()
+	plans.Set(podsKey.Context, podsKey.GVR, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways))
+	sources := realtimetest.NewSources()
+	st := realtimetest.NewRefStores(realtimetest.StoresDeps{Info: realtimetest.NewClusterInfo(), Projector: e.WrapProjector(inner),
+		Sources: sources.Factory, Grace: time.Second, Plans: plans})
+	t.Cleanup(st.Close)
+	return &rig{e: e, stores: e.WrapStores(st), sources: sources, k8s: &fakeK8s{}}
+}
+
+// sweep runs one step of the pods Store's plan over n pods.
+func (r *rig) sweep(t testing.TB, step realtimetest.StepRef, n int, obj func(int) *unstructured.Unstructured) {
+	t.Helper()
+	var src *realtimetest.Source
+	waitFor(t, 5*time.Second, "step started", func() bool {
+		s, err := r.sources.LatestStep(podsKey, step)
+		src = s
+		return err == nil
+	})
+	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) {
+		sink.BeginReplace()
+		for i := range n {
+			sink.Upsert(obj(i))
+		}
+		sink.EndReplace("10")
+		sink.SetStatus(realtime.Status{State: realtime.StateLive})
+	}))
+}
+
+func metaPod(i int) *unstructured.Unstructured { return realtimetest.MetaObj(uid(i), "default", name(i), "5") }
+func fullPod(i int) *unstructured.Unstructured {
+	return realtimetest.Obj(uid(i), "default", name(i), "5", int64(i))
+}
+
+// A plugin never runs on a metadata Record; it runs once the full Record
+// commits.
+func TestMetadataRecordsAreEnrichedOnceFull(t *testing.T) {
+	const n = 20
+	r := newPlanRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("guest-echo", "uid")}})
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	st, release, err := r.stores.Acquire(t.Context(), podsKey)
+	testza.AssertNoError(t, err)
+	t.Cleanup(release)
+
+	r.sweep(t, realtimetest.FirstStep, n, metaPod)
+	waitFor(t, 5*time.Second, "metadata rows", func() bool { return count(st, n, "Name", isName) == n })
+	time.Sleep(4 * plugin.FlushInterval)
+	testza.AssertEqual(t, int64(0), r.e.Calls("guest-echo", "core.v1.pods"))
+	testza.AssertEqual(t, n, count(st, n, "guest-echo/out", isState(realtime.CellPending)))
+
+	r.sweep(t, realtimetest.FullStep, n, fullPod)
+	waitFor(t, 30*time.Second, "plugin cells", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
+	testza.AssertEqual(t, int64(n), r.e.Calls("guest-echo", "core.v1.pods"))
+}
+
+// Wasm k8s.watch marks metadata objects partial on the envelope; the full
+// object follows as MODIFIED without it.
+func TestWasmWatchMarksMetadataObjectsPartial(t *testing.T) {
+	r := newPlanRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
+	st, release, err := r.stores.Acquire(t.Context(), podsKey)
+	testza.AssertNoError(t, err)
+	t.Cleanup(release)
+	r.sweep(t, realtimetest.FirstStep, 2, metaPod)
+	waitFor(t, 5*time.Second, "metadata rows", func() bool { return count(st, 2, "Name", isName) == 2 })
+
+	storage, err := plugin.NewPluginStorage("guest-echo")
+	testza.AssertNoError(t, err)
+	grants := map[string][]string{"core.v1.pods": {"watch"}}
+	ps := perms(grants, func(p *types.Permissions) { p.Storage = boolPtr(true) })
+	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{Stores: r.stores}, plugin.Limits{}, storage)
+	type event struct {
+		Type    string `json:"type"`
+		UID     string `json:"uid"`
+		Partial bool   `json:"partial"`
+	}
+	events := func() []event {
+		v, _ := storage.Get("watch")
+		var out []event
+		_ = json.Unmarshal([]byte(v), &out)
+		return out
+	}
+	testza.AssertNoError(t, rt.Command("kind-a", "watch"))
+	waitFor(t, 10*time.Second, "snapshot", func() bool { return len(events()) == 4 })
+	for _, ev := range events() {
+		testza.AssertEqual(t, ev.Type == "ADDED", ev.Partial, ev)
+	}
+
+	r.sweep(t, realtimetest.FullStep, 2, fullPod)
+	waitFor(t, 10*time.Second, "upgrades", func() bool { return len(events()) == 6 })
+	for _, ev := range events()[4:] {
+		testza.AssertEqual(t, event{Type: "MODIFIED", UID: ev.UID}, ev)
+	}
 }
 
 func nameColumn() resource.Column {

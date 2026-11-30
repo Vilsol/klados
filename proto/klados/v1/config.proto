@@ -19,6 +19,9 @@ service ConfigService {
   rpc SetContextualAutocomplete(ConfigSetBoolRequest) returns (EmptyResponse);
   // Sets experimental.newListEngine; GetConfig reads it.
   rpc SetNewListEngine(ConfigSetBoolRequest) returns (EmptyResponse);
+  // Replaces realtime.loading (load plans' global defaults); GetConfig
+  // reads it, per-cluster overrides ride SetClusterPrefs.
+  rpc SetRealtimeLoading(ConfigSetRealtimeLoadingRequest) returns (EmptyResponse);
   rpc GetConfig(EmptyRequest) returns (JsonResponse);
   rpc GetResolvedPrefs(ContextRequest) returns (JsonResponse);
   rpc GetColumnPrefs(ConfigGVRRequest) returns (JsonResponse);
@@ -105,6 +108,13 @@ message ConfigSetClusterSavedFiltersRequest {
 message ConfigSetVolumeBrowserRequest {
   // JSON-encoded *config.VolumeBrowserConfig.
   bytes config_json = 1;
+}
+
+message ConfigSetRealtimeLoadingRequest {
+  // JSON-encoded config.LoadingConfig: {"metadataFirst": bool,
+  // "fullSweep": "always" | "onDemand" | "auto"}, either field omitted for
+  // the default. An unknown fullSweep is refused with invalid_argument.
+  bytes loading_json = 1;
 }
 
 message ConfigSetContainerStateColorsRequest {
