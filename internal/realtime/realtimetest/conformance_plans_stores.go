@@ -207,9 +207,11 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		if n := st.Get("n1"); n.MetadataOnly || cellKind(n, "spec.n") != realtime.CellInt {
 			t.Fatal("a full step's Record is not full")
 		}
-		if s := st.Status(); s.State != realtime.StateLive || s.Details != (realtime.Details{}) {
-			t.Fatalf("status %+v", s)
-		}
+		// A status follows the changes before it; it may trail them.
+		Eventually(t, "LIVE without details", func() bool {
+			s := st.Status()
+			return s.State == realtime.StateLive && s.Details == (realtime.Details{})
+		})
 	})
 
 	t.Run("plan: a step's snapshot reconciles only that step's objects", func(t *testing.T) {
@@ -854,9 +856,7 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		Eventually(t, "the metadata step starts at once", func() bool { return f2.Sources.StartedStep(key, HelmRef) == 1 })
 		Eventually(t, "details on demand", func() bool { return st2.Status().Details == realtime.Details{Pending: 1, OnDemand: true} })
 		Never(t, "the full step without demand", 30*time.Millisecond, func() bool { return f2.Sources.StartedStep(key, NonHelmRef) > 0 })
-		if s := st2.Status(); s.State != realtime.StateLive {
-			t.Fatalf("waiting for demand: %v", s.State)
-		}
+		Eventually(t, "LIVE while waiting for demand", func() bool { return st2.Status().State == realtime.StateLive })
 		st2.Upgrade()
 		st2.Upgrade()
 		Eventually(t, "the full step on demand", func() bool { return f2.Sources.StartedStep(key, NonHelmRef) == 1 })
