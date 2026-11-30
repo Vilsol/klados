@@ -81,6 +81,7 @@ func (s *session) flushStreams() (blocked bool, err error) {
 				for _, ev := range events {
 					msg.Events = append(msg.Events, &kladosv1.ObjectEvent{
 						Type: eventTypes[ev.Type], Uid: ev.UID, Namespace: ev.Namespace, Name: ev.Name, ObjectJson: ev.Object,
+						Fidelity: objectFidelity(ev.Fidelity),
 					})
 				}
 			}

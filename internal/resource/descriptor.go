@@ -2,9 +2,12 @@ package resource
 
 import (
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/google/cel-go/cel"
+
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 type RenderType string
@@ -121,6 +124,66 @@ type LoadStepSpec struct {
 	// float64) becomes an IntCell, like the enricher-computed cells it
 	// stands in for.
 	Cells map[string]any `json:"cells,omitempty"`
+}
+
+// Plan is the plan s declares, without a first sweep (the settings add it),
+// checked with realtime.ValidatePlan; DefaultPlan for nil s or no steps.
+func (s *LoadPlanSpec) Plan() (realtime.LoadPlan, error) {
+	if s == nil {
+		return realtime.DefaultPlan(), nil
+	}
+	if s.MetadataFirst != "" && s.MetadataFirst != LoadPlanNever {
+		return realtime.LoadPlan{}, fmt.Errorf("metadataFirst %q is neither empty nor %q", s.MetadataFirst, LoadPlanNever)
+	}
+	if len(s.Steps) == 0 {
+		return realtime.DefaultPlan(), nil
+	}
+	var p realtime.LoadPlan
+	for i, spec := range s.Steps {
+		step := realtime.LoadStep{FieldSelector: spec.FieldSelector}
+		switch spec.Fidelity {
+		case "", "full":
+			step.Fidelity = realtime.FidelityFull
+		case "metadata":
+			step.Fidelity = realtime.FidelityMetadata
+		default:
+			return realtime.LoadPlan{}, fmt.Errorf("step %d: fidelity %q is neither full nor metadata", i, spec.Fidelity)
+		}
+		for id, v := range spec.Cells {
+			c, err := constantCell(v)
+			if err != nil {
+				return realtime.LoadPlan{}, fmt.Errorf("step %d: cell %q: %w", i, id, err)
+			}
+			if step.Cells == nil {
+				step.Cells = map[string]realtime.Cell{}
+			}
+			step.Cells[id] = c
+		}
+		p.Steps = append(p.Steps, step)
+	}
+	if err := realtime.ValidatePlan(p); err != nil {
+		return realtime.LoadPlan{}, err
+	}
+	return p, nil
+}
+
+func constantCell(v any) (realtime.Cell, error) {
+	switch v := v.(type) {
+	case string:
+		return realtime.StringCell(v), nil
+	case bool:
+		return realtime.BoolCell(v), nil
+	case int:
+		return realtime.IntCell(int64(v)), nil
+	case int64:
+		return realtime.IntCell(v), nil
+	case float64:
+		if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
+			return realtime.IntCell(int64(v)), nil
+		}
+		return realtime.DoubleCell(v), nil
+	}
+	return realtime.Cell{}, fmt.Errorf("%T is not a string, number or bool", v)
 }
 
 func (d *Descriptor) GVR() string {

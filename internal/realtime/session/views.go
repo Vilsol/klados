@@ -211,6 +211,14 @@ func vouchesForRows(s realtime.SourceState) bool {
 	return s == realtime.StateLive || s == realtime.StatePartial || s == realtime.StatePolling
 }
 
+// waitsForRows reports whether st may go out only after a WindowState
+// computed after it was read: it vouches for the rows, or it ends the
+// details the client last got (proto ViewStatus, details_pending), so the
+// chip never says done over cells still pending.
+func (v *viewSub) waitsForRows(st realtime.Status) bool {
+	return vouchesForRows(st.State) || (v.statusSent && v.lastStatus.Details.Pending > 0 && st.Details.Pending == 0)
+}
+
 func (s *session) queueStatuses() {
 	for _, id := range slices.Sorted(maps.Keys(s.views)) {
 		v := s.views[id]
@@ -218,7 +226,7 @@ func (s *session) queueStatuses() {
 		if !v.statusDue(st) {
 			continue
 		}
-		if vouchesForRows(st.State) {
+		if v.waitsForRows(st) {
 			// sendWindow reads it again before the window and queues it after.
 			v.dirty = true
 			continue
@@ -227,33 +235,57 @@ func (s *session) queueStatuses() {
 	}
 }
 
+// stateChanged reports whether st differs from last in more than progress:
+// state, message, details on demand or trouble, or details starting or
+// ending.
+func stateChanged(st, last realtime.Status) bool {
+	d, l := st.Details, last.Details
+	return st.State != last.State || st.Message != last.Message || d.OnDemand != l.OnDemand || d.State != l.State ||
+		d.Message != l.Message || (d.Pending == 0) != (l.Pending == 0)
+}
+
 // statusDue reports whether st differs from what the client last got:
 // state or message at once, progress alone once per progressInterval.
 func (v *viewSub) statusDue(st realtime.Status) bool {
-	changed := !v.statusSent || v.statusRev != v.rev || st.State != v.lastStatus.State ||
-		st.Message != v.lastStatus.Message
-	progress := (st.Synced != v.lastStatus.Synced || st.Loaded != v.lastStatus.Loaded || st.Expected != v.lastStatus.Expected) &&
+	last := v.lastStatus
+	changed := !v.statusSent || v.statusRev != v.rev || stateChanged(st, last)
+	progress := (st.Synced != last.Synced || st.Loaded != last.Loaded || st.Expected != last.Expected ||
+		st.Details.Pending != last.Details.Pending || st.Details.Loaded != last.Details.Loaded) &&
 		time.Since(v.statusAt) >= progressInterval
 	return changed || progress || v.statusPending
 }
 
 func (s *session) queueStatus(v *viewSub, st realtime.Status) {
 	if v.diag != nil {
-		v.diag.statusQueued(st, v.statusSent && v.statusRev == v.rev && st.State == v.lastStatus.State &&
-			st.Message == v.lastStatus.Message && !v.statusPending)
+		v.diag.statusQueued(st, v.statusSent && v.statusRev == v.rev && !stateChanged(st, v.lastStatus) && !v.statusPending)
 	}
 	v.statusPending = false
 	v.statusSent, v.statusRev, v.lastStatus, v.statusAt = true, v.rev, st, time.Now()
 	s.control = append(s.control, &kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ViewStatus{ViewStatus: &kladosv1.ViewStatus{
-		ViewId:   v.id,
-		QueryRev: v.rev,
-		State:    kladosv1.SourceState(st.State),
-		Message:  st.Message,
-		Synced:   uint32(st.Synced),
-		Since:    toTimestamp(st.Since),
-		Loaded:   clampCount(st.Loaded),
-		Expected: clampCount(st.Expected),
+		ViewId:          v.id,
+		QueryRev:        v.rev,
+		State:           kladosv1.SourceState(st.State),
+		Message:         st.Message,
+		Synced:          uint32(st.Synced),
+		Since:           toTimestamp(st.Since),
+		Loaded:          clampCount(st.Loaded),
+		Expected:        clampCount(st.Expected),
+		DetailsPending:  clampCount(st.Details.Pending),
+		DetailsLoaded:   clampCount(st.Details.Loaded),
+		DetailsOnDemand: st.Details.OnDemand,
+		DetailsState:    kladosv1.SourceState(st.Details.State),
+		DetailsMessage:  st.Details.Message,
 	}}})
+}
+
+// loadDetails is the "Load details" button: demand for the view's Stores.
+func (s *session) loadDetails(id uint32) {
+	v := s.views[id]
+	if v == nil {
+		return
+	}
+	slox.Debug(s.h.ctx, "rt.view.upgrade", "reason", "button", "session", s.id, "view", id)
+	v.view.Upgrade()
 }
 
 func clampCount(n int64) uint32 { return uint32(min(max(n, 0), math.MaxUint32)) }
@@ -407,7 +439,7 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 // a status that waited for its rows. It goes out after the data of this
 // flush.
 func (s *session) queueRowStatus(v *viewSub, st realtime.Status) {
-	if vouchesForRows(st.State) && v.statusDue(st) {
+	if v.waitsForRows(st) && v.statusDue(st) {
 		s.queueStatus(v, st)
 	}
 }

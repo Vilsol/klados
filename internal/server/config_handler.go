@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"connectrpc.com/connect/v2"
 
@@ -49,6 +50,20 @@ func (h *ConfigHandler) GetCompactRows(ctx context.Context, req *kladosv1.EmptyR
 
 func (h *ConfigHandler) SetNewListEngine(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.SetNewListEngine(req.GetEnabled()))
+}
+
+func (h *ConfigHandler) SetRealtimeLoading(ctx context.Context, req *kladosv1.ConfigSetRealtimeLoadingRequest) (*kladosv1.EmptyResponse, error) {
+	var l config.LoadingConfig
+	if len(req.GetLoadingJson()) > 0 {
+		if err := json.Unmarshal(req.GetLoadingJson(), &l); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	}
+	if l.FullSweep != "" && !config.IsFullSweep(l.FullSweep) {
+		err := fmt.Errorf("fullSweep must be %q, %q or %q, not %q", config.FullSweepAlways, config.FullSweepOnDemand, config.FullSweepAuto, l.FullSweep)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	return emptyResponse(h.svc.SetRealtimeLoading(l))
 }
 
 func (h *ConfigHandler) SetCompactRows(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {

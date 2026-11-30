@@ -32,6 +32,9 @@ type Config struct {
 	ViewGrace time.Duration
 	// Ingest workers per Store; zero takes the store default.
 	Workers int
+	// Load plans of the Stores (store.Config.Plans); nil loads every Store
+	// by DefaultPlan.
+	Plans realtime.LoadPlans
 }
 
 type Engine struct {
@@ -65,6 +68,7 @@ func New(ctx context.Context, cfg Config) *Engine {
 		Grace:     cfg.Grace,
 		Budget:    cfg.Budget,
 		Workers:   cfg.Workers,
+		Plans:     cfg.Plans,
 	})
 	var stores realtime.Stores = cache
 	if cfg.WrapStores != nil {
