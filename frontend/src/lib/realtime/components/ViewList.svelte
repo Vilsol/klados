@@ -112,7 +112,6 @@
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived(store.shownStatus);
   const details = $derived(store.details);
-  const cellDetails = $derived(!details ? undefined : details.kind === "loading" ? "loading" : "not-loaded");
   const sortName = $derived(columns.sort ? (columns.visible.find((c) => c.id === columns.sort?.columnId)?.name ?? columns.sort.columnId) : "namespace and name");
 
   // "Sorted" for a moment once the requested sort replaces the load order.
@@ -429,7 +428,7 @@
     <SavedFilterDropdown {gvr} {contextName} currentQuery={searchQuery} onapply={(q) => { searchQuery = q }} />
     <span class="text-xs text-muted tabular-nums" data-total>{store.total.toLocaleString()} items</span>
     <ViewStatusChip {status} />
-    {#if details?.kind === "on-demand"}
+    {#if store.detailsOnDemand}
       <button
         type="button"
         onclick={() => store.loadDetails()}
@@ -584,7 +583,6 @@
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
       pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
-      details={cellDetails}
     />
   {/snippet}
 

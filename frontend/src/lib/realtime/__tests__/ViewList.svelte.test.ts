@@ -535,13 +535,18 @@ describe("ViewList", () => {
   // columns that need the whole object, and details progress in ViewStatus.
   describe("details of a metadata-first load", () => {
     const pendingAge = (n: number) => rows(n).map((r) => ({...r, cells: {...r.cells, Age: {v: {case: "state" as const, value: CellState.PENDING}}}}));
-    const status = (env: Env, extra: {detailsPending?: number; detailsLoaded?: number; detailsOnDemand?: boolean; detailsState?: SourceState; detailsMessage?: string}) =>
+    const status = (env: Env, extra: {state?: SourceState; detailsPending?: number; detailsLoaded?: number; detailsOnDemand?: boolean; detailsState?: SourceState; detailsMessage?: string}) =>
       env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: 1, state: SourceState.LIVE, ...extra}});
+    // A Row does not say whether its Record is metadata only, so a PENDING
+    // cell cannot be told from one pending for a plugin enricher or a
+    // backfill: every pending cell keeps the neutral marker.
+    const neutral = (env: Env) =>
+      [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].every((el) => el.textContent === "…" && el.getAttribute("aria-label") === "Computing…");
     const chip = (env: Env) => env.container.querySelector<HTMLElement>("[data-phase]");
     const cellHooks = (env: Env) => [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].map((el) => el.getAttribute("data-cell-state"));
     const button = (env: Env) => [...env.container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Load details");
 
-    it("shimmers pending cells and shows the details progress while the full sweep runs", async () => {
+    it("shows the details progress while the full sweep runs, pending cells neutral", async () => {
       const env = await mount(0, {}, ["load_details"]);
       env.view.rows = pendingAge(5);
       env.view.push();
@@ -551,6 +556,7 @@ describe("ViewList", () => {
       expect(chip(env)?.getAttribute("data-details-status")).toBe("loading");
       expect(chip(env)?.querySelector("[data-progress]")?.getAttribute("data-progress")).toBe("0.4");
       expect(cellHooks(env)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
+      expect(neutral(env)).toBe(true);
       expect(button(env)).toBeUndefined();
 
       env.view.rows = rows(5);
@@ -574,7 +580,8 @@ describe("ViewList", () => {
       await flush(env.scheduler);
       expect(chip(env)?.textContent?.trim()).toBe("Details not loaded");
       expect(chip(env)?.getAttribute("data-details-status")).toBe("on-demand");
-      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded", "not-loaded"]);
+      expect(cellHooks(env)).toEqual(["pending", "pending", "pending"]);
+      expect(neutral(env)).toBe(true);
       const b = button(env);
       if (!b) {
         throw new Error("no Load details button");
@@ -599,7 +606,34 @@ describe("ViewList", () => {
       expect(chip(env)?.textContent?.trim()).toBe("Details failing");
       expect(chip(env)?.getAttribute("data-details-status")).toBe("trouble");
       expect(chip(env)?.getAttribute("title")).toContain("etcd timeout");
-      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded"]);
+      expect(cellHooks(env)).toEqual(["pending", "pending"]);
+      expect(neutral(env)).toBe(true);
+    });
+
+    it("offers Load details whenever details wait for demand, also while a metadata step reports trouble", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(2);
+      env.view.push();
+      status(env, {detailsPending: 2, detailsOnDemand: true, detailsState: SourceState.ERROR, detailsMessage: "etcd timeout"});
+      await flush(env.scheduler);
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("trouble");
+      const b = button(env);
+      if (!b) {
+        throw new Error("no Load details button");
+      }
+      await fireEvent.click(b);
+      await env.session.waitFor("loadDetails");
+    });
+
+    it("keeps the partial tone of the chip next to the details state", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(2);
+      env.view.push();
+      status(env, {state: SourceState.PARTIAL, detailsPending: 1, detailsLoaded: 1});
+      await flush(env.scheduler);
+      expect(chip(env)?.getAttribute("data-phase")).toBe("partial");
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("loading");
+      expect(chip(env)?.className).toContain("text-amber-500");
     });
 
     it("reads a row holding only metadata from the API instead of handing it on as the whole object", async () => {
