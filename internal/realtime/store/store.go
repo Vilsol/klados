@@ -106,11 +106,13 @@ type Store struct {
 	autoDecided  bool
 	autoOnDemand bool
 	fellBack     bool
-	begun        bool
-	statusDirty  atomic.Bool
-	stepsStarted time.Time
-	frozenWM     uint64
-	tombWM       uint64
+	// toSingle found a Store whose entries are not its visible Records.
+	singleRefused bool
+	begun         bool
+	statusDirty   atomic.Bool
+	stepsStarted  time.Time
+	frozenWM      uint64
+	tombWM        uint64
 	// The committer's interner, for reprojection while settling.
 	intern *interner
 

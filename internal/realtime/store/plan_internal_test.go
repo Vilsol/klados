@@ -100,6 +100,43 @@ func TestRetirementKicksTheBudget(t *testing.T) {
 	realtimetest.Eventually(t, "objects back after retirement", func() bool { return !st.RowsOnly() })
 }
 
+// Once the first sweep retired and a single step is left, the Store returns
+// to single mode: no second index of its entries in steady state.
+func TestAOneStepPlanReturnsToSingleModeAfterRetirement(t *testing.T) {
+	l := newLifecycle(t, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways), Config{})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	l.snapshot(realtimetest.FirstStep, "10", [4]string{"a", "ns", "a", "5"}, [4]string{"b", "ns", "b", "5"})
+	realtimetest.Eventually(t, "full step", func() bool { return l.sources.Started(l.key) == 1 })
+	l.snapshot(realtimetest.FullStep, "11", [4]string{"a", "ns", "a", "5"}, [4]string{"b", "ns", "b", "5"})
+	single := func() bool {
+		st.mu.RLock()
+		defer st.mu.RUnlock()
+		return !st.multi && st.steps[0].entries == nil && st.tombs == nil
+	}
+	realtimetest.Eventually(t, "single mode", single)
+	before := st.Bytes()
+	// It goes on as a single-step Store: updates, deletes, relists.
+	l.push(realtimetest.FullStep, func(s realtime.Sink) {
+		s.Upsert(realtimetest.Obj("a", "ns", "a", "6", 2))
+		s.Delete("b", "7")
+	})
+	realtimetest.Eventually(t, "a updated, b deleted", func() bool {
+		r := st.Get("a")
+		return r != nil && r.ResourceVersion == "6" && st.Get("b") == nil
+	})
+	l.snapshot(realtimetest.FullStep, "12", [4]string{"a", "ns", "a", "6"}, [4]string{"c", "ns", "c", "8"})
+	realtimetest.Eventually(t, "relisted", func() bool { return st.Get("c") != nil && st.Len() == 2 })
+	if b := st.Bytes(); b <= 0 || b > 2*before {
+		t.Fatalf("bytes %d after the switch (before %d)", b, before)
+	}
+}
+
 // With the Secrets plan a quiet Helm step never passes the non-Helm step's
 // deletes; their tombstones still go once RetireTimeout has passed, so they
 // stay bounded without bookmarks.

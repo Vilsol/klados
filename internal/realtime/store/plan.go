@@ -158,7 +158,7 @@ func (t *tx) begin(plan realtime.LoadPlan, reason string) {
 	if st.multi {
 		st.tombs = map[string]tombstone{}
 	}
-	st.firstLoaded, st.autoDecided, st.autoOnDemand = false, false, false
+	st.firstLoaded, st.autoDecided, st.autoOnDemand, st.singleRefused = false, false, false, false
 	st.held = 0
 	st.retireDropped, st.retireKept, st.retireExpired = 0, 0, 0
 	if d := st.d; d != nil {
@@ -744,6 +744,43 @@ func (t *tx) endPass() {
 	}
 	if st.first != nil {
 		t.refresh(false)
+	}
+	t.toSingle()
+}
+
+// toSingle returns a Store whose first sweep retired, with one step and no
+// tombstone left, to single mode: nothing compares resourceVersions across
+// steps any more, and byUID is that step's entries again, so the steady
+// state costs what a Store without a plan costs (the second index of every
+// entry goes). Every entry of the step is then its UID's visible Record
+// (settle stores re-stamped copies back); a Store where that does not hold
+// stays in multi mode.
+func (t *tx) toSingle() {
+	st := t.st
+	if !st.singleStep() || len(st.tombs) > 0 || st.singleRefused {
+		return
+	}
+	s := st.steps[0]
+	if len(s.entries) != len(st.byUID) {
+		st.singleRefused = true
+		return
+	}
+	for uid, rec := range s.entries {
+		if st.byUID[uid] != rec {
+			st.singleRefused = true
+			return
+		}
+	}
+	st.multi = false
+	s.entries = nil
+	st.tombs = nil
+	if st.tombTimer != nil {
+		st.tombTimer.Stop()
+		st.tombTimer = nil
+	}
+	if d := st.d; d != nil {
+		records := len(st.byUID)
+		t.after = append(t.after, func() { slox.Debug(d.ctx, "rt.store.single", "store", d.store, "records", records) })
 	}
 }
 
