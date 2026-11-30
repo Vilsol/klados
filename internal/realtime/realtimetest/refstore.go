@@ -37,7 +37,10 @@ type refStep struct {
 	status    realtime.Status
 	last      realtime.Status
 	replacing bool
-	seen      map[string]struct{}
+	// A list is under way: from BeginReplace to EndReplace or a status saying
+	// it failed.
+	listing bool
+	seen    map[string]struct{}
 	// The highest parsable resourceVersion the step delivered.
 	watermark uint64
 }
@@ -377,7 +380,7 @@ func (st *refStore) pruneTombsLocked() {
 			expired := time.Since(st.tombAt[uid]) >= st.retireTimeout()
 			drop = true
 			for _, s := range st.allSteps() {
-				if s.started && !s.stopped && !s.reached(rv) && (!expired || s.replacing) {
+				if s.started && !s.stopped && !s.reached(rv) && (!expired || s.listing) {
 					drop = false
 				}
 			}
@@ -810,7 +813,7 @@ func (k *refSink) do(status bool, fn func() map[string]bool) {
 
 func (k *refSink) BeginReplace() {
 	k.do(false, func() map[string]bool {
-		k.s.replacing = true
+		k.s.replacing, k.s.listing = true, true
 		k.s.seen = map[string]struct{}{}
 		return nil
 	})
@@ -875,7 +878,7 @@ func (k *refSink) EndReplace(resourceVersion string) {
 		if !s.replacing {
 			return nil
 		}
-		s.replacing = false
+		s.replacing, s.listing = false, false
 		s.advance(resourceVersion)
 		touched := map[string]bool{}
 		for uid, byStep := range k.st.entries {
@@ -902,6 +905,11 @@ func (k *refSink) SetStatus(status realtime.Status) {
 		}
 		s.status = status
 		realtime.KeepProgress(&s.last, status)
+		switch status.State {
+		case realtime.StateSyncing, realtime.StateRelisting, realtime.StateUnspecified:
+		default:
+			s.listing = false
+		}
 		if status.State == realtime.StateInvalidQuery && !k.st.fellBack && !k.st.plan.IsDefault() {
 			k.st.fallBackLocked()
 			return nil

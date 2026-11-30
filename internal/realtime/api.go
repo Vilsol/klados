@@ -134,7 +134,10 @@
 // recorded RetireTimeout ago or longer and no running step whose watermark
 // is below it has a snapshot open (a watching step lags another by less,
 // the assumption retirement makes too; a list delivers states from its
-// start however long it runs), and when the Store stops or restarts. A
+// start however long it runs; a snapshot is open from BeginReplace to
+// EndReplace or to a status other than SYNCING or RELISTING, since a list
+// that failed is retried from after the delete), and when the Store stops
+// or restarts. A
 // step's watermark is the highest resourceVersion
 // it has delivered: list resourceVersions of EndReplace, objects' and
 // deletes' (there is no bookmark path; steps not started yet do not count).

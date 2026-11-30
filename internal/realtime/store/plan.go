@@ -43,7 +43,7 @@ type step struct {
 	dead atomic.Bool
 	// A snapshot of the step is open: set by its Sink's BeginReplace, before
 	// the snapshot's objects are queued, cleared by its EndReplace in the
-	// committer.
+	// committer, or when the step reports that its list failed.
 	listing atomic.Bool
 	// The run whose Sink may write; bumped by every run.
 	gen atomic.Uint64

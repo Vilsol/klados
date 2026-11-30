@@ -558,6 +558,24 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		}
 	})
 
+	t.Run("plan: a list that failed holds no tombstone", func(t *testing.T) {
+		// The Helm step's list fails before it ends (a timeout, a 403) and
+		// keeps failing; the tombstone of the non-Helm step's delete still
+		// expires: a retry lists again from after the delete.
+		f, st := fixture(t, secrets)
+		f.PushStep(key, HelmRef, func(s realtime.Sink) {
+			s.BeginReplace()
+			s.SetStatus(realtime.Status{State: realtime.StateError, Message: "list timed out"})
+		})
+		f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
+		Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
+		f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
+		Eventually(t, "deleted", gone(st, "u"))
+		time.Sleep(planRetireTimeout + 500*time.Millisecond)
+		f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
+		Eventually(t, "the tombstone expired although the step's list never ended", func() bool { return st.Get("u") != nil })
+	})
+
 	t.Run("plan: with one step a delete hides nothing (as before plans)", func(t *testing.T) {
 		f, st := fixture(t, realtime.DefaultPlan())
 		f.Live(key, [4]string{"u", "ns", "u", "5"})
