@@ -137,6 +137,38 @@ func TestAOneStepPlanReturnsToSingleModeAfterRetirement(t *testing.T) {
 	}
 }
 
+// A tombstone timer that already fired, its barrier queued, must not drop
+// the timer armed after it (a restart re-arming meanwhile).
+func TestAFiredTombTimerKeepsItsSuccessor(t *testing.T) {
+	l := newLifecycle(t, realtimetest.SecretsPlan(false, realtime.FullSweepAlways), Config{})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	var successor *time.Timer
+	done := st.barrier(func(*tx) {
+		st.armTombTimer(time.Millisecond)
+		// The committer is busy while the timer fires and queues its
+		// barrier; then a restart re-arms.
+		time.Sleep(50 * time.Millisecond)
+		st.tombTimer.Stop()
+		st.armTombTimer(time.Hour)
+		successor = st.tombTimer
+	})
+	<-done
+	// The fired timer's barrier runs after this one.
+	<-st.barrier(func(*tx) {})
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if st.tombTimer != successor {
+		t.Fatal("the fired timer's barrier dropped the timer armed after it")
+	}
+	successor.Stop()
+}
+
 // With the Secrets plan a quiet Helm step never passes the non-Helm step's
 // deletes; their tombstones still go once RetireTimeout has passed, so they
 // stay bounded without bookmarks.

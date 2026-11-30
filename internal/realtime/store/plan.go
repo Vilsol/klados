@@ -41,6 +41,10 @@ type step struct {
 	// Set by the committer when the step stops (retired, restarted): its
 	// Sink drops further calls and its queued jobs are ignored.
 	dead atomic.Bool
+	// A snapshot of the step is open: set by its Sink's BeginReplace, before
+	// the snapshot's objects are queued, cleared by its EndReplace in the
+	// committer.
+	listing atomic.Bool
 	// The run whose Sink may write; bumped by every run.
 	gen atomic.Uint64
 
@@ -637,9 +641,7 @@ func (t *tx) recordTomb(uid, rv string) {
 		return
 	}
 	st.tombs[uid] = tombstone{rv: v, at: time.Now()}
-	if st.tombTimer == nil {
-		st.armTombTimer(st.retireTimeout())
-	}
+	t.armNextTomb()
 }
 
 func (st *Store) retireTimeout() time.Duration {
@@ -651,21 +653,39 @@ func (st *Store) retireTimeout() time.Duration {
 
 // armTombTimer expires tombstones after d. Callers hold mu.
 func (st *Store) armTombTimer(d time.Duration) {
+	st.tombGen++
+	gen := st.tombGen
 	st.tombTimer = time.AfterFunc(d, func() {
 		st.barrier(func(t *tx) {
+			if st.tombGen != gen {
+				return
+			}
 			st.tombTimer = nil
 			t.pruneAllTombs()
-			var oldest time.Time
-			for _, tb := range st.tombs {
-				if oldest.IsZero() || tb.at.Before(oldest) {
-					oldest = tb.at
-				}
-			}
-			if !oldest.IsZero() {
-				st.armTombTimer(max(time.Until(oldest.Add(st.retireTimeout())), 10*time.Millisecond))
-			}
+			t.armNextTomb()
 		})
 	})
+}
+
+// armNextTomb arms the tomb timer for the next tombstone whose RetireTimeout
+// is still ahead. Tombstones past it that stay (their UID has entries, or a
+// step below them still lists) are pruned when that ends: settle when the
+// entries go, the step's EndReplace when its snapshot closes.
+func (t *tx) armNextTomb() {
+	st := t.st
+	if st.tombTimer != nil {
+		return
+	}
+	now, timeout := time.Now(), st.retireTimeout()
+	var next time.Time
+	for _, tb := range st.tombs {
+		if at := tb.at.Add(timeout); at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	if !next.IsZero() {
+		st.armTombTimer(next.Sub(now))
+	}
 }
 
 // pruneTomb drops uid's tombstone once no entry of uid remains and no
@@ -681,14 +701,40 @@ func (t *tx) pruneTomb(uid string) {
 			return
 		}
 	}
-	if !st.singleStep() && time.Since(tb.at) < st.retireTimeout() {
+	if !st.singleStep() {
+		// Watermarks have passed it, or it is RetireTimeout old and no step
+		// below it still lists: a list may deliver an object's state from
+		// before its delete however long it runs (a step watching delivers
+		// in resourceVersion order, so its lag stays short).
+		expired := time.Since(tb.at) >= st.retireTimeout()
 		for _, s := range st.runningSteps() {
-			if s.watermark < tb.rv {
+			if s.watermark < tb.rv && (!expired || s.listing.Load()) {
 				return
 			}
 		}
 	}
 	delete(st.tombs, uid)
+}
+
+// shownByStep reports whether a step of Steps holds uid with an entry no
+// tombstone hides.
+func (st *Store) shownByStep(uid string) bool {
+	for _, s := range st.steps {
+		if rec := s.entries[uid]; rec != nil && !st.hidden(rec) {
+			return true
+		}
+	}
+	return false
+}
+
+// hidden reports whether a tombstone of rec's UID is above rec.
+func (st *Store) hidden(rec *realtime.Record) bool {
+	tb, ok := st.tombs[rec.UID]
+	if !ok {
+		return false
+	}
+	rv, _ := strconv.ParseUint(rec.ResourceVersion, 10, 64)
+	return rv < tb.rv
 }
 
 func (t *tx) pruneAllTombs() {

@@ -240,7 +240,6 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 			s.Upsert(Obj("a", "ns", "a", "5", 1))
 		})
 		Eventually(t, "a upgraded", shows(st, "a", realtime.FidelityFull, "5"))
-		before := st.Get("a").Version
 		rec := NewRecorder(t)
 		_, cancel := st.Subscribe(rec)
 		defer cancel()
@@ -264,14 +263,41 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		if !shows(st, "b", realtime.FidelityMetadata, "5")() {
 			t.Fatal("a delete in one step removed another step's object")
 		}
-		// A step's Delete of a UID the other sweep still holds removes only its
-		// own entry, and the other entry is published with a newer Version.
+		// Once a step shows b, the first sweep keeps no entry of it: its later
+		// events of b and its deletes of b change nothing, and when the step
+		// lets b go (a relist that no longer has it) b is gone, never shown
+		// again as the first sweep's older metadata.
 		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("b", "ns", "b", "5", 2)) })
 		Eventually(t, "b upgraded", shows(st, "b", realtime.FidelityFull, "5"))
-		up := st.Get("b").Version
+		up := st.Get("b")
+		f.PushStep(key, FirstStep, func(s realtime.Sink) {
+			s.Upsert(MetaObj("b", "ns", "b", "6"))
+			s.Delete("b", "")
+		})
+		f.Fence(st, key, FirstStep)
+		if st.Get("b") != up || st.Get("a") != nil {
+			t.Fatal("the first sweep's events changed what a step shows")
+		}
 		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Delete("b", "") })
-		Eventually(t, "b falls back to the first sweep's entry", shows(st, "b", realtime.FidelityMetadata, "5"))
-		if v := st.Get("b").Version; v <= up || v <= before {
+		Eventually(t, "b gone with the step's delete", gone(st, "b"))
+	})
+
+	t.Run("plan: an entry shown again is republished with a newer Version", func(t *testing.T) {
+		f, st := fixture(t, secrets)
+		f.Snapshot(key, NonHelmRef, "5", full("u", "web", "5", 1))
+		f.Snapshot(key, HelmRef, "5")
+		Eventually(t, "loaded", shows(st, "u", realtime.FidelityFull, "5"))
+		// The Helm step holds u too (an object on its way between the steps),
+		// behind the full entry; then the full entry changes, and goes
+		// without a resourceVersion.
+		f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "10")) })
+		f.Fence(st, key, HelmRef)
+		f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Upsert(full("u", "web", "11", 2)) })
+		Eventually(t, "full updated", shows(st, "u", realtime.FidelityFull, "11"))
+		up := st.Get("u").Version
+		f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "") })
+		Eventually(t, "the Helm step's entry shown again", shows(st, "u", realtime.FidelityMetadata, "10"))
+		if v := st.Get("u").Version; v <= up {
 			t.Fatalf("an entry visible again kept an old Version %d (after %d)", v, up)
 		}
 	})
@@ -506,6 +532,30 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		time.Sleep(planRetireTimeout + 500*time.Millisecond)
 		lagging(g)
 		Eventually(t, "the tombstone expired: a later state of the UID is shown", func() bool { return gst.Get("u") != nil })
+	})
+
+	t.Run("plan: a tombstone outlives RetireTimeout while a step below it still lists", func(t *testing.T) {
+		// The full step's list (a snapshot at 10) runs longer than
+		// RetireTimeout; x is deleted at 20 meanwhile, and the list then
+		// reaches x as it was at 5.
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		f.Snapshot(key, FirstStep, "10", MetaObj("x", "ns", "x", "5"), MetaObj("y", "ns", "y", "6"))
+		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.PushStep(key, FullStep, func(s realtime.Sink) {
+			s.BeginReplace()
+			s.Upsert(Obj("y", "ns", "y", "6", 1))
+		})
+		f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("x", "20") })
+		Eventually(t, "x deleted", gone(st, "x"))
+		time.Sleep(planRetireTimeout + 500*time.Millisecond)
+		rec := NewRecorder(t)
+		_, cancel := st.Subscribe(rec)
+		defer cancel()
+		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "5", 1)) })
+		f.Fence(st, key, FullStep)
+		if st.Get("x") != nil || everShown(rec, "x") {
+			t.Fatal("a deleted object came back from a list that ran longer than RetireTimeout")
+		}
 	})
 
 	t.Run("plan: with one step a delete hides nothing (as before plans)", func(t *testing.T) {

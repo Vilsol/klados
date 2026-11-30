@@ -92,14 +92,16 @@ type Store struct {
 
 	// The plan and its steps (plan.go). Guarded by mu, written by the
 	// committer.
-	plan         realtime.LoadPlan
-	multi        bool
-	first        *step
-	steps        []*step
-	frozen       *step
-	frozenTimer  *time.Timer
-	tombs        map[string]tombstone
-	tombTimer    *time.Timer
+	plan        realtime.LoadPlan
+	multi       bool
+	first       *step
+	steps       []*step
+	frozen      *step
+	frozenTimer *time.Timer
+	tombs       map[string]tombstone
+	tombTimer   *time.Timer
+	// Tells a fired tomb timer from the one armed after it.
+	tombGen      uint64
 	held         int64
 	nextSeq      uint64
 	firstLoaded  bool
@@ -691,8 +693,20 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 		t.unchanged++
 		return
 	}
+	// The first sweep keeps no entry of a UID a step shows (package comment,
+	// "Load plans"): it could not be shown while the step holds the UID.
+	if s.role == realtime.RoleFirst && st.shownByStep(rec.UID) {
+		t.unchanged++
+		return
+	}
 	held := st.heldVisible(rec.UID)
 	t.putEntry(s, cur, rec)
+	if f := st.first; s.role == realtime.RoleStep && f != nil && !st.hidden(rec) {
+		if old := f.entries[rec.UID]; old != nil {
+			delete(f.entries, rec.UID)
+			t.account(old, nil)
+		}
+	}
 	t.settle(rec.UID, held)
 }
 
@@ -930,12 +944,6 @@ func (st *Store) backfillLoop() {
 		}
 		var targets []target
 		add := func(rec *realtime.Record, s *step, full bool) {
-			// A replaced first-sweep entry whose bytes the budget dropped is
-			// not shown; it is reprojected if it ever is (settle), not
-			// relisted for now.
-			if s == st.first && rec.Object == nil && !st.rowsOnly.Load() && st.byUID[rec.UID] != rec {
-				return
-			}
 			targets = append(targets, target{rec, s, full})
 		}
 		st.mu.RLock()

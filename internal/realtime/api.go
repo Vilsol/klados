@@ -62,7 +62,14 @@
 // RunLoadPlanObjectsConformance check the rules below. Terms:
 //
 //   - An entry is the Record one step built for one UID. A Store keeps one
-//     entry per step that holds the UID (normally one).
+//     entry per step that holds the UID (normally one). The first sweep
+//     keeps none for a UID a step of Steps holds with an entry no tombstone
+//     hides: such a step entry, once committed, removes the first sweep's,
+//     and the first sweep's later commits of that UID are dropped. Its entry
+//     could not be shown while the step holds the UID, and when the step
+//     lets the UID go (a delete, or a relist without it) the object is gone
+//     or moved, so its older metadata must not be shown again. This keeps
+//     the two sweeps' overlap no larger than the steady state.
 //   - The visible Record of a UID is the one Get, GetByName, Subscribe and
 //     listeners see: the entry Visible chooses. Every other entry is
 //     internal. When the visible Record changes (another entry wins, or the
@@ -124,14 +131,18 @@
 // object). A tombstone is dropped once no entry of its UID remains and
 // either the Store has a single step (no first sweep, no entries kept from
 // it), every other running step's watermark has reached it, or it was
-// recorded RetireTimeout ago or longer (no step lags another by more, the
-// assumption retirement makes too), and when the Store stops or restarts. A step's watermark is the highest resourceVersion
+// recorded RetireTimeout ago or longer and no running step whose watermark
+// is below it has a snapshot open (a watching step lags another by less,
+// the assumption retirement makes too; a list delivers states from its
+// start however long it runs), and when the Store stops or restarts. A
+// step's watermark is the highest resourceVersion
 // it has delivered: list resourceVersions of EndReplace, objects' and
 // deletes' (there is no bookmark path; steps not started yet do not count).
 // So with several steps a tombstone waits until every other step has
-// delivered something newer, or for RetireTimeout: at most one per UID
-// deleted within the last RetireTimeout, also while a step is quiet for
-// good (the Helm step of the Secrets plan). EndReplace's diff
+// delivered something newer, or for RetireTimeout and the end of the lists
+// below it: at most one per UID deleted within the last RetireTimeout (or
+// during a list still running), also while a step is quiet for good (the
+// Helm step of the Secrets plan). EndReplace's diff
 // and a Delete with an empty or unparsable rv record none.
 //
 // Names. An object whose (namespace, name) belongs to another visible UID

@@ -56,11 +56,19 @@ func TestBudgetWithTwoSweepsOverlapping(t *testing.T) {
 	testza.AssertEqual(t, 0, st.TooLarge, "%+v", st)
 	t.Logf("single sweep %d bytes; with metadata first: %+v", single, st)
 
-	// A budget only the metadata sweep fits: refused with TOO_LARGE, not
-	// left loading.
+	// A budget only the metadata sweep fits whole: the two sweeps hold no
+	// more than one, so the Store ends as it does without a plan (rows-only
+	// at this budget), not left loading and not refused for the overlap.
+	plainSmall := newPlanStackWith(t, pods(300), config.LoadingSettings{}, stackOptions{budget: single / 4})
+	pp := plainSmall.dial(true, 0)
+	pp.open(1, podsQuery(), 500)
+	pp.wait(1, "rows-only without a plan", func(v *view) bool { return live(v) && v.total == 300 && plainSmall.eng.Cache.Stats().RowsOnly == 1 })
 	small := newPlanStackWith(t, pods(300), metadataFirst(config.FullSweepAlways), stackOptions{budget: single / 4})
 	sc := small.dial(true, 0)
 	sc.open(1, podsQuery(), 500)
-	sc.wait(1, "too large", func(v *view) bool { return v.state == kladosv1.SourceState_SOURCE_STATE_TOO_LARGE })
-	t.Logf("budget %d: %+v", single/4, small.eng.Cache.Stats())
+	sc.wait(1, "rows-only with metadata first, details loaded", func(v *view) bool {
+		return live(v) && v.total == 300 && detailsDone(v) && small.eng.Cache.Stats().RowsOnly == 1
+	})
+	testza.AssertEqual(t, 0, small.eng.Cache.Stats().TooLarge)
+	t.Logf("budget %d: without a plan %+v, metadata first %+v", single/4, plainSmall.eng.Cache.Stats(), small.eng.Cache.Stats())
 }

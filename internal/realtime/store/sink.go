@@ -39,6 +39,7 @@ func (s *sink) BeginReplace() {
 		return
 	}
 	s.open = true
+	s.step.listing.Store(true)
 	s.seen = make(map[string]struct{}, max(64, s.st.stepLen(s.step)))
 	if d := s.st.d; d != nil {
 		s.skipped = 0
@@ -109,9 +110,12 @@ func (s *sink) EndReplace(resourceVersion string) {
 			return
 		}
 		st.relistPending.Store(false)
+		step.listing.Store(false)
 		removed := 0
 		if st.multi {
 			step.advance(resourceVersion)
+			// Tombstones past RetireTimeout may wait for this list only.
+			defer t.pruneAllTombs()
 			for uid := range step.entries {
 				if _, ok := seen[uid]; !ok {
 					t.dropEntry(step, uid)
