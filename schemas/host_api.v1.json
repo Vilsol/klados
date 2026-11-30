@@ -212,7 +212,8 @@
         "uid": { "type": "string" },
         "namespace": { "type": "string" },
         "name": { "type": "string" },
-        "object": { "type": "object", "description": "The stripped object; absent for DELETED" }
+        "object": { "type": "object", "description": "The stripped object; absent for DELETED" },
+        "partial": { "type": "boolean", "description": "Set when object holds only apiVersion, kind, metadata and the fields its load step's selector fixes (a metadata step); absent for a full object. The full object follows as MODIFIED" }
       }
     },
     "EnrichRequest": {

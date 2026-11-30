@@ -152,6 +152,10 @@ type WatchEvent struct {
 	Namespace string         `json:"namespace,omitempty"`
 	Name      string         `json:"name,omitempty"`
 	Object    map[string]any `json:"object,omitempty"`
+	// Partial is set when Object holds only apiVersion, kind, metadata and
+	// the fields its load step's selector fixes; the full object follows as
+	// MODIFIED. A plugin that needs whole objects ignores partial events.
+	Partial bool `json:"partial,omitempty"`
 }
 
 var watchHandlers = map[int64]func(WatchEvent){}

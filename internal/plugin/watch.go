@@ -185,14 +185,19 @@ func (l watchListener) OnChanges(changes []realtime.Change) {
 func (watchListener) OnStatus(realtime.Status) {}
 
 // watchPayload builds the k8s.watch event payload around the stored object
-// bytes without decoding them.
+// bytes without decoding them. A metadata object (load plans) is marked
+// partial on the envelope; its upgrade to the full object is a MODIFIED.
 func watchPayload(id int64, typ string, rec *realtime.Record, deletedUID string) []byte {
 	head := map[string]any{"watchId": id, "type": typ}
 	if rec != nil {
 		head["uid"], head["namespace"], head["name"] = rec.UID, rec.Namespace, rec.Name
 	}
+	withObject := rec != nil && deletedUID == "" && len(rec.Object) > 0
+	if withObject && rec.Fidelity() == realtime.FidelityMetadata {
+		head["partial"] = true
+	}
 	b, _ := json.Marshal(head)
-	if rec == nil || deletedUID != "" || len(rec.Object) == 0 {
+	if !withObject {
 		return b
 	}
 	out := make([]byte, 0, len(b)+len(rec.Object)+12)

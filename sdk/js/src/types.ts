@@ -76,6 +76,10 @@ export interface ObjectMeta {
 export interface WatchEvent {
   type: 'SNAPSHOT_BEGIN' | 'SNAPSHOT_END' | 'ADDED' | 'MODIFIED' | 'DELETED'
   object?: KubernetesObject
+  // Set when object holds only apiVersion, kind, metadata and the fields its
+  // load step's selector fixes (new list engine with metadata first); the
+  // full object follows as MODIFIED. Absent for full objects.
+  partial?: boolean
 }
 
 // ObjectRef names the object a list cell or menu item belongs to.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -177,4 +178,38 @@ func TestNodeDrainCellReadsTheContext(t *testing.T) {
 	}
 	testza.AssertEqual(t, "Draining", cellOf(cols, p.Project("c", gvr, cols, node(), nil), "Drain").Str())
 	testza.AssertNotEqual(t, "Draining", cellOf(cols, p.Project("d", gvr, cols, node(), nil), "Drain").Str())
+}
+
+// Section 22.6 on the built-in pods columns, and a plugin column that reads
+// only metadata: plugin columns are never computed from a metadata object.
+func TestPartialBuiltinPods(t *testing.T) {
+	reg, enr := builtins(t)
+	p := projection.New(context.Background(), projection.Options{
+		Descriptor: func(gvr string) *resource.Descriptor {
+			d, _ := reg.Get(gvr)
+			c := *d
+			c.Columns = append(slices.Clone(d.Columns), resource.Column{ID: "plugin:p:name", Name: "PN", Expr: "metadata.name",
+				RenderType: "plugin", Inputs: map[string]string{"n": "metadata.name"}, SortExpr: "metadata.name"})
+			return &c
+		},
+		Enrichers: enr,
+	})
+	gvr := "core.v1.pods"
+	cols := p.Columns(gvr)
+	obj := realtimetest.MetaObj("u", "ns", "web", "1")
+	obj.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "rs", UID: "o", Controller: new(true)}})
+	cells := p.Project("", gvr, cols, obj, &realtime.Partial{Upgrades: true})
+	testza.AssertEqual(t, "web", cellOf(cols, cells, "Name").Str())
+	testza.AssertEqual(t, "ReplicaSet/rs", cellOf(cols, cells, "sort:Controlled By").Str())
+	for _, id := range []string{"Namespace", "Age", "Controlled By"} {
+		testza.AssertNotEqual(t, realtime.CellPending, cellOf(cols, cells, id).Kind(), id)
+	}
+	for _, id := range []string{"Ready", "Containers", "sort:Containers", "Status", "Restarts", "Node", "IP", "QoS",
+		"plugin:p:name", "plugin:p:name:n", "sort:plugin:p:name"} {
+		testza.AssertEqual(t, realtime.CellPending, cellOf(cols, cells, id).Kind(), id)
+	}
+	cells = p.Project("", gvr, cols, obj, &realtime.Partial{Cells: map[string]realtime.Cell{"Restarts": realtime.IntCell(1)}})
+	testza.AssertEqual(t, realtime.IntCell(1), cellOf(cols, cells, "Restarts"))
+	testza.AssertEqual(t, realtime.IntCell(1), cellOf(cols, cells, "sort:Restarts"))
+	testza.AssertEqual(t, realtime.CellUnavailable, cellOf(cols, cells, "Ready").Kind())
 }

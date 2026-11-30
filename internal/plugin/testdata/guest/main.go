@@ -29,7 +29,7 @@ func init() {
 	}
 	sdk.OnCommand("watch", func(sdk.CommandRequest) {
 		stop, err := sdk.K8s.Watch("core.v1.pods", "", func(ev sdk.WatchEvent) {
-			events = append(events, sdk.WatchEvent{Type: ev.Type, UID: ev.UID, Name: ev.Name})
+			events = append(events, sdk.WatchEvent{Type: ev.Type, UID: ev.UID, Name: ev.Name, Partial: ev.Partial})
 			raw, _ := json.Marshal(events)
 			_ = sdk.Storage.Set("watch", string(raw))
 		})

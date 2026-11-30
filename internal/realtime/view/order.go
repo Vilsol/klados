@@ -319,16 +319,16 @@ func sameRecords(a, b *order) bool {
 }
 
 // filterChunks returns the entries of chunks (in order) that keep accepts,
-// and how many it reported pending; large inputs are split over every core.
+// and the sum of the counts it reported; large inputs are split over every core.
 // keep must be safe for concurrent use.
-func filterChunks(chunks [][]entry, n int, keep func(*entry) (ok, pending bool)) ([]entry, int) {
+func filterChunks(chunks [][]entry, n int, keep func(*entry) (bool, counts)) ([]entry, counts) {
 	procs := min(runtime.GOMAXPROCS(0), 16)
 	if n < parallelSortMin || procs < 2 || len(chunks) < 2 {
 		return filterSeq(chunks, keep)
 	}
 	type part struct {
 		sel     []entry
-		pending int
+		pending counts
 	}
 	parts := make([]part, procs)
 	per := (len(chunks) + procs - 1) / procs
@@ -338,10 +338,11 @@ func filterChunks(chunks [][]entry, n int, keep func(*entry) (ok, pending bool))
 		wg.Go(func() { parts[p].sel, parts[p].pending = filterSeq(chunks[lo:hi], keep) })
 	}
 	wg.Wait()
-	total, pending := 0, 0
+	total := 0
+	var pending counts
 	for _, p := range parts {
 		total += len(p.sel)
-		pending += p.pending
+		pending = pending.add(p.pending)
 	}
 	out := make([]entry, 0, total)
 	for _, p := range parts {
@@ -350,15 +351,13 @@ func filterChunks(chunks [][]entry, n int, keep func(*entry) (ok, pending bool))
 	return out, pending
 }
 
-func filterSeq(chunks [][]entry, keep func(*entry) (ok, pending bool)) ([]entry, int) {
+func filterSeq(chunks [][]entry, keep func(*entry) (bool, counts)) ([]entry, counts) {
 	var out []entry
-	pending := 0
+	var pending counts
 	for _, c := range chunks {
 		for i := range c {
 			ok, p := keep(&c[i])
-			if p {
-				pending++
-			}
+			pending = pending.add(p)
 			if ok {
 				out = append(out, c[i])
 			}

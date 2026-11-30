@@ -36,6 +36,24 @@ func TestImplies(t *testing.T) {
 	testza.AssertFalse(t, implies(f(name("web", false)), f(ns)))
 }
 
+// A family binds before its first member joins (Acquire publishes the
+// member after starting the family): with no member yet, every scoped
+// metadata Record whose sort cell is pending holds the sort back.
+func TestFamilyWithoutMembersWaitsForDetails(t *testing.T) {
+	cols := realtime.NewAliasedColumnSet(1, []string{"n"}, map[string]string{"sort:n": "n"})
+	recs := map[string]*realtime.Record{}
+	for i := range 3 {
+		uid := fmt.Sprint(i)
+		recs[uid] = &realtime.Record{UID: uid, Name: uid, MetadataOnly: true, Columns: cols, Cells: []realtime.Cell{realtime.StateCell(realtime.CellPending)}}
+	}
+	s := newSorter(realtime.Sort{ColumnID: "n"})
+	f := &family{sorter: s, sortID: s.id, cur: arrivalSorter(map[string]uint64{}), scoped: map[string]*realtime.Record{}}
+	testza.AssertEqual(t, 3, f.detailsWaitIn(recs, nil))
+	f.rebuild(recs, f.arrivals(recs), nil, "test")
+	testza.AssertEqual(t, 3, f.detailsWait(nil))
+	testza.AssertTrue(t, f.provisional, "arrival order waiting for details is provisional")
+}
+
 func TestFiltersShareByNormalisedTerms(t *testing.T) {
 	f := fixture(t)
 	a := realtime.FilterTerm{Field: realtime.FilterName, Value: "web"}

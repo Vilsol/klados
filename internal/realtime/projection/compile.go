@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -99,7 +100,44 @@ type evaluator struct {
 	path          []string
 	prg           cel.Program
 	fixed         *realtime.Cell
-	logged        atomic.Uint32
+	// The top-level fields expr reads besides metadata, apiVersion and kind
+	// (its free identifiers, a path's first segment), for metadata objects
+	// (realtime.Projector.Project).
+	reads []string
+	// Reads plugin output, or belongs to a plugin's column (set by the
+	// Projector): never computed for a metadata object.
+	plugin, pluginColumn bool
+	logged               atomic.Uint32
+}
+
+// pluginsField is the identifier plugin output lives in (plugin.PluginsField).
+const pluginsField = "plugins"
+
+// setReads keeps the identifiers of idents a metadata object may lack.
+func (e *evaluator) setReads(idents []string) {
+	for _, id := range idents {
+		switch id {
+		case "metadata", "apiVersion", "kind":
+		case pluginsField:
+			e.plugin = true
+		default:
+			e.reads = append(e.reads, id)
+		}
+	}
+}
+
+// computable reports whether e can be evaluated on a metadata object that
+// holds fields besides apiVersion, kind and metadata.
+func (e *evaluator) computable(fields []string) bool {
+	if e.plugin || e.pluginColumn {
+		return false
+	}
+	for _, r := range e.reads {
+		if !slices.Contains(fields, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // compile builds the evaluator for expr. A plain dot path reads the field
@@ -121,6 +159,7 @@ func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, err
 			return nil, iss.Err()
 		}
 		ev.path = strings.Split(expr, ".")
+		ev.setReads(ev.path[:1])
 		return ev, nil
 	}
 	return c.compileCEL(ev)
@@ -131,7 +170,12 @@ func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	env, err := c.base.Extend(freeVariables(parsed)...)
+	free := freeIdentifiers(parsed)
+	opts := make([]cel.EnvOption, len(free))
+	for i, name := range free {
+		opts[i] = cel.Variable(name, cel.DynType)
+	}
+	env, err := c.base.Extend(opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +188,7 @@ func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
 		return nil, err
 	}
 	ev.prg = prg
+	ev.setReads(free)
 	return ev, nil
 }
 
@@ -154,7 +199,9 @@ func broken(gvr, id, expr string) *evaluator {
 	return &evaluator{gvr: gvr, id: id, expr: expr, fixed: &cell}
 }
 
-func freeVariables(parsed *cel.Ast) []cel.EnvOption {
+// freeIdentifiers lists the identifiers of parsed that no macro or
+// comprehension binds, sorted.
+func freeIdentifiers(parsed *cel.Ast) []string {
 	free := map[string]bool{}
 	bound := map[string]bool{}
 	ast.PreOrderVisit(ast.NavigateAST(parsed.NativeRep()), ast.NewExprVisitor(func(e ast.Expr) {
@@ -170,13 +217,14 @@ func freeVariables(parsed *cel.Ast) []cel.EnvOption {
 			}
 		}
 	}))
-	var opts []cel.EnvOption
+	var out []string
 	for name := range free {
 		if !bound[name] {
-			opts = append(opts, cel.Variable(name, cel.DynType))
+			out = append(out, name)
 		}
 	}
-	return opts
+	slices.Sort(out)
+	return out
 }
 
 // activation binds CEL identifiers to an object's top-level fields.

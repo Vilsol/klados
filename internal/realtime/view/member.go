@@ -28,16 +28,46 @@ type member struct {
 
 	// Owned by the family goroutine.
 	celCheck bool
+	// The member's own demand (View.Upgrade, or its CEL filter waiting for
+	// details): the family upgrades every Store it binds.
+	demanded atomic.Bool
 
 	// Guarded by the family lock; written only by the family goroutine.
-	built      bool
-	changed    bool
-	idx        *order
-	celPending int
-	version    uint64
-	status     realtime.Status
+	built   bool
+	changed bool
+	idx     *order
+	pend    counts
+	version uint64
+	status  realtime.Status
 
 	subs notifier
+}
+
+// pendKind says why a cell a View reads is not known yet.
+type pendKind uint8
+
+const (
+	pendNone pendKind = iota
+	// A backfill is computing it.
+	pendBackfill
+	// A metadata Record waits for details (Record.MetadataOnly).
+	pendDetails
+)
+
+// counts are a member's Records held back by pending cells.
+type counts struct {
+	// CEL cell pending for a backfill, or for details.
+	cel, celDetails int
+	// Matching Records whose sort cell is pending for details.
+	sortDetails int
+}
+
+func (c counts) add(o counts) counts {
+	return counts{c.cel + o.cel, c.celDetails + o.celDetails, c.sortDetails + o.sortDetails}
+}
+
+func (c counts) sub(o counts) counts {
+	return counts{c.cel - o.cel, c.celDetails - o.celDetails, c.sortDetails - o.sortDetails}
 }
 
 var _ realtime.View = (*member)(nil)
@@ -68,36 +98,58 @@ func (m *member) release() {
 	}
 }
 
-// matches reports whether r passes the filter, and whether it does not only
-// because its CEL cell is still being computed.
-func (m *member) matches(r *realtime.Record) (ok, pending bool) {
+// matches reports whether r passes the filter, and why it does not when only
+// its CEL cell, not known yet, keeps it out.
+func (m *member) matches(r *realtime.Record) (bool, pendKind) {
 	for i, t := range m.filter.Terms {
 		if t.Field == realtime.FilterName {
 			// FilterTerm.Matches, with the term lowered once per member.
 			if strings.Contains(strings.ToLower(r.Name), m.lowered[i]) == t.Negated {
-				return false, false
+				return false, pendNone
 			}
 		} else if !t.Matches(r) {
-			return false, false
+			return false, pendNone
 		}
 	}
 	if m.celID == "" {
-		return true, false
+		return true, pendNone
 	}
 	c, has := r.Cell(m.celID)
 	switch {
 	case !has:
-		return false, m.celCheck
+		if m.celCheck {
+			return false, pendBackfill
+		}
+		return false, pendNone
 	case c.Kind() == realtime.CellPending:
-		return false, true
+		if r.MetadataOnly {
+			return false, pendDetails
+		}
+		return false, pendBackfill
 	default:
-		return c.Kind() == realtime.CellBool && c.Bool(), false
+		return c.Kind() == realtime.CellBool && c.Bool(), pendNone
 	}
 }
 
+// check is matches with what r adds to the member's counts.
+func (m *member) check(r *realtime.Record) (bool, counts) {
+	ok, p := m.matches(r)
+	var c counts
+	switch p {
+	case pendBackfill:
+		c.cel = 1
+	case pendDetails:
+		c.celDetails = 1
+	}
+	if ok && r.MetadataOnly && m.fam.sortState(r) == pendDetails {
+		c.sortDetails = 1
+	}
+	return ok, c
+}
+
 // filterFrom builds the member's order from entries sorted by s.
-func (m *member) filterFrom(chunks [][]entry, n int, s sorter) (*order, int) {
-	sel, pending := filterChunks(chunks, n, func(e *entry) (bool, bool) { return m.matches(e.rec) })
+func (m *member) filterFrom(chunks [][]entry, n int, s sorter) (*order, counts) {
+	sel, pending := filterChunks(chunks, n, func(e *entry) (bool, counts) { return m.check(e.rec) })
 	idx := newOrder(s)
 	idx.build(sel)
 	return idx, pending
@@ -241,8 +293,12 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 
 func (m *member) Subscribe(fn func()) func() { return m.subs.subscribe(fn) }
 
-// Upgrade is a no-op: no Store this package binds waits for demand yet.
-func (m *member) Upgrade() {}
+// Upgrade makes the family upgrade every Store of its Coverage, now and on
+// every later binding.
+func (m *member) Upgrade() {
+	m.demanded.Store(true)
+	m.fam.poke()
+}
 
 // notifier calls subscribers by the package rules: only the family goroutine
 // notifies, so calls are serialised; cancel never waits and may run inside a

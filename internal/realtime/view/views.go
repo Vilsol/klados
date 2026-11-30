@@ -333,9 +333,20 @@ type family struct {
 	// settled is set once the first load completed and sorter applies;
 	// until then cur is arrival order (realtime.View). It never clears.
 	settled bool
+	// The first load completed but the sort waited for details
+	// (realtime.Settles), for the debug log.
+	waited  bool
 	nextSeq uint64
 	// The arrival order is known not to match sorter.
 	outOfOrder bool
+	// The sort waited for details on a Store that loads them on demand: the
+	// family upgrades every Store it binds from then on.
+	sortDemand bool
+	// What made the family demand details last: sort or filter; empty for
+	// View.Upgrade only.
+	demandReason string
+	// Per stores entry, Upgrade was called in this binding.
+	upgraded []bool
 
 	// Debug logging only; nil otherwise.
 	d *famDiag
@@ -343,10 +354,12 @@ type family struct {
 	// mu guards what readers see. Only the family goroutine writes it, and
 	// it reads without the lock.
 	mu          sync.RWMutex
-	scoped      map[string]*realtime.Record
-	base        *order
-	sortPending int
-	facets      facets
+	scoped map[string]*realtime.Record
+	base   *order
+	// Scoped Records whose sort cell is pending for a backfill, and for
+	// details (Record.MetadataOnly).
+	sortPending, sortDetails int
+	facets                   facets
 	// The order in use: arrival until settled, then sorter.
 	cur         sorter
 	provisional bool
@@ -498,15 +511,111 @@ func (f *family) inScope(r *realtime.Record) bool {
 	return f.qNS == nil || f.qNS[r.Namespace]
 }
 
-func (f *family) sortIsPending(r *realtime.Record) bool {
+// sortState says why r's sort cell is not known yet. Safe for concurrent use
+// while the family goroutine does not write sortCheck.
+func (f *family) sortState(r *realtime.Record) pendKind {
 	if f.sortID == "" {
-		return false
+		return pendNone
 	}
 	c, ok := r.Cell(f.sortID)
-	if !ok {
-		return f.sortCheck
+	switch {
+	case !ok:
+		if f.sortCheck {
+			return pendBackfill
+		}
+	case c.Kind() == realtime.CellPending:
+		if r.MetadataOnly {
+			return pendDetails
+		}
+		return pendBackfill
 	}
-	return c.Kind() == realtime.CellPending
+	return pendNone
+}
+
+// detailsWait counts the Records that hold the sort back (realtime.Settles):
+// matching a built member, their sort cell pending for details. Without
+// members (a new family binds before its first member joins) every scoped
+// Record counts.
+func (f *family) detailsWait(members []*member) int {
+	if len(members) == 0 {
+		return f.sortDetails
+	}
+	n := 0
+	for _, m := range members {
+		switch {
+		case !m.built || m.reqErr != nil:
+		case m.all:
+			n += f.sortDetails
+		default:
+			n += m.pend.sortDetails
+		}
+	}
+	return n
+}
+
+// detailsWaitIn is detailsWait over scoped, for a binding.
+func (f *family) detailsWaitIn(scoped map[string]*realtime.Record, members []*member) int {
+	n := 0
+	for _, r := range scoped {
+		if !r.MetadataOnly || f.sortState(r) != pendDetails {
+			continue
+		}
+		if len(members) == 0 {
+			n++
+			continue
+		}
+		for _, m := range members {
+			if m.reqErr != nil {
+				continue
+			}
+			if ok, _ := m.matches(r); ok {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// demand upgrades the bound Stores while the View's sort or a member's CEL
+// filter waits for details a Store loads on demand, and after any such
+// demand or View.Upgrade (realtime.View, "Demand").
+func (f *family) demand(members []*member) {
+	onDemand := false
+	for _, s := range f.stStatus {
+		onDemand = onDemand || s.Details.OnDemand
+	}
+	if onDemand {
+		if !f.sortDemand && f.detailsWait(members) > 0 {
+			f.sortDemand, f.demandReason = true, "sort"
+		}
+		for _, m := range members {
+			if m.built && m.pend.celDetails > 0 && !m.demanded.Load() {
+				m.demanded.Store(true)
+				f.demandReason = "filter"
+			}
+		}
+	}
+	demanded := f.sortDemand
+	for _, m := range members {
+		demanded = demanded || m.demanded.Load()
+	}
+	if !demanded {
+		return
+	}
+	n := 0
+	for i, st := range f.stores {
+		if !f.upgraded[i] {
+			f.upgraded[i] = true
+			st.Upgrade()
+			n++
+		}
+	}
+	if n > 0 && f.d != nil {
+		// View.Upgrade's callers log their own reason (button, export).
+		reason := cmp.Or(f.demandReason, "requested")
+		f.logf("rt.view.upgrade", "reason", reason, "stores", n)
+	}
 }
 
 func (f *family) step() {
@@ -572,21 +681,29 @@ func (f *family) step() {
 			s.recounts++
 		}
 	}
-	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
-		// The first load completed: Sort applies, once.
-		f.settled = true
-		f.rebuild(f.scoped, f.sorter, members, "settle")
-	}
 	var t time.Time
 	if f.d != nil {
 		t = time.Now()
 	}
+	// Before the settle check, which counts what new members match.
 	f.buildNew(members)
 	f.pendMu.Lock()
 	f.limit = max(pendingFloor, len(f.scoped)/20)
 	f.pendMu.Unlock()
 	if f.d != nil {
 		s.buildNew = time.Since(t)
+	}
+	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
+		if realtime.Settles(f.covState, f.stStatus, f.detailsWait(members)) {
+			// The first load completed: Sort applies, once.
+			f.settled = true
+			f.rebuild(f.scoped, f.sorter, members, "settle")
+		} else {
+			f.waited = true
+		}
+	}
+	f.demand(members)
+	if f.d != nil {
 		t = time.Now()
 	}
 	s.notified = f.publish(members)
@@ -615,6 +732,7 @@ func (f *family) bind(rebind bool, members []*member) {
 	if rebind {
 		f.covState = f.cov.Current()
 		f.stores = f.covState.Stores
+		f.upgraded = make([]bool, len(f.stores))
 		f.covFilter = nil
 		if f.covState.Filter != nil {
 			f.covFilter = setOf(f.covState.Filter)
@@ -645,7 +763,10 @@ func (f *family) bind(rebind bool, members []*member) {
 		}
 	}
 	f.bound = true
-	f.settled = f.settled || realtime.LoadComplete(f.covState, f.stStatus)
+	if !f.settled && realtime.LoadComplete(f.covState, f.stStatus) {
+		f.settled = realtime.Settles(f.covState, f.stStatus, f.detailsWaitIn(scoped, members))
+		f.waited = f.waited || !f.settled
+	}
 	s := f.sorter
 	if !f.settled {
 		s = f.arrivals(scoped)
@@ -708,11 +829,14 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 		}
 	}
 	entries := make([]entry, 0, len(scoped))
-	sortPending := 0
+	sortPending, sortDetails := 0, 0
 	for _, r := range scoped {
 		entries = append(entries, s.entry(r))
-		if f.sortIsPending(r) {
+		switch f.sortState(r) {
+		case pendBackfill:
 			sortPending++
+		case pendDetails:
+			sortDetails++
 		}
 	}
 	lap(&rs.collect)
@@ -725,22 +849,32 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 			f.outOfOrder = f.sortedAfter(entries[i-1].rec, entries[i].rec)
 		}
 	}
-	provisional := s.seq != nil && f.outOfOrder
 	lap(&rs.sort)
 
 	type built struct {
 		idx     *order
-		pending int
+		pending counts
 	}
 	next := map[*member]built{}
 	chunks := chunked(entries)
-	for _, m := range members {
-		if m.all || m.reqErr != nil {
-			continue
-		}
-		idx, pending := m.filterFrom(chunks, len(entries), s)
-		next[m] = built{idx, pending}
+	wait := 0
+	if len(members) == 0 {
+		wait = sortDetails
 	}
+	for _, m := range members {
+		switch {
+		case m.reqErr != nil:
+		case m.all:
+			wait += sortDetails
+		default:
+			idx, pending := m.filterFrom(chunks, len(entries), s)
+			next[m] = built{idx, pending}
+			wait += pending.sortDetails
+		}
+	}
+	// A sort cell pending for details is not a value yet: arrival order
+	// waiting for it is provisional whatever the order (WindowResult).
+	provisional := s.seq != nil && (f.outOfOrder || wait > 0)
 	lap(&rs.filter)
 
 	f.mu.RLock()
@@ -755,7 +889,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	f.mu.Lock()
 	oldBase := f.base
 	flipped := provisional != f.provisional
-	f.scoped, f.base, f.sortPending = scoped, base, sortPending
+	f.scoped, f.base, f.sortPending, f.sortDetails = scoped, base, sortPending, sortDetails
 	f.cur, f.provisional = s, provisional
 	f.facets.tables = tables
 	for _, m := range members {
@@ -767,15 +901,15 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 		default:
 			b := next[m]
 			m.changed = m.changed || !m.built || flipped || !sameRecords(m.idx, b.idx)
-			m.idx, m.celPending = b.idx, b.pending
+			m.idx, m.pend = b.idx, b.pending
 		}
 		m.built = true
 	}
 	f.mu.Unlock()
 	if f.d != nil {
 		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", len(keys),
-			"provisional", provisional, "settled", f.settled,
-			"sort_pending", sortPending, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
+			"provisional", provisional, "settled", f.settled, "waited_for_details", f.waited,
+			"sort_pending", sortPending, "sort_details", sortDetails, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
 			"filter_ms", realtime.Ms(rs.filter), "facets_ms", realtime.Ms(rs.facetTime), "total_ms", realtime.Ms(time.Since(t0)))
 	}
 }
@@ -848,9 +982,7 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 	var oe, ne entry
 	if old != nil {
 		oe = f.cur.entry(old)
-		if f.sortIsPending(old) {
-			f.sortPending--
-		}
+		f.countSort(old, -1)
 	}
 	if nw != nil {
 		if f.cur.seq != nil {
@@ -858,9 +990,7 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 		}
 		ne = f.cur.entry(nw)
 		f.scoped[nw.UID] = nw
-		if f.sortIsPending(nw) {
-			f.sortPending++
-		}
+		f.countSort(nw, 1)
 	} else {
 		delete(f.scoped, old.UID)
 	}
@@ -869,12 +999,6 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 	if nw == nil && f.cur.seq != nil {
 		delete(f.cur.seq, old.UID)
 	}
-	if provisional := f.cur.seq != nil && f.outOfOrder; provisional != f.provisional {
-		f.provisional = provisional
-		for _, m := range members {
-			m.changed = m.changed || m.built
-		}
-	}
 	f.facets.update(old, nw)
 	for _, m := range members {
 		switch {
@@ -882,18 +1006,29 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 		case m.all:
 			m.changed = true
 		default:
-			om, op := false, false
+			om, nm := false, false
+			var oc, nc counts
 			if old != nil {
-				om, op = m.matches(old)
+				om, oc = m.check(old)
 			}
-			nm, np := false, false
 			if nw != nil {
-				nm, np = m.matches(nw)
+				nm, nc = m.check(nw)
 			}
-			m.celPending += btoi(np) - btoi(op)
+			m.pend = m.pend.add(nc).sub(oc)
 			moveIn(m.idx, om, nm, same, &oe, ne)
 			m.changed = m.changed || om || nm
 		}
+	}
+	f.syncProvisional(members)
+}
+
+// countSort adds d to the count r's sort cell is pending in.
+func (f *family) countSort(r *realtime.Record, d int) {
+	switch f.sortState(r) {
+	case pendBackfill:
+		f.sortPending += d
+	case pendDetails:
+		f.sortDetails += d
 	}
 }
 
@@ -932,25 +1067,27 @@ func moveIn(o *order, hadOld, hasNew, same bool, oe *entry, ne entry) {
 // recount redoes the pending counts after the Projector gained or lost a
 // derived id that Records may still lack.
 func (f *family) recount(members []*member) {
-	sortPending := 0
-	cel := map[*member]int{}
+	sortPending, sortDetails := 0, 0
+	pend := map[*member]counts{}
 	for _, r := range f.scoped {
-		if f.sortIsPending(r) {
+		switch f.sortState(r) {
+		case pendBackfill:
 			sortPending++
+		case pendDetails:
+			sortDetails++
 		}
 		for _, m := range members {
 			if m.built && m.celID != "" && m.reqErr == nil {
-				if _, p := m.matches(r); p {
-					cel[m]++
-				}
+				_, c := m.check(r)
+				pend[m] = pend[m].add(c)
 			}
 		}
 	}
 	f.mu.Lock()
-	f.sortPending = sortPending
+	f.sortPending, f.sortDetails = sortPending, sortDetails
 	for _, m := range members {
 		if m.built && m.celID != "" && m.reqErr == nil {
-			m.celPending = cel[m]
+			m.pend = pend[m]
 		}
 	}
 	f.mu.Unlock()
@@ -981,11 +1118,24 @@ func (f *family) buildNew(members []*member) {
 		}
 		idx, pending := m.filterFrom(parent.blocks, parent.Len(), f.cur)
 		f.mu.Lock()
-		m.idx, m.celPending, m.built, m.changed = idx, pending, true, true
+		m.idx, m.pend, m.built, m.changed = idx, pending, true, true
+		f.syncProvisional(members)
 		f.mu.Unlock()
 		if f.d != nil {
 			f.logf("rt.view.member.build", "member", m.key, "rows", idx.Len(), "scanned", parent.Len(), "from_base", parent == f.base,
-				"cel_pending", pending, "build_ms", realtime.Ms(time.Since(t)))
+				"cel_pending", pending.cel, "cel_details", pending.celDetails, "sort_details", pending.sortDetails,
+				"build_ms", realtime.Ms(time.Since(t)))
+		}
+	}
+}
+
+// syncProvisional updates provisional after counts or the arrival order
+// changed outside a rebuild. f.mu held.
+func (f *family) syncProvisional(members []*member) {
+	if provisional := f.cur.seq != nil && (f.outOfOrder || f.detailsWait(members) > 0); provisional != f.provisional {
+		f.provisional = provisional
+		for _, m := range members {
+			m.changed = m.changed || m.built
 		}
 	}
 }
@@ -1021,13 +1171,14 @@ func (f *family) publish(members []*member) int {
 		}
 	}
 	worst.Loaded, worst.Expected = realtime.LoadProgress(f.stStatus, f.stLast)
+	worst.Details = realtime.DetailsProgress(f.stStatus)
 	now := time.Now()
 	var notify []*member
 	f.mu.Lock()
 	for _, m := range members {
 		st := f.statusOf(m, worst)
 		changed := st.State != m.status.State || st.Message != m.status.Message || st.Synced != m.status.Synced ||
-			st.Loaded != m.status.Loaded || st.Expected != m.status.Expected
+			st.Loaded != m.status.Loaded || st.Expected != m.status.Expected || st.Details != m.status.Details
 		if changed {
 			if st.State != m.status.State || m.status.Since.IsZero() {
 				st.Since = now
@@ -1061,10 +1212,14 @@ func (f *family) statusOf(m *member, worst realtime.Status) realtime.Status {
 	}
 	st := worst
 	if st.State == realtime.StateLive && f.covState.Partial != "" {
-		st = realtime.Status{State: realtime.StatePartial, Message: f.covState.Partial}
+		st = realtime.Status{State: realtime.StatePartial, Message: f.covState.Partial, Details: worst.Details}
 	}
-	if pending := f.sortPending + m.celPending; pending > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
-		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending)}
+	settledState := st.State == realtime.StateLive || st.State == realtime.StatePartial
+	if pending := f.sortPending + m.pend.cel; pending > 0 && settledState {
+		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending), Details: worst.Details}
+	} else if m.pend.celDetails > 0 && settledState {
+		d := worst.Details
+		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("Filter waits for details: %d of %d", d.Loaded, d.Loaded+d.Pending), Details: d}
 	}
 	return st
 }
