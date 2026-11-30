@@ -67,6 +67,10 @@ type Store struct {
 	srcOn  bool
 	active map[*step]struct{}
 	runs   sync.WaitGroup
+	// relistMu serialises relists (restartSource) end to end: two of them
+	// overlapping would start two runs of one step. The committer never
+	// takes it.
+	relistMu sync.Mutex
 
 	rowsOnly      atomic.Bool
 	relistPending atomic.Bool
@@ -793,6 +797,8 @@ func (st *Store) sourceRunning() bool {
 // restartSource relists: every running step's Source is replaced, and each
 // step's next snapshot reconciles its entries.
 func (st *Store) restartSource() {
+	st.relistMu.Lock()
+	defer st.relistMu.Unlock()
 	st.runMu.Lock()
 	var steps []*step
 	var dones []chan struct{}

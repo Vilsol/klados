@@ -783,6 +783,11 @@ func (st *Store) runStep(s *step) error {
 		s.cancel, s.done, s.src = nil, nil, false
 		return err
 	}
+	// A run still recorded on the step is stopped here, never orphaned: its
+	// cancel would be lost with the new one, and shutdown waits for every run.
+	if s.cancel != nil {
+		s.cancel()
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
 	gen := s.gen.Add(1)
