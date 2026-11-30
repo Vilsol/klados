@@ -167,19 +167,20 @@ func (p *Plans) Refresh(settings config.LoadingSettings) {
 	}
 
 	p.mu.Lock()
-	old, oldKinds := p.settings, p.kinds
+	// Compared before the swap: once fresh is p.kinds, Plan adds to it.
+	all := config.LoadingSettings{Global: p.settings.Global}.For("") != config.LoadingSettings{Global: settings.Global}.For("")
+	for gvr, k := range fresh {
+		if prev, ok := p.kinds[gvr]; ok && !prev.equal(k) {
+			all = true
+		}
+	}
+	old := p.settings
 	p.settings, p.kinds = settings, fresh
 	p.gen++
 	ids := slices.Sorted(maps.Keys(p.subs))
 	p.mu.Unlock()
 
 	var changed []string
-	all := config.LoadingSettings{Global: old.Global}.For("") != config.LoadingSettings{Global: settings.Global}.For("")
-	for gvr, k := range fresh {
-		if prev, ok := oldKinds[gvr]; ok && !prev.equal(k) {
-			all = true
-		}
-	}
 	if all {
 		changed = []string{""}
 	} else {

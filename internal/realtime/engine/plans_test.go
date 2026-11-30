@@ -3,6 +3,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -260,4 +261,27 @@ func TestPlansCallbackMayCancelAndReadPlans(t *testing.T) {
 	plans.Refresh(config.LoadingSettings{})
 	testza.AssertEqual(t, 1, calls)
 	testza.AssertEqual(t, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways), seen)
+}
+
+// Plan may run while Refresh compares the kinds it reread (run with -race).
+func TestPlansRefreshWhilePlanning(t *testing.T) {
+	plans := engine.NewPlans(context.Background(), builtinDescriptors().get, isVirtual, config.LoadingSettings{})
+	plans.Plan("c", "core.v1.pods")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			plans.Plan("c", fmt.Sprintf("example.com.v1.kind%d", i%50))
+		}
+	})
+	for i := range 200 {
+		plans.Refresh(global(on(i%2 == 0), ""))
+	}
+	close(stop)
+	wg.Wait()
 }

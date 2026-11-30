@@ -4,10 +4,12 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
@@ -83,16 +85,31 @@ func TestRealtimePlansFollowPluginsLoaded(t *testing.T) {
 	hub, _, deps := bootstrapDeps(t)
 	plans := deps.Realtime.Plans
 	const gvr = "example.com.v1.widgets"
-	testza.AssertTrue(t, plans.Plan("c", gvr).IsDefault())
+	register := func(fidelity string) {
+		testza.AssertNoError(t, deps.Resource.Registry().Register(&resource.Descriptor{
+			Group: "example.com", Version: "v1", Resource: "widgets", Columns: resource.FallbackColumns,
+			LoadPlan: &resource.LoadPlanSpec{Steps: []resource.LoadStepSpec{{Fidelity: fidelity}}},
+		}))
+	}
+	fidelity := func() realtime.Fidelity { return plans.Plan("c", gvr).Steps[0].Fidelity }
+	testza.AssertEqual(t, realtime.FidelityFull, fidelity())
+
+	// The plugin service's own plugins:loaded at startup may still be on its
+	// way; it refreshes once. Plans are cached, so a descriptor change shows
+	// only after a refresh: wait until one stays unseen.
+	want := "metadata"
+	for range 3 {
+		register(want)
+		time.Sleep(300 * time.Millisecond)
+		if (fidelity() == realtime.FidelityMetadata) != (want == "metadata") {
+			break
+		}
+		want = map[string]string{"metadata": "full", "full": "metadata"}[want]
+	}
 	changed := &contexts{}
 	defer plans.OnChange(changed.add)()
-
-	testza.AssertNoError(t, deps.Resource.Registry().Register(&resource.Descriptor{
-		Group: "example.com", Version: "v1", Resource: "widgets", Columns: resource.FallbackColumns,
-		LoadPlan: &resource.LoadPlanSpec{Steps: []resource.LoadStepSpec{{Fidelity: "metadata"}}},
-	}))
-	testza.AssertTrue(t, plans.Plan("c", gvr).IsDefault(), "plans are cached until a refresh")
+	before := fidelity()
 	hub.Emit("plugins:loaded", nil)
-	realtimetest.Eventually(t, "the new plan", func() bool { return !plans.Plan("c", gvr).IsDefault() })
+	realtimetest.Eventually(t, "the new plan", func() bool { return fidelity() != before })
 	realtimetest.Eventually(t, "every context announced", func() bool { return changed.has("") })
 }
