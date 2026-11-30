@@ -640,7 +640,7 @@ func (t *tx) recordTomb(uid, rv string) {
 	if cur, ok := st.tombs[uid]; ok && cur.rv >= v {
 		return
 	}
-	st.tombs[uid] = tombstone{rv: v, at: time.Now()}
+	st.tombs[uid] = tombstone{rv: v, at: t.time()}
 	t.armNextTomb()
 }
 
@@ -656,15 +656,20 @@ func (st *Store) armTombTimer(d time.Duration) {
 	st.tombGen++
 	gen := st.tombGen
 	st.tombTimer = time.AfterFunc(d, func() {
-		st.barrier(func(t *tx) {
-			if st.tombGen != gen {
-				return
-			}
-			st.tombTimer = nil
-			t.pruneAllTombs()
-			t.armNextTomb()
-		})
+		st.barrier(func(t *tx) { t.tombTimerFired(gen) })
 	})
+}
+
+// tombTimerFired prunes the tombstones that expired and arms the timer for
+// the next one.
+func (t *tx) tombTimerFired(gen uint64) {
+	st := t.st
+	if st.tombGen != gen {
+		return
+	}
+	st.tombTimer = nil
+	t.pruneAllTombs()
+	t.armNextTomb()
 }
 
 // armNextTomb arms the tomb timer for the next tombstone whose RetireTimeout
@@ -676,7 +681,7 @@ func (t *tx) armNextTomb() {
 	if st.tombTimer != nil {
 		return
 	}
-	now, timeout := time.Now(), st.retireTimeout()
+	now, timeout := t.time(), st.retireTimeout()
 	var next time.Time
 	for _, tb := range st.tombs {
 		if at := tb.at.Add(timeout); at.After(now) && (next.IsZero() || at.Before(next)) {
@@ -706,7 +711,7 @@ func (t *tx) pruneTomb(uid string) {
 		// below it still lists: a list may deliver an object's state from
 		// before its delete however long it runs (a step watching delivers
 		// in resourceVersion order, so its lag stays short).
-		expired := time.Since(tb.at) >= st.retireTimeout()
+		expired := t.time().Sub(tb.at) >= st.retireTimeout()
 		for _, s := range st.runningSteps() {
 			if s.watermark < tb.rv && (!expired || s.listing.Load()) {
 				return

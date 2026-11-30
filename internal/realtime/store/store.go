@@ -101,7 +101,9 @@ type Store struct {
 	tombs       map[string]tombstone
 	tombTimer   *time.Timer
 	// Tells a fired tomb timer from the one armed after it.
-	tombGen      uint64
+	tombGen uint64
+	// The clock of the tombstone rules (tests replace it).
+	now          func() time.Time
 	held         int64
 	nextSeq      uint64
 	firstLoaded  bool
@@ -195,6 +197,7 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		status:    realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
 		listeners: map[int]*listener{},
 		srcOn:     true,
+		now:       time.Now,
 		active:    map[*step]struct{}{},
 		intern:    newInterner(),
 	}
@@ -382,6 +385,14 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
 }
 
+// time is the clock of the tombstone rules, read once per pass.
+func (t *tx) time() time.Time {
+	if t.clock.IsZero() {
+		t.clock = t.st.now()
+	}
+	return t.clock
+}
+
 // tx is one pass of the committer, applied under mu. Its changes join the
 // Store's open batch; statuses and finalised batches go to the ready queue.
 type tx struct {
@@ -390,6 +401,10 @@ type tx struct {
 	delta int64
 	// For the debug log.
 	changes, unchanged int
+	// The pass's one reading of the clock: the tombstone rules decide
+	// against a single instant, or a tombstone expiring between the timer's
+	// prune and its re-arm would get neither.
+	clock time.Time
 }
 
 // change publishes and accounts a change of a single-mode Store, whose
