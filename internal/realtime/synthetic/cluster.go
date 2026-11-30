@@ -97,15 +97,18 @@ type Config struct {
 	// "0" is served from the watch cache at once), BytesPerSecond throttles
 	// every response body (0: unthrottled), and Gzip compresses list
 	// responses above 128 KB for clients that accept it, as an API server
-	// does.
-	TTFB           time.Duration
-	BytesPerSecond int
-	Gzip           bool
+	// does. LinkBytesPerSecond is one link every response body shares (0:
+	// none), so a small request made during a big download waits for its
+	// share instead of arriving at once.
+	TTFB               time.Duration
+	BytesPerSecond     int
+	LinkBytesPerSecond int
+	Gzip               bool
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
 // deployments, configmaps, events, nodes, namespaces, churn, history,
-// ttfb_ms, bytes_per_s. Kinds not named default to sizes derived from pods.
+// ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods.
 // Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
 	cfg := Config{Count: map[string]int{}, Gzip: true}
@@ -133,6 +136,8 @@ func ParseSpec(spec string) (Config, error) {
 			cfg.TTFB = time.Duration(n) * time.Millisecond
 		case "bytes_per_s":
 			cfg.BytesPerSecond = n
+		case "link_bytes_per_s":
+			cfg.LinkBytesPerSecond = n
 		default:
 			gvr, ok := gvrs[key]
 			if !ok {
@@ -172,6 +177,9 @@ func (c Config) String() string {
 	}
 	if c.BytesPerSecond > 0 {
 		parts = append(parts, fmt.Sprintf("bytes_per_s=%d", c.BytesPerSecond))
+	}
+	if c.LinkBytesPerSecond > 0 {
+		parts = append(parts, fmt.Sprintf("link_bytes_per_s=%d", c.LinkBytesPerSecond))
 	}
 	return strings.Join(parts, ",")
 }
