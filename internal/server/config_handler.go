@@ -59,11 +59,19 @@ func (h *ConfigHandler) SetRealtimeLoading(ctx context.Context, req *kladosv1.Co
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	}
-	if l.FullSweep != "" && !config.IsFullSweep(l.FullSweep) {
-		err := fmt.Errorf("fullSweep must be %q, %q or %q, not %q", config.FullSweepAlways, config.FullSweepOnDemand, config.FullSweepAuto, l.FullSweep)
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	if err := checkLoading(&l); err != nil {
+		return nil, err
 	}
 	return emptyResponse(h.svc.SetRealtimeLoading(l))
+}
+
+// checkLoading refuses a fullSweep that is neither empty nor known.
+func checkLoading(l *config.LoadingConfig) error {
+	if l == nil || l.FullSweep == "" || config.IsFullSweep(l.FullSweep) {
+		return nil
+	}
+	err := fmt.Errorf("fullSweep must be %q, %q or %q, not %q", config.FullSweepAlways, config.FullSweepOnDemand, config.FullSweepAuto, l.FullSweep)
+	return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 }
 
 func (h *ConfigHandler) SetCompactRows(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
@@ -133,6 +141,11 @@ func (h *ConfigHandler) SetClusterPrefs(ctx context.Context, req *kladosv1.Confi
 	if len(req.GetPrefsJson()) > 0 {
 		if err := json.Unmarshal(req.GetPrefsJson(), &prefs); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	}
+	if prefs != nil && prefs.Realtime != nil {
+		if err := checkLoading(prefs.Realtime.Loading); err != nil {
+			return nil, err
 		}
 	}
 	return emptyResponse(h.svc.SetClusterPrefs(req.GetContext(), prefs))

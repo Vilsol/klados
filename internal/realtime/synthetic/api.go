@@ -179,7 +179,7 @@ func (q query) labelsMatch(rendered []byte) bool {
 // withSelector is q with the terms of an options' field selector ANDed in
 // (the selector of a load plan's step).
 func (q query) withSelector(fieldSelector string) (query, error) {
-	extra, err := parseSelector(fieldSelector)
+	extra, err := parseSelector(q.kind, fieldSelector)
 	if err != nil {
 		return query{}, apierrors.NewBadRequest(err.Error())
 	}

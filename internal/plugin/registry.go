@@ -163,6 +163,13 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			return fmt.Errorf("plugin %q descriptor %s: %w", name, d.GVR(), err)
 		}
 	}
+	// A plan is data: a wrong one costs the plugin its plan, not its kinds.
+	for _, d := range p.Descriptors {
+		if _, err := d.LoadPlan.Plan(); err != nil {
+			slox.Warn(r.ctx, "ignoring an invalid load plan", "plugin", name, "gvr", d.GVR(), "error", err)
+			d.LoadPlan = nil
+		}
+	}
 	var listColumns []ListColumnEntry
 	if p.Manifest.Extensions != nil {
 		seen := map[string]bool{}

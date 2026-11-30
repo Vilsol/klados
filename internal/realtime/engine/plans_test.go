@@ -3,6 +3,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -152,10 +153,19 @@ func TestPlansIgnoreAnInvalidPlanAndLogItOnce(t *testing.T) {
 	for range 3 {
 		testza.AssertEqual(t, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways), plans.Plan("c", "example.com.v1.widgets"),
 			"the default steps, and the settings still apply")
+		// A plugin reload hands out a new descriptor with an equal plan.
+		again := *bad
+		descs.set("example.com.v1.widgets", &resource.Descriptor{Group: "example.com", Version: "v1", Resource: "widgets", LoadPlan: &again})
 		plans.Refresh(global(on(true), ""))
 	}
 	testza.AssertEqual(t, 1, strings.Count(logs.String(), "invalid load plan"), logs.String())
 	testza.AssertContains(t, logs.String(), "example.com.v1.widgets")
+
+	worse := &resource.LoadPlanSpec{Steps: []resource.LoadStepSpec{{Fidelity: "partial"}}}
+	descs.set("example.com.v1.widgets", &resource.Descriptor{Group: "example.com", Version: "v1", Resource: "widgets", LoadPlan: worse})
+	plans.Refresh(global(on(true), ""))
+	plans.Plan("c", "example.com.v1.widgets")
+	testza.AssertEqual(t, 2, strings.Count(logs.String(), "invalid load plan"), "a different fault is logged again")
 }
 
 func TestPlansReadDescriptorsOncePerRefresh(t *testing.T) {
@@ -251,4 +261,27 @@ func TestPlansCallbackMayCancelAndReadPlans(t *testing.T) {
 	plans.Refresh(config.LoadingSettings{})
 	testza.AssertEqual(t, 1, calls)
 	testza.AssertEqual(t, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways), seen)
+}
+
+// Plan may run while Refresh compares the kinds it reread (run with -race).
+func TestPlansRefreshWhilePlanning(t *testing.T) {
+	plans := engine.NewPlans(context.Background(), builtinDescriptors().get, isVirtual, config.LoadingSettings{})
+	plans.Plan("c", "core.v1.pods")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			plans.Plan("c", fmt.Sprintf("example.com.v1.kind%d", i%50))
+		}
+	})
+	for i := range 200 {
+		plans.Refresh(global(on(i%2 == 0), ""))
+	}
+	close(stop)
+	wg.Wait()
 }

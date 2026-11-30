@@ -103,6 +103,19 @@ func TestLoadingRoundTripsUnderItsJSONNames(t *testing.T) {
 	testza.AssertEqual(t, s, again.LoadingSettings())
 }
 
+// A stored value the setters now refuse still loads, and inherits.
+func TestStoredUnknownFullSweepLoadsAndInherits(t *testing.T) {
+	cfg := tempConfig(t)
+	testza.AssertNoError(t, os.WriteFile(cfg.path, []byte(`{
+		"realtime": {"loading": {"fullSweep": "onDemand"}},
+		"clusters": {"prod": {"realtime": {"loading": {"metadataFirst": true, "fullSweep": "sometimes"}}}}
+	}`), 0o644))
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, json.Unmarshal(data, cfg))
+	testza.AssertEqual(t, ResolvedLoading{MetadataFirst: true, FullSweep: FullSweepOnDemand}, cfg.LoadingSettings().For("prod"))
+}
+
 // A config file written before load plans loads with the defaults.
 func TestConfigWithoutLoadingFieldsLoads(t *testing.T) {
 	cfg := tempConfig(t)
