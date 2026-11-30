@@ -12,6 +12,8 @@ import (
 	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -98,6 +100,33 @@ func TestPlansPrecedence(t *testing.T) {
 			testza.AssertNoError(t, realtime.ValidatePlan(got))
 		})
 	}
+}
+
+// Rule 2 of section 22.3, through the descriptor merge the app uses: a
+// plugin's loadPlan counts only for a kind without a built-in descriptor.
+func TestPlansTakePluginPlansOnlyForTheirOwnKinds(t *testing.T) {
+	descReg, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	for _, d := range resource.BuiltinDescriptors() {
+		c := *d
+		testza.AssertNoError(t, descReg.Register(&c))
+	}
+	metadataOnly := &resource.LoadPlanSpec{Steps: []resource.LoadStepSpec{{Fidelity: "metadata"}}}
+	reg := plugin.NewRegistry(t.Context())
+	testza.AssertNoError(t, reg.Register(&plugin.LoadedPlugin{
+		Manifest: &types.ManifestV1Json{Name: "p"},
+		Descriptors: []*resource.Descriptor{
+			{Group: "", Version: "v1", Resource: "pods", Columns: resource.FallbackColumns, LoadPlan: metadataOnly},
+			{Group: "example.com", Version: "v1", Resource: "widgets", Columns: resource.FallbackColumns, LoadPlan: metadataOnly},
+		},
+	}, descReg))
+	merged := func(gvr string) *resource.Descriptor {
+		d, _ := descReg.Get(gvr)
+		return reg.MergeDescriptor(gvr, d)
+	}
+	plans := engine.NewPlans(context.Background(), merged, isVirtual, config.LoadingSettings{})
+	testza.AssertEqual(t, realtime.DefaultPlan(), plans.Plan("c", "core.v1.pods"))
+	testza.AssertEqual(t, realtime.LoadPlan{Steps: []realtime.LoadStep{{Fidelity: realtime.FidelityMetadata}}}, plans.Plan("c", "example.com.v1.widgets"))
 }
 
 func TestPlansGiveNoFirstSweepWithoutAFullStep(t *testing.T) {
