@@ -88,6 +88,8 @@ type refStore struct {
 	lastVer map[string]uint64
 	byName  map[nsName]string
 	tombs   map[string]string
+	// When each tombstone was recorded (or raised), for its expiry.
+	tombAt map[string]time.Time
 
 	status realtime.Status
 	seq    uint64
@@ -103,6 +105,7 @@ func newRefStore(parent *RefStores, key realtime.SourceKey) *refStore {
 		lastVer: map[string]uint64{},
 		byName:  map[nsName]string{},
 		tombs:   map[string]string{},
+		tombAt:  map[string]time.Time{},
 		status:  realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
 	}
 }
@@ -153,6 +156,7 @@ func (st *refStore) restartLocked(plan realtime.LoadPlan) {
 	st.frozen, st.frozenTime = nil, nil
 	clear(st.entries)
 	clear(st.tombs)
+	clear(st.tombAt)
 	st.restarts++
 	st.firstLoaded, st.autoDecided, st.autoOnDemand = false, false, false
 	st.beginLocked(plan)
@@ -366,7 +370,7 @@ func (st *refStore) pruneTombsLocked() {
 		if len(st.entries[uid]) > 0 {
 			continue
 		}
-		drop := st.singleStep()
+		drop := st.singleStep() || time.Since(st.tombAt[uid]) >= st.retireTimeout()
 		if !drop {
 			drop = true
 			for _, s := range st.allSteps() {
@@ -377,8 +381,32 @@ func (st *refStore) pruneTombsLocked() {
 		}
 		if drop {
 			delete(st.tombs, uid)
+			delete(st.tombAt, uid)
 		}
 	}
+}
+
+func (st *refStore) retireTimeout() time.Duration {
+	if t := st.parent.deps.RetireTimeout; t != 0 {
+		return t
+	}
+	return realtime.RetireTimeout
+}
+
+// tomb records a tombstone of uid at rv and settles the Store again once it
+// may expire. Callers hold mu.
+func (st *refStore) tomb(uid, rv string) {
+	if _, err := strconv.ParseUint(rv, 10, 64); err != nil {
+		return
+	}
+	if cur := st.tombs[uid]; cur == "" || realtime.CompareResourceVersions(rv, cur) > 0 {
+		st.tombs[uid], st.tombAt[uid] = rv, time.Now()
+	}
+	time.AfterFunc(st.retireTimeout(), func() {
+		st.commitMu.Lock()
+		defer st.commitMu.Unlock()
+		st.flush(map[string]bool{uid: true})
+	})
 }
 
 func (st *refStore) Key() realtime.SourceKey { return st.key }
@@ -551,9 +579,7 @@ func (st *refStore) settleUID(uid string) []realtime.Change {
 			if !incomingWins {
 				loser, survivor = uid, oe.rec.ResourceVersion
 			}
-			if _, err := strconv.ParseUint(survivor, 10, 64); err == nil {
-				st.tombs[loser] = maxRV(st.tombs[loser], survivor)
-			}
+			st.tomb(loser, survivor)
 			delete(st.entries, loser)
 			if lv := st.visible[loser]; lv != nil {
 				changes = append(changes, realtime.Change{Old: lv})
@@ -594,13 +620,6 @@ func (st *refStore) settleUID(uid string) []realtime.Change {
 		st.byName[nsName{rec.Namespace, rec.Name}] = uid
 	}
 	return append(changes, realtime.Change{Old: old, New: rec})
-}
-
-func maxRV(a, b string) string {
-	if a == "" || realtime.CompareResourceVersions(b, a) > 0 {
-		return b
-	}
-	return a
 }
 
 // computeStatusLocked applies the Status rules of the package comment.
@@ -816,9 +835,7 @@ func (k *refSink) Delete(uid, resourceVersion string) {
 			delete(s.seen, uid)
 		}
 		s.advance(resourceVersion)
-		if _, err := strconv.ParseUint(resourceVersion, 10, 64); err == nil {
-			k.st.tombs[uid] = maxRV(k.st.tombs[uid], resourceVersion)
-		}
+		k.st.tomb(uid, resourceVersion)
 		delete(k.st.entries[uid], s)
 		return map[string]bool{uid: true}
 	})

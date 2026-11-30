@@ -39,7 +39,7 @@ func (s *sink) BeginReplace() {
 		return
 	}
 	s.open = true
-	s.seen = make(map[string]struct{}, max(64, s.st.Len()))
+	s.seen = make(map[string]struct{}, max(64, s.st.stepLen(s.step)))
 	if d := s.st.d; d != nil {
 		s.skipped = 0
 		d.beginLoad(s.step.load)
@@ -191,4 +191,14 @@ func (st *Store) entry(s *step, uid string) *realtime.Record {
 		return st.byUID[uid]
 	}
 	return s.entries[uid]
+}
+
+// stepLen is how many entries s holds: the Store's Records in single mode.
+func (st *Store) stepLen(s *step) int {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if s.entries == nil {
+		return len(st.byUID)
+	}
+	return len(s.entries)
 }
