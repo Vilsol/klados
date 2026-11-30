@@ -1532,6 +1532,16 @@ Session: the new `ViewStatus` fields, `LoadDetails`, metadata fidelity on `Objec
 
 These change the design; nothing here assumes the answers.
 
+**Answered by the owner on 2026-11-30 ("all as recommended"); each answer is the recommendation put to them:**
+
+- **Q1:** yes, Helm release Secrets are loaded as metadata only.
+- **Q2:** the Keys column shows 1 for Helm release Secrets by convention; the drawer shows the real value.
+- **Q3:** demand for `fullSweep: onDemand` is the "Load details" button, sorting or filtering by a detail column, and export. Opening the drawer is not demand; it fetches the one object.
+- **Q4:** add `auto` as a third value the user can choose (the engine skips the full sweep by itself on very large kinds). It is not the default; the default stays "always".
+- **Q5:** the Helm releases view is left as it is in this step.
+- **Q6:** metadata first is off by default, a setting with a global default and a per-cluster override; Events opt out.
+- **Q7:** yes, plugin `k8s.watch` events may carry a `partial` flag (additive SDK change).
+
 - **Q1.** Do you confirm Helm release Secrets as metadata only (22.10), rather than your original two full steps (non-Helm first, then Helm)? With two full steps the Helm payloads are still downloaded, just later.
 - **Q2.** Is the Keys convention for Helm release Secrets (a constant 1, the drawer shows the truth) acceptable, or should that hidden column be blank for them instead?
 - **Q3.** Does "demand" for `fullSweep: onDemand` match what you meant (the "Load details" button, sorting or filtering by a detail column, export), and should opening the drawer stay out of it?
