@@ -442,6 +442,13 @@ message Row {
   uint64 version = 5;
   // One per ViewQuery.column_ids entry, in that order.
   repeated Cell cells = 6;
+  // Feature "load_details": METADATA when the row's Record is metadata only
+  // (a metadata-first sweep, a final metadata step), so the client can tell
+  // its CELL_STATE_PENDING cells wait for details rather than for a plugin
+  // enricher or a backfill; UNSPECIFIED otherwise, so full rows cost no
+  // bytes. The upgrade to full changes version, which resends the row.
+  // Older servers never set it.
+  ObjectFidelity fidelity = 7;
 }
 
 // A computed value. No oneof set means null: the expression has no value for

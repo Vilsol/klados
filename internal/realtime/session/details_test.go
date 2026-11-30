@@ -47,6 +47,33 @@ func TestViewStatusCarriesDetails(t *testing.T) {
 	testza.AssertEqual(t, "list refused", st.GetDetailsMessage())
 }
 
+// A metadata-only Record's row says so; full rows leave the field unset. The
+// upgrade to full is a new version, so the row is resent without the flag.
+func TestRowsCarryMetadataFidelity(t *testing.T) {
+	views := realtimetest.NewViews()
+	view := views.View("pods")
+	rs := recs(2, 1)
+	rs[0].MetadataOnly = true
+	view.Set(rs...)
+	c := dial(t, realtime.Backend{Views: views}, testConfig())
+	c.hello(0)
+	c.send(openView(1, "pods", 0, 10))
+	ws := c.next().GetWindowState()
+	testza.AssertLen(t, ws.GetRows(), 2)
+	testza.AssertEqual(t, kladosv1.ObjectFidelity_OBJECT_FIDELITY_METADATA, ws.GetRows()[0].GetFidelity())
+	testza.AssertEqual(t, kladosv1.ObjectFidelity_OBJECT_FIDELITY_UNSPECIFIED, ws.GetRows()[1].GetFidelity())
+	c.next()
+	c.ack()
+
+	full := recs(2, 1)
+	full[0].Version = 2
+	view.Set(full...)
+	ws = c.next().GetWindowState()
+	testza.AssertLen(t, ws.GetRows(), 1, "only the upgraded row is resent")
+	testza.AssertEqual(t, "uid-000", ws.GetRows()[0].GetUid())
+	testza.AssertEqual(t, kladosv1.ObjectFidelity_OBJECT_FIDELITY_UNSPECIFIED, ws.GetRows()[0].GetFidelity())
+}
+
 func TestLoadDetailsUpgradesTheView(t *testing.T) {
 	views := realtimetest.NewViews()
 	view := views.View("pods")
