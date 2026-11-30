@@ -361,6 +361,9 @@ func (t *tx) retired() {
 		st.frozenTimer = nil
 	}
 	t.pruneAllTombs()
+	// The first sweep's memory is free now: a Store the overlap made
+	// rows-only may get its objects back.
+	t.after = append(t.after, st.parent.kickBudget)
 	if d := st.d; d != nil {
 		dropped, kept, expired, ms := st.retireDropped, st.retireKept, st.retireExpired, realtime.Ms(time.Since(st.stepsStarted))
 		t.after = append(t.after, func() {

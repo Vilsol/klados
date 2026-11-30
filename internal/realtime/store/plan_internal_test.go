@@ -74,6 +74,32 @@ func TestPendingReachingZeroIsPublishedAtOnce(t *testing.T) {
 	}
 }
 
+// Retirement frees the first sweep's memory and kicks the budget, so a Store
+// the overlap made rows-only gets its objects back when they fit.
+func TestRetirementKicksTheBudget(t *testing.T) {
+	l := newLifecycle(t, realtimetest.MetadataFirstPlan(realtime.FullSweepAlways), Config{})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	l.snapshot(realtimetest.FirstStep, "10", [4]string{"a", "ns", "a", "5"})
+	realtimetest.Eventually(t, "full step", func() bool { return l.sources.Started(l.key) == 1 })
+	l.push(realtimetest.FullStep, func(s realtime.Sink) {
+		s.BeginReplace()
+		s.Upsert(realtimetest.Obj("a", "ns", "a", "5", 1))
+	})
+	realtimetest.Eventually(t, "upgraded", func() bool { r := st.Get("a"); return r != nil && !r.MetadataOnly })
+	st.wait(st.dropObjects())
+	l.push(realtimetest.FullStep, func(s realtime.Sink) {
+		s.EndReplace("11")
+		s.SetStatus(realtime.Status{State: realtime.StateLive})
+	})
+	realtimetest.Eventually(t, "objects back after retirement", func() bool { return !st.RowsOnly() })
+}
+
 // With the Secrets plan a quiet Helm step never passes the non-Helm step's
 // deletes; their tombstones still go once RetireTimeout has passed, so they
 // stay bounded without bookmarks.

@@ -927,6 +927,15 @@ func (st *Store) backfillLoop() {
 			full bool
 		}
 		var targets []target
+		add := func(rec *realtime.Record, s *step, full bool) {
+			// A replaced first-sweep entry whose bytes the budget dropped is
+			// not shown; it is reprojected if it ever is (settle), not
+			// relisted for now.
+			if s == st.first && rec.Object == nil && !st.rowsOnly.Load() && st.byUID[rec.UID] != rec {
+				return
+			}
+			targets = append(targets, target{rec, s, full})
+		}
 		st.mu.RLock()
 		// In single mode the one step's entries are the visible Records.
 		sets := []*step{}
@@ -942,7 +951,7 @@ func (st *Store) backfillLoop() {
 			}
 			if all {
 				for _, rec := range entries {
-					targets = append(targets, target{rec, s, true})
+					add(rec, s, true)
 				}
 				continue
 			}
@@ -954,13 +963,13 @@ func (st *Store) backfillLoop() {
 					rec = entries[v.UID]
 				}
 				if rec != nil {
-					targets = append(targets, target{rec, s, true})
+					add(rec, s, true)
 				}
 			}
 			if columns {
 				for _, rec := range entries {
 					if rec.Columns != cols {
-						targets = append(targets, target{rec, s, false})
+						add(rec, s, false)
 					}
 				}
 			}
