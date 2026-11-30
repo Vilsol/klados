@@ -118,6 +118,7 @@ func (s *session) fetchObjects(m *kladosv1.FetchObjects) {
 			obj := &kladosv1.FetchedObject{RowId: row.rowID, Uid: row.uid, Unavailable: true}
 			if rec := view.Get(row.uid); row.uid != "" && rec != nil && rec.Object != nil {
 				obj.Version, obj.ResourceVersion, obj.ObjectJson, obj.Unavailable = rec.Version, rec.ResourceVersion, rec.Object, false
+				obj.Fidelity = objectFidelity(rec.Fidelity())
 				bytes += len(rec.Object)
 			}
 			page.Objects = append(page.Objects, obj)

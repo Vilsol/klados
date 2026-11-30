@@ -140,7 +140,9 @@ func (d *viewDiag) statusQueued(st realtime.Status, progressOnly bool) {
 	}
 	d.lastState = st.State
 	slox.Debug(d.ctx, "rt.session.view.status", "rev", d.rev, "state", realtime.StateName(st.State), "message", st.Message,
-		"synced", st.Synced, "progress_only", progressOnly, "since_open_ms", d.sinceOpen())
+		"synced", st.Synced, "details_pending", st.Details.Pending, "details_loaded", st.Details.Loaded,
+		"details_on_demand", st.Details.OnDemand, "details_state", realtime.StateName(st.Details.State),
+		"progress_only", progressOnly, "since_open_ms", d.sinceOpen())
 	if !d.isLive && (st.State == realtime.StateLive || st.State == realtime.StatePartial || st.State == realtime.StatePolling) {
 		d.isLive = true
 		d.live = time.Since(d.opened)
