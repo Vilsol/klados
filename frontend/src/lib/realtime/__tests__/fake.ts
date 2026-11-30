@@ -42,10 +42,11 @@ export class FakeSession {
     this.wakeOut?.();
   }
 
-  welcome(heartbeatTimeoutSeconds = 45): void {
+  welcome(heartbeatTimeoutSeconds = 45, features: string[] = []): void {
     this.send({
       case: "welcome",
       value: {
+        features,
         sessionId: "s",
         protocolVersion: 1,
         creditBytes: 1n << 20n,

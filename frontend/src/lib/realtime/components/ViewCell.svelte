@@ -35,10 +35,17 @@
     ownerResolvable,
     onlogs,
     pluginHost,
+    details,
   }: {
     cell: Cell | undefined;
     column: ViewColumn;
     now: number;
+    /**
+     * How a pending cell reads while a metadata-first load leaves details
+     * missing: a shimmer while they load, a quiet "not loaded" otherwise.
+     * Undefined keeps the generic pending marker (a plugin enricher, a backfill).
+     */
+    details?: "loading" | "not-loaded";
     /** The Name column's `Name:health` input. */
     health?: Cell;
     onnamespace?: (namespace: string) => void;
@@ -59,12 +66,21 @@
   }
 </script>
 
-{#if cs !== undefined && cs !== CellState.UNSPECIFIED}
+{#if cs === CellState.PENDING && details === "loading"}
+  <span
+    class="inline-block align-middle h-3 w-16 max-w-full rounded bg-surface-hover animate-pulse"
+    title="Loading details…"
+    aria-label="Loading details…"
+    data-cell-state="pending"
+  ></span>
+{:else if cs === CellState.PENDING && details === "not-loaded"}
+  <span class="text-xs text-muted" title="Details not loaded" aria-label="Details not loaded" data-cell-state="not-loaded">–</span>
+{:else if cs !== undefined && cs !== CellState.UNSPECIFIED}
   <span
     class="text-xs {cs === CellState.ERROR ? 'text-destructive' : 'text-muted'} {cs === CellState.PENDING ? 'animate-pulse' : ''}"
     title={cellStateLabel(cs)}
     aria-label={cellStateLabel(cs)}
-    data-cell-state={CellState[cs]}
+    data-cell-state={CellState[cs].toLowerCase()}
   >{cs === CellState.ERROR ? "!" : cs === CellState.PENDING ? "…" : "—"}</span>
 {:else if column.renderType === "plugin"}
   {#if column.plugin && pluginHost}

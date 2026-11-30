@@ -28,11 +28,16 @@
 </script>
 
 <span
-  class="relative inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded border overflow-hidden tabular-nums {TONE[status.phase]}"
+  class="relative inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded border overflow-hidden tabular-nums
+    {status.details === 'trouble' ? 'text-amber-500 border-amber-500/40' : status.details ? 'text-muted border-border' : TONE[status.phase]}"
   title={status.message || status.label}
   data-phase={status.phase}
+  data-details-status={status.details}
 >
-  <span class="inline-block w-1.5 h-1.5 rounded-full bg-current {BUSY.has(status.phase) ? 'animate-pulse' : ''}" aria-hidden="true"></span>
+  <span
+    class="inline-block w-1.5 h-1.5 rounded-full bg-current {BUSY.has(status.phase) || status.details === 'loading' ? 'animate-pulse' : ''}"
+    aria-hidden="true"
+  ></span>
   {status.label}
   {#if status.progress !== undefined}
     <span

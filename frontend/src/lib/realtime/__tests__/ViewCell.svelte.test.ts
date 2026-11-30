@@ -63,6 +63,44 @@ describe("ViewCell", () => {
     }
   });
 
+  it("marks each cell state with a stable hook", () => {
+    const hook = (state: CellState, details?: "loading" | "not-loaded") => {
+      const {container, unmount} = render(ViewCell, {cell: cell({v: {case: "state", value: state}}), column: col({}), now: NOW, details});
+      const el = container.querySelector("[data-cell-state]");
+      const out = {hook: el?.getAttribute("data-cell-state"), text: container.textContent?.trim(), label: el?.getAttribute("aria-label")};
+      unmount();
+      return out;
+    };
+    expect(hook(CellState.PENDING)).toEqual({hook: "pending", text: "…", label: "Computing…"});
+    expect(hook(CellState.UNAVAILABLE)).toEqual({hook: "unavailable", text: "—", label: "Not available"});
+    expect(hook(CellState.ERROR)).toEqual({hook: "error", text: "!", label: "Evaluation failed"});
+  });
+
+  it("shimmers a pending cell while details load and says it is not loaded while they wait for demand", () => {
+    const pending = cell({v: {case: "state", value: CellState.PENDING}});
+    const loading = render(ViewCell, {cell: pending, column: col({renderType: "badge"}), now: NOW, details: "loading"});
+    const shimmer = loading.container.querySelector('[data-cell-state="pending"]');
+    expect(shimmer?.className).toContain("animate-pulse");
+    expect(shimmer?.getAttribute("aria-label")).toBe("Loading details…");
+    expect(loading.container.textContent?.trim()).toBe("");
+    loading.unmount();
+
+    const notLoaded = render(ViewCell, {cell: pending, column: col({}), now: NOW, details: "not-loaded"});
+    const quiet = notLoaded.container.querySelector('[data-cell-state="not-loaded"]');
+    expect(quiet?.getAttribute("title")).toBe("Details not loaded");
+    expect(quiet?.className).not.toContain("animate-pulse");
+    expect(notLoaded.container.textContent?.trim()).toBe("–");
+    notLoaded.unmount();
+
+    // Unavailable cells (a Helm release Secret's) and values render as they do without details.
+    const unavailable = render(ViewCell, {cell: cell({v: {case: "state", value: CellState.UNAVAILABLE}}), column: col({}), now: NOW, details: "not-loaded"});
+    expect(unavailable.container.querySelector('[data-cell-state="unavailable"]')?.textContent).toBe("—");
+    unavailable.unmount();
+    const value = render(ViewCell, {cell: cell({v: {case: "s", value: "Running"}}), column: col({}), now: NOW, details: "loading"});
+    expect(value.container.textContent?.trim()).toBe("Running");
+    expect(value.container.querySelector("[data-cell-state]")).toBeNull();
+  });
+
   it("renders null, missing and oddly typed cells without throwing", () => {
     const cases: [ViewColumn, ReturnType<typeof cell> | undefined, string][] = [
       [col({renderType: "text"}), undefined, ""],

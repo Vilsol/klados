@@ -15,7 +15,7 @@ import {
   type WindowInit,
 } from "./client";
 import {type Shown, ViewDiag, visibleChange} from "./diag";
-import {type ListPhase, type ListStatus, listStatus} from "./list-status";
+import {type DetailsStatus, detailsStatus, type ListPhase, type ListStatus, listStatus} from "./list-status";
 import type {FilterTermInit} from "./search";
 import {WindowModel} from "./window-model";
 
@@ -140,6 +140,8 @@ export class ViewStore {
   provisional = $state(false);
   /** Bumped when the requested sort was applied at the end of a load. */
   sortApplied = $state(0);
+  /** Load details was asked for and no status has answered yet. */
+  detailsRequested = $state(false);
 
   readonly #client: RealtimeClient;
   readonly #scheduler: Pick<Scheduler, "frame" | "setTimeout">;
@@ -170,7 +172,30 @@ export class ViewStore {
   }
 
   get listStatus(): ListStatus {
-    return listStatus(this.connection, this.status, this.error, this.total > 0);
+    return listStatus(this.connection, this.status, this.error, this.total > 0, this.#client.hasFeature("load_details"));
+  }
+
+  /**
+   * How the details of a metadata-first load fare (section 22.9), from the
+   * current query's status; undefined against servers without load plans and
+   * while every row has its details.
+   */
+  get details(): DetailsStatus | undefined {
+    const s = this.status;
+    if (!s || s.queryRev !== this.queryRev || !this.#client.hasFeature("load_details")) {
+      return ;
+    }
+    return detailsStatus(s);
+  }
+
+  /** The Load details button: starts the full sweep that waits for demand. */
+  loadDetails(): void {
+    const handle = this.#live();
+    if (!handle) {
+      return;
+    }
+    handle.loadDetails();
+    this.detailsRequested = true;
   }
 
   /** True while the rows on screen may not be what the server has now. */
@@ -249,6 +274,10 @@ export class ViewStore {
         reset: () => this.#onReset(),
         status: (s) => {
           this.status = s;
+          this.detailsRequested = false;
+          if (this.#client.debugLog && this.#diag?.rev === s.queryRev && this.#client.hasFeature("load_details")) {
+            this.#diag.details(s.detailsPending);
+          }
           this.#refresh();
         },
         window: (w) => this.#onWindow(w),
@@ -511,6 +540,7 @@ export class ViewStore {
     const stale = this.#stale;
     const diag = this.#client.debugLog && this.#diag?.rev === state.queryRev ? this.#diag : undefined;
     const seen = diag ? this.#visibleUids() : undefined;
+    const detailsLoading = this.details?.kind === "loading";
     const sameRev = state.queryRev === this.#model.queryRev;
     const resorted = sameRev && this.provisional && !state.provisionalOrder;
     const result = this.#model.apply(state);
@@ -572,7 +602,7 @@ export class ViewStore {
     if (diag && seen) {
       // After the anchor shift: these are the rows the list now shows.
       const after = this.#visibleUids();
-      diag.window(state.total, visibleChange(seen, after), after.some((u) => u !== undefined), (cb) => this.#scheduler.frame(cb), resorted);
+      diag.window(state.total, visibleChange(seen, after), after.some((u) => u !== undefined), (cb) => this.#scheduler.frame(cb), resorted, detailsLoading);
     }
     this.#refresh();
     // The row under the pointer may be another one now (the pinned row went).

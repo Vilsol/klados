@@ -144,7 +144,7 @@ describe("PluginCell", () => {
       pluginHost: host(makeRow(), fakeStore()),
     });
     await new Promise((r) => setTimeout(r, 10));
-    expect(container.querySelector("[data-cell-state=PENDING]")).not.toBeNull();
+    expect(container.querySelector("[data-cell-state=pending]")).not.toBeNull();
     expect(container.querySelector("[data-probe]")).toBeNull();
     expect(loadPluginComponent).not.toHaveBeenCalled();
   });

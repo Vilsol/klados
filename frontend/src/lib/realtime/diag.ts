@@ -78,6 +78,10 @@ export class ViewDiag {
   private replaced = 0;
   private resorts = 0;
   private resortMoved = 0;
+  private detailsUpdates = 0;
+  private detailsDisturbed = 0;
+  private detailsSeen = false;
+  private detailsDone = -1;
   private shown: string | undefined;
   private shownAt = 0;
   private displays = 0;
@@ -100,18 +104,34 @@ export class ViewDiag {
    * One applied WindowState; frame runs a callback after the next paint.
    * resorted marks the one state that applied the requested sort at the end
    * of a load: its moves are counted apart (resorts, resort_moved), not as
-   * disturbances of the load.
+   * disturbances of the load. detailsLoading: the window arrived while the
+   * details of a metadata-first load were filling in (details_updates,
+   * details_disturbed: rows that moved meanwhile; the goal is 0).
    */
-  window(total: number, change: VisibleChange | undefined, rowsOnScreen: boolean, frame: (cb: () => void) => void, resorted = false): void {
+  window(
+    total: number,
+    change: VisibleChange | undefined,
+    rowsOnScreen: boolean,
+    frame: (cb: () => void) => void,
+    resorted = false,
+    detailsLoading = false,
+  ): void {
     this.updates++;
     const loading = this.live < 0;
+    const disturbing = !!change && (change.moved > 0 || change.insertedAbove > 0 || change.replaced);
+    if (detailsLoading && !resorted) {
+      this.detailsUpdates++;
+      if (disturbing) {
+        this.detailsDisturbed++;
+      }
+    }
     if (resorted) {
       this.resorts++;
       this.resortMoved += change?.moved ?? 0;
     } else if (loading) {
       this.loadingUpdates++;
     }
-    if (!resorted && change && (change.moved > 0 || change.insertedAbove > 0 || change.replaced)) {
+    if (!resorted && change && disturbing) {
       this.disturbed++;
       if (loading) {
         this.loadingDisturbed++;
@@ -159,6 +179,19 @@ export class ViewDiag {
     this.line("rt.fe.view.live", {phase, ...this.totals()});
   }
 
+  /** Details still pending for this revision (load plans); their end is logged once, as rt.fe.view.details. */
+  details(pending: number): void {
+    if (pending > 0) {
+      this.detailsSeen = true;
+      return;
+    }
+    if (!this.detailsSeen || this.detailsDone >= 0) {
+      return;
+    }
+    this.detailsDone = this.since();
+    this.line("rt.fe.view.details", {details_ms: this.detailsDone, ...this.totals()});
+  }
+
   end(reason: string): void {
     if (this.ended) {
       return;
@@ -181,6 +214,8 @@ export class ViewDiag {
       replaced: this.replaced,
       resorts: this.resorts,
       resort_moved: this.resortMoved,
+      details_updates: this.detailsUpdates,
+      details_disturbed: this.detailsDisturbed,
       displays: this.displays,
     };
   }
