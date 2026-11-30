@@ -750,9 +750,34 @@ func TestObjectWatch(t *testing.T) {
 	testza.AssertEqual(t, "web", st.GetCells()[0].GetS())
 	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, st.GetCells()[1].GetState())
 	testza.AssertTrue(t, len(st.GetObjectJson()) > 0)
+	testza.AssertEqual(t, kladosv1.ObjectFidelity_OBJECT_FIDELITY_FULL, st.GetFidelity())
+	testza.AssertEqual(t, 0, len(st.GetRedactedFields()))
 	c.ack()
 
 	f.Push(realtimetest.Key(""), func(s realtime.Sink) { s.Delete("u1") })
 	st = c.next().GetObjectState()
 	testza.AssertFalse(t, st.GetExists())
+}
+
+// A Secret's watch says which of its fields hold blanked values, so the
+// drawer knows revealing them needs GetResource.
+func TestObjectWatchNamesRedactedFields(t *testing.T) {
+	f := realtimetest.NewStoresFixture(t, func(t *testing.T, deps realtimetest.StoresDeps) realtime.Stores {
+		s := realtimetest.NewRefStores(deps)
+		t.Cleanup(s.Close)
+		return s
+	})
+	objects := realtimetest.NewRefObjects(realtimetest.ObjectsDeps{Stores: f.Stores, Projector: f.Proj})
+	key := realtime.SourceKey{Context: "c", GVR: "core.v1.secrets"}
+	f.Acquire(key)
+	f.Live(key, [4]string{"u1", "a", "db", "1"})
+	c := dial(t, realtime.Backend{Objects: objects}, testConfig())
+	c.hello(0)
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObject{WatchObject: &kladosv1.WatchObject{
+		WatchId: 1, Context: "c", Gvr: "core.v1.secrets", Namespace: "a", Name: "db", IncludeObject: true,
+	}}})
+	st := c.next().GetObjectState()
+	testza.AssertTrue(t, st.GetExists())
+	testza.AssertEqual(t, kladosv1.ObjectFidelity_OBJECT_FIDELITY_FULL, st.GetFidelity())
+	testza.AssertEqual(t, []string{"data", "stringData"}, st.GetRedactedFields())
 }

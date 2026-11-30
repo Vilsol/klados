@@ -399,6 +399,21 @@ func (s *enrichedStores) Acquire(ctx context.Context, key realtime.SourceKey) (r
 	}, nil
 }
 
+func (s *enrichedStores) AcquireExisting(ctx context.Context, key realtime.SourceKey) (realtime.Store, func(), bool) {
+	st, release, ok := s.inner.AcquireExisting(ctx, key)
+	if !ok {
+		return nil, nil, false
+	}
+	s.e.attach(st)
+	var once sync.Once
+	return st, func() {
+		once.Do(func() {
+			s.e.detach(st)
+			release()
+		})
+	}, true
+}
+
 func (s *enrichedStores) Lookup(key realtime.SourceKey) realtime.Store { return s.inner.Lookup(key) }
 
 func (s *enrichedStores) Normalize(sc realtime.Scope) realtime.Scope { return s.inner.Normalize(sc) }

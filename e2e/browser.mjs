@@ -414,7 +414,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -789,6 +789,92 @@ function logAttrs(log, msg, gvr) {
     out[k] = v.replace(/^"|"$/g, "");
   }
   return out;
+}
+
+/**
+ * The owner's sequence (Secrets on a remote cluster): a click on a row of a
+ * slow, large list that is still loading. The drawer must appear at once with
+ * what the row holds, the object must come from the list's own Store (no
+ * single-object list or watch competing with the load), and the drawer must
+ * then follow a change of that object.
+ */
+async function drawerChecks(browser) {
+  const name = "a click on a row of a loading list opens its drawer at once, from the list's Store, and follows the object";
+  if (args.only && !new RegExp(args.only).test(name)) {
+    return;
+  }
+  // One shared link: a single-object request made during the load waits for
+  // its share of it, as the owner's did (32 KB in 1.8 s).
+  const server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,link_bytes_per_s=20000", env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  const live = (f) => f?.phase === "live";
+  const frames = () => page.evaluate(() => window.__kladosFrames);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await check(name, async () => {
+      const first = await until("rows while loading", async () => {
+        const f = (await frames()).at(-1);
+        if (live(f)) {
+          throw new Error("the load finished before the check could act on it; slow the fake cluster down");
+        }
+        return f?.rows.length >= 6 && f;
+      }, 120_000);
+      const [uid] = first.rows[3];
+      const podText = (await page.locator(`[role=grid] [data-uid="${uid}"] [data-col="Name"]`).textContent()).trim();
+      const index = Number(/pod-(\d+)/.exec(podText)?.[1]);
+      assert(Number.isInteger(index), `row ${uid} has no synthetic pod name: ${podText}`);
+      const pod = podName(index);
+      const ns = `ns-${String(index % 40).padStart(3, "0")}`;
+      // Click, then count animation frames until the drawer shows the row.
+      const shown = await page.evaluate(({uid, pod, ns}) => new Promise((resolve) => {
+        const cell = document.querySelector(`[role=grid] [data-uid="${uid}"] [data-col="Name"]`);
+        const t0 = performance.now();
+        cell.click();
+        const look = (n) => {
+          const drawer = document.querySelector('[role=dialog][aria-label^="Resource detail"]');
+          const text = drawer?.textContent ?? "";
+          if (drawer && text.includes(pod) && text.includes(ns)) {
+            resolve({frames: n, ms: Math.round(performance.now() - t0), preview: !!drawer.querySelector("[data-detail-preview]"), full: !!drawer.querySelector("[data-live-detail]")});
+          } else if (performance.now() - t0 > 30_000) {
+            resolve({frames: -1, ms: Math.round(performance.now() - t0)});
+          } else {
+            requestAnimationFrame(() => look(n + 1));
+          }
+        };
+        requestAnimationFrame(() => look(1));
+      }), {uid, pod, ns});
+      const t0 = Date.now() - shown.ms;
+      await page.locator('[role=dialog] [data-live-detail]').waitFor({timeout: 30_000});
+      const completeMs = Date.now() - t0;
+      const stillLoading = !live((await frames()).at(-1));
+      console.log(`     click to drawer: ${shown.frames} frame(s), ${shown.ms} ms (preview ${shown.preview}); click to object: about ${completeMs} ms; list still loading: ${stillLoading}`);
+      const decision = server.log().split("\n").find((l) => l.includes(" rt.objects.watch ") && l.includes(`/${pod}`));
+      console.log(`     ${decision?.replace(/^.*?rt\.objects\.watch/, "rt.objects.watch") ?? "no rt.objects.watch line"}`);
+      // Frontend lines reach the server log asynchronously.
+      for (const msg of ["rt.fe.detail.shown", "rt.fe.detail.complete"]) {
+        const line = await until(`${msg} in the server log`, () => server.log().split("\n").find((l) => l.includes(` ${msg} `) && l.includes(pod)), 10_000);
+        console.log(`     ${line.replace(/^.*?rt\.fe/, "rt.fe")}`);
+      }
+      assert(shown.frames >= 1 && shown.frames <= 2, `the drawer showed the row after ${shown.frames} frames (${shown.ms} ms)`);
+      assert(stillLoading, "the load finished before the object arrived; slow the fake cluster down");
+      const single = server.log().split("\n").filter((l) => /rt\.(source|store)\.\S+ /.test(l) && l.includes(`metadata.name=${pod}`));
+      assert(single.length === 0, `a single-object Store was started for an object the list held:\n${single.slice(0, 3).join("\n")}`);
+      assert(/why=covering_has_object/.test(decision ?? ""), `object watch decision: ${decision}`);
+
+      // The object changes at the source; the drawer follows it once the
+      // list's Store has it (its watch starts after the load).
+      const image = (gen) => `:1.${gen}.0`;
+      const drawerText = () => page.locator("[role=dialog]").textContent();
+      assert((await drawerText()).includes(image(0)), "the drawer does not show the pod's image");
+      await source(server, "update", index);
+      await until("the drawer follows the change", async () => (await drawerText()).includes(image(1)), 180_000);
+      assert((await drawerText()).includes(pod), "the drawer no longer shows the clicked pod");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
 }
 
 async function slowLoadChecks(browser) {

@@ -165,8 +165,25 @@ func (s *Stores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.St
 	return st, func() { once.Do(func() { s.release(st) }) }, nil
 }
 
+func (s *Stores) AcquireExisting(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), bool) {
+	s.mu.Lock()
+	_, ok := s.stores[key]
+	if !ok {
+		s.mu.Unlock()
+		return nil, nil, false
+	}
+	st := s.acquireLocked(key)
+	var once sync.Once
+	return st, func() { once.Do(func() { s.release(st) }) }, true
+}
+
 func (s *Stores) acquire(key realtime.SourceKey) *Store {
 	s.mu.Lock()
+	return s.acquireLocked(key)
+}
+
+// acquireLocked is acquire with mu held; it unlocks.
+func (s *Stores) acquireLocked(key realtime.SourceKey) *Store {
 	st := s.stores[key]
 	fresh := st == nil
 	if fresh {
@@ -209,11 +226,24 @@ func (s *Stores) release(st *Store) {
 	st.refs--
 	st.lastUsed = time.Now()
 	if s.dbg {
+		grace := s.cfg.Grace
+		if st.key.IsSingleObject() {
+			grace = 0
+		}
 		slox.Debug(s.ctx, "rt.store.release", "store", realtime.LogKey(st.key), "refs", st.refs, "removed", st.removed,
-			"grace_s", s.cfg.Grace.Seconds())
+			"grace_s", grace.Seconds())
 	}
 	if st.refs > 0 || st.removed {
 		s.mu.Unlock()
+		return
+	}
+	if st.key.IsSingleObject() {
+		s.removeLocked(st)
+		s.mu.Unlock()
+		if s.dbg {
+			slox.Debug(s.ctx, "rt.store.expire", "store", realtime.LogKey(st.key), "idle_ms", 0, "reason", "single_object")
+		}
+		go st.shutdown()
 		return
 	}
 	// Timers are compared by identity: a release, re-acquire and release

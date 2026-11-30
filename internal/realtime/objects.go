@@ -12,24 +12,98 @@ type ObjectRef struct {
 }
 
 // Objects serves single-object watches (drawer, detail page, terminal); the
-// store side implements it. Watch serves from a warm Store covering the
-// object (Stores.Lookup of the cluster-wide key, then of the namespace key,
-// both without field selector) and otherwise acquires a single-object Store
-// keyed with the field selector "metadata.name=<name>". It holds a reference
-// to whichever Store it uses, and requires cellIDs from the Projector for
-// the watch's lifetime so the Record carries them. cellIDs come from the
-// client and never make Watch fail: when Require refuses them (a cel: id
-// that does not compile), Watch requires the ids one by one and leaves the
-// refused ones out, so their cells are UNAVAILABLE.
+// store side implements it. Which Store serves a watch (section 9.2):
+//
+//   - The covering Store is the cluster-wide Store of the object's kind, else
+//     the Store of its namespace, both without field selector, if one exists
+//     (referenced or in its grace period: Stores.AcquireExisting), in any
+//     state but FORBIDDEN and TOO_LARGE. Watch never starts one. It holds a
+//     reference to it for the watch's lifetime, and lets it go for good when
+//     it turns FORBIDDEN or TOO_LARGE (it then holds nothing).
+//   - The covering Store serves the object whenever it holds a Record of it
+//     at the fidelity the watch needs, also while its first load or a relist
+//     is still running, and the watch keeps following the object there.
+//   - A dedicated single-object Store (SingleObjectKey: field selector
+//     "metadata.name=<name>") is held, besides the covering one or instead
+//     of it, only while it can tell more: (a) there is no covering Store (a
+//     detail page opened from a link); (b) the covering Store is loading
+//     (SYNCING, RELISTING) and holds no Record of the object yet: the object
+//     may still arrive in that load, but the dedicated Store answers sooner
+//     for an object that is missing or late in the load; (c) the covering
+//     Store holds the object below need (rows-only, a metadata-only Store);
+//     (d) the dedicated Store holds a better state than the covering one
+//     (higher fidelity, or a newer resourceVersion): it stays until the
+//     covering Store catches up. It is released as soon as none holds, so
+//     once the covering Store holds the object at need and at least as new,
+//     or is past loading without it while the dedicated Store does not have
+//     it either.
+//   - Current returns the best Record of the Stores held: higher fidelity
+//     first, then the newer resourceVersion of one object (parsed as an
+//     unsigned integer; unparsable compares equal), the covering Store on a
+//     tie, with that Store's Status. With no Record, the Status says whose
+//     answer counts: the covering Store's once it is past loading (the object
+//     is missing, or its state), else the dedicated Store's once that one is
+//     past loading (missing without waiting for the covering load), else the
+//     covering Store's (SYNCING, with its progress).
+//
+// So a watch over an object that a list already shows (from a Store that
+// keeps objects) never starts a Source, and the single-object Stores in
+// existence are at most the open watches that need one: Stores stop them
+// when the last reference goes (Stores.Acquire).
+//
+// Watch requires cellIDs from the Projector for the watch's lifetime so the
+// Record carries them. cellIDs come from the client and never make Watch
+// fail: when Require refuses them (a cel: id that does not compile), Watch
+// requires the ids one by one and leaves the refused ones out, so their
+// cells are UNAVAILABLE.
 type Objects interface {
-	// Watch never waits for the API server (package rule 7). Errors only
-	// with CodeInvalidArgument.
-	Watch(ctx context.Context, ref ObjectRef, cellIDs []string) (watch ObjectWatch, release func(), err error)
+	// Watch never waits for the API server (package rule 7). need is the
+	// fidelity the client wants (FidelityFull for the object, FidelityNone
+	// for cells only). Errors only with CodeInvalidArgument.
+	Watch(ctx context.Context, ref ObjectRef, need Fidelity, cellIDs []string) (watch ObjectWatch, release func(), err error)
+}
+
+// Fidelity says how much of an object a Record's Object holds. Higher is
+// more.
+type Fidelity uint8
+
+const (
+	// No object bytes (rows-only Store): cells only.
+	FidelityNone Fidelity = iota
+	// apiVersion, kind and metadata only (metadata-only Stores, a later
+	// step; no Store builds them yet).
+	FidelityMetadata
+	// The object as stored (section 5.3): what every Store strips is gone,
+	// and the fields Redacted names hold blanked values.
+	FidelityFull
+)
+
+// Fidelity of r.Object.
+func (r *Record) Fidelity() Fidelity {
+	if r == nil || r.Object == nil {
+		return FidelityNone
+	}
+	return FidelityFull
+}
+
+// Redacted names the top-level fields whose values every Store blanks in a
+// stored object of gvr, keys kept (section 5.3): Secret data and stringData,
+// ConfigMap binaryData. A client that needs those values reads the object
+// from the API server (GetResource); no watch carries them.
+func Redacted(gvr string) []string {
+	switch gvr {
+	case "core.v1.secrets":
+		return []string{"data", "stringData"}
+	case "core.v1.configmaps":
+		return []string{"binaryData"}
+	}
+	return nil
 }
 
 type ObjectWatch interface {
 	// Current returns the object's Record (nil while syncing or when it does
-	// not exist) and the health of the Store serving it.
+	// not exist) and the health of the Store serving it, by the rules on
+	// Objects.
 	Current() (*Record, Status)
 	// Subscribe calls fn after Current changes, and only then. Calls may be
 	// coalesced.

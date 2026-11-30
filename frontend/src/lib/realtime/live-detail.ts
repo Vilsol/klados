@@ -20,6 +20,8 @@ export interface LiveDetail {
   readonly panels: ReadonlyMap<string, LivePanel>;
   /** Replaces PodDiagnosisBanner. */
   readonly banner: LivePanel;
+  /** Where the object lives, for panels that read it directly (a Secret's values). */
+  where(): {context: string; gvr: string};
 }
 
 const KEY = Symbol("klados:live-detail");
@@ -51,6 +53,7 @@ export function createLiveDetail(
   descriptor: () => DescriptorDef,
   panels: ReadonlyMap<string, LivePanel>,
   banner: LivePanel,
+  where: () => {context: string; gvr: string},
 ): LiveDetail {
   return {
     overview(expr) {
@@ -62,6 +65,7 @@ export function createLiveDetail(
     },
     panels,
     banner,
+    where,
   };
 }
 

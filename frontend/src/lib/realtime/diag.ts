@@ -185,3 +185,54 @@ export class ViewDiag {
     };
   }
 }
+
+export type DetailFrom = "row" | "link";
+export type DetailEnd = "closed" | "replaced" | "missing" | "failed" | "destroyed";
+
+/** One selection of a drawer or detail page, from the click to its end. */
+export class DetailDiag {
+  private shownAt = -1;
+  private completed = -1;
+  private ended = false;
+
+  constructor(
+    private readonly ids: () => Attrs,
+    readonly from: DetailFrom,
+    readonly started = performance.now(),
+  ) {}
+
+  private since(): number {
+    return ms(performance.now() - this.started);
+  }
+
+  private line(msg: string, attrs: Attrs): void {
+    diagLog(msg, {...this.ids(), from: this.from, ...attrs});
+  }
+
+  /** The drawer or page painted for the first time; preview: with the row's content instead of the object. */
+  shown(preview: boolean): void {
+    if (this.ended || this.shownAt >= 0) {
+      return;
+    }
+    this.shownAt = this.since();
+    this.line("rt.fe.detail.shown", {preview, shown_ms: this.shownAt});
+  }
+
+  /** The matching object is shown for the first time. */
+  complete(fidelity: string, redacted: string[], phase: string): void {
+    if (this.ended || this.completed >= 0) {
+      return;
+    }
+    this.completed = this.since();
+    this.line("rt.fe.detail.complete", {complete_ms: this.completed, fidelity, redacted: redacted.join(","), phase});
+  }
+
+  end(reason: DetailEnd): void {
+    if (this.ended) {
+      return;
+    }
+    this.ended = true;
+    this.line("rt.fe.detail.end", {reason, open_ms: this.since(), completed: this.completed >= 0, complete_ms: this.completed});
+  }
+}
+

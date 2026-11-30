@@ -8,8 +8,11 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {RealtimeClient} from "../../client";
   import {contextClient, provideClient} from "../../index";
+  import {DetailDiag} from "../../diag";
   import {detailCellIds} from "../../live-detail";
-  import {type K8sObject, ObjectStore} from "../../object-store.svelte";
+  import {fidelityName, type K8sObject, ObjectStore} from "../../object-store.svelte";
+  import {previewKey, takePreview} from "../../row-preview";
+  import LiveDetailPreview from "./LiveDetailPreview.svelte";
   import LiveResourceDetail from "./LiveResourceDetail.svelte";
 
   let {params = {}, client = contextClient()}: {params?: Record<string, string>; client?: RealtimeClient} = $props();
@@ -46,6 +49,52 @@
   });
 
   const status = $derived(store.status);
+
+  // A row that opened this page handed over what it knew; shown until the object arrives.
+  const key = $derived(previewKey(ctxName, gvr, ns, name));
+  const handedKey = untrack(() => key);
+  const handed = takePreview(handedKey);
+  const preview = $derived(handed && key === handedKey ? handed.preview : undefined);
+
+  let diag = $state.raw<DetailDiag | undefined>(undefined);
+  onDestroy(() => diag?.end("destroyed"));
+
+  $effect(() => {
+    const [context, g, namespace, n] = [ctxName, gvr, ns, name];
+    const fromRow = !!handed && key === handedKey;
+    untrack(() => {
+      diag?.end("replaced");
+      diag = context && g && n && client.debugLog
+        ? new DetailDiag(() => ({session: client.sessionId, context, gvr: g, namespace, name: n}), fromRow ? "row" : "link", fromRow ? handed?.at : undefined)
+        : undefined;
+    });
+  });
+
+  $effect(() => {
+    const d = diag;
+    if (!d) {
+      return;
+    }
+    const id = requestAnimationFrame(() => d.shown(!store.object && !!preview));
+    return () => cancelAnimationFrame(id);
+  });
+
+  $effect(() => {
+    const d = diag;
+    if (!d) {
+      return;
+    }
+    if (store.object) {
+      const id = requestAnimationFrame(() => d.complete(fidelityName(store.fidelity), store.redactedFields, store.status.phase));
+      return () => cancelAnimationFrame(id);
+    }
+    const phase = status.phase;
+    if (phase === "missing") {
+      d.end("missing");
+    } else if (phase === "forbidden" || phase === "failed" || phase === "unsupported") {
+      d.end("failed");
+    }
+  });
 </script>
 
 <div class="flex flex-col h-full overflow-hidden">
@@ -67,7 +116,13 @@
     {#if status.phase === "missing"}
       <div class="p-4 text-sm text-destructive" data-detail-missing>{resourceLabel} "{name}" not found</div>
     {:else if status.phase === "connecting" || status.phase === "syncing" || status.phase === "reconnecting"}
-      <div class="p-4 text-sm text-muted">Loading...</div>
+      {#if preview}
+        <div class="flex-1 overflow-hidden">
+          <LiveDetailPreview kind={descriptor?.kind ?? ""} {preview} />
+        </div>
+      {:else}
+        <div class="p-4 text-sm text-muted">Loading...</div>
+      {/if}
     {:else}
       <div class="p-4 text-sm text-destructive" data-detail-error>{status.message}</div>
     {/if}
