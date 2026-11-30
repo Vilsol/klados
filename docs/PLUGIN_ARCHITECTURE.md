@@ -270,6 +270,10 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 
 **Wasm `k8s.watch`** subscribes to the realtime engine's shared Store for `(context, gvr, namespace)` and delivers through `plugin_on_event` with the event name `k8s.watch` and the payload `{watchId, type, uid, namespace, name, object}`: `SNAPSHOT_BEGIN`, one `ADDED` per existing object, `SNAPSHOT_END`, then `ADDED`, `MODIFIED` and `DELETED`. Deliveries are latest-wins per object on the plugin's queue; after an overflow the host sends a fresh snapshot. At most 16 watches per plugin; they end when the plugin unloads.
 
+**`partial` events** (load plans, docs/REALTIME_REDESIGN.md section 22.8). A Store that loads a kind metadata first, or holds some of its objects as metadata only (Helm release Secrets, always), delivers those objects with `partial: true` on the event envelope (`WatchEvent.Partial` in the Go SDK, `partial?: boolean` in `sdk/js`). The object then has only `apiVersion`, `kind`, `metadata` and the top-level fields its step's field selector fixes (a Helm release Secret's `type`); everything else is unknown, not empty. When the full object arrives it is an ordinary `MODIFIED` without `partial`. A plugin that needs whole objects ignores partial events. Plugins still receive every object of the kind, Helm release Secrets included (as partial events).
+
+**A Store restart deletes live objects.** A few rare events restart a warm Store: a change of its descriptor's `loadPlan` steps (a plugin reload that changes them), a step the API server refuses with 400, an unparsable resourceVersion in a Store with several steps (docs/REALTIME_REDESIGN.md section 22.12, decision 19). A restart delivers `DELETED` for every object of the Store, also those that still exist, then lists again and delivers them as `ADDED`. A watch must not treat such a `DELETED` as proof that the object is gone from the cluster; acting on deletes (cleaning up state kept per object) is safe, because the `ADDED` follows.
+
 ### Enrichers
 
 A plugin enricher computes a **small value per object**, which the host stores as `plugins.<pluginKey>` next to the object, where `pluginKey` is the plugin name in camelCase (`cert-manager` → `certManager`). It never modifies the object, and plugins never see each other's output. Columns read it as `plugins.certManager.expiresIn`.
@@ -285,6 +289,22 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 ### Descriptor Registration
 
 Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, on both list paths.
+
+**`loadPlan`** (realtime engine only; docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
+
+```yaml
+loadPlan:
+  metadataFirst: never              # optional: never load this kind metadata first
+  steps:
+    - fieldSelector: spec.tier!=archive,spec.tier!=cold
+    - fieldSelector: spec.tier=archive
+      fidelity: metadata            # "full" (default) or "metadata"
+      cells: {Size: 0}              # metadata steps only: constant cells by column id
+    - fieldSelector: spec.tier=cold
+      fidelity: metadata
+```
+
+Rules (checked when the kind is first planned; an invalid plan is replaced by one full step and logged once): terms are `field=value` or `field!=value` only; a plan with several steps splits on exactly one field, one step per `field=value` plus exactly one step excluding all of those values with `!=`, so every object matches exactly one step; a single step has no selector; at most 8 steps; constant cells only on metadata steps, at most 16, scalar values (a whole number becomes an integer cell). The field must be selectable on the API server (a CRD's `selectableFields`): a step the server refuses with 400 makes that Store fall back to one full step until it stops. On a metadata row, a column is computed when its expression reads only `metadata`, `apiVersion`, `kind` or a field the step's selector fixes; other columns show as not loaded, plugin columns included (plugin enrichers are not called for metadata objects). A plan is data only and runs no plugin code.
 
 ### Plugin List Columns
 
@@ -368,7 +388,7 @@ interface PluginContext {
 }
 ```
 
-With `experimental.newListEngine` off (the default), `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap. The 2,000-object cap and the initial snapshot apply only with the setting on; they are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events.
+With `experimental.newListEngine` off (the default), `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap. The 2,000-object cap and the initial snapshot apply only with the setting on; they are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events. `WatchEvent.partial` (`sdk/js`) has the meaning of the Wasm `partial` flag above; it is set only by the Session object stream (`realtimeObjectStream` in `frontend/src/lib/plugins/object-stream.ts`), which is written but not yet in use, so today's UI plugin watches never see it.
 
 ### UI Slots
 
