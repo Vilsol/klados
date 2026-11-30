@@ -158,6 +158,15 @@ func (p *ClusterPrefs) Clone() *ClusterPrefs {
 		vb := cloneVolumeBrowser(*p.VolumeBrowser)
 		cp.VolumeBrowser = &vb
 	}
+	if p.Realtime != nil {
+		rt := *p.Realtime
+		if rt.Loading != nil {
+			l := *rt.Loading
+			l.MetadataFirst = cloneBoolPtr(l.MetadataFirst)
+			rt.Loading = &l
+		}
+		cp.Realtime = &rt
+	}
 	return &cp
 }
 
