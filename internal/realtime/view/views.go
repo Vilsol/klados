@@ -533,8 +533,13 @@ func (f *family) sortState(r *realtime.Record) pendKind {
 }
 
 // detailsWait counts the Records that hold the sort back (realtime.Settles):
-// matching a built member, their sort cell pending for details.
+// matching a built member, their sort cell pending for details. Without
+// members (a new family binds before its first member joins) every scoped
+// Record counts.
 func (f *family) detailsWait(members []*member) int {
+	if len(members) == 0 {
+		return f.sortDetails
+	}
 	n := 0
 	for _, m := range members {
 		switch {
@@ -553,6 +558,10 @@ func (f *family) detailsWaitIn(scoped map[string]*realtime.Record, members []*me
 	n := 0
 	for _, r := range scoped {
 		if !r.MetadataOnly || f.sortState(r) != pendDetails {
+			continue
+		}
+		if len(members) == 0 {
+			n++
 			continue
 		}
 		for _, m := range members {
@@ -849,6 +858,9 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	next := map[*member]built{}
 	chunks := chunked(entries)
 	wait := 0
+	if len(members) == 0 {
+		wait = sortDetails
+	}
 	for _, m := range members {
 		switch {
 		case m.reqErr != nil:
