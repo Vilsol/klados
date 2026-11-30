@@ -168,6 +168,28 @@ describe("ObjectStore", () => {
     expect(store.fidelity).toBe(ObjectFidelity.METADATA);
     expect(store.redactedFields).toEqual(["data", "stringData"]);
   });
+
+  it("never shows a metadata object as the object: it waits for the full one", async () => {
+    const {session, store} = await setup();
+    const id = watchId(session);
+    const meta: Obj = {kind: "Pod", metadata: {uid: "u1", name: "web-1", namespace: "default"}};
+    sendObject(session, id, {object: meta, version: 1n, fidelity: ObjectFidelity.METADATA});
+    await tick();
+    expect(store.exists).toBe(true);
+    expect(store.fidelity).toBe(ObjectFidelity.METADATA);
+    expect(store.metadataObject?.metadata?.uid).toBe("u1");
+    expect(store.object).toBeUndefined();
+
+    sendObject(session, id, {object: pod("u1"), version: 2n, fidelity: ObjectFidelity.FULL});
+    await tick();
+    expect((store.object?.status as {phase: string}).phase).toBe("Running");
+    expect(store.metadataObject).toBeUndefined();
+
+    // Back to metadata (a restart of the covering Store): the last whole object stays.
+    sendObject(session, id, {object: meta, version: 3n, fidelity: ObjectFidelity.METADATA});
+    await tick();
+    expect((store.object?.status as {phase: string}).phase).toBe("Running");
+  });
 });
 
 describe("objectStatus", () => {

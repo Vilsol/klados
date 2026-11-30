@@ -1,12 +1,14 @@
 // Object streams for frontend plugins (ctx.k8s.watch): an initial snapshot,
-// then changes. The Session message pair for this (behind Welcome.features
-// "object_stream") does not exist yet; until a transport for it is registered
-// with setObjectStreamTransport, the fallback builds the same stream from
+// then changes. realtimeObjectStream serves them over the realtime Session
+// (Welcome.features "object_stream"); until a transport is registered with
+// setObjectStreamTransport, the fallback builds the same stream from
 // ListResourcesWithVersion and the legacy watch:{ctx}:{gvr}:{ns} topic.
 
 import {Events} from "@wailsio/runtime";
 import {ListResourcesWithVersion, StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {getLogger} from "$lib/logger";
+import type {RealtimeClient} from "$lib/realtime/client";
+import {type ObjectEvent, ObjectEvent_Type, ObjectFidelity} from "../../gen/klados/v1/realtime_pb";
 
 const log = getLogger("plugins");
 
@@ -22,6 +24,8 @@ export type ObjectStreamEventType = "SNAPSHOT_BEGIN" | "ADDED" | "MODIFIED" | "D
 export interface ObjectStreamEvent {
   type: ObjectStreamEventType;
   object?: unknown;
+  /** The object is metadata only (a metadata-first load); the whole one follows as MODIFIED. Absent for whole objects. */
+  partial?: boolean;
 }
 
 export interface ObjectStreamParams {
@@ -141,6 +145,70 @@ export const fallbackObjectStream: ObjectStreamTransport = {
     return stop;
   },
 };
+
+const EVENT_TYPES: Partial<Record<ObjectEvent_Type, ObjectStreamEventType>> = {
+  [ObjectEvent_Type.ADDED]: "ADDED",
+  [ObjectEvent_Type.MODIFIED]: "MODIFIED",
+  [ObjectEvent_Type.DELETED]: "DELETED",
+};
+
+function streamEvent(e: ObjectEvent): ObjectStreamEvent | undefined {
+  const type = EVENT_TYPES[e.type];
+  if (!type) {
+    return ;
+  }
+  const stub = {metadata: {uid: e.uid, name: e.name, namespace: e.namespace}};
+  if (type === "DELETED" || e.objectJson.length === 0) {
+    return {type, object: stub};
+  }
+  let object: unknown;
+  try {
+    object = JSON.parse(new TextDecoder().decode(e.objectJson));
+  } catch {
+    object = stub;
+  }
+  // Older servers leave fidelity unset and send only whole objects.
+  return e.fidelity === ObjectFidelity.METADATA ? {type, object, partial: true} : {type, object};
+}
+
+/**
+ * Plugin watches over the realtime Session (WatchObjects, Welcome feature
+ * "object_stream"); events of metadata-only objects carry partial (feature
+ * "load_details", ObjectEvent.fidelity). A new Session replays the snapshot,
+ * announced by another SNAPSHOT_BEGIN.
+ */
+export function realtimeObjectStream(client: RealtimeClient): ObjectStreamTransport {
+  return {
+    watch({context, gvr, namespace, plugin}, onEvent, onError) {
+      let begun = false;
+      const handle = client.watchObjects(
+        {context, gvr, namespace, plugin},
+        {
+          reset: () => {
+            begun = false;
+          },
+          events: (msg) => {
+            if (!begun) {
+              begun = true;
+              onEvent({type: "SNAPSHOT_BEGIN"});
+            }
+            for (const e of msg.events) {
+              const event = streamEvent(e);
+              if (event) {
+                onEvent(event);
+              }
+            }
+            if (msg.snapshotEnd) {
+              onEvent({type: "SNAPSHOT_END"});
+            }
+          },
+          error: (err) => onError(new Error(err.message || `watching ${gvr} failed`)),
+        },
+      );
+      return () => handle.close();
+    },
+  };
+}
 
 let transport: ObjectStreamTransport = fallbackObjectStream;
 

@@ -3,8 +3,8 @@
   import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
   import {ConfirmDialog, copyText} from "@klados/ui";
-  import {type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
-  import {DeleteResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
+  import {DeleteResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
   import SmartSearch from "$lib/components/SmartSearch.svelte";
@@ -296,6 +296,10 @@
       if (!obj || obj.unavailable || obj.objectJson.length === 0) {
         notificationStore.push(`${row.name} is no longer available`, "error");
         return undefined;
+      }
+      if (obj.fidelity === ObjectFidelity.METADATA) {
+        // Only its metadata is cached (a metadata-first load); this one action reads the whole object.
+        return ((await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null) ?? undefined;
       }
       return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
     } catch (e) {

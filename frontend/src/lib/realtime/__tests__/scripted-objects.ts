@@ -61,7 +61,7 @@ export class FetchResponder {
     private readonly view: ScriptedView,
   ) {}
 
-  answer(objects: ReadonlyMap<string, {obj: Obj; version: bigint}>): number {
+  answer(objects: ReadonlyMap<string, {obj: Obj; version: bigint; fidelity?: ObjectFidelity}>): number {
     const fresh = this.session.of("fetchObjects").slice(this.processed);
     this.processed += fresh.length;
     for (const req of fresh) {
@@ -77,7 +77,7 @@ export class FetchResponder {
             const uid = this.view.uidOf(rowId) ?? "";
             const found = objects.get(uid);
             return found
-              ? {rowId, uid, version: found.version, resourceVersion: String(found.version), objectJson: bytes(found.obj)}
+              ? {rowId, uid, version: found.version, resourceVersion: String(found.version), objectJson: bytes(found.obj), fidelity: found.fidelity}
               : {rowId, uid, unavailable: true};
           }),
         },

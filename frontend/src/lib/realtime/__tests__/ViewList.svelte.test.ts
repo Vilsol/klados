@@ -1,11 +1,12 @@
 import {fireEvent, render} from "@testing-library/svelte";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
-import {CellState, FacetRequest_Kind, FilterTerm_Field, SourceState} from "../../../gen/klados/v1/realtime_pb";
+import {CellState, FacetRequest_Kind, FilterTerm_Field, ObjectFidelity, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
 import {SETTLE_MS} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
+import {FetchResponder} from "./scripted-objects";
 import {ScriptedView, rows} from "./scripted-view";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
@@ -21,8 +22,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   GetResolvedPrefs: vi.fn().mockResolvedValue(null),
 }));
 
+const GetResource = vi.fn();
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   DeleteResource: vi.fn(),
+  GetResource: (...args: unknown[]) => GetResource(...args),
 }));
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
@@ -597,6 +600,32 @@ describe("ViewList", () => {
       expect(chip(env)?.getAttribute("data-details-status")).toBe("trouble");
       expect(chip(env)?.getAttribute("title")).toContain("etcd timeout");
       expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded"]);
+    });
+
+    it("reads a row holding only metadata from the API instead of handing it on as the whole object", async () => {
+      const env = await mount(3, {}, ["load_details"]);
+      const fetch = new FetchResponder(env.session, env.view);
+      const meta = {kind: "Pod", metadata: {uid: "uid-0000001", name: "pod-0000001", namespace: "default"}};
+      const whole = {...meta, spec: {nodeName: "n1"}};
+      GetResource.mockResolvedValue(whole);
+      const target = rowEl(env, "uid-0000001");
+      if (!target) {
+        throw new Error("row 1 not rendered");
+      }
+      await fireEvent.click(target);
+      const fetchObject = env.onselect.mock.calls.at(-1)?.[1] as () => Promise<unknown>;
+      const got = fetchObject();
+      await env.session.waitFor("fetchObjects");
+      fetch.answer(new Map([["uid-0000001", {obj: meta, version: 1n, fidelity: ObjectFidelity.METADATA}]]));
+      expect(await got).toEqual(whole);
+      expect(GetResource).toHaveBeenCalledWith("kind", "core.v1.pods", "default", "pod-0000001");
+
+      GetResource.mockClear();
+      const full = fetchObject();
+      await env.session.waitFor("fetchObjects", 2);
+      fetch.answer(new Map([["uid-0000001", {obj: whole, version: 1n, fidelity: ObjectFidelity.FULL}]]));
+      expect(await full).toEqual(whole);
+      expect(GetResource).not.toHaveBeenCalled();
     });
 
     it("ignores details fields from a server without load plans", async () => {
