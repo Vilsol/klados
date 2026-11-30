@@ -538,7 +538,12 @@ type term struct {
 	not          bool
 }
 
-func parseSelector(s string) (selector, error) {
+// fieldKinds are the kinds that may select on a field label beyond
+// metadata.name and metadata.namespace; any other kind refuses it, as a
+// real apiserver does with 400 "field label not supported".
+var fieldKinds = map[string]int{"spec.nodeName": kindPods, "involvedObject.uid": kindEvents, "type": kindSecrets}
+
+func parseSelector(kind int, s string) (selector, error) {
 	if s == "" {
 		return nil, nil
 	}
@@ -553,12 +558,10 @@ func parseSelector(s string) (selector, error) {
 		if t.not && strings.HasPrefix(v, "=") {
 			return nil, fmt.Errorf("field selector %q not supported", s)
 		}
-		switch t.field {
-		case "metadata.name", "metadata.namespace", "spec.nodeName", "involvedObject.uid", "type":
-			out = append(out, t)
-		default:
-			return nil, fmt.Errorf("field label %q not supported", t.field)
+		if k, ok := fieldKinds[t.field]; (!ok || k != kind) && t.field != "metadata.name" && t.field != "metadata.namespace" {
+			return nil, fmt.Errorf("field label not supported: %s", t.field)
 		}
+		out = append(out, t)
 	}
 	return out, nil
 }
@@ -572,19 +575,10 @@ func (c *Cluster) matches(sel selector, kind, i int) bool {
 		case "metadata.namespace":
 			got = c.namespace(kind, i)
 		case "spec.nodeName":
-			if kind != kindPods {
-				return false
-			}
 			got = kinds[kindNodes].name(i % max(1, c.cfg.count(GVRNodes)))
 		case "involvedObject.uid":
-			if kind != kindEvents {
-				return false
-			}
 			got = uid(kindPods, i%max(1, c.cfg.count(GVRPods)), 0)
 		case "type":
-			if kind != kindSecrets {
-				return false
-			}
 			got = c.secretType(i)
 		}
 		if (got == t.value) == t.not {
@@ -609,7 +603,7 @@ func (c *Cluster) newQuery(gvr, namespace, fieldSelector string) (query, error) 
 	if !ok {
 		return query{}, fmt.Errorf("synthetic: unknown kind %s", gvr)
 	}
-	sel, err := parseSelector(fieldSelector)
+	sel, err := parseSelector(k, fieldSelector)
 	if err != nil {
 		return query{}, err
 	}
