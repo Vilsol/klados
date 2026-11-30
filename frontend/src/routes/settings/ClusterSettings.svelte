@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {push} from "svelte-spa-router";
-  import {GetClusterPrefs, SetClusterPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import {GetClusterPrefs, GetConfig, SetClusterPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import {ClusterPrefs, MetricsConfig} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
@@ -10,6 +10,13 @@
   import {ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
   import {ConfirmDialog} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
+
+  type FullSweep = "always" | "onDemand" | "auto";
+  const FULL_SWEEP_LABEL: Record<FullSweep, string> = {always: "Always", onDemand: "On demand", auto: "Auto"};
+
+  function isFullSweep(v: unknown): v is FullSweep {
+    return v === "always" || v === "onDemand" || v === "auto";
+  }
 
   interface Props {
     ctxName: string;
@@ -30,8 +37,19 @@
   let newNamespace = $state<string>("");
   let info = $state<ClusterInfo | null>(null);
   let forgetConfirmOpen = $state(false);
+  // "inherit" leaves the field unset, so the General settings apply.
+  let metadataFirst = $state<"inherit" | "on" | "off">("inherit");
+  let fullSweep = $state<"inherit" | FullSweep>("inherit");
+  let globalLoading = $state<{metadataFirst: boolean; fullSweep: FullSweep}>({metadataFirst: false, fullSweep: "always"});
 
   onMount(() => {
+    GetConfig().then(
+      (config: {realtime?: {loading?: {metadataFirst?: boolean; fullSweep?: string}}} | null) => {
+        const l = config?.realtime?.loading;
+        globalLoading = {metadataFirst: l?.metadataFirst ?? false, fullSweep: isFullSweep(l?.fullSweep) ? l.fullSweep : "always"};
+      },
+      () => undefined,
+    );
     (async () => {
       const prefs = await GetClusterPrefs(ctxName);
       if (prefs) {
@@ -45,6 +63,9 @@
         prometheusUrl = prefs.metrics?.prometheusUrl ?? "";
         volumeBrowserOverride = prefs.volumeBrowser != null;
         volumeBrowser = (prefs.volumeBrowser as VBConfig | undefined) ?? {};
+        const loading = prefs.realtime?.loading;
+        metadataFirst = loading?.metadataFirst == null ? "inherit" : loading.metadataFirst ? "on" : "off";
+        fullSweep = isFullSweep(loading?.fullSweep) ? loading.fullSweep : "inherit";
       }
       try {
         info = await GetClusterInfo(ctxName);
@@ -68,16 +89,50 @@
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
 
+  function realtimePrefs(current: ClusterPrefs["realtime"]): ClusterPrefs["realtime"] {
+    const loading = {
+      metadataFirst: metadataFirst === "inherit" ? undefined : metadataFirst === "on",
+      fullSweep: fullSweep === "inherit" ? undefined : fullSweep,
+    };
+    const {loading: _, ...rest} = current ?? {};
+    const out = loading.metadataFirst !== undefined || loading.fullSweep !== undefined ? {...rest, loading} : rest;
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
+  // SetClusterPrefs replaces the whole entry: start from what is stored now so
+  // fields this page does not edit (saved filters, column preferences)
+  // survive, and save one at a time so a later edit is never overwritten.
+  let saving: Promise<void> = Promise.resolve();
+
   function save() {
-    SetClusterPrefs(ctxName, {
-      displayName: displayName || undefined,
-      accentColor: accentColor || undefined,
-      readOnly: readOnlyOverride ? readOnlyValue : undefined,
-      compactRows: compactOverride ? compactValue : undefined,
-      favoriteNamespaces: favoriteNamespaces.length > 0 ? favoriteNamespaces : undefined,
-      metrics: prometheusUrl ? new MetricsConfig({prometheusUrl}) : undefined,
-      volumeBrowser: volumeBrowserOverride ? (volumeBrowser as never) : undefined,
-    } as ClusterPrefs);
+    saving = saving.then(async () => {
+      try {
+        const current: ClusterPrefs = (await GetClusterPrefs(ctxName)) ?? {};
+        await SetClusterPrefs(ctxName, {
+          ...current,
+          displayName: displayName || undefined,
+          accentColor: accentColor || undefined,
+          readOnly: readOnlyOverride ? readOnlyValue : undefined,
+          compactRows: compactOverride ? compactValue : undefined,
+          favoriteNamespaces: favoriteNamespaces.length > 0 ? favoriteNamespaces : undefined,
+          metrics: prometheusUrl ? new MetricsConfig({...current.metrics, prometheusUrl}) : undefined,
+          volumeBrowser: volumeBrowserOverride ? (volumeBrowser as never) : undefined,
+          realtime: realtimePrefs(current.realtime),
+        } as ClusterPrefs);
+      } catch (e) {
+        console.warn("saving cluster settings failed", e);
+      }
+    });
+  }
+
+  function setMetadataFirst(value: typeof metadataFirst) {
+    metadataFirst = value;
+    save();
+  }
+
+  function setFullSweep(value: typeof fullSweep) {
+    fullSweep = value;
+    save();
   }
 
   function toggleVolumeBrowserOverride(enabled: boolean) {
@@ -291,6 +346,29 @@
       <p class="text-sm text-muted-foreground">No favorite namespaces configured.</p>
     {/if}
   </div>
+
+  <section class="space-y-3">
+    <h3 class="text-sm font-semibold text-fg">List Loading</h3>
+    <p class="text-sm text-muted-foreground">Overrides the General settings for this cluster's lists in the new list engine.</p>
+    <div role="radiogroup" aria-label="Metadata first" class="space-y-1">
+      <span class="block text-sm font-medium text-fg mb-1">Metadata first</span>
+      {#each [["inherit", `Inherit (${globalLoading.metadataFirst ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]] as [value, label] (value)}
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="metadata-first" {value} checked={metadataFirst === value} onchange={() => setMetadataFirst(value as typeof metadataFirst)} class="accent-accent">
+          <span class="text-sm text-fg">{label}</span>
+        </label>
+      {/each}
+    </div>
+    <div role="radiogroup" aria-label="Full sweep" class="space-y-1">
+      <span class="block text-sm font-medium text-fg mb-1">Full sweep</span>
+      {#each [["inherit", `Inherit (${FULL_SWEEP_LABEL[globalLoading.fullSweep]})`], ...Object.entries(FULL_SWEEP_LABEL)] as [value, label] (value)}
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="radio" name="full-sweep" {value} checked={fullSweep === value} onchange={() => setFullSweep(value as typeof fullSweep)} class="accent-accent">
+          <span class="text-sm text-fg">{label}</span>
+        </label>
+      {/each}
+    </div>
+  </section>
 
   <section class="space-y-2">
     <h3 class="text-sm font-semibold text-fg">Metrics</h3>
