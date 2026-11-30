@@ -79,7 +79,7 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, obj: obj})
 }
 
-func (s *sink) Delete(uid string) {
+func (s *sink) Delete(uid, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stale() || uid == "" {

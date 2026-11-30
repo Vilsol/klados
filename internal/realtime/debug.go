@@ -97,7 +97,7 @@ type MissingCells struct {
 
 // StatsProjector is implemented by Projectors that report into ProjectStats
 // instead of logging each missing value; Stores use it while debug logging
-// is on.
+// is on. Cells follow Projector.Project's rules, partial included.
 type StatsProjector interface {
-	ProjectWithStats(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, st *ProjectStats) []Cell
+	ProjectWithStats(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, partial *Partial, st *ProjectStats) []Cell
 }

@@ -44,10 +44,20 @@ type Source interface {
 	Run(ctx context.Context, sink Sink)
 }
 
-// SourceFactory builds the Source for a key. Stores call it on the first
-// Acquire of a key; virtual and synthetic Sources are registered as
-// factories. It must not wait for the API server.
-type SourceFactory func(key SourceKey) (Source, error)
+// SourceFactory builds the Source of one step of a key's plan (package
+// comment, "Load plans"). Stores call it when they start a step: for a
+// Store with DefaultPlan once, on the first Acquire of the key, with
+// DefaultPlan().Steps[0]. key is the Store's key, unchanged; the Source
+// lists and watches key.FieldSelector ANDed with step.FieldSelector, and for
+// a FidelityMetadata step requests metadata only (section 22.5) and yields
+// objects holding apiVersion and kind (the kind's own, never
+// PartialObjectMetadata), metadata, and the top-level fields
+// SelectorFills(step.FieldSelector) fixes, whatever the server sent. Virtual
+// and synthetic Sources are registered as factories; they serve only the
+// default step (LoadPlans gives virtual GVRs DefaultPlan) and may fail any
+// other with an error, which the Store reports as StateError for that step.
+// It must not wait for the API server.
+type SourceFactory func(key SourceKey, step LoadStep) (Source, error)
 
 // Sink is the write side of a Store, used by its Source from one goroutine.
 // Objects passed in are owned by the Store from then on (it strips and
@@ -62,6 +72,12 @@ type SourceFactory func(key SourceKey) (Source, error)
 // in that order, batch after batch and within a batch. Together with the
 // Source rule this is arrival order end to end: the first load of a kind
 // appears in the order the server lists it.
+//
+// A Store with a plan gives each step its own Sink, and every rule here
+// holds per step (package comment, "Load plans"): a snapshot, an unchanged
+// resourceVersion and Loaded concern that step's entries only. Commits of
+// different steps are ordered among themselves only by the Store's single
+// committer: what one step's calls produce is in that step's call order.
 type Sink interface {
 	// BeginReplace opens a snapshot. A BeginReplace while one is open
 	// restarts it.
@@ -75,7 +91,11 @@ type Sink interface {
 	// stored one is not recommitted and keeps its Record and Version.
 	Upsert(obj *unstructured.Unstructured)
 	// Delete removes one object by UID; unknown UIDs are ignored.
-	Delete(uid string)
+	// resourceVersion is the deletion's (a watch DELETED event's object), ""
+	// when not known (the reflector's own snapshot diff, internal callers);
+	// with several steps it hides older entries of other steps (package
+	// comment, "Deletes"), with one step it changes nothing.
+	Delete(uid, resourceVersion string)
 	// EndReplace closes the snapshot: every object not upserted since
 	// BeginReplace is deleted. resourceVersion is the list's, opaque. An
 	// EndReplace with no open snapshot is ignored.
@@ -162,6 +182,8 @@ type Stores interface {
 	// Lookup returns the Store for key if it exists (referenced or in its
 	// grace period) and is LIVE, without starting anything or taking a
 	// reference; nil otherwise. Callers that keep using it Acquire the key.
+	// Under a first sweep LIVE means every row is there; some may still be
+	// metadata Records (Status.Details).
 	Lookup(key SourceKey) Store
 	// Normalize returns s in canonical form: namespaces sorted and
 	// de-duplicated, and dropped for cluster-scoped kinds. Views share by
@@ -222,7 +244,9 @@ type CoverageState struct {
 	Status Status
 }
 
-// Store is the server-side cache one Source fills: one Record per object.
+// Store is the server-side cache of one key: one visible Record per object,
+// filled by one Source per step of its plan (package comment, "Load
+// plans"; one Source without a plan).
 type Store interface {
 	Key() SourceKey
 	Status() Status
@@ -237,6 +261,13 @@ type Store interface {
 	// slice. Versions are taken at commit, so sorting it by Record.Version
 	// gives the order of each Record's commit.
 	Subscribe(l StoreListener) (snapshot []*Record, cancel func())
+	// Upgrade asks for the full steps that wait for demand (Details.OnDemand)
+	// to start; see the package comment, "Order of steps". Idempotent, never
+	// blocks and never waits for the API server, and may be called from any
+	// goroutine, also from inside a callback of this Store: the effect (steps
+	// starting, Details.OnDemand clearing) is asynchronous and reaches
+	// listeners as a status. A no-op without waiting full steps.
+	Upgrade()
 }
 
 // StoreListener receives a Store's commits. A Store has one committer: its
@@ -281,6 +312,12 @@ type Record struct {
 	// Stripped object JSON (section 5.3), without klados enricher output.
 	// Nil when the Store is in rows-only mode.
 	Object []byte
+	// MetadataOnly is set when a metadata step built the Record: Object
+	// holds apiVersion, kind, metadata and the fields the step's selector
+	// fixes, and Cells follow the step's Partial. Also set in rows-only mode
+	// (Object nil). Views tell cells pending for details from cells pending
+	// for a backfill by it.
+	MetadataOnly bool
 }
 
 // Cell returns the cell for id. ok is false when the Record's column set has
@@ -399,7 +436,25 @@ type Projector interface {
 	// It may mutate obj (enrichers write into it), so a Store serialises the
 	// stored bytes before calling it. Untrusted expressions are
 	// cost-limited; a failure is a CellError cell, never a panic or a stall.
-	Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured) []Cell
+	//
+	// partial is nil for a full object, which keeps every rule above. For a
+	// metadata object (a metadata step's, see Partial) each id is, in this
+	// order:
+	//  1. partial.Cells[C] when the id is C or SortCellID(C);
+	//  2. evaluated as for a full object when every free identifier its
+	//     expression reads is metadata, apiVersion, kind or one of
+	//     partial.Fields, and it is no plugin column (plugin output lives in
+	//     the plugins identifier, which a metadata object never has; plugin
+	//     enrichers are never called for it). A plain path's identifier is
+	//     its first segment; identifiers a CEL macro or comprehension binds
+	//     are not free. Enrichers run on the object as usual. An id that
+	//     reads nothing from the object (a constant) counts as computable;
+	//  3. otherwise CellPending when partial.Upgrades, else CellUnavailable,
+	//     never a value computed from fields the object lacks: a missing
+	//     field of a metadata object is unknown, not null.
+	// An id the Projector cannot compute at all is CellUnavailable as for a
+	// full object.
+	Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, partial *Partial) []Cell
 	// Require keeps ids in gvr's set until release, accepting any cell id:
 	//   - an id already in the set (every column and its sort: id) changes
 	//     nothing;

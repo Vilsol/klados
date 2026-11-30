@@ -97,6 +97,7 @@ type refView struct {
 	pendMu  sync.Mutex
 	pending []pendingChange
 	rebind  bool
+	upgrade bool
 	wake    chan struct{}
 	done    chan struct{}
 
@@ -113,6 +114,10 @@ type refView struct {
 	seq     map[string]uint64
 	nextSeq uint64
 	settled bool
+	// Upgrade every bound Store (View.Upgrade, or demand from a cell pending
+	// for details); upgraded marks the Stores of this binding already asked.
+	demanded bool
+	upgraded map[int]bool
 
 	mu      sync.RWMutex
 	version uint64
@@ -203,11 +208,14 @@ func (v *refView) run() {
 // goroutine runs it.
 func (v *refView) step() {
 	v.pendMu.Lock()
-	pending, rebind := v.pending, v.rebind
-	v.pending, v.rebind = nil, false
+	pending, rebind, upgrade := v.pending, v.rebind, v.upgrade
+	v.pending, v.rebind, v.upgrade = nil, false, false
 	v.pendMu.Unlock()
 	if rebind {
 		v.bind()
+	}
+	if upgrade {
+		v.demand()
 	}
 	for _, p := range pending {
 		if p.gen != v.gen {
@@ -232,6 +240,25 @@ func (v *refView) step() {
 		}
 	}
 	v.recompute()
+}
+
+// demand upgrades every bound Store, now and after every rebind. Only the
+// View's goroutine runs it.
+func (v *refView) demand() {
+	v.demanded = true
+	for i, st := range v.stores {
+		if !v.upgraded[i] {
+			v.upgraded[i] = true
+			st.Upgrade()
+		}
+	}
+}
+
+func (v *refView) Upgrade() {
+	v.pendMu.Lock()
+	v.upgrade = true
+	v.pendMu.Unlock()
+	v.poke()
 }
 
 func (v *refView) held(uid string) bool {
@@ -261,6 +288,7 @@ func (v *refView) bind() {
 	v.recs = nil
 	v.stStatus = nil
 	v.stLast = nil
+	v.upgraded = map[int]bool{}
 	var fresh []*realtime.Record
 	for i, st := range v.stores {
 		snap, cancel := st.Subscribe(viewListener{v: v, gen: v.gen, store: i})
@@ -283,8 +311,13 @@ func (v *refView) bind() {
 	for _, r := range fresh {
 		v.arrived(r.UID)
 	}
+	if v.demanded {
+		v.demand()
+	}
 }
 
+// matches applies the filter; pending is set when the CEL cell is
+// CellPending.
 func (v *refView) matches(r *realtime.Record) (match, pending bool) {
 	for _, t := range v.q.Filter.Terms {
 		if !t.Matches(r) {
@@ -301,10 +334,16 @@ func (v *refView) matches(r *realtime.Record) (match, pending bool) {
 	return true, false
 }
 
+// pendingCounts are the cells a recompute found CellPending: for a backfill,
+// and for details (Record.MetadataOnly), by sort and CEL filter.
+type pendingCounts struct {
+	backfill, sortDetails, celDetails int
+}
+
 func (v *refView) recompute() {
 	seen := map[string]struct{}{}
 	var scoped, order []*realtime.Record
-	pending := 0
+	var pending pendingCounts
 	for _, m := range v.recs {
 		for _, r := range m {
 			if _, dup := seen[r.UID]; dup {
@@ -322,12 +361,20 @@ func (v *refView) recompute() {
 				continue
 			}
 			ok, pend := v.matches(r)
-			if pend {
-				pending++
+			switch {
+			case pend && r.MetadataOnly:
+				pending.celDetails++
+			case pend:
+				pending.backfill++
 			}
 			if v.q.Sort.ColumnID != "" {
 				if c, _ := r.Cell(realtime.SortCellID(v.q.Sort.ColumnID)); c.Kind() == realtime.CellPending {
-					pending++
+					switch {
+					case !r.MetadataOnly:
+						pending.backfill++
+					case ok:
+						pending.sortDetails++
+					}
 				}
 			}
 			if ok {
@@ -335,14 +382,22 @@ func (v *refView) recompute() {
 			}
 		}
 	}
-	if !v.settled && realtime.LoadComplete(v.covState, v.stStatus) {
+	if !v.settled && realtime.Settles(v.covState, v.stStatus, pending.sortDetails) {
 		v.settled, v.seq = true, nil
+	}
+	if pending.sortDetails > 0 || pending.celDetails > 0 {
+		for _, s := range v.stStatus {
+			if s.Details.OnDemand {
+				v.demand()
+				break
+			}
+		}
 	}
 	sortBy := func(a, b *realtime.Record) int { return realtime.CompareRecords(a, b, v.q.Sort) }
 	provis := false
 	if !v.settled {
 		slices.SortFunc(order, func(a, b *realtime.Record) int { return cmp.Compare(v.seq[a.UID], v.seq[b.UID]) })
-		provis = !slices.IsSortedFunc(order, sortBy)
+		provis = pending.sortDetails > 0 || !slices.IsSortedFunc(order, sortBy)
 	} else {
 		slices.SortFunc(order, sortBy)
 	}
@@ -352,7 +407,7 @@ func (v *refView) recompute() {
 	changed := !slices.Equal(order, v.order) || provis != v.provis
 	v.provis = provis
 	statusChanged := status.State != v.status.State || status.Message != v.status.Message || status.Synced != v.status.Synced ||
-		status.Loaded != v.status.Loaded || status.Expected != v.status.Expected
+		status.Loaded != v.status.Loaded || status.Expected != v.status.Expected || status.Details != v.status.Details
 	if statusChanged {
 		if status.State != v.status.State || v.status.Since.IsZero() {
 			status.Since = time.Now()
@@ -376,7 +431,7 @@ func (v *refView) recompute() {
 	}
 }
 
-func (v *refView) computeStatus(pending int) realtime.Status {
+func (v *refView) computeStatus(pending pendingCounts) realtime.Status {
 	if v.reqErr != nil {
 		return realtime.Status{State: realtime.StateInvalidQuery, Message: v.reqErr.Error()}
 	}
@@ -390,11 +445,17 @@ func (v *refView) computeStatus(pending int) realtime.Status {
 		}
 	}
 	st.Loaded, st.Expected = realtime.LoadProgress(v.stStatus, v.stLast)
+	details := realtime.DetailsProgress(v.stStatus)
+	st.Details = details
 	if st.State == realtime.StateLive && v.covState.Partial != "" {
-		st = realtime.Status{State: realtime.StatePartial, Message: v.covState.Partial}
+		st = realtime.Status{State: realtime.StatePartial, Message: v.covState.Partial, Details: details}
 	}
-	if pending > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
-		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending)}
+	if pending.backfill > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
+		st = realtime.Status{State: realtime.StateSyncing, Message: fmt.Sprintf("computing %d rows", pending.backfill), Details: details}
+	}
+	if pending.celDetails > 0 && (st.State == realtime.StateLive || st.State == realtime.StatePartial) {
+		st = realtime.Status{State: realtime.StateSyncing, Details: details,
+			Message: fmt.Sprintf("Filter waits for details: %d of %d", details.Loaded, details.Loaded+details.Pending)}
 	}
 	return st
 }

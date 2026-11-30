@@ -23,7 +23,9 @@ type StoresFixture struct {
 	// The scripted Projector; nil when the fixture runs a real one.
 	Proj    *Projector
 	Sources *Sources
-	Stores  realtime.Stores
+	// Plans is what the Stores ask for plans (DefaultPlan until Set).
+	Plans  *Plans
+	Stores realtime.Stores
 }
 
 // NewStoresFixture builds fresh fakes, the scripted Projector, and the
@@ -34,9 +36,15 @@ func NewStoresFixture(t *testing.T, newStores func(*testing.T, StoresDeps) realt
 
 // NewStoresFixtureWith is NewStoresFixture with the Projector of h.
 func NewStoresFixtureWith(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores, h ProjectorHarness) *StoresFixture {
-	f := &StoresFixture{T: t, Info: NewClusterInfo(), Harness: h, Sources: NewSources()}
+	return newStoresFixture(t, newStores, h, func(*StoresDeps) {})
+}
+
+func newStoresFixture(t *testing.T, newStores func(*testing.T, StoresDeps) realtime.Stores, h ProjectorHarness, opts func(*StoresDeps)) *StoresFixture {
+	f := &StoresFixture{T: t, Info: NewClusterInfo(), Harness: h, Sources: NewSources(), Plans: NewPlans()}
 	f.Proj, _ = h.Projector.(*Projector)
-	f.Stores = newStores(t, StoresDeps{Info: f.Info, Projector: h.Projector, Sources: f.Sources.Factory, Grace: conformanceGrace})
+	deps := StoresDeps{Info: f.Info, Projector: h.Projector, Sources: f.Sources.Factory, Grace: conformanceGrace, Plans: f.Plans}
+	opts(&deps)
+	f.Stores = newStores(t, deps)
 	return f
 }
 
@@ -136,7 +144,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		})
 		f.Push(key, func(s realtime.Sink) {
 			s.EndReplace("3")
-			s.Delete("nope")
+			s.Delete("nope", "")
 		})
 		if st.Get("a") == nil {
 			t.Fatal("an EndReplace without BeginReplace deleted records")
@@ -218,7 +226,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 				f.Push(key, func(s realtime.Sink) {
 					s.Upsert(Obj(fmt.Sprintf("u%d", i%50), "ns", fmt.Sprintf("n%d", i%50), fmt.Sprint(i), int64(i)))
 					if i%7 == 0 {
-						s.Delete(fmt.Sprintf("u%d", (i+3)%50))
+						s.Delete(fmt.Sprintf("u%d", (i+3)%50), "")
 					}
 				})
 			}
@@ -404,7 +412,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 				s.Upsert(Obj(u, "ns", "n"+u, "1", int64(i)))
 				want = append(want, "+"+u)
 				if i%10 == 9 {
-					s.Delete(u)
+					s.Delete(u, "")
 					want = append(want, "-"+u)
 				}
 			}
@@ -661,7 +669,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			for i := range 200 {
 				s.Upsert(Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("n%d", i), "1", int64(i)))
 			}
-			s.Delete("u7")
+			s.Delete("u7", "")
 			s.SetStatus(realtime.Status{State: realtime.StateLive, Message: "after"})
 		})
 		Eventually(t, "status", func() bool { return st.Status().Message == "after" })

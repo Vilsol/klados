@@ -68,6 +68,8 @@ message ClientMessage {
     // Feature "object_stream".
     WatchObjects watch_objects = 15;
     UnwatchObjects unwatch_objects = 16;
+    // Feature "load_details".
+    LoadDetails load_details = 17;
   }
 }
 
@@ -132,9 +134,11 @@ message Welcome {
   google.protobuf.Duration heartbeat_timeout = 5;
   Limits limits = 6;
   // Additive capabilities beyond protocol_version 1, by name:
-  // "object_stream" (WatchObjects, question 10); "debug_log": the server logs
-  // at debug level, so the client sends its rt.fe.* diagnostics (not a
-  // protocol capability). A candidate is "cancel_request".
+  // "object_stream" (WatchObjects, question 10); "load_details" (load plans,
+  // section 22: ViewStatus.details_*, LoadDetails, ObjectFidelity on
+  // FetchedObject and ObjectEvent); "debug_log": the server logs at debug
+  // level, so the client sends its rt.fe.* diagnostics (not a protocol
+  // capability). A candidate is "cancel_request".
   repeated string features = 7;
 }
 
@@ -373,6 +377,15 @@ message CloseView {
   uint32 view_id = 1;
 }
 
+// Feature "load_details": start the full sweep of every Store behind the
+// view whose details wait for demand (ViewStatus.details_on_demand, the
+// "Load details" button; section 22.9). Once started it runs for the
+// Stores' lifetime, for every client. Idempotent; an unknown or closed
+// view_id is ignored, like other requests on closed views.
+message LoadDetails {
+  uint32 view_id = 1;
+}
+
 // "Your window now looks exactly like this." Applying one twice or skipping
 // an intermediate one is harmless, which is what makes coalescing and flow
 // control correct.
@@ -499,6 +512,19 @@ message ViewStatus {
   // most once a second.
   uint32 loaded = 7;
   uint32 expected = 8;
+  // Feature "load_details" (section 22.9): progress of the full sweep that
+  // follows a metadata-first sweep, summed over the view's Sources (not
+  // filtered to the view's rows). details_pending counts rows whose cells
+  // still wait for their full object (CELL_STATE_PENDING); details_loaded
+  // those that have it. Both 0 when no such sweep runs, and from older
+  // servers. details_on_demand: the full sweep waits for LoadDetails (or a
+  // sort or CEL filter on a pending cell); pending cells then show as not
+  // loaded rather than loading. Changes to these alone go out at most once a
+  // second, like loaded; details_pending reaching 0 is sent like LIVE, only
+  // after a WindowState computed after it.
+  uint32 details_pending = 9;
+  uint32 details_loaded = 10;
+  bool details_on_demand = 11;
 }
 
 enum SourceState {
@@ -591,6 +617,12 @@ message ObjectEvent {
   string name = 4;
   // Stripped object JSON; empty for DELETED and from rows-only Stores.
   bytes object_json = 5;
+  // Feature "load_details": how much of the object object_json holds.
+  // METADATA events (apiVersion, kind, metadata and the fields a load plan's
+  // selector fixes) are followed by an ordinary MODIFIED carrying FULL when
+  // the full sweep reaches the object. UNSPECIFIED from older servers (read
+  // it as FULL when object_json is set).
+  ObjectFidelity fidelity = 6;
 }
 
 // The object's current state; latest wins, like WindowState.
@@ -739,6 +771,11 @@ message FetchedObject {
   // The row is no longer in the view, or the Store is rows-only. Objects
   // are read when each page is sent, not when the request arrives.
   bool unavailable = 6;
+  // Feature "load_details": how much of the object object_json holds. A
+  // METADATA object is never upgraded by a request per row; refetch when
+  // the row's version changes. UNSPECIFIED from older servers (read it as
+  // FULL when object_json is set).
+  ObjectFidelity fidelity = 7;
 }
 
 // Suggestion counts over the view's scope (context, gvr, namespaces,

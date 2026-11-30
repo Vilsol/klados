@@ -213,6 +213,10 @@ func (st *Store) complete(rec *realtime.Record) bool {
 	return rec.Object != nil || st.rowsOnly.Load()
 }
 
+// Upgrade is a no-op: every Store loads by DefaultPlan, so no full step
+// waits for demand.
+func (st *Store) Upgrade() {}
+
 func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
 	st.mu.Lock()
 	// The snapshot needs a batch boundary: commits so far are in it, the
@@ -328,7 +332,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, intern *interner)
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj)))
+	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, nil)))
 }
 
 // tx is one pass of the committer, applied under mu. Its changes join the
@@ -488,7 +492,7 @@ func (st *Store) commitLoop() {
 				if err != nil {
 					break
 				}
-				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj)))
+				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj, nil)))
 				cols = proj.Columns(gvr)
 			}
 		}
@@ -608,7 +612,7 @@ func (st *Store) dispatchLoop() {
 // startSource runs a fresh Source from the factory. Callers hold srcMu.
 func (st *Store) startSourceLocked() {
 	gen := st.srcGen.Add(1)
-	src, err := st.parent.cfg.Sources(st.key)
+	src, err := st.parent.cfg.Sources(st.key, realtime.DefaultPlan().Steps[0])
 	if err != nil {
 		slox.Warn(st.ctx, "realtime store: no source", "key", st.key, "error", err)
 		st.barrier(func(t *tx) { t.setStatus(realtime.Status{State: realtime.StateError, Message: err.Error()}) })

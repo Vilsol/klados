@@ -217,11 +217,11 @@ func RunObjectsConformanceWithStores(t *testing.T, newObjects func(*testing.T, O
 		f.Push(Key(""), func(s realtime.Sink) { s.Upsert(Obj("u2", "a", "other", "2", 1)) })
 		Never(t, "callback for another object", 50*time.Millisecond, func() bool { return len(calls) > 0 })
 		f.Push(Key(""), func(s realtime.Sink) {
-			s.Delete("u1")
+			s.Delete("u1", "")
 			s.Upsert(Obj("u3", "a", "web", "3", 0))
 		})
 		Eventually(t, "recreated", func() bool { r, _ := w.Current(); return r != nil && r.UID == "u3" && len(calls) > 0 })
-		f.Push(Key(""), func(s realtime.Sink) { s.Delete("u3") })
+		f.Push(Key(""), func(s realtime.Sink) { s.Delete("u3", "") })
 		Eventually(t, "gone", func() bool { r, _ := w.Current(); return r == nil })
 	})
 

@@ -303,21 +303,21 @@ func (p *enrichedProjector) OnReproject(fn func(contextName, gvr string, keys []
 	return func() { a(); b() }
 }
 
-func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
 	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
-		return p.inner.Project(contextName, gvr, cols, obj)
+		return p.inner.Project(contextName, gvr, cols, obj, partial)
 	})
 }
 
 // ProjectWithStats keeps the inner Projector's debug statistics
 // (realtime.StatsProjector) under the plugin layer.
-func (p *enrichedProjector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, st *realtime.ProjectStats) []realtime.Cell {
+func (p *enrichedProjector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial, st *realtime.ProjectStats) []realtime.Cell {
 	sp, ok := p.inner.(realtime.StatsProjector)
 	if !ok {
-		return p.Project(contextName, gvr, cols, obj)
+		return p.Project(contextName, gvr, cols, obj, partial)
 	}
 	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
-		return sp.ProjectWithStats(contextName, gvr, cols, obj, st)
+		return sp.ProjectWithStats(contextName, gvr, cols, obj, partial, st)
 	})
 }
 

@@ -79,9 +79,9 @@ func New(conn Connector, key realtime.SourceKey, opts Options) *Reflector {
 // NewFactory builds Reflectors for cluster keys and defers to virtual for the
 // GVRs it names (Helm releases, port-forwards).
 func NewFactory(conn Connector, opts Options, virtual map[string]realtime.SourceFactory) realtime.SourceFactory {
-	return func(key realtime.SourceKey) (realtime.Source, error) {
+	return func(key realtime.SourceKey, step realtime.LoadStep) (realtime.Source, error) {
 		if f, ok := virtual[key.GVR]; ok {
-			return f(key)
+			return f(key, step)
 		}
 		return New(conn, key, opts), nil
 	}
@@ -289,11 +289,11 @@ func (g *guard) Upsert(obj *unstructured.Unstructured) {
 	}
 }
 
-func (g *guard) Delete(uid string) {
+func (g *guard) Delete(uid, resourceVersion string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.closed {
-		g.inner.Delete(uid)
+		g.inner.Delete(uid, resourceVersion)
 	}
 }
 
@@ -675,7 +675,7 @@ func (s *reflectorStore) Delete(obj any) error {
 		obj = d.Obj
 	}
 	if u := asUnstructured(obj); u != nil {
-		s.lw.sink.Delete(string(u.GetUID()))
+		s.lw.sink.Delete(string(u.GetUID()), "")
 	}
 	return nil
 }

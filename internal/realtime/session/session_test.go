@@ -754,7 +754,7 @@ func TestObjectWatch(t *testing.T) {
 	testza.AssertEqual(t, 0, len(st.GetRedactedFields()))
 	c.ack()
 
-	f.Push(realtimetest.Key(""), func(s realtime.Sink) { s.Delete("u1") })
+	f.Push(realtimetest.Key(""), func(s realtime.Sink) { s.Delete("u1", "") })
 	st = c.next().GetObjectState()
 	testza.AssertFalse(t, st.GetExists())
 }

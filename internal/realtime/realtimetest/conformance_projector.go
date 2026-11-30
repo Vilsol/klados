@@ -181,7 +181,7 @@ func RunProjectorConformance(t *testing.T, newHarness func(*testing.T) Projector
 		release()
 		h.ChangeColumns()
 		for _, cols := range []*realtime.ColumnSet{with, h.Projector.Columns(gvr)} {
-			if cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3)); len(cells) != len(cols.IDs) {
+			if cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3), nil); len(cells) != len(cols.IDs) {
 				t.Fatalf("%d cells for %d ids", len(cells), len(cols.IDs))
 			}
 		}
@@ -201,7 +201,7 @@ func RunProjectorConformance(t *testing.T, newHarness func(*testing.T) Projector
 		cols := h.Projector.Columns(gvr)
 		done := make(chan realtime.Cell, 1)
 		go func() {
-			cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3))
+			cells := h.Projector.Project("c", gvr, cols, Obj("u", "ns", "web", "1", 3), nil)
 			i, _ := cols.Index(id)
 			done <- cells[i]
 		}()

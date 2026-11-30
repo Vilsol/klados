@@ -32,11 +32,11 @@ type workerStats struct {
 
 func (w *workerStats) project(proj realtime.Projector, key realtime.SourceKey, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 	if w.sp == nil {
-		return proj.Project(key.Context, key.GVR, cols, obj)
+		return proj.Project(key.Context, key.GVR, cols, obj, nil)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.sp.ProjectWithStats(key.Context, key.GVR, cols, obj, &w.ps)
+	return w.sp.ProjectWithStats(key.Context, key.GVR, cols, obj, nil, &w.ps)
 }
 
 func (w *workerStats) built(prep, project time.Duration, secretValues, bytes int) {

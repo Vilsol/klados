@@ -60,7 +60,7 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	proj := projection.New(t.Context(), projection.Options{Descriptor: func(string) *resource.Descriptor { return merged }})
 	cols := proj.Columns("core.v1.nodes")
 	node.Object[plugin.PluginsField] = map[string]any{"nodeAnnotator": map[string]any{"taintCount": int64(1), "readinessSummary": got["readinessSummary"]}}
-	cells := proj.Project("test", "core.v1.nodes", cols, node)
+	cells := proj.Project("test", "core.v1.nodes", cols, node, nil)
 	i, _ := cols.Index("node-annotator/taints")
 	testza.AssertEqual(t, int64(1), cells[i].Int())
 	i, _ = cols.Index("Status")

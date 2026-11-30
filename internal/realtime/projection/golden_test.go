@@ -151,7 +151,7 @@ func projectAll(t *testing.T) goldenCells {
 		cols := p.Columns(f.GVR)
 		out[f.GVR] = map[string]map[string]string{}
 		for name, obj := range variants(t, f) {
-			cells := p.Project("", f.GVR, cols, obj)
+			cells := p.Project("", f.GVR, cols, obj, nil)
 			testza.AssertLen(t, cells, len(cols.IDs))
 			row := map[string]string{}
 			for i, id := range cols.IDs {

@@ -418,7 +418,7 @@ func (s testStream) Next(max int) ([]realtime.ObjectEvent, bool, error) {
 	events, end, err := s.ObjectStream.Next(max)
 	out := make([]realtime.ObjectEvent, len(events))
 	for i, ev := range events {
-		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object}
+		out[i] = realtime.ObjectEvent{Type: ev.Type, UID: ev.UID, Namespace: ev.Namespace, Name: ev.Name, Object: ev.Object, Fidelity: ev.Fidelity}
 	}
 	return out, end, err
 }

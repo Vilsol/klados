@@ -90,7 +90,33 @@ type ClusterPrefs struct {
 	FavoriteNS    []string                   `json:"favoriteNamespaces,omitempty"`
 	SavedFilters  map[string][]SavedFilter   `json:"savedFilters,omitempty"`
 	VolumeBrowser *VolumeBrowserConfig       `json:"volumeBrowser,omitempty"`
+	// Overrides of RealtimeConfig for this cluster; nil inherits.
+	Realtime *ClusterRealtimeConfig `json:"realtime,omitempty"`
 }
+
+// ClusterRealtimeConfig is clusters.<context>.realtime.
+type ClusterRealtimeConfig struct {
+	Loading *LoadingConfig `json:"loading,omitempty"`
+}
+
+// LoadingConfig is realtime.loading, and clusters.<context>.realtime.loading
+// (docs/REALTIME_REDESIGN.md, section 22.9): how the new list engine loads
+// kinds. Unset fields inherit the global value (per cluster) or take the
+// default; values are never mutated in place, a change replaces them.
+type LoadingConfig struct {
+	// A metadata-only sweep before the full one; default false.
+	MetadataFirst *bool `json:"metadataFirst,omitempty"`
+	// When the full sweep after a metadata-first sweep runs: FullSweepAlways
+	// (default), FullSweepOnDemand or FullSweepAuto; "" inherits.
+	FullSweep string `json:"fullSweep,omitempty"`
+}
+
+// LoadingConfig.FullSweep values.
+const (
+	FullSweepAlways   = "always"
+	FullSweepOnDemand = "onDemand"
+	FullSweepAuto     = "auto"
+)
 
 type SavedFilter struct {
 	Name        string            `json:"name"`
@@ -127,6 +153,8 @@ type RealtimeConfig struct {
 	// (sendInitialEvents) instead of a list from the API server's watch
 	// cache. Read when the engine starts.
 	WatchList bool `json:"watchList,omitempty"`
+	// Load plans' global defaults; ClusterPrefs.Realtime overrides them.
+	Loading LoadingConfig `json:"loading,omitzero"`
 }
 
 // UserColumn mirrors resource.Column, which this package cannot import.
@@ -171,6 +199,9 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 			copied[i].Inputs = maps.Clone(col.Inputs)
 		}
 		out.UserColumns[gvr] = copied
+	}
+	if v := c.Realtime.Loading.MetadataFirst; v != nil {
+		out.Loading.MetadataFirst = new(*v)
 	}
 	return out
 }

@@ -18,13 +18,15 @@ const ObjectStreamLimit = 2000
 var ErrTooManyObjects = errors.New("too many objects for an object stream")
 
 // ObjectEvent is one delivery of an object stream. Object is the stripped
-// object JSON; empty for DELETED and in rows-only Stores.
+// object JSON; empty for DELETED and in rows-only Stores. Fidelity is what
+// Object holds (realtime.ObjectEvent).
 type ObjectEvent struct {
 	Type      string
 	UID       string
 	Namespace string
 	Name      string
 	Object    []byte
+	Fidelity  realtime.Fidelity
 }
 
 // ObjectStream is the server side of a frontend plugin's ctx.k8s.watch
@@ -84,7 +86,7 @@ func OpenObjectStream(ctx context.Context, stores realtime.Stores, key realtime.
 func event(typ string, rec *realtime.Record) ObjectEvent {
 	ev := ObjectEvent{Type: typ, UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name}
 	if typ != "DELETED" {
-		ev.Object = rec.Object
+		ev.Object, ev.Fidelity = rec.Object, rec.Fidelity()
 	}
 	return ev
 }
