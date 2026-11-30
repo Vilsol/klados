@@ -526,9 +526,9 @@ message ViewStatus {
   uint32 details_loaded = 10;
   bool details_on_demand = 11;
   // Feature "load_details": why details do not arrive. The worst state of
-  // the full sweep's lists that are neither loaded nor loading normally
-  // (ERROR, DISCONNECTED, ...), with its message; UNSPECIFIED and empty
-  // while they load as usual. The view's own state stays the rows' state:
+  // the lists of the load plan's steps (full or metadata) that are neither
+  // loaded nor loading normally (ERROR, DISCONNECTED, ...), with its
+  // message; UNSPECIFIED and empty while they load as usual. The view's own state stays the rows' state:
   // the rows are complete while their details fail.
   SourceState details_state = 12;
   string details_message = 13;

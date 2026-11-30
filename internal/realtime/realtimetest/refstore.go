@@ -620,7 +620,7 @@ func (st *refStore) computeStatusLocked() realtime.Status {
 		f := st.first.status
 		out = realtime.Status{State: f.State, Message: f.Message, Synced: f.Synced, Loaded: f.Loaded, Expected: f.Expected}
 		for _, s := range st.steps {
-			if !s.started || s.step.Fidelity != realtime.FidelityFull || realtime.StepDone(s.status.State) ||
+			if !s.started || realtime.StepDone(s.status.State) ||
 				s.status.State == realtime.StateSyncing || s.status.State == realtime.StateUnspecified {
 				continue
 			}

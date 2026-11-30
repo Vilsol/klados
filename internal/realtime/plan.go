@@ -377,8 +377,9 @@ type Details struct {
 	// The full steps wait for Store.Upgrade (FullSweepOnDemand, or
 	// FullSweepAuto above its limit) and have not been started.
 	OnDemand bool
-	// Trouble of the full sweep: the worst state (by Worst) among the full
-	// steps that have started and are not done (StepDone false), with that
+	// Trouble of the steps: the worst state (by Worst) among the steps of
+	// Steps, full or metadata, that have started and are not done (StepDone
+	// false; LIVE, POLLING and RELISTING are done), with that
 	// step's Message, unless it is StateSyncing or StateUnspecified, which
 	// are loading as usual. Zero otherwise. The Store's own state stays the
 	// first sweep's: rows are complete even while their details fail

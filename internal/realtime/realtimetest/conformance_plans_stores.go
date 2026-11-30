@@ -761,6 +761,68 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		Eventually(t, "cleared", func() bool { return st.Status().Details.State == realtime.StateUnspecified })
 	})
 
+	t.Run("plan: Details.State covers metadata steps; done steps are no trouble", func(t *testing.T) {
+		f, st := fixture(t, SecretsPlan(true, realtime.FullSweepAlways))
+		f.Snapshot(key, FirstStep, "10", MetaObj("h1", "ns", "h1", "5"), MetaObj("n1", "ns", "n1", "5"))
+		Eventually(t, "steps started", func() bool {
+			return f.Sources.StartedStep(key, HelmRef) == 1 && f.Sources.StartedStep(key, NonHelmRef) == 1
+		})
+		// The full step is done but relists, then polls: no trouble while
+		// the metadata step still loads as usual.
+		for _, state := range []realtime.SourceState{realtime.StateRelisting, realtime.StatePolling} {
+			f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: state, Message: "fine"}) })
+			f.Fence(st, key, NonHelmRef)
+			if d := st.Status().Details; d.State != realtime.StateUnspecified || d.Message != "" || d.Pending == 0 {
+				t.Fatalf("a %s step reported as trouble: %+v", realtime.StateName(state), d)
+			}
+		}
+		// A failing metadata step holds Helm Secrets pending: trouble.
+		f.PushStep(key, HelmRef, func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateError, Message: "boom"}) })
+		Eventually(t, "a failing metadata step in Details", func() bool {
+			s := st.Status()
+			return s.State == realtime.StateLive && s.Details.State == realtime.StateError && s.Details.Message == "boom" && s.Details.Pending > 0
+		})
+	})
+
+	t.Run("plan: a restart keeps the demand", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepOnDemand))
+		Eventually(t, "waiting for demand", func() bool { return st.Status().Details.OnDemand })
+		st.Upgrade()
+		Eventually(t, "demand taken", func() bool { return !st.Status().Details.OnDemand })
+		// A change of steps restarts the Store before its first sweep loads.
+		f.Plans.Set(key.Context, gvr, SecretsPlan(true, realtime.FullSweepOnDemand))
+		Eventually(t, "restarted with the new first sweep", func() bool { return f.Sources.StartedStep(key, FirstStep) == 2 })
+		f.Snapshot(key, FirstStep, "10", MetaObj("a", "ns", "a", "5"))
+		Eventually(t, "the full step starts without a new Upgrade", func() bool { return f.Sources.StartedStep(key, NonHelmRef) == 1 })
+	})
+
+	t.Run("plan: a step refused on a relist restarts the Store by the default plan", func(t *testing.T) {
+		f, st := fixture(t, secrets)
+		f.Snapshot(key, NonHelmRef, "10", full("n1", "n1", "5", 1))
+		f.Snapshot(key, HelmRef, "10", helm("h1", "h1", "6"))
+		Eventually(t, "loaded", func() bool {
+			return st.Get("n1") != nil && st.Get("h1") != nil && st.Status().State == realtime.StateLive
+		})
+		f.PushStep(key, NonHelmRef, func(s realtime.Sink) {
+			s.SetStatus(realtime.Status{State: realtime.StateRelisting})
+			s.SetStatus(realtime.Status{State: realtime.StateInvalidQuery, Message: "field label not supported: type"})
+		})
+		Eventually(t, "default step started", func() bool { return f.Sources.Started(key) == 1 })
+		Eventually(t, "rows dropped for the relist", func() bool { return st.Get("n1") == nil && st.Get("h1") == nil })
+		f.Snapshot(key, FullStep, "11", full("n1", "n1", "5", 1))
+		Eventually(t, "relisted by the default plan", func() bool { return st.Get("n1") != nil })
+	})
+
+	t.Run("plan: one step with an unparsable resourceVersion restarts nothing", func(t *testing.T) {
+		f, st := fixture(t, realtime.DefaultPlan())
+		f.Live(key, [4]string{"a", "ns", "a", "a1"})
+		f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("b", "ns", "b", "a2", 1)) })
+		f.Fence(st, key, FullStep)
+		if st.Get("a") == nil || st.Get("b") == nil || len(f.Sources.All(key)) != 1 {
+			t.Fatalf("a Store with one step restarted for a resourceVersion it never compares (Sources %d)", len(f.Sources.All(key)))
+		}
+	})
+
 	t.Run("plan: Upgrade from inside a callback of the Store", func(t *testing.T) {
 		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepOnDemand))
 		l := &upgradeOnStatus{st: st}

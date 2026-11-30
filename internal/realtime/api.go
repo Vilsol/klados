@@ -78,9 +78,14 @@
 //     when its last status is LIVE, POLLING or RELISTING. Retired: the first
 //     sweep's Source is stopped and its entries dropped.
 //   - Restart: the Store stops every step, drops every entry and tombstone in
-//     one commit (listeners see each visible Record deleted), and starts
-//     again by the given plan, SYNCING, as if it had just been acquired. Only
-//     a demand (Upgrade) survives a restart.
+//     one commit, and starts again by the given plan, SYNCING, as if it had
+//     just been acquired: its budget mode (rows-only, TOO_LARGE) is decided
+//     again, since the entries it was counted for are gone. Only a demand
+//     (Upgrade) survives a restart. Every listener sees each visible Record
+//     deleted, also of objects that still exist, and added again by the
+//     relist: object watches served from the Store and plugin k8s.watch
+//     streams included. Restarts are rare (a change of a started Store's
+//     steps, a refused step, an unparsable resourceVersion).
 //   - A View has settled once it applied its sort (Settles; it never
 //     returns to arrival order).
 //
@@ -167,12 +172,15 @@
 // plan is not DefaultPlan restart by DefaultPlan, and keep it until it
 // stops, whatever OnChange brings; a step that had loaded and is refused on
 // a relist does the same, its rows relisted. With DefaultPlan the status
-// passes through as any other.
+// passes through as any other. A fallback is not remembered past the
+// Store's life: after it stops (grace, eviction) each cold load repeats the
+// refused request, or the first unparsable object, once before falling
+// back.
 //
 // Status. With First, a Store reports First's status (State, Message,
 // Synced, Loaded, Expected), so LIVE means every row is there, possibly as a
 // metadata Record, and Lookup, LoadComplete and the syncing progress keep
-// their meaning; how the full steps fare is Details.State and Message.
+// their meaning; how the steps of Steps fare is Details.State and Message.
 // Otherwise CombineSteps over Steps. Details are computed at every commit
 // (Status() is exact). A status delivered to listeners never overtakes the
 // changes it describes (every change it counts was delivered before it), and
