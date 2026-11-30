@@ -2,7 +2,7 @@
 // ObjectState and ObjectsPage rules of realtime.proto.
 
 import type {MessageInitShape} from "@bufbuild/protobuf";
-import {type CellSchema, SourceState} from "../../../gen/klados/v1/realtime_pb";
+import {type CellSchema, ObjectFidelity, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import type {FakeSession} from "./fake";
 import type {ScriptedView} from "./scripted-view";
 
@@ -22,6 +22,9 @@ export interface ObjectStateInit {
   cells?: MessageInitShape<typeof CellSchema>[];
   /** Exists but the Store keeps no bytes. */
   rowsOnly?: boolean;
+  /** Left unset, as servers that predate the field do. */
+  fidelity?: ObjectFidelity;
+  redactedFields?: string[];
 }
 
 /** Sends the ObjectState of watch watchId: the object when given, else "does not exist". */
@@ -40,6 +43,8 @@ export function sendObject(session: FakeSession, watchId: number, s: ObjectState
       cells: s.cells ?? [],
       state: s.state ?? SourceState.LIVE,
       message: s.message ?? "",
+      fidelity: s.fidelity ?? ObjectFidelity.UNSPECIFIED,
+      redactedFields: s.redactedFields ?? [],
     },
   });
 }

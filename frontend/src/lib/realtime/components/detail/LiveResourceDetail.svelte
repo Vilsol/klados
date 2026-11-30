@@ -8,6 +8,7 @@
   import LiveEventsPanel from "./LiveEventsPanel.svelte";
   import LivePodDiagnosisBanner from "./LivePodDiagnosisBanner.svelte";
   import LiveRelatedPanel from "./LiveRelatedPanel.svelte";
+  import LiveSecretPanel from "./LiveSecretPanel.svelte";
 
   let {
     store,
@@ -30,10 +31,13 @@
   const panels = new Map<string, LivePanel>([
     ["events", LiveEventsPanel as LivePanel],
     ["related", LiveRelatedPanel as LivePanel],
+    ["secret", LiveSecretPanel as LivePanel],
   ]);
 
   // svelte-ignore state_referenced_locally
-  setLiveDetail(createLiveDetail(store, () => descriptor, panels, LivePodDiagnosisBanner as LivePanel));
+  setLiveDetail(
+    createLiveDetail(store, () => descriptor, panels, LivePodDiagnosisBanner as LivePanel, () => ({context: ctxName, gvr})),
+  );
 </script>
 
 <div class="flex flex-col h-full overflow-hidden" data-live-detail>

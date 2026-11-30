@@ -11,12 +11,14 @@
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
-  import type {KubernetesResource} from "$lib/types";
   import type {ControllerRef} from "$lib/utils/relationships";
   import type {RealtimeClient} from "../client";
   import {contextClient, provideClient} from "../index";
+  import {DetailDiag, type DetailEnd, type DetailFrom} from "../diag";
   import {detailCellIds} from "../live-detail";
-  import {type K8sObject, ObjectStore} from "../object-store.svelte";
+  import {fidelityName, type K8sObject, ObjectStore} from "../object-store.svelte";
+  import {linkPreview, type RowPreview} from "../row-preview";
+  import LiveDetailPreview from "./detail/LiveDetailPreview.svelte";
   import LiveResourceDetail from "./detail/LiveResourceDetail.svelte";
   import ViewList from "./ViewList.svelte";
 
@@ -44,24 +46,61 @@
     gvr: string;
     namespace: string;
     name: string;
+    preview: RowPreview;
+    diag: DetailDiag | undefined;
   }
 
   const objectStore = untrack(() => new ObjectStore({
     client,
     fallback: async (t) => ((await GetResource(t.context, t.gvr, t.namespace, t.name)) as K8sObject | null) ?? undefined,
   }));
-  onDestroy(() => objectStore.close());
+  onDestroy(() => {
+    selected?.diag?.end("destroyed");
+    objectStore.close();
+  });
 
-  let selected = $state<Selection | null>(null);
+  let selected = $state.raw<Selection | null>(null);
   let drawerHost = $state<HTMLDivElement | undefined>();
   const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
-  $effect(() => {
-    void gvr;
-    untrack(() => select(null));
+  // The watched object, only while it is the selected one: a late state of an earlier selection never shows.
+  const shown = $derived.by(() => {
+    const s = selected;
+    const o = objectStore.object;
+    const t = objectStore.target;
+    if (!s || !o || !t || t.context !== ctxName || t.gvr !== s.gvr || t.namespace !== s.namespace || t.name !== s.name) {
+      return undefined;
+    }
+    if ((o.metadata?.name ?? "") !== s.name || (o.metadata?.namespace ?? "") !== s.namespace) {
+      return undefined;
+    }
+    const kind = selectedDescriptor?.kind;
+    return kind && o.kind && o.kind !== kind ? undefined : o;
   });
 
-  function select(target: Selection | null) {
+  // Until the object arrives the drawer header reads from what the row knew, so it does not change on arrival.
+  const placeholder = $derived.by((): K8sObject | undefined => {
+    const s = selected;
+    if (!s) {
+      return undefined;
+    }
+    const d = selectedDescriptor;
+    const metadata = {name: s.name, namespace: s.namespace, uid: s.preview.uid};
+    if (!d?.version) {
+      return {kind: d?.kind ?? "", metadata};
+    }
+    return {apiVersion: d.group ? `${d.group}/${d.version}` : d.version, kind: d.kind ?? "", metadata};
+  });
+
+  $effect(() => {
+    void gvr;
+    untrack(() => select(null, "destroyed"));
+  });
+
+  function select(target: Selection | null, reason: DetailEnd = "closed") {
+    if (selected && selected !== target) {
+      selected.diag?.end(reason);
+    }
     selected = target;
     if (!target) {
       objectStore.close();
@@ -76,33 +115,59 @@
     });
   }
 
-  function choose(target: Selection) {
+  function choose(g: string, preview: RowPreview, from: DetailFrom) {
     const s = selected;
-    const same = s && s.gvr === target.gvr && s.namespace === target.namespace && s.name === target.name;
-    if (s && !same && !confirmDiscardEdits(drawerHost)) {
+    const {namespace, name} = preview;
+    if (s && s.gvr === g && s.namespace === namespace && s.name === name) {
+      select(s);
       return;
     }
-    select(target);
+    if (s && !confirmDiscardEdits(drawerHost)) {
+      return;
+    }
+    const context = ctxName;
+    const diag = client.debugLog ? new DetailDiag(() => ({session: client.sessionId, context, gvr: g, namespace, name}), from) : undefined;
+    select({gvr: g, namespace, name, preview, diag}, "replaced");
   }
+
+  // First paint of the drawer after the click.
+  $effect(() => {
+    const d = selected?.diag;
+    if (!d) {
+      return;
+    }
+    const id = requestAnimationFrame(() => d.shown(!shown));
+    return () => cancelAnimationFrame(id);
+  });
+
+  // First paint of the selected object.
+  $effect(() => {
+    const d = selected?.diag;
+    if (!d || !shown) {
+      return;
+    }
+    const id = requestAnimationFrame(() => d.complete(fidelityName(objectStore.fidelity), objectStore.redactedFields, objectStore.status.phase));
+    return () => cancelAnimationFrame(id);
+  });
 
   // A drawer that never found its object closes with a notice instead of waiting forever.
   $effect(() => {
     const phase = objectStore.status.phase;
     if (selected && !objectStore.object && (phase === "missing" || phase === "forbidden" || phase === "failed" || phase === "unsupported")) {
       notificationStore.push(phase === "missing" ? "Resource not found" : objectStore.status.message, "error");
-      untrack(() => select(null));
+      untrack(() => select(null, phase === "missing" ? "missing" : "failed"));
     }
   });
 
   function openOwnerDrawer(ref: ControllerRef, namespace: string) {
     const ownerGVR = clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind);
     if (ownerGVR) {
-      choose({gvr: ownerGVR, namespace, name: ref.name});
+      choose(ownerGVR, linkPreview(namespace, ref.name), "link");
     }
   }
 
   function openResourceDrawer(g: string, namespace: string, name: string) {
-    choose({gvr: g, namespace, name});
+    choose(g, linkPreview(namespace, name), "link");
   }
 
   const sparklineGvrs = ["core.v1.pods", "core.v1.nodes"];
@@ -170,7 +235,7 @@
           namespaces={selectedNamespaces}
           clusterScoped={descriptor.clusterScoped ?? false}
           selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
-          onselect={(row) => choose({gvr, namespace: row.namespace, name: row.name})}
+          onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
           onopenowner={openOwnerDrawer}
           {sparklineGvrs}
           {sparklineData}
@@ -181,25 +246,27 @@
         />
       {/key}
 
-      {#if selected && objectStore.object}
+      {#if selected && placeholder}
         <DetailDrawer
-          item={objectStore.object}
+          item={shown ?? placeholder}
           {ctxName}
           gvr={selected.gvr}
           onclose={() => select(null)}
-          onFetchResource={async () => objectStore.object ?? null}
+          onFetchResource={async () => shown ?? null}
         >
-          {#snippet children({obj}: {obj: Record<string, KubernetesResource>})}
-            {#if selected}
+          {#snippet children()}
+            {#if selected && shown}
               <LiveResourceDetail
                 store={objectStore}
-                {obj}
+                obj={shown}
                 descriptor={selectedDescriptor ?? descriptor}
                 {ctxName}
                 gvr={selected.gvr}
                 onopenowner={openOwnerDrawer}
                 onopenresource={openResourceDrawer}
               />
+            {:else if selected}
+              <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} />
             {/if}
           {/snippet}
         </DetailDrawer>

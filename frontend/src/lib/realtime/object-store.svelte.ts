@@ -2,7 +2,7 @@
 // section 9: drawer, detail page, terminal). The watch follows the name, so a
 // deleted and recreated object shows up again under its new UID.
 
-import {type Cell, ErrorCode, type ObjectState, SourceState, type SubError} from "../../gen/klados/v1/realtime_pb";
+import {type Cell, ErrorCode, ObjectFidelity, type ObjectState, SourceState, type SubError} from "../../gen/klados/v1/realtime_pb";
 import type {ConnectionState, RealtimeClient, WatchHandle} from "./client";
 
 export type K8sObject = Record<string, unknown> & {
@@ -100,6 +100,20 @@ export class ObjectStore {
 
   get uid(): string {
     return this.state?.uid || this.object?.metadata?.uid || "";
+  }
+
+  /** How much of the object the latest ObjectState held; servers that predate the field send bytes only at full fidelity. */
+  get fidelity(): ObjectFidelity {
+    const s = this.state;
+    if (!s || s.fidelity !== ObjectFidelity.UNSPECIFIED) {
+      return s?.fidelity ?? ObjectFidelity.UNSPECIFIED;
+    }
+    return s.objectJson.length > 0 ? ObjectFidelity.FULL : ObjectFidelity.UNSPECIFIED;
+  }
+
+  /** Top-level fields whose values the cache blanked in the object (Secret data); read them with GetResource. */
+  get redactedFields(): string[] {
+    return this.state?.redactedFields ?? [];
   }
 
   get status(): ObjectStatus {
@@ -239,6 +253,11 @@ export function objectStatus(
     case SourceState.ERROR:
       return {phase: "error", message: m || "The cluster returned an error; retrying", stale: true};
     case SourceState.SYNCING:
+      // From a list whose first load still runs: the object is current, its changes follow once the load completes.
+      if (state.exists) {
+        return {phase: "live", message: m, stale: false};
+      }
+      return {phase: "syncing", message: m, stale: seen};
     case SourceState.RELISTING:
     case SourceState.UNSPECIFIED:
       return {phase: "syncing", message: m, stale: seen};
@@ -248,4 +267,11 @@ export function objectStatus(
       }
       return seen ? {phase: "deleted", message: "This object no longer exists in the cluster", stale: true} : {phase: "missing", message: "Not found", stale: false};
   }
+}
+
+export function fidelityName(f: ObjectFidelity): "full" | "metadata" | "none" {
+  if (f === ObjectFidelity.FULL) {
+    return "full";
+  }
+  return f === ObjectFidelity.METADATA ? "metadata" : "none";
 }

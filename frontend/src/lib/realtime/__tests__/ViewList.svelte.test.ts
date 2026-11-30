@@ -390,7 +390,7 @@ describe("ViewList", () => {
     const active = env.grid.getAttribute("aria-activedescendant") ?? "";
     expect(document.getElementById(active)?.dataset.uid).toBe("uid-0000003");
     await fireEvent.keyDown(env.grid, {key: "Enter"});
-    expect(env.onselect).toHaveBeenCalledWith(expect.objectContaining({uid: "uid-0000003"}), expect.any(Function));
+    expect(env.onselect).toHaveBeenCalledWith(expect.objectContaining({uid: "uid-0000003"}), expect.any(Function), expect.objectContaining({uid: "uid-0000003", name: "pod-0000003"}));
 
     await fireEvent.keyDown(env.grid, {key: "End"});
     await flush(env.scheduler);
@@ -474,7 +474,7 @@ describe("ViewList", () => {
             throw new Error("row 4 not rendered");
           }
           await fireEvent.click(target);
-          expect(env.onselect).toHaveBeenLastCalledWith(expect.objectContaining({uid: "uid-0000004"}), expect.any(Function));
+          expect(env.onselect).toHaveBeenLastCalledWith(expect.objectContaining({uid: "uid-0000004"}), expect.any(Function), expect.objectContaining({uid: "uid-0000004"}));
         }
       }
       expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({anchorUid: "uid-0000006", anchorIndex: 6});

@@ -1,8 +1,9 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {ErrorCode, SourceState, SubKind} from "../../../gen/klados/v1/realtime_pb";
+import {create} from "@bufbuild/protobuf";
+import {ErrorCode, ObjectFidelity, ObjectStateSchema, SourceState, SubKind} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import {cellValue} from "../cells";
-import {ObjectStore} from "../object-store.svelte";
+import {ObjectStore, objectStatus} from "../object-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {type Obj, sendObject} from "./scripted-objects";
 
@@ -152,5 +153,33 @@ describe("ObjectStore", () => {
     expect(store.object).toBeUndefined();
     store.close();
     await session.waitFor("unwatch", 2);
+  });
+
+  it("exposes fidelity and the redacted fields, reading an unset fidelity with bytes as full", async () => {
+    const {session, store} = await setup();
+    const id = watchId(session);
+    expect(store.fidelity).toBe(ObjectFidelity.UNSPECIFIED);
+    sendObject(session, id, {object: pod("u1"), version: 1n});
+    await tick();
+    expect(store.fidelity).toBe(ObjectFidelity.FULL);
+    expect(store.redactedFields).toEqual([]);
+    sendObject(session, id, {object: pod("u1"), version: 2n, fidelity: ObjectFidelity.METADATA, redactedFields: ["data", "stringData"]});
+    await tick();
+    expect(store.fidelity).toBe(ObjectFidelity.METADATA);
+    expect(store.redactedFields).toEqual(["data", "stringData"]);
+  });
+});
+
+describe("objectStatus", () => {
+  const state = (s: SourceState, exists: boolean) => create(ObjectStateSchema, {state: s, exists, message: "loading 300 of 1159"});
+
+  it("shows an object from a list still on its first load as live", () => {
+    expect(objectStatus("live", state(SourceState.SYNCING, true), undefined, true)).toEqual({phase: "live", message: "loading 300 of 1159", stale: false});
+  });
+
+  it("keeps syncing without the object, and relisting as before", () => {
+    expect(objectStatus("live", state(SourceState.SYNCING, false), undefined, false)).toMatchObject({phase: "syncing", stale: false});
+    expect(objectStatus("live", state(SourceState.SYNCING, false), undefined, true)).toMatchObject({phase: "syncing", stale: true});
+    expect(objectStatus("live", state(SourceState.RELISTING, true), undefined, true)).toMatchObject({phase: "syncing", stale: true});
   });
 });
