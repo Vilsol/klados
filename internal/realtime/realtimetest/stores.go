@@ -2,14 +2,12 @@ package realtimetest
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -23,11 +21,22 @@ type StoresDeps struct {
 	Sources   realtime.SourceFactory
 	// Grace before an unreferenced Source stops.
 	Grace time.Duration
+	// Plans decides the plan of Stores without a field selector; nil means
+	// DefaultPlan for every Store (no plans).
+	Plans realtime.LoadPlans
+	// RetireTimeout replaces realtime.RetireTimeout when not zero.
+	RetireTimeout time.Duration
+	// RowsOnly starts every Store in rows-only mode (Record.Object nil), as
+	// the cache budget would.
+	RowsOnly bool
+	// AutoLimit replaces realtime.AutoFullSweepLimit when not zero.
+	AutoLimit int
 }
 
 // RefStores is the reference realtime.Stores: correct by the contract and
 // simple, not fast (synchronous projection on the Source goroutine, a full
-// scan per backfill). Views and Objects tests run against it.
+// scan per backfill, every rule of load plans recomputed per commit). Views
+// and Objects tests run against it.
 type RefStores struct {
 	deps StoresDeps
 
@@ -52,7 +61,24 @@ func NewRefStores(deps StoresDeps) *RefStores {
 		}),
 		deps.Info.OnChange(func(ctx string) { go s.reresolve(func(c *refCoverage) bool { return c.scope.Context == ctx }) }),
 	)
+	if deps.Plans != nil {
+		s.cancels = append(s.cancels, deps.Plans.OnChange(func(ctx string) { go s.planChanged(ctx) }))
+	}
 	return s
+}
+
+func (s *RefStores) planChanged(contextName string) {
+	s.mu.Lock()
+	var list []*refStore
+	for k, st := range s.stores {
+		if contextName == "" || k.Context == contextName {
+			list = append(list, st)
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range list {
+		st.planChanged()
+	}
 }
 
 var _ realtime.Stores = (*RefStores)(nil)
@@ -222,6 +248,18 @@ func (s *RefStores) backfill(contextName, gvr string, keys []realtime.ObjectKey)
 	}
 }
 
+// planFor is the validated plan a Store of key starts with.
+func (s *RefStores) planFor(key realtime.SourceKey) realtime.LoadPlan {
+	if key.FieldSelector != "" || s.deps.Plans == nil {
+		return realtime.DefaultPlan()
+	}
+	p := s.deps.Plans.Plan(key.Context, key.GVR)
+	if realtime.ValidatePlan(p) != nil {
+		return realtime.DefaultPlan()
+	}
+	return p
+}
+
 // resolve applies the policy documented on realtime.Stores.AcquireScope.
 func (s *RefStores) resolveScope(sc realtime.Scope) (keys []realtime.SourceKey, filter []string, partial string, status realtime.Status) {
 	key := func(ns string) realtime.SourceKey {
@@ -364,291 +402,4 @@ func (c *refCoverage) Current() realtime.CoverageState {
 
 func (c *refCoverage) Subscribe(fn func()) func() {
 	return c.subs.Subscribe(func(struct{}) { fn() })
-}
-
-type nsName struct{ ns, name string }
-
-type storeEvent struct {
-	seq     uint64
-	changes []realtime.Change
-	status  *realtime.Status
-}
-
-type refStore struct {
-	parent *RefStores
-	key    realtime.SourceKey
-	refs   int
-	grace  *time.Timer
-	cancel context.CancelFunc
-
-	commitMu sync.Mutex // the single committer
-
-	mu        sync.Mutex
-	records   map[string]*realtime.Record
-	byName    map[nsName]string
-	status    realtime.Status
-	seen      map[string]struct{}
-	replacing bool
-	seq       uint64
-	events    fanout[storeEvent]
-}
-
-func newRefStore(parent *RefStores, key realtime.SourceKey) *refStore {
-	return &refStore{
-		parent:  parent,
-		key:     key,
-		records: map[string]*realtime.Record{},
-		byName:  map[nsName]string{},
-		status:  realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
-	}
-}
-
-func (st *refStore) start() {
-	ctx, cancel := context.WithCancel(context.Background())
-	st.cancel = cancel
-	src, err := st.parent.deps.Sources(st.key)
-	if err != nil {
-		st.status = realtime.Status{State: realtime.StateError, Message: err.Error(), Since: time.Now()}
-		return
-	}
-	if st.key.Namespace == "" && st.key.FieldSelector == "" {
-		st.Subscribe(forbiddenWatch{st})
-	}
-	go src.Run(ctx, sinkOf{st})
-}
-
-func (st *refStore) stop() { st.cancel() }
-
-type forbiddenWatch struct{ st *refStore }
-
-func (forbiddenWatch) OnChanges([]realtime.Change) {}
-func (f forbiddenWatch) OnStatus(s realtime.Status) {
-	if s.State == realtime.StateForbidden {
-		f.st.parent.clusterForbidden(f.st.key)
-	}
-}
-
-func (st *refStore) Key() realtime.SourceKey { return st.key }
-
-func (st *refStore) Status() realtime.Status {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.status
-}
-
-func (st *refStore) Get(uid string) *realtime.Record {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.records[uid]
-}
-
-func (st *refStore) GetByName(namespace, name string) *realtime.Record {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.records[st.byName[nsName{namespace, name}]]
-}
-
-func (st *refStore) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	snap := slices.Collect(maps.Values(st.records))
-	after := st.seq
-	cancel := st.events.Subscribe(func(e storeEvent) {
-		if e.seq <= after {
-			return
-		}
-		if e.status != nil {
-			l.OnStatus(*e.status)
-			return
-		}
-		l.OnChanges(e.changes)
-	})
-	return snap, cancel
-}
-
-// event numbers a batch; it runs under mu in the same critical section as the
-// mutation, so Subscribe's snapshot and its "after" agree.
-func (st *refStore) event(changes []realtime.Change, status *realtime.Status) storeEvent {
-	st.seq++
-	return storeEvent{seq: st.seq, changes: changes, status: status}
-}
-
-func stripped(obj *unstructured.Unstructured) []byte {
-	cp := obj.DeepCopy()
-	unstructured.RemoveNestedField(cp.Object, "metadata", "managedFields")
-	ann := cp.GetAnnotations()
-	if _, ok := ann["kubectl.kubernetes.io/last-applied-configuration"]; ok {
-		delete(ann, "kubectl.kubernetes.io/last-applied-configuration")
-		cp.SetAnnotations(ann)
-	}
-	raw, _ := json.Marshal(cp.Object)
-	return raw
-}
-
-// project builds a Record from stored bytes against the newest column set.
-func (st *refStore) project(raw []byte) *realtime.Record {
-	var obj unstructured.Unstructured
-	if err := obj.UnmarshalJSON(raw); err != nil {
-		_ = json.Unmarshal(raw, &obj.Object)
-	}
-	cols := st.parent.deps.Projector.Columns(st.key.GVR)
-	rec := &realtime.Record{
-		UID:             string(obj.GetUID()),
-		Namespace:       obj.GetNamespace(),
-		Name:            obj.GetName(),
-		ResourceVersion: obj.GetResourceVersion(),
-		Labels:          obj.GetLabels(),
-		Annotations:     obj.GetAnnotations(),
-		Columns:         cols,
-		Object:          raw,
-	}
-	for _, ref := range obj.GetOwnerReferences() {
-		rec.OwnerUIDs = append(rec.OwnerUIDs, string(ref.UID))
-	}
-	rec.Cells = st.parent.deps.Projector.Project(st.key.Context, st.key.GVR, cols, &obj)
-	return rec
-}
-
-// commit installs rec, reprojecting while its column set is stale, and
-// publishes the batch. Callers hold commitMu.
-func (st *refStore) commit(rec *realtime.Record) {
-	for rec.Columns != st.parent.deps.Projector.Columns(st.key.GVR) {
-		rec = st.project(rec.Object)
-	}
-	rec.Version = realtime.NextVersion()
-	st.mu.Lock()
-	var changes []realtime.Change
-	if prevUID, ok := st.byName[nsName{rec.Namespace, rec.Name}]; ok && prevUID != rec.UID {
-		changes = append(changes, realtime.Change{Old: st.records[prevUID]})
-		delete(st.records, prevUID)
-	}
-	old := st.records[rec.UID]
-	if old != nil && (old.Namespace != rec.Namespace || old.Name != rec.Name) {
-		delete(st.byName, nsName{old.Namespace, old.Name})
-	}
-	st.records[rec.UID] = rec
-	st.byName[nsName{rec.Namespace, rec.Name}] = rec.UID
-	e := st.event(append(changes, realtime.Change{Old: old, New: rec}), nil)
-	st.mu.Unlock()
-	st.events.Publish(e)
-}
-
-func (st *refStore) reproject(keys []realtime.ObjectKey) {
-	st.mu.Lock()
-	var targets []*realtime.Record
-	for _, rec := range st.records {
-		if keys == nil || slices.ContainsFunc(keys, func(k realtime.ObjectKey) bool {
-			return k.UID == rec.UID || (k.UID == "" && k.Namespace == rec.Namespace && k.Name == rec.Name)
-		}) {
-			targets = append(targets, rec)
-		}
-	}
-	st.mu.Unlock()
-	for _, old := range targets {
-		rec := st.project(old.Object)
-		st.commitMu.Lock()
-		if st.Get(old.UID) == old {
-			st.commit(rec)
-		}
-		st.commitMu.Unlock()
-	}
-}
-
-type sinkOf struct{ st *refStore }
-
-func (s sinkOf) BeginReplace() {
-	s.st.mu.Lock()
-	s.st.replacing = true
-	s.st.seen = map[string]struct{}{}
-	s.st.mu.Unlock()
-}
-
-func (s sinkOf) Upsert(obj *unstructured.Unstructured) {
-	st := s.st
-	uid := string(obj.GetUID())
-	if uid == "" {
-		return
-	}
-	st.mu.Lock()
-	if st.replacing {
-		st.seen[uid] = struct{}{}
-	}
-	old := st.records[uid]
-	st.mu.Unlock()
-	if old != nil && obj.GetResourceVersion() != "" && old.ResourceVersion == obj.GetResourceVersion() {
-		return
-	}
-	rec := st.project(stripped(obj))
-	st.commitMu.Lock()
-	st.commit(rec)
-	st.commitMu.Unlock()
-}
-
-func (s sinkOf) Delete(uid string) {
-	st := s.st
-	st.commitMu.Lock()
-	defer st.commitMu.Unlock()
-	st.mu.Lock()
-	old := st.records[uid]
-	if old == nil {
-		st.mu.Unlock()
-		return
-	}
-	delete(st.records, uid)
-	if st.byName[nsName{old.Namespace, old.Name}] == uid {
-		delete(st.byName, nsName{old.Namespace, old.Name})
-	}
-	e := st.event([]realtime.Change{{Old: old}}, nil)
-	st.mu.Unlock()
-	st.events.Publish(e)
-}
-
-func (s sinkOf) EndReplace(string) {
-	st := s.st
-	st.commitMu.Lock()
-	defer st.commitMu.Unlock()
-	st.mu.Lock()
-	if !st.replacing {
-		st.mu.Unlock()
-		return
-	}
-	st.replacing = false
-	var changes []realtime.Change
-	for uid, rec := range st.records {
-		if _, ok := st.seen[uid]; !ok {
-			changes = append(changes, realtime.Change{Old: rec})
-			delete(st.records, uid)
-			delete(st.byName, nsName{rec.Namespace, rec.Name})
-		}
-	}
-	st.seen = nil
-	if len(changes) == 0 {
-		st.mu.Unlock()
-		return
-	}
-	e := st.event(changes, nil)
-	st.mu.Unlock()
-	st.events.Publish(e)
-}
-
-func (s sinkOf) SetStatus(status realtime.Status) {
-	st := s.st
-	if status.Since.IsZero() {
-		status.Since = time.Now()
-	}
-	st.commitMu.Lock()
-	defer st.commitMu.Unlock()
-	st.mu.Lock()
-	expected := status.Expected
-	status.Loaded, status.Expected = 0, 0
-	if st.replacing {
-		status.Loaded = int64(len(st.seen))
-		if expected > 0 {
-			status.Expected = max(expected, status.Loaded)
-		}
-	}
-	st.status = status
-	e := st.event(nil, &status)
-	st.mu.Unlock()
-	st.events.Publish(e)
 }

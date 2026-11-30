@@ -59,7 +59,7 @@ func benchIngest(b *testing.B, gen *generator, gvr string, cols []string, n int)
 	stores := store.New(ctx, store.Config{
 		Info:      realtimetest.NewClusterInfo(),
 		Projector: proj,
-		Sources:   func(realtime.SourceKey) (realtime.Source, error) { return src, nil },
+		Sources:   func(realtime.SourceKey, realtime.LoadStep) (realtime.Source, error) { return src, nil },
 		Budget:    -1,
 	})
 	defer stores.Close()

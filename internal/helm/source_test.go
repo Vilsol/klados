@@ -203,5 +203,5 @@ type recordingSink struct {
 func (r *recordingSink) BeginReplace()                       {}
 func (r *recordingSink) EndReplace(string)                   {}
 func (r *recordingSink) SetStatus(realtime.Status)           {}
-func (r *recordingSink) Delete(uid string)                   { delete(r.objs, uid) }
+func (r *recordingSink) Delete(uid, _ string)                { delete(r.objs, uid) }
 func (r *recordingSink) Upsert(o *unstructured.Unstructured) { r.objs[string(o.GetUID())] = o }

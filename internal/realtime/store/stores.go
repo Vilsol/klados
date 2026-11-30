@@ -42,6 +42,14 @@ type Config struct {
 	Workers int
 	// Length of each worker's queue and of the commit queue.
 	QueueSize int
+	// Load plans of Stores without a field selector (realtime package
+	// comment, "Load plans"); nil loads every Store by DefaultPlan. Not read
+	// yet: every Store loads by DefaultPlan.
+	Plans realtime.LoadPlans
+	// Replace realtime.RetireTimeout and realtime.AutoFullSweepLimit when
+	// not zero (tests).
+	RetireTimeout time.Duration
+	AutoLimit     int
 }
 
 // Stores is the realtime.Stores of the app: shared, reference-counted Stores

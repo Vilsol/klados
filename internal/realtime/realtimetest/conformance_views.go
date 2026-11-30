@@ -176,7 +176,7 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 				for range 8 {
 					u := all[rng.IntN(len(all))]
 					if rng.IntN(5) == 0 {
-						s.Delete(u)
+						s.Delete(u, "")
 						continue
 					}
 					o := Obj(u, []string{"a", "b", "c"}[rng.IntN(3)], names[rng.IntN(len(names))]+u[1:], fmt.Sprint(step*100+rng.IntN(100)), int64(rng.IntN(4)))
@@ -650,7 +650,7 @@ func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, View
 		}
 		// A changed row keeps its place, a deleted one closes its gap.
 		f.pushOne(cluster, Key(""), Obj("u03", "a", "p03", "2", 100))
-		f.Push(Key(""), func(s realtime.Sink) { s.Delete("u05") })
+		f.Push(Key(""), func(s realtime.Sink) { s.Delete("u05", "") })
 		arrival = slices.DeleteFunc(arrival, func(u string) bool { return u == "u05" })
 		Eventually(t, "change and delete in place", func() bool {
 			r := v.Get("u03")

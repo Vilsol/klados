@@ -108,8 +108,11 @@ func (c *ClusterInfo) ListAccess(context, gvr string) realtime.ListAccess {
 
 func (c *ClusterInfo) OnChange(fn func(context string)) func() { return c.changes.Subscribe(fn) }
 
-// Sources records every Source a Stores implementation starts and lets the
-// test drive each one's Sink from its own Run goroutine.
+// Sources records every Source a Stores implementation starts, one per step
+// of a Store's plan, and lets the test drive each one's Sink from its own Run
+// goroutine. Steps are told apart by selector and fidelity (StepOf), which
+// identify a step within a plan; Latest and Started without a step mean the
+// default step (no selector, full).
 type Sources struct {
 	mu      sync.Mutex
 	started map[realtime.SourceKey][]*Source
@@ -122,9 +125,23 @@ func NewSources() *Sources {
 	return s
 }
 
+// StepRef names a step of a plan by what tells steps apart.
+type StepRef struct {
+	FieldSelector string
+	Fidelity      realtime.Fidelity
+}
+
+// StepOf is the StepRef of step.
+func StepOf(step realtime.LoadStep) StepRef {
+	return StepRef{FieldSelector: step.FieldSelector, Fidelity: step.Fidelity}
+}
+
+// DefaultStep is the step of DefaultPlan.
+var DefaultStep = StepOf(realtime.DefaultPlan().Steps[0])
+
 // Factory is the realtime.SourceFactory to hand to the Stores under test.
-func (s *Sources) Factory(key realtime.SourceKey) (realtime.Source, error) {
-	src := &Source{Key: key, do: make(chan func(realtime.Sink)), stopped: make(chan struct{}), running: make(chan struct{})}
+func (s *Sources) Factory(key realtime.SourceKey, step realtime.LoadStep) (realtime.Source, error) {
+	src := &Source{Key: key, Step: step, do: make(chan func(realtime.Sink)), stopped: make(chan struct{}), running: make(chan struct{})}
 	s.mu.Lock()
 	s.started[key] = append(s.started[key], src)
 	s.cond.Broadcast()
@@ -132,11 +149,27 @@ func (s *Sources) Factory(key realtime.SourceKey) (realtime.Source, error) {
 	return src, nil
 }
 
-// Started is how many Sources were started for key.
-func (s *Sources) Started(key realtime.SourceKey) int {
+// Started is how many Sources of the default step were started for key.
+func (s *Sources) Started(key realtime.SourceKey) int { return s.StartedStep(key, DefaultStep) }
+
+// StartedStep is how many Sources of step were started for key.
+func (s *Sources) StartedStep(key realtime.SourceKey, step StepRef) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.started[key])
+	n := 0
+	for _, src := range s.started[key] {
+		if StepOf(src.Step) == step {
+			n++
+		}
+	}
+	return n
+}
+
+// All lists every Source started for key, in start order.
+func (s *Sources) All(key realtime.SourceKey) []*Source {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.started[key])
 }
 
 // Keys lists every key a Source was started for.
@@ -165,13 +198,24 @@ func (s *Sources) Running() int {
 	return n
 }
 
-// Latest waits up to 5 s for a Source for key to be running and returns the
-// most recent one.
+// Latest waits up to 5 s for a Source of key's default step to be running
+// and returns the most recent one.
 func (s *Sources) Latest(key realtime.SourceKey) (*Source, error) {
+	return s.LatestStep(key, DefaultStep)
+}
+
+// LatestStep waits up to 5 s for a Source of step for key to be running and
+// returns the most recent one.
+func (s *Sources) LatestStep(key realtime.SourceKey, step StepRef) (*Source, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		s.mu.Lock()
-		list := s.started[key]
+		var list []*Source
+		for _, src := range s.started[key] {
+			if StepOf(src.Step) == step {
+				list = append(list, src)
+			}
+		}
 		s.mu.Unlock()
 		if len(list) > 0 {
 			src := list[len(list)-1]
@@ -179,11 +223,11 @@ func (s *Sources) Latest(key realtime.SourceKey) (*Source, error) {
 			case <-src.running:
 				return src, nil
 			case <-time.After(time.Until(deadline)):
-				return nil, fmt.Errorf("source for %v never ran", key)
+				return nil, fmt.Errorf("source for %v step %+v never ran", key, step)
 			}
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("no source started for %v", key)
+			return nil, fmt.Errorf("no source started for %v step %+v", key, step)
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -192,6 +236,7 @@ func (s *Sources) Latest(key realtime.SourceKey) (*Source, error) {
 // Source runs the closures handed to Do on its Run goroutine.
 type Source struct {
 	Key     realtime.SourceKey
+	Step    realtime.LoadStep
 	do      chan func(realtime.Sink)
 	running chan struct{}
 	stopped chan struct{}

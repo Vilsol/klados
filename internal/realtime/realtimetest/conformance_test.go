@@ -34,6 +34,26 @@ func TestRefObjectsConformance(t *testing.T) {
 	})
 }
 
+func TestRefStoresLoadPlanConformance(t *testing.T) {
+	realtimetest.RunLoadPlanStoresConformance(t, newRefStores)
+}
+
+func TestRefViewsLoadPlanConformance(t *testing.T) {
+	realtimetest.RunLoadPlanViewsConformance(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+		return realtimetest.NewRefViews(deps)
+	})
+}
+
+func TestRefObjectsLoadPlanConformance(t *testing.T) {
+	realtimetest.RunLoadPlanObjectsConformance(t, func(_ *testing.T, deps realtimetest.ObjectsDeps) realtime.Objects {
+		return realtimetest.NewRefObjects(deps)
+	})
+}
+
+func TestFakePartialProjectorConformance(t *testing.T) {
+	realtimetest.RunPartialProjectorConformance(t, realtimetest.FakePartialHarness)
+}
+
 func TestFakeProjectorConformance(t *testing.T) {
 	realtimetest.RunProjectorConformance(t, realtimetest.FakeProjectorHarness)
 }

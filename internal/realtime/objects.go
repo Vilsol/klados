@@ -70,18 +70,22 @@ type Fidelity uint8
 const (
 	// No object bytes (rows-only Store): cells only.
 	FidelityNone Fidelity = iota
-	// apiVersion, kind and metadata only (metadata-only Stores, a later
-	// step; no Store builds them yet).
+	// apiVersion, kind, metadata and the fields a metadata step's selector
+	// fixes (Record.MetadataOnly, load plans).
 	FidelityMetadata
 	// The object as stored (section 5.3): what every Store strips is gone,
 	// and the fields Redacted names hold blanked values.
 	FidelityFull
 )
 
-// Fidelity of r.Object.
+// Fidelity of r.Object: none when it is nil (rows-only), metadata for a
+// Record a metadata step built, else full.
 func (r *Record) Fidelity() Fidelity {
-	if r == nil || r.Object == nil {
+	switch {
+	case r == nil || r.Object == nil:
 		return FidelityNone
+	case r.MetadataOnly:
+		return FidelityMetadata
 	}
 	return FidelityFull
 }
@@ -143,6 +147,11 @@ type ObjectEvent struct {
 	Name      string
 	// Stripped object JSON; nil for deletions and rows-only Stores.
 	Object []byte
+	// What Object holds: the Record's Fidelity() (FidelityNone for
+	// deletions and rows-only Stores). A metadata event is followed by an
+	// ordinary MODIFIED with FidelityFull once a full step delivers the
+	// object; consumers that need whole objects skip metadata events.
+	Fidelity Fidelity
 }
 
 // Topics is the in-process bus for small UI events (section 9).

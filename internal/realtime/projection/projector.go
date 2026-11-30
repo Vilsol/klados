@@ -386,14 +386,15 @@ func onDemand(desc *resource.Descriptor, e *gvrEntry, id string) (def, bool) {
 
 // Project runs the enrichers of gvr on obj (which the caller owns) and
 // evaluates every id of cols. contextName reaches enrichers that read state
-// outside the object (node drain state).
-func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+// outside the object (node drain state). partial is not read yet: no Store
+// builds metadata Records.
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, _ *realtime.Partial) []realtime.Cell {
 	return p.project(contextName, gvr, cols, obj, nil)
 }
 
 // ProjectWithStats is Project, adding its times and missing values to st
 // instead of logging them (realtime.StatsProjector).
-func (p *Projector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, st *realtime.ProjectStats) []realtime.Cell {
+func (p *Projector) ProjectWithStats(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, _ *realtime.Partial, st *realtime.ProjectStats) []realtime.Cell {
 	return p.project(contextName, gvr, cols, obj, st)
 }
 

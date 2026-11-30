@@ -8,6 +8,17 @@ import (
 
 func ptr[T any](v T) *T { return &v }
 
+func TestClusterPrefsCloneCopiesRealtime(t *testing.T) {
+	p := &ClusterPrefs{Realtime: &ClusterRealtimeConfig{Loading: &LoadingConfig{MetadataFirst: ptr(true), FullSweep: FullSweepOnDemand}}}
+	cp := p.Clone()
+	testza.AssertEqual(t, p.Realtime, cp.Realtime)
+	*cp.Realtime.Loading.MetadataFirst = false
+	cp.Realtime.Loading.FullSweep = FullSweepAuto
+	testza.AssertTrue(t, *p.Realtime.Loading.MetadataFirst)
+	testza.AssertEqual(t, FullSweepOnDemand, p.Realtime.Loading.FullSweep)
+	testza.AssertNil(t, (&ClusterPrefs{}).Clone().Realtime)
+}
+
 func TestResolveForCluster_GlobalDefaults(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Theme = "dark"

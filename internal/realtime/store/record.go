@@ -209,7 +209,7 @@ func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Un
 	rec := &realtime.Record{Columns: cols, Object: raw}
 	in.identity(rec, obj.Object)
 	if ws == nil {
-		rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj))
+		rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj, nil))
 		return rec
 	}
 	prep := time.Since(t)

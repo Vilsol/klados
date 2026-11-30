@@ -3,6 +3,7 @@ package realtimetest
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,12 +28,19 @@ const EnricherField = "kladosInjected"
 // Projector's generation (Reproject bumps it), so tests can see a
 // reprojection; the cell "context" holds the context name Project was
 // called with.
+//
+// For a metadata object (Project with a Partial) it follows the rules on
+// realtime.Projector.Project: an id's identifier is a path's first segment
+// ("gen" and "context" read nothing), a cel: expression reads what
+// DefineCELReading declared, else every identifier that starts a path in
+// it; "plugins" is never available.
 type Projector struct {
 	mu      sync.Mutex
 	base    map[string][]string
 	sets    map[string]*realtime.ColumnSet
 	need    map[string]map[string]int
 	cel     map[string]func(*unstructured.Unstructured) realtime.Cell
+	reads   map[string][]string
 	offered map[string]map[string]bool
 	gates   map[string]chan struct{}
 	version uint64
@@ -54,6 +62,7 @@ func NewProjector() *Projector {
 		sets:    map[string]*realtime.ColumnSet{},
 		need:    map[string]map[string]int{},
 		cel:     map[string]func(*unstructured.Unstructured) realtime.Cell{},
+		reads:   map[string][]string{},
 		offered: map[string]map[string]bool{},
 		gates:   map[string]chan struct{}{},
 	}
@@ -91,6 +100,67 @@ func (p *Projector) DefineCEL(expr string, fn func(*unstructured.Unstructured) r
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cel[expr] = fn
+}
+
+// DefineCELReading is DefineCEL for an expression whose free identifiers are
+// reads (a macro binding a name the default scan would take for one).
+func (p *Projector) DefineCELReading(expr string, reads []string, fn func(*unstructured.Unstructured) realtime.Cell) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cel[expr] = fn
+	p.reads[expr] = slices.Clone(reads)
+}
+
+var leadingIdent = regexp.MustCompile(`(?:^|[^.\w])([A-Za-z_]\w*)\b(\s*\()?`)
+
+// identifiers is what id reads from an object.
+func (p *Projector) identifiers(id string) []string {
+	switch id {
+	case "gen", "context":
+		return nil
+	}
+	if expr, ok := strings.CutPrefix(id, "cel:"); ok {
+		p.mu.Lock()
+		reads, declared := p.reads[expr]
+		p.mu.Unlock()
+		if declared {
+			return reads
+		}
+		var out []string
+		for _, m := range leadingIdent.FindAllStringSubmatch(expr, -1) {
+			if m[2] == "" && !slices.Contains([]string{"true", "false", "null", "in"}, m[1]) {
+				out = append(out, m[1])
+			}
+		}
+		return out
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(id, "sort:"), ".")
+	return []string{first}
+}
+
+// partialCell applies rules 1 and 3 of Project to a metadata object; ok is
+// false when the id is computable (rule 2).
+func (p *Projector) partialCell(id string, partial *realtime.Partial) (realtime.Cell, bool) {
+	if c, ok := partial.Cells[strings.TrimPrefix(id, "sort:")]; ok {
+		return c, true
+	}
+	computable := true
+	for _, ident := range p.identifiers(id) {
+		switch {
+		case ident == "plugins":
+			computable = false
+		case ident == "metadata" || ident == "apiVersion" || ident == "kind" || slices.Contains(partial.Fields, ident):
+		default:
+			computable = false
+		}
+	}
+	if computable {
+		return realtime.Cell{}, false
+	}
+	if partial.Upgrades {
+		return realtime.StateCell(realtime.CellPending), true
+	}
+	return realtime.StateCell(realtime.CellUnavailable), true
 }
 
 // Gate makes Project block for objects with uid until the returned function
@@ -185,7 +255,7 @@ func (p *Projector) Columns(gvr string) *realtime.ColumnSet {
 	return p.sets[gvr]
 }
 
-func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
 	p.calls.Add(1)
 	p.mu.Lock()
 	gate := p.gates[string(obj.GetUID())]
@@ -196,6 +266,12 @@ func (p *Projector) Project(contextName, gvr string, cols *realtime.ColumnSet, o
 	_ = unstructured.SetNestedField(obj.Object, "yes", "status", EnricherField)
 	cells := make([]realtime.Cell, len(cols.IDs))
 	for i, id := range cols.IDs {
+		if partial != nil {
+			if c, ok := p.partialCell(id, partial); ok {
+				cells[i] = c
+				continue
+			}
+		}
 		cells[i] = p.eval(contextName, id, obj)
 	}
 	return cells

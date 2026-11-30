@@ -101,7 +101,7 @@ func TestViewsMatchFullResort(t *testing.T) {
 					for range size {
 						u := all[rng.IntN(len(all))]
 						if rng.IntN(5) == 0 {
-							s.Delete(u)
+							s.Delete(u, "")
 							continue
 						}
 						o := realtimetest.Obj(u, []string{"a", "b", "c", "d"}[rng.IntN(4)], names[rng.IntN(len(names))]+u[1:], fmt.Sprint(step*1000+rng.IntN(1000)), int64(rng.IntN(4)))

@@ -83,7 +83,8 @@ func (v *Views) Acquire(_ context.Context, q realtime.Query) (realtime.View, fun
 
 // View is an ordered list of Records the test replaces wholesale.
 type View struct {
-	windows atomic.Int64
+	windows  atomic.Int64
+	upgrades atomic.Int64
 	mu      sync.Mutex
 	records     []*realtime.Record
 	status      realtime.Status
@@ -161,6 +162,11 @@ func (v *View) Status() realtime.Status {
 
 // WindowCalls counts Window calls.
 func (v *View) WindowCalls() int64 { return v.windows.Load() }
+
+func (v *View) Upgrade() { v.upgrades.Add(1) }
+
+// Upgrades counts Upgrade calls.
+func (v *View) Upgrades() int64 { return v.upgrades.Load() }
 
 func (v *View) Window(req realtime.WindowRequest) realtime.WindowResult {
 	v.windows.Add(1)

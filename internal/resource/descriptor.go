@@ -91,6 +91,36 @@ type Descriptor struct {
 	// serializes correctly when the Registry snapshots descriptors for the
 	// frontend under its own lock.
 	Available bool `json:"available"`
+	// LoadPlan is how the realtime engine loads the kind (section 22.3);
+	// nil loads it in one full sweep. The old list engine ignores it, and a
+	// plugin's loadPlan counts only for a GVR without a built-in descriptor.
+	LoadPlan *LoadPlanSpec `json:"loadPlan,omitempty"`
+}
+
+// LoadPlanSpec is a descriptor's loadPlan, data the engine turns into a
+// realtime.LoadPlan and checks with realtime.ValidatePlan.
+type LoadPlanSpec struct {
+	// LoadPlanNever opts the kind out of metadata first; "" lets the
+	// settings decide.
+	MetadataFirst string `json:"metadataFirst,omitempty"`
+	// The steady-state steps; none means one full step.
+	Steps []LoadStepSpec `json:"steps,omitempty"`
+}
+
+// LoadPlanNever is LoadPlanSpec.MetadataFirst for a kind that never loads
+// metadata first (Events).
+const LoadPlanNever = "never"
+
+type LoadStepSpec struct {
+	// field=value and field!=value terms.
+	FieldSelector string `json:"fieldSelector,omitempty"`
+	// "full" (default) or "metadata".
+	Fidelity string `json:"fidelity,omitempty"`
+	// Metadata steps only: constant cells by column id; strings, numbers
+	// and bools. A number with no fraction (JSON and YAML decode it as a
+	// float64) becomes an IntCell, like the enricher-computed cells it
+	// stands in for.
+	Cells map[string]any `json:"cells,omitempty"`
 }
 
 func (d *Descriptor) GVR() string {

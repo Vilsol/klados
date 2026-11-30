@@ -46,7 +46,7 @@ func TestObjectStreamSnapshotThenChanges(t *testing.T) {
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) {
 		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "2", 1))
 		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "3", 2))
-		sink.Delete(uid(0))
+		sink.Delete(uid(0), "")
 	}))
 	var got []string
 	waitFor(t, 5*time.Second, "changes", func() bool {

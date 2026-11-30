@@ -282,7 +282,7 @@ func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) {
 		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "2", 9))
-		sink.Delete(uid(2))
+		sink.Delete(uid(2), "")
 	}))
 	// Order holds per object, not across objects.
 	changed := func() bool {
@@ -293,7 +293,7 @@ func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
 
 	testza.AssertNoError(t, rt.Command("kind-a", "unwatch"))
 	time.Sleep(100 * time.Millisecond)
-	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Delete(uid(0)) }))
+	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Delete(uid(0), "") }))
 	time.Sleep(200 * time.Millisecond)
 	testza.AssertTrue(t, changed(), events())
 }

@@ -241,6 +241,9 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 
 func (m *member) Subscribe(fn func()) func() { return m.subs.subscribe(fn) }
 
+// Upgrade is a no-op: no Store this package binds waits for demand yet.
+func (m *member) Upgrade() {}
+
 // notifier calls subscribers by the package rules: only the family goroutine
 // notifies, so calls are serialised; cancel never waits and may run inside a
 // callback, and a notification that already picked a subscriber may still

@@ -22,7 +22,7 @@ import (
 // releases get the same relist reconciliation as real objects. A
 // "metadata.name=<release>" field selector keeps one release.
 func SourceFactory(conn source.Connector, opts source.Options) realtime.SourceFactory {
-	return func(key realtime.SourceKey) (realtime.Source, error) {
+	return func(key realtime.SourceKey, _ realtime.LoadStep) (realtime.Source, error) {
 		secrets := realtime.SourceKey{
 			Context:       key.Context,
 			GVR:           "core.v1.secrets",
@@ -119,7 +119,7 @@ func (s *releaseSink) Upsert(obj *unstructured.Unstructured) {
 	s.emit(key.releaseKey)
 }
 
-func (s *releaseSink) Delete(uid string) {
+func (s *releaseSink) Delete(uid, _ string) {
 	key, ok := s.secrets[uid]
 	if !ok {
 		return
@@ -142,7 +142,7 @@ func (s *releaseSink) forget(key revisionKey) {
 func (s *releaseSink) emit(key releaseKey) {
 	revs := s.releases[key]
 	if len(revs) == 0 {
-		s.out.Delete(syntheticUID(key.namespace, key.name))
+		s.out.Delete(syntheticUID(key.namespace, key.name), "")
 		return
 	}
 	var best revisionMeta

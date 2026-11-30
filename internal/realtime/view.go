@@ -22,6 +22,9 @@ type Status struct {
 	// leaves Loaded to the Store (see Sink.SetStatus).
 	Loaded   int64
 	Expected int64
+	// Progress of the full sweep under a first sweep (load plans): a Store's
+	// own, a View's DetailsProgress over its Stores. Zero without a plan.
+	Details Details
 	// When State was entered.
 	Since time.Time
 }
@@ -224,6 +227,37 @@ type Views interface {
 // created (a second window on a warm list, a new sort or filter over warm
 // Stores) is in Sort order from its first Version. A sort or filter change
 // during the load is a View of its own and follows the same rules.
+//
+// Load plans (section 22.7). "The first load completes" above means Settles
+// over the Coverage, the Stores' delivered statuses and the number of
+// matching Records whose sort cell is CellPending while Record.MetadataOnly
+// (pending for details), maintained incrementally. So a sort on a column
+// metadata provides (the default, Age) applies when the metadata sweep
+// ends, and full Records then fill cells in place; a sort on a detail column
+// stays in arrival order until the Stores' details end, then applies once.
+// A metadata Record replaced by a full one is a change, not an arrival: it
+// keeps its place in arrival order. A View created while details load binds
+// in arrival order when Settles is false for it, by the same rule. Under
+// FullSweepOnDemand a detail sort demands the details (below) and waits for
+// them like any other. After the sort is applied, Records whose sort cell is
+// still pending (entries a retirement kept, rows that arrive later) sort
+// last.
+//
+// Cells pending for details are not a backfill: a sort cell pending for
+// details leaves the state alone (LIVE stays LIVE, only Provisional says the
+// order waits); a CEL filter cell pending for details makes the Record not
+// match and the View report StateSyncing, with a message saying the filter
+// waits for details and Details progress, until none are pending. Status
+// Details is DetailsProgress over the Stores' delivered statuses.
+//
+// Demand (section 22.9): while a sort or CEL cell is pending for details and
+// a Store reports Details.OnDemand, the View calls that Store's Upgrade (at
+// least once; Upgrade is idempotent). After View.Upgrade, or after such
+// demand, the View also upgrades every Store a later Coverage change binds.
+// Columns of any kind count, plugin columns too: "not demand" in section
+// 22.9 means rendering them, not sorting or filtering by them. The View
+// logs why it upgraded (rt.view.upgrade reason=sort|filter|button|export);
+// Stores do not know the reason.
 type View interface {
 	// Version increases only when the View's result changes: the order, the
 	// total, or any matching Record. Batches that touch no matching Record
@@ -245,6 +279,10 @@ type View interface {
 	// Subscribe calls fn after Version or Status changes, and only then.
 	// Calls may be coalesced.
 	Subscribe(fn func()) (cancel func())
+	// Upgrade calls Store.Upgrade on every Store of the View's Coverage, now
+	// and on every Store a later Coverage change binds, for the View's
+	// lifetime ("Load details", an export). Never blocks; idempotent.
+	Upgrade()
 }
 
 // WindowRequest asks for rows [Offset, Offset+Limit) of the order, or, when
@@ -280,7 +318,9 @@ type WindowResult struct {
 	// Provisional is set while the order is arrival order and may differ
 	// from Sort (see View). False means Records are in Sort order: arrival
 	// order that happens to equal Sort (already sorted arrivals, such as the
-	// default sort over one Store) is not provisional.
+	// default sort over one Store) is not provisional. A sort cell pending
+	// for details is not a value yet, so while the View waits for details
+	// (Settles false with such cells) it is provisional whatever the order.
 	Provisional bool
 }
 
