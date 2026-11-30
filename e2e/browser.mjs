@@ -719,7 +719,7 @@ async function pluginChecks(browser) {
     await check("a looping enricher leaves the list usable, its cells unavailable and the plugin degraded", async () => {
       await until("every loop cell unavailable", async () => {
         const c = await cells("guest-loop/out");
-        return c.length > 10 && c.every((x) => x.state === "UNAVAILABLE" && x.plugin === null);
+        return c.length > 10 && c.every((x) => x.state === "unavailable" && x.plugin === null);
       }, 60_000);
       const echo = await cells("guest-echo/out");
       assert(echo.every((x) => x.plugin === x.row), `echo cells broke: ${JSON.stringify(echo.find((x) => x.plugin !== x.row))}`);
