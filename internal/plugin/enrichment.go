@@ -20,7 +20,8 @@ import (
 //
 //   - WrapStores attaches it to every Store the engine acquires; each
 //     committed change queues the object's key, latest wins, on the executor
-//     of every plugin that enriches its GVR and holds get on it.
+//     of every plugin that enriches its GVR and holds get on it. Metadata
+//     Records (load plans) are not queued: plugins only see full objects.
 //   - The executor reads the stored object bytes when it picks the key up,
 //     calls plugin_enrich, and keeps the output per (plugin, GVR, UID).
 //   - Output is announced in batches through OnReproject (of the Projector
@@ -303,7 +304,12 @@ func (p *enrichedProjector) OnReproject(fn func(contextName, gvr string, keys []
 	return func() { a(); b() }
 }
 
+// A metadata object (partial not nil) gets no plugin output: the inner
+// Projector leaves plugin cells pending or unavailable.
 func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, partial *realtime.Partial) []realtime.Cell {
+	if partial != nil {
+		return p.inner.Project(contextName, gvr, cols, obj, partial)
+	}
 	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 		return p.inner.Project(contextName, gvr, cols, obj, partial)
 	})
@@ -315,6 +321,9 @@ func (p *enrichedProjector) ProjectWithStats(contextName, gvr string, cols *real
 	sp, ok := p.inner.(realtime.StatsProjector)
 	if !ok {
 		return p.Project(contextName, gvr, cols, obj, partial)
+	}
+	if partial != nil {
+		return sp.ProjectWithStats(contextName, gvr, cols, obj, partial, st)
 	}
 	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 		return sp.ProjectWithStats(contextName, gvr, cols, obj, partial, st)
@@ -600,6 +609,9 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 			p.drop(a.key.GVR, uid)
 		}
 		for _, rec := range changed {
+			if !enrichable(rec) {
+				continue
+			}
 			if o, ok := p.get(a.key.GVR, rec.UID); ok && o.rv == rec.ResourceVersion {
 				continue
 			}
@@ -650,6 +662,9 @@ func (a *attachment) queueAll(p *enrichedPlugin) {
 	}
 	a.mu.Unlock()
 	for _, rec := range recs {
+		if !enrichable(rec) {
+			continue
+		}
 		if o, ok := p.get(a.key.GVR, rec.UID); ok && o.rv == rec.ResourceVersion {
 			continue
 		}
@@ -659,11 +674,16 @@ func (a *attachment) queueAll(p *enrichedPlugin) {
 	}
 }
 
+// enrichable reports whether plugins are called for rec: never for a
+// metadata Record (load plans), whose plugin cells stay pending or
+// unavailable; it is queued when the full Record commits, as a change.
+func enrichable(rec *realtime.Record) bool { return !rec.MetadataOnly }
+
 // run enriches the newest Record of uid. Executor only.
 func (a *attachment) run(p *enrichedPlugin, uid string) {
 	rec := a.current(uid)
 	gvr := a.key.GVR
-	if rec == nil || p.degraded.Load() {
+	if rec == nil || !enrichable(rec) || p.degraded.Load() {
 		return
 	}
 	if o, ok := p.get(gvr, uid); ok && o.rv == rec.ResourceVersion {
