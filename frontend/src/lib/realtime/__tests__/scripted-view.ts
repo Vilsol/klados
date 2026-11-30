@@ -4,7 +4,7 @@
 // that leave the window, anchoring by uid with nearest-neighbour fallback).
 
 import {create, type MessageInitShape} from "@bufbuild/protobuf";
-import {type CellSchema, type ClientMessage, type RowSchema, WindowStateSchema, type WindowState} from "../../../gen/klados/v1/realtime_pb";
+import {type CellSchema, type ClientMessage, type ObjectFidelity, type RowSchema, WindowStateSchema, type WindowState} from "../../../gen/klados/v1/realtime_pb";
 import type {FakeSession} from "./fake";
 
 export interface ScriptRow {
@@ -14,6 +14,8 @@ export interface ScriptRow {
   version?: bigint;
   /** Per cell id; ids without an entry are null cells. */
   cells?: Record<string, MessageInitShape<typeof CellSchema>>;
+  /** Row.fidelity; unset as for full rows and older servers. */
+  fidelity?: ObjectFidelity;
 }
 
 type WindowMsg = {offset: number; limit: number; anchorUid: string; anchorIndex: number};
@@ -113,6 +115,7 @@ export class ScriptedView {
           namespace: r.namespace ?? "",
           version,
           cells: this.columnIds.map((c) => r.cells?.[c] ?? {}),
+          fidelity: r.fidelity,
         });
       }
     }

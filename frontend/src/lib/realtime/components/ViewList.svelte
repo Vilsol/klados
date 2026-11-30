@@ -112,6 +112,9 @@
   const canOpenTerminal = $derived(isPod && canMutate);
   const status = $derived(store.shownStatus);
   const details = $derived(store.details);
+  // For metadata-only rows only (Row.fidelity): a server that does not send
+  // it leaves every pending cell neutral rather than guess why it waits.
+  const cellDetails = $derived(!details ? undefined : details.kind === "loading" ? "loading" : "not-loaded");
   const sortName = $derived(columns.sort ? (columns.visible.find((c) => c.id === columns.sort?.columnId)?.name ?? columns.sort.columnId) : "namespace and name");
 
   // "Sorted" for a moment once the requested sort replaces the load order.
@@ -588,6 +591,7 @@
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
       pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
+      details={row.fidelity === ObjectFidelity.METADATA ? cellDetails : undefined}
     />
   {/snippet}
 

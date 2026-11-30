@@ -535,21 +535,29 @@ describe("ViewList", () => {
   // A metadata-first load (section 22.9): the server sends PENDING cells for
   // columns that need the whole object, and details progress in ViewStatus.
   describe("details of a metadata-first load", () => {
-    const pendingAge = (n: number) => rows(n).map((r) => ({...r, cells: {...r.cells, Age: {v: {case: "state" as const, value: CellState.PENDING}}}}));
+    const pendingAge = (n: number, fidelity = ObjectFidelity.METADATA) =>
+      rows(n).map((r) => ({...r, fidelity, cells: {...r.cells, Age: {v: {case: "state" as const, value: CellState.PENDING}}}}));
     const status = (env: Env, extra: {state?: SourceState; detailsPending?: number; detailsLoaded?: number; detailsOnDemand?: boolean; detailsState?: SourceState; detailsMessage?: string}) =>
       env.session.send({case: "viewStatus", value: {viewId: env.view.viewId, queryRev: 1, state: SourceState.LIVE, ...extra}});
-    // A Row does not say whether its Record is metadata only, so a PENDING
-    // cell cannot be told from one pending for a plugin enricher or a
-    // backfill: every pending cell keeps the neutral marker.
-    const neutral = (env: Env) =>
-      [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].every((el) => el.textContent === "…" && el.getAttribute("aria-label") === "Computing…");
+    // How each Age cell reads: a shimmer, "not loaded", or the neutral pending marker.
+    const looks = (env: Env) =>
+      [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].map((el) =>
+        el.textContent === "…" && el.getAttribute("aria-label") === "Computing…"
+          ? "neutral"
+          : el.getAttribute("aria-label") === "Loading details…" && el.className.includes("animate-pulse") && el.textContent === ""
+            ? "shimmer"
+            : el.textContent === "–" && el.getAttribute("title") === "Details not loaded"
+              ? "quiet"
+              : "other",
+      );
     const chip = (env: Env) => env.container.querySelector<HTMLElement>("[data-phase]");
     const cellHooks = (env: Env) => [...env.container.querySelectorAll('[data-col="Age"] [data-cell-state]')].map((el) => el.getAttribute("data-cell-state"));
     const button = (env: Env) => [...env.container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Load details");
 
-    it("shows the details progress while the full sweep runs, pending cells neutral", async () => {
+    it("shows the details progress while the full sweep runs, metadata rows' pending cells shimmering", async () => {
       const env = await mount(0, {}, ["load_details"]);
-      env.view.rows = pendingAge(5);
+      // The last row is full: its pending cell waits for something else (a plugin enricher, a backfill).
+      env.view.rows = [...pendingAge(4), ...pendingAge(1, ObjectFidelity.UNSPECIFIED).map((r) => ({...r, uid: "full-0", name: "full-0"}))];
       env.view.push();
       status(env, {detailsPending: 3, detailsLoaded: 2});
       await flush(env.scheduler);
@@ -557,7 +565,7 @@ describe("ViewList", () => {
       expect(chip(env)?.getAttribute("data-details-status")).toBe("loading");
       expect(chip(env)?.querySelector("[data-progress]")?.getAttribute("data-progress")).toBe("0.4");
       expect(cellHooks(env)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
-      expect(neutral(env)).toBe(true);
+      expect(looks(env)).toEqual(["shimmer", "shimmer", "shimmer", "shimmer", "neutral"]);
       expect(button(env)).toBeUndefined();
 
       env.view.rows = rows(5);
@@ -581,8 +589,8 @@ describe("ViewList", () => {
       await flush(env.scheduler);
       expect(chip(env)?.textContent?.trim()).toBe("Details not loaded");
       expect(chip(env)?.getAttribute("data-details-status")).toBe("on-demand");
-      expect(cellHooks(env)).toEqual(["pending", "pending", "pending"]);
-      expect(neutral(env)).toBe(true);
+      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded", "not-loaded"]);
+      expect(looks(env)).toEqual(["quiet", "quiet", "quiet"]);
       const b = button(env);
       if (!b) {
         throw new Error("no Load details button");
@@ -596,6 +604,7 @@ describe("ViewList", () => {
       await flush(env.scheduler);
       expect(button(env)).toBeUndefined();
       expect(cellHooks(env)).toEqual(["pending", "pending", "pending"]);
+      expect(looks(env)).toEqual(["shimmer", "shimmer", "shimmer"]);
     });
 
     it("says why details do not arrive", async () => {
@@ -607,8 +616,21 @@ describe("ViewList", () => {
       expect(chip(env)?.textContent?.trim()).toBe("Details failing");
       expect(chip(env)?.getAttribute("data-details-status")).toBe("trouble");
       expect(chip(env)?.getAttribute("title")).toContain("etcd timeout");
-      expect(cellHooks(env)).toEqual(["pending", "pending"]);
-      expect(neutral(env)).toBe(true);
+      expect(cellHooks(env)).toEqual(["not-loaded", "not-loaded"]);
+    });
+
+    it("keeps pending cells neutral when the server does not say which rows are metadata only", async () => {
+      const env = await mount(0, {}, ["load_details"]);
+      env.view.rows = pendingAge(3, ObjectFidelity.UNSPECIFIED);
+      env.view.push();
+      status(env, {detailsPending: 3});
+      await flush(env.scheduler);
+      expect(chip(env)?.getAttribute("data-details-status")).toBe("loading");
+      expect(cellHooks(env)).toEqual(["pending", "pending", "pending"]);
+      expect(looks(env)).toEqual(["neutral", "neutral", "neutral"]);
+      status(env, {detailsPending: 3, detailsOnDemand: true});
+      await flush(env.scheduler);
+      expect(looks(env)).toEqual(["neutral", "neutral", "neutral"]);
     });
 
     it("offers Load details whenever details wait for demand, also while a metadata step reports trouble", async () => {

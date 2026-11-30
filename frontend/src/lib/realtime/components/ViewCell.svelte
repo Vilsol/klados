@@ -35,10 +35,17 @@
     ownerResolvable,
     onlogs,
     pluginHost,
+    details,
   }: {
     cell: Cell | undefined;
     column: ViewColumn;
     now: number;
+    /**
+     * Set only for a metadata-only row (Row.fidelity) while details are
+     * missing: its pending cells shimmer while they load and read "not
+     * loaded" otherwise. Undefined keeps the neutral pending marker.
+     */
+    details?: "loading" | "not-loaded";
     /** The Name column's `Name:health` input. */
     health?: Cell;
     onnamespace?: (namespace: string) => void;
@@ -59,7 +66,16 @@
   }
 </script>
 
-{#if cs !== undefined && cs !== CellState.UNSPECIFIED}
+{#if cs === CellState.PENDING && details === "loading"}
+  <span
+    class="inline-block align-middle h-3 w-16 max-w-full rounded bg-surface-hover animate-pulse"
+    title="Loading details…"
+    aria-label="Loading details…"
+    data-cell-state="pending"
+  ></span>
+{:else if cs === CellState.PENDING && details === "not-loaded"}
+  <span class="text-xs text-muted" title="Details not loaded" aria-label="Details not loaded" data-cell-state="not-loaded">–</span>
+{:else if cs !== undefined && cs !== CellState.UNSPECIFIED}
   <span
     class="text-xs {cs === CellState.ERROR ? 'text-destructive' : 'text-muted'} {cs === CellState.PENDING ? 'animate-pulse' : ''}"
     title={cellStateLabel(cs)}
