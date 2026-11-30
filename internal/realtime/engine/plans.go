@@ -30,9 +30,11 @@ type Plans struct {
 	settings config.LoadingSettings
 	kinds    map[string]kindPlan
 	gen      uint64
-	logged   map[*resource.LoadPlanSpec]bool
-	subs     map[uint64]func(string)
-	nextSub  uint64
+	// The fault last logged per kind, so a plugin reload with the same
+	// invalid plan logs nothing new.
+	logged  map[string]string
+	subs    map[uint64]func(string)
+	nextSub uint64
 }
 
 type kindPlan struct {
@@ -58,7 +60,7 @@ func NewPlans(ctx context.Context, descriptor func(gvr string) *resource.Descrip
 		virtual:    virtual,
 		settings:   settings,
 		kinds:      map[string]kindPlan{},
-		logged:     map[*resource.LoadPlanSpec]bool{},
+		logged:     map[string]string{},
 		subs:       map[uint64]func(string){},
 	}
 }
@@ -121,8 +123,8 @@ func (p *Plans) compute(gvr string) kindPlan {
 	plan, err := d.LoadPlan.Plan()
 	if err != nil {
 		p.mu.Lock()
-		first := !p.logged[d.LoadPlan]
-		p.logged[d.LoadPlan] = true
+		first := p.logged[gvr] != err.Error()
+		p.logged[gvr] = err.Error()
 		p.mu.Unlock()
 		if first {
 			slox.Warn(p.ctx, "ignoring an invalid load plan", "gvr", gvr, "error", err)
