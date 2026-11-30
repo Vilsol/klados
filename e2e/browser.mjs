@@ -1101,10 +1101,31 @@ async function planChecks(browser) {
   await onDemandChecks(browser);
   await onDemandSortChecks(browser);
   await clusterLoadingSettingChecks(browser);
-  // Trouble needs the full steps of a kind to fail while its metadata sweep
-  // loads; the fake cluster serves every request of a kind alike. The chip's
-  // trouble states are covered by list-status and ViewList tests.
-  skip("the details chip says trouble while the full sweep fails", "the fake cluster cannot fail only the full requests of a kind");
+  await detailsTroubleChecks(browser);
+}
+
+// fail_full=pods fails every full pods list and watch of the fake cluster
+// while its metadata requests work.
+async function detailsTroubleChecks(browser) {
+  const state = join(root, "state-trouble");
+  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading: {metadataFirst: true}}});
+  const server = await startServer({spec: "pods=300,churn=0,fail_full=pods", state, env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await check("the details chip says trouble while the full sweep fails, over complete rows whose details show not loaded", async () => {
+      const f = await untilFrame(page, "details trouble", (f) => f.phase === "live" && f.details === "trouble", 60_000);
+      // Nothing is loading, so no shimmer.
+      assert(f.cells["not-loaded"] > 0 && !f.cells.pending, `cells under the trouble chip: ${JSON.stringify(f.cells)}`);
+      const st = viewStatuses(server.log(), PODS).at(-1);
+      assert(st?.details_state && st.details_state !== "UNSPECIFIED", `last view status: ${JSON.stringify(st)}`);
+      await waitTotal(page, 300);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
 }
 
 async function plansServer(name, loading) {

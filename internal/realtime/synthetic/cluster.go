@@ -117,13 +117,18 @@ type Config struct {
 	// IgnoreMetadata answers metadata requests (as=PartialObjectMetadata)
 	// with full objects, as some aggregated API servers do.
 	IgnoreMetadata bool
+	// FailFull names a resource ("pods") whose full lists and watches over
+	// HTTP fail with 500, while its metadata requests and single-object
+	// requests work: a metadata-first list's details stay in trouble.
+	FailFull string
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
 // deployments, configmaps, events, nodes, namespaces, secrets (Opaque and
 // TLS), helm_secrets (Helm release Secrets, in addition to secrets),
 // helm_payload_kb (size of a release value, default 70), partial (false:
-// ignore metadata requests), churn, history, ttfb_ms, bytes_per_s,
+// ignore metadata requests), fail_full (a resource whose full lists and
+// watches fail), churn, history, ttfb_ms, bytes_per_s,
 // link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -143,6 +148,13 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want partial=true or partial=false", part)
 			}
 			cfg.IgnoreMetadata = !honour
+			continue
+		}
+		if key == "fail_full" {
+			if !ok || !slices.ContainsFunc(kinds, func(k kindInfo) bool { return k.resource == val }) {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want fail_full=<resource>", part)
+			}
+			cfg.FailFull = val
 			continue
 		}
 		n, err := strconv.Atoi(strings.ReplaceAll(val, "_", ""))
@@ -211,6 +223,9 @@ func (c Config) String() string {
 	}
 	if c.IgnoreMetadata {
 		parts = append(parts, "partial=false")
+	}
+	if c.FailFull != "" {
+		parts = append(parts, "fail_full="+c.FailFull)
 	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {
