@@ -634,7 +634,9 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 		t.install(cur, rec)
 	case jobReproject:
-		if j.step.dead.Load() || j.rec == nil {
+		// The retired first sweep is stopped, but its kept entries are
+		// visible and follow column-set changes like any other.
+		if (j.step.dead.Load() && j.step != st.frozen) || j.rec == nil {
 			return
 		}
 		if st.multi {

@@ -1040,6 +1040,31 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		})
 	})
 
+	t.Run("plan: a column-set change reprojects entries kept after retirement", func(t *testing.T) {
+		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+		f.PushStep(key, FirstStep, func(s realtime.Sink) {
+			s.BeginReplace()
+			s.EndReplace("10")
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+			// Created after the full step's list: kept at retirement.
+			s.Upsert(MetaObj("k", "ns", "k", "12"))
+		})
+		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+		f.Snapshot(key, FullStep, "11")
+		Eventually(t, "retired, k kept", func() bool {
+			return st.Status().Details == (realtime.Details{}) && shows(st, "k", realtime.FidelityMetadata, "12")()
+		})
+		f.Proj.SetColumns(gvr, append(slices.Clone(planColumns), "metadata.uid"))
+		Eventually(t, "the kept entry reprojected", func() bool {
+			r := st.Get("k")
+			if r == nil {
+				return false
+			}
+			c, ok := r.Cell("metadata.uid")
+			return ok && c.Str() == "k" && r.MetadataOnly
+		})
+	})
+
 	t.Run("plan: rows-only keeps cells of both fidelities and no bytes", func(t *testing.T) {
 		f := NewPlanStoresFixture(t, newStores, PlanStoresOptions{RowsOnly: true})
 		f.Plans.Set(key.Context, gvr, MetadataFirstPlan(realtime.FullSweepAlways))
