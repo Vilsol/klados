@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Vilsol/slox"
+
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -44,7 +46,11 @@ func (s *session) watchObject(m *kladosv1.WatchObject) {
 	if m.GetIncludeObject() {
 		need = realtime.FidelityFull
 	}
-	watch, release, err := s.h.backend.Objects.Watch(s.ctx, realtime.ObjectRef{
+	ctx := s.ctx
+	if s.h.dbg {
+		ctx = slox.With(s.ctx, "session", s.id, "watch", id)
+	}
+	watch, release, err := s.h.backend.Objects.Watch(ctx, realtime.ObjectRef{
 		Context:   m.GetContext(),
 		GVR:       m.GetGvr(),
 		Namespace: m.GetNamespace(),
