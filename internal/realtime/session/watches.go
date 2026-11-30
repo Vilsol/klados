@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Vilsol/slox"
+
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -12,6 +14,7 @@ type watchSub struct {
 	id            uint32
 	includeObject bool
 	cells         []string
+	redacted      []string
 	watch         realtime.ObjectWatch
 	release       func()
 	cancel        func()
@@ -39,12 +42,20 @@ func (s *session) watchObject(m *kladosv1.WatchObject) {
 		fail(realtime.Errorf(realtime.CodeUnimplemented, "object watches are not available"))
 		return
 	}
-	watch, release, err := s.h.backend.Objects.Watch(s.ctx, realtime.ObjectRef{
+	need := realtime.FidelityNone
+	if m.GetIncludeObject() {
+		need = realtime.FidelityFull
+	}
+	ctx := s.ctx
+	if s.h.dbg {
+		ctx = slox.With(s.ctx, "session", s.id, "watch", id)
+	}
+	watch, release, err := s.h.backend.Objects.Watch(ctx, realtime.ObjectRef{
 		Context:   m.GetContext(),
 		GVR:       m.GetGvr(),
 		Namespace: m.GetNamespace(),
 		Name:      m.GetName(),
-	}, m.GetCellIds())
+	}, need, m.GetCellIds())
 	if err != nil {
 		fail(err)
 		return
@@ -52,6 +63,7 @@ func (s *session) watchObject(m *kladosv1.WatchObject) {
 	s.watches[id] = &watchSub{
 		id:            id,
 		includeObject: m.GetIncludeObject(),
+		redacted:      realtime.Redacted(m.GetGvr()),
 		cells:         slices.Clone(m.GetCellIds()),
 		watch:         watch,
 		release:       release,
@@ -95,6 +107,10 @@ func (s *session) flushWatches() (blocked bool, err error) {
 			if w.includeObject {
 				state.ObjectJson = rec.Object
 				state.ObjectUnavailable = rec.Object == nil
+				state.Fidelity = objectFidelity(rec.Fidelity())
+				if rec.Object != nil {
+					state.RedactedFields = w.redacted
+				}
 			}
 		}
 		sent, err := s.sendData(&kladosv1.ServerMessage{Msg: &kladosv1.ServerMessage_ObjectState{ObjectState: state}})
@@ -104,4 +120,14 @@ func (s *session) flushWatches() (blocked bool, err error) {
 		w.dirty, w.sentAny, w.lastUID, w.lastVersion, w.lastStatus = false, true, uid, version, st
 	}
 	return false, nil
+}
+
+func objectFidelity(f realtime.Fidelity) kladosv1.ObjectFidelity {
+	switch f {
+	case realtime.FidelityFull:
+		return kladosv1.ObjectFidelity_OBJECT_FIDELITY_FULL
+	case realtime.FidelityMetadata:
+		return kladosv1.ObjectFidelity_OBJECT_FIDELITY_METADATA
+	}
+	return kladosv1.ObjectFidelity_OBJECT_FIDELITY_NONE
 }

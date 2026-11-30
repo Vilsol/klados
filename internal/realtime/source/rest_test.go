@@ -129,6 +129,9 @@ func TestFirstLoadIsCommittedInArrivalOrder(t *testing.T) {
 	defer cancel()
 	testza.AssertLen(t, snap, 0)
 	waitState(t, st, realtime.StateLive)
+	// Store.Status can be LIVE before the last batch reached the listener;
+	// the listener's own LIVE comes after it.
+	realtimetest.Eventually(t, "listener live", func() bool { return rec.LastStatus().State == realtime.StateLive })
 	var got []string
 	for _, c := range rec.Changes() {
 		got = append(got, c.New.UID)

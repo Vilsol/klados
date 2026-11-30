@@ -5,7 +5,9 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import type {RealtimeClient} from "../../client";
   import {contextClient} from "../../index";
+  import type {Row} from "../../../../gen/klados/v1/realtime_pb";
   import type {K8sObject} from "../../object-store.svelte";
+  import {handOffPreview, previewKey} from "../../row-preview";
   import {ViewObjects} from "../../view-objects.svelte";
   import ViewStatusChip from "../ViewStatusChip.svelte";
   import {childKinds, ownedBy} from "./related";
@@ -61,11 +63,12 @@
   const found = $derived(groups.filter((g) => g.store.rows.length > 0));
   const settled = $derived(groups.every((g) => g.store.loaded || g.store.listStatus.blocking));
 
-  function nav(gvr: string, ns: string, name: string) {
+  function nav(gvr: string, row: Row) {
     if (onopenresource) {
-      onopenresource(gvr, ns, name);
+      onopenresource(gvr, row.namespace, row.name);
     } else {
-      push(paths.detail(contextName, gvr, ns, name));
+      handOffPreview(previewKey(contextName, gvr, row.namespace, row.name), {uid: row.uid, namespace: row.namespace, name: row.name, cells: []});
+      push(paths.detail(contextName, gvr, row.namespace, row.name));
     }
   }
 </script>
@@ -92,7 +95,7 @@
           <ul class="space-y-1">
             {#each g.store.rows as row (row.uid)}
               <li>
-                <button class="text-accent underline hover:text-accent/80 text-sm" onclick={() => nav(g.gvr, row.namespace, row.name)}>
+                <button class="text-accent underline hover:text-accent/80 text-sm" onclick={() => nav(g.gvr, row)}>
                   {row.namespace ? `${row.namespace}/` : ""}{row.name}
                 </button>
               </li>

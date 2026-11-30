@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -12,10 +13,15 @@ import (
 // (k8s.io/apiserver responsewriters, defaultGzipThresholdBytes).
 const gzipThreshold = 128 << 10
 
-// wire applies Config.TTFB, BytesPerSecond and Gzip to next's responses.
+// wire applies Config.TTFB, BytesPerSecond, LinkBytesPerSecond and Gzip to
+// next's responses.
 func (c *Cluster) wire(next http.Handler) http.Handler {
-	if c.cfg.TTFB <= 0 && c.cfg.BytesPerSecond <= 0 && !c.cfg.Gzip {
+	if c.cfg.TTFB <= 0 && c.cfg.BytesPerSecond <= 0 && c.cfg.LinkBytesPerSecond <= 0 && !c.cfg.Gzip {
 		return next
+	}
+	var shared *link
+	if c.cfg.LinkBytesPerSecond > 0 {
+		shared = &link{bps: float64(c.cfg.LinkBytesPerSecond)}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -25,6 +31,9 @@ func (c *Cluster) wire(next http.Handler) http.Handler {
 		fresh := (list && q.Get("resourceVersion") == "" && q.Get("continue") == "") || (watching && q.Get("sendInitialEvents") == "true")
 		if fresh && c.cfg.TTFB > 0 && !sleep(r.Context(), c.cfg.TTFB) {
 			return
+		}
+		if shared != nil {
+			w = &linked{ResponseWriter: w, ctx: r.Context(), link: shared}
 		}
 		if c.cfg.BytesPerSecond > 0 {
 			w = &throttled{ResponseWriter: w, ctx: r.Context(), bps: float64(c.cfg.BytesPerSecond)}
@@ -85,6 +94,58 @@ func (t *throttled) Write(p []byte) (int, error) {
 
 func (t *throttled) Flush() {
 	if f, ok := t.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// link is one connection's bandwidth that every response shares: each chunk
+// takes the next free slot of the link and is written when its slot ends.
+type link struct {
+	bps  float64
+	mu   sync.Mutex
+	free time.Time
+}
+
+const linkChunk = 4 << 10
+
+// reserve books n bytes on the link and returns when they have crossed it.
+func (l *link) reserve(n int) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	start := time.Now()
+	if l.free.After(start) {
+		start = l.free
+	}
+	l.free = start.Add(time.Duration(float64(n) / l.bps * float64(time.Second)))
+	return l.free
+}
+
+type linked struct {
+	http.ResponseWriter
+	ctx  context.Context
+	link *link
+}
+
+func (l *linked) Write(p []byte) (int, error) {
+	written := 0
+	for len(p) > 0 {
+		chunk := p[:min(len(p), linkChunk)]
+		if !sleep(l.ctx, time.Until(l.link.reserve(len(chunk)))) {
+			return written, l.ctx.Err()
+		}
+		n, err := l.ResponseWriter.Write(chunk)
+		written += n
+		if err != nil {
+			return written, err
+		}
+		l.Flush()
+		p = p[n:]
+	}
+	return written, nil
+}
+
+func (l *linked) Flush() {
+	if f, ok := l.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }

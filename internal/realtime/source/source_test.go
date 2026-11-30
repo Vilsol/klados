@@ -391,7 +391,7 @@ func TestSlowSubscribersDoNotStallIngest(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
 	objects := store.NewObjects(e.stores, e.proj)
-	w, release, err := objects.Watch(context.Background(), realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "ns", Name: "watched"}, nil)
+	w, release, err := objects.Watch(context.Background(), realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "ns", Name: "watched"}, realtime.FidelityFull, nil)
 	testza.AssertNoError(t, err)
 	defer release()
 	var entered atomic.Bool

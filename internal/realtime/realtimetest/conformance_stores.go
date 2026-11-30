@@ -459,6 +459,40 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		Never(t, "Source stopped with the acquirer's ctx", 100*time.Millisecond, src.Stopped)
 	})
 
+	t.Run("a single-object Store has no grace period", func(t *testing.T) {
+		f := fixture(t)
+		key := realtime.SingleObjectKey(realtime.ObjectRef{Context: "c", GVR: "core.v1.pods", Namespace: "a", Name: "web"})
+		_, release := f.Acquire(key)
+		first, err := f.Sources.Latest(key)
+		must(t, err)
+		release()
+		f.Acquire(key)
+		if n := f.Sources.Started(key); n != 2 {
+			t.Fatalf("the released single-object Store was kept warm (%d Sources)", n)
+		}
+		Eventually(t, "first Source stopped", first.Stopped)
+	})
+
+	t.Run("AcquireExisting takes a reference only to a Store that exists", func(t *testing.T) {
+		f := fixture(t)
+		_, release := f.Acquire(Key(""))
+		release()
+		st, releaseExisting, ok := f.Stores.AcquireExisting(context.Background(), Key(""))
+		if !ok || st.Key() != Key("") {
+			t.Fatal("AcquireExisting missed a Store in its grace period")
+		}
+		defer releaseExisting()
+		src, err := f.Sources.Latest(Key(""))
+		must(t, err)
+		Never(t, "a held Store stopped after the grace period", 2*conformanceGrace, src.Stopped)
+		if _, _, ok := f.Stores.AcquireExisting(context.Background(), Key("nothing")); ok {
+			t.Fatal("AcquireExisting found a Store that was never acquired")
+		}
+		if got := f.Sources.Keys(); len(got) != 1 {
+			t.Fatalf("AcquireExisting started a Source: %v", got)
+		}
+	})
+
 	t.Run("grace keeps an unreferenced Source, then stops it", func(t *testing.T) {
 		f := fixture(t)
 		_, release := f.Acquire(key)
@@ -657,6 +691,8 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		if s := st.Status(); s.Loaded != 10 || s.Expected != 25 {
 			t.Fatalf("progress %d of %d, want 10 of 25", s.Loaded, s.Expected)
 		}
+		// The listener's delivery can trail Store.Status.
+		Eventually(t, "listener progress", func() bool { return rec.LastStatus().Synced == 11 })
 		if s := rec.LastStatus(); s.Loaded != 10 || s.Expected != 25 {
 			t.Fatalf("listener saw %d of %d", s.Loaded, s.Expected)
 		}

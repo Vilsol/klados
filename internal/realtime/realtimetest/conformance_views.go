@@ -802,7 +802,9 @@ func runProvisionalOrderConformance(t *testing.T, newViews func(*testing.T, View
 		for i := 4; i < 9; i++ {
 			push(i)
 		}
-		Eventually(t, "all rows", func() bool { return len(window(resorted)) == 9 && len(window(filtered)) == 8 })
+		Eventually(t, "all rows", func() bool {
+			return len(window(first)) == 9 && len(window(resorted)) == 9 && len(window(filtered)) == 8
+		})
 		// Rows present before a View existed are in commit order: what the
 		// first View showed.
 		if !slices.Equal(window(resorted), window(first)) || !slices.Equal(window(filtered), window(first)[1:]) {

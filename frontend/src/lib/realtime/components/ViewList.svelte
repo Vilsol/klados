@@ -27,6 +27,7 @@
   import type {ControllerCell} from "../cells";
   import type {RealtimeClient, Scheduler} from "../client";
   import {contextClient} from "../index";
+  import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
   import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
   import {ViewSelection} from "../view-selection.svelte";
@@ -67,7 +68,7 @@
     scheduler?: Pick<Scheduler, "frame" | "setTimeout">;
     searchDebounceMs?: number;
     selectedUid?: string | null;
-    onselect?: (row: Row, fetchObject: () => Promise<K8sObject | undefined>) => void;
+    onselect?: (row: Row, fetchObject: () => Promise<K8sObject | undefined>, preview: RowPreview) => void;
     onopenowner?: (ref: {apiVersion: string; kind: string; name: string; uid: string}, namespace: string) => void;
     sparklineGvrs?: string[];
     sparklineData?: Record<string, MetricResult[]>;
@@ -301,6 +302,21 @@
     }
   }
 
+  function rowPreview(row: Row): RowPreview {
+    return {
+      uid: row.uid,
+      namespace: row.namespace,
+      name: row.name,
+      cells: columns.visible
+        .filter((c) => !c.plugin)
+        .map((c) => ({
+          column: $state.snapshot(c),
+          cell: store.cell(row, c.id),
+          health: c.id === NAME_COLUMN ? store.cell(row, `${NAME_COLUMN}:health`) : undefined,
+        })),
+    };
+  }
+
   async function openPanel(row: Row, kind: "yaml" | "logs" | "aggregate-logs" | "terminal", container?: string) {
     const obj = await fetchObject(row);
     if (!obj) {
@@ -393,7 +409,7 @@
   {onoffset}
   {scrollCap}
   selectedRow={(row) => row.uid === selectedUid}
-  onrowclick={onselect ? (row) => onselect?.(row, () => fetchObject(row)) : undefined}
+  onrowclick={onselect ? (row) => onselect?.(row, () => fetchObject(row), rowPreview(row)) : undefined}
   oncontextmenu={(e, row) => { ctxMenu = {x: e.clientX, y: e.clientY, row}; }}
   ontoggle={canMutate ? (row, index, shift) => { if (shift) { void selection.selectRange(index) } else { selection.toggle(row, index) } } : undefined}
   onsort={(id, descending) => columns.setSort(id, descending)}

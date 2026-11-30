@@ -249,6 +249,39 @@ func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
 // ("0") does not, every body is throttled, and lists above 128 KB are
 // gzip-compressed. A resourceVersion "0" list ignores the limit, as a watch
 // cache does.
+// link_bytes_per_s is one link all responses share, as on a remote cluster: a
+// small request made while a big list downloads waits for its share of the
+// link instead of arriving at once.
+func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
+	cfg, err := synthetic.ParseSpec("pods=40,namespaces=2,link_bytes_per_s=100000")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 100000, cfg.LinkBytesPerSecond)
+	srv := httptest.NewServer(synthetic.New(cfg).Handler())
+	defer srv.Close()
+	raw := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	get := func(path string) (time.Duration, int) {
+		start := time.Now()
+		res, err := raw.Get(srv.URL + path)
+		testza.AssertNoError(t, err)
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		return time.Since(start), len(body)
+	}
+	alone, small := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
+	big := make(chan time.Duration)
+	go func() {
+		took, _ := get("/api/v1/pods?resourceVersion=0")
+		big <- took
+	}()
+	time.Sleep(200 * time.Millisecond)
+	shared, _ := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
+	bigTook := <-big
+	own := time.Duration(float64(small) / 100000 * float64(time.Second))
+	testza.AssertTrue(t, alone >= own*8/10, "%d bytes alone took %v", small, alone)
+	testza.AssertTrue(t, shared >= own*3/2 && shared > alone*14/10, "while a big list downloads %d bytes took %v, alone %v", small, shared, alone)
+	testza.AssertTrue(t, bigTook > 2*time.Second, "the big list took %v", bigTook)
+}
+
 func TestHandlerModelsASlowAPIServer(t *testing.T) {
 	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=300,bytes_per_s=2000000")
 	testza.AssertNoError(t, err)
