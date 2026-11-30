@@ -42,6 +42,7 @@ Words used throughout:
 19. [Implementation plan](#19-implementation-plan)
 20. [Appendix: how the numbers were measured](#20-appendix-how-the-numbers-were-measured)
 21. [Debug logging](#21-debug-logging)
+22. [Load plans: metadata first, Secrets without Helm payloads](#22-load-plans-metadata-first-secrets-without-helm-payloads) (step 2, proposed)
 
 ---
 
@@ -1133,3 +1134,447 @@ Sent only when Welcome lists the feature `debug_log`, which the server adds whil
 Frontend totals: `first_window_ms`, `first_rows_ms`, `painted_ms`, `updates`, `loading_updates` and `loading_disturbed` (applied windows before live, and those that moved visible rows), `disturbed`, `inserted_above`, `moved`, `replaced`, `resorts` and `resort_moved` (the one window that applied the requested sort at the end of a load, and the visible rows it moved; not counted as disturbances), `displays`. Measured against a slow load: before step 1, `loading_updates=346 loading_disturbed=58 moved=1202 inserted_above=101` (Secrets on a remote cluster) and `shown=empty … prev_visible_ms=10043` while syncing; with step 1 a load is append-only, so `loading_disturbed`, `inserted_above` and `moved` are 0, `resorts` is at most 1 and no `shown=empty` precedes live (`e2e/browser.mjs`, group `slow`, checks this against the fake cluster's `ttfb_ms` and `bytes_per_s`). On a throttled fake cluster (1,500 pods sorted by Age descending, 2 s to first byte, 150 kB/s, through a local stand-in for those keys over the old WatchList snapshot), the same browser checks measured before step 1 `loading_updates=1501 loading_disturbed=1498 inserted_above=1498 moved=32725` and "No resources found" drawn 13 ms after opening while syncing; after it `loading_updates=1503 loading_disturbed=0 inserted_above=0 moved=0 resorts=1` with the hovered row in place, and no empty or unsupported state drawn. With the fake cluster's own keys and the gzip-compressed cache-served list (`pods=1500,ttfb_ms=2000,bytes_per_s=20000`, the group's spec): `loading_updates=480 loading_disturbed=0 inserted_above=0 moved=0 resorts=1`, first rows after 0.2 s. The fake lists pods in index order, not namespace then name; append-only loading follows arrival, whatever its order, so the checks hold either way.
 
 Frontend totals: `updates` (WindowStates applied), `loading_updates` (before live), `disturbed`/`loading_disturbed` (updates that changed the visible rows' positions), `inserted_above` (new rows that landed above or between rows that stayed on screen), `moved` (rows that stayed on screen at a different position), `replaced` (updates after which none of the rows on screen before was still on screen), `displays`, and the milestones `first_window_ms`, `first_rows_ms`, `painted_ms` (`-1` = not reached).
+
+---
+
+## 22. Load plans: metadata first, Secrets without Helm payloads
+
+Status: proposed, for the owner's review. Step 2 of the work that started with the real-cluster findings (section 18, "After the owner tried the new engine on real clusters"). Baseline: `audit/wave-9` at `f3c191e` ("Merge audit/wave-8: cache-served first load, stable loading order, correct list status"). Nothing here is built.
+
+### 22.1 What this step is for
+
+After step 1 a first load is a single cache-served list, gzip-compressed and decoded as it streams. 678 pods (6 MB, 818 KB gzipped) load in 1.3 s on the owner's remote cluster. One kind is still slow: 1,159 Secrets are 63 MB (45 MB gzipped) and take 13 to 18 s, and almost all of those bytes are Helm release payloads that the Store blanks on arrival (section 5.3), so the list pays for data it throws away. The owner also wants klados to cope with massive clusters, where even pods take tens of seconds.
+
+Two owner proposals, one mechanism:
+
+- **Secrets in two parts** (the owner: "first load non-helm, then load only-helm"). This design goes one step further, as proposed to the owner: non-Helm Secrets in full, Helm release Secrets (`type=helm.sh/release.v1`) as metadata only, so their payloads are never downloaded for the list. Everything a Helm Secret's row shows is known without the payload. The owner built on this without confirming it explicitly, so it is the default here and question Q1 asks for the confirmation.
+- **Metadata first** (the owner: "first a [metadata-only] sweep over everything, and then a full sweep over everything"). Decided: a global default with a per-cluster override; whether the second, full sweep runs is a setting of its own, defaulting to always.
+
+Both are a **load plan** per kind: an ordered list of steps, each a list-and-watch with an optional server-side field selector and a fidelity (metadata only, or full), declared in the resource descriptor so plugin-defined kinds can use one too.
+
+The short version of what follows:
+
+- A Store keeps its one-Store-per-key identity, but it now runs **one Source per step** and keeps the objects of each step apart, so a step's snapshot and deletes only ever touch that step's objects. Records carry a **fidelity**.
+- A metadata Record shows the cells that need only metadata (and the fields the step's selector fixes, such as a Secret's `type`); every other cell is `PENDING` while a later step will fill it and `UNAVAILABLE` when none will.
+- Rows still never move under the cursor: the requested sort is applied once, at the end of whichever sweep fills the sort column.
+- Metadata-only is a large saving for some kinds and a modest one for others (22.2): Helm release Secrets, big ConfigMaps, TLS Secrets and CRDs with large specs shrink 9 to 600 times, small ConfigMaps 3 to 7 times, pods 2 to 4 times, deployments and events about 2 times, small Secrets hardly at all.
+
+### 22.2 Measured: how much smaller is metadata only?
+
+**What the API returns.** A list request with `Accept: application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1` returns a `PartialObjectMetadataList` whose items are `{kind: PartialObjectMetadata, apiVersion: meta.k8s.io/v1, metadata: …}`, and a watch with `as=PartialObjectMetadata` returns the same per event. The server builds each item from the object's whole `ObjectMeta` (`meta.AsPartialObjectMetadata`, `apimachinery/pkg/api/meta/meta.go:112`; `apiserver/pkg/endpoints/handlers/response.go:416-484` in v0.36.1), so it carries name, namespace, UID, resourceVersion, labels, annotations, owner references, finalizers, creation and deletion timestamps, **and `managedFields`**. There is no request option that leaves `managedFields` out (kubectl hides them on the client). Everything outside `metadata` is missing, including a Secret's `type`, its data key names and the object's real `kind` and `apiVersion`. The conversion happens in the response writer after storage, so a `resourceVersion="0"` metadata list is served from the watch cache exactly like a full one, with the same time to first byte, and is gzip-compressed above 128 KB like any other response (gzip level 1, `responsewriters/writers.go:155-159`). Field selectors apply as usual. client-go's metadata client sends `application/json` as a last alternative and decodes full objects if a server ignores the request (`client-go/metadata/metadata.go:222-240`); some aggregated API servers do.
+
+**Sizes.** A throwaway program (outside the repository) built 500 synthetic objects per kind, marshalled each as the API server's full list and as the metadata list, and gzipped both at level 1. The pod is the one in `internal/realtime/source/testdata/pod.json` with identifiers, IPs, container IDs and image digests randomised per object; the others are hand-built to look like what Helm, kubectl, cert-manager and kube-prometheus-stack write, with `managedFields` derived from each object's own fields. Bytes per object, each list divided by 500:
+
+| Kind (synthetic) | Full | Full, gzip | Metadata | Metadata, gzip | Metadata / full | Gzip, metadata / full | `managedFields` share of the metadata |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Pod, Deployment-owned | 7,276 | 662 | 3,183 | 155 | 44 % | 23 % | 79 % |
+| Deployment, Helm-managed | 8,495 | 662 | 4,899 | 236 | 58 % | 36 % | 88 % |
+| Deployment, `kubectl apply` (last-applied annotation) | 12,337 | 1,109 | 8,742 | 622 | 71 % | 56 % | 50 % |
+| ConfigMap, 1.5 KB of data | 2,454 | 535 | 897 | 80 | 37 % | 15 % | 49 % |
+| ConfigMap, 40 KB of data (a dashboard) | 41,115 | 11,356 | 897 | 79 | 2.2 % | 0.7 % | 49 % |
+| Secret, Opaque, 3 short keys | 950 | 109 | 843 | 78 | 89 % | 72 % | 50 % |
+| Secret, `kubernetes.io/tls` | 10,274 | 7,261 | 1,291 | 91 | 13 % | 1.3 % | 49 % |
+| Secret, Helm release, 20 KB gzip payload | 36,253 | 25,925 | 670 | 83 | 1.8 % | 0.32 % | 45 % |
+| Secret, Helm release, 40 KB gzip payload | 71,809 | 51,169 | 670 | 84 | 0.9 % | 0.16 % | 45 % |
+| PrometheusRule (CRD, 40 alert rules) | 22,769 | 685 | 895 | 77 | 3.9 % | 11 % | 46 % |
+| Event | 1,204 | 165 | 621 | 81 | 52 % | 49 % | 58 % |
+
+JSON decode into a map, one goroutine, per object: pod 60 µs full against 25 µs metadata; Helm release Secret (40 KB payload) 249 against 5 µs; deployment 71 against 40 µs.
+
+How far to trust these:
+
+- **Raw sizes are realistic; gzip ratios of the full forms are optimistic** where objects are repetitive. The synthetic pods compress to 9 %; the owner's real pods compressed to 13.6 % (818 KB of 6 MB), because real pods of different workloads differ more. For pods, the gzipped metadata sweep is therefore somewhere between the 23 % measured and the 44 % raw ratio; 25 to 35 % is the planning figure here. The PrometheusRule's full form compresses to 3 % because its 40 rules repeat; a real rule set compresses less, which makes metadata look better, not worse.
+- **The Helm payload model matches the owner's cluster.** Helm stores `base64(gzip(release JSON))` as the value of the single data key `release` (`helm.sh/helm/v4@v4.2.0/pkg/storage/driver/secrets.go:246-286`), which the API base64-encodes again. The synthetic payloads compress to 71 to 72 %; the owner's Secrets compressed to 71 % (45 of 63 MB).
+- **`managedFields` are half to nine tenths of what a metadata response carries.** The Store strips them on arrival (section 5.3), so they are pure transfer and decode cost. For pods they are 79 % of the metadata response: without them a pod's metadata would be 681 bytes instead of 3,183.
+
+**Where a metadata-first sweep is worth it.** It makes the whole row set (every name, the exact count, labels and annotations for search and facets, owners for the Related tab, the Age sort) arrive sooner, and it makes the complete load later, because the full sweep follows it. Today's rows already start appearing within 50 ms (step 1 streams the list), so metadata first does not change when the first rows appear; it changes when the last row appears.
+
+| Kind | Row set complete, compared with one full sweep (bandwidth-bound link) | Extra transfer for the two sweeps | Verdict |
+|---|---|---|---|
+| Helm release Secrets, ConfigMaps holding files, TLS Secrets, CRDs with large specs or statuses | 9 to 600 times sooner | +0.2 to 11 % | Clearly worth it; for Helm release Secrets the metadata form is all the list needs (22.10) |
+| ConfigMaps with small data | 2.7 to 6.7 times | +15 to 37 % | Worth it |
+| Pods | 2.3 to 4.3 times | +23 to 44 % | Helps on massive clusters, at a real price |
+| Deployments, ReplicaSets and other workload controllers | 1.7 to 2.8 times (Helm or server-side apply); 1.4 to 1.8 times (`kubectl apply`, whose last-applied annotation is a full copy of the spec inside the metadata) | +36 to 71 % | Marginal |
+| Events | about 2 times, but almost none of its columns are metadata | +49 to 52 % | Not worth it (opted out, 22.3) |
+| Small Secrets (Opaque) | 1.1 to 1.4 times | +72 to 89 % | Not worth it |
+
+Said plainly, because the owner proposed metadata first for massive clusters and pods are what massive clusters have most of: **for pods it is a 2.3 to 4.3 times faster row set, not a 10 times one**, at a quarter to a half more transfer and API server serialisation for the complete load. At 100k pods on a link that moves 3 MB/s of gzip (the rate the owner's Secrets load implies), a single full sweep is about 66 to 120 MB and 22 to 40 s; a metadata sweep is about 16 to 35 MB and 5 to 12 s, after which the full sweep still takes the 22 to 40 s. Over loopback or a fast LAN the gain is decode CPU (25 against 60 µs per pod), about 2.4 times. For a kind whose list columns all come from metadata (any CRD without a descriptor shows Name, Namespace and Age, the fallback columns), the metadata sweep is the whole list and the full sweep only feeds the drawer and export, which is where "run the second sweep: on demand" (22.9) pays off most.
+
+### 22.3 Load plans: declaration and precedence
+
+**A step** is one list-and-watch over the Store's key: a field selector ANDed with the key's own (empty for every list Store), and a fidelity, `full` or `metadata`. A metadata step may also declare **constant cells** by column id, for values known by convention rather than read from the object (Helm release Secrets: `Keys` is 1).
+
+**A plan** has two parts:
+
+- `steps`: the steady state, from the descriptor. Their selectors **partition** the kind: every object matches exactly one step. Without a declared plan there is one full step without a selector, which is today's behaviour.
+- `first`: the optional metadata sweep of everything, added by the metadata-first setting. It runs before `steps` and is **retired** once every step has loaded (22.4).
+
+Why two parts instead of one free-form ordered list: if the descriptor's steps partition the kind, a delete or a snapshot on one step can never be confused with another step's objects, and once they have loaded nothing else is needed, so the first sweep can be stopped and forgotten. A free-form list where later steps override earlier ones for the objects they cover would keep earlier sweeps running for whatever later ones do not cover, with every object of the overlap held and watched twice. The owner's examples map onto this shape as follows:
+
+| Case | `first` | `steps` |
+|---|---|---|
+| Default (today) | none | [full, everything] |
+| Metadata first on | [metadata, everything] | [full, everything] |
+| Secrets | none | [full, `type!=helm.sh/release.v1`], [metadata, `type=helm.sh/release.v1`, cells `Keys`=1] |
+| Secrets, metadata first on | [metadata, everything] | [full, `type!=helm.sh/release.v1`], [metadata, `type=helm.sh/release.v1`, cells `Keys`=1] |
+
+The last row differs from the example given to the owner ("[metadata, everything] then [full, non-Helm]"): it lists the Helm Secrets' metadata a second time (about 670 bytes each, 0.6 MB and 75 KB gzipped for 900 of them) so that the first sweep can be retired. The alternative, keeping the first sweep alive for the Helm Secrets, would watch every non-Helm Secret twice for the Store's lifetime.
+
+**Who declares what, and precedence:**
+
+1. **Built-in descriptors** (`internal/resource/builtin.go`) may declare `loadPlan.steps`. Only Secrets do in this step.
+2. **Plugin descriptors** may declare `loadPlan` only for a GVR that has no built-in descriptor (the plugin's own CRDs). `MergeDescriptor` (`internal/plugin/columns.go`) already replaces only the columns of a built-in descriptor; it keeps doing that and ignores a plugin's `loadPlan` there, so a plugin cannot make pods load as metadata. A plan is data, never code, so plugins cannot stall anything with it.
+3. **Settings** decide `first` and when full steps run (22.9): per cluster override, then global default, then off.
+4. **A descriptor may opt a kind out of metadata first** with `loadPlan.metadataFirst: never`, which beats the settings. The built-in Events descriptor does, because 49 % of an event is metadata and its list shows almost nothing from metadata (Type, Reason, Object, Message and Last seen are outside it).
+5. **Plans apply only to Stores without a field selector of non-virtual kinds.** Stores keyed with a selector (the events tab's `involvedObject.uid`, single-object Stores) and virtual Sources (Helm releases, port-forwards) always load in one full step: they are small and their consumers want whole objects.
+
+**Validation** (one normative function in `internal/realtime`, used by descriptor loading, plugin loading and the reference Stores): selectors use only `field=value` and `field!=value` terms; a plan with more than one step splits on exactly one field, with one step per `field=value` and at most one step holding `field!=value` for all of those values, which is what makes the steps a partition; constant cells only on metadata steps, at most 16, scalar values; at most 8 steps. A plan that fails validation is replaced by the default and logged once. A step the API server refuses with 400 (a field the kind cannot select on, for example a CRD without `selectableFields`) makes that Store fall back to the default plan, so a wrong plugin plan costs a relist, not a broken list.
+
+**Descriptor form:**
+
+```yaml
+loadPlan:
+  metadataFirst: never            # optional; default: the settings decide
+  steps:
+    - fieldSelector: type!=helm.sh/release.v1
+    - fieldSelector: type=helm.sh/release.v1
+      fidelity: metadata
+      cells: {Keys: 1}
+```
+
+### 22.4 Steps inside one Store
+
+**Why inside one Store rather than one Store per step.** Every consumer of a kind finds it by `SourceKey`: Coverage, `Stores.Lookup` for object watches, plugin `k8s.watch` through `Store.Subscribe`, export, the Related tab. If each step were its own Store, each of them would need to know plans. Inside one Store the interface stays as it is, the single committer (section 5.1) orders the steps' changes without new locks, and only the Store and its Sources learn about steps.
+
+**Sources and Sinks.** The Store starts one Source per active step, from `SourceFactory(key, step)`, and gives each its own Sink. The reflector Source requests metadata for a metadata step (22.5). Everything a step's Sink does is scoped to that step:
+
+- `BeginReplace` and `EndReplace` open and close the step's own snapshot; `EndReplace` deletes only the objects **of that step** that the snapshot did not deliver. This is the answer to "finishing a snapshot deletes every record the snapshot did not deliver": per step it still does, which keeps the lingering-pod fix (section 1.2) for every step.
+- `Delete(uid, resourceVersion)` removes only that step's entry. The Sink gains the resourceVersion of the deletion (the reflector has it from the event; an EndReplace diff passes none), for the rule below.
+- The unchanged-resourceVersion shortcut (`sink.Upsert` and `Store.apply`, `internal/realtime/store/sink.go` and `store.go`) compares against **the same step's** entry. Today it compares against the Record whatever produced it, so a full object with the resourceVersion of a metadata Record is skipped, which is the "upgrading is skipped" problem; per step that cannot happen, because the full step has no entry yet.
+
+**Entries and the visible Record.** For each UID the Store keeps one entry per step that currently holds it (normally one; two while the first sweep and a step both hold it, or for a moment while an object moves between steps). Exactly one Record per UID is visible through `Get`, `GetByName`, `Subscribe` and listeners, chosen in this order: higher fidelity first, then a step of `steps` before `first` and before steps of a plan that is being replaced, then the newer resourceVersion. One more rule keeps deletes from resurfacing old states: when a step deletes an object at resourceVersion R, other entries for that UID with a resourceVersion **below** R are hidden (they describe an older state of a deleted object; their own step's delete is on its way). A change of the visible Record is an ordinary Change for listeners (a new `Record.Version`, or a delete when nothing visible remains). Comparing resourceVersions of the same object is what section 5.3 already allows.
+
+**Retiring the first sweep.** Once every step of `steps` has finished its first snapshot (each has loaded or cannot load, as `LoadComplete` counts Stores), the Store stops the first sweep's Source and drops its entries. A UID that only the first sweep holds at that moment is one of two things: deleted before the steps listed (it must go), or created after the steps' lists were taken, with the steps' watches about to deliver it (it must stay). The Store tells them apart by resourceVersion: an entry whose resourceVersion is not above the oldest step list's resourceVersion is deleted at once; a newer one is kept until a step delivers it, every step's watch has passed its resourceVersion (an event or a bookmark), or 60 s have gone by. This compares an object's resourceVersion with a list's, which section 5.3 does not otherwise do; it is valid for etcd-backed kinds (core kinds and CRDs, whose resourceVersions are etcd revisions) and klados gives no first sweep to a kind whose resourceVersions do not parse as integers. Dropping the rule and deleting first-only entries at once would also converge, but a row created during the sweep would disappear and reappear a moment later.
+
+**Relists and reconnects** are per step and need nothing new: each step is an ordinary reflector Source with its own resourceVersion, 410 handling and paging (section 5.5). A relist of one step reconciles that step; the others are untouched. A connection change ends every step's list or watch (section 5.4), and each resumes or relists on its own.
+
+**What runs, when:**
+
+| Plan | While loading | Afterwards |
+|---|---|---|
+| Default | one full list and watch | one full watch |
+| Metadata first | metadata list and watch; then the full list and watch beside it | one full watch (metadata retired) |
+| Metadata first, full sweep on demand, no demand yet | metadata list and watch, plus the metadata steps of `steps` | the same, until demand |
+| Secrets | full list and watch of non-Helm Secrets, metadata list and watch of Helm Secrets, in parallel | both watches |
+| Secrets, metadata first | metadata list and watch of all; then the two steps | the two steps' watches |
+
+A plan with two steps costs one more open watch per Store, not more events: the selectors are disjoint, so every change reaches exactly one watch.
+
+**An object that moves between steps.** For Secrets it cannot: `type` is immutable (`ValidateSecretUpdate` calls `ValidateImmutableField` on it, `pkg/apis/core/validation/validation.go` in kubernetes/kubernetes, checked on master). For plans over a mutable field, the watch cache sends `DELETED` to the watch the object leaves (carrying the event's resourceVersion) and `ADDED` to the watch it enters (`apiserver/pkg/storage/cacher/cache_watcher.go:374-392`), and the two watches deliver in no particular order relative to each other. The rules above make the order irrelevant: if `ADDED` comes first, both steps hold the object and the higher-fidelity or newer entry is shown; when the `DELETED` follows, the other entry remains, and it is not older than the deletion (same resourceVersion), so it stays visible. If `DELETED` comes first, the object disappears for the moment until `ADDED` arrives. An object that moves from a full step into a metadata step becomes a metadata Record, which is correct: the plan says objects of that kind of state are kept as metadata.
+
+**Re-planning.** A settings or descriptor change that alters a warm Store's plan (`LoadPlans.OnChange`) treats the old steps like a first sweep: they keep running and their entries keep the rows on screen while the new steps load, and they retire by the same rule. No rows vanish because a setting changed, and no relist of the old plan is needed.
+
+**Status.** While a first sweep exists, the Store reports the first sweep's state, `Loaded` and `Expected`: the rows are complete when it is `LIVE`, so `Stores.Lookup`, `LoadComplete` and the existing "syncing N of M" display keep their meaning. The steps' progress is reported separately as **details** (`Status.Details`): `Pending` is the Records only the first sweep holds (they wait for a step), `Loaded` is how many a step has delivered since the steps started, and `OnDemand` says the full steps wait for demand. Without a first sweep, the Store reports the worst state of its steps and sums their `Loaded` and `Expected` (`Expected` 0 when any loading step does not know its size), exactly as a View does over several Stores today, and `Details` is zero. Unlike `Expected` on a cache-served list, details progress is exact: the Store knows how many Records wait.
+
+**Memory and the budget.** While the full sweep runs, an object has two entries, the metadata one (stripped, without `managedFields`: about 450 to 1,300 bytes of stored metadata plus its cells, interned labels and Record overhead) and the full one. At 100k pods that is about 100 to 200 MB more until the first sweep retires. The budget counts both exactly (section 3.3) and its actions are unchanged: evict idle Stores, then rows-only, then refuse with `TOO_LARGE`. A rows-only Store still runs its full steps, because cells need the full objects, and keeps no object bytes for either fidelity. A metadata-only fallback between rows-only and refusal was considered and rejected (22.15).
+
+### 22.5 Metadata requests in klados
+
+- **List** sends `Accept: application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1, application/json`; **watch** sends `…;as=PartialObjectMetadata;…, application/json`. Both stay JSON (section 5.1 keeps protobuf for later), streamed by the existing decoders in `internal/realtime/source/rest.go` and `watch.go`.
+- **Items are rewritten before the Sink sees them:** `apiVersion` and `kind` become the kind's own (from discovery, which `RESTAPI` already holds for stamping), so `kind` and `apiVersion` in CEL, export and object watches mean what they always meant; metadata stays as sent (the Store strips `managedFields` and the last-applied annotation as for every object).
+- **Fields fixed by the selector are filled in.** Each `field=value` term on a top-level field becomes that field of the metadata object: a Helm step's objects get `type: helm.sh/release.v1`. Those values are facts (the server matched them), not guesses. Nested fields are not filled, because the cell rules of 22.6 work per top-level field and a half-filled `spec` would make every `spec` column look available.
+- **A server that ignores the request** (an aggregated API without metadata support) answers with full objects. The Source notices the list or event kind and cuts each object down to `apiVersion`, `kind` and `metadata`, logging it once (`rt.source.page partial=false`), so a metadata step always yields metadata Records and the Store's rules stay simple. Such kinds still pay the full transfer; they are rare and mostly list-only (`POLLING`).
+- **Bookmarks** arrive as `PartialObjectMetadata` too and carry the resourceVersion as before. WatchList (`realtime.watchList`, opt-in) with metadata requests should work, since client-go's metadata informers use it, but I have not checked it against an API server.
+- **Field selectors from the watch cache.** A `resourceVersion="0"` list with a field selector is filtered by the cacher with the kind's selectable fields, and Secret's `type` is one (`pkg/registry/core/secret/strategy.go`, `SelectableFields`, checked on master). klados's own Helm release Source already lists with `type=helm.sh/release.v1` (`internal/helm/source.go:26-31`).
+
+### 22.6 Cells of a metadata Record
+
+**Which cells can be computed.** The Projector already finds the free identifiers of each CEL expression to declare them (`freeVariables`, `internal/realtime/projection/compile.go:157`), and a plain path's first segment is its identifier; it throws the result away after compiling. It keeps it per evaluator from now on. A cell id is **computable on a metadata Record** when every identifier it reads is `metadata`, `apiVersion`, `kind`, or a top-level field the step filled in. The step's constant cells are used as given. Every other id is `CELL_STATE_PENDING` when a later step will deliver the object in full, and `CELL_STATE_UNAVAILABLE` when none will (a Helm release Secret's plugin columns, for instance).
+
+That rule is deliberately coarse: a column reading `status.readyDisplay` is pending even though an enricher might have computed it from metadata alone, because the Projector does not know what an enricher reads. It is exact for what matters: built-in Name, Namespace, Age and Controlled by (`controllerRef(metadata)`) are computed; Ready, Status, Restarts, Containers, Node and IP of pods are pending; a Secret's Type is computed in a Helm step (filled from the selector) and pending in a first sweep.
+
+**Go enrichers** still run on a metadata object. They read fields that are missing and write defaults (a pod with no container statuses), and the rule above masks every column that could show those defaults, because enrichers only write under `status`. They cost a few microseconds and need no change.
+
+**Plugin enrichers** (the asynchronous executor, section 6.5) are not called for metadata Records: their cells stay pending (or unavailable on a final metadata step), and the Record is queued as usual when a full version of it is committed, which is an ordinary change. A plugin column that reads only `metadata` is no exception, because plugin output lives in the `plugins` identifier, which a metadata Record never has. This keeps plugins from caching output computed on objects they were never meant to see.
+
+**The key count of Helm release Secrets.** Secrets show Keys from `status.dataKeysCount`, which `SecretEnricher` counts from `data`. The column is hidden by default. Helm writes exactly one data key, `release` (`secrets.go:285` in Helm v4.2.0), so the Helm step declares the constant cell `Keys: 1`. If the convention is wrong (some other tool writes a Secret of that type with more keys), the list shows 1 for it; the drawer shows the real keys, because it fetches the object (22.8). I chose a constant cell over writing a fake `data: {release: ""}` into the stored object: the stored object holds only what the server said, and a wrong guess is limited to that one cell. Changing the column to a CEL expression over `data` would not help, since `data` is not in a metadata object, and would change the old list engine, which evaluates the same descriptors.
+
+**Backfills.** A column-set change reprojects metadata Records from their stored metadata objects under the same rules; a rows-only Store relists the steps whose Records lack object bytes.
+
+### 22.7 Sorting, filtering, facets and counts
+
+**Sorting keeps the step 1 rule, extended by one condition.** Today a View applies its sort once, when `LoadComplete` holds over its Coverage and Stores (section 6.8). From now on it also waits while any matching Record has a sort cell that is pending **because the Record is metadata** (the View tracks the count incrementally, as it already tracks sort cells pending for a backfill) and some Store of the View is still loading details (`Details.Pending > 0`, not on demand, and its full steps not refused). Until then rows stay in arrival order; a Record that changes from metadata to full keeps its place (it is a change, not an arrival). Then the sort is applied once, as now, with the hovered or anchored row kept in place by the window anchor (section 10.3).
+
+What that means in practice:
+
+- **The default sort (Age, descending) is computable from metadata**, so with metadata first the list is sorted as soon as the metadata sweep ends, and the full sweep only fills cells in place. No row moves when details arrive.
+- **Sorting by a detail column** (Status, Restarts) during the full sweep stays in load order with the "in load order" marker until the full sweep ends, then sorts once. A sort change made during the full sweep is a new View family, created with its Stores `LIVE`; it does not count as settled while its sort cells are pending for details, so it binds in arrival order (`Record.Version` order) and follows the same rule.
+- **After the sort has been applied** it never goes back to arrival order (as today). Records whose sort cell is still pending (only possible when details are on demand and never asked for) sort last, which is the existing rule for pending sort cells; but sorting by a detail column is itself a demand (22.9), so that state lasts only until the full sweep has run.
+
+**Filters.** Every structured filter term (name, namespace, label, annotation, owner UID) reads Record fields that metadata provides, so search, saved filters and the Related tab's owner query are exact after the metadata sweep. A CEL filter (`cel:` cell) that reads only metadata is computed; one that reads anything else is pending on metadata Records, which then do not match, and the View reports `SYNCING` with a message ("Filter waits for details: 4,000 of 10,000"), which is the existing rule for pending derived cells, with the progress taken from details. Such a filter is a demand too.
+
+**Facets and counts.** Facets count labels, annotations and namespaces, all metadata: exact once the metadata sweep is complete. `total` is exact then too, which is new for large lists: a cache-served list announces no size, so today the count is only known at the end of the full load (section 5.5); with metadata first it is known when the much smaller sweep ends.
+
+### 22.8 Fidelity everywhere else
+
+A Record's fidelity is the first-class property (`Record.Fidelity()`, 22.12: none for a rows-only Record, metadata, or full); consumers that need the whole object look at it.
+
+| Consumer | Full Record | Metadata Record |
+|---|---|---|
+| List rows | cells | cells per 22.6 |
+| Drawer, detail page, terminal (`Objects.Watch` with need full) | served from the covering Store | the covering Store holds the object below need, so a dedicated single-object Store (`metadata.name=<name>`, always full, 22.3 rule 5) is held beside it: one small list and a live watch, which for a Helm release Secret downloads that one payload. Until it answers, `ObjectState` carries the metadata object with `fidelity` = `OBJECT_FIDELITY_METADATA`, never as if it were whole. This is rule (c) of the object-watch change (22.19), unchanged |
+| `FetchObjects` (plugin `needsObject` renderers, events tab rows) | the stored object | the metadata object with `FetchedObject.fidelity` = metadata; never an API request per row (a window is up to 500 rows). The frontend's `uid@version` cache refetches when the Record becomes full, because its version changes |
+| Export | the stored object | waits for details like the sort does (and is a demand when details are on demand); objects of final metadata steps (Helm release Secrets) are exported as their metadata object with `type`, and counted in the export summary like rows-only objects are today |
+| Bulk actions | unchanged | unchanged: they need only UID, namespace and name (section 10.5) |
+| Related tab | owner-UID views over child kinds | unchanged: owner references are metadata; cells per 22.6 |
+| Wasm `k8s.watch`, frontend `ctx.k8s.watch` (object streams) | object events | object events with a fidelity (Go `ObjectEvent.Fidelity`, proto `ObjectEvent.fidelity`, and a `partial: true` field on the Wasm event envelope, never inside the object); the upgrade is an ordinary `MODIFIED`. A plugin that needs whole objects ignores partial events. Plugins keep receiving every object of the kind, including Helm release Secrets, which they could not use the payload of anyway (values are blanked, section 5.3) |
+| Old list engine (setting off) | unchanged | not reached: plans exist only in the realtime engine; the descriptor's new `loadPlan` field is ignored by the old path |
+
+A full fetch on demand therefore happens in exactly two places: an object watch on a metadata Record (the drawer, the detail page), and the full steps when details are on demand and something asks for them (22.9). Nothing fetches per row.
+
+**Fitting the object-watch change.** That change (22.19) already plans for this step: `Objects.Watch` takes the fidelity the client needs, a dedicated single-object Store is held while the covering Store "holds the object below need (rows-only, a metadata-only Store)", and `Current` prefers the higher fidelity, then the newer resourceVersion of the object, which is the same order as this design's visible-Record rule (22.4). Nothing in it needs to change; this step only makes `Record.Fidelity()` able to return metadata.
+
+### 22.9 Settings, demand, and what the user sees
+
+**Settings** (config JSON, read through `Config.RealtimeSettings`, following the `ClusterPrefs` pattern of pointer overrides resolved per context):
+
+| Field | Values | Default |
+|---|---|---|
+| `realtime.loading.metadataFirst` | `true`, `false` | `false` |
+| `realtime.loading.fullSweep` | `always`, `onDemand` | `always` |
+| `clusters.<context>.realtime.loading.metadataFirst` | unset (inherit), `true`, `false` | unset |
+| `clusters.<context>.realtime.loading.fullSweep` | unset, `always`, `onDemand` | unset |
+
+The global pair gets a `ConfigService` setter; the per-cluster pair rides the existing `SetClusterPrefs`. `fullSweep` matters only with metadata first: without a first sweep the steps are the rows and always run. A change reaches warm Stores of the affected contexts at once (re-planning, 22.4). The UI: two controls in General settings next to the new list engine switch, and the same two in each cluster's settings with "inherit" as the first choice.
+
+**On demand: what counts as demand.** With `fullSweep: onDemand` the Store stops after the metadata sweep plus the metadata steps of its plan. Its full steps start, once, for the whole Store, when any of these happens:
+
+1. The user clicks "Load details" in the list header (new `LoadDetails{view_id}` client message).
+2. A View sorts by, or CEL-filters on, a cell that is pending because Records are metadata (the View asks its Stores; without this a sort by Status would never apply).
+3. An export of a View over the Store.
+
+Not demand: scrolling, opening the drawer (a single-object Store, 22.8), bulk actions, the Related tab, `FetchObjects`, plugin columns. Once started, the full steps keep running for the Store's lifetime (until its grace ends or it is evicted), like any Store's Source. Demand per visible window (fetch only the rows on screen) was considered and left for later (22.15).
+
+**When the engine declines the second sweep by itself.** Under `always` it does not decline it, except where nothing could be filled: a Store refused by the budget (`TOO_LARGE`) runs no step at all. An API server that pushes back (429, Priority and Fairness rejections) delays the full sweep with the reflector's backoff, it does not cancel it. I considered an automatic rule (skip the full sweep above N objects, or when the metadata sweep took longer than T) and left it out: the owner decided the default is "always", and an automatic decline would make a list's columns depend on cluster size without the user choosing it. Q4 asks whether the owner wants an `auto` value.
+
+**Rows-only mode and the too-large refusal** need no new states: rows-only keeps cells for both fidelities and no bytes (the drawer then fetches, as today); `TOO_LARGE` refuses the Store before any step runs. Metadata Records count against the budget like any other.
+
+**What the list header shows**, extending section 10.3:
+
+| Phase | State | Status chip | Cells not yet known | Sort marker |
+|---|---|---|---|---|
+| Metadata sweep running | `SYNCING` | "Syncing 3,000 objects…" (or "of N" when known), as today | shimmer placeholder (pending) | "in load order", as today |
+| Full sweep running | `LIVE` (rows complete: not dimmed, the empty message works) | "Loading details 4,000 of 10,000" with the progress bar, from `details_loaded` and `details_pending` (exact) | shimmer placeholder | "in load order" only if the sort column needs details; otherwise sorted |
+| Full sweep on demand, not asked for | `LIVE` | "Details not loaded" with a "Load details" button | "–" (muted, tooltip "Details not loaded") | sorted if the sort column is metadata; a sort by a detail column starts the sweep |
+| Final metadata step (Helm release Secrets) | `LIVE` | nothing extra | `UNAVAILABLE` as today: "–" | sorted |
+| Done | `LIVE` | as today | values | "sorted by <column>" flash once if the sort was deferred |
+
+Details progress goes out with the same once-a-second limit as `synced`, and the end of details (`details_pending` reaching 0) is sent like `LIVE`: only after a WindowState computed after it, so the chip never says "done" over rows that still shimmer (section 7.8, "Statuses never overtake their rows").
+
+### 22.10 Secrets
+
+**The plan** is the Secrets row of the table in 22.3. With it, the owner's 1,159 Secrets load roughly as follows. The split between Helm and other Secrets on that cluster is not known; assuming about 300 non-Helm Secrets averaging 3 KB (Opaque, TLS, service-account tokens) and about 860 Helm release Secrets averaging 72 KB (which gives the 63 MB observed), the list moves about 0.9 MB in full plus 0.6 MB of metadata, roughly 0.6 MB gzipped (TLS keys do not compress), against 45 MB gzipped today: 50 to 75 times less, which at the transfer rate the owner saw is well under a second after the first byte. The two steps run in parallel and both are cache-served lists, so neither waits for the other. This is an estimate from the sizes in 22.2, not a measurement on that cluster.
+
+**What a Helm release Secret's row shows:** Name, Namespace, Age (metadata), Type (filled from the selector, a fact), Keys (1, by convention). Labels show Helm's `name`, `owner`, `status`, `version` and `createdAt` or `modifiedAt` (`secrets.go:174, 205, 263-266`), so a search for `label:owner=helm` or `label:status=failed` works on the list. Nothing is pending on these rows, and nothing waits for a second sweep.
+
+**The drawer of a Helm release Secret** shows, from the single-object Store, the real object: its keys (the one `release` key, values blanked as for every Secret in the cache). Showing a value goes through whatever the Secret panel does for values today, unchanged. Opening it downloads that one Secret's payload, once, and keeps it current while the drawer is open.
+
+**When the key-count convention is wrong**, see 22.6: one hidden cell shows 1 and the drawer shows the truth. A cheaper cross-check exists (the `f:data` keys inside `managedFields`, read before stripping), and I did not use it: any client can clear `managedFields`, so it would be a second convention, not a fact.
+
+**The Helm releases view** (`internal/helm/source.go`, GVR `helm.klados.io.v1.releases`) runs its own reflector over `type=helm.sh/release.v1` Secrets in full and decodes every payload, so it downloads those 60 MB again, for every revision of every release (Helm keeps ten by default). Listing it from labels alone would give release name, namespace, revision, status and modification time, but not chart, chart version, app version or deployment time, which are its columns today and live only in the payload. Recommendation: **a later step, not this one**, as "list release Secrets as metadata, group revisions by the `name` and `version` labels, and fetch the payload of only the newest revision of each release, again when a new revision appears". That keeps the view's columns, cuts the payloads by the revision count (about ten times), and reuses this step's metadata Sources; chart columns are pending per release until its fetch lands. It is separate because it is a different Source with its own fetch scheduling and rate-limit concerns, it changes the view's loading behaviour, and nothing in this step depends on it. Q5 asks whether the owner prefers the labels-only variant (no payload until a release is opened, no chart columns in the list).
+
+### 22.11 Load on the API server, and total cost
+
+| Plan | API work for a cold load, compared with today |
+|---|---|
+| Secrets plan | far less: non-Helm Secrets as today, Helm release Secrets at 0.2 to 2 % of their bytes; one more watch per Secrets Store, no more events |
+| Metadata first, pods | +23 to 44 % bytes serialised, gzipped and sent; one more LIST per Store per cold load; two watches during the full sweep, one afterwards |
+| Metadata first, deployments | +36 to 71 % |
+| Metadata first, ConfigMaps and CRDs with large bodies | +1 to 15 % |
+| Metadata first, events | none (the descriptor opts out) |
+
+The server's cost of a cache-served list has a per-object part (walking the watch cache, applying the selector), paid once per sweep, and a per-byte part (serialising, compressing, sending), which dominates for large kinds and is what the ratios above measure. Relists after a 410 and reconnects cost one list per step, and the first sweep is gone by then. In steady state a metadata-first Store is exactly today's single full watch.
+
+Two-sweep plans add at most one list of the kind's metadata per cold load, and at most one extra watch while the full sweep runs; they never run sweeps repeatedly. The engine declines nothing by itself (22.9); the costs are why `metadataFirst` defaults to off and why events opt out.
+
+### 22.12 Contract changes (the contract-first task)
+
+**Go, `internal/realtime`.** The `Fidelity` type comes from the object-watch change (22.19): `FidelityNone` (no object bytes, rows-only), `FidelityMetadata`, `FidelityFull`, higher is more, with `Record.Fidelity()` derived from `Record.Object` (none when nil, else full). This step adds the field that lets it say metadata, and uses the same type for steps:
+
+```go
+type Record struct {
+	// ... existing fields ...
+	// MetadataOnly is set when a metadata step built the Record: Object
+	// holds apiVersion, kind, metadata and the fields the step's selector
+	// fixes. Fidelity() returns FidelityMetadata for it (FidelityNone when
+	// Object is nil, rows-only).
+	MetadataOnly bool
+}
+
+// LoadStep is one list-and-watch of a Store's plan.
+type LoadStep struct {
+	FieldSelector string          // ANDed with the key's; field=value and field!=value terms only
+	Fidelity      Fidelity        // FidelityFull or FidelityMetadata
+	Cells         map[string]Cell // metadata steps only: constant cells by column id
+}
+
+type LoadPlan struct {
+	First    *LoadStep  // metadata sweep of everything, retired once Steps have loaded; nil without metadata first
+	Steps    []LoadStep // the steady state; their selectors partition the kind
+	OnDemand bool       // full Steps wait for Store.Upgrade (fullSweep: onDemand); only with First
+}
+
+// LoadPlans decides the plan of every Store without a field selector; the
+// engine implements it over descriptors and settings.
+type LoadPlans interface {
+	Plan(context, gvr string) LoadPlan
+	OnChange(fn func(context string)) (cancel func()) // "" means every context
+}
+
+func DefaultPlan() LoadPlan                    // one full step without selector
+func ValidatePlan(p LoadPlan) error            // the rules of 22.3
+func SelectorFills(sel string) map[string]string // top-level field=value terms
+
+// Partial tells the Projector what a metadata object holds.
+type Partial struct {
+	Fields   []string        // top-level fields filled besides apiVersion, kind and metadata
+	Cells    map[string]Cell // the step's constant cells
+	Upgrades bool            // a later step delivers the object in full: Pending, else Unavailable
+}
+
+type Details struct {
+	Pending  int64 // Records only the first sweep holds
+	Loaded   int64 // Records a step delivered since the steps started
+	OnDemand bool  // full steps wait for Upgrade
+}
+
+func DetailsProgress(stores []Status) Details // summed over a View's Stores
+// Settles reports whether a View may apply its sort (22.7): LoadComplete,
+// and no Store still loading details while sortPendingForDetails > 0.
+func Settles(cov CoverageState, stores []Status, sortPendingForDetails int) bool
+```
+
+Changed signatures and fields: `SourceFactory func(key SourceKey, step LoadStep) (Source, error)`; `Sink.Delete(uid, resourceVersion string)`; `Record.MetadataOnly` and `Record.Fidelity()` returning metadata for it; `Status.Details`; `Store.Upgrade()` (idempotent; starts full steps that wait for demand); `View.Upgrade()` (asks its Stores); `ObjectEvent.Fidelity`; `Projector.Project(contextName, gvr string, cols *ColumnSet, obj *unstructured.Unstructured, partial *Partial) []Cell` (nil for full objects, which keeps every existing call's meaning). Package comment: steps inside a Store, the visible-Record rule, retirement, and that `Sink` rules hold per step.
+
+**Proto, `realtime.proto` (additive, behind `Welcome.features` "load_details"):** `ViewStatus.details_pending = 9`, `details_loaded = 10`, `details_on_demand = 11`; `ClientMessage.load_details = 17` (`LoadDetails{view_id}`; unknown view ids are ignored like other requests on closed views); `FetchedObject.fidelity = 7` and `ObjectEvent.fidelity = 6`, both of the `ObjectFidelity` enum the object-watch change adds with `ObjectState.fidelity = 11` (which this step only starts filling with `OBJECT_FIDELITY_METADATA`). Cells need nothing new: `PENDING` and `UNAVAILABLE` exist. If the object-watch change has not merged when task 1 starts, task 1 adds its `Fidelity` type, `Record.Fidelity()`, `ObjectFidelity` and `ObjectState.fidelity` exactly as that branch has them (`worktree-agent-a454c6ac0a2cfae47`, commit `592a846`), so the two land compatibly in either order.
+
+**Descriptor and config:** `resource.Descriptor.LoadPlan` (`loadPlan`: `metadataFirst`, `steps[]` of `fieldSelector`, `fidelity`, `cells`), `config.RealtimeConfig.Loading`, `config.ClusterPrefs.Realtime`.
+
+### 22.13 Debug log additions (section 21)
+
+- `rt.source.*` lines gain `step` (index, or `first`) and `fidelity`; `rt.source.page` gains `partial` (the server honoured the metadata request).
+- `rt.load` is logged per step, with `step`, `fidelity` and `selector`, so a Secrets load shows two lines whose `wire_bytes` can be compared.
+- New `rt.store.plan`: the plan a Store starts or switches to (`first`, `steps`, `on_demand`, `reason`: `start`, `settings`, `descriptor`, `fallback_400`).
+- New `rt.store.retire`: the first sweep (or an old plan) retired, with `dropped` (deleted at once), `kept_newer`, `expired` (kept entries that timed out), `retire_ms` (since the steps started).
+- New `rt.store.upgrade`: full steps started on demand, `reason`: `button`, `sort`, `filter`, `export`.
+- `rt.store.status` gains `details_pending`, `details_loaded`, `details_on_demand`; `rt.view.rebuild cause=settle` gains `waited_for_details`.
+- Frontend: `rt.fe.view.details` when details complete (`details_ms` since open), and the totals gain `details_updates` and `details_disturbed` (windows applied while details loaded, and those that moved visible rows; the goal is 0).
+
+### 22.14 Testing
+
+**The fake cluster** (`internal/realtime/synthetic`, `--fake-cluster`) needs:
+
+- Secrets: keys `secrets` (Opaque and TLS, mixed) and `helm_secrets`, `helm_payload_kb` (release payloads shaped as in 22.2), with Helm's labels.
+- Field selectors `type=` and `type!=` on Secrets (today it knows `metadata.name`, `metadata.namespace`, `spec.nodeName`, `involvedObject.uid`, equality only).
+- Metadata responses: honour `as=PartialObjectMetadataList` on lists and `as=PartialObjectMetadata` on watches (events and bookmarks), with `managedFields` as generated; and a key `partial=false` that ignores the request and returns full objects, as some aggregated servers do.
+- A counter of payload bytes served per request kind, so tests can assert that a Secrets list never served a Helm payload.
+
+**Conformance cases** (new entry points, so that implementations opt in when they are ready and the gate stays green between waves: `RunLoadPlanStoresConformance`, `RunLoadPlanViewsConformance`, `RunPartialProjectorConformance`, and an Objects case added to `RunObjectsConformance` behind the same switch; the reference implementations pass all of them in the contract task). Stores, with scripted per-step Sources:
+
+1. A step's `EndReplace` deletes only that step's objects; another step's are untouched.
+2. A step's `Delete` of a UID another step holds removes only its own entry.
+3. An object moving between steps ends up shown exactly once in all four orders of `DELETED`/`ADDED`, and after a move there and back with the two watches interleaved adversarially.
+4. A delete at resourceVersion R hides other entries of that UID below R, and only those.
+5. A full entry with the same resourceVersion as a metadata Record replaces it (new `Version`, `Fidelity()` full): the "upgrade is skipped" case.
+6. Retirement: first-only entries not newer than the oldest step list are deleted when the steps have loaded; newer ones survive until delivered, passed by a watch, or timed out.
+7. Relisting one step leaves the others alone; a reconnect resumes every step.
+8. Status: `LIVE` when the first sweep is, details progress exact and monotone, details zero afterwards; statuses still never overtake their changes, per step.
+9. On demand: full steps start only after `Upgrade`, once, idempotently; metadata steps of the plan start at once.
+10. Re-planning keeps every row visible while the new plan loads.
+11. A step answered with 400 falls back to the default plan.
+12. Stores keyed with a field selector ignore plans.
+13. Rows-only with metadata Records.
+
+Projector: identifier analysis for plain paths, CEL with free and bound identifiers, filled fields, constant cells, plugin columns (`plugins` never available), `PENDING` against `UNAVAILABLE` by `Upgrades`, backfill of metadata Records after a column-set change.
+
+Views: the default sort on a metadata column settles when the metadata sweep ends; a sort by a detail column stays in arrival order until details complete, then rebuilds once; a sort change during the full sweep binds in arrival order and settles with it; upgrades keep their place; a CEL filter on a detail column excludes metadata Records, reports `SYNCING` with details progress and calls `Upgrade` on demand Stores; facets and total are exact from metadata; `DetailsProgress` across several Stores.
+
+Objects: a metadata Record in a warm Store is served from a single-object Store; a full Record from the warm Store, as today.
+
+Session: the new `ViewStatus` fields, `LoadDetails`, metadata fidelity on `ObjectState`, `FetchedObject` and `ObjectEvent`, the "details done after the rows" ordering.
+
+**Browser checks** (`e2e/browser.mjs`, a new group `plans` against the fake cluster with `ttfb_ms` and `bytes_per_s`): the Secrets list with `secrets=300,helm_secrets=900,helm_payload_kb=50` reaches live without payload bytes served and shows Type for Helm rows; with metadata first and `pods=1500`, rows complete before details, cells shimmer and fill, `loading_disturbed` and `details_disturbed` are 0, `resorts` is at most 1, the hovered row stays put while details fill and when a deferred sort applies; with `fullSweep: onDemand`, "Load details" starts the sweep and a sort by Status does too; the drawer of a Helm release Secret shows its `release` key.
+
+**Load test** (`mise run load:realtime`, new profiles): 100k pods with metadata first, reporting time to rows live, time to details complete, wire bytes of each sweep and peak heap during the overlap, and failing if heap per object after retirement regresses by more than 20 % against the single-sweep figure or if any first-sweep entry survives retirement; 10k Helm release Secrets with 50 KB payloads plus 2k other Secrets, failing if the list's wire bytes exceed 2 % of the full list's (a regression that downloads payloads again fails loudly).
+
+### 22.15 Alternatives considered and rejected
+
+- **One Store per step, merged by Coverage and Views** (they already merge several namespace Stores). Every consumer that finds a kind by key (object watches, plugin watches, export, Related) would have to learn plans, and a UID could legitimately be in two Stores at once, which Views key out today.
+- **A free-form ordered list of steps where later steps override earlier ones** (22.3). Keeps earlier sweeps alive and doubles watches and entries for the overlap.
+- **The Kubernetes Table API for the first sweep.** Rejected by the owner for lists (columns must stay plugin-extensible); it would also cost more per object than metadata for most kinds.
+- **Writing a fake `data: {release: ""}` into Helm Secrets' metadata objects** so the existing enricher counts one key: the cache would hold a guess as if the server had said it (22.6).
+- **A metadata-only budget mode between rows-only and `TOO_LARGE`**: a metadata Record is not much smaller than a rows-only Record (both keep identity, labels and a cell per column; rows-only measured about 1.7 KB per pod in section 19), so it would buy little room and cost every detail column.
+- **Upgrading only the visible window on demand** (GET each visible row, refetch when the metadata watch shows a new resourceVersion): the best "on demand" for million-object lists, but per-row GETs need their own rate limiting and staleness rules. Worth a later step if on demand turns out to be used.
+- **An adaptive per-kind choice of metadata first** (learn each kind's metadata-to-full ratio from earlier sweeps): more machinery than a descriptor opt-out for the one kind where it clearly does not pay (events).
+- **Running both sweeps at once**: they compete for the same link, so the row set would arrive later, which defeats the purpose.
+
+### 22.16 Risks and what I am least sure of
+
+1. **The retirement rule compares an object's resourceVersion with a list's.** Right for etcd-backed kinds; a kind with unparseable versions gets no first sweep. If a kind parses but its versions are not etcd revisions (an aggregated server that happens to use integers), retirement could delete a just-created row for up to the 60 s fallback. Low likelihood, visible but self-healing.
+2. **The settle extension can keep a list in load order for the whole full sweep** when the user sorts by a detail column: at 100k pods on a slow link that is tens of seconds of "in load order". It is the honest consequence of "rows must not move"; the marker says why.
+3. **Synthetic gzip ratios** are optimistic for repetitive objects (22.2); the pod figures are given as a range for that reason. Real ratios should be read from `rt.load` lines on the owner's clusters before deciding defaults.
+4. **The Secrets estimate** (50 to 75 times less) assumes a Helm and non-Helm split that I do not know for the owner's cluster.
+5. **WatchList with metadata requests** is unverified (22.5); it is opt-in and off.
+6. **The cell rule masks columns an enricher could have computed from metadata.** No built-in column is affected that I found, but plugin descriptors replacing built-in columns could see more pending cells than they expect.
+7. **Plugins and `partial` object events** are a new thing for plugin authors to handle; the alternative (hiding metadata objects from plugin watches) would hide Helm release Secrets from them entirely.
+
+### 22.17 Questions for the owner
+
+These change the design; nothing here assumes the answers.
+
+- **Q1.** Do you confirm Helm release Secrets as metadata only (22.10), rather than your original two full steps (non-Helm first, then Helm)? With two full steps the Helm payloads are still downloaded, just later.
+- **Q2.** Is the Keys convention for Helm release Secrets (a constant 1, the drawer shows the truth) acceptable, or should that hidden column be blank for them instead?
+- **Q3.** Does "demand" for `fullSweep: onDemand` match what you meant (the "Load details" button, sorting or filtering by a detail column, export), and should opening the drawer stay out of it?
+- **Q4.** Should the engine ever decline the full sweep by itself, as a third value `auto` (for example above 50,000 objects of a kind), or is "always unless refused" right?
+- **Q5.** For the Helm releases view: newest revision's payload per release in a later step (keeps the chart columns), labels only with payload on open (no chart columns in the list), or leave it as it is?
+- **Q6.** Should metadata first be off by default with events opted out, as proposed, or on by default for the kinds where 22.2 shows it nearly free (ConfigMaps, CRDs with large bodies)?
+- **Q7.** May plugins add a `partial` flag to the events their `k8s.watch` receives (an additive SDK change), or must plugin watches see only whole objects, which would hide Helm release Secrets from them?
+
+### 22.18 Implementation plan
+
+Seven coarse tasks in four waves. Task 1 runs alone and fixes every interface the parallel tasks build against; the others own disjoint files.
+
+| # | Task | Files | Depends on | Wave |
+|---|---|---|---|---|
+| 1 | **Contract and references.** Everything in 22.12; reference implementations in `realtimetest` (`RefStores` with steps, visible-Record rule, retirement, `Upgrade` and details; scripted `Projector` honouring `Partial`; reference Views with the settle extension; `Sources` keyed by step); the new conformance entry points and cases of 22.14, passing on the references; mechanical updates so everything compiles and every existing suite passes (`Project(…, nil)`, `Sink.Delete(uid, "")`, factories ignoring a full default step). | `internal/realtime/*.go`, `internal/realtime/realtimetest/`, `proto/klados/v1/realtime.proto`, call-site signature fixes only elsewhere | none | 1 (alone) |
+| 2 | **Stores and Sources.** Steps inside a Store, per-step Sinks and snapshots, visible-Record rule, retirement, re-planning, details status, `Upgrade`, budget interplay, 400 fallback; metadata requests, item rewriting, selector fills, full-response fallback, step selectors in `RESTAPI`; object watches on metadata Records; debug lines. Passes the new Stores and Objects cases. | `internal/realtime/store/`, `internal/realtime/source/` | 1 | 2 |
+| 3 | **Projection, Views, plugin enrichment.** Identifier analysis kept per evaluator, partial projection, constant cells; the settle extension, details aggregation into View status, demand from sort and CEL filters, `View.Upgrade`; plugin executor skips metadata Records, `partial` on Wasm watch events. Passes the new Projector and Views cases. | `internal/realtime/projection/`, `internal/realtime/view/`, `internal/plugin/` (`enrichment.go`, `watch.go`, `objectstream.go`, `columns.go` for the plan rule in `MergeDescriptor`) | 1 | 2 |
+| 4 | **Plans, settings, Session.** `LoadPlans` over descriptors and config with `OnChange`; descriptor `loadPlan` and validation; the Secrets plan and the Events opt-out; config fields, per-cluster resolution, the global setter RPC; Session: `LoadDetails`, new status and object fields, feature flag, "details done after rows". | `internal/realtime/engine/`, `internal/resource/descriptor.go`, `internal/resource/builtin.go`, `internal/config/`, `proto/klados/v1/config.proto`, `internal/server/` (config handler), `internal/realtime/session/` | 1 | 2 |
+| 5 | **Frontend.** Details progress in `ViewStore` and the status chip, "Load details" button, shimmer and on-demand placeholders for pending cells, sort marker kept while the sort waits for details, metadata fidelity in `ObjectStore`, `ViewObjects` and the plugin object stream, settings controls (global and per cluster), frontend debug totals. Contract server extended to script details. | `frontend/src/lib/realtime/`, `frontend/src/routes/settings/GeneralSettings.svelte`, `ClusterSettings.svelte`, `frontend/bindings/…/config` facade, `internal/realtime/transport/contractserver/` | 1 | 3 |
+| 6 | **Fake cluster, load test, browser checks.** Everything under "The fake cluster" in 22.14, the `--fake-cluster` keys, the load-test profiles, the `plans` browser group. | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `internal/realtime/loadtest/`, `mise.toml` (task), `e2e/browser.mjs` | 1 (2 for its integration runs) | 3 |
+| 7 | **Integration pass.** The new suites on the real pairs in `internal/realtime/engine`; engine integration tests through the real reflector over the fake cluster (Secrets without payloads, metadata first end to end, on demand, re-planning, a relist during the full sweep); measurements on the fake cluster recorded here as "as built"; `docs/PLUGIN_ARCHITECTURE.md` for `loadPlan` and `partial`. | `internal/realtime/engine/*_test.go`, docs | 2 to 6 | 4 (alone) |
+
+**What task 1 must contain, so tasks 2 to 4 cannot build incompatible halves:**
+
+- The exact Go types and signatures of 22.12, and the proto fields, generated.
+- The normative helpers as code, not prose: `ValidatePlan`, `SelectorFills`, `DetailsProgress`, `Settles`, and the visible-Record choice as a function (`realtime.Visible(entries)` over `(step role, fidelity, resourceVersion, hidden)`), so the Store side and the reference agree by construction.
+- The rule for what the Projector must return per id given a `Partial`, stated on `Project` and checked by `RunPartialProjectorConformance`, so the Stores (which build `Partial`) and the Projector (which reads it) meet in one place.
+- The `realtimetest.Sources` step keying and a scripted `LoadPlans` (`realtimetest.Plans`) that tests set per key, so the Stores and Views suites drive plans without config.
+- Reference implementations that pass every new case, and the call sites outside `internal/realtime` updated mechanically (no behaviour change), with the full gate green.
+
+**Starting points (after task 1):**
+
+- **Task 2, Stores and Sources.** Start from `sink.go` (one `sink` per step; `seen` and `open` become per step; `EndReplace`'s diff walks the step's entries, not `st.byUID`) and `store.go` (`apply` and the unchanged shortcut look up the step's entry; `install` and `remove` go through `realtime.Visible`; `startSourceLocked` starts a Source per step from `cfg.Sources(key, step)`). Retirement is a barrier op in the committer once every step has reported a loaded state, like `EndReplace`. In `source/rest.go` the Accept header and the item rewrite go into `RESTAPI.List` and `Watch` (the struct already holds `apiVersion` and `kind`); `options` ANDs the step selector. `objects.go` needs no change once the object-watch change has merged (its rule (c) reads `Record.Fidelity()`); add its Objects case for a metadata Record to the suite. Run `RunLoadPlanStoresConformance` and the existing suites; keep `TestFirstLoadIsCommittedInArrivalOrder` and the ordering rules per step.
+- **Task 3, Projection and Views.** In `projection/compile.go` keep `freeVariables`' identifier set (and a plain path's first segment) on the `evaluator`; in `projector.go` the per-id loop of `project` consults `Partial` before evaluating. In `view/views.go` the settle check at the end of `family.step` and in `bind` becomes `realtime.Settles(...)` with a counter maintained where `sortPending` is (`sortIsPending` already tells pending sort cells apart). Demand: when that counter or a member's pending CEL count is non-zero and a Store reports `Details.OnDemand`, call `Store.Upgrade` once per family. In `internal/plugin/enrichment.go`, skip queueing Records with `MetadataOnly` set (the object-watch change touches this file too; merge on top of it).
+- **Task 4, Plans, settings, Session.** `engine.Config` gains `Plans`; implement it over `Descriptor` (already a func on the config) and a settings getter, with `OnChange` from the existing `config:updated` and `plugins:loaded` handling in `server.Bootstrap`. `config/resolve.go`'s `ResolveForCluster` is the pattern for the per-cluster value. In the Session, `ViewStatus` is built in `session/views.go`; the "after the rows" ordering for `LIVE` already exists there and the end of details reuses it.
+- **Task 5, Frontend.** `view-store.svelte.ts` holds the status and `shownStatus`; `ViewStatusChip.svelte` and `list-status.ts` render the chip; `ViewCell.svelte` renders cell states; `ViewTable.svelte` and `ViewList.svelte` hold the "in load order" marker. Test with `__tests__/fake.ts` and extend `session.contract.ts` against the contract server for the new fields.
+- **Task 6, Fake cluster.** Kinds are the `kinds` table in `synthetic/cluster.go`; selectors are parsed in the function around `cluster.go:450` (add `type` and `!=`); responses are rendered in `render.go` and served in `http.go`, which is where the Accept header is read.
+
+### 22.19 Concurrent work on object watches
+
+An agent is changing how single-object watches are served. When this section was finished `audit/wave-9` was still at `f3c191e` (the baseline above, where `Objects.Watch` reuses a warm Store found by `Lookup`, which requires `LIVE`, and rows-only Records reach the client with `object_unavailable`), but that agent's branch `worktree-agent-a454c6ac0a2cfae47` had two commits on top of it, read for this section:
+
+- `592a846` "serve object watches from the covering Store while it loads": `Objects.Watch(ctx, ref, need Fidelity, cellIDs)`; the covering Store (cluster-wide, else namespace, found with the new `Stores.AcquireExisting`) is used in any state but FORBIDDEN and TOO_LARGE as soon as it holds a Record of the object at the needed fidelity; a dedicated single-object Store (`realtime.SingleObjectKey`) is held only while it can tell more, including "(c) the covering Store holds the object below need (rows-only, a metadata-only Store)"; `Current` picks the higher fidelity, then the newer resourceVersion. It adds `realtime.Fidelity` (`FidelityNone`, `FidelityMetadata`, `FidelityFull`; its comment says "a later step; no Store builds them yet"), `Record.Fidelity()`, `realtime.Redacted(gvr)`, and `ObjectState.fidelity` (11, enum `ObjectFidelity`) and `redacted_fields` (12).
+- `eaa8cb2` "stop a single-object Store when its last watch goes": single-object Stores have no grace period.
+
+What changed in this design because of it: the `Fidelity` type, its ordering and `ObjectState.fidelity` are taken from that branch instead of the `Fidelity` and `object_partial` drafted first (22.12); metadata Records are marked with `Record.MetadataOnly` so `Record.Fidelity()` can report them; `FetchedObject` and `ObjectEvent` reuse the `ObjectFidelity` enum. Its serving rules need no change for metadata Records. Two things to check when both have merged: (1) `Lookup` still means "LIVE" and, under a first sweep, LIVE means the rows are complete with details possibly pending, which that branch's "covering Store in any state" rule does not depend on; (2) both touch `internal/plugin/enrichment.go`, `internal/realtime/realtimetest/` and the proto, so task 1 is written on top of that branch once it has merged, or copies its types verbatim if it has not (22.12).
