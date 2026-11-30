@@ -691,6 +691,8 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		if s := st.Status(); s.Loaded != 10 || s.Expected != 25 {
 			t.Fatalf("progress %d of %d, want 10 of 25", s.Loaded, s.Expected)
 		}
+		// The listener's delivery can trail Store.Status.
+		Eventually(t, "listener progress", func() bool { return rec.LastStatus().Synced == 11 })
 		if s := rec.LastStatus(); s.Loaded != 10 || s.Expected != 25 {
 			t.Fatalf("listener saw %d of %d", s.Loaded, s.Expected)
 		}
