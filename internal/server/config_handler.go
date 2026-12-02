@@ -151,6 +151,21 @@ func (h *ConfigHandler) SetClusterPrefs(ctx context.Context, req *kladosv1.Confi
 	return emptyResponse(h.svc.SetClusterPrefs(req.GetContext(), prefs))
 }
 
+func (h *ConfigHandler) UpdateClusterSettings(ctx context.Context, req *kladosv1.ConfigUpdateClusterSettingsRequest) (*kladosv1.EmptyResponse, error) {
+	var patch config.ClusterSettingsPatch
+	if len(req.GetPatchJson()) > 0 {
+		if err := json.Unmarshal(req.GetPatchJson(), &patch); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	}
+	if v := patch.FullSweep.Value; v != nil {
+		if err := checkLoading(&config.LoadingConfig{FullSweep: *v}); err != nil {
+			return nil, err
+		}
+	}
+	return emptyResponse(h.svc.UpdateClusterSettings(req.GetContext(), patch))
+}
+
 func (h *ConfigHandler) DeleteClusterPrefs(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.DeleteClusterPrefs(req.GetContext()))
 }
