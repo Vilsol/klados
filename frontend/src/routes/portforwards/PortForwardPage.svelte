@@ -1,11 +1,9 @@
 <script lang="ts">
-  import {onMount} from "svelte";
   import {Events} from "@wailsio/runtime";
   import {Plus, Play, Square, RotateCw, Copy, Trash2} from "lucide-svelte";
-  import ResourceList from "$lib/components/ResourceList.svelte";
+  import DataTable, {type DataTableColumn} from "$lib/components/DataTable.svelte";
+  import {rowActionsTrack} from "$lib/components/rowActions";
   import PortForwardDialog from "$lib/components/PortForwardDialog.svelte";
-  import {descriptorRegistry, type DescriptorDef} from "$lib/registry/index";
-  import {columnStore} from "$lib/stores/columns.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {copyText} from "@klados/ui";
@@ -17,33 +15,8 @@
     RemoveSavedPortForward,
   } from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
   import type {SavedPortForward} from "$api/github.com/Vilsol/klados/internal/config/models.js";
-  import type {KubernetesResource} from "$lib/types";
   import {type ForwardSpec, isTerminal, statusLabel, targetLabel} from "$lib/utils/portforward";
   import {portForwardStore} from "$lib/stores/portforward.svelte";
-
-  const PF_GVR = "_internal.v1.portforwards";
-
-  const pfDescriptor: DescriptorDef = {
-    group: "_internal",
-    version: "v1",
-    resource: "portforwards",
-    kind: "PortForward",
-    gvr: PF_GVR,
-    columns: [
-      {name: "Target", expr: "target", renderType: "text"},
-      {name: "Namespace", expr: "namespace", renderType: "text"},
-      {name: "Local Port", expr: "localPortDisplay", renderType: "text"},
-      {name: "Remote Port", expr: "remotePortDisplay", renderType: "text"},
-      {name: "Pod", expr: "podName", renderType: "text"},
-      {name: "Status", expr: "statusLabel", renderType: "badge"},
-      {name: "Message", expr: "error", renderType: "text"},
-      // Hidden sentinel so withControlledBy() skips adding its column
-      {name: "Controlled By", expr: "", renderType: "controlledBy", hidden: true},
-    ],
-    overviewFields: [],
-    detailPanels: [],
-    actions: [],
-  };
 
   let {params = {}}: {params?: Record<string, string>} = $props();
 
@@ -67,14 +40,44 @@
     status: string;
     statusLabel: string;
     error: string;
-    metadata: {name: string; namespace: string};
   }
+
+  const COLUMNS: {name: string; value: (item: PortForwardItem) => string}[] = [
+    {name: "Target", value: (i) => i.target},
+    {name: "Namespace", value: (i) => i.namespace},
+    {name: "Local Port", value: (i) => i.localPortDisplay},
+    {name: "Remote Port", value: (i) => i.remotePortDisplay},
+    {name: "Pod", value: (i) => i.podName},
+    {name: "Status", value: (i) => i.statusLabel},
+    {name: "Message", value: (i) => i.error},
+  ];
+  const valueOf = new Map(COLUMNS.map((c) => [c.name, c.value]));
+
+  // Sort and widths are per visit, not persisted.
+  let sortState = $state<{column: string; direction: "asc" | "desc"} | null>(null);
+  let widths = $state<Record<string, number>>({});
+  const columns = $derived<DataTableColumn[]>(COLUMNS.map((c) => ({name: c.name, width: widths[c.name]})));
 
   let saved = $state<SavedPortForward[]>([]);
   // Live state comes from the same store as the sidebar and ContainersPanel.
   const items = $derived.by(() => {
     const liveById = new Map((portForwardStore.byContext[ctxName] ?? []).map((f) => [f.id, f]));
     return saved.filter((s) => s?.id).map((s) => toItem(s, liveById.get(s.id)));
+  });
+  const sorted = $derived.by(() => {
+    const value = sortState && valueOf.get(sortState.column);
+    if (!(sortState && value)) {
+      return items;
+    }
+    const sign = sortState.direction === "asc" ? 1 : -1;
+    return items
+      .map((item) => ({item, key: value(item)}))
+      .sort((a, b) => {
+        const an = Number.parseFloat(a.key);
+        const bn = Number.parseFloat(b.key);
+        return sign * (Number.isFinite(an) && Number.isFinite(bn) ? an - bn : a.key.localeCompare(b.key));
+      })
+      .map((k) => k.item);
   });
   let loading = $state(false);
   let dialogOpen = $state(false);
@@ -99,7 +102,6 @@
       status,
       statusLabel: statusLabel(status),
       error: s.enabled ? (live?.error ?? "") : "",
-      metadata: {name: s.id, namespace: s.namespace},
     };
   }
 
@@ -160,7 +162,7 @@
     actions.push({
       label: "Remove",
       icon: Trash2,
-      variant: "destructive" as const,
+      destructive: true,
       onClick: () => {
         saved = saved.filter((s) => s.id !== item.id);
         return run(() => RemoveSavedPortForward(ctxName, item.id), "Failed to remove port forward");
@@ -169,12 +171,19 @@
     return actions;
   }
 
-  const rowActionsForList = rowActions as (item: Record<string, KubernetesResource>) => ReturnType<typeof rowActions>;
+  const actionCount = $derived(items.reduce((n, item) => Math.max(n, rowActions(item).length), 0));
 
-  onMount(async () => {
-    descriptorRegistry.registerVirtual(PF_GVR, pfDescriptor);
-    await columnStore.loadForGVR(PF_GVR);
-  });
+  // Same tones the old resource list gave these labels.
+  function badgeClass(label: string): string {
+    const v = label.toLowerCase();
+    if (v === "active") {
+      return "bg-accent/20 text-accent border-accent/30";
+    }
+    if (v === "failed") {
+      return "bg-destructive/20 text-destructive border-destructive/30";
+    }
+    return "bg-muted/10 text-fg border-border";
+  }
 
   $effect(() => {
     if (!ctxName) {
@@ -213,7 +222,45 @@
   </div>
 
   <div class="flex-1 overflow-hidden">
-    <ResourceList {items} contextName={ctxName} gvr={PF_GVR} {loading} rowActions={rowActionsForList} />
+    <DataTable
+      items={sorted}
+      visibleColumns={columns}
+      {sortState}
+      {loading}
+      emptyMessage="No resources found"
+      suffixGridCols={[rowActionsTrack(actionCount)]}
+      onsort={(column, direction) => { sortState = {column, direction} }}
+      onresize={(column, width) => { widths = {...widths, [column]: width} }}
+    >
+      {#snippet headerSuffix()}
+        <div></div>
+      {/snippet}
+
+      {#snippet cell({item, column})}
+        {@const value = valueOf.get(column.name)?.(item) ?? ""}
+        {#if column.name === "Status"}
+          <span class="px-1.5 py-0.5 text-xs rounded border {badgeClass(value)}" title={value}>{value}</span>
+        {:else}
+          <span title={value}>{value}</span>
+        {/if}
+      {/snippet}
+
+      {#snippet rowSuffix({item})}
+        <div class="flex items-center justify-end gap-1">
+          {#each rowActions(item) as action (action.label)}
+            <button
+              type="button"
+              onclick={action.onClick}
+              class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-all {action.destructive ? 'hover:text-destructive' : 'hover:text-fg'}"
+              title={action.label}
+              aria-label={action.label}
+            >
+              <action.icon size={13} />
+            </button>
+          {/each}
+        </div>
+      {/snippet}
+    </DataTable>
   </div>
 </div>
 
