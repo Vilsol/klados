@@ -348,7 +348,7 @@
               {namespace}
               {name}
               kind={descriptor.kind ?? ''}
-              onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed)}
+              onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
               onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
               onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
               onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}

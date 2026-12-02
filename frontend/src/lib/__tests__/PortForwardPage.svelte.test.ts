@@ -1,8 +1,8 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
-import type {ColumnDef} from "$lib/registry/index";
+import {Events} from "@wailsio/runtime";
 
-const {mockListSaved, mockListForwards, mockSetEnabled, mockRemove, mockConnectSaved, mockStartForward} = vi.hoisted(() => ({
+const {mockListSaved, mockListForwards, mockSetEnabled, mockRemove, mockConnectSaved, mockStartForward, mockCopyText} = vi.hoisted(() => ({
   mockListSaved: vi.fn().mockResolvedValue([]),
   mockListForwards: vi.fn().mockResolvedValue([]),
   mockSetEnabled: vi.fn().mockResolvedValue(undefined),
@@ -18,6 +18,7 @@ const {mockListSaved, mockListForwards, mockSetEnabled, mockRemove, mockConnectS
     targetName: "my-pod",
     targetGVR: "",
   }),
+  mockCopyText: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("$lib/stores/capabilities.svelte.js", () => ({
@@ -33,97 +34,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js",
   StartForward: mockStartForward,
 }));
 
-vi.mock("$api/github.com/Vilsol/klados/internal/config/models.js", () => {
-  const makeModel = () => vi.fn().mockImplementation((obj: unknown) => obj);
-  const makeModelWithCreateFrom = () => {
-    const M = vi.fn().mockImplementation((obj: unknown) => obj) as unknown as {createFrom: ReturnType<typeof vi.fn>};
-    M.createFrom = vi.fn().mockImplementation((obj: unknown) => obj);
-    return M;
-  };
-  return {
-    SavedPortForward: makeModel(),
-    ClusterPrefs: makeModelWithCreateFrom(),
-    GVRColumnPrefs: makeModelWithCreateFrom(),
-    Config: makeModelWithCreateFrom(),
-    ResolvedPrefs: makeModelWithCreateFrom(),
-    SavedFilter: makeModelWithCreateFrom(),
-    ColumnSettings: makeModel(),
-    MetricsConfig: makeModel(),
-    SortPrefs: makeModel(),
-    ResourceReqs: makeModelWithCreateFrom(),
-    VolumeBrowserConfig: makeModelWithCreateFrom(),
-  };
-});
-
-const {mockVisibleColumns, mockSortState} = vi.hoisted(() => ({
-  mockVisibleColumns: {value: [] as ColumnDef[]},
-  mockSortState: {value: null as null | {column: string; direction: "asc" | "desc"}},
-}));
-
-vi.mock("$lib/stores/columns.svelte", () => ({
-  columnStore: {
-    get visibleColumns() {
-      return mockVisibleColumns.value;
-    },
-    get allColumns() {
-      return mockVisibleColumns.value.map((c) => ({col: c, visible: true}));
-    },
-    get sortState() {
-      return mockSortState.value;
-    },
-    get compact() {
-      return false;
-    },
-    loadForGVR: vi.fn().mockResolvedValue(undefined),
-    resizeColumn: vi.fn(),
-    autoFitColumn: vi.fn(),
-    setSort: vi.fn(),
-    setColumnVisible: vi.fn(),
-    reorderVisible: vi.fn(),
-    setPinned: vi.fn(),
-    isPinned: vi.fn().mockReturnValue(false),
-    pinnedNames: vi.fn().mockReturnValue([]),
-    reset: vi.fn(),
-    setCompact: vi.fn(),
-  },
-}));
-
-vi.mock("$lib/registry/index", () => ({
-  descriptorRegistry: {
-    registerVirtual: vi.fn(),
-    get: vi.fn().mockReturnValue({
-      columns: [],
-      overviewFields: [],
-      detailPanels: [],
-      actions: [],
-    }),
-  },
-  evalExpr: vi.fn((expr: string, item: Record<string, unknown>) => item[expr] ?? ""),
-  defaultAlign: vi.fn().mockReturnValue("left"),
-}));
-
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     setActiveContext: vi.fn(),
     getSelectedNamespaces: vi.fn().mockReturnValue([]),
     canMutate: vi.fn().mockReturnValue(false),
-  },
-}));
-
-vi.mock("$lib/stores/selection.svelte", () => ({
-  selectionStore: {
-    selectedKeys: new Set(),
-    selectedGVR: "",
-    count: 0,
-    notVisibleCount: 0,
-    isSelected: vi.fn().mockReturnValue(false),
-    toggle: vi.fn(),
-    selectRange: vi.fn(),
-    selectAll: vi.fn(),
-    deselectAll: vi.fn(),
-    setVisibleKeys: vi.fn(),
-    setGVR: vi.fn(),
-    items: vi.fn().mockReturnValue([]),
   },
 }));
 
@@ -134,24 +49,9 @@ vi.mock("$lib/stores/notification.svelte", () => ({
   },
 }));
 
-vi.mock("$lib/plugins/slots.svelte.js", () => ({
-  slotRegistry: {
-    getListColumns: vi.fn().mockReturnValue([]),
-    getContextMenuItems: vi.fn().mockReturnValue([]),
-  },
-}));
-
-vi.mock("$lib/stores/streaming.svelte.js", () => ({
-  streamingStore: {config: null},
-}));
-
-vi.mock("$lib/plugins/loader.js", () => ({
-  loadPluginComponent: vi.fn().mockResolvedValue(null),
-}));
-
 vi.mock("@klados/ui", () => ({
-  ConfirmDialog: vi.fn(),
   Combobox: vi.fn(),
+  copyText: mockCopyText,
 }));
 
 vi.mock("@tanstack/svelte-virtual", () => ({
@@ -203,6 +103,14 @@ function live(id: string, status: string, extra: Record<string, unknown> = {}) {
   return {...saved(id), contextName: "test-ctx", status, ...extra};
 }
 
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return {promise, resolve};
+}
+
 function gridTemplate(el: HTMLElement): string {
   return el.getAttribute("style")?.match(/grid-template-columns:\s*([^;]+)/)?.[1].trim() ?? "";
 }
@@ -211,90 +119,217 @@ function lastTrackPx(template: string): number {
   return Number(template.match(/(\d+(?:\.\d+)?)px$/)?.[1] ?? Number.NaN);
 }
 
+function rows(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-col='Target']")).map((c) => c.closest<HTMLElement>(".group")!);
+}
+
+function cellText(row: HTMLElement, col: string): string {
+  return row.querySelector(`[data-col='${col}']`)?.textContent?.trim() ?? "";
+}
+
+function actionTitles(row: HTMLElement): string[] {
+  return Array.from(row.querySelectorAll("button")).map((b) => b.title);
+}
+
+function emitUpdated() {
+  for (const [topic, cb] of vi.mocked(Events.On).mock.calls) {
+    if (topic === "portforward:test-ctx:updated") {
+      (cb as (e: {data?: unknown}) => void)({data: undefined});
+    }
+  }
+}
+
 async function renderPage() {
   render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
   await waitFor(() => expect(mockListForwards).toHaveBeenCalledWith("test-ctx"));
 }
 
+async function renderRows(savedList: unknown[], liveList: unknown[] = []) {
+  mockListSaved.mockResolvedValue(savedList);
+  mockListForwards.mockResolvedValue(liveList);
+  await renderPage();
+  await waitFor(() => expect(rows().length).toBe(savedList.length));
+  return rows();
+}
+
 describe("PortForwardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockVisibleColumns.value = [
-      {name: "Target", expr: "target", renderType: "text"},
-      {name: "Remote Port", expr: "remotePortDisplay", renderType: "text"},
-      {name: "Status", expr: "statusLabel", renderType: "badge"},
-      {name: "Message", expr: "error", renderType: "text"},
-    ];
-    mockSortState.value = null;
     mockListSaved.mockResolvedValue([]);
     mockListForwards.mockResolvedValue([]);
   });
 
+  it("no longer renders through ResourceList or the descriptor registry", async () => {
+    const src = (await import("../../routes/portforwards/PortForwardPage.svelte?raw")).default;
+    expect(src).not.toMatch(/ResourceList/);
+    expect(src).not.toMatch(/\$lib\/registry/);
+    expect(src).not.toMatch(/evalExpr|registerVirtual|columnStore|selectionStore/);
+  });
+
+  it("renders the columns in order", async () => {
+    await renderRows([saved("f1")]);
+    const headers = Array.from(document.querySelectorAll<HTMLElement>("[data-header-col]"), (h) => h.dataset.headerCol);
+    expect(headers).toEqual(["Target", "Namespace", "Local Port", "Remote Port", "Pod", "Status", "Message"]);
+  });
+
+  it("has no selection checkboxes and no row context menu", async () => {
+    const [row] = await renderRows([saved("f1")], [live("f1", "active")]);
+    expect(screen.queryByLabelText("Select")).toBeNull();
+    expect(screen.queryByLabelText("Select all")).toBeNull();
+    await fireEvent.contextMenu(row);
+    expect(screen.queryByText("Copy YAML")).toBeNull();
+    expect(screen.queryByText("View YAML")).toBeNull();
+  });
+
   it("shows each forward's real state and reason", async () => {
-    mockListSaved.mockResolvedValue([
-      saved("gone"),
-      saved("retrying", {targetName: "api"}),
-      saved("off", {enabled: false, targetName: "db"}),
-    ]);
-    mockListForwards.mockResolvedValue([
-      live("gone", "target-gone", {error: "pod my-pod no longer exists"}),
-      live("retrying", "reconnecting", {targetName: "api", error: "connection refused"}),
-    ]);
+    await renderRows(
+      [saved("gone"), saved("retrying", {targetName: "api"}), saved("off", {enabled: false, targetName: "db"})],
+      [
+        live("gone", "target-gone", {error: "pod my-pod no longer exists"}),
+        live("retrying", "reconnecting", {targetName: "api", error: "connection refused"}),
+      ],
+    );
 
-    await renderPage();
-
-    await waitFor(() => expect(screen.getByText("Target gone")).toBeTruthy());
+    expect(screen.getByText("Target gone")).toBeTruthy();
     expect(screen.getByText("pod my-pod no longer exists")).toBeTruthy();
     expect(screen.getByText("Reconnecting")).toBeTruthy();
     expect(screen.getByText("connection refused")).toBeTruthy();
     expect(screen.getByText("Stopped")).toBeTruthy();
   });
 
+  it("shows an enabled forward without live state as connecting", async () => {
+    const [row] = await renderRows([saved("f1")]);
+    expect(cellText(row, "Status")).toBe("Connecting");
+  });
+
+  it("fills every cell from the saved and live forward", async () => {
+    const [row] = await renderRows(
+      [saved("f1", {namespace: "apps", localPort: 0, remotePort: 443})],
+      [live("f1", "active", {namespace: "apps", localPort: 34567, remotePort: 443, podName: "my-pod-xyz"})],
+    );
+    expect(cellText(row, "Target")).toBe("pods/my-pod");
+    expect(cellText(row, "Namespace")).toBe("apps");
+    expect(cellText(row, "Local Port")).toBe("34567");
+    expect(cellText(row, "Remote Port")).toBe("443");
+    expect(cellText(row, "Pod")).toBe("my-pod-xyz");
+    expect(cellText(row, "Status")).toBe("Active");
+    expect(cellText(row, "Message")).toBe("");
+  });
+
+  it("shows auto for a forward with no local port yet", async () => {
+    const [row] = await renderRows([saved("f1", {enabled: false, localPort: 0})]);
+    expect(cellText(row, "Local Port")).toBe("auto");
+  });
+
+  it("hides the pod and message of a stopped forward", async () => {
+    const [row] = await renderRows([saved("f1", {enabled: false})], [live("f1", "failed", {podName: "my-pod", error: "boom"})]);
+    expect(cellText(row, "Pod")).toBe("");
+    expect(cellText(row, "Message")).toBe("");
+    expect(cellText(row, "Status")).toBe("Stopped");
+  });
+
   it("shows the resolved pod port of a Service forward", async () => {
-    mockListSaved.mockResolvedValue([saved("svc", {targetKind: "selector", targetGVR: "core.v1.services", targetName: "web"})]);
-    mockListForwards.mockResolvedValue([live("svc", "active", {targetKind: "selector", podPort: 8080, podName: "web-a"})]);
+    await renderRows(
+      [saved("svc", {targetKind: "selector", targetGVR: "core.v1.services", targetName: "web"})],
+      [live("svc", "active", {targetKind: "selector", podPort: 8080, podName: "web-a"})],
+    );
 
-    await renderPage();
-
-    await waitFor(() => expect(screen.getByText("services/web")).toBeTruthy());
+    expect(screen.getByText("services/web")).toBeTruthy();
     expect(screen.getByText("80 → 8080")).toBeTruthy();
   });
 
-  it("Stop disables a running forward", async () => {
-    mockListSaved.mockResolvedValue([saved("f1")]);
-    mockListForwards.mockResolvedValue([live("f1", "active")]);
-    await renderPage();
+  it("shows only the remote port when the pod port matches it", async () => {
+    const [row] = await renderRows([saved("f1")], [live("f1", "active", {podPort: 80})]);
+    expect(cellText(row, "Remote Port")).toBe("80");
+  });
 
-    await fireEvent.click(await screen.findByTitle("Stop"));
+  it("renders the status as a badge toned like the old list", async () => {
+    await renderRows([saved("a"), saved("b"), saved("c", {enabled: false})], [live("a", "active"), live("b", "failed")]);
+    expect(screen.getByText("Active").className).toContain("text-accent");
+    expect(screen.getByText("Failed").className).toContain("text-destructive");
+    expect(screen.getByText("Stopped").className).toContain("border-border");
+  });
+
+  it("offers Start for a stopped forward", async () => {
+    const [row] = await renderRows([saved("f1", {enabled: false})]);
+    expect(actionTitles(row)).toEqual(["Start", "Copy URL", "Remove"]);
+
+    await fireEvent.click(screen.getByTitle("Start"));
+
+    expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
+  });
+
+  it.each(["active", "connecting", "reconnecting", "waiting"])("offers Stop for a %s forward", async (status) => {
+    const [row] = await renderRows([saved("f1")], [live("f1", status)]);
+    expect(actionTitles(row)).toEqual(["Stop", "Copy URL", "Remove"]);
+
+    await fireEvent.click(screen.getByTitle("Stop"));
 
     expect(mockSetEnabled).toHaveBeenCalledWith("test-ctx", "f1", false);
   });
 
-  it("Start enables a stopped forward", async () => {
-    mockListSaved.mockResolvedValue([saved("f1", {enabled: false})]);
-    await renderPage();
+  it.each(["target-gone", "failed"])("offers Retry and Stop for a %s forward", async (status) => {
+    const [row] = await renderRows([saved("f1")], [live("f1", status, {error: "pod my-pod no longer exists"})]);
+    expect(actionTitles(row)).toEqual(["Retry", "Stop", "Copy URL", "Remove"]);
 
-    await fireEvent.click(await screen.findByTitle("Start"));
-
+    await fireEvent.click(screen.getByTitle("Retry"));
     expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
+
+    await fireEvent.click(screen.getByTitle("Stop"));
+    expect(mockSetEnabled).toHaveBeenCalledWith("test-ctx", "f1", false);
   });
 
-  it("offers Retry and Stop for a forward whose target is gone", async () => {
-    mockListSaved.mockResolvedValue([saved("f1")]);
-    mockListForwards.mockResolvedValue([live("f1", "target-gone", {error: "pod my-pod no longer exists"})]);
-    await renderPage();
+  it("offers Copy URL only once the forward has a local port", async () => {
+    const [row] = await renderRows([saved("f1", {localPort: 0})], [live("f1", "connecting", {localPort: 0})]);
+    expect(actionTitles(row)).toEqual(["Stop", "Remove"]);
+  });
 
-    await fireEvent.click(await screen.findByTitle("Retry"));
-    expect(mockConnectSaved).toHaveBeenCalledWith("test-ctx", "f1");
-    expect(screen.getByTitle("Stop")).toBeTruthy();
+  it("Copy URL copies the localhost URL", async () => {
+    await renderRows([saved("f1", {localPort: 0})], [live("f1", "active", {localPort: 34567})]);
+
+    await fireEvent.click(screen.getByTitle("Copy URL"));
+
+    await waitFor(() => expect(notificationStore.push).toHaveBeenCalledWith("URL copied", "success"));
+    expect(mockCopyText).toHaveBeenCalledWith("http://localhost:34567");
+  });
+
+  it("Remove drops the row at once and deletes the saved forward", async () => {
+    await renderRows([saved("f1"), saved("f2", {targetName: "other"})], [live("f1", "active"), live("f2", "active")]);
+    const pending = deferred<void>();
+    mockRemove.mockReturnValueOnce(pending.promise);
+    mockListSaved.mockResolvedValue([saved("f2", {targetName: "other"})]);
+
+    await fireEvent.click(rows()[0].querySelector<HTMLElement>("[title='Remove']")!);
+
+    expect(mockRemove).toHaveBeenCalledWith("test-ctx", "f1");
+    expect(rows().map((r) => cellText(r, "Target"))).toEqual(["pods/other"]);
+    pending.resolve();
+    await waitFor(() => expect(mockListSaved).toHaveBeenCalledTimes(2));
+    expect(rows().map((r) => cellText(r, "Target"))).toEqual(["pods/other"]);
+  });
+
+  it("reports a failed action", async () => {
+    mockConnectSaved.mockRejectedValueOnce(new Error("local port 8080 is not available"));
+    await renderRows([saved("f1", {enabled: false})]);
+
+    await fireEvent.click(screen.getByTitle("Start"));
+
+    await waitFor(() => expect(notificationStore.error).toHaveBeenCalledWith("Failed to start port forward", expect.stringContaining("8080")));
+  });
+
+  it("row actions are labelled buttons reachable by keyboard", async () => {
+    await renderRows([saved("f1")], [live("f1", "active")]);
+    for (const name of ["Stop", "Copy URL", "Remove"]) {
+      const button = screen.getByRole("button", {name});
+      expect(button.getAttribute("type")).toBe("button");
+      expect(button.tabIndex).toBe(0);
+    }
   });
 
   it("sizes the actions column to fit the row with the most buttons", async () => {
-    mockListSaved.mockResolvedValue([saved("gone"), saved("off", {enabled: false, targetName: "db"})]);
-    mockListForwards.mockResolvedValue([live("gone", "target-gone")]);
-    await renderPage();
+    await renderRows([saved("gone"), saved("off", {enabled: false, targetName: "db"})], [live("gone", "target-gone")]);
 
-    const cell = (await screen.findByTitle("Retry")).parentElement as HTMLElement;
+    const cell = screen.getByTitle("Retry").parentElement as HTMLElement;
     const buttons = Array.from(cell.querySelectorAll("button"));
     expect(buttons.map((b) => b.title)).toEqual(["Retry", "Stop", "Copy URL", "Remove"]);
     // The width below assumes p-1 icon buttons with 13px icons, gap-1 apart.
@@ -310,28 +345,76 @@ describe("PortForwardPage", () => {
     expect(lastTrackPx(gridTemplate(cell.parentElement as HTMLElement))).toBeGreaterThanOrEqual(needed);
   });
 
-  it("Remove deletes the saved forward and drops the row", async () => {
-    mockListSaved.mockResolvedValue([saved("f1")]);
-    mockListForwards.mockResolvedValue([live("f1", "active")]);
-    await renderPage();
-    await screen.findByText("Active");
+  it("sorts by a column, numbers numerically", async () => {
+    await renderRows([
+      saved("a", {targetName: "a", localPort: 9000}),
+      saved("b", {targetName: "b", localPort: 80}),
+      saved("c", {targetName: "c", localPort: 1234}),
+    ]);
+    const header = document.querySelector<HTMLElement>("[data-header-col='Local Port'] [role='button']")!;
 
-    mockListSaved.mockResolvedValue([]);
-    mockListForwards.mockResolvedValue([]);
-    await fireEvent.click(screen.getByTitle("Remove"));
+    await fireEvent.click(header);
+    expect(rows().map((r) => cellText(r, "Local Port"))).toEqual(["80", "1234", "9000"]);
 
-    expect(mockRemove).toHaveBeenCalledWith("test-ctx", "f1");
-    await waitFor(() => expect(screen.queryByText("Active")).toBeNull());
+    await fireEvent.click(header);
+    expect(rows().map((r) => cellText(r, "Local Port"))).toEqual(["9000", "1234", "80"]);
   });
 
-  it("reports a failed action", async () => {
-    mockListSaved.mockResolvedValue([saved("f1", {enabled: false})]);
-    mockConnectSaved.mockRejectedValueOnce(new Error("local port 8080 is not available"));
-    await renderPage();
+  it("refreshes on the context's updated event", async () => {
+    await renderRows([saved("f1", {enabled: false})]);
+    mockListSaved.mockResolvedValue([saved("f1", {enabled: false}), saved("f2", {targetName: "new", enabled: false})]);
 
-    await fireEvent.click(await screen.findByTitle("Start"));
+    emitUpdated();
 
-    await waitFor(() => expect(notificationStore.error).toHaveBeenCalledWith("Failed to start port forward", expect.stringContaining("8080")));
+    await waitFor(() => expect(rows().length).toBe(2));
+  });
+
+  it("picks up live state pushed through the store", async () => {
+    const [row] = await renderRows([saved("f1")], [live("f1", "connecting")]);
+    expect(cellText(row, "Status")).toBe("Connecting");
+    mockListForwards.mockResolvedValue([live("f1", "active")]);
+
+    emitUpdated();
+
+    await waitFor(() => expect(cellText(rows()[0], "Status")).toBe("Active"));
+  });
+
+  it("refreshes when the window becomes visible again", async () => {
+    await renderRows([saved("f1")]);
+    expect(mockListSaved).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await waitFor(() => expect(mockListSaved).toHaveBeenCalledTimes(2));
+  });
+
+  it("serialises a burst of refreshes into one follow-up", async () => {
+    const first = deferred<unknown[]>();
+    mockListSaved.mockReturnValueOnce(first.promise).mockResolvedValue([saved("f1"), saved("f2")]);
+    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+    await waitFor(() => expect(mockListSaved).toHaveBeenCalledTimes(1));
+
+    emitUpdated();
+    emitUpdated();
+    emitUpdated();
+    expect(mockListSaved).toHaveBeenCalledTimes(1);
+
+    first.resolve([saved("f1")]);
+    await waitFor(() => expect(rows().length).toBe(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockListSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a loading skeleton, then the empty state", async () => {
+    const first = deferred<unknown[]>();
+    mockListSaved.mockReturnValueOnce(first.promise);
+    render(PortForwardPage, {props: {params: {ctx: "test-ctx"}}});
+
+    await waitFor(() => expect(document.querySelector(".animate-pulse")).not.toBeNull());
+
+    first.resolve([]);
+    await waitFor(() => expect(screen.getByText("No resources found")).toBeTruthy());
+    expect(document.querySelector(".animate-pulse")).toBeNull();
   });
 
   it("New Port Forward button opens dialog", async () => {

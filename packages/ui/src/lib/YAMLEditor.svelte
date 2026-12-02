@@ -38,7 +38,8 @@
     namespace: string
     name: string
     kind?: string
-    onSave?: (ctx: string, gvr: string, ns: string, parsed: Record<string, any>) => Promise<Record<string, any> | null>
+    /** base is the object the edited text derives from, so the host can refuse one it must not write back. */
+    onSave?: (ctx: string, gvr: string, ns: string, parsed: Record<string, any>, base: Record<string, any>) => Promise<Record<string, any> | null>
     onGetResource?: (ctx: string, gvr: string, ns: string, name: string) => Promise<Record<string, any> | null>
     onGetSchema?: (ctx: string, gvr: string, kind: string) => Promise<Record<string, any>>
     onNotify?: (msg: string, type: 'info' | 'success' | 'error') => void
@@ -207,7 +208,7 @@
     try {
       const yamlText = view.state.doc.toString()
       const parsed = parse(yamlText) as Record<string, any>
-      const result = await onSave?.(ctxName, gvr, namespace, parsed)
+      const result = await onSave?.(ctxName, gvr, namespace, parsed, current)
       if (result) {
         current = result
         onupdate?.(result)

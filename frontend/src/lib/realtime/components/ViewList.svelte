@@ -13,6 +13,7 @@
   import type {MetricResult} from "$lib/components/charts/types";
   import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
+  import {descriptorRegistry} from "$lib/registry/index";
   import {rowActionsTrack} from "$lib/components/rowActions";
   import type {Suggestion} from "$lib/search/autocomplete";
   import type {SearchTerm} from "$lib/search/parser";
@@ -25,6 +26,7 @@
   import {type ExportFormat, exportView} from "$lib/utils/download";
   import type {Post} from "../bulk";
   import type {ControllerCell} from "../cells";
+  import {markCached} from "../cache-marks";
   import type {RealtimeClient, Scheduler} from "../client";
   import {contextClient} from "../index";
   import type {RowPreview} from "../row-preview";
@@ -301,14 +303,24 @@
       }
       if (obj.fidelity === ObjectFidelity.METADATA) {
         // Only its metadata is cached (a metadata-first load); this one action reads the whole object.
-        const whole = (await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
-        if (!whole) {
-          notificationStore.push(`${row.name} is no longer available`, "error");
-          return undefined;
-        }
-        return whole;
+        return await readObject(row);
       }
-      return JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject;
+      return markCached(JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject);
+    } catch (e) {
+      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      return undefined;
+    }
+  }
+
+  /** The object as the API server has it, for YAML: the cache's copy has Secret values and binaryData blanked. */
+  async function readObject(row: Row): Promise<K8sObject | undefined> {
+    try {
+      const whole = (await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
+      if (!whole) {
+        notificationStore.push(`${row.name} is no longer available`, "error");
+        return undefined;
+      }
+      return whole;
     } catch (e) {
       notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
       return undefined;
@@ -330,8 +342,20 @@
     };
   }
 
+  // menuRow derives from ctxMenu, so a menu action reads its row before closing the menu.
+  function fromMenu(action: (row: Row, e: MouseEvent) => void): (e: MouseEvent) => void {
+    return (e) => {
+      const row = ctxMenu?.row;
+      ctxMenu = null;
+      if (row) {
+        action(row, e);
+      }
+    };
+  }
+
   async function openPanel(row: Row, kind: "yaml" | "logs" | "aggregate-logs" | "terminal", container?: string) {
-    const obj = await fetchObject(row);
+    // The YAML tab reads the object itself (LiveYamlEditor), so it carries no copy of it.
+    const obj = kind === "yaml" ? {kind: descriptorRegistry.get(gvr).kind ?? "", metadata: {name: row.name, namespace: row.namespace, uid: row.uid}} : await fetchObject(row);
     if (!obj) {
       return;
     }
@@ -643,15 +667,15 @@
       type="button"
       role="menuitem"
       class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
-      onclick={async () => { ctxMenu = null; const obj = await fetchObject(menuRow); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } }}
+      onclick={fromMenu(async (row) => { const obj = await readObject(row); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } })}
     >Copy YAML</button>
-    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "yaml") }}>View YAML</button>
+    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "yaml"))}>View YAML</button>
     {#if canViewLogs}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, isPod ? "logs" : "aggregate-logs") }}>View logs</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, isPod ? "logs" : "aggregate-logs"))}>View logs</button>
     {/if}
     {#if canOpenTerminal}
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "terminal") }}>Open terminal</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
     {/if}
     <PluginMenuItems
       {gvr}
@@ -666,12 +690,12 @@
         type="button"
         role="menuitem"
         class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
-        onclick={(e) => { ctxMenu = null; void volumeBrowserStore.spawn(contextName, menuRow.namespace, menuRow.name, {shiftHeld: e.shiftKey}) }}
+        onclick={fromMenu((row, e) => void volumeBrowserStore.spawn(contextName, row.namespace, row.name, {shiftHeld: e.shiftKey}))}
       >Browse Volume</button>
     {/if}
     {#if canMutate}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={() => { ctxMenu = null; requestDelete(menuRow) }}>Delete</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={fromMenu((row) => requestDelete(row))}>Delete</button>
     {/if}
   </div>
 {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {evalExpr} from "$lib/registry/index";
-  import {getFinalizers, LAST_APPLIED_ANNOTATION} from "$lib/kubernetes/metadata";
+  import {applyMetadataEdit, getFinalizers, LAST_APPLIED_ANNOTATION, type MetadataMaps} from "$lib/kubernetes/metadata";
   import type {DescriptorDef} from "$lib/registry/index";
   import {formatAge} from "$lib/utils/age";
   import {getControllerRef, type ControllerRef} from "$lib/utils/relationships";
@@ -11,7 +11,7 @@
   import OwnerChain from "./OwnerChain.svelte";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
-  import {UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {GetResource, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import PortForwardDialog from "$lib/components/PortForwardDialog.svelte";
   import ContainerSections from "./ContainerSections.svelte";
@@ -73,10 +73,28 @@
   let editLabels = $state<[string, string][]>([]);
   let editAnnotations = $state<[string, string][]>([]);
 
+  // Live: what the edit started from, applied as a delta onto the object read with GetResource.
+  let editBefore: MetadataMaps = {labels: {}, annotations: {}};
+
   function startEdit() {
     editLabels = Object.entries(obj.metadata?.labels ?? {}).map(([k, v]) => [k, String(v)]);
     editAnnotations = Object.entries(obj.metadata?.annotations ?? {}).map(([k, v]) => [k, String(v)]);
+    editBefore = {labels: Object.fromEntries(editLabels), annotations: Object.fromEntries(editAnnotations)};
     editingLabels = true;
+  }
+
+  // The live object is the cache's copy (Secret values blanked, last-applied
+  // dropped) and the save is a full replace, so it starts from the API server's.
+  async function saveLiveLabels() {
+    const fresh = (await GetResource(ctxName, gvr, namespace, name)) as Record<string, KubernetesResource> | null;
+    if (!fresh) {
+      throw new Error(`${name} was not found`);
+    }
+    const after = {
+      labels: Object.fromEntries(editLabels.filter(([k]) => k.trim())),
+      annotations: Object.fromEntries(editAnnotations.filter(([k]) => k.trim())),
+    };
+    await UpdateResource(ctxName, gvr, namespace, applyMetadataEdit(fresh, editBefore, after), fresh);
   }
 
   function cancelEdit() {
@@ -86,12 +104,16 @@
   async function saveLabels() {
     saving = true;
     try {
-      const updated = JSON.parse(JSON.stringify(obj));
-      updated.metadata.labels = Object.fromEntries(editLabels.filter(([k]) => k.trim()));
-      updated.metadata.annotations = Object.fromEntries(editAnnotations.filter(([k]) => k.trim()));
-      const result = await UpdateResource(ctxName, gvr, namespace, updated);
-      if (result) {
-        onupdate?.(result);
+      if (live) {
+        await saveLiveLabels();
+      } else {
+        const updated = JSON.parse(JSON.stringify(obj));
+        updated.metadata.labels = Object.fromEntries(editLabels.filter(([k]) => k.trim()));
+        updated.metadata.annotations = Object.fromEntries(editAnnotations.filter(([k]) => k.trim()));
+        const result = await UpdateResource(ctxName, gvr, namespace, updated, obj);
+        if (result) {
+          onupdate?.(result);
+        }
       }
       editingLabels = false;
       notificationStore.push("Labels and annotations saved.", "success");

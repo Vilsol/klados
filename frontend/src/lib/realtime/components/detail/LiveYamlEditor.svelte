@@ -1,0 +1,119 @@
+<script lang="ts">
+  // The YAML tab on the new engine (drawer, detail page, bottom panel, pop-out).
+  // It shows, edits, copies and saves the object read with GetResource, never
+  // the cache's copy it is handed: that one has Secret values and binaryData
+  // blanked and last-applied dropped, and a save is a full replace. The handed
+  // object only says when a newer version exists; the editor ignores updates
+  // while editing, where a 409 and its Refresh stay the mechanism.
+  import {untrack} from "svelte";
+  import {YAMLEditor} from "@klados/ui";
+  import {GetResource, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {shortcutStore} from "$lib/stores/shortcuts.svelte";
+  import {unwrapError} from "$lib/utils/async";
+  import {exportText} from "$lib/utils/download";
+
+  type Obj = Record<string, unknown> & {metadata?: {resourceVersion?: string}};
+
+  let {
+    obj,
+    ctxName,
+    gvr,
+    namespace,
+    name,
+    kind = "",
+  }: {obj?: Obj; ctxName: string; gvr: string; namespace: string; name: string; kind?: string} = $props();
+
+  let full = $state.raw<Obj | undefined>(undefined);
+  let failure = $state<string | undefined>(undefined);
+  let reading = false;
+  let readAgain = false;
+
+  const handedVersion = $derived(obj?.metadata?.resourceVersion ?? "");
+
+  async function read(): Promise<void> {
+    if (reading) {
+      readAgain = true;
+      return;
+    }
+    reading = true;
+    try {
+      const got = (await GetResource(ctxName, gvr, namespace, name)) as Obj | null;
+      if (got) {
+        full = got;
+        failure = undefined;
+      } else {
+        failure = `${name} was not found`;
+      }
+    } catch (e) {
+      failure = unwrapError(e, "The read failed");
+    } finally {
+      reading = false;
+    }
+    if (readAgain) {
+      readAgain = false;
+      if (full?.metadata?.resourceVersion !== handedVersion) {
+        await read();
+      }
+    }
+  }
+
+  $effect(() => {
+    const v = handedVersion;
+    untrack(() => {
+      if (!full || full.metadata?.resourceVersion !== v) {
+        void read();
+      }
+    });
+  });
+
+  async function save(c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) {
+    const result = (await UpdateResource(c, g, ns, parsed, base)) as Obj | null;
+    if (result) {
+      full = result;
+    }
+    return result;
+  }
+</script>
+
+{#if full}
+  <div class="flex flex-col h-full">
+    {#if failure}
+      <div role="status" class="shrink-0 px-3 py-1 text-xs border-b border-border text-destructive" data-yaml-error>
+        Could not read the latest version: {failure}
+      </div>
+    {/if}
+    <div class="flex-1 overflow-hidden">
+      <YAMLEditor
+        obj={full}
+        {ctxName}
+        {gvr}
+        {namespace}
+        {name}
+        {kind}
+        onSave={save}
+        onGetResource={(c: string, g: string, ns: string, n: string) => GetResource(c, g, ns, n)}
+        onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
+        onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
+        onExport={exportText}
+        onNotify={(msg: string, type: "info" | "success" | "error") => {
+          if (type === "success") {
+            notificationStore.success(msg);
+          } else if (type === "error") {
+            notificationStore.error(unwrapError(msg));
+          } else {
+            notificationStore.push(msg, type);
+          }
+        }}
+      />
+    </div>
+  </div>
+{:else if failure}
+  <div class="p-4 flex flex-col items-start gap-2 text-sm" data-yaml-error>
+    <span class="text-destructive">Could not read {name} from the cluster: {failure}</span>
+    <button type="button" onclick={() => read()} class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors">Retry</button>
+  </div>
+{:else}
+  <div class="p-4 text-sm text-muted" data-yaml-loading>Reading {name} from the cluster…</div>
+{/if}
