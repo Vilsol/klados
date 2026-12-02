@@ -103,10 +103,10 @@ func TestFakeClusterStateDirIsKeptAndKeepsTheSetting(t *testing.T) {
 		return cfg.NewListEngine()
 	}
 
-	testza.AssertFalse(t, run())
+	testza.AssertTrue(t, run())
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, cfg.SetNewListEngine(true))
-	testza.AssertTrue(t, run())
+	testza.AssertNoError(t, cfg.SetNewListEngine(false))
+	testza.AssertFalse(t, run())
 	testza.AssertFileExists(t, filepath.Join(dir, "kubeconfig"))
 }
