@@ -2,6 +2,8 @@
 
 **Status (2026-12-02): approved by the owner, "all as recommended".** That covers the four stages, every recommendation in section 5 (decisions 1 to 13, including the section 18 questions 8, 9, 10 and 12 of `docs/REALTIME_REDESIGN.md`) and option (a) for CRD columns (task A0: the server derives descriptors from discovery, one per GVR, the first connected context's printer columns win). B1 (YAML edits saving the stripped cached object) is being fixed ahead of stage A as an urgent data-loss fix, so tasks A1 and A2 start after it merges and no longer carry item (1). Stage D starts only after the owner's soak and an explicit go.
 
+**B1 done (2026-12-02):** the new list engine is the default. `experimental.newListEngine` is a `*bool`: absent or `true` loads as on, `false` as off. Settings stores off as `false` and on by removing the field (on is the default, so a config that turned it back on is the same as one that never touched it, and stage D has nothing to clean up); `GetConfig` always sends the resolved boolean, and the frontend also counts a missing field as on. The localStorage mirror is `"0"`/`"1"`, missing meaning on. The badge is gone from the list and event stream headers; the list roots carry `data-list-engine="realtime"` or `"classic"`, which the browser checks wait for. The fake cluster no longer forces the setting. The soak can start.
+
 Branch read: `audit/wave-15` at `fc41f21`. Everything below comes from reading the code at that commit; nothing was built or run. Where a claim is "by reading" and has not been reproduced, it says so. Section numbers (§) refer to `docs/REALTIME_REDESIGN.md`.
 
 Short version:
