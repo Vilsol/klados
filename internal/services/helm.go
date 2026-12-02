@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
@@ -113,9 +114,16 @@ func (s *HelmService) OnClusterConnected(ctx context.Context, contextName string
 	if err != nil {
 		return
 	}
+	// Metadata-only: a full list would download a release payload just to
+	// learn whether one exists.
+	client, err := metadata.NewForConfig(conn.Config)
+	if err != nil {
+		slox.Debug(s.ctx, "helm: probe failed", "context", contextName, "error", err)
+		return
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	list, err := conn.Clientset.CoreV1().Secrets("").List(probeCtx, metav1.ListOptions{
+	list, err := client.Resource(corev1.SchemeGroupVersion.WithResource("secrets")).List(probeCtx, metav1.ListOptions{
 		FieldSelector: "type=" + helm.ReleaseSecretType,
 		Limit:         1,
 	})

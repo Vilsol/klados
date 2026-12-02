@@ -2,8 +2,14 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,7 +18,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -141,26 +149,112 @@ func TestHelmService_ForceDelete_RBACDenied(t *testing.T) {
 	testza.AssertNotNil(t, err)
 }
 
-func TestHelmService_OnClusterConnected_NoReleases(t *testing.T) {
-	client := fake.NewSimpleClientset()
-	svc := newHelmTestService(t, "ctx1", client)
-
-	svc.OnClusterConnected(context.Background(), "ctx1")
-	testza.AssertFalse(t, svc.HasReleases("ctx1"))
+// probeServer is a fake API server for the Helm release probe. It fails the
+// test when the probe asks for anything but release metadata, since a full
+// Secret list would carry release payloads.
+type probeServer struct {
+	t              *testing.T
+	releases       int
+	fail           bool
+	ignoreMetadata bool
+	requests       atomic.Int32
 }
 
-func TestHelmService_OnClusterConnected_WithReleases(t *testing.T) {
-	helmSecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "sh.helm.release.v1.myrel.v1", Namespace: "ns1"},
-		Type:       corev1.SecretType("helm.sh/release.v1"),
+func (p *probeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.requests.Add(1)
+	if r.URL.Path != "/api/v1/secrets" {
+		p.t.Errorf("unexpected probe path %q", r.URL.Path)
+		http.NotFound(w, r)
+		return
 	}
-	client := fake.NewSimpleClientset(helmSecret)
-	// The fake clientset doesn't natively filter by FieldSelector("type=..."),
-	// so any release-typed secret returned is considered a probe hit.
-	svc := newHelmTestService(t, "ctx1", client)
+	q := r.URL.Query()
+	if got := q.Get("fieldSelector"); got != "type=helm.sh/release.v1" {
+		p.t.Errorf("fieldSelector = %q", got)
+	}
+	if got := q.Get("limit"); got != "1" {
+		p.t.Errorf("limit = %q", got)
+	}
+	if !strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadataList") {
+		p.t.Errorf("probe did not ask for metadata, Accept = %q", r.Header.Get("Accept"))
+		http.Error(w, "full secrets refused", http.StatusNotAcceptable)
+		return
+	}
+	if p.fail {
+		http.Error(w, "boom", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if p.ignoreMetadata {
+		list := corev1.SecretList{TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"}, Items: []corev1.Secret{}}
+		for i := range p.releases {
+			list.Items = append(list.Items, corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("sh.helm.release.v1.rel%d.v1", i), Namespace: "ns1"},
+				Type:       "helm.sh/release.v1",
+				Data:       map[string][]byte{"release": []byte("payload")},
+			})
+		}
+		_ = json.NewEncoder(w).Encode(list)
+		return
+	}
+	list := metav1.PartialObjectMetadataList{
+		TypeMeta: metav1.TypeMeta{Kind: "PartialObjectMetadataList", APIVersion: "meta.k8s.io/v1"},
+		Items:    []metav1.PartialObjectMetadata{},
+	}
+	for i := range p.releases {
+		list.Items = append(list.Items, metav1.PartialObjectMetadata{
+			TypeMeta:   metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: "meta.k8s.io/v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("sh.helm.release.v1.rel%d.v1", i), Namespace: "ns1"},
+		})
+	}
+	w.Header().Set("Content-Type", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
+	_ = json.NewEncoder(w).Encode(list)
+}
 
-	svc.OnClusterConnected(context.Background(), "ctx1")
-	testza.AssertTrue(t, svc.HasReleases("ctx1"))
+func newProbeTestService(t *testing.T, p *probeServer) *HelmService {
+	t.Helper()
+	srv := httptest.NewServer(p)
+	t.Cleanup(srv.Close)
+	cfg := &rest.Config{Host: srv.URL}
+	clientset, err := kubernetes.NewForConfig(cfg)
+	testza.AssertNoError(t, err)
+	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
+	mgr.SetConnectionForTest("ctx1", &cluster.Connection{
+		KubeContext: cluster.KubeContext{Name: "ctx1", Status: cluster.StatusConnected},
+		Config:      cfg,
+		Clientset:   clientset,
+	})
+	return &HelmService{ctx: context.Background(), cluster: mgr, available: make(map[string]bool)}
+}
+
+func TestHelmService_OnClusterConnected_Probe(t *testing.T) {
+	cases := []struct {
+		name       string
+		probe      *probeServer
+		wantProbed bool
+		want       bool
+	}{
+		{name: "release exists", probe: &probeServer{releases: 1}, wantProbed: true, want: true},
+		{name: "no releases", probe: &probeServer{}, wantProbed: true, want: false},
+		{name: "server error", probe: &probeServer{releases: 1, fail: true}, wantProbed: false},
+		{name: "metadata ignored, release exists", probe: &probeServer{releases: 1, ignoreMetadata: true}, wantProbed: true, want: true},
+		{name: "metadata ignored, no releases", probe: &probeServer{ignoreMetadata: true}, wantProbed: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.probe
+			p.t = t
+			svc := newProbeTestService(t, p)
+
+			svc.OnClusterConnected(context.Background(), "ctx1")
+
+			testza.AssertEqual(t, int32(1), p.requests.Load())
+			svc.mu.RLock()
+			got, probed := svc.available["ctx1"]
+			svc.mu.RUnlock()
+			testza.AssertEqual(t, tc.wantProbed, probed)
+			testza.AssertEqual(t, tc.want, got)
+		})
+	}
 }
 
 func TestHelmService_CleanupTestPods(t *testing.T) {
