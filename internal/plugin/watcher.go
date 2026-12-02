@@ -19,6 +19,7 @@ type PluginWatcher struct {
 	onReload  func(name string)
 	dirs      map[string]string // pluginDir → pluginName
 	debounces map[string]*time.Timer
+	stopped   bool
 	mu        deadlock.Mutex
 	ctx       context.Context
 	done      chan struct{}
@@ -79,8 +80,15 @@ func (w *PluginWatcher) Start() {
 	go w.loop()
 }
 
-// Stop shuts down the watcher.
+// Stop shuts down the watcher and cancels pending reloads.
 func (w *PluginWatcher) Stop() {
+	w.mu.Lock()
+	w.stopped = true
+	for name, t := range w.debounces {
+		t.Stop()
+		delete(w.debounces, name)
+	}
+	w.mu.Unlock()
 	close(w.done)
 	_ = w.watcher.Close()
 }
@@ -126,13 +134,27 @@ func (w *PluginWatcher) handleEvent(event fsnotify.Event) {
 	slox.Debug(w.ctx, "plugin file changed, scheduling reload", "plugin", name, "file", event.Name, "op", event.Op)
 
 	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
 	if t, exists := w.debounces[name]; exists {
 		t.Stop()
 	}
-	w.debounces[name] = time.AfterFunc(200*time.Millisecond, func() {
-		w.onReload(name)
+	var timer *time.Timer
+	timer = time.AfterFunc(200*time.Millisecond, func() {
+		w.mu.Lock()
+		// A timer that fired while Stop or a newer event held the lock is stale.
+		current := !w.stopped && w.debounces[name] == timer
+		if current {
+			delete(w.debounces, name)
+		}
+		w.mu.Unlock()
+		if current {
+			w.onReload(name)
+		}
 	})
-	w.mu.Unlock()
+	w.debounces[name] = timer
 }
 
 func (w *PluginWatcher) pluginForPath(path string) (string, bool) {

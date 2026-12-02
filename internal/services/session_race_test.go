@@ -12,6 +12,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 func TestSession_ReadersRaceWriters(t *testing.T) {
@@ -20,8 +21,7 @@ func TestSession_ReadersRaceWriters(t *testing.T) {
 	xdg.Reload()
 	t.Cleanup(xdg.Reload)
 
-	sess, err := session.Load()
-	testza.AssertNoError(t, err)
+	sess := sessiontest.Load(t)
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 	appSvc := &AppService{clusterMgr: mgr, session: sess, ctx: context.Background()}
@@ -60,7 +60,8 @@ func TestSession_ReadersRaceWriters(t *testing.T) {
 }
 
 func TestSession_GetSessionReturnsCopy(t *testing.T) {
-	sess := &session.Session{ActiveNamespaces: map[string]string{"a": "default"}}
+	sess := sessiontest.New(t)
+	sess.Update(func(s *session.Session) { s.ActiveNamespaces["a"] = "default" })
 	appSvc := &AppService{session: sess}
 
 	snap, err := appSvc.GetSession()

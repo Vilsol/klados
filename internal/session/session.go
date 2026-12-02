@@ -25,9 +25,12 @@ type Session struct {
 	SidebarWidth      int               `json:"sidebarWidth,omitempty"`
 	Window            WindowState       `json:"window"`
 
-	mu       deadlock.Mutex
+	mu deadlock.Mutex
+	// path is set only by Load; a Session built any other way lives in memory
+	// and Save writes nothing.
 	path     string
 	debounce *time.Timer
+	closed   bool
 }
 
 type TabState struct {
@@ -98,13 +101,22 @@ func (s *Session) Save() error {
 	return s.saveLocked()
 }
 
+// Close stops the debounced save and writes the current state. Changes made
+// after Close are saved immediately instead of being debounced.
+func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	if s.debounce != nil {
+		s.debounce.Stop()
+		s.debounce = nil
+	}
+	return s.saveLocked()
+}
+
 func (s *Session) saveLocked() error {
 	if s.path == "" {
-		p, err := sessionPath()
-		if err != nil {
-			return err
-		}
-		s.path = p
+		return nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
@@ -157,12 +169,23 @@ func (s *Session) Snapshot() (*Snapshot, error) {
 }
 
 func (s *Session) saveDebouncedLocked() {
+	if s.closed {
+		_ = s.saveLocked()
+		return
+	}
 	if s.debounce != nil {
 		s.debounce.Stop()
 	}
 
-	s.debounce = time.AfterFunc(500*time.Millisecond, func() {
-		slox.Debug(context.Background(), "session debounced save triggered")
-		_ = s.Save()
-	})
+	s.debounce = time.AfterFunc(500*time.Millisecond, s.debouncedSave)
+}
+
+func (s *Session) debouncedSave() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	slox.Debug(context.Background(), "session debounced save triggered")
+	_ = s.saveLocked()
 }

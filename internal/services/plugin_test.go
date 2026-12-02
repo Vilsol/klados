@@ -43,6 +43,9 @@ func newTestPluginService(t *testing.T) (*PluginService, *config.Config) {
 
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	// Plugin storage lives under XDG_DATA_HOME whatever pluginsDir is, and a
+	// leftover plugin dir there shows up in a later test's plugin list.
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	xdg.Reload()
 	t.Cleanup(func() { xdg.Reload() })
 

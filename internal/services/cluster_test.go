@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 	"github.com/adrg/xdg"
 )
 
@@ -52,10 +53,7 @@ func setupClusterService(t *testing.T) (*ClusterService, *session.Session) {
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 
-	sess := &session.Session{
-		ConnectedClusters: []string{},
-		ActiveNamespaces:  map[string]string{},
-	}
+	sess := sessiontest.New(t)
 
 	appSvc := &AppService{clusterMgr: mgr}
 	svc := &ClusterService{
@@ -148,10 +146,7 @@ func setupClusterServiceWithConfig(t *testing.T) (*ClusterService, *config.Confi
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 
-	sess := &session.Session{
-		ConnectedClusters: []string{},
-		ActiveNamespaces:  map[string]string{},
-	}
+	sess := sessiontest.New(t)
 
 	cfg := config.DefaultConfig()
 	appSvc := &AppService{clusterMgr: mgr, config: cfg}
