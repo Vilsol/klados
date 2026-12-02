@@ -1,0 +1,1523 @@
+{
+  "generatedBy": "frontend/src/lib/registry/__tests__/generator.golden.test.ts; regenerate with `mise run generate:crd-golden`",
+  "cases": [
+    {
+      "name": "cert-manager certificate",
+      "input": {
+        "gvr": "cert-manager.io.v1.certificates",
+        "kind": "Certificate",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": true
+        },
+        "printerColumns": [
+          {
+            "name": "Ready",
+            "type": "string",
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+            "priority": 0
+          },
+          {
+            "name": "Secret",
+            "type": "string",
+            "jsonPath": ".spec.secretName",
+            "priority": 0
+          },
+          {
+            "name": "Issuer",
+            "type": "string",
+            "jsonPath": ".spec.issuerRef.name",
+            "priority": 1
+          },
+          {
+            "name": "Status",
+            "type": "string",
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].message",
+            "priority": 1
+          },
+          {
+            "name": "Age",
+            "type": "date",
+            "jsonPath": ".metadata.creationTimestamp",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "cert-manager.io",
+        "version": "v1",
+        "resource": "certificates",
+        "kind": "Certificate",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Secret",
+            "name": "Secret",
+            "expr": "spec.secretName",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Issuer",
+            "name": "Issuer",
+            "expr": "spec.issuerRef.name",
+            "renderType": "text",
+            "hidden": true
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift",
+          "status"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Secret",
+        "Issuer",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "every printer column type",
+      "input": {
+        "gvr": "example.com.v1.widgets",
+        "kind": "Widget",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "Count",
+            "type": "integer",
+            "jsonPath": ".status.count",
+            "priority": 0
+          },
+          {
+            "name": "Ratio",
+            "type": "number",
+            "jsonPath": ".status.ratio",
+            "priority": 0
+          },
+          {
+            "name": "Enabled",
+            "type": "boolean",
+            "jsonPath": ".spec.enabled",
+            "priority": 0
+          },
+          {
+            "name": "Started",
+            "type": "date",
+            "jsonPath": ".status.startTime",
+            "priority": 0
+          },
+          {
+            "name": "Text",
+            "type": "string",
+            "jsonPath": ".spec.text",
+            "priority": 0
+          },
+          {
+            "name": "Odd",
+            "type": "gibberish",
+            "jsonPath": ".spec.odd",
+            "priority": 0
+          },
+          {
+            "name": "Hidden",
+            "type": "integer",
+            "jsonPath": ".spec.hidden",
+            "priority": 2
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "widgets",
+        "kind": "Widget",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Count",
+            "name": "Count",
+            "expr": "status.count",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Ratio",
+            "name": "Ratio",
+            "expr": "status.ratio",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Enabled",
+            "name": "Enabled",
+            "expr": "spec.enabled",
+            "renderType": "badge",
+            "hidden": false
+          },
+          {
+            "id": "Started",
+            "name": "Started",
+            "expr": "status.startTime",
+            "renderType": "age",
+            "hidden": false
+          },
+          {
+            "id": "Text",
+            "name": "Text",
+            "expr": "spec.text",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Odd",
+            "name": "Odd",
+            "expr": "spec.odd",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Hidden",
+            "name": "Hidden",
+            "expr": "spec.hidden",
+            "renderType": "text",
+            "hidden": true
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Count",
+        "Ratio",
+        "Enabled",
+        "Controlled By",
+        "Started",
+        "Text",
+        "Odd",
+        "Hidden",
+        "Age"
+      ],
+      "defaultSort": "Started"
+    },
+    {
+      "name": "jsonpath shapes",
+      "input": {
+        "gvr": "example.com.v1alpha1.gadgets",
+        "kind": "Gadget",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "Dollar",
+            "type": "string",
+            "jsonPath": "$.spec.dollar",
+            "priority": 0
+          },
+          {
+            "name": "NoDot",
+            "type": "string",
+            "jsonPath": "spec.noDot",
+            "priority": 0
+          },
+          {
+            "name": "Deep",
+            "type": "string",
+            "jsonPath": ".status.loadBalancer.ingress",
+            "priority": 0
+          },
+          {
+            "name": "Index",
+            "type": "string",
+            "jsonPath": ".status.conditions[0].type",
+            "priority": 0
+          },
+          {
+            "name": "Wildcard",
+            "type": "string",
+            "jsonPath": ".spec.items[*].name",
+            "priority": 0
+          },
+          {
+            "name": "Filter",
+            "type": "string",
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+            "priority": 0
+          },
+          {
+            "name": "Quoted",
+            "type": "string",
+            "jsonPath": ".metadata.labels['app.kubernetes.io/name']",
+            "priority": 0
+          },
+          {
+            "name": "Escaped",
+            "type": "string",
+            "jsonPath": ".metadata.labels.app\\.kubernetes\\.io/name",
+            "priority": 0
+          },
+          {
+            "name": "Hyphen",
+            "type": "string",
+            "jsonPath": ".status.last-seen",
+            "priority": 0
+          },
+          {
+            "name": "Braces",
+            "type": "string",
+            "jsonPath": "{.spec.braced}",
+            "priority": 0
+          },
+          {
+            "name": "Empty",
+            "type": "string",
+            "jsonPath": "",
+            "priority": 0
+          },
+          {
+            "name": "Root",
+            "type": "string",
+            "jsonPath": ".",
+            "priority": 0
+          },
+          {
+            "name": "Comprehension",
+            "type": "integer",
+            "jsonPath": ".spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1alpha1",
+        "resource": "gadgets",
+        "kind": "Gadget",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Dollar",
+            "name": "Dollar",
+            "expr": "spec.dollar",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "NoDot",
+            "name": "NoDot",
+            "expr": "spec.noDot",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Deep",
+            "name": "Deep",
+            "expr": "status.loadBalancer.ingress",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Escaped",
+            "name": "Escaped",
+            "expr": "metadata.labels.app\\.kubernetes\\.io/name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Hyphen",
+            "name": "Hyphen",
+            "expr": "status.last-seen",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Braces",
+            "name": "Braces",
+            "expr": "{.spec.braced}",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Comprehension",
+            "name": "Comprehension",
+            "expr": "spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Dollar",
+        "NoDot",
+        "Deep",
+        "Escaped",
+        "Hyphen",
+        "Braces",
+        "Comprehension",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "missing printer column fields",
+      "input": {
+        "gvr": "example.com.v1.sparse",
+        "kind": "Sparse",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "NoType",
+            "jsonPath": ".spec.a"
+          },
+          {
+            "name": "NoPath"
+          },
+          {
+            "name": "NoPriority",
+            "type": "integer",
+            "jsonPath": ".spec.b"
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "sparse",
+        "kind": "Sparse",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "NoType",
+            "name": "NoType",
+            "expr": "spec.a",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "NoPriority",
+            "name": "NoPriority",
+            "expr": "spec.b",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "NoType",
+        "NoPriority",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "duplicate and reserved names",
+      "input": {
+        "gvr": "example.com.v1.dups",
+        "kind": "Dup",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "Name",
+            "type": "string",
+            "jsonPath": ".spec.name",
+            "priority": 0
+          },
+          {
+            "name": "Namespace",
+            "type": "string",
+            "jsonPath": ".spec.namespace",
+            "priority": 0
+          },
+          {
+            "name": "Size",
+            "type": "integer",
+            "jsonPath": ".spec.size",
+            "priority": 0
+          },
+          {
+            "name": "Size",
+            "type": "integer",
+            "jsonPath": ".spec.otherSize",
+            "priority": 0
+          },
+          {
+            "name": "Age",
+            "type": "date",
+            "jsonPath": ".status.age",
+            "priority": 0
+          },
+          {
+            "name": "Unknown",
+            "type": "string",
+            "jsonPath": ".spec.unknown[0]",
+            "priority": 0
+          },
+          {
+            "name": "Unknown",
+            "type": "string",
+            "jsonPath": ".spec.unknown",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "dups",
+        "kind": "Dup",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Size",
+            "name": "Size",
+            "expr": "spec.size",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Unknown",
+            "name": "Unknown",
+            "expr": "spec.unknown",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Size",
+        "Unknown",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "cluster-scoped without printer columns",
+      "input": {
+        "gvr": "example.com.v1.clusterwidgets",
+        "kind": "ClusterWidget",
+        "namespaced": false,
+        "subresources": {
+          "scale": false,
+          "status": false
+        }
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "clusterwidgets",
+        "kind": "ClusterWidget",
+        "clusterScoped": true,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "cluster-scoped date column before Age",
+      "input": {
+        "gvr": "example.com.v1beta1.clustergadgets",
+        "kind": "ClusterGadget",
+        "namespaced": false,
+        "subresources": {
+          "scale": false,
+          "status": true
+        },
+        "printerColumns": [
+          {
+            "name": "Last Seen",
+            "type": "date",
+            "jsonPath": ".status.lastSeen",
+            "priority": 0
+          },
+          {
+            "name": "Phase",
+            "type": "string",
+            "jsonPath": ".status.phase",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1beta1",
+        "resource": "clustergadgets",
+        "kind": "ClusterGadget",
+        "clusterScoped": true,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Last Seen",
+            "name": "Last Seen",
+            "expr": "status.lastSeen",
+            "renderType": "age",
+            "hidden": false
+          },
+          {
+            "id": "Phase",
+            "name": "Phase",
+            "expr": "status.phase",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift",
+          "status"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Controlled By",
+        "Last Seen",
+        "Phase",
+        "Age"
+      ],
+      "defaultSort": "Last Seen"
+    },
+    {
+      "name": "scale subresource with the default path",
+      "input": {
+        "gvr": "example.com.v1.scalers",
+        "kind": "Scaler",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": true
+        }
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "scalers",
+        "kind": "Scaler",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "spec.replicas",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift",
+          "status"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Replicas",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "scale subresource with a custom path",
+      "input": {
+        "gvr": "example.com.v1.sizers",
+        "kind": "Sizer",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": false
+        },
+        "scaleSpec": {
+          "specReplicasPath": ".spec.size",
+          "statusReplicasPath": ".status.size"
+        },
+        "printerColumns": [
+          {
+            "name": "Desired",
+            "type": "integer",
+            "jsonPath": ".spec.size",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "sizers",
+        "kind": "Sizer",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Desired",
+            "name": "Desired",
+            "expr": "spec.size",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "spec.size",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Desired",
+        "Replicas",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "scale subresource with an untranslatable path",
+      "input": {
+        "gvr": "example.com.v1.arrayscalers",
+        "kind": "ArrayScaler",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": false
+        },
+        "scaleSpec": {
+          "specReplicasPath": ".spec.shards[0].replicas",
+          "statusReplicasPath": ".status.replicas"
+        }
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "arrayscalers",
+        "kind": "ArrayScaler",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "scale subresource with an empty path",
+      "input": {
+        "gvr": "example.com.v1.emptyscalers",
+        "kind": "EmptyScaler",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": false
+        },
+        "scaleSpec": {
+          "specReplicasPath": "",
+          "statusReplicasPath": ""
+        }
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "emptyscalers",
+        "kind": "EmptyScaler",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "scale subresource with a Replicas printer column",
+      "input": {
+        "gvr": "example.com.v1.replicators",
+        "kind": "Replicator",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": false
+        },
+        "scaleSpec": {
+          "specReplicasPath": ".spec.replicas",
+          "statusReplicasPath": ".status.replicas"
+        },
+        "printerColumns": [
+          {
+            "name": "Replicas",
+            "type": "integer",
+            "jsonPath": ".status.readyReplicas",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "replicators",
+        "kind": "Replicator",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "status.readyReplicas",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Replicas",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "core group kind with scale",
+      "input": {
+        "gvr": "core.v1.replicationcontrollers",
+        "kind": "ReplicationController",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": true
+        }
+      },
+      "descriptor": {
+        "group": "core",
+        "version": "v1",
+        "resource": "replicationcontrollers",
+        "kind": "ReplicationController",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "spec.replicas",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift",
+          "status"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Replicas",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    }
+  ]
+}

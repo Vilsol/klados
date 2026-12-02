@@ -55,6 +55,12 @@ func (ri *RealtimeInfo) resource(context, gvr string) (APIResource, bool) {
 	return APIResource{}, false
 }
 
+// Resources is context's latest discovery result; the caller must not modify
+// it.
+func (ri *RealtimeInfo) Resources(context string) []APIResource {
+	return ri.m.resources(context)
+}
+
 func (ri *RealtimeInfo) Namespaced(context, gvr string) (bool, bool) {
 	if v, ok := ri.virtual[gvr]; ok {
 		return v.Namespaced, true
