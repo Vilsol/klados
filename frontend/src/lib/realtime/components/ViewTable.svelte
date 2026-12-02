@@ -5,7 +5,8 @@
   import type {Row} from "../../../gen/klados/v1/realtime_pb";
   import HeaderContextMenu from "$lib/components/HeaderContextMenu.svelte";
   import {measureColumnWidth} from "$lib/components/autofit";
-  import {MAX_SCROLL_PX, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import {MAX_SCROLL_PX, renderRange, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import {RowSlots} from "../row-slots";
   import type {ListSort, ViewStore} from "../view-store.svelte";
   import type {ViewColumn} from "../view-columns.svelte";
 
@@ -77,6 +78,8 @@
   let headerEl = $state<HTMLDivElement | undefined>();
   let viewport = $state(0);
   let virtualTop = $state(0);
+  // Whether the last move was upwards: the overscan goes on the side the list scrolls towards.
+  let scrolledBack = $state(false);
   let actualTop = $state(0);
   let pendingVirtual = $state<number | undefined>(undefined);
   let activeIndex = $state(0);
@@ -87,7 +90,16 @@
   const total = $derived(store.total);
   const layout = $derived(scrollLayout(total, rowHeight, viewport, scrollCap));
   const range = $derived(visibleRange(total, rowHeight, viewport, virtualTop));
-  const indices = $derived(Array.from({length: range.count}, (_, i) => range.first + i));
+  const viewportRows = $derived(Math.max(1, Math.ceil(viewport / rowHeight)));
+  const drawn = $derived(renderRange(range, total, viewportRows, store.maxWindowRows, scrolledBack));
+  // Keyed by slot, not index, so a scroll step rebinds row elements instead of rebuilding them.
+  const slots = new RowSlots();
+  const drawnRows = $derived(
+    slots.place(
+      Array.from({length: drawn.count}, (_, i) => drawn.first + i),
+      (i) => store.rowAt(i)?.uid ?? `#${i}`,
+    ),
+  );
   const status = $derived(store.shownStatus);
   const dimmed = $derived(store.stale);
 
@@ -108,10 +120,12 @@
       return activeIndex;
     }
     if (selectedRow) {
-      return indices.find((i) => {
+      for (let i = range.first; i < range.first + range.count; i++) {
         const row = store.rowAt(i);
-        return row !== undefined && selectedRow(row);
-      });
+        if (row !== undefined && selectedRow(row)) {
+          return i;
+        }
+      }
     }
     return undefined;
   }
@@ -152,12 +166,24 @@
     return () => clearTimeout(t);
   });
 
+  // A sticky cell per row makes every row its own compositing layer in WebKit;
+  // stick the pinned columns only while there is something to scroll past.
+  let stickyPinned = $state(false);
+
   function measure() {
     if (!scrollEl) {
       return;
     }
     viewport = Math.max(0, scrollEl.clientHeight - (headerEl?.offsetHeight ?? 0));
+    stickyPinned = scrollEl.scrollWidth > scrollEl.clientWidth;
   }
+
+  $effect(() => {
+    void pinnedGridCols;
+    void mainGridCols;
+    void store.body;
+    untrack(measure);
+  });
 
   onMount(() => {
     measure();
@@ -167,8 +193,18 @@
     const el = scrollEl;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
-    // The scrollbar keeps mapping the whole range.
+    return () => ro.disconnect();
+  });
+
+  // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
+  // The scrollbar keeps mapping the whole range. A non-passive listener routes every wheel event
+  // through the main thread before the page may scroll, so it is attached only while compressed.
+  const compressed = $derived(layout.scale !== 1);
+  $effect(() => {
+    const el = scrollEl;
+    if (!el || !compressed) {
+      return;
+    }
     const onWheel = (e: WheelEvent) => {
       if (layout.scale === 1 || e.ctrlKey || e.deltaY === 0) {
         return;
@@ -179,10 +215,7 @@
       el.scrollLeft += e.deltaX;
     };
     el.addEventListener("wheel", onWheel, {passive: false});
-    return () => {
-      ro.disconnect();
-      el.removeEventListener("wheel", onWheel);
-    };
+    return () => el.removeEventListener("wheel", onWheel);
   });
 
   onMount(() =>
@@ -192,8 +225,15 @@
     }),
   );
 
+  function setVirtualTop(v: number) {
+    if (v !== virtualTop) {
+      scrolledBack = v < virtualTop;
+    }
+    virtualTop = v;
+  }
+
   function applyVirtual(v: number) {
-    virtualTop = Math.min(layout.maxVirtual, Math.max(0, v));
+    setVirtualTop(Math.min(layout.maxVirtual, Math.max(0, v)));
     const el = scrollEl;
     if (!el) {
       return;
@@ -202,7 +242,7 @@
     actualTop = el.scrollTop;
     expectedActual = actualTop;
     if (layout.scale === 1) {
-      virtualTop = actualTop;
+      setVirtualTop(actualTop);
     }
     onoffset?.(virtualTop);
   }
@@ -255,7 +295,7 @@
 
   $effect(() => {
     if (viewport > 0) {
-      store.setViewport(range.first, Math.max(1, Math.ceil(viewport / rowHeight)));
+      store.setViewport(range.first, viewportRows);
     }
   });
 
@@ -266,9 +306,9 @@
     }
     const top = el.scrollTop;
     if (layout.scale === 1) {
-      virtualTop = top;
+      setVirtualTop(top);
     } else if (expectedActual === undefined || Math.abs(top - expectedActual) >= 1) {
-      virtualTop = toVirtual(layout, top);
+      setVirtualTop(toVirtual(layout, top));
     }
     expectedActual = undefined;
     actualTop = top;
@@ -334,7 +374,7 @@
     e.preventDefault();
   }
 
-  const activeRendered = $derived(activeIndex >= range.first && activeIndex < range.first + range.count);
+  const activeRendered = $derived(activeIndex >= drawn.first && activeIndex < drawn.first + drawn.count);
 
   // Header: same interactions as DataTable (sort, resize, drag to reorder, context menu).
   let resizing = $state<{id: string; startX: number; startWidth: number} | null>(null);
@@ -486,10 +526,10 @@
     aria-rowindex={index + 2}
     aria-busy="true"
     data-skeleton={index}
-    class="absolute top-0 left-0 min-w-full flex items-center border-b border-border/40"
-    style="transform: translateY({top}px); height: {rowHeight}px;"
+    class="absolute left-0 min-w-full flex items-center border-b border-border/40"
+    style="top: {top}px; height: {rowHeight}px;"
   >
-    <div class="grid sticky left-0 z-10 pl-2 h-full items-center bg-bg" style="grid-template-columns: {pinnedGridCols}">
+    <div class="grid {stickyPinned ? 'sticky left-0' : ''} z-10 pl-2 h-full items-center bg-bg" style="grid-template-columns: {pinnedGridCols}">
       {#each Array(prefixGridCols.length + pinnedColumns.length) as _, j}
         <div role="gridcell" class="px-1"><div class="h-3 rounded bg-surface-hover animate-pulse" style="width: {50 + ((index + j) % 4) * 10}%"></div></div>
       {/each}
@@ -588,7 +628,7 @@
         role="presentation"
       >
         <div class="absolute inset-0 flex pointer-events-none min-w-full z-20" aria-hidden="true">
-          <div class="grid sticky left-0 pl-2 h-full" style="grid-template-columns: {pinnedGridCols}">
+          <div class="grid {stickyPinned ? 'sticky left-0' : ''} pl-2 h-full" style="grid-template-columns: {pinnedGridCols}">
             {#each Array(prefixGridCols.length + pinnedColumns.length) as _}
               <div class="border-r border-dotted border-fg/25"></div>
             {/each}
@@ -599,7 +639,8 @@
             {/each}
           </div>
         </div>
-        {#each indices as index (index)}
+        {#each drawnRows as item (item.slot)}
+          {@const index = item.index}
           {@const row = store.rowAt(index)}
           {@const top = rowTop(index, rowHeight, virtualTop, actualTop)}
           {#if row}
@@ -614,16 +655,16 @@
               aria-selected={selected}
               data-row-index={index}
               data-uid={row.uid}
-              class="absolute top-0 left-0 min-w-full flex items-center transition-colors group
+              class="absolute left-0 min-w-full flex items-center transition-colors group
                 {selected ? 'bg-accent/10 border-l-2 border-accent' : 'hover:bg-surface-hover border-l-2 border-transparent'}
                 {activeIndex === index ? 'ring-1 ring-inset ring-accent/50' : ''}
                 {onrowclick ? 'cursor-pointer' : ''}"
-              style="transform: translateY({top}px); height: {rowHeight}px;"
+              style="top: {top}px; height: {rowHeight}px;"
               onclick={() => { activeIndex = index; scrollEl?.focus({preventScroll: true}); onrowclick?.(row, index) }}
               oncontextmenu={oncontextmenu ? (e) => { e.preventDefault(); e.stopPropagation(); activeIndex = index; oncontextmenu?.(e, row, index) } : undefined}
             >
               <div
-                class="grid sticky left-0 z-10 pl-2 h-full items-center transition-colors {selected ? 'bg-accent/10' : 'bg-bg group-hover:bg-surface-hover'}"
+                class="grid {stickyPinned ? 'sticky left-0' : ''} z-10 pl-2 h-full items-center transition-colors {selected ? 'bg-accent/10' : 'bg-bg group-hover:bg-surface-hover'}"
                 style="grid-template-columns: {pinnedGridCols}"
               >
                 {#if rowPrefix}
