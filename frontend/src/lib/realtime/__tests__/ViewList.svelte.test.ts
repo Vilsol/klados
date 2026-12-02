@@ -150,8 +150,9 @@ describe("ViewList", () => {
     await flush(env.scheduler);
     env.view.push();
     await flush(env.scheduler);
+    // Row 500 is cut off by 10px; 501 is the first row fully visible.
     const anchored = env.session.of("setWindow").at(-1)?.window;
-    expect(anchored?.anchorUid).toBe("uid-0000500");
+    expect(anchored?.anchorUid).toBe("uid-0000501");
     const before = screenY(env, "uid-0000503");
 
     env.view.rows = [...rows(7, "new"), ...env.view.rows];
@@ -167,7 +168,7 @@ describe("ViewList", () => {
     expect(screenY(env, "uid-0000503")).toBe(before);
 
     // The anchor row itself goes: its neighbour keeps its own place.
-    env.view.rows = env.view.rows.filter((r) => r.uid !== "uid-0000500");
+    env.view.rows = env.view.rows.filter((r) => r.uid !== "uid-0000501");
     env.view.push();
     await flush(env.scheduler);
     expect(screenY(env, "uid-0000503")).toBe(before);
@@ -573,6 +574,43 @@ describe("ViewList", () => {
       expect(env.container.querySelector("[data-provisional]")).toBeNull();
       expect(env.container.querySelector("[data-sort-applied]")).not.toBeNull();
       expect(env.container.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("live");
+    });
+
+    /** 30 rows in load order, scrolled to px without pointing at the list, 30 more, then the sort (the reverse here). */
+    async function scrolledLoad(px: number) {
+      const env = await mount(0);
+      env.view.provisional = true;
+      status(env, SourceState.SYNCING);
+      env.view.rows = rows(30);
+      env.view.push();
+      await flush(env.scheduler);
+      await scroll(env, px);
+      env.view.rows = rows(60);
+      env.view.push();
+      await flush(env.scheduler);
+      const before = positions(env);
+      env.view.rows = [...env.view.rows].reverse();
+      env.view.provisional = false;
+      env.view.push();
+      status(env, SourceState.LIVE);
+      await flush(env.scheduler);
+      expect(env.container.querySelector("[data-sort-applied]")).not.toBeNull();
+      return {env, before};
+    }
+
+    it("keeps the first fully visible row in place when the sort applies and no row is hovered", async () => {
+      // Row 12 is cut off by 10px at the top: 13 is the first row the user sees whole.
+      const {env, before} = await scrolledLoad(12 * ROW + 10);
+      expect(before.get("uid-0000013")).toBe(ROW - 10);
+      expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({anchorUid: "uid-0000013"});
+      expect(screenY(env, "uid-0000013")).toBe(ROW - 10);
+      expect(rowEl(env, "uid-0000013")?.getAttribute("aria-rowindex")).toBe(String(46 + 2));
+    });
+
+    it("shows the first rows of the sorted list when the sort applies at the top", async () => {
+      const {env} = await scrolledLoad(0);
+      expect(env.grid.scrollTop).toBe(0);
+      expect(screenY(env, "uid-0000059")).toBe(0);
     });
 
     it("keeps the focused row in place for keyboard users, also at the top", async () => {
