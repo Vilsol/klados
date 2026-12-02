@@ -303,8 +303,16 @@ func TestARefusedStepFallsBackToTheDefaultPlan(t *testing.T) {
 	s.badField = "type"
 	plans := realtimetest.NewPlans()
 	plans.Set("c", secretsKey.GVR, realtimetest.SecretsPlan(false, realtime.FullSweepAlways))
+	// Requests are recorded as the client sends them: a request of a refused
+	// step sent before the restart may reach the server after the default
+	// plan's, which says nothing about who still sends.
+	sent := &sentRequests{}
+	api, err := source.NewRESTAPI(&rest.Config{Host: s.srv.URL, WrapTransport: sent.wrap}, secretsKey, "Secret")
+	testza.AssertNoError(t, err)
+	runs := &stepRuns{}
+	factory := source.NewFactory(apiConn{api}, testOptions(), nil)
 	stores := store.New(context.Background(), store.Config{Info: realtimetest.NewClusterInfo(), Projector: realtimetest.NewProjector(),
-		Sources: source.NewFactory(apiConn{s.api(t, secretsKey)}, testOptions(), nil), Plans: plans, Grace: time.Minute})
+		Sources: runs.wrap(factory), Plans: plans, Grace: time.Minute})
 	t.Cleanup(stores.Close)
 	st, release, err := stores.Acquire(context.Background(), secretsKey)
 	testza.AssertNoError(t, err)
@@ -313,8 +321,92 @@ func TestARefusedStepFallsBackToTheDefaultPlan(t *testing.T) {
 		r := st.Get("uid-a")
 		return r != nil && !r.MetadataOnly && st.Status().State == realtime.StateLive
 	})
-	_, selector := s.last()
-	testza.AssertEqual(t, "", selector)
+	realtimetest.Eventually(t, "the refused steps' Sources ended", func() bool { return runs.running(true) == 0 })
+	ended := len(sent.selectors())
+	realtimetest.Never(t, "a request with a selector after the refused steps ended", 100*time.Millisecond, func() bool {
+		for _, sel := range sent.selectors()[ended:] {
+			if sel != "" {
+				return true
+			}
+		}
+		return false
+	})
+	testza.AssertEqual(t, 1, runs.running(false), "the default step's Source runs")
+	testza.AssertContains(t, sent.selectors(), "", "the default plan lists without a selector")
+}
+
+// sentRequests records the field selector of every request as the client
+// sends it.
+type sentRequests struct {
+	mu   sync.Mutex
+	sels []string
+}
+
+func (r *sentRequests) wrap(next http.RoundTripper) http.RoundTripper {
+	return roundTripper(func(req *http.Request) (*http.Response, error) {
+		r.mu.Lock()
+		r.sels = append(r.sels, req.URL.Query().Get("fieldSelector"))
+		r.mu.Unlock()
+		return next.RoundTrip(req)
+	})
+}
+
+func (r *sentRequests) selectors() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.sels...)
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// stepRuns counts the Sources running, by whether their step has a
+// selector.
+type stepRuns struct {
+	mu          sync.Mutex
+	withSel, no int
+}
+
+func (c *stepRuns) wrap(f realtime.SourceFactory) realtime.SourceFactory {
+	return func(key realtime.SourceKey, step realtime.LoadStep) (realtime.Source, error) {
+		src, err := f(key, step)
+		if err != nil {
+			return nil, err
+		}
+		return countedRun{src, c, step.FieldSelector != ""}, nil
+	}
+}
+
+func (c *stepRuns) add(sel bool, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if sel {
+		c.withSel += n
+	} else {
+		c.no += n
+	}
+}
+
+func (c *stepRuns) running(sel bool) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if sel {
+		return c.withSel
+	}
+	return c.no
+}
+
+type countedRun struct {
+	inner realtime.Source
+	c     *stepRuns
+	sel   bool
+}
+
+func (r countedRun) Run(ctx context.Context, sink realtime.Sink) {
+	r.c.add(r.sel, 1)
+	defer r.c.add(r.sel, -1)
+	r.inner.Run(ctx, sink)
 }
 
 // A metadata step through the reflector and a Store: metadata Records, and
