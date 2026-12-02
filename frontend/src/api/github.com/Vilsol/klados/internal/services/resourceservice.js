@@ -3,6 +3,7 @@
 // the klados.v1.ResourceService Connect client.
 
 import { resource, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
+import { CACHED_SAVE_REFUSED, fromCache } from "$lib/realtime/cache-marks";
 
 export function ApplyManifest(contextName, yamlContent) {
     return resource.applyManifest({ context: contextName, yamlContent }).then((r) => fromJsonBytes(r.resultJson));
@@ -14,7 +15,12 @@ export function CreateResource(contextName, gvr, $namespace, obj) {
         .then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function UpdateResource(contextName, gvr, $namespace, obj) {
+// A full replace (PUT). base is the object the edit started from; neither it
+// nor obj may come from the realtime cache (lib/realtime/cache-marks.ts).
+export function UpdateResource(contextName, gvr, $namespace, obj, base) {
+    if (fromCache(obj) || fromCache(base)) {
+        return Promise.reject(new Error(CACHED_SAVE_REFUSED));
+    }
     return resource
         .updateResource({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })
         .then((r) => fromJsonBytes(r.resultJson));

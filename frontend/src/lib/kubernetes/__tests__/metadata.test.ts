@@ -5,6 +5,7 @@ import {
   getFinalizers,
   stripServerFields,
   getLastAppliedConfig,
+  applyMetadataEdit,
   LAST_APPLIED_ANNOTATION,
 } from "../metadata";
 
@@ -78,5 +79,27 @@ describe("getLastAppliedConfig", () => {
   it("returns null when JSON is malformed", () => {
     const obj = { metadata: { annotations: { [LAST_APPLIED_ANNOTATION]: "{not json" } } };
     expect(getLastAppliedConfig(obj)).toBeNull();
+  });
+});
+
+describe("applyMetadataEdit", () => {
+  it("applies only what the edit changed, keeping keys it never saw and server changes it left alone", () => {
+    const fresh = {
+      kind: "Secret",
+      metadata: { name: "creds", labels: { app: "web", tier: "server-changed", gone: "x" }, annotations: { [LAST_APPLIED_ANNOTATION]: "{}", team: "a" } },
+      data: { password: "aHVudGVyMg==" },
+    };
+    const before = { labels: { app: "web", tier: "back", gone: "x" }, annotations: { team: "a" } };
+    const after = { labels: { app: "web2", tier: "back", added: "y" }, annotations: { team: "b" } };
+
+    const out = applyMetadataEdit(fresh, before, after);
+    expect(out.metadata.labels).toEqual({ app: "web2", tier: "server-changed", added: "y" });
+    expect(out.metadata.annotations).toEqual({ [LAST_APPLIED_ANNOTATION]: "{}", team: "b" });
+    expect(out.data).toEqual(fresh.data);
+    expect(fresh.metadata.labels.app).toBe("web");
+  });
+  it("adds no empty maps the object did not have", () => {
+    const out = applyMetadataEdit({ metadata: { name: "a" } }, { labels: {}, annotations: {} }, { labels: {}, annotations: {} });
+    expect(out.metadata).toEqual({ name: "a" });
   });
 });

@@ -2,6 +2,7 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {create} from "@bufbuild/protobuf";
 import {ErrorCode, ObjectFidelity, ObjectStateSchema, SourceState, SubKind} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
+import {fromCache} from "../cache-marks";
 import {cellValue} from "../cells";
 import {ObjectStore, objectStatus} from "../object-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
@@ -189,6 +190,18 @@ describe("ObjectStore", () => {
     sendObject(session, id, {object: meta, version: 3n, fidelity: ObjectFidelity.METADATA});
     await tick();
     expect((store.object?.status as {phase: string}).phase).toBe("Running");
+  });
+
+  it("marks what the cache sent, whole or metadata-only, so it cannot be saved", async () => {
+    const {session, store} = await setup();
+    const id = watchId(session);
+    sendObject(session, id, {object: pod("u1"), version: 1n, fidelity: ObjectFidelity.METADATA});
+    await tick();
+    expect(fromCache(store.metadataObject)).toBe(true);
+    sendObject(session, id, {object: pod("u1"), version: 2n, fidelity: ObjectFidelity.FULL});
+    await tick();
+    expect(fromCache(store.object)).toBe(true);
+    expect(fromCache(store.object?.status)).toBe(true);
   });
 });
 

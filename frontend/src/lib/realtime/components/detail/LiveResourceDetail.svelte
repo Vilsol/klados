@@ -9,6 +9,7 @@
   import LivePodDiagnosisBanner from "./LivePodDiagnosisBanner.svelte";
   import LiveRelatedPanel from "./LiveRelatedPanel.svelte";
   import LiveSecretPanel from "./LiveSecretPanel.svelte";
+  import LiveYamlEditor from "./LiveYamlEditor.svelte";
 
   let {
     store,
@@ -32,6 +33,7 @@
     ["events", LiveEventsPanel as LivePanel],
     ["related", LiveRelatedPanel as LivePanel],
     ["secret", LiveSecretPanel as LivePanel],
+    ["yaml", LiveYamlEditor as LivePanel],
   ]);
 
   // svelte-ignore state_referenced_locally

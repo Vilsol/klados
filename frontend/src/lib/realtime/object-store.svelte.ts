@@ -3,6 +3,7 @@
 // deleted and recreated object shows up again under its new UID.
 
 import {type Cell, ErrorCode, ObjectFidelity, type ObjectState, SourceState, type SubError} from "../../gen/klados/v1/realtime_pb";
+import {markCached} from "./cache-marks";
 import type {ConnectionState, RealtimeClient, WatchHandle} from "./client";
 
 export type K8sObject = Record<string, unknown> & {
@@ -69,7 +70,10 @@ export class ObjectStore {
   connection = $state<ConnectionState>("connecting");
   /** The latest ObjectState of the current target; undefined until the first arrives on this Session. */
   state = $state.raw<ObjectState | undefined>(undefined);
-  /** The last object seen for the current target; kept while syncing, reconnecting and after a delete. Never a metadata-only object. */
+  /**
+   * The last object seen for the current target; kept while syncing, reconnecting and after a delete. Never a metadata-only object.
+   * From the cache it is stripped and marked (cache-marks.ts): show and edit YAML from GetResource, never from this.
+   */
   object = $state.raw<K8sObject | undefined>(undefined);
   /**
    * The latest metadata-only object (load plans, section 22.8) while the
@@ -204,7 +208,7 @@ export class ObjectStore {
     }
     if (s.objectJson.length > 0) {
       try {
-        const obj = JSON.parse(decoder.decode(s.objectJson)) as K8sObject;
+        const obj = markCached(JSON.parse(decoder.decode(s.objectJson)) as K8sObject);
         this.#objectVersion = s.version;
         if (s.fidelity === ObjectFidelity.METADATA) {
           this.metadataObject = obj;

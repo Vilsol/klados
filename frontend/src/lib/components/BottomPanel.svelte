@@ -7,6 +7,7 @@
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
+  import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {experiments} from "$lib/stores/experiments.svelte";
   import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
   import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -204,6 +205,8 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
               />
             {:else if tab.kind === 'aggregate-logs'}
               <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} />
+            {:else if tab.kind === 'yaml' && experiments.newListEngine}
+              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} />
             {:else if tab.kind === 'yaml'}
               <YAMLEditor
                 obj={tab.obj}
@@ -212,7 +215,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
                 namespace={tab.namespace}
                 name={tab.name}
                 kind={tab.resourceKind}
-                onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed)}
+                onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
                 onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
                 onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
                 onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
