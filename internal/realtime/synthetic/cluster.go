@@ -10,6 +10,7 @@ package synthetic
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -20,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/watch"
 )
@@ -292,6 +294,13 @@ type Cluster struct {
 	noise     string
 	// *counter by request kind (stats.go).
 	stats sync.Map
+	// Bodies written with PUT, by kind and index (replace).
+	replaced map[[2]int]replacedObject
+}
+
+type replacedObject struct {
+	rv   uint64
+	body []byte
 }
 
 func New(cfg Config) *Cluster {
@@ -311,6 +320,7 @@ func New(cfg Config) *Cluster {
 		history:    make([]change, cfg.History),
 		wake:       make(chan struct{}),
 		forbidden:  map[int]bool{},
+		replaced:   map[[2]int]replacedObject{},
 	}
 	c.rv = 1000
 	for k := range kinds {
@@ -412,6 +422,46 @@ func (c *Cluster) Update(gvr string, i int) error {
 		e.gen++
 		return watch.Modified
 	})
+}
+
+// replace stores body as object o, as a PUT does: GET by name returns it with
+// a new resourceVersion until the object next changes, and watches see a
+// change (of the generated object; lists and watches never serve the body).
+// A stale resourceVersion is a conflict, as on an API server.
+func (c *Cluster) replace(o object, name string, body map[string]any) ([]byte, error) {
+	gr := schemaGR(kinds[o.kind].resource)
+	meta, _ := body["metadata"].(map[string]any)
+	if meta == nil || meta["name"] != name {
+		return nil, apierrors.NewBadRequest("metadata.name does not match the request")
+	}
+	var stored []byte
+	stale := false
+	err := c.mutate(kinds[o.kind].gvr, o.index, func(_ int, e *entry) watch.EventType {
+		if !e.alive || meta["resourceVersion"] != strconv.FormatUint(e.rv, 10) {
+			stale = true
+			return ""
+		}
+		e.gen++
+		meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
+		stored, _ = json.Marshal(body)
+		c.replaced[[2]int{o.kind, o.index}] = replacedObject{rv: c.rv, body: stored}
+		return watch.Modified
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case stale:
+		return nil, apierrors.NewConflict(gr, name, errors.New("the object has been modified; please apply your changes to the latest version and try again"))
+	}
+	return stored, nil
+}
+
+// replacement is the body a PUT stored for o, while o is still that version.
+func (c *Cluster) replacement(o object) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, ok := c.replaced[[2]int{o.kind, o.index}]
+	return r.body, ok && r.rv == o.rv
 }
 
 // Delete deletes object i of gvr; watches see it.

@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow|drawer|plans] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow|drawer|plans|yaml] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -421,7 +421,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -1266,6 +1266,66 @@ async function secretsPlanChecks(browser) {
       assert(served > 0 && served <= HELM_PAYLOAD, `${served} payload bytes served, want that Secret's ${HELM_PAYLOAD} at most once`);
       await page.keyboard.press("Escape");
       await clearFilter(page);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** A Secret as the fake API server holds it now (synthetic: a PUT is served back on GET). */
+async function apiSecret(server, namespace, name) {
+  const res = await fetch(`${server.api}/api/v1/namespaces/${namespace}/secrets/${name}`);
+  assert(res.ok, `GET ${namespace}/${name}: ${res.status}`);
+  return res.json();
+}
+
+// The realtime cache blanks Secret values (and drops last-applied), and a
+// save is a full replace: the YAML tab must edit the object read from the
+// API server, or a label edit writes empty values back (the B1 data loss).
+async function yamlChecks(browser) {
+  const server = await startServer({spec: "pods=10,secrets=20,churn=0"});
+  const page = await newPage(browser, server);
+  try {
+    const list = await (await fetch(`${server.api}/api/v1/secrets`)).json();
+    const target = list.items.find((s) => s.type === "Opaque" && s.metadata.labels?.team);
+    assert(target, "no Opaque Secret with a team label in the fake cluster");
+    const {name, namespace} = target.metadata;
+    const before = await apiSecret(server, namespace, name);
+    assert(Object.values(before.data).every((v) => v !== ""), `the fake Secret has empty values: ${JSON.stringify(before.data)}`);
+    await openList(page, SECRETS);
+    await page.waitForSelector("text=new list engine");
+    await waitTotal(page, 20);
+    await filter(page, name);
+    await waitTotal(page, 1);
+
+    await check("editing a label of a Secret in the drawer's YAML tab keeps its data", async () => {
+      await (await until("the Secret's row", () => rowByName(page, name))).click();
+      const drawer = page.locator("[role=dialog]");
+      await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+      await drawer.getByRole("button", {name: "YAML", exact: true}).click();
+      const editor = drawer.locator(".cm-content");
+      await until("the real password in the YAML tab", async () => (await editor.innerText()).includes(before.data.password), 30_000);
+      await drawer.getByRole("button", {name: "Edit", exact: true}).click();
+      await drawer.locator(".cm-line", {hasText: `team: ${before.metadata.labels.team}`}).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-edited");
+      await drawer.getByRole("button", {name: "Save", exact: true}).click();
+      const after = await until("the edited label on the fake API server", async () => {
+        const s = await apiSecret(server, namespace, name);
+        return s.metadata.labels?.team === `${before.metadata.labels.team}-edited` && s;
+      }, 30_000);
+      assert(isDeepStrictEqual(after.data, before.data), `data changed: ${JSON.stringify(after.data)} (was ${JSON.stringify(before.data)})`);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("View YAML from a row opens the real Secret in the bottom panel", async () => {
+      const current = await apiSecret(server, namespace, name);
+      await (await rowByName(page, name)).click({button: "right"});
+      await page.getByRole("menuitem", {name: "View YAML"}).click();
+      const tab = page.locator("[data-panel-tab] .cm-content");
+      await until("the real password in the bottom panel", async () => (await tab.count()) > 0 && (await tab.first().innerText()).includes(current.data.password), 30_000);
+      assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
     });
   } finally {
     await page.context().close();

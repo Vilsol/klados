@@ -237,6 +237,50 @@ func TestHandlerDeleteChecksTheUIDPrecondition(t *testing.T) {
 	testza.AssertEqual(t, http.StatusOK, del(1, c.UID(synthetic.GVRPods, 1)))
 }
 
+// A PUT replaces what GET by name returns, as on an API server, so a check
+// can read back what a client wrote; a stale resourceVersion is a conflict.
+func TestHandlerPutReplacesTheObject(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRSecrets: 1}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	path := srv.URL + "/api/v1/namespaces/ns-000/secrets/" + c.Name(synthetic.GVRSecrets, 0)
+	get := func() map[string]any {
+		res, err := http.Get(path)
+		testza.AssertNoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		var o map[string]any
+		testza.AssertNoError(t, json.NewDecoder(res.Body).Decode(&o))
+		return o
+	}
+	put := func(o map[string]any) (int, map[string]any) {
+		b, err := json.Marshal(o)
+		testza.AssertNoError(t, err)
+		req, err := http.NewRequest(http.MethodPut, path, strings.NewReader(string(b)))
+		testza.AssertNoError(t, err)
+		res, err := http.DefaultClient.Do(req)
+		testza.AssertNoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		var out map[string]any
+		testza.AssertNoError(t, json.NewDecoder(res.Body).Decode(&out))
+		return res.StatusCode, out
+	}
+
+	o := get()
+	meta := o["metadata"].(map[string]any)
+	rv := meta["resourceVersion"]
+	meta["labels"] = map[string]any{"edited": "yes"}
+	code, stored := put(o)
+	testza.AssertEqual(t, http.StatusOK, code)
+	testza.AssertNotEqual(t, rv, stored["metadata"].(map[string]any)["resourceVersion"])
+
+	again := get()
+	testza.AssertEqual(t, map[string]any{"edited": "yes"}, again["metadata"].(map[string]any)["labels"])
+	testza.AssertEqual(t, o["data"], again["data"])
+
+	code, _ = put(o)
+	testza.AssertEqual(t, http.StatusConflict, code)
+}
+
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
 	conn, err := m.GetConnection("fake")
 	testza.AssertNoError(t, err)

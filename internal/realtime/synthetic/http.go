@@ -206,8 +206,31 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return
 		}
+		if b, ok := c.replacement(o); ok && !meta {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(b)
+			return
+		}
 		w.Header().Set("Content-Type", contentType)
 		_, _ = w.Write(c.render(nil, o, meta, ct))
+	case r.Method == http.MethodPut && name != "":
+		o, found := c.get(kind, namespace, name)
+		if !found {
+			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
+			return
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeStatus(w, apierrors.NewBadRequest(err.Error()))
+			return
+		}
+		stored, err := c.replace(o, name, body)
+		if err != nil {
+			writeStatus(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(stored)
 	case r.Method == http.MethodDelete && name != "":
 		o, found := c.get(kind, namespace, name)
 		if !found {
