@@ -330,6 +330,17 @@
     };
   }
 
+  // menuRow derives from ctxMenu, so a menu action reads its row before closing the menu.
+  function fromMenu(action: (row: Row, e: MouseEvent) => void): (e: MouseEvent) => void {
+    return (e) => {
+      const row = ctxMenu?.row;
+      ctxMenu = null;
+      if (row) {
+        action(row, e);
+      }
+    };
+  }
+
   async function openPanel(row: Row, kind: "yaml" | "logs" | "aggregate-logs" | "terminal", container?: string) {
     const obj = await fetchObject(row);
     if (!obj) {
@@ -643,15 +654,15 @@
       type="button"
       role="menuitem"
       class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
-      onclick={async () => { ctxMenu = null; const obj = await fetchObject(menuRow); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } }}
+      onclick={fromMenu(async (row) => { const obj = await fetchObject(row); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } })}
     >Copy YAML</button>
-    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "yaml") }}>View YAML</button>
+    <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "yaml"))}>View YAML</button>
     {#if canViewLogs}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, isPod ? "logs" : "aggregate-logs") }}>View logs</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, isPod ? "logs" : "aggregate-logs"))}>View logs</button>
     {/if}
     {#if canOpenTerminal}
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => { ctxMenu = null; void openPanel(menuRow, "terminal") }}>Open terminal</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "terminal"))}>Open terminal</button>
     {/if}
     <PluginMenuItems
       {gvr}
@@ -666,12 +677,12 @@
         type="button"
         role="menuitem"
         class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
-        onclick={(e) => { ctxMenu = null; void volumeBrowserStore.spawn(contextName, menuRow.namespace, menuRow.name, {shiftHeld: e.shiftKey}) }}
+        onclick={fromMenu((row, e) => void volumeBrowserStore.spawn(contextName, row.namespace, row.name, {shiftHeld: e.shiftKey}))}
       >Browse Volume</button>
     {/if}
     {#if canMutate}
       <div class="border-t border-border my-1"></div>
-      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={() => { ctxMenu = null; requestDelete(menuRow) }}>Delete</button>
+      <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={fromMenu((row) => requestDelete(row))}>Delete</button>
     {/if}
   </div>
 {/if}
