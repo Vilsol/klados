@@ -1,0 +1,17 @@
+//go:build !linux && !headless
+
+package cmd
+
+import (
+	"context"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+func configureWebKitRenderer(context.Context) (confirm, exit func()) {
+	return func() {}, func() {}
+}
+
+func openURL(app *application.App, url string) error {
+	return app.Browser.OpenURL(url)
+}
