@@ -287,7 +287,7 @@
 </script>
 
 <aside
-  class="relative border-r border-border bg-surface shrink-0 overflow-hidden transition-all duration-200"
+  class="relative border-r border-border bg-surface shrink-0 overflow-hidden transition-[width] duration-200 in-data-[resizing=true]:transition-none"
   class:w-0={sessionStore.sidebarCollapsed}
   style={sessionStore.sidebarCollapsed ? "" : `width: ${sessionStore.sidebarWidth}px`}
 >

@@ -5,6 +5,7 @@ import {CellState, FacetRequest_Kind, FilterTerm_Field, ObjectFidelity, SourceSt
 import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
 import {SETTLE_MS} from "../view-store.svelte";
+import {OVERSCAN_ROWS} from "../scroll-map";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
@@ -105,7 +106,7 @@ function rowEl(env: Env, uid: string): HTMLElement | null {
 }
 
 function top(el: HTMLElement): number {
-  return Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]);
+  return Number(/^(-?[\d.]+)px$/.exec(el.style.top)?.[1]);
 }
 
 /** Where a row is drawn relative to the top of the viewport. */
@@ -356,7 +357,8 @@ describe("ViewList", () => {
     await scroll(env, 4_000_000);
     env.view.push();
     await flush(env.scheduler);
-    const rendered = [...env.container.querySelectorAll<HTMLElement>("[data-row-index]")];
+    // The rows on screen, without the overscan rendered above them (this scroll went up).
+    const rendered = [...env.container.querySelectorAll<HTMLElement>("[data-row-index]")].filter((el) => top(el) - env.grid.scrollTop > -ROW);
     const indices = rendered.map((el) => Number(el.dataset.rowIndex));
     expect(Math.abs((indices[0] ?? 0) - 500_000)).toBeLessThan(100);
     const gaps = rendered.slice(1).map((el, i) => top(el) - top(rendered[i] as HTMLElement));
@@ -781,5 +783,109 @@ describe("ViewList", () => {
       expect(cellHooks(env)).toEqual(["pending", "pending"]);
       expect(env.container.querySelector('[data-col="Age"] [data-cell-state]')?.textContent).toBe("…");
     });
+  });
+});
+
+describe("ViewList rendering cost", () => {
+  function rendered(env: Env): HTMLElement[] {
+    return [...env.container.querySelectorAll<HTMLElement>("[data-row-index]")];
+  }
+
+  it("renders a few rows past the edge it scrolls towards without asking the server for more", async () => {
+    const env = await mount(2_000);
+    const indices = () => rendered(env).map((el) => Number(el.dataset.rowIndex));
+    await scroll(env, 500 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    expect(Math.min(...indices())).toBe(500);
+    expect(Math.max(...indices())).toBe(500 + VIEWPORT / ROW + OVERSCAN_ROWS);
+    expect(env.container.querySelector("[data-skeleton]")).toBeNull();
+    // The window is still sized from the visible rows: 10 rows plus two viewports either side.
+    expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({offset: 480, limit: 50, anchorUid: "uid-0000500"});
+
+    await scroll(env, 495 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    expect(Math.min(...indices())).toBe(495 - OVERSCAN_ROWS);
+    expect(Math.max(...indices())).toBe(495 + VIEWPORT / ROW);
+    expect(env.container.querySelector("[data-skeleton]")).toBeNull();
+    expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({offset: 475, limit: 50, anchorUid: "uid-0000495"});
+  });
+
+  it("reuses row elements as the list scrolls, and a row keeps its element when rows move above it", async () => {
+    const env = await mount(2_000);
+    await scroll(env, 500 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    const before = new Set(rendered(env));
+    await scroll(env, 503 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    const after = rendered(env);
+    expect(after.length).toBe(before.size);
+    expect(after.filter((el) => !before.has(el))).toEqual([]);
+    for (const el of after) {
+      expect(el.dataset.uid).toBe(`uid-${String(Number(el.dataset.rowIndex)).padStart(7, "0")}`);
+    }
+
+    const reading = rowEl(env, "uid-0000505");
+    const y = screenY(env, "uid-0000505");
+    env.view.rows = [...rows(2, "new"), ...env.view.rows];
+    env.view.push();
+    await flush(env.scheduler);
+    expect(rowEl(env, "uid-0000505")).toBe(reading);
+    expect(reading?.dataset.rowIndex).toBe("507");
+    expect(screenY(env, "uid-0000505")).toBe(y);
+  });
+
+  it("listens to wheel events only while the scroll range is compressed", async () => {
+    const add = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    const wheelListeners = (grid: HTMLElement) => add.mock.calls.filter(([type], i) => type === "wheel" && add.mock.contexts[i] === grid);
+    try {
+      const small = await mount(100_000);
+      expect(wheelListeners(small.grid)).toEqual([]);
+      const wheel = new WheelEvent("wheel", {deltaY: 100, cancelable: true});
+      small.grid.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(false);
+
+      const big = await mount(1_000_000);
+      expect(wheelListeners(big.grid)).toEqual([["wheel", expect.any(Function), {passive: false}]]);
+    } finally {
+      add.mockRestore();
+    }
+  });
+
+  it("makes the pinned columns sticky only while the grid is wider than its viewport", async () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let width = 0;
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "grid" ? width : 0;
+    });
+    try {
+      const env = await mount(100);
+      const pinned = () => rendered(env).map((el) => (el.firstElementChild as HTMLElement).classList.contains("sticky"));
+      expect(new Set(pinned())).toEqual(new Set([false]));
+
+      width = 5000;
+      for (const cb of observers) {
+        cb();
+      }
+      await flush(env.scheduler);
+      expect(new Set(pinned())).toEqual(new Set([true]));
+    } finally {
+      scrollWidth.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
