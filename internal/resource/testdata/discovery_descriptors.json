@@ -66,6 +66,13 @@
             "hidden": false
           },
           {
+            "id": "Ready",
+            "name": "Ready",
+            "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))[0].status : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
             "id": "Secret",
             "name": "Secret",
             "expr": "spec.secretName",
@@ -76,6 +83,13 @@
             "id": "Issuer",
             "name": "Issuer",
             "expr": "spec.issuerRef.name",
+            "renderType": "text",
+            "hidden": true
+          },
+          {
+            "id": "Status",
+            "name": "Status",
+            "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.message)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.message)))[0].message : null",
             "renderType": "text",
             "hidden": true
           },
@@ -123,8 +137,10 @@
       "viewColumnIds": [
         "Name",
         "Namespace",
+        "Ready",
         "Secret",
         "Issuer",
+        "Status",
         "Controlled By",
         "Age"
       ],
@@ -398,6 +414,48 @@
             "type": "integer",
             "jsonPath": ".spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))",
             "priority": 0
+          },
+          {
+            "name": "Last",
+            "type": "string",
+            "jsonPath": ".status.conditions[-1].type",
+            "priority": 0
+          },
+          {
+            "name": "Exists",
+            "type": "string",
+            "jsonPath": ".status.conditions[?(@.reason)].reason",
+            "priority": 0
+          },
+          {
+            "name": "Any",
+            "type": "string",
+            "jsonPath": ".spec.items.*.name",
+            "priority": 0
+          },
+          {
+            "name": "Number",
+            "type": "number",
+            "jsonPath": ".status.nums[?(@>=1.5)]",
+            "priority": 0
+          },
+          {
+            "name": "Unicode",
+            "type": "string",
+            "jsonPath": ".status.名前",
+            "priority": 0
+          },
+          {
+            "name": "Slice",
+            "type": "string",
+            "jsonPath": ".status.conditions[0:2].type",
+            "priority": 0
+          },
+          {
+            "name": "Recursive",
+            "type": "string",
+            "jsonPath": ".status..type",
+            "priority": 0
           }
         ]
       },
@@ -430,13 +488,6 @@
             "hidden": false
           },
           {
-            "id": "NoDot",
-            "name": "NoDot",
-            "expr": "spec.noDot",
-            "renderType": "text",
-            "hidden": false
-          },
-          {
             "id": "Deep",
             "name": "Deep",
             "expr": "status.loadBalancer.ingress",
@@ -444,30 +495,79 @@
             "hidden": false
           },
           {
+            "id": "Index",
+            "name": "Index",
+            "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) > 0 && (status.conditions[0] != null && \"type\" in status.conditions[0]))) ? status.conditions[0].type : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Wildcard",
+            "name": "Wildcard",
+            "expr": "has(spec.items) && (spec.items != null && spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Filter",
+            "name": "Filter",
+            "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))[0].status : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Quoted",
+            "name": "Quoted",
+            "expr": "metadata.labels.app.kubernetes[\"io/name\"]",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
             "id": "Escaped",
             "name": "Escaped",
-            "expr": "metadata.labels.app\\.kubernetes\\.io/name",
+            "expr": "metadata.labels[\"app.kubernetes.io/name\"]",
             "renderType": "text",
             "hidden": false
           },
           {
             "id": "Hyphen",
             "name": "Hyphen",
-            "expr": "status.last-seen",
+            "expr": "status[\"last-seen\"]",
             "renderType": "text",
             "hidden": false
           },
           {
-            "id": "Braces",
-            "name": "Braces",
-            "expr": "{.spec.braced}",
+            "id": "Last",
+            "name": "Last",
+            "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) >= 1 && (status.conditions[size(status.conditions) - 1] != null && \"type\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].type : null",
             "renderType": "text",
             "hidden": false
           },
           {
-            "id": "Comprehension",
-            "name": "Comprehension",
-            "expr": "spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))",
+            "id": "Exists",
+            "name": "Exists",
+            "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.reason) && has(it0.reason))) ? status.conditions.filter(it0, has(it0.reason) && has(it0.reason))[0].reason : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Any",
+            "name": "Any",
+            "expr": "has(spec.items) && (spec.items != null && spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Number",
+            "name": "Number",
+            "expr": "has(status.nums) && (status.nums != null && status.nums.exists(it0, it0 >= 1.5)) ? status.nums.filter(it0, it0 >= 1.5)[0] : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Unicode",
+            "name": "Unicode",
+            "expr": "status[\"名前\"]",
             "renderType": "text",
             "hidden": false
           },
@@ -515,12 +615,444 @@
         "Name",
         "Namespace",
         "Dollar",
-        "NoDot",
         "Deep",
+        "Index",
+        "Wildcard",
+        "Filter",
+        "Quoted",
         "Escaped",
         "Hyphen",
-        "Braces",
-        "Comprehension",
+        "Last",
+        "Exists",
+        "Any",
+        "Number",
+        "Unicode",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "printer column types and formats",
+      "input": {
+        "gvr": "example.com.v1.formats",
+        "kind": "Format",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "Int32",
+            "type": "integer",
+            "jsonPath": ".spec.a",
+            "priority": 0,
+            "format": "int32"
+          },
+          {
+            "name": "Int64",
+            "type": "integer",
+            "jsonPath": ".spec.b",
+            "priority": 0,
+            "format": "int64"
+          },
+          {
+            "name": "Float",
+            "type": "number",
+            "jsonPath": ".spec.c",
+            "priority": 0,
+            "format": "float"
+          },
+          {
+            "name": "Double",
+            "type": "number",
+            "jsonPath": ".spec.d",
+            "priority": 0,
+            "format": "double"
+          },
+          {
+            "name": "Byte",
+            "type": "string",
+            "jsonPath": ".spec.e",
+            "priority": 0,
+            "format": "byte"
+          },
+          {
+            "name": "Password",
+            "type": "string",
+            "jsonPath": ".spec.f",
+            "priority": 0,
+            "format": "password"
+          },
+          {
+            "name": "DateTime",
+            "type": "date",
+            "jsonPath": ".status.g",
+            "priority": 0,
+            "format": "date-time"
+          },
+          {
+            "name": "Date",
+            "type": "date",
+            "jsonPath": ".status.h",
+            "priority": 0,
+            "format": "date"
+          },
+          {
+            "name": "Flag",
+            "type": "boolean",
+            "jsonPath": ".status.i",
+            "priority": 0,
+            "format": "int32"
+          },
+          {
+            "name": "Named",
+            "type": "string",
+            "jsonPath": ".spec.j",
+            "priority": 0,
+            "format": "name"
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "formats",
+        "kind": "Format",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Int32",
+            "name": "Int32",
+            "expr": "spec.a",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Int64",
+            "name": "Int64",
+            "expr": "spec.b",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Float",
+            "name": "Float",
+            "expr": "spec.c",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Double",
+            "name": "Double",
+            "expr": "spec.d",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Byte",
+            "name": "Byte",
+            "expr": "spec.e",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Password",
+            "name": "Password",
+            "expr": "spec.f",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "DateTime",
+            "name": "DateTime",
+            "expr": "status.g",
+            "renderType": "age",
+            "hidden": false
+          },
+          {
+            "id": "Date",
+            "name": "Date",
+            "expr": "status.h",
+            "renderType": "age",
+            "hidden": false
+          },
+          {
+            "id": "Flag",
+            "name": "Flag",
+            "expr": "status.i",
+            "renderType": "badge",
+            "hidden": false
+          },
+          {
+            "id": "Named",
+            "name": "Named",
+            "expr": "spec.j",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Int32",
+        "Int64",
+        "Float",
+        "Double",
+        "Byte",
+        "Password",
+        "Controlled By",
+        "DateTime",
+        "Date",
+        "Flag",
+        "Named",
+        "Age"
+      ],
+      "defaultSort": "DateTime"
+    },
+    {
+      "name": "adversarial printer columns",
+      "input": {
+        "gvr": "example.com.v1.adversaries",
+        "kind": "Adversary",
+        "namespaced": true,
+        "subresources": {
+          "scale": false,
+          "status": false
+        },
+        "printerColumns": [
+          {
+            "name": "Quotes",
+            "type": "string",
+            "jsonPath": ".spec.it's\"x\"",
+            "priority": 0
+          },
+          {
+            "name": "Parens",
+            "type": "string",
+            "jsonPath": ".spec.x)||(true",
+            "priority": 0
+          },
+          {
+            "name": "Call",
+            "type": "string",
+            "jsonPath": ".spec.x\"]) || size(spec) > 0 || ([\"",
+            "priority": 0
+          },
+          {
+            "name": "Backslash",
+            "type": "string",
+            "jsonPath": ".spec.l[?(@.a==\"a\\\\b\")].b",
+            "priority": 0
+          },
+          {
+            "name": "Escaped quote",
+            "type": "string",
+            "jsonPath": ".spec.l[?(@.a==\"x\\\"y\")].b",
+            "priority": 0
+          },
+          {
+            "name": "Long",
+            "type": "string",
+            "jsonPath": ".spec.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "priority": 0
+          },
+          {
+            "name": "Steps",
+            "type": "string",
+            "jsonPath": ".k0.k1.k2.k3.k4.k5.k6.k7.k8.k9.k10.k11.k12.k13.k14.k15.k16.k17.k18.k19.k20.k21.k22.k23.k24.k25.k26.k27.k28.k29.k30.k31.k32",
+            "priority": 0
+          },
+          {
+            "name": "Blowup",
+            "type": "string",
+            "jsonPath": ".spec.a[-1][-1][-1][-1][-1][-1][-1][-1][-1][-1][-1][-1]",
+            "priority": 0
+          },
+          {
+            "name": "Nested filter",
+            "type": "string",
+            "jsonPath": ".spec.l[?(@.m[?(@.t==\"x\")].v==\"y\")].n",
+            "priority": 0
+          },
+          {
+            "name": "Deep",
+            "type": "string",
+            "jsonPath": ".spec.a[*].b[*].c[*].d[*].e",
+            "priority": 0
+          },
+          {
+            "name": "Costly",
+            "type": "integer",
+            "jsonPath": ".spec.n[*].m[*].x",
+            "priority": 0
+          },
+          {
+            "name": "Unicode",
+            "type": "string",
+            "jsonPath": ".spec.l[?(@.名前==\"値\")].ζ",
+            "priority": 0
+          }
+        ]
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "adversaries",
+        "kind": "Adversary",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Quotes",
+            "name": "Quotes",
+            "expr": "spec[(\"it's\" + '\"' + \"x\" + '\"' + \"\")]",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Parens",
+            "name": "Parens",
+            "expr": "spec[\"x)||(true\"]",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Deep",
+            "name": "Deep",
+            "expr": "has(spec.a) && (spec.a != null && spec.a.exists(it0, has(it0.b) && (it0.b != null && it0.b.exists(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))))) ? spec.a.filter(it0, has(it0.b) && (it0.b != null && it0.b.exists(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))))[0].b.filter(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))[0].c.filter(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))[0].d.filter(it3, has(it3.e))[0].e : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Costly",
+            "name": "Costly",
+            "expr": "has(spec.n) && (spec.n != null && spec.n.exists(it0, has(it0.m) && (it0.m != null && it0.m.exists(it1, has(it1.x))))) ? spec.n.filter(it0, has(it0.m) && (it0.m != null && it0.m.exists(it1, has(it1.x))))[0].m.filter(it1, has(it1.x))[0].x : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Unicode",
+            "name": "Unicode",
+            "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, it0 != null && (\"名前\" in it0 && (it0[\"名前\"] == \"値\" && (it0 != null && \"ζ\" in it0))))) ? spec.l.filter(it0, it0 != null && (\"名前\" in it0 && (it0[\"名前\"] == \"値\" && (it0 != null && \"ζ\" in it0))))[0][\"ζ\"] : null",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Quotes",
+        "Parens",
+        "Deep",
+        "Costly",
+        "Unicode",
         "Controlled By",
         "Age"
       ],
@@ -722,7 +1254,7 @@
           {
             "id": "Unknown",
             "name": "Unknown",
-            "expr": "spec.unknown",
+            "expr": "has(spec.unknown) && (spec.unknown != null && size(spec.unknown) > 0) ? spec.unknown[0] : null",
             "renderType": "text",
             "hidden": false
           },
@@ -1183,6 +1715,13 @@
             "hidden": false
           },
           {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "spec[\"shards[0]\"].replicas",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
             "id": "Age",
             "name": "Age",
             "expr": "metadata.creationTimestamp",
@@ -1229,6 +1768,7 @@
       "viewColumnIds": [
         "Name",
         "Namespace",
+        "Replicas",
         "Controlled By",
         "Age"
       ],
@@ -1317,6 +1857,102 @@
       "viewColumnIds": [
         "Name",
         "Namespace",
+        "Controlled By",
+        "Age"
+      ],
+      "defaultSort": "Age"
+    },
+    {
+      "name": "scale subresource with a hyphenated path",
+      "input": {
+        "gvr": "example.com.v1.hyphenscalers",
+        "kind": "HyphenScaler",
+        "namespaced": true,
+        "subresources": {
+          "scale": true,
+          "status": false
+        },
+        "scaleSpec": {
+          "specReplicasPath": ".spec.replica-count",
+          "statusReplicasPath": ".status.replica-count"
+        }
+      },
+      "descriptor": {
+        "group": "example.com",
+        "version": "v1",
+        "resource": "hyphenscalers",
+        "kind": "HyphenScaler",
+        "clusterScoped": false,
+        "columns": [
+          {
+            "id": "Name",
+            "name": "Name",
+            "expr": "metadata.name",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Namespace",
+            "name": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Replicas",
+            "name": "Replicas",
+            "expr": "spec[\"replica-count\"]",
+            "renderType": "text",
+            "hidden": false
+          },
+          {
+            "id": "Age",
+            "name": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age",
+            "hidden": false
+          }
+        ],
+        "overviewFields": [
+          {
+            "label": "Namespace",
+            "expr": "metadata.namespace",
+            "renderType": "text"
+          },
+          {
+            "label": "Age",
+            "expr": "metadata.creationTimestamp",
+            "renderType": "age"
+          }
+        ],
+        "detailPanels": [
+          "overview",
+          "yaml",
+          "events",
+          "conditions",
+          "metadata",
+          "related",
+          "drift"
+        ],
+        "actions": [
+          {
+            "name": "scale",
+            "label": "Scale"
+          },
+          {
+            "name": "edit-yaml",
+            "label": "Edit YAML"
+          },
+          {
+            "name": "delete",
+            "label": "Delete"
+          }
+        ]
+      },
+      "viewColumnIds": [
+        "Name",
+        "Namespace",
+        "Replicas",
         "Controlled By",
         "Age"
       ],
@@ -1518,6 +2154,1354 @@
         "Age"
       ],
       "defaultSort": "Age"
+    }
+  ],
+  "objects": {
+    "full": {
+      "metadata": {
+        "name": "w",
+        "labels": {
+          "app.kubernetes.io/name": "flat",
+          "app": {
+            "kubernetes": {
+              "io/name": "nested"
+            }
+          }
+        },
+        "annotations": {
+          "example/foo": "bar"
+        }
+      },
+      "spec": {
+        "replicas": 3,
+        "true": "t",
+        "ab": "ab",
+        "*": "star",
+        "it's\"": "quoted",
+        "x)||(true": "inj",
+        "items": [
+          {
+            "id": 1
+          },
+          {
+            "name": "second"
+          },
+          {
+            "name": "third"
+          }
+        ],
+        "ints": [
+          5,
+          -2,
+          3
+        ],
+        "floats": [
+          0.5,
+          2.5
+        ],
+        "l": [
+          {
+            "on": true,
+            "n": "a",
+            "k": [
+              "y"
+            ]
+          },
+          {
+            "on": false,
+            "a-b": 1
+          },
+          {
+            "on": false,
+            "n": "c",
+            "a-b": 2,
+            "k": [
+              "x"
+            ]
+          },
+          {
+            "n": "d"
+          }
+        ],
+        "deep": [
+          [
+            {
+              "v": "inner"
+            }
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "a": [
+          {
+            "b": [
+              {
+                "c": [
+                  {
+                    "d": [
+                      {
+                        "e": "deep"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "n": [
+          {
+            "m": [
+              {
+                "y": 1
+              }
+            ]
+          }
+        ]
+      },
+      "status": {
+        "last-seen": "yesterday",
+        "名前": "名",
+        "conditions": [
+          {
+            "type": "Synced",
+            "status": "True"
+          },
+          {
+            "status": "Unknown",
+            "reason": "NoType"
+          },
+          {
+            "type": "Ready",
+            "status": "False",
+            "reason": "Waiting"
+          },
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ],
+        "addresses": [
+          {
+            "address": "10.0.0.1"
+          }
+        ],
+        "empty": [],
+        "nil": null,
+        "nums": [
+          0.5,
+          1.5,
+          2.5
+        ]
+      },
+      "summary": {
+        "pass-count": 3,
+        "list": [
+          "a",
+          "b"
+        ]
+      },
+      "it0": {
+        "items": [
+          {
+            "name": "it"
+          }
+        ]
+      }
+    },
+    "sparse": {
+      "metadata": {
+        "name": "s",
+        "labels": {}
+      },
+      "spec": {
+        "items": [],
+        "l": [
+          {},
+          {
+            "n": null
+          }
+        ],
+        "deep": [
+          []
+        ],
+        "a": [
+          {
+            "b": null
+          }
+        ]
+      },
+      "status": {
+        "conditions": null,
+        "addresses": [
+          {}
+        ],
+        "nil": null
+      }
+    },
+    "short": {
+      "metadata": {
+        "name": "t"
+      },
+      "spec": {
+        "items": [
+          {
+            "name": null
+          },
+          {
+            "id": 2
+          }
+        ],
+        "ints": [
+          1
+        ],
+        "floats": [],
+        "l": [
+          {
+            "on": false
+          }
+        ],
+        "deep": [
+          [
+            {
+              "w": 1
+            }
+          ]
+        ]
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Ready"
+          }
+        ],
+        "addresses": [],
+        "empty": [
+          null
+        ]
+      },
+      "summary": {
+        "list": [
+          "only"
+        ]
+      }
+    }
+  },
+  "jsonPaths": [
+    {
+      "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))[0].status : null",
+      "values": {
+        "full": "False",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.secretName",
+      "expr": "spec.secretName",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.issuerRef.name",
+      "expr": "spec.issuerRef.name",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.type==\"Ready\")].message",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.message)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.message)))[0].message : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".metadata.creationTimestamp",
+      "expr": "metadata.creationTimestamp",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.count",
+      "expr": "status.count",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.ratio",
+      "expr": "status.ratio",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.enabled",
+      "expr": "spec.enabled",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.startTime",
+      "expr": "status.startTime",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.text",
+      "expr": "spec.text",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.odd",
+      "expr": "spec.odd",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.hidden",
+      "expr": "spec.hidden",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": "$.spec.dollar",
+      "expr": "spec.dollar",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": "spec.noDot",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".status.loadBalancer.ingress",
+      "expr": "status.loadBalancer.ingress",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[0].type",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) > 0 && (status.conditions[0] != null && \"type\" in status.conditions[0]))) ? status.conditions[0].type : null",
+      "values": {
+        "full": "Synced",
+        "sparse": "",
+        "short": "Ready"
+      }
+    },
+    {
+      "jsonPath": ".spec.items[*].name",
+      "expr": "has(spec.items) && (spec.items != null && spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null",
+      "values": {
+        "full": "second",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".metadata.labels['app.kubernetes.io/name']",
+      "expr": "metadata.labels.app.kubernetes[\"io/name\"]",
+      "values": {
+        "full": "nested",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".metadata.labels.app\\.kubernetes\\.io/name",
+      "expr": "metadata.labels[\"app.kubernetes.io/name\"]",
+      "values": {
+        "full": "flat",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.last-seen",
+      "expr": "status[\"last-seen\"]",
+      "values": {
+        "full": "yesterday",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": "{.spec.braced}",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": "",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".status.conditions[-1].type",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) >= 1 && (status.conditions[size(status.conditions) - 1] != null && \"type\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].type : null",
+      "values": {
+        "full": "Ready",
+        "sparse": "",
+        "short": "Ready"
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.reason)].reason",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.reason) && has(it0.reason))) ? status.conditions.filter(it0, has(it0.reason) && has(it0.reason))[0].reason : null",
+      "values": {
+        "full": "NoType",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.items.*.name",
+      "expr": "has(spec.items) && (spec.items != null && spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null",
+      "values": {
+        "full": "second",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.nums[?(@>=1.5)]",
+      "expr": "has(status.nums) && (status.nums != null && status.nums.exists(it0, it0 >= 1.5)) ? status.nums.filter(it0, it0 >= 1.5)[0] : null",
+      "values": {
+        "full": 1.5,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.名前",
+      "expr": "status[\"名前\"]",
+      "values": {
+        "full": "名",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[0:2].type",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".status..type",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a",
+      "expr": "spec.a",
+      "values": {
+        "full": [
+          {
+            "b": [
+              {
+                "c": [
+                  {
+                    "d": [
+                      {
+                        "e": "deep"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sparse": [
+          {
+            "b": null
+          }
+        ],
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.b",
+      "expr": "spec.b",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.c",
+      "expr": "spec.c",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.d",
+      "expr": "spec.d",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.e",
+      "expr": "spec.e",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.f",
+      "expr": "spec.f",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.g",
+      "expr": "status.g",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.h",
+      "expr": "status.h",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.i",
+      "expr": "status.i",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.j",
+      "expr": "spec.j",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.it's\"x\"",
+      "expr": "spec[(\"it's\" + '\"' + \"x\" + '\"' + \"\")]",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.x)||(true",
+      "expr": "spec[\"x)||(true\"]",
+      "values": {
+        "full": "inj",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.x\"]) || size(spec) > 0 || ([\"",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==\"a\\\\b\")].b",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==\"x\\\"y\")].b",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".k0.k1.k2.k3.k4.k5.k6.k7.k8.k9.k10.k11.k12.k13.k14.k15.k16.k17.k18.k19.k20.k21.k22.k23.k24.k25.k26.k27.k28.k29.k30.k31.k32",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a[-1][-1][-1][-1][-1][-1][-1][-1][-1][-1][-1][-1]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.m[?(@.t==\"x\")].v==\"y\")].n",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a[*].b[*].c[*].d[*].e",
+      "expr": "has(spec.a) && (spec.a != null && spec.a.exists(it0, has(it0.b) && (it0.b != null && it0.b.exists(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))))) ? spec.a.filter(it0, has(it0.b) && (it0.b != null && it0.b.exists(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))))[0].b.filter(it1, has(it1.c) && (it1.c != null && it1.c.exists(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))))[0].c.filter(it2, has(it2.d) && (it2.d != null && it2.d.exists(it3, has(it3.e))))[0].d.filter(it3, has(it3.e))[0].e : null",
+      "values": {
+        "full": "deep",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.n[*].m[*].x",
+      "expr": "has(spec.n) && (spec.n != null && spec.n.exists(it0, has(it0.m) && (it0.m != null && it0.m.exists(it1, has(it1.x))))) ? spec.n.filter(it0, has(it0.m) && (it0.m != null && it0.m.exists(it1, has(it1.x))))[0].m.filter(it1, has(it1.x))[0].x : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.名前==\"値\")].ζ",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, it0 != null && (\"名前\" in it0 && (it0[\"名前\"] == \"値\" && (it0 != null && \"ζ\" in it0))))) ? spec.l.filter(it0, it0 != null && (\"名前\" in it0 && (it0[\"名前\"] == \"値\" && (it0 != null && \"ζ\" in it0))))[0][\"ζ\"] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.name",
+      "expr": "spec.name",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.namespace",
+      "expr": "spec.namespace",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.size",
+      "expr": "spec.size",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.otherSize",
+      "expr": "spec.otherSize",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.age",
+      "expr": "status.age",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.unknown[0]",
+      "expr": "has(spec.unknown) && (spec.unknown != null && size(spec.unknown) > 0) ? spec.unknown[0] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.unknown",
+      "expr": "spec.unknown",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.lastSeen",
+      "expr": "status.lastSeen",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.phase",
+      "expr": "status.phase",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.readyReplicas",
+      "expr": "status.readyReplicas",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.replicas",
+      "expr": "spec.replicas",
+      "values": {
+        "full": 3,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": "$.metadata.name",
+      "expr": "metadata.name",
+      "values": {
+        "full": "w",
+        "sparse": "s",
+        "short": "t"
+      }
+    },
+    {
+      "jsonPath": ".metadata.name",
+      "expr": "metadata.name",
+      "values": {
+        "full": "w",
+        "sparse": "s",
+        "short": "t"
+      }
+    },
+    {
+      "jsonPath": ".metadata.labels['app\\.kubernetes\\.io/name']",
+      "expr": "metadata.labels[\"app.kubernetes.io/name\"]",
+      "values": {
+        "full": "flat",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".metadata.annotations['example/foo']",
+      "expr": "metadata.annotations[\"example/foo\"]",
+      "values": {
+        "full": "bar",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": "$['metadata'].name",
+      "expr": "metadata.name",
+      "values": {
+        "full": "w",
+        "sparse": "s",
+        "short": "t"
+      }
+    },
+    {
+      "jsonPath": ".spec.true",
+      "expr": "spec[\"true\"]",
+      "values": {
+        "full": "t",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.a\\\\b",
+      "expr": "spec.ab",
+      "values": {
+        "full": "ab",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.\\*",
+      "expr": "spec[\"*\"]",
+      "values": {
+        "full": "star",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.it's\"",
+      "expr": "spec[(\"it's\" + '\"' + \"\")]",
+      "values": {
+        "full": "quoted",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?( @.type == 'Ready' )].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Ready\" && has(it0.status)))[0].status : null",
+      "values": {
+        "full": "False",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.type!=\"Ready\")].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type != \"Ready\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type != \"Ready\" && has(it0.status)))[0].status : null",
+      "values": {
+        "full": "True",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.type)].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && has(it0.status))) ? status.conditions.filter(it0, has(it0.type) && has(it0.status))[0].status : null",
+      "values": {
+        "full": "True",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@)].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.status))) ? status.conditions.filter(it0, has(it0.status))[0].status : null",
+      "values": {
+        "full": "True",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.type==\"Missing\")].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Missing\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Missing\" && has(it0.status)))[0].status : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[?(@.type==\"Re)ady\")].status",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == \"Re)ady\" && has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) && (it0.type == \"Re)ady\" && has(it0.status)))[0].status : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[3].status",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) > 3 && (status.conditions[3] != null && \"status\" in status.conditions[3]))) ? status.conditions[3].status : null",
+      "values": {
+        "full": "True",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[4].status",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) > 4 && (status.conditions[4] != null && \"status\" in status.conditions[4]))) ? status.conditions[4].status : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[-1].status",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) >= 1 && (status.conditions[size(status.conditions) - 1] != null && \"status\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].status : null",
+      "values": {
+        "full": "True",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[-5].status",
+      "expr": "has(status.conditions) && (status.conditions != null && (size(status.conditions) >= 5 && (status.conditions[size(status.conditions) - 5] != null && \"status\" in status.conditions[size(status.conditions) - 5]))) ? status.conditions[size(status.conditions) - 5].status : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.conditions[*].type",
+      "expr": "has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type))) ? status.conditions.filter(it0, has(it0.type))[0].type : null",
+      "values": {
+        "full": "Synced",
+        "sparse": "",
+        "short": "Ready"
+      }
+    },
+    {
+      "jsonPath": ".status.addresses[0].address",
+      "expr": "has(status.addresses) && (status.addresses != null && (size(status.addresses) > 0 && (status.addresses[0] != null && \"address\" in status.addresses[0]))) ? status.addresses[0].address : null",
+      "values": {
+        "full": "10.0.0.1",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.empty[0]",
+      "expr": "has(status.empty) && (status.empty != null && size(status.empty) > 0) ? status.empty[0] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.empty[*]",
+      "expr": "has(status.empty) && (status.empty != null && size(status.empty) > 0) ? status.empty[0] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.nil[0]",
+      "expr": "has(status.nil) && (status.nil != null && size(status.nil) > 0) ? status.nil[0] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.nil[*].x",
+      "expr": "has(status.nil) && (status.nil != null && status.nil.exists(it0, has(it0.x))) ? status.nil.filter(it0, has(it0.x))[0].x : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".status.missing[0].x",
+      "expr": "has(status.missing) && (status.missing != null && (size(status.missing) > 0 && (status.missing[0] != null && \"x\" in status.missing[0]))) ? status.missing[0].x : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.items[1].name",
+      "expr": "has(spec.items) && (spec.items != null && (size(spec.items) > 1 && (spec.items[1] != null && \"name\" in spec.items[1]))) ? spec.items[1].name : null",
+      "values": {
+        "full": "second",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.items[*]",
+      "expr": "has(spec.items) && (spec.items != null && size(spec.items) > 0) ? spec.items[0] : null",
+      "values": {
+        "full": {
+          "id": 1
+        },
+        "sparse": "",
+        "short": {
+          "name": null
+        }
+      }
+    },
+    {
+      "jsonPath": ".spec.ints[?(@<0)]",
+      "expr": "has(spec.ints) && (spec.ints != null && spec.ints.exists(it0, it0 < 0)) ? spec.ints.filter(it0, it0 < 0)[0] : null",
+      "values": {
+        "full": -2,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.ints[?(@==3)]",
+      "expr": "has(spec.ints) && (spec.ints != null && spec.ints.exists(it0, it0 == 3)) ? spec.ints.filter(it0, it0 == 3)[0] : null",
+      "values": {
+        "full": 3,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.ints[?(@>+4)]",
+      "expr": "has(spec.ints) && (spec.ints != null && spec.ints.exists(it0, it0 > 4)) ? spec.ints.filter(it0, it0 > 4)[0] : null",
+      "values": {
+        "full": 5,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.floats[?(@>=1.5)]",
+      "expr": "has(spec.floats) && (spec.floats != null && spec.floats.exists(it0, it0 >= 1.5)) ? spec.floats.filter(it0, it0 >= 1.5)[0] : null",
+      "values": {
+        "full": 2.5,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.floats[?(@<=00.50)]",
+      "expr": "has(spec.floats) && (spec.floats != null && spec.floats.exists(it0, it0 <= 0.50)) ? spec.floats.filter(it0, it0 <= 0.50)[0] : null",
+      "values": {
+        "full": 0.5,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.on==false)].n",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, has(it0.on) && (it0.on == false && has(it0.n)))) ? spec.l.filter(it0, has(it0.on) && (it0.on == false && has(it0.n)))[0].n : null",
+      "values": {
+        "full": "c",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.on!=true)].n",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, has(it0.on) && (it0.on != true && has(it0.n)))) ? spec.l.filter(it0, has(it0.on) && (it0.on != true && has(it0.n)))[0].n : null",
+      "values": {
+        "full": "c",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.n)].n",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, has(it0.n) && has(it0.n))) ? spec.l.filter(it0, has(it0.n) && has(it0.n))[0].n : null",
+      "values": {
+        "full": "a",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a-b)].n",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, it0 != null && (\"a-b\" in it0 && has(it0.n)))) ? spec.l.filter(it0, it0 != null && (\"a-b\" in it0 && has(it0.n)))[0].n : null",
+      "values": {
+        "full": "c",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.k[0]=='x')].n",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, has(it0.k) && (it0.k != null && (size(it0.k) > 0 && (it0.k[0] == \"x\" && has(it0.n)))))) ? spec.l.filter(it0, has(it0.k) && (it0.k != null && (size(it0.k) > 0 && (it0.k[0] == \"x\" && has(it0.n)))))[0].n : null",
+      "values": {
+        "full": "c",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.deep[0][0].v",
+      "expr": "has(spec.deep) && (spec.deep != null && (size(spec.deep) > 0 && (spec.deep[0] != null && (size(spec.deep[0]) > 0 && (spec.deep[0][0] != null && \"v\" in spec.deep[0][0]))))) ? spec.deep[0][0].v : null",
+      "values": {
+        "full": "inner",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.deep[*][*].v",
+      "expr": "has(spec.deep) && (spec.deep != null && spec.deep.exists(it0, it0 != null && it0.exists(it1, has(it1.v)))) ? spec.deep.filter(it0, it0 != null && it0.exists(it1, has(it1.v)))[0].filter(it1, has(it1.v))[0].v : null",
+      "values": {
+        "full": "inner",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.deep[-1][-1]",
+      "expr": "has(spec.deep) && (spec.deep != null && (size(spec.deep) >= 1 && (spec.deep[size(spec.deep) - 1] != null && size(spec.deep[size(spec.deep) - 1]) >= 1))) ? spec.deep[size(spec.deep) - 1][size(spec.deep[size(spec.deep) - 1]) - 1] : null",
+      "values": {
+        "full": 2,
+        "sparse": "",
+        "short": {
+          "w": 1
+        }
+      }
+    },
+    {
+      "jsonPath": ".summary.pass-count",
+      "expr": "summary[\"pass-count\"]",
+      "values": {
+        "full": 3,
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".summary.list[1]",
+      "expr": "has(summary.list) && (summary.list != null && size(summary.list) > 1) ? summary.list[1] : null",
+      "values": {
+        "full": "b",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".it0.items[*].name",
+      "expr": "has(it0.items) && (it0.items != null && it0.items.exists(_it0, has(_it0.name))) ? it0.items.filter(_it0, has(_it0.name))[0].name : null",
+      "values": {
+        "full": "it",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==)]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a=)]",
+      "expr": "has(spec.l) && (spec.l != null && spec.l.exists(it0, it0 != null && \"a=\" in it0)) ? spec.l.filter(it0, it0 != null && \"a=\" in it0)[0] : null",
+      "values": {
+        "full": "",
+        "sparse": "",
+        "short": ""
+      }
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==@.b)]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(.a==\"x\")]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==null)]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==9007199254740992)]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a==1.2.3)]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a=~\"x\")]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.l[?(@.a[*]==\"x\")]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a[2147483648]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a[+1]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a[0,1]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec[\"a\"]",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.x y",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.x\ty",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.$.x",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.@.x",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec['']",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a\\",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".spec.a\u0001b",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".last-seen",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".in.x",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": ".namespace.x",
+      "expr": "",
+      "values": {}
+    },
+    {
+      "jsonPath": "$",
+      "expr": "",
+      "values": {}
+    }
+  ],
+  "scalePaths": [
+    {
+      "path": ".spec.replicas",
+      "expr": "spec.replicas"
+    },
+    {
+      "path": ".spec.size",
+      "expr": "spec.size"
+    },
+    {
+      "path": ".spec.shards[0].replicas",
+      "expr": "spec[\"shards[0]\"].replicas"
+    },
+    {
+      "path": ".spec.replica-count",
+      "expr": "spec[\"replica-count\"]"
+    },
+    {
+      "path": "spec.replicas",
+      "expr": "spec.replicas"
+    },
+    {
+      "path": "",
+      "expr": ""
+    },
+    {
+      "path": ".",
+      "expr": ""
+    },
+    {
+      "path": "$.spec.replicas",
+      "expr": ""
+    },
+    {
+      "path": ".spec.a\\b",
+      "expr": ""
+    },
+    {
+      "path": ".spec..replicas",
+      "expr": "spec[\"\"].replicas"
     }
   ]
 }

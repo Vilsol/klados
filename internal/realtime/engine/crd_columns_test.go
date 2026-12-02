@@ -103,7 +103,7 @@ func TestCRDPrinterColumnsGetCellsSortAndFilter(t *testing.T) {
 	a := c.views[1].row("w-a")
 	testza.AssertEqual(t, int64(10), cell(a, 1))
 	testza.AssertEqual(t, "Running", cell(a, 2))
-	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, a.GetCells()[4].GetState(), "a column that does not compile")
+	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, a.GetCells()[4].GetState(), "a path outside the JSONPath dialect")
 	testza.AssertEqual(t, kladosv1.CellState_CELL_STATE_UNAVAILABLE, a.GetCells()[5].GetState(), "not a printer column yet")
 	testza.AssertEqual(t, "", cell(c.views[1].row("w-c"), 1), "a missing field is empty")
 	c.mu.Unlock()
@@ -125,6 +125,84 @@ func TestCRDPrinterColumnsGetCellsSortAndFilter(t *testing.T) {
 	c.wait(1, "the new printer column's cells", func(v *view) bool {
 		r := v.row("w-a")
 		return r != nil && cell(r, 5) == true
+	})
+}
+
+func conditionsWidget(name string, conditions []any, lastSeen string, ports ...int64) map[string]any {
+	obj := widget(name, nil, "Running")
+	status := map[string]any{"conditions": conditions}
+	if lastSeen != "" {
+		status["last-seen"] = lastSeen
+	}
+	addresses := []any{}
+	for _, p := range ports {
+		addresses = append(addresses, map[string]any{"port": p})
+	}
+	status["addresses"] = addresses
+	obj["status"] = status
+	return obj
+}
+
+func condition(fields ...string) map[string]any {
+	c := map[string]any{}
+	for i := 0; i+1 < len(fields); i += 2 {
+		c[fields[i]] = fields[i+1]
+	}
+	return c
+}
+
+// The printer columns real CRDs use most (cert-manager, Argo, Flux, Cluster
+// API): a filter on conditions, a hyphenated key and an indexed path get the
+// cells kubectl prints (the first match, nothing when none), sort by them
+// with empty cells last, and the generated expressions filter rows.
+func TestCRDFilterHyphenAndIndexColumnsGetCellsSortAndFilter(t *testing.T) {
+	derived := resource.NewDiscoveryDescriptors(projection.CheckExpr)
+	derived.Update(ctxName, widgetDiscovery(
+		cluster.AdditionalPrinterColumn{Name: "Ready", Type: "string", JSONPath: `.status.conditions[?(@.type=="Ready")].status`},
+		cluster.AdditionalPrinterColumn{Name: "Last Seen", Type: "string", JSONPath: ".status.last-seen"},
+		cluster.AdditionalPrinterColumn{Name: "Port", Type: "integer", JSONPath: ".status.addresses[0].port"},
+	))
+	exprs := map[string]string{}
+	for _, c := range derived.Get(widgetsGVR).Columns {
+		exprs[c.Name] = c.Expr
+	}
+	testza.AssertEqual(t, `status["last-seen"]`, exprs["Last Seen"])
+
+	s := newStackWith(t, widgetConnector{widgetAPI{objs: []map[string]any{
+		conditionsWidget("w-a", []any{condition("type", "Ready", "status", "True")}, "2026-01-03", 443),
+		conditionsWidget("w-b", []any{condition("type", "Synced", "status", "True"), condition("type", "Ready", "status", "False")}, "2026-01-01", 80, 8080),
+		conditionsWidget("w-c", []any{condition("type", "Synced", "status", "True")}, ""),
+		conditionsWidget("w-d", []any{condition("reason", "NoType"), condition("type", "Ready", "status", "Unknown"), condition("type", "Ready", "status", "True")}, "2026-01-02", 8443),
+	}}}, stackOptions{descriptor: derived.Get})
+	c := s.dial(true, 0)
+
+	q := &kladosv1.ViewQuery{
+		Context: ctxName, Gvr: widgetsGVR,
+		Sort:      &kladosv1.Sort{ColumnId: "Ready"},
+		ColumnIds: []string{"Name", "Ready", "Last Seen", "Port"},
+	}
+	c.open(1, q, 50)
+	c.wait(1, "sorted by Ready, the widget without a Ready condition last", func(v *view) bool {
+		return live(v) && v.total == 4 && slicesEqual(v.names(), []string{"w-b", "w-a", "w-d", "w-c"})
+	})
+	c.mu.Lock()
+	b, cw, d := c.views[1].row("w-b"), c.views[1].row("w-c"), c.views[1].row("w-d")
+	testza.AssertEqual(t, []any{"w-b", "False", "2026-01-01", int64(80)}, []any{cell(b, 0), cell(b, 1), cell(b, 2), cell(b, 3)})
+	testza.AssertEqual(t, "Unknown", cell(d, 1), "the first Ready condition, as kubectl prints it")
+	testza.AssertEqual(t, []any{"", "", ""}, []any{cell(cw, 1), cell(cw, 2), cell(cw, 3)}, "no match, a missing key and an empty list are empty cells")
+	c.mu.Unlock()
+
+	q.Sort = &kladosv1.Sort{ColumnId: "Port", Descending: true}
+	c.update(1, q, 50)
+	c.wait(1, "sorted by Port, numerically", func(v *view) bool {
+		return v.rev == 2 && live(v) && slicesEqual(v.names(), []string{"w-d", "w-a", "w-b", "w-c"})
+	})
+
+	q.Sort = &kladosv1.Sort{ColumnId: "Last Seen", Descending: true}
+	q.Filter = &kladosv1.Filter{Cel: "(" + exprs["Ready"] + `) != "False" && (` + exprs["Port"] + ") != null"}
+	c.update(1, q, 50)
+	c.wait(1, "filtered by Ready and Port, sorted by Last Seen", func(v *view) bool {
+		return v.rev == 3 && live(v) && v.total == 2 && slicesEqual(v.names(), []string{"w-a", "w-d"})
 	})
 }
 

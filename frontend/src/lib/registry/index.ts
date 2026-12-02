@@ -352,8 +352,10 @@ export function evalExpr(expr: string, obj: Record<string, unknown>): unknown {
     }
     return cur ?? "";
   }
-  // Pre-parsed CEL CST
+  // Pre-parsed CEL CST. Every top-level field is a variable, as on the server
+  // (projection's compileCEL), so printer columns can read e.g. summary.x.
   const ctx = {
+    ...obj,
     metadata: obj.metadata ?? {},
     spec: obj.spec ?? {},
     status: obj.status ?? {},

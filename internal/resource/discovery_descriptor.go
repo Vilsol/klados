@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/resource/jsonpath"
 )
 
 // This file ports frontend/src/lib/registry/generator.ts, which builds the
@@ -17,23 +18,6 @@ import (
 // two identical; change both together.
 
 var universalPanels = []string{"overview", "yaml", "events", "conditions", "metadata", "related", "drift"}
-
-// JSONPathToCEL is generator.ts's jsonPathToCEL: a printer column's JSONPath
-// as a CEL expression, or "" for a path with an index, filter or quoted key
-// ("[", "?" or "@"), whose column is then left out. Anything else passes
-// through with its leading "$." or "." removed, so the result is cluster
-// input that must be compiled like any other untrusted expression.
-func JSONPathToCEL(jsonPath string) string {
-	if jsonPath == "" {
-		return ""
-	}
-	p := strings.TrimPrefix(jsonPath, "$.")
-	p = strings.TrimPrefix(p, ".")
-	if strings.ContainsAny(p, "[?@") {
-		return ""
-	}
-	return p
-}
 
 func crdTypeToRenderType(t string) RenderType {
 	switch t {
@@ -61,7 +45,7 @@ func GenerateDescriptor(r cluster.APIResource) *Descriptor {
 		taken[c.Name] = true
 	}
 	for _, pc := range r.PrinterColumns {
-		expr := JSONPathToCEL(pc.JSONPath)
+		expr := jsonpath.ToCEL(pc.JSONPath)
 		if expr == "" || taken[pc.Name] {
 			continue
 		}
@@ -73,7 +57,7 @@ func GenerateDescriptor(r cluster.APIResource) *Descriptor {
 		if r.ScaleSpec != nil {
 			path = r.ScaleSpec.SpecReplicasPath
 		}
-		if expr := JSONPathToCEL(path); !taken["Replicas"] && expr != "" {
+		if expr := jsonpath.ScaleReplicasPathToCEL(path); !taken["Replicas"] && expr != "" {
 			columns = append(columns, Column{Name: "Replicas", Expr: expr, RenderType: RenderText})
 		}
 	}
