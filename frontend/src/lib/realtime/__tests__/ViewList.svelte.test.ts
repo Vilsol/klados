@@ -789,6 +789,23 @@ describe("ViewList rendering cost", () => {
     return [...env.container.querySelectorAll<HTMLElement>("[data-row-index]")];
   }
 
+  it("listens to wheel events only while the scroll range is compressed", async () => {
+    const add = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    const wheelListeners = (grid: HTMLElement) => add.mock.calls.filter(([type], i) => type === "wheel" && add.mock.contexts[i] === grid);
+    try {
+      const small = await mount(100_000);
+      expect(wheelListeners(small.grid)).toEqual([]);
+      const wheel = new WheelEvent("wheel", {deltaY: 100, cancelable: true});
+      small.grid.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(false);
+
+      const big = await mount(1_000_000);
+      expect(wheelListeners(big.grid)).toEqual([["wheel", expect.any(Function), {passive: false}]]);
+    } finally {
+      add.mockRestore();
+    }
+  });
+
   it("makes the pinned columns sticky only while the grid is wider than its viewport", async () => {
     const observers: (() => void)[] = [];
     vi.stubGlobal(

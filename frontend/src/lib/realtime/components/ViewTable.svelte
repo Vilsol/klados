@@ -179,8 +179,18 @@
     const el = scrollEl;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
-    // The scrollbar keeps mapping the whole range.
+    return () => ro.disconnect();
+  });
+
+  // Compressed, a native wheel step would move the rows `scale` times as far; step them 1:1 instead.
+  // The scrollbar keeps mapping the whole range. A non-passive listener routes every wheel event
+  // through the main thread before the page may scroll, so it is attached only while compressed.
+  const compressed = $derived(layout.scale !== 1);
+  $effect(() => {
+    const el = scrollEl;
+    if (!el || !compressed) {
+      return;
+    }
     const onWheel = (e: WheelEvent) => {
       if (layout.scale === 1 || e.ctrlKey || e.deltaY === 0) {
         return;
@@ -191,10 +201,7 @@
       el.scrollLeft += e.deltaX;
     };
     el.addEventListener("wheel", onWheel, {passive: false});
-    return () => {
-      ro.disconnect();
-      el.removeEventListener("wheel", onWheel);
-    };
+    return () => el.removeEventListener("wheel", onWheel);
   });
 
   onMount(() =>
