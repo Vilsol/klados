@@ -231,6 +231,8 @@ func desktopMain(assets embed.FS) error {
 		winOpts.Y = saved.Y
 	}
 
+	applyWebviewDiagnostics(ctx, &winOpts)
+
 	win := app.Window.NewWithOptions(winOpts)
 
 	// Persist main-window geometry so the next launch restores it.
