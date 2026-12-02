@@ -6,6 +6,9 @@ import {
   OverviewField,
   RenderType as BindingRenderType,
 } from "$api/github.com/Vilsol/klados/internal/resource/index.js";
+import {jsonPathToCEL, scaleReplicasPathToCEL} from "./jsonpath";
+
+export {jsonPathToCEL};
 
 export type RenderType = string;
 
@@ -18,19 +21,6 @@ const UNIVERSAL_PANELS = [
   "related",
   "drift",
 ];
-
-/**
- * Convert a JSONPath expression (CRD additionalPrinterColumns) to a CEL
- * expression. Only simple dotted paths are supported — filter predicates
- * return "" so callers can skip those columns.
- */
-export function jsonPathToCEL(jsonPath: string): string {
-  if (!jsonPath) return "";
-  let p = jsonPath.startsWith("$.") ? jsonPath.slice(2) : jsonPath;
-  if (p.startsWith(".")) p = p.slice(1);
-  if (p.includes("[") || p.includes("?") || p.includes("@")) return "";
-  return p;
-}
 
 export function crdTypeToRenderType(t: string): RenderType {
   switch (t) {
@@ -69,7 +59,7 @@ export function generateDescriptor(r: APIResource): Descriptor {
   }
 
   if (r.subresources?.scale) {
-    const specPath = jsonPathToCEL(r.scaleSpec?.specReplicasPath ?? ".spec.replicas");
+    const specPath = scaleReplicasPathToCEL(r.scaleSpec?.specReplicasPath ?? ".spec.replicas");
     if (!existingNames.has("Replicas") && specPath) {
       columns.push(new Column({ name: "Replicas", expr: specPath, renderType: BindingRenderType.RenderText }));
       existingNames.add("Replicas");

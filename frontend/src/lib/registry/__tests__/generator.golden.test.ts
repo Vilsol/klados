@@ -27,8 +27,10 @@ vi.mock("../loaded.svelte", () => ({
   registryLoaded: vi.fn().mockReturnValue(true),
 }));
 
+import {parse} from "cel-js";
 import {generateDescriptor} from "../generator";
-import {descriptorRegistry} from "../index";
+import {jsonPathToCEL, scaleReplicasPathToCEL} from "../jsonpath";
+import {descriptorRegistry, evalExpr} from "../index";
 import {columnId, ViewColumns} from "../../realtime/view-columns.svelte";
 
 const FIXTURE = "../../../../../internal/resource/testdata/discovery_descriptors.json";
@@ -92,6 +94,57 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
         pc("Empty", ""),
         pc("Root", "."),
         pc("Comprehension", ".spec.n.all(a, spec.n.all(b, spec.n.all(c, a + b + c >= 0)))", "integer"),
+        pc("Last", ".status.conditions[-1].type"),
+        pc("Exists", ".status.conditions[?(@.reason)].reason"),
+        pc("Any", ".spec.items.*.name"),
+        pc("Number", ".status.nums[?(@>=1.5)]", "number"),
+        pc("Unicode", ".status.名前"),
+        pc("Slice", ".status.conditions[0:2].type"),
+        pc("Recursive", ".status..type"),
+      ],
+    },
+  },
+  {
+    name: "printer column types and formats",
+    input: {
+      gvr: "example.com.v1.formats",
+      kind: "Format",
+      namespaced: true,
+      subresources: {scale: false, status: false},
+      printerColumns: [
+        {...pc("Int32", ".spec.a", "integer"), format: "int32"},
+        {...pc("Int64", ".spec.b", "integer"), format: "int64"},
+        {...pc("Float", ".spec.c", "number"), format: "float"},
+        {...pc("Double", ".spec.d", "number"), format: "double"},
+        {...pc("Byte", ".spec.e", "string"), format: "byte"},
+        {...pc("Password", ".spec.f", "string"), format: "password"},
+        {...pc("DateTime", ".status.g", "date"), format: "date-time"},
+        {...pc("Date", ".status.h", "date"), format: "date"},
+        {...pc("Flag", ".status.i", "boolean"), format: "int32"},
+        {...pc("Named", ".spec.j", "string"), format: "name"},
+      ],
+    },
+  },
+  {
+    name: "adversarial printer columns",
+    input: {
+      gvr: "example.com.v1.adversaries",
+      kind: "Adversary",
+      namespaced: true,
+      subresources: {scale: false, status: false},
+      printerColumns: [
+        pc("Quotes", `.spec.it's"x"`),
+        pc("Parens", ".spec.x)||(true"),
+        pc("Call", '.spec.x"]) || size(spec) > 0 || (["'),
+        pc("Backslash", String.raw`.spec.l[?(@.a=="a\\b")].b`),
+        pc("Escaped quote", String.raw`.spec.l[?(@.a=="x\"y")].b`),
+        pc("Long", ".spec." + "a".repeat(600)),
+        pc("Steps", "." + Array.from({length: 33}, (_, i) => `k${i}`).join(".")),
+        pc("Blowup", ".spec.a" + "[-1]".repeat(12)),
+        pc("Nested filter", '.spec.l[?(@.m[?(@.t=="x")].v=="y")].n'),
+        pc("Deep", ".spec.a[*].b[*].c[*].d[*].e"),
+        pc("Costly", ".spec.n[*].m[*].x", "integer"),
+        pc("Unicode", '.spec.l[?(@.名前=="値")].ζ'),
       ],
     },
   },
@@ -183,6 +236,16 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
     },
   },
   {
+    name: "scale subresource with a hyphenated path",
+    input: {
+      gvr: "example.com.v1.hyphenscalers",
+      kind: "HyphenScaler",
+      namespaced: true,
+      subresources: {scale: true, status: false},
+      scaleSpec: {specReplicasPath: ".spec.replica-count", statusReplicasPath: ".status.replica-count"},
+    },
+  },
+  {
     name: "scale subresource with a Replicas printer column",
     input: {
       gvr: "example.com.v1.replicators",
@@ -203,6 +266,153 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
     },
   },
 ];
+
+// Every JSONPath the two generators must translate alike (internal/resource/
+// jsonpath's tests compare the Go output, compile each expression in the
+// Projector and check its values on OBJECTS against cel-js's below and
+// against client-go's util/jsonpath, which is what kubectl get prints).
+const PATHS = [
+  ...CASES.flatMap((c) => ((c.input.printerColumns ?? []) as {jsonPath?: string}[]).map((p) => p.jsonPath ?? "")),
+  ".spec.replicas",
+  "$.metadata.name",
+  ".metadata.name",
+  ".metadata.labels.app\\.kubernetes\\.io/name",
+  ".metadata.labels['app\\.kubernetes\\.io/name']",
+  ".metadata.labels['app.kubernetes.io/name']",
+  ".metadata.annotations['example/foo']",
+  "$['metadata'].name",
+  ".spec.true",
+  ".spec.a\\\\b",
+  ".spec.\\*",
+  ".spec.it's\"",
+  ".status.last-seen",
+  ".status.conditions[?(@.type==\"Ready\")].status",
+  ".status.conditions[?( @.type == 'Ready' )].status",
+  ".status.conditions[?(@.type!=\"Ready\")].status",
+  ".status.conditions[?(@.type)].status",
+  ".status.conditions[?(@)].status",
+  ".status.conditions[?(@.type==\"Missing\")].status",
+  ".status.conditions[?(@.type==\"Re)ady\")].status",
+  ".status.conditions[0].type",
+  ".status.conditions[3].status",
+  ".status.conditions[4].status",
+  ".status.conditions[-1].status",
+  ".status.conditions[-5].status",
+  ".status.conditions[*].type",
+  ".status.addresses[0].address",
+  ".status.empty[0]",
+  ".status.empty[*]",
+  ".status.nil[0]",
+  ".status.nil[*].x",
+  ".status.missing[0].x",
+  ".spec.items[*].name",
+  ".spec.items[1].name",
+  ".spec.items[*]",
+  ".spec.ints[?(@<0)]",
+  ".spec.ints[?(@==3)]",
+  ".spec.ints[?(@>+4)]",
+  ".spec.floats[?(@>=1.5)]",
+  ".spec.floats[?(@<=00.50)]",
+  ".spec.l[?(@.on==false)].n",
+  ".spec.l[?(@.on!=true)].n",
+  ".spec.l[?(@.n)].n",
+  ".spec.l[?(@.a-b)].n",
+  ".spec.l[?(@.k[0]=='x')].n",
+  ".spec.deep[0][0].v",
+  ".spec.deep[*][*].v",
+  ".spec.deep[-1][-1]",
+  ".summary.pass-count",
+  ".summary.list[1]",
+  ".it0.items[*].name",
+  ".spec.l[?(@.a==)]",
+  ".spec.l[?(@.a=)]",
+  ".spec.l[?(@.a==@.b)]",
+  ".spec.l[?(.a==\"x\")]",
+  ".spec.l[?(@.a==null)]",
+  ".spec.l[?(@.a==9007199254740992)]",
+  ".spec.l[?(@.a==1.2.3)]",
+  ".spec.l[?(@.a=~\"x\")]",
+  ".spec.l[?(@.a[*]==\"x\")]",
+  ".spec.a[2147483648]",
+  ".spec.a[+1]",
+  ".spec.a[0,1]",
+  ".spec[\"a\"]",
+  ".spec.x y",
+  ".spec.x\ty",
+  ".spec.$.x",
+  ".spec.@.x",
+  ".spec['']",
+  ".spec.",
+  ".spec.a\\",
+  ".spec.a\u0001b",
+  ".last-seen",
+  ".in.x",
+  ".namespace.x",
+  "spec.noDot",
+  "$",
+];
+
+// Objects every translated PATHS entry is evaluated on.
+const OBJECTS: Record<string, Record<string, unknown>> = {
+  full: {
+    metadata: {name: "w", labels: {"app.kubernetes.io/name": "flat", app: {kubernetes: {"io/name": "nested"}}}, annotations: {"example/foo": "bar"}},
+    spec: {
+      replicas: 3,
+      true: "t",
+      ab: "ab",
+      "*": "star",
+      "it's\"": "quoted",
+      "x)||(true": "inj",
+      items: [{id: 1}, {name: "second"}, {name: "third"}],
+      ints: [5, -2, 3],
+      floats: [0.5, 2.5],
+      l: [{on: true, n: "a", k: ["y"]}, {on: false, "a-b": 1}, {on: false, n: "c", "a-b": 2, k: ["x"]}, {n: "d"}],
+      deep: [[{v: "inner"}], [1, 2]],
+      a: [{b: [{c: [{d: [{e: "deep"}]}]}]}],
+      n: [{m: [{y: 1}]}],
+    },
+    status: {
+      "last-seen": "yesterday",
+      名前: "名",
+      conditions: [
+        {type: "Synced", status: "True"},
+        {status: "Unknown", reason: "NoType"},
+        {type: "Ready", status: "False", reason: "Waiting"},
+        {type: "Ready", status: "True"},
+      ],
+      addresses: [{address: "10.0.0.1"}],
+      empty: [],
+      nil: null,
+      nums: [0.5, 1.5, 2.5],
+    },
+    summary: {"pass-count": 3, list: ["a", "b"]},
+    it0: {items: [{name: "it"}]},
+  },
+  sparse: {
+    metadata: {name: "s", labels: {}},
+    spec: {items: [], l: [{}, {n: null}], deep: [[]], a: [{b: null}]},
+    status: {conditions: null, addresses: [{}], nil: null},
+  },
+  short: {
+    metadata: {name: "t"},
+    spec: {items: [{name: null}, {id: 2}], ints: [1], floats: [], l: [{on: false}], deep: [[{w: 1}]]},
+    status: {conditions: [{type: "Ready"}], addresses: [], empty: [null]},
+    summary: {list: ["only"]},
+  },
+};
+
+function translations() {
+  return [...new Set(PATHS)].map((jsonPath) => {
+    const expr = jsonPathToCEL(jsonPath);
+    const values: Record<string, unknown> = {};
+    if (expr) {
+      for (const [name, obj] of Object.entries(OBJECTS)) values[name] = evalExpr(expr, obj);
+    }
+    return {jsonPath, expr, values};
+  });
+}
+
+const SCALE_PATHS = [".spec.replicas", ".spec.size", ".spec.shards[0].replicas", ".spec.replica-count", "spec.replicas", "", ".", "$.spec.replicas", ".spec.a\\b", ".spec..replicas"];
 
 function normalize(r: APIResource) {
   const d = generateDescriptor(r);
@@ -237,12 +447,21 @@ async function build() {
   return {
     generatedBy: "frontend/src/lib/registry/__tests__/generator.golden.test.ts; regenerate with `mise run generate:crd-golden`",
     cases,
+    objects: OBJECTS,
+    jsonPaths: translations(),
+    scalePaths: SCALE_PATHS.map((path) => ({path, expr: scaleReplicasPathToCEL(path)})),
   };
 }
 
 describe("generator golden fixture", () => {
   beforeEach(() => {
     (descriptorRegistry as unknown as {descriptors: Map<string, unknown>}).descriptors = new Map();
+  });
+
+  it("translates into expressions cel-js parses", () => {
+    for (const {jsonPath, expr} of translations()) {
+      if (expr) expect(parse(expr).isSuccess, jsonPath).toBe(true);
+    }
   });
 
   it("matches what generator.ts and ViewColumns produce", async () => {
