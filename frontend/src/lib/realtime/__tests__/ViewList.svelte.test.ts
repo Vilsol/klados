@@ -105,7 +105,7 @@ function rowEl(env: Env, uid: string): HTMLElement | null {
 }
 
 function top(el: HTMLElement): number {
-  return Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]);
+  return Number(/^(-?[\d.]+)px$/.exec(el.style.top)?.[1]);
 }
 
 /** Where a row is drawn relative to the top of the viewport. */
@@ -781,5 +781,45 @@ describe("ViewList", () => {
       expect(cellHooks(env)).toEqual(["pending", "pending"]);
       expect(env.container.querySelector('[data-col="Age"] [data-cell-state]')?.textContent).toBe("…");
     });
+  });
+});
+
+describe("ViewList rendering cost", () => {
+  function rendered(env: Env): HTMLElement[] {
+    return [...env.container.querySelectorAll<HTMLElement>("[data-row-index]")];
+  }
+
+  it("makes the pinned columns sticky only while the grid is wider than its viewport", async () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let width = 0;
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "grid" ? width : 0;
+    });
+    try {
+      const env = await mount(100);
+      const pinned = () => rendered(env).map((el) => (el.firstElementChild as HTMLElement).classList.contains("sticky"));
+      expect(new Set(pinned())).toEqual(new Set([false]));
+
+      width = 5000;
+      for (const cb of observers) {
+        cb();
+      }
+      await flush(env.scheduler);
+      expect(new Set(pinned())).toEqual(new Set([true]));
+    } finally {
+      scrollWidth.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

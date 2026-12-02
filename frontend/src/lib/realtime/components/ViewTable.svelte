@@ -152,12 +152,24 @@
     return () => clearTimeout(t);
   });
 
+  // A sticky cell per row makes every row its own compositing layer in WebKit;
+  // stick the pinned columns only while there is something to scroll past.
+  let stickyPinned = $state(false);
+
   function measure() {
     if (!scrollEl) {
       return;
     }
     viewport = Math.max(0, scrollEl.clientHeight - (headerEl?.offsetHeight ?? 0));
+    stickyPinned = scrollEl.scrollWidth > scrollEl.clientWidth;
   }
+
+  $effect(() => {
+    void pinnedGridCols;
+    void mainGridCols;
+    void store.body;
+    untrack(measure);
+  });
 
   onMount(() => {
     measure();
@@ -486,10 +498,10 @@
     aria-rowindex={index + 2}
     aria-busy="true"
     data-skeleton={index}
-    class="absolute top-0 left-0 min-w-full flex items-center border-b border-border/40"
-    style="transform: translateY({top}px); height: {rowHeight}px;"
+    class="absolute left-0 min-w-full flex items-center border-b border-border/40"
+    style="top: {top}px; height: {rowHeight}px;"
   >
-    <div class="grid sticky left-0 z-10 pl-2 h-full items-center bg-bg" style="grid-template-columns: {pinnedGridCols}">
+    <div class="grid {stickyPinned ? 'sticky left-0' : ''} z-10 pl-2 h-full items-center bg-bg" style="grid-template-columns: {pinnedGridCols}">
       {#each Array(prefixGridCols.length + pinnedColumns.length) as _, j}
         <div role="gridcell" class="px-1"><div class="h-3 rounded bg-surface-hover animate-pulse" style="width: {50 + ((index + j) % 4) * 10}%"></div></div>
       {/each}
@@ -588,7 +600,7 @@
         role="presentation"
       >
         <div class="absolute inset-0 flex pointer-events-none min-w-full z-20" aria-hidden="true">
-          <div class="grid sticky left-0 pl-2 h-full" style="grid-template-columns: {pinnedGridCols}">
+          <div class="grid {stickyPinned ? 'sticky left-0' : ''} pl-2 h-full" style="grid-template-columns: {pinnedGridCols}">
             {#each Array(prefixGridCols.length + pinnedColumns.length) as _}
               <div class="border-r border-dotted border-fg/25"></div>
             {/each}
@@ -614,16 +626,16 @@
               aria-selected={selected}
               data-row-index={index}
               data-uid={row.uid}
-              class="absolute top-0 left-0 min-w-full flex items-center transition-colors group
+              class="absolute left-0 min-w-full flex items-center transition-colors group
                 {selected ? 'bg-accent/10 border-l-2 border-accent' : 'hover:bg-surface-hover border-l-2 border-transparent'}
                 {activeIndex === index ? 'ring-1 ring-inset ring-accent/50' : ''}
                 {onrowclick ? 'cursor-pointer' : ''}"
-              style="transform: translateY({top}px); height: {rowHeight}px;"
+              style="top: {top}px; height: {rowHeight}px;"
               onclick={() => { activeIndex = index; scrollEl?.focus({preventScroll: true}); onrowclick?.(row, index) }}
               oncontextmenu={oncontextmenu ? (e) => { e.preventDefault(); e.stopPropagation(); activeIndex = index; oncontextmenu?.(e, row, index) } : undefined}
             >
               <div
-                class="grid sticky left-0 z-10 pl-2 h-full items-center transition-colors {selected ? 'bg-accent/10' : 'bg-bg group-hover:bg-surface-hover'}"
+                class="grid {stickyPinned ? 'sticky left-0' : ''} z-10 pl-2 h-full items-center transition-colors {selected ? 'bg-accent/10' : 'bg-bg group-hover:bg-surface-hover'}"
                 style="grid-template-columns: {pinnedGridCols}"
               >
                 {#if rowPrefix}
