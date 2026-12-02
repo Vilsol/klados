@@ -169,22 +169,37 @@ try {
   const overGrid = () => page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 400));
   await overGrid();
 
+  // How long the browser takes to acknowledge a wheel event: a blocking
+  // listener holds the ack until the main thread has run it.
+  const acks = [];
+  async function wheel(dy) {
+    const t = performance.now();
+    await page.mouse.wheel(0, dy);
+    acks.push(performance.now() - t);
+  }
+  const ackStats = () => {
+    const sorted = acks.splice(0).sort((x, y) => x - y);
+    return {wheelAckMeanMs: Number((sorted.reduce((x, y) => x + y, 0) / sorted.length).toFixed(1)), wheelAckP95Ms: Math.round(sorted[Math.floor(0.95 * (sorted.length - 1))])};
+  };
+
   await measure("fling", async () => {
     for (const dir of [1, -1]) {
       for (let i = 0; i < 25; i++) {
-        await page.mouse.wheel(0, dir * box.height);
+        await wheel(dir * box.height);
         await page.waitForTimeout(16);
       }
     }
     await page.waitForTimeout(500);
+    return ackStats();
   });
 
   await measure("slow-scroll", async () => {
     for (let i = 0; i < 150; i++) {
-      await page.mouse.wheel(0, 40);
+      await wheel(40);
       await page.waitForTimeout(16);
     }
     await page.waitForTimeout(300);
+    return ackStats();
   });
 
   await measure("idle-churn", () => page.waitForTimeout(3000));
