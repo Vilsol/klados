@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
+import {describe, it, expect, vi, beforeEach, beforeAll, afterAll} from "vitest";
 import {clusterStore, ConnectionStatus} from "$lib/stores/cluster.svelte";
 
 // Mock the binding module
@@ -46,6 +46,7 @@ import {
 import {SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice";
 import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice";
 import {Events} from "@wailsio/runtime";
+import {experiments} from "$lib/stores/experiments.svelte";
 
 const mockedListContexts = vi.mocked(ListContexts);
 const mockedConnect = vi.mocked(Connect);
@@ -74,7 +75,15 @@ function invokeStatusHandler(ctx: string, status: string) {
   (call[1] as (e: unknown) => void)({data: status});
 }
 
+// The namespace watch here is the old engine's; old-pipeline-guard covers the new one.
 describe("clusterStore", () => {
+  beforeAll(() => {
+    experiments.newListEngine = false;
+  });
+  afterAll(() => {
+    experiments.newListEngine = true;
+  });
+
   beforeEach(async () => {
     // Tear down any namespace watch left active by the previous test before
     // clearing mock call history.

@@ -170,6 +170,14 @@ function pod(i: number, extra: Record<string, unknown> = {}): Obj {
   return {apiVersion: "v1", kind: "Pod", metadata: {uid: `uid-${String(i).padStart(7, "0")}`, name, namespace: "default"}, status: {phase: "Running"}, ...extra};
 }
 
+describe("ViewListPage header", () => {
+  it("marks its root for checks with a data attribute and shows no engine badge", async () => {
+    const {container} = await mountList();
+    expect(container.querySelector('[data-list-engine="realtime"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("new list engine");
+  });
+});
+
 describe("ViewListPage drawer", () => {
   it("opens on the click with the row's content, then swaps to the live detail in the same drawer", async () => {
     const {session, container} = await mountList();

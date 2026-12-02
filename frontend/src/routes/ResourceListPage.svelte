@@ -219,7 +219,7 @@
   }
 </script>
 
-<div class="flex flex-col h-full">
+<div class="flex flex-col h-full" data-list-engine="classic">
   <div class="shrink-0 px-4 py-3 border-b border-border flex items-center gap-2">
     <h1 class="text-sm font-semibold">{gvr.split('.').at(-1) ?? gvr}</h1>
     {#if store.lastLoadMs != null}

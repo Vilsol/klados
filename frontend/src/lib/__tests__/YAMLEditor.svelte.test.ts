@@ -35,6 +35,7 @@ import DrawerYamlHarness from "./DrawerYamlHarness.svelte";
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {experiments} from "$lib/stores/experiments.svelte";
 
 function editorView(root: ParentNode = document): EditorView {
   const el = root.querySelector(".cm-editor") as HTMLElement;
@@ -216,7 +217,8 @@ describe("hosts guard unsaved YAML edits", () => {
     expect(docText()).toContain("key: unsaved");
   });
 
-  it("closing a bottom-panel YAML tab with unsaved edits asks first", async () => {
+  it("closing a bottom-panel YAML tab with unsaved edits asks first on the old engine", async () => {
+    experiments.newListEngine = false;
     bottomPanelStore.tabs = [];
     const id = bottomPanelStore.addTab({
       kind: "yaml",
@@ -237,6 +239,7 @@ describe("hosts guard unsaved YAML edits", () => {
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(bottomPanelStore.tabs.some((t) => t.id === id)).toBe(true);
     bottomPanelStore.tabs = [];
+    experiments.newListEngine = true;
   });
 });
 

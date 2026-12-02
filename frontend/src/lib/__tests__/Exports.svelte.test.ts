@@ -38,6 +38,7 @@ import ResourceDetail from "$lib/components/ResourceDetail.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import BulkActionBar from "$lib/components/BulkActionBar.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {experiments} from "$lib/stores/experiments.svelte";
 import {selectionStore} from "$lib/stores/selection.svelte";
 import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
@@ -92,6 +93,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   selectionStore.clear();
   bottomPanelStore.tabs = [];
+  experiments.newListEngine = true;
 });
 
 describe("exports in the desktop app go through the native save dialog", () => {
@@ -111,7 +113,8 @@ describe("exports in the desktop app go through the native save dialog", () => {
     );
   });
 
-  it("single-object YAML export from a bottom-panel tab", async () => {
+  it("single-object YAML export from a bottom-panel tab on the old engine", async () => {
+    experiments.newListEngine = false;
     bottomPanelStore.addTab({
       kind: "yaml",
       resourceKind: "ConfigMap",

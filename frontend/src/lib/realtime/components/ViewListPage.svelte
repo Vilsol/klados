@@ -202,7 +202,7 @@
   });
 </script>
 
-<div class="flex flex-col h-full">
+<div class="flex flex-col h-full" data-list-engine="realtime">
   <div class="shrink-0 px-4 py-3 border-b border-border flex items-center gap-2">
     <h1 class="text-sm font-semibold">{gvr.split('.').at(-1) ?? gvr}</h1>
     {#if !descriptor?.clusterScoped}
@@ -212,7 +212,6 @@
         <span class="text-xs text-muted border border-border rounded px-1.5 py-0.5">{selectedNamespaces.length} namespaces</span>
       {/if}
     {/if}
-    <span class="text-xs text-muted border border-dashed border-border rounded px-1.5 py-0.5" title="Settings → General → New list engine">new list engine</span>
     <div class="flex-1"></div>
     <button
       type="button"
