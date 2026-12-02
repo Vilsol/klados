@@ -812,6 +812,32 @@ describe("ViewList rendering cost", () => {
     expect(env.session.of("setWindow").at(-1)?.window).toMatchObject({offset: 475, limit: 50, anchorUid: "uid-0000495"});
   });
 
+  it("reuses row elements as the list scrolls, and a row keeps its element when rows move above it", async () => {
+    const env = await mount(2_000);
+    await scroll(env, 500 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    const before = new Set(rendered(env));
+    await scroll(env, 503 * ROW);
+    env.view.push();
+    await flush(env.scheduler);
+    const after = rendered(env);
+    expect(after.length).toBe(before.size);
+    expect(after.filter((el) => !before.has(el))).toEqual([]);
+    for (const el of after) {
+      expect(el.dataset.uid).toBe(`uid-${String(Number(el.dataset.rowIndex)).padStart(7, "0")}`);
+    }
+
+    const reading = rowEl(env, "uid-0000505");
+    const y = screenY(env, "uid-0000505");
+    env.view.rows = [...rows(2, "new"), ...env.view.rows];
+    env.view.push();
+    await flush(env.scheduler);
+    expect(rowEl(env, "uid-0000505")).toBe(reading);
+    expect(reading?.dataset.rowIndex).toBe("507");
+    expect(screenY(env, "uid-0000505")).toBe(y);
+  });
+
   it("listens to wheel events only while the scroll range is compressed", async () => {
     const add = vi.spyOn(HTMLElement.prototype, "addEventListener");
     const wheelListeners = (grid: HTMLElement) => add.mock.calls.filter(([type], i) => type === "wheel" && add.mock.contexts[i] === grid);

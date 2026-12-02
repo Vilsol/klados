@@ -6,6 +6,7 @@
   import HeaderContextMenu from "$lib/components/HeaderContextMenu.svelte";
   import {measureColumnWidth} from "$lib/components/autofit";
   import {MAX_SCROLL_PX, renderRange, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import {RowSlots} from "../row-slots";
   import type {ListSort, ViewStore} from "../view-store.svelte";
   import type {ViewColumn} from "../view-columns.svelte";
 
@@ -91,7 +92,14 @@
   const range = $derived(visibleRange(total, rowHeight, viewport, virtualTop));
   const viewportRows = $derived(Math.max(1, Math.ceil(viewport / rowHeight)));
   const drawn = $derived(renderRange(range, total, viewportRows, store.maxWindowRows, scrolledBack));
-  const indices = $derived(Array.from({length: drawn.count}, (_, i) => drawn.first + i));
+  // Keyed by slot, not index, so a scroll step rebinds row elements instead of rebuilding them.
+  const slots = new RowSlots();
+  const drawnRows = $derived(
+    slots.place(
+      Array.from({length: drawn.count}, (_, i) => drawn.first + i),
+      (i) => store.rowAt(i)?.uid ?? `#${i}`,
+    ),
+  );
   const status = $derived(store.shownStatus);
   const dimmed = $derived(store.stale);
 
@@ -631,7 +639,8 @@
             {/each}
           </div>
         </div>
-        {#each indices as index (index)}
+        {#each drawnRows as item (item.slot)}
+          {@const index = item.index}
           {@const row = store.rowAt(index)}
           {@const top = rowTop(index, rowHeight, virtualTop, actualTop)}
           {#if row}
