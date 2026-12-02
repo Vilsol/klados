@@ -31,6 +31,34 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   },
 }));
 
+// jsdom has no layout, so the virtualizer renders every row (as in the old
+// EventStreamPage test), following count changes.
+vi.mock("@tanstack/svelte-virtual", () => ({
+  createVirtualizer: ({count: initialCount}: {count: number}) => {
+    let count = initialCount;
+    let emit: ((v: unknown) => void) | null = null;
+    const value = () => ({
+      getTotalSize: () => count * 36,
+      getVirtualItems: () => Array.from({length: count}, (_, i) => ({index: i, start: i * 36, size: 36})),
+      setOptions: (opts: {count?: number}) => {
+        if (opts.count !== undefined && opts.count !== count) {
+          count = opts.count;
+          emit?.(value());
+        }
+      },
+    });
+    return {
+      subscribe: (fn: (v: unknown) => void) => {
+        emit = fn;
+        fn(value());
+        return () => {
+          emit = null;
+        };
+      },
+    };
+  },
+}));
+
 const clients: RealtimeClient[] = [];
 afterEach(() => {
   for (const c of clients.splice(0)) {
@@ -94,5 +122,47 @@ describe("ViewEventStreamPage", () => {
     expect(session.of("updateView")[0]?.query?.filter?.cel).toBe("type == 'Warning'");
     expect(old.ListResourcesWithVersion).not.toHaveBeenCalled();
     expect(old.StartWatch).not.toHaveBeenCalled();
+  });
+
+  it("groups identical reason and object rows when Group is on", async () => {
+    const server = new FakeServer();
+    const client = new RealtimeClient({transport: server.transport, scheduler: new FakeScheduler(), random: () => 0.5});
+    clients.push(client);
+    client.start();
+    const session = await server.session(0);
+    session.welcome();
+    await tick();
+    const {descriptorRegistry} = await import("$lib/registry/index");
+    descriptorRegistry.registerVirtual("core.v1.events", {
+      group: "",
+      version: "v1",
+      resource: "events",
+      kind: "Event",
+      gvr: "core.v1.events",
+      columns: ["Type", "Reason", "Object", "Message", "Count", "Last seen"].map((name) => ({name, expr: "", renderType: "text"})),
+      overviewFields: [],
+      detailPanels: [],
+      actions: [],
+    });
+    render(ViewEventStreamPage, {params: {ctx: "kind"}, client});
+    await session.waitFor("openView");
+    const objects = new Map([
+      ["e1", {obj: {...ev("e1", "Normal", "Pulled"), message: "image pulled"}, version: 1n}],
+      ["e2", {obj: {...ev("e2", "Normal", "Pulled", 2), message: "image pulled"}, version: 1n}],
+    ]);
+    const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, [
+      {uid: "e1", name: "web.e1", version: 1n},
+      {uid: "e2", name: "web.e2", version: 1n},
+    ]);
+    const fetches = new FetchResponder(session, view);
+    view.push();
+    await session.waitFor("fetchObjects");
+    fetches.answer(objects);
+    await tick();
+    expect(screen.getAllByText("Pulled")).toHaveLength(2);
+
+    await fireEvent.click(screen.getByTestId("grouped-toggle"));
+    await tick();
+    expect(screen.getAllByText("Pulled")).toHaveLength(1);
   });
 });
