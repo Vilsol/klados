@@ -1,8 +1,8 @@
 <script lang="ts">
-  import {onMount} from "svelte";
+  import {onDestroy, onMount} from "svelte";
   import {push} from "svelte-spa-router";
-  import {GetClusterPrefs, GetConfig, SetClusterPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
-  import {ClusterPrefs, MetricsConfig} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+  import {GetClusterPrefs, GetConfig, UpdateClusterSettings} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import type {ClusterPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
   import {Disconnect, GetClusterInfo, RemoveKubeconfigPath} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
@@ -44,21 +44,70 @@
   let fullSweep = $state<"inherit" | FullSweep>("inherit");
   let globalLoading = $state<{metadataFirst: boolean; fullSweep: FullSweep}>({metadataFirst: false, fullSweep: "always"});
 
-  function seed(prefs: ClusterPrefs) {
-    displayName = prefs.displayName ?? "";
-    accentColor = prefs.accentColor ?? "";
-    readOnlyOverride = prefs.readOnly != null;
-    readOnlyValue = prefs.readOnly ?? false;
-    compactOverride = prefs.compactRows != null;
-    compactValue = prefs.compactRows ?? false;
-    favoriteNamespaces = prefs.favoriteNamespaces ?? [];
-    prometheusUrl = prefs.metrics?.prometheusUrl ?? "";
-    volumeBrowserOverride = prefs.volumeBrowser != null;
-    volumeBrowser = (prefs.volumeBrowser as VBConfig | undefined) ?? {};
-    const loading = prefs.realtime?.loading;
-    metadataFirst = loading?.metadataFirst == null ? "inherit" : loading.metadataFirst ? "on" : "off";
-    fullSweep = isFullSweep(loading?.fullSweep) ? loading.fullSweep : "inherit";
+  // The fields this page owns; null is unset, so the cluster inherits.
+  interface Fields {
+    displayName: string;
+    accentColor: string;
+    readOnly: boolean | null;
+    compactRows: boolean | null;
+    favoriteNamespaces: string[];
+    prometheusUrl: string;
+    volumeBrowser: VBConfig | null;
+    metadataFirst: boolean | null;
+    fullSweep: FullSweep | null;
   }
+
+  function fromPrefs(prefs: ClusterPrefs): Fields {
+    const loading = prefs.realtime?.loading;
+    return {
+      displayName: prefs.displayName ?? "",
+      accentColor: prefs.accentColor ?? "",
+      readOnly: prefs.readOnly ?? null,
+      compactRows: prefs.compactRows ?? null,
+      favoriteNamespaces: prefs.favoriteNamespaces ?? [],
+      prometheusUrl: prefs.metrics?.prometheusUrl ?? "",
+      volumeBrowser: (prefs.volumeBrowser as VBConfig | null | undefined) ?? null,
+      metadataFirst: loading?.metadataFirst ?? null,
+      fullSweep: isFullSweep(loading?.fullSweep) ? loading.fullSweep : null,
+    };
+  }
+
+  function fields(): Fields {
+    return $state.snapshot({
+      displayName,
+      accentColor,
+      readOnly: readOnlyOverride ? readOnlyValue : null,
+      compactRows: compactOverride ? compactValue : null,
+      favoriteNamespaces,
+      prometheusUrl,
+      volumeBrowser: volumeBrowserOverride ? volumeBrowser : null,
+      metadataFirst: metadataFirst === "inherit" ? null : metadataFirst === "on",
+      fullSweep: fullSweep === "inherit" ? null : fullSweep,
+    });
+  }
+
+  function show(stored: Fields) {
+    const f = $state.snapshot(stored);
+    displayName = f.displayName;
+    accentColor = f.accentColor;
+    readOnlyOverride = f.readOnly != null;
+    readOnlyValue = f.readOnly ?? false;
+    compactOverride = f.compactRows != null;
+    compactValue = f.compactRows ?? false;
+    favoriteNamespaces = f.favoriteNamespaces;
+    prometheusUrl = f.prometheusUrl;
+    volumeBrowserOverride = f.volumeBrowser != null;
+    volumeBrowser = f.volumeBrowser ?? {};
+    metadataFirst = "inherit";
+    if (f.metadataFirst != null) {
+      metadataFirst = f.metadataFirst ? "on" : "off";
+    }
+    fullSweep = f.fullSweep ?? "inherit";
+  }
+
+  // What the server holds, as far as this page knows: save() sends only the
+  // fields that differ from it.
+  let saved = fields();
 
   onMount(() => {
     GetConfig().then(
@@ -71,7 +120,8 @@
     (async () => {
       const prefs = await GetClusterPrefs(ctxName);
       if (prefs) {
-        seed(prefs);
+        saved = fromPrefs(prefs);
+        show(saved);
       }
       try {
         info = await GetClusterInfo(ctxName);
@@ -95,46 +145,62 @@
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
 
-  function realtimePrefs(current: ClusterPrefs["realtime"]): ClusterPrefs["realtime"] {
-    const loading = {
-      metadataFirst: metadataFirst === "inherit" ? undefined : metadataFirst === "on",
-      fullSweep: fullSweep === "inherit" ? undefined : fullSweep,
-    };
-    const {loading: _, ...rest} = current ?? {};
-    const out = loading.metadataFirst !== undefined || loading.fullSweep !== undefined ? {...rest, loading} : rest;
-    return Object.keys(out).length > 0 ? out : undefined;
+  function setField<K extends keyof Fields>(f: Partial<Fields>, key: K, value: Fields[K]) {
+    f[key] = value;
   }
 
-  // SetClusterPrefs replaces the whole entry: start from what is stored now so
-  // fields this page does not edit (saved filters, column preferences)
-  // survive, and save one at a time so a later edit is never overwritten.
+  // UpdateClusterSettings merges the patch on the server, so fields other
+  // windows write (saved filters, column preferences) are never sent back.
+  // Saves run one at a time so a later edit is never overwritten.
   let saving: Promise<void> = Promise.resolve();
+  let pending: ReturnType<typeof setTimeout> | undefined;
 
   function save() {
+    clearTimeout(pending);
+    pending = undefined;
     saving = saving.then(async () => {
+      const next = fields();
+      const patch: Partial<Fields> = {};
+      for (const key of Object.keys(next) as (keyof Fields)[]) {
+        if (JSON.stringify(next[key]) !== JSON.stringify(saved[key])) {
+          setField(patch, key, next[key]);
+        }
+      }
+      if (Object.keys(patch).length === 0) {
+        return;
+      }
       try {
-        const current: ClusterPrefs = (await GetClusterPrefs(ctxName)) ?? {};
-        await SetClusterPrefs(ctxName, {
-          ...current,
-          displayName: displayName || undefined,
-          accentColor: accentColor || undefined,
-          readOnly: readOnlyOverride ? readOnlyValue : undefined,
-          compactRows: compactOverride ? compactValue : undefined,
-          favoriteNamespaces: favoriteNamespaces.length > 0 ? favoriteNamespaces : undefined,
-          metrics: prometheusUrl ? new MetricsConfig({...current.metrics, prometheusUrl}) : undefined,
-          volumeBrowser: volumeBrowserOverride ? (volumeBrowser as never) : undefined,
-          realtime: realtimePrefs(current.realtime),
-        } as ClusterPrefs);
+        await UpdateClusterSettings(ctxName, patch);
+        saved = {...saved, ...patch};
       } catch (e) {
         notificationStore.error("Failed to save cluster settings", serverMessage(e));
-        try {
-          seed((await GetClusterPrefs(ctxName)) ?? {});
-        } catch {
-          // The controls keep the value; the toast already says it was not saved.
+        // Put back what this save changed, unless it was edited again since.
+        const now = fields();
+        for (const key of Object.keys(patch) as (keyof Fields)[]) {
+          if (JSON.stringify(now[key]) === JSON.stringify(patch[key])) {
+            setField(now, key, saved[key]);
+          }
         }
+        show(now);
       }
     });
   }
+
+  const SAVE_DELAY_MS = 500;
+
+  // Text waits for a pause in typing; blur and leaving the page save at once.
+  function saveSoon() {
+    clearTimeout(pending);
+    pending = setTimeout(save, SAVE_DELAY_MS);
+  }
+
+  function flush() {
+    if (pending !== undefined) {
+      save();
+    }
+  }
+
+  onDestroy(flush);
 
   function setMetadataFirst(value: typeof metadataFirst) {
     metadataFirst = value;
@@ -156,12 +222,12 @@
 
   function saveVolumeBrowser(next: VBConfig) {
     volumeBrowser = next;
-    save();
+    saveSoon();
   }
 
   function setDisplayName(value: string) {
     displayName = value;
-    save();
+    saveSoon();
   }
 
   function setAccent(value: string) {
@@ -252,6 +318,7 @@
         type="text"
         value={displayName}
         oninput={(e) => setDisplayName((e.target as HTMLInputElement).value)}
+        onblur={flush}
         placeholder={ctxName}
         class="w-full px-3 py-1.5 rounded border border-border bg-surface text-fg text-sm"
       >
@@ -388,7 +455,8 @@
       <input
         type="text"
         value={prometheusUrl}
-        oninput={(e) => { prometheusUrl = (e.target as HTMLInputElement).value; save(); }}
+        oninput={(e) => { prometheusUrl = (e.target as HTMLInputElement).value; saveSoon(); }}
+        onblur={flush}
         placeholder={info?.prometheusUrl && info.prometheusSource === "detected" ? info.prometheusUrl : "https://prometheus.example/api/v1"}
         class="w-full px-3 py-1.5 rounded border border-border bg-surface text-fg text-sm"
       >
@@ -414,7 +482,7 @@
       <span class="text-sm text-fg">Override global defaults for this cluster</span>
     </label>
     {#if volumeBrowserOverride}
-      <div class="ml-6 mt-2">
+      <div class="ml-6 mt-2" onfocusout={flush}>
         <VolumeBrowserSettings bind:value={volumeBrowser} onchange={saveVolumeBrowser} />
       </div>
     {:else}

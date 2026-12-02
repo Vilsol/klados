@@ -99,6 +99,33 @@ export function SetClusterPrefs(ctxName, prefs) {
     return configSvc.setClusterPrefs({ context: ctxName, prefsJson: toJsonBytes(prefs) }).then(() => undefined);
 }
 
+/**
+ * The fields of a cluster's prefs the cluster settings page owns. An absent
+ * key is left alone; null, "" or [] clears the field (the cluster inherits).
+ * @typedef {Object} ClusterSettingsPatch
+ * @property {string | null} [displayName]
+ * @property {string | null} [accentColor]
+ * @property {boolean | null} [readOnly]
+ * @property {boolean | null} [compactRows]
+ * @property {string[] | null} [favoriteNamespaces]
+ * @property {string | null} [prometheusUrl]
+ * @property {object | null} [volumeBrowser] a VolumeBrowserConfig, replaced whole
+ * @property {boolean | null} [metadataFirst]
+ * @property {"always" | "onDemand" | "auto" | null} [fullSweep]
+ */
+
+/**
+ * Applies patch to ctxName's cluster prefs on the server, under the config
+ * lock, so fields other clients write (saved filters, column preferences)
+ * are never overwritten.
+ * @param {string} ctxName
+ * @param {ClusterSettingsPatch} patch
+ * @returns {Promise<void>}
+ */
+export function UpdateClusterSettings(ctxName, patch) {
+    return configSvc.updateClusterSettings({ context: ctxName, patchJson: toJsonBytes(patch) }).then(() => undefined);
+}
+
 export function DeleteClusterPrefs(ctxName) {
     return configSvc.deleteClusterPrefs({ context: ctxName }).then(() => undefined);
 }

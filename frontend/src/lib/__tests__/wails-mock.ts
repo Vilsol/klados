@@ -34,6 +34,7 @@ export const mockConfigService = {
   ResetKeybindings: vi.fn().mockResolvedValue(undefined),
   GetClusterPrefs: vi.fn().mockResolvedValue(null),
   SetClusterPrefs: vi.fn().mockResolvedValue(undefined),
+  UpdateClusterSettings: vi.fn().mockResolvedValue(undefined),
   DeleteClusterPrefs: vi.fn().mockResolvedValue(undefined),
   GetSavedFilters: vi.fn().mockResolvedValue([]),
   SetSavedFilters: vi.fn().mockResolvedValue(undefined),
