@@ -1214,19 +1214,21 @@ async function detailsLine(server) {
 async function secretsPlanChecks(browser) {
   const server = await startServer({spec: "pods=10,secrets=300,helm_secrets=900,helm_payload_kb=50,churn=0,ttfb_ms=500,bytes_per_s=200000", env: {KLADOS_LOG_LEVEL: "debug"}});
   const page = await newPage(browser, server);
-  // On connect the Helm service probes for a release Secret (a full list,
-  // limit 1, outside the realtime engine), which serves one payload: count
-  // from after it.
+  // On connect the Helm service probes for a release Secret (a metadata
+  // list, limit 1, outside the realtime engine): count from after it.
   const probe = await until("the Helm probe on connect", async () => {
     const s = await servedStats(server);
-    return s["secrets list full"]?.requests >= 1 && s;
+    return s["secrets list metadata"]?.requests >= 1 && s;
   }, 10_000).catch(() => ({}));
   const before = payloadBytes(probe);
-  console.log(`     before the list: ${before} Helm payload bytes served (the connect probe: ${JSON.stringify(probe["secrets list full"] ?? null)})`);
+  const probed = probe["secrets list metadata"]?.objects ?? 0;
+  console.log(`     before the list: ${before} Helm payload bytes served (the connect probe: ${JSON.stringify(probe["secrets list metadata"] ?? null)})`);
   try {
     await openList(page, SECRETS);
 
     await check("the Secrets list reaches live without serving a Helm payload and shows Type for Helm rows", async () => {
+      assert(probe["secrets list metadata"]?.requests >= 1, "the Helm connect probe was not seen");
+      assert(before === 0, `the connect probe served ${before} Helm payload bytes`);
       await page.waitForSelector("text=new list engine");
       await waitTotal(page, 1200, 120_000);
       await until("live", async () => (await phase(page)) === "live", 60_000);
@@ -1235,7 +1237,7 @@ async function secretsPlanChecks(browser) {
       const load = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${SECRETS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
       console.log(`     ${load.join("\n     ")}`);
       assert(payloadBytes(stats) === before, `the list served ${payloadBytes(stats) - before} Helm payload bytes: ${JSON.stringify(stats)}`);
-      assert(stats["secrets list metadata"]?.objects === 900, `Helm release Secrets not listed as metadata: ${JSON.stringify(stats)}`);
+      assert(stats["secrets list metadata"]?.objects - probed === 900, `Helm release Secrets not listed as metadata: ${JSON.stringify(stats)}`);
       // Three revisions of one release.
       await filter(page, "release-00007.");
       await waitTotal(page, 3);
