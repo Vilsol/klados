@@ -6,7 +6,7 @@
 // rAF intervals (fps, share over one and two frame budgets), long tasks,
 // CDP main-thread durations, and the composited layer count at the end.
 //
-//   node e2e/perf-scroll.mjs --bin <headless klados> --width 1920 --height 1080 [--throttle 4] [--out file.json]
+//   node e2e/perf-scroll.mjs --bin <headless klados> --width 1920 --height 1080 [--throttle 4] [--out file.json] [--only fling,sort]
 
 import {spawn} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -26,6 +26,7 @@ const {values: args} = parseArgs({
     throttle: {type: "string", default: "4"},
     spec: {type: "string", default: "pods=100000,churn=1000"},
     out: {type: "string"},
+    only: {type: "string"},
   },
 });
 if (!args.bin) {
@@ -131,7 +132,11 @@ try {
   await cdp.send("Emulation.setCPUThrottlingRate", {rate: Number(args.throttle)});
 
   const metrics = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
+  const only = args.only?.split(",");
   async function measure(name, fn) {
+    if (only && !only.includes(name)) {
+      return;
+    }
     const m0 = await metrics();
     await page.evaluate(() => {
       Object.assign(window.__perf, {frames: [], long: [], rec: true});
