@@ -21,6 +21,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/session"
 	"github.com/Vilsol/klados/internal/realtime/source"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // stack is the whole engine as the app wires it, over a synthetic cluster
@@ -53,6 +54,8 @@ func newStackOver(t *testing.T, conn source.Connector) *stack {
 type stackOptions struct {
 	// Descriptors replaces the built-in descriptors, for Projector and Plans.
 	descriptors *descriptors
+	// descriptor replaces both when set.
+	descriptor func(gvr string) *resource.Descriptor
 	// Plans of the Stores; nil loads every Store by DefaultPlan.
 	plans     realtime.LoadPlans
 	autoLimit int
@@ -71,6 +74,9 @@ func newStackWith(t *testing.T, conn source.Connector, o stackOptions) *stack {
 	descriptor := descriptorsOf(reg)
 	if o.descriptors != nil {
 		descriptor = o.descriptors.get
+	}
+	if o.descriptor != nil {
+		descriptor = o.descriptor
 	}
 	eng := engine.New(context.Background(), engine.Config{
 		Info:       info,
