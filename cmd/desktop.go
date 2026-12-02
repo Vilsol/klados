@@ -85,7 +85,7 @@ func (d *wailsDesktop) BrowseManifestFile() (string, error) {
 }
 
 func (d *wailsDesktop) OpenURL(url string) error {
-	return d.app.Browser.OpenURL(url)
+	return openURL(d.app, url)
 }
 
 func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
@@ -173,6 +173,9 @@ func desktopMain(assets embed.FS) error {
 		return fmt.Errorf("embedded frontend assets missing: %w", err)
 	}
 
+	confirmRenderer, exitRenderer := configureWebKitRenderer(ctx)
+	defer exitRenderer()
+
 	app := application.New(application.Options{
 		Name:        "klados",
 		Description: "Kubernetes Desktop IDE",
@@ -231,7 +234,10 @@ func desktopMain(assets embed.FS) error {
 		winOpts.Y = saved.Y
 	}
 
+	applyWebviewDiagnostics(ctx, &winOpts)
+
 	win := app.Window.NewWithOptions(winOpts)
+	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	// Persist main-window geometry so the next launch restores it.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
