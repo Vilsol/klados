@@ -159,6 +159,43 @@ Thin service structs bound to Wails. These are the only layer the frontend calls
 | `EditorService` | Validate YAML, apply resource, diff |
 | `SchemaService` | Fetch and cache OpenAPI schemas from connected clusters |
 
+### Linux webview renderer
+
+On Linux the desktop window is a WebKitGTK 4.1 (GTK3) webview. Before the first webview is created, `cmd/webkit_renderer.go` sets WebKit's renderer through environment variables, and WebKit's own processes inherit them. Why the app chooses instead of inheriting: NixOS sessions, and Wails on NVIDIA when the variable is unset, export `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Since WebKitGTK 2.44 that disables accelerated compositing, so every frame is painted on the CPU.
+
+| `KLADOS_WEBKIT_RENDERER` | Environment set | Meaning |
+|---|---|---|
+| `dmabuf` | `WEBKIT_DISABLE_DMABUF_RENDERER=0` | GPU compositing, zero-copy DMA-BUF. WebKit's default. |
+| `dmabuf-nosync` | as `dmabuf`, plus `__NV_DISABLE_EXPLICIT_SYNC=1` | For NVIDIA on Wayland, where plain DMA-BUF dies with Gdk "Error 71" (NVIDIA's explicit sync rejects GTK3's GL commits). |
+| `shm` | `=0` plus `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` | GPU compositing, with each frame read back into shared memory. Costs a full-frame copy at large window sizes. |
+| `cpu` | `WEBKIT_DISABLE_DMABUF_RENDERER=1` | No compositing. |
+| `inherit` | the three variables as the process was started with them | Undoes Wails' NVIDIA default and keeps what the session exported. |
+| unset or `auto` | | Chosen automatically: |
+
+Automatic choice:
+
+- NVIDIA on Wayland: `dmabuf-nosync`, then `shm`, then `cpu`.
+- NVIDIA elsewhere: `shm`, then `cpu`.
+- Everything else: `dmabuf`, then `shm`, then `cpu`.
+
+**Crash fallback.** Each automatic launch writes its mode as a probe to `$XDG_STATE_HOME/klados/webkit-renderer.json`; writes are atomic. The probe is cleared when the main window has loaded and stayed up for 5 s, or when the app exits normally.
+
+- A probe still set at the next start means that launch died, typically Gdk's `Error 71`, which exits at once. That mode is recorded as failed and the next one is used.
+- Failures are kept only for the WebKitGTK and NVIDIA driver versions they happened with. An update of either retries from the top.
+- A confirmed first choice clears them.
+- A corrupt or unreadable file is ignored: the launch uses the default and keeps no record.
+- Delete the file to retry from the top.
+- An explicit `KLADOS_WEBKIT_RENDERER` neither reads nor writes it.
+- The choice, the reason, the versions and the override are logged at info level at startup ("webview renderer").
+- `klados serve` never runs any of this.
+
+**Children.** The original values of these variables come from `/proc/self/environ`, the environment as exec'd, before Wails or Klados changed anything.
+
+- WebKit's processes inherit Klados's values, as they must.
+- Links opened through `AppService.OpenURL`: Klados runs `xdg-open` itself (instead of Wails' `pkg/browser`) with the originals restored, so a browser it starts does not inherit `__NV_DISABLE_EXPLICIT_SYNC` or the `WEBKIT_*` values. This covers the port-forward open links, the containers panel and the ingress panel.
+- kubeconfig exec credential plugins (client-go) still inherit them. They are command-line tools; only a browser they start (OIDC logins) would run without NVIDIA explicit sync.
+- The file-dialog portal is a D-Bus call to a running service, and the GTK fallback dialog is in-process; neither starts a child.
+
 ---
 
 ## Frontend Architecture (Svelte 5)
