@@ -176,7 +176,7 @@
       <span class="text-sm text-fg">New list engine</span>
     </label>
     <p class="text-sm text-muted-foreground mt-1">
-      Resource lists are sorted, filtered and windowed by the server over the realtime session. Saved in the config.
+      On by default. Turn off to use the old engine while it still exists. Takes effect at once and is saved in the config.
     </p>
     <label class="flex items-center gap-2 cursor-pointer mt-4">
       <input

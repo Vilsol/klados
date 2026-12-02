@@ -46,7 +46,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => (
   LogFrontend: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
-  GetConfig: vi.fn().mockResolvedValue({experimental: {newListEngine: true}}),
+  GetConfig: vi.fn().mockResolvedValue({}),
   SetNewListEngine: vi.fn().mockResolvedValue(undefined),
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
   GetCompactRows: vi.fn().mockResolvedValue(false),

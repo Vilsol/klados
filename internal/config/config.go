@@ -233,8 +233,9 @@ type UserColumn struct {
 }
 
 type ExperimentalConfig struct {
-	// NewListEngine moves resource lists onto the realtime Session.
-	NewListEngine bool `json:"newListEngine,omitempty"`
+	// NewListEngine moves resource lists onto the realtime Session. Absent
+	// means on (the default); only an explicit false turns it off.
+	NewListEngine *bool `json:"newListEngine,omitempty"`
 }
 
 const (
@@ -271,11 +272,22 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 func (c *Config) NewListEngine() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.Experimental.NewListEngine
+	return c.newListEngineLocked()
 }
 
+func (c *Config) newListEngineLocked() bool {
+	return c.Experimental.NewListEngine == nil || *c.Experimental.NewListEngine
+}
+
+// SetNewListEngine stores off as false and on by removing the field, so a
+// config that turned it back on is the same as one that never touched it.
 func (c *Config) SetNewListEngine(on bool) error {
-	return c.Update(func(cfg *Config) { cfg.Experimental.NewListEngine = on })
+	return c.Update(func(cfg *Config) {
+		cfg.Experimental.NewListEngine = nil
+		if !on {
+			cfg.Experimental.NewListEngine = new(false)
+		}
+	})
 }
 
 type Config struct {
@@ -405,12 +417,14 @@ func (c *Config) Read(fn func(*Config)) {
 }
 
 // Snapshot is a deep copy of a Config for readers. It has none of Config's
-// methods, so it can never be saved over the real file.
+// methods, so it can never be saved over the real file. Defaults that the
+// file leaves out are filled in, so readers never mistake absent for off.
 type Snapshot Config
 
 func (c *Config) Snapshot() (*Snapshot, error) {
 	c.mu.Lock()
 	data, err := json.Marshal(c)
+	newListEngine := c.newListEngineLocked()
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -419,5 +433,6 @@ func (c *Config) Snapshot() (*Snapshot, error) {
 	if err := json.Unmarshal(data, snap); err != nil {
 		return nil, err
 	}
+	snap.Experimental.NewListEngine = new(newListEngine)
 	return snap, nil
 }

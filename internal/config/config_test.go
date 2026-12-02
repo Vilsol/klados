@@ -504,7 +504,66 @@ func TestRealtimeDefaultsAndOmission(t *testing.T) {
 	rt := cfg.RealtimeSettings()
 	testza.AssertEqual(t, int64(1<<30), rt.CacheBudgetBytes)
 	testza.AssertEqual(t, 120, rt.GraceSeconds)
+	testza.AssertTrue(t, cfg.NewListEngine())
+}
+
+func TestNewListEngineIsOnUnlessTurnedOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file string
+		on   bool
+	}{
+		"no file":       {"", true},
+		"field absent":  {`{"theme": "dark", "experimental": {}}`, true},
+		"explicit true": {`{"experimental": {"newListEngine": true}}`, true},
+		"explicit off":  {`{"experimental": {"newListEngine": false}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withTempXDG(t)
+			if tc.file != "" {
+				p, err := configPath()
+				testza.AssertNoError(t, err)
+				testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+				testza.AssertNoError(t, os.WriteFile(p, []byte(tc.file), 0o644))
+			}
+			cfg, err := Load()
+			testza.AssertNoError(t, err)
+			testza.AssertEqual(t, tc.on, cfg.NewListEngine())
+
+			snap, err := cfg.Snapshot()
+			testza.AssertNoError(t, err)
+			data, err := json.Marshal(snap)
+			testza.AssertNoError(t, err)
+			var wire struct {
+				Experimental struct {
+					NewListEngine *bool `json:"newListEngine"`
+				} `json:"experimental"`
+			}
+			testza.AssertNoError(t, json.Unmarshal(data, &wire))
+			testza.AssertEqual(t, new(tc.on), wire.Experimental.NewListEngine, "GetConfig always states the engine")
+		})
+	}
+}
+
+func TestNewListEngineOffSurvivesARestartAndOnClearsIt(t *testing.T) {
+	withTempXDG(t)
+	cfg, err := Load()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, cfg.SetNewListEngine(false))
+	data, err := os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, strings.Contains(string(data), `"newListEngine": false`))
+
+	cfg, err = Load()
+	testza.AssertNoError(t, err)
 	testza.AssertFalse(t, cfg.NewListEngine())
+
+	testza.AssertNoError(t, cfg.SetNewListEngine(true))
+	data, err = os.ReadFile(cfg.path)
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"), "on is the default, so it is not stored")
+	cfg, err = Load()
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, cfg.NewListEngine())
 }
 
 func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
@@ -527,7 +586,7 @@ func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
 	rt.UserColumns["core.v1.pods"][0].Inputs["a"] = "changed"
 	testza.AssertEqual(t, "spec.n", cfg.RealtimeSettings().UserColumns["core.v1.pods"][0].Inputs["a"], "settings are a copy")
 
-	testza.AssertNoError(t, cfg.SetNewListEngine(false))
+	testza.AssertNoError(t, cfg.SetNewListEngine(true))
 	data, err = os.ReadFile(cfg.path)
 	testza.AssertNoError(t, err)
 	testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"))

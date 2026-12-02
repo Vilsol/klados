@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 
-	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
@@ -39,7 +37,7 @@ const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs,
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
 const fakeClusterStateUsage = `with --fake-cluster: keep config, state, data and cache in this directory ` +
-	`instead of a temporary one, and leave the new list engine setting as it is`
+	`instead of a temporary one`
 
 // startFakeCluster runs a synthetic API server on loopback and points this
 // process at it alone: KUBECONFIG names only its context, and config and
@@ -100,16 +98,6 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
 		stop()
 		return nil, err
-	}
-	if fakeClusterState == "" {
-		cfg, err := config.Load()
-		if err == nil {
-			err = cfg.SetNewListEngine(true)
-		}
-		if err != nil {
-			stop()
-			return nil, fmt.Errorf("fake cluster config: %w", err)
-		}
 	}
 	slox.Warn(ctx, "FAKE CLUSTER: serving synthetic objects; your kubeconfigs and settings are not used",
 		"context", FakeContext, "objects", spec.String(), "api", "http://"+ln.Addr().String(), "dir", dir)

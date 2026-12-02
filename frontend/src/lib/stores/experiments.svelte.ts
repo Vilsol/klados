@@ -1,8 +1,9 @@
-// Opt-in engines that are not ready to replace what they shadow. The value
-// of record is the server config field experimental.newListEngine, which
+// The list engine switch. The new engine is the default; turning it off falls
+// back to the old one while it still exists. The value of record is the
+// server config field experimental.newListEngine (absent means on), which
 // survives the desktop shell's new loopback port on every launch;
-// localStorage mirrors it so the first paint (and a pop-out window) already
-// knows it before the config arrives.
+// localStorage mirrors it ("0" off, "1" on) so the first paint (and a pop-out
+// window) already knows it before the config arrives.
 
 import {GetConfig, SetNewListEngine} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 
@@ -10,19 +11,15 @@ const NEW_LIST_ENGINE_KEY = "klados:experiments:newListEngine";
 
 function read(key: string): boolean {
   try {
-    return globalThis.localStorage?.getItem(key) === "1";
+    return globalThis.localStorage?.getItem(key) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function write(key: string, on: boolean): void {
   try {
-    if (on) {
-      globalThis.localStorage?.setItem(key, "1");
-    } else {
-      globalThis.localStorage?.removeItem(key);
-    }
+    globalThis.localStorage?.setItem(key, on ? "1" : "0");
   } catch {
     // storage unavailable: the config still holds it
   }
@@ -38,16 +35,18 @@ class Experiments {
 
   /** Adopts the server config's value; call before anything opens lists or watches. */
   async load(): Promise<void> {
+    let cfg: ExperimentalConfig | null;
     try {
-      const cfg = (await GetConfig()) as ExperimentalConfig | null;
-      const on = cfg?.experimental?.newListEngine;
-      if (typeof on === "boolean") {
-        this.newListEngine = on;
-        write(NEW_LIST_ENGINE_KEY, on);
-      }
+      cfg = (await GetConfig()) as ExperimentalConfig | null;
     } catch {
-      // keep the mirrored value
+      return; // keep the mirrored value
     }
+    if (!cfg) {
+      return;
+    }
+    const on = cfg.experimental?.newListEngine !== false;
+    this.newListEngine = on;
+    write(NEW_LIST_ENGINE_KEY, on);
   }
 
   setNewListEngine(on: boolean): void {

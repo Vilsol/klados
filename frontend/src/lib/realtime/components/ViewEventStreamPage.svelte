@@ -326,7 +326,6 @@
   <div class="shrink-0 px-4 py-3 border-b border-border flex items-center gap-2">
     <h1 class="text-sm font-semibold">Event Stream</h1>
     <span class="text-xs text-muted">{ctxName}</span>
-    <span class="text-xs text-muted border border-dashed border-border rounded px-1.5 py-0.5" title="Settings → General → New list engine">new list engine</span>
     <div class="flex-1"></div>
     {#if store.total > store.rows.length}
       <span class="text-xs text-muted" data-newest>Newest {store.rows.length.toLocaleString()} of {store.total.toLocaleString()}</span>

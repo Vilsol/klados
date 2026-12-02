@@ -90,6 +90,7 @@ describe("ViewEventStreamPage", () => {
     session.welcome();
     await tick();
     const {container} = render(ViewEventStreamPage, {params: {ctx: "kind"}, client});
+    expect(container.textContent).not.toContain("new list engine");
     await session.waitFor("openView");
     const open = session.of("openView")[0];
     expect(open?.query).toMatchObject({gvr: "core.v1.events", namespaces: ["default"], sort: {columnId: "Last seen", descending: true}, filter: {cel: ""}});
