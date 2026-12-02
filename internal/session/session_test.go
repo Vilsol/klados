@@ -241,3 +241,60 @@ func TestSaveRoundTrip_OpenTabs_ScrollPosition(t *testing.T) {
 	testza.AssertEqual(t, float64(0), restored.OpenTabs[1].ScrollPosition)
 	testza.AssertEqual(t, 1, restored.ActiveTab)
 }
+
+func TestClose_FlushesPendingSaveAndDisarmsTimer(t *testing.T) {
+	s := tempSession(t)
+	s.Update(func(s *Session) { s.LastActiveContext = "pending" })
+	timer := s.debounce
+
+	testza.AssertNoError(t, s.Close())
+
+	testza.AssertFalse(t, timer.Stop(), "Close left the debounce timer armed")
+	data, err := os.ReadFile(s.path)
+	testza.AssertNoError(t, err)
+	loaded := &Session{}
+	testza.AssertNoError(t, json.Unmarshal(data, loaded))
+	testza.AssertEqual(t, "pending", loaded.LastActiveContext)
+}
+
+// A timer that fired just before Close and waited on the lock must not write.
+func TestClose_LateDebouncedSaveIsNoOp(t *testing.T) {
+	s := tempSession(t)
+	s.Update(func(s *Session) { s.LastActiveContext = "x" })
+	testza.AssertNoError(t, s.Close())
+	testza.AssertNoError(t, os.Remove(s.path))
+
+	s.debouncedSave()
+
+	_, err := os.Stat(s.path)
+	testza.AssertTrue(t, os.IsNotExist(err))
+}
+
+func TestUpdateAfterClose_SavesWithoutTimer(t *testing.T) {
+	s := tempSession(t)
+	testza.AssertNoError(t, s.Close())
+
+	s.Update(func(s *Session) { s.LastActiveContext = "late" })
+
+	testza.AssertNil(t, s.debounce)
+	data, err := os.ReadFile(s.path)
+	testza.AssertNoError(t, err)
+	loaded := &Session{}
+	testza.AssertNoError(t, json.Unmarshal(data, loaded))
+	testza.AssertEqual(t, "late", loaded.LastActiveContext)
+}
+
+// Only Load gives a Session a file, so a hand-built one never resolves the
+// XDG path (from a timer goroutine or otherwise) and never writes.
+func TestSave_WithoutLoad_WritesNothing(t *testing.T) {
+	dir := withTempXDG(t)
+	s := &Session{}
+
+	testza.AssertNoError(t, s.Save())
+	s.Update(func(s *Session) { s.LastActiveContext = "x" })
+	testza.AssertNoError(t, s.Close())
+
+	entries, err := os.ReadDir(dir)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0, len(entries))
+}

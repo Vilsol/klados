@@ -140,7 +140,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 
 func (a *AppService) Shutdown() error {
 	if a.session != nil {
-		_ = a.session.Save()
+		_ = a.session.Close()
 	}
 
 	if a.clusterMgr != nil {

@@ -9,7 +9,7 @@ import (
 	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 func TestStartupWithoutPortForwardingStartsNoManager(t *testing.T) {
@@ -22,7 +22,7 @@ func TestStartupWithoutPortForwardingStartsNoManager(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	a := NewAppService(config.DefaultConfig(), &session.Session{}, ctx, nil, nil)
+	a := NewAppService(config.DefaultConfig(), sessiontest.New(t), ctx, nil, nil)
 	a.DisablePortForwarding()
 	testza.AssertNoError(t, a.Startup(ctx))
 

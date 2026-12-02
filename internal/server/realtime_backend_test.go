@@ -17,7 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/transport"
-	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 // The server registers a real Backend: views get a status from the engine
@@ -78,8 +78,7 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 	defer cancel()
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	sess, err := session.Load()
-	testza.AssertNoError(t, err)
+	sess := sessiontest.Load(t)
 	hub := NewHub(ctx)
 	deps, err := Bootstrap(ctx, hub, cfg, sess, Capabilities{Mode: "server"})
 	testza.AssertNoError(t, err)
