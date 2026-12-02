@@ -455,6 +455,8 @@ async function bigClusterChecks(browser) {
     });
 
     await check("scrolling by name to the middle and the end shows real rows", async () => {
+      // While the list still loads, rows are in load order and the end of the load applies the sort.
+      await until("live", async () => (await phase(page)) === "live", 60_000);
       await sortBy(page, "Name", false);
       await expectRows(page, podName, "top rows by name");
       // The rows shown before a scroll also pass expectRows, so wait for the window to move.
@@ -1522,7 +1524,8 @@ async function deferredSortChecks(browser) {
       const hovered = await hoverRow(page, mid.rows[4][0]);
       const now = await untilFrame(page, "the last frame", () => true);
       assert(now.details === "loading" && now.provisional, "the details were complete before a row was hovered; slow the fake cluster down");
-      await untilFrame(page, "details complete and sorted", (f) => !f.details && !f.provisional, 120_000);
+      // A sort shows an empty syncing frame for a moment; only a live frame counts as settled.
+      await untilFrame(page, "details complete and sorted", (f) => f.phase === "live" && !f.details && !f.provisional, 120_000);
       // The sort cue and any last window land within a moment.
       await sleep(500);
       const all = (await allFrames(page)).slice(from);
@@ -1627,7 +1630,7 @@ async function onDemandSortChecks(browser) {
       console.log(`     ${line.replace(/^.*?rt\.store\.upgrade/, "rt.store.upgrade")}`);
       assert(logLines(server, "rt.view.upgrade", "reason=sort").length >= 1, "no rt.view.upgrade reason=sort line");
       await until("a new full pods list", async () => (await podsFull(server)).requests > mark.requests, 10_000);
-      await untilFrame(page, "details complete and sorted", (f) => !f.details && !f.provisional && !f.cells.pending && !f.cells["not-loaded"], 120_000);
+      await untilFrame(page, "details complete and sorted", (f) => f.phase === "live" && !f.details && !f.provisional && !f.cells.pending && !f.cells["not-loaded"], 120_000);
       await sleep(500);
       const after = (await allFrames(page)).slice(from);
       assert(after.some((f) => f.details === "loading" && f.provisional), "the list never showed details loading in load order");
