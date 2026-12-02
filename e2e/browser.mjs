@@ -37,6 +37,8 @@ const SLOW_CHECKS = [
   "a slow load of a non-empty kind never says empty or unsupported",
 ];
 const SECRETS = "core.v1.secrets";
+// The list page roots: the new engine is the default, the old one the fallback.
+const ENGINE = {realtime: '[data-list-engine="realtime"]', classic: '[data-list-engine="classic"]'};
 // helm_payload_kb=50 in the plans group.
 const HELM_PAYLOAD = 50 << 10;
 // The plans group's metadata-first servers: a metadata sweep of about 200 KB
@@ -449,7 +451,7 @@ async function bigClusterChecks(browser) {
     await openPods(page);
 
     await check("pod list renders 100,000 pods on the new engine", async () => {
-      await page.waitForSelector("text=new list engine");
+      await page.waitForSelector(ENGINE.realtime);
       await waitTotal(page, 100_000);
       await expectRows(page, null, "first rows");
     });
@@ -636,52 +638,113 @@ async function bigClusterChecks(browser) {
   }
 }
 
+/** Records in window.__engines every list root (data-list-engine) that mounts, in order. */
+function watchEngines() {
+  window.__engines = [];
+  new MutationObserver(() => {
+    for (const el of document.querySelectorAll("[data-list-engine]")) {
+      const engine = el.getAttribute("data-list-engine");
+      if (!window.__engines.includes(engine)) {
+        window.__engines.push(engine);
+      }
+    }
+  }).observe(document, {childList: true, subtree: true});
+}
+
 async function settingChecks(browser) {
+  const spec = "pods=2000,churn=0";
   const state = join(root, "state-setting");
-  let server = await startServer({spec: "pods=2000,churn=0", state});
+  const configFile = join(state, "config", "klados", "config.json");
+  // undefined when the file or the field is absent (both mean on).
+  const stored = () => {
+    try {
+      return JSON.parse(readFileSync(configFile, "utf8")).experimental?.newListEngine;
+    } catch {
+      return undefined;
+    }
+  };
+  let server = await startServer({spec, state});
   const port = server.addr.split(":").at(-1);
+  const restart = async () => {
+    await server.stop();
+    server = await startServer({spec, state, port});
+  };
+  const toggle = async (on) => {
+    const page = await newPage(browser, server);
+    try {
+      await page.evaluate(() => {
+        location.hash = "/settings";
+      });
+      const box = page.getByLabel("New list engine");
+      assert(await box.isChecked() === !on, `the setting already reads ${on ? "on" : "off"}`);
+      await (on ? box.check() : box.uncheck());
+      // Off is stored as false; on removes the field.
+      await until("config written", () => stored() === (on ? undefined : false));
+    } finally {
+      await page.context().close();
+    }
+  };
+  const expectNew = async () => {
+    const page = await newPage(browser, server);
+    try {
+      await openPods(page);
+      await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
+      await waitTotal(page, 2000);
+      assert(await page.locator(ENGINE.classic).count() === 0, "the old list is mounted too");
+    } finally {
+      await page.context().close();
+    }
+  };
+  const expectOld = async () => {
+    const page = await newPage(browser, server);
+    try {
+      await openPods(page);
+      await page.waitForSelector(ENGINE.classic, {timeout: 60_000});
+      await page.waitForSelector("text=2000 items", {timeout: 60_000});
+      assert(await page.locator(ENGINE.realtime).count() === 0, "the new list is mounted too");
+      const names = await page.evaluate(() => document.body.innerText.match(/pod-\d{7}/g) ?? []);
+      assert(names.length >= 10, `only ${names.length} pod names on the page`);
+    } finally {
+      await page.context().close();
+    }
+  };
   try {
-    await check("with the setting off the old list path renders the pods", async () => {
+    await check("by default the pod list opens on the new engine, from the first paint, without mounting the old one", async () => {
+      assert(stored() === undefined, `the fresh config already sets newListEngine: ${stored()}`);
       const page = await newPage(browser, server);
       try {
         await openPods(page);
-        await page.waitForSelector("text=2000 items", {timeout: 60_000});
-        assert(await page.locator("text=new list engine").count() === 0, "the new engine badge is shown");
-        const names = await page.evaluate(() => document.body.innerText.match(/pod-\d{7}/g) ?? []);
-        assert(names.length >= 10, `only ${names.length} pod names on the page`);
+        await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
+        // A reload with no mirrored setting starts the app on the list itself
+        // like a first launch: the first paint comes before GetConfig answers.
+        await page.evaluate(() => localStorage.clear());
+        await page.addInitScript(watchEngines);
+        await page.reload();
+        await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
+        await waitTotal(page, 2000);
+        const engines = await page.evaluate(() => window.__engines);
+        assert(isDeepStrictEqual(engines, ["realtime"]), `list roots mounted: ${JSON.stringify(engines)}`);
       } finally {
         await page.context().close();
       }
     });
 
-    await check("the new list engine setting persists across a server restart", async () => {
-      const page = await newPage(browser, server);
-      try {
-        await page.evaluate(() => {
-          location.hash = "/settings";
-        });
-        const box = page.getByLabel("New list engine");
-        await box.check();
-        await until("config written", () => {
-          try {
-            return JSON.parse(readFileSync(join(state, "config", "klados", "config.json"), "utf8")).experimental?.newListEngine === true;
-          } catch {
-            return false;
-          }
-        });
-      } finally {
-        await page.context().close();
-      }
-      await server.stop();
-      server = await startServer({spec: "pods=2000,churn=0", state, port});
-      const fresh = await newPage(browser, server);
-      try {
-        await openPods(fresh);
-        await fresh.waitForSelector("text=new list engine");
-        await waitTotal(fresh, 2000);
-      } finally {
-        await fresh.context().close();
-      }
+    await check("with the setting off the old list path renders the pods", async () => {
+      await toggle(false);
+      await expectOld();
+    });
+
+    await check("the setting off persists across a server restart", async () => {
+      await restart();
+      assert(stored() === false, `config holds newListEngine: ${stored()}`);
+      await expectOld();
+    });
+
+    await check("turning the setting on again renders the new engine, also after a restart", async () => {
+      await toggle(true);
+      await expectNew();
+      await restart();
+      await expectNew();
     });
   } finally {
     await server.stop();
@@ -1231,7 +1294,7 @@ async function secretsPlanChecks(browser) {
     await check("the Secrets list reaches live without serving a Helm payload and shows Type for Helm rows", async () => {
       assert(probe["secrets list metadata"]?.requests >= 1, "the Helm connect probe was not seen");
       assert(before === 0, `the connect probe served ${before} Helm payload bytes`);
-      await page.waitForSelector("text=new list engine");
+      await page.waitForSelector(ENGINE.realtime);
       await waitTotal(page, 1200, 120_000);
       await until("live", async () => (await phase(page)) === "live", 60_000);
       const stats = await servedStats(server);
@@ -1298,7 +1361,7 @@ async function yamlChecks(browser) {
     const before = await apiSecret(server, namespace, name);
     assert(Object.values(before.data).every((v) => v !== ""), `the fake Secret has empty values: ${JSON.stringify(before.data)}`);
     await openList(page, SECRETS);
-    await page.waitForSelector("text=new list engine");
+    await page.waitForSelector(ENGINE.realtime);
     await waitTotal(page, 20);
     await filter(page, name);
     await waitTotal(page, 1);
@@ -1344,7 +1407,7 @@ async function listChecks(browser) {
   const page = await newPage(browser, server);
   try {
     await openPods(page);
-    await page.waitForSelector("text=new list engine");
+    await page.waitForSelector(ENGINE.realtime);
     await waitTotal(page, 200);
 
     await check("the Delete key opens the bulk delete for the selected pod, which then deletes it", async () => {
