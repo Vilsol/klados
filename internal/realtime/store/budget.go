@@ -64,11 +64,10 @@ func (s *Stores) enforceLoop() {
 }
 
 // enforce brings the cache under budget in the order of section 3.3: evict
-// idle Stores, least recently used first; then drop the object bytes of
-// first-sweep entries a step already replaced (section 22.4: they are never
-// shown again unless the step deletes the object, and cost no relist); then
-// drop the stored objects of the largest Stores (rows-only mode); then
-// refuse the newest Stores with TOO_LARGE. Afterwards Stores refused earlier retry, and rows-only Stores
+// idle Stores, least recently used first; then drop the stored objects of
+// the largest Stores (rows-only mode); then refuse the newest Stores with
+// TOO_LARGE. (Two sweeps hold no more than the steady state: a step's entry
+// replaces the first sweep's.) Afterwards Stores refused earlier retry, and rows-only Stores
 // get their objects back, if they now fit.
 func (s *Stores) enforce() {
 	for s.budget.limit() > 0 && s.budget.used() > s.budget.limit() {
@@ -79,11 +78,6 @@ func (s *Stores) enforce() {
 			s.removeLocked(st)
 			s.mu.Unlock()
 			st.shutdown()
-			continue
-		}
-		if st := s.mostSuperseded(); st != nil {
-			s.budgetLine("drop_superseded", st)
-			st.wait(st.dropSuperseded())
 			continue
 		}
 		if st := s.pick(func(st *Store) bool { return !st.RowsOnly() && st.objectBytes() > 0 }, func(a, b *Store) bool { return a.objectBytes() > b.objectBytes() }); st != nil {
@@ -108,27 +102,6 @@ func (s *Stores) enforce() {
 	}
 	s.retryTooLarge()
 	s.restoreRowsOnly()
-}
-
-// mostSuperseded is the Store with the most object bytes in first-sweep
-// entries a step has replaced, or nil.
-func (s *Stores) mostSuperseded() *Store {
-	s.mu.Lock()
-	list := make([]*Store, 0, len(s.stores))
-	for _, st := range s.stores {
-		if !st.removed {
-			list = append(list, st)
-		}
-	}
-	s.mu.Unlock()
-	var best *Store
-	var most int64
-	for _, st := range list {
-		if n := st.supersededBytes(); n > most {
-			best, most = st, n
-		}
-	}
-	return best
 }
 
 // budgetLine is the debug log's line for one budget decision.
@@ -204,28 +177,6 @@ func (st *Store) objectBytes() int64 {
 	return st.objBytes
 }
 
-// superseded reports whether rec, the first sweep's entry of its UID, is
-// replaced by a step's entry and not shown. Callers hold mu.
-func (st *Store) superseded(rec *realtime.Record) bool {
-	return rec.Object != nil && st.byUID[rec.UID] != rec && st.heldByStep(rec.UID)
-}
-
-// supersededBytes is the object bytes of first-sweep entries a step has
-// replaced.
-func (st *Store) supersededBytes() int64 {
-	st.mu.RLock()
-	defer st.mu.RUnlock()
-	var n int64
-	if f := st.first; f != nil {
-		for _, rec := range f.entries {
-			if st.superseded(rec) {
-				n += int64(len(rec.Object))
-			}
-		}
-	}
-	return n
-}
-
 // firstObjectBytes is the object bytes the first sweep's entries hold.
 func (st *Store) firstObjectBytes() int64 {
 	st.mu.RLock()
@@ -240,28 +191,6 @@ func (st *Store) firstObjectBytes() int64 {
 		}
 	}
 	return n
-}
-
-// dropSuperseded drops the object bytes of first-sweep entries a step has
-// replaced. They are not shown; should one be shown again (its step deletes
-// the object), it is reprojected by remapping or relisted, like a rows-only
-// Record.
-func (st *Store) dropSuperseded() chan struct{} {
-	return st.barrier(func(t *tx) {
-		f := st.first
-		if f == nil {
-			return
-		}
-		for uid, rec := range f.entries {
-			if !st.superseded(rec) {
-				continue
-			}
-			cp := *rec
-			cp.Object = nil
-			f.entries[uid] = &cp
-			t.account(rec, &cp)
-		}
-	})
 }
 
 // cut stops st's Sources and empties it with StateTooLarge.

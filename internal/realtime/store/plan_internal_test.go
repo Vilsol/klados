@@ -137,6 +137,76 @@ func TestAOneStepPlanReturnsToSingleModeAfterRetirement(t *testing.T) {
 	}
 }
 
+// A tombstone timer that already fired, its barrier queued, must not drop
+// the timer armed after it (a restart re-arming meanwhile).
+func TestAFiredTombTimerKeepsItsSuccessor(t *testing.T) {
+	l := newLifecycle(t, realtimetest.SecretsPlan(false, realtime.FullSweepAlways), Config{})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	var successor *time.Timer
+	done := st.barrier(func(*tx) {
+		st.armTombTimer(time.Millisecond)
+		// The committer is busy while the timer fires and queues its
+		// barrier; then a restart re-arms.
+		time.Sleep(50 * time.Millisecond)
+		st.tombTimer.Stop()
+		st.armTombTimer(time.Hour)
+		successor = st.tombTimer
+	})
+	<-done
+	// The fired timer's barrier runs after this one.
+	<-st.barrier(func(*tx) {})
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if st.tombTimer != successor {
+		t.Fatal("the fired timer's barrier dropped the timer armed after it")
+	}
+	successor.Stop()
+}
+
+// A tombstone that is not yet expired when the timer prunes, but is by the
+// time it re-arms, must still get a timer (or be pruned): the clock moves
+// on between the two, which the injected clock makes certain here.
+func TestATombstoneExpiringWhileTheTimerFiresIsNotLost(t *testing.T) {
+	l := newLifecycle(t, realtimetest.SecretsPlan(false, realtime.FullSweepAlways), Config{RetireTimeout: time.Hour})
+	defer l.closeAndCount()
+	acquired, release, err := l.stores.Acquire(context.Background(), l.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := acquired.(*Store)
+	t0 := time.Now()
+	reads := []time.Time{t0.Add(time.Hour - time.Millisecond), t0.Add(time.Hour + time.Millisecond)}
+	var armed, left bool
+	<-st.barrier(func(t *tx) {
+		// One tombstone recorded at t0 that no running step has passed (both
+		// steps' watermarks are 0, no list open).
+		st.tombs["u"] = tombstone{rv: 10, at: t0}
+		st.now = func() time.Time {
+			r := reads[0]
+			if len(reads) > 1 {
+				reads = reads[1:]
+			}
+			return r
+		}
+		t.tombTimerFired(st.tombGen)
+		armed, left = st.tombTimer != nil, len(st.tombs) > 0
+		if st.tombTimer != nil {
+			st.tombTimer.Stop()
+		}
+		st.now = time.Now
+	})
+	if left && !armed {
+		t.Fatal("a tombstone left with no timer to expire it")
+	}
+}
+
 // With the Secrets plan a quiet Helm step never passes the non-Helm step's
 // deletes; their tombstones still go once RetireTimeout has passed, so they
 // stay bounded without bookmarks.

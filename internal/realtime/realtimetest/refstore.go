@@ -37,7 +37,10 @@ type refStep struct {
 	status    realtime.Status
 	last      realtime.Status
 	replacing bool
-	seen      map[string]struct{}
+	// A list is under way: from BeginReplace to EndReplace or a status saying
+	// it failed.
+	listing bool
+	seen    map[string]struct{}
 	// The highest parsable resourceVersion the step delivered.
 	watermark uint64
 }
@@ -370,11 +373,14 @@ func (st *refStore) pruneTombsLocked() {
 		if len(st.entries[uid]) > 0 {
 			continue
 		}
-		drop := st.singleStep() || time.Since(st.tombAt[uid]) >= st.retireTimeout()
+		drop := st.singleStep()
 		if !drop {
+			// Every running step has passed it, or it is RetireTimeout old
+			// and no step below it still lists.
+			expired := time.Since(st.tombAt[uid]) >= st.retireTimeout()
 			drop = true
 			for _, s := range st.allSteps() {
-				if s.started && !s.stopped && !s.reached(rv) {
+				if s.started && !s.stopped && !s.reached(rv) && (!expired || s.listing) {
 					drop = false
 				}
 			}
@@ -407,6 +413,23 @@ func (st *refStore) tomb(uid, rv string) {
 		defer st.commitMu.Unlock()
 		st.flush(map[string]bool{uid: true})
 	})
+}
+
+// hiddenRV reports whether a tombstone of uid is above rv. Callers hold mu.
+func (st *refStore) hiddenRV(uid, rv string) bool {
+	tomb, ok := st.tombs[uid]
+	return ok && realtime.CompareResourceVersions(rv, tomb) < 0
+}
+
+// shownByStep reports whether a step of Steps holds uid with an entry no
+// tombstone hides. Callers hold mu.
+func (st *refStore) shownByStep(uid string) bool {
+	for s, e := range st.entries[uid] {
+		if s.role == realtime.RoleStep && slices.Contains(st.steps, s) && !st.hiddenRV(uid, e.rec.ResourceVersion) {
+			return true
+		}
+	}
+	return false
 }
 
 func (st *refStore) Key() realtime.SourceKey { return st.key }
@@ -790,7 +813,7 @@ func (k *refSink) do(status bool, fn func() map[string]bool) {
 
 func (k *refSink) BeginReplace() {
 	k.do(false, func() map[string]bool {
-		k.s.replacing = true
+		k.s.replacing, k.s.listing = true, true
 		k.s.seen = map[string]struct{}{}
 		return nil
 	})
@@ -823,7 +846,15 @@ func (k *refSink) Upsert(obj *unstructured.Unstructured) {
 			st.fallBackLocked()
 			return nil
 		}
+		// The first sweep keeps no entry of a UID a step shows; a step's
+		// shown entry removes the first sweep's.
+		if s.role == realtime.RoleFirst && st.shownByStep(uid) {
+			return nil
+		}
 		st.put(uid, s, e)
+		if s.role == realtime.RoleStep && st.first != nil && !st.hiddenRV(uid, rv) {
+			delete(st.entries[uid], st.first)
+		}
 		return map[string]bool{uid: true}
 	})
 }
@@ -847,7 +878,7 @@ func (k *refSink) EndReplace(resourceVersion string) {
 		if !s.replacing {
 			return nil
 		}
-		s.replacing = false
+		s.replacing, s.listing = false, false
 		s.advance(resourceVersion)
 		touched := map[string]bool{}
 		for uid, byStep := range k.st.entries {
@@ -874,6 +905,11 @@ func (k *refSink) SetStatus(status realtime.Status) {
 		}
 		s.status = status
 		realtime.KeepProgress(&s.last, status)
+		switch status.State {
+		case realtime.StateSyncing, realtime.StateRelisting, realtime.StateUnspecified:
+		default:
+			s.listing = false
+		}
 		if status.State == realtime.StateInvalidQuery && !k.st.fellBack && !k.st.plan.IsDefault() {
 			k.st.fallBackLocked()
 			return nil

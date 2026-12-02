@@ -92,14 +92,18 @@ type Store struct {
 
 	// The plan and its steps (plan.go). Guarded by mu, written by the
 	// committer.
-	plan         realtime.LoadPlan
-	multi        bool
-	first        *step
-	steps        []*step
-	frozen       *step
-	frozenTimer  *time.Timer
-	tombs        map[string]tombstone
-	tombTimer    *time.Timer
+	plan        realtime.LoadPlan
+	multi       bool
+	first       *step
+	steps       []*step
+	frozen      *step
+	frozenTimer *time.Timer
+	tombs       map[string]tombstone
+	tombTimer   *time.Timer
+	// Tells a fired tomb timer from the one armed after it.
+	tombGen uint64
+	// The clock of the tombstone rules (tests replace it).
+	now          func() time.Time
 	held         int64
 	nextSeq      uint64
 	firstLoaded  bool
@@ -193,6 +197,7 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		status:    realtime.Status{State: realtime.StateSyncing, Since: time.Now()},
 		listeners: map[int]*listener{},
 		srcOn:     true,
+		now:       time.Now,
 		active:    map[*step]struct{}{},
 		intern:    newInterner(),
 	}
@@ -380,6 +385,14 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
 }
 
+// time is the clock of the tombstone rules, read once per pass.
+func (t *tx) time() time.Time {
+	if t.clock.IsZero() {
+		t.clock = t.st.now()
+	}
+	return t.clock
+}
+
 // tx is one pass of the committer, applied under mu. Its changes join the
 // Store's open batch; statuses and finalised batches go to the ready queue.
 type tx struct {
@@ -388,6 +401,10 @@ type tx struct {
 	delta int64
 	// For the debug log.
 	changes, unchanged int
+	// The pass's one reading of the clock: the tombstone rules decide
+	// against a single instant, or a tombstone expiring between the timer's
+	// prune and its re-arm would get neither.
+	clock time.Time
 }
 
 // change publishes and accounts a change of a single-mode Store, whose
@@ -691,8 +708,20 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 		t.unchanged++
 		return
 	}
+	// The first sweep keeps no entry of a UID a step shows (package comment,
+	// "Load plans"): it could not be shown while the step holds the UID.
+	if s.role == realtime.RoleFirst && st.shownByStep(rec.UID) {
+		t.unchanged++
+		return
+	}
 	held := st.heldVisible(rec.UID)
 	t.putEntry(s, cur, rec)
+	if f := st.first; s.role == realtime.RoleStep && f != nil && !st.hidden(rec) {
+		if old := f.entries[rec.UID]; old != nil {
+			delete(f.entries, rec.UID)
+			t.account(old, nil)
+		}
+	}
 	t.settle(rec.UID, held)
 }
 
@@ -930,12 +959,6 @@ func (st *Store) backfillLoop() {
 		}
 		var targets []target
 		add := func(rec *realtime.Record, s *step, full bool) {
-			// A replaced first-sweep entry whose bytes the budget dropped is
-			// not shown; it is reprojected if it ever is (settle), not
-			// relisted for now.
-			if s == st.first && rec.Object == nil && !st.rowsOnly.Load() && st.byUID[rec.UID] != rec {
-				return
-			}
 			targets = append(targets, target{rec, s, full})
 		}
 		st.mu.RLock()

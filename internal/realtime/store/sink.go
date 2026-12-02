@@ -39,6 +39,7 @@ func (s *sink) BeginReplace() {
 		return
 	}
 	s.open = true
+	s.step.listing.Store(true)
 	s.seen = make(map[string]struct{}, max(64, s.st.stepLen(s.step)))
 	if d := s.st.d; d != nil {
 		s.skipped = 0
@@ -109,9 +110,12 @@ func (s *sink) EndReplace(resourceVersion string) {
 			return
 		}
 		st.relistPending.Store(false)
+		step.listing.Store(false)
 		removed := 0
 		if st.multi {
 			step.advance(resourceVersion)
+			// Tombstones past RetireTimeout may wait for this list only.
+			defer t.pruneAllTombs()
 			for uid := range step.entries {
 				if _, ok := seen[uid]; !ok {
 					t.dropEntry(step, uid)
@@ -164,6 +168,13 @@ func (t *tx) stepStatus(s *step, status realtime.Status) {
 	}
 	s.status = status
 	realtime.KeepProgress(&s.last, status)
+	// A list that failed has no snapshot open any more: its retry lists again
+	// from after whatever was deleted meanwhile (a step that keeps failing
+	// must not hold tombstones).
+	if listFailed(status.State) && s.listing.CompareAndSwap(true, false) && st.multi {
+		t.pruneAllTombs()
+		t.armNextTomb()
+	}
 	if status.State == realtime.StateInvalidQuery && !st.fellBack && !st.plan.IsDefault() {
 		t.fallBack("fallback_400")
 		return
@@ -181,6 +192,17 @@ func (t *tx) stepStatus(s *step, status realtime.Status) {
 	if cur := st.status.State; cur != prev || (cur == realtime.StateForbidden && status.State == realtime.StateForbidden) {
 		t.after = append(t.after, func() { go st.parent.storeStateChanged(st, cur) })
 	}
+}
+
+// listFailed reports whether a step's state means no list of it is under
+// way: anything but loading (SYNCING, RELISTING) or not yet reported. LIVE
+// and POLLING follow an EndReplace, which closed the snapshot already.
+func listFailed(state realtime.SourceState) bool {
+	switch state {
+	case realtime.StateSyncing, realtime.StateRelisting, realtime.StateUnspecified:
+		return false
+	}
+	return true
 }
 
 // entry is s's entry for uid: the visible Record in single mode.
