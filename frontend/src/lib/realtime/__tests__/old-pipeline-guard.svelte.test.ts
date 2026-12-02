@@ -1,12 +1,14 @@
 // With the new list engine on, nothing that moved to the realtime Session may
 // still reach the old pipeline: no watch:* topics, no StartWatch/StopWatch,
-// no list RPCs, no GetEvents. Every consumer is rendered through the same
-// switch points the app uses, against a scripted Session.
+// no list RPCs, no GetEvents. Every consumer is rendered (or, for UI plugin
+// watches, called) through the same switch points the app uses, against a
+// scripted Session.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import type {Transport} from "@connectrpc/connect";
 import {Events} from "@wailsio/runtime";
 import {afterAll, beforeAll, describe, expect, it, vi} from "vitest";
+import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import {FakeServer, type FakeSession, tick} from "./fake";
 import {sendObject} from "./scripted-objects";
 import {ScriptedView, rows} from "./scripted-view";
@@ -105,7 +107,7 @@ beforeAll(async () => {
   const {realtimeClient} = await import("../index");
   realtimeClient();
   session = await server.session(0);
-  session.welcome();
+  session.welcome(45, ["object_stream"]);
   await tick();
 });
 
@@ -196,6 +198,26 @@ describe("new list engine: no consumer reaches the old pipeline", () => {
     await session.waitFor("watchObject", watches + 1);
     expect(session.of("watchObject").at(-1)).toMatchObject({gvr: "core.v1.pods", name: "p"});
     unmount();
+    expectNoOldPipeline();
+  });
+
+  it("UI plugin ctx.k8s.watch", async () => {
+    const {createPluginContext} = await import("$lib/plugins/context");
+    const manifest = {
+      schemaVersion: 1,
+      name: "p",
+      version: "",
+      displayName: "",
+      minHostVersion: "",
+      permissions: {resources: [{group: "", version: "v1", resource: "pods", verbs: ["watch"]}]},
+    } as unknown as PluginManifest;
+    const ctx = createPluginContext(manifest, {clusterName: "kind", clusterVersion: "", namespace: "", listResources: vi.fn(), getResource: vi.fn()});
+    const streams = session.of("watchObjects").length;
+    const stop = ctx.k8s?.watch("core.v1.pods", "default", vi.fn());
+    await session.waitFor("watchObjects", streams + 1);
+    expect(session.of("watchObjects").at(-1)).toMatchObject({context: "kind", gvr: "core.v1.pods", namespace: "default", plugin: "p"});
+    stop?.();
+    await settle();
     expectNoOldPipeline();
   });
 });

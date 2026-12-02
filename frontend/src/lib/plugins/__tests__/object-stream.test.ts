@@ -2,7 +2,13 @@ import {Events} from "@wailsio/runtime";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ListResourcesWithVersion, StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {createPluginContext} from "$lib/plugins/context.js";
-import {type ObjectStreamEvent, PLUGIN_WATCH_OPTIONS, setObjectStreamTransport, watchObjects} from "$lib/plugins/object-stream";
+import {
+  fallbackObjectStream,
+  type ObjectStreamEvent,
+  PLUGIN_WATCH_OPTIONS,
+  setObjectStreamTransport,
+  watchObjects,
+} from "$lib/plugins/object-stream";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import {experiments} from "$lib/stores/experiments.svelte";
 
@@ -28,6 +34,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  setObjectStreamTransport(fallbackObjectStream);
   handlers.clear();
   unsub.mockClear();
   vi.mocked(StartWatch).mockClear();
