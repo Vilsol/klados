@@ -202,6 +202,21 @@ func TestDiscoveryDescriptorsFirstContextWins(t *testing.T) {
 	testza.AssertNil(t, d.Get(gvr))
 }
 
+// Update reports only kinds whose derived descriptor was asked for: kinds
+// with a built-in or plugin descriptor never are, so discovery of a cluster
+// with only those, and its rediscoveries, invalidate nothing.
+func TestDiscoveryDescriptorsReportOnlyKindsTheyDescribe(t *testing.T) {
+	const gvr = "example.com.v1.widgets"
+	pods := cluster.APIResource{GVR: "core.v1.pods", Kind: "Pod", Namespaced: true}
+	d := resource.NewDiscoveryDescriptors(projection.CheckExpr)
+	testza.AssertNil(t, d.Update("a", []cluster.APIResource{pods}), "first discovery of built-in kinds")
+	testza.AssertNil(t, d.Update("a", []cluster.APIResource{pods}), "rediscovery")
+	testza.AssertNil(t, d.Update("a", []cluster.APIResource{pods, crd(gvr)}), "a CRD nobody lists yet")
+	testza.AssertNotNil(t, d.Get(gvr))
+	testza.AssertNil(t, d.Update("a", []cluster.APIResource{pods, crd(gvr)}), "unchanged")
+	testza.AssertEqual(t, []string{gvr}, d.Update("a", []cluster.APIResource{crd(gvr, cluster.AdditionalPrinterColumn{Name: "A", JSONPath: ".spec.a"})}), "pods gone, the CRD changed")
+}
+
 func TestDiscoveryDescriptorsLeaveOutColumnsThatDoNotCompile(t *testing.T) {
 	const gvr = "example.com.v1.widgets"
 	d := resource.NewDiscoveryDescriptors(projection.CheckExpr)

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Vilsol/slox"
+
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
@@ -90,9 +92,11 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 
 	// Every discovery result (connect, recovery, and the CRD watch's
 	// rediscovery after a CRD is installed, changed or deleted) updates the
-	// derived descriptors; the kinds whose descriptor changed get new columns.
+	// derived descriptors; the kinds in use whose derived descriptor changed
+	// get new columns. Kinds with a built-in or plugin descriptor never do.
 	cancelDiscovery := info.OnChange(func(context string) {
 		if gvrs := derived.Update(context, info.Resources(context)); len(gvrs) > 0 {
+			slox.Debug(ctx, "rt.descriptors.derived", "context", context, "gvrs", gvrs)
 			eng.Projector.Invalidate(gvrs...)
 		}
 	})
