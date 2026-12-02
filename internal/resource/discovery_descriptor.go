@@ -138,14 +138,18 @@ type DiscoveryDescriptors struct {
 	order   []string
 	byCtx   map[string]map[string]cluster.APIResource
 	derived map[string]*Descriptor
+	// The GVRs Get was asked for. Only their changes are reported: a kind
+	// with a built-in or plugin descriptor is never asked, and its
+	// discovery entry changes nothing.
+	asked map[string]bool
 }
 
 func NewDiscoveryDescriptors(check func(expr string) error) *DiscoveryDescriptors {
-	return &DiscoveryDescriptors{check: check, byCtx: map[string]map[string]cluster.APIResource{}, derived: map[string]*Descriptor{}}
+	return &DiscoveryDescriptors{check: check, byCtx: map[string]map[string]cluster.APIResource{}, derived: map[string]*Descriptor{}, asked: map[string]bool{}}
 }
 
-// Update takes context's latest discovery result and returns the GVRs whose
-// derived descriptor changed, sorted.
+// Update takes context's latest discovery result and returns the GVRs, among
+// those Get was asked for, whose derived descriptor changed, sorted.
 func (d *DiscoveryDescriptors) Update(context string, resources []cluster.APIResource) []string {
 	next := make(map[string]cluster.APIResource, len(resources))
 	for _, r := range resources {
@@ -171,8 +175,11 @@ func (d *DiscoveryDescriptors) Update(context string, resources []cluster.APIRes
 	var changed []string
 	for gvr, before := range affected {
 		after, _ := d.winnerLocked(gvr)
-		if !reflect.DeepEqual(before, after) {
-			delete(d.derived, gvr)
+		if reflect.DeepEqual(before, after) {
+			continue
+		}
+		delete(d.derived, gvr)
+		if d.asked[gvr] {
 			changed = append(changed, gvr)
 		}
 	}
@@ -194,6 +201,7 @@ func (d *DiscoveryDescriptors) winnerLocked(gvr string) (cluster.APIResource, bo
 func (d *DiscoveryDescriptors) Get(gvr string) *Descriptor {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.asked[gvr] = true
 	if desc, ok := d.derived[gvr]; ok {
 		return desc
 	}

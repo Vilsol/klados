@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -14,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
@@ -85,4 +88,63 @@ func TestRealtimeDerivesCRDColumnsFromDiscovery(t *testing.T) {
 	})
 
 	testza.AssertFalse(t, proj.Columns("core.v1.pods").Has("Phase"), "built-in descriptors are untouched")
+}
+
+type announced struct {
+	mu   sync.Mutex
+	gvrs []string
+}
+
+func (a *announced) add(gvr string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.gvrs = append(a.gvrs, gvr)
+}
+
+func (a *announced) get() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.gvrs)
+}
+
+// Discovery changes the column set of a derived kind only when its winning
+// discovery entry changed: kinds with built-in descriptors (pods) are never
+// announced, so their Views and Stores are never reset or reprojected, and a
+// rediscovery with an unchanged CRD announces nothing.
+func TestRealtimeDiscoveryAnnouncesOnlyChangedDerivedKinds(t *testing.T) {
+	_, _, deps := bootstrapDeps(t)
+	mgr := deps.App.ClusterManager()
+	const gvr = "example.com.v1.widgets"
+	dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{crdGVR: "CustomResourceDefinitionList"}, widgetCRD("Phase", ".status.phase"))
+	disc := &preferredDiscovery{
+		FakeDiscovery: &discoveryfake.FakeDiscovery{Fake: &k8stesting.Fake{}},
+		lists: []*metav1.APIResourceList{
+			{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}, {Name: "namespaces", Kind: "Namespace"}}},
+			{GroupVersion: "example.com/v1", APIResources: []metav1.APIResource{{Name: "widgets", Kind: "Widget", Namespaced: true}}},
+		},
+	}
+	mgr.SetConnectionForTest("crd", cluster.NewTestConnection(dyn, disc))
+	proj := deps.Realtime.Projector
+	for _, g := range []string{"core.v1.pods", "core.v1.namespaces", gvr} {
+		proj.Columns(g)
+	}
+	cols, reprojected := &announced{}, &announced{}
+	defer proj.OnColumnsChanged(cols.add)()
+	defer proj.OnReproject(func(_, g string, _ []realtime.ObjectKey) { reprojected.add(g) })()
+
+	_, err := mgr.DiscoverResources("crd")
+	testza.AssertNoError(t, err)
+	realtimetest.Eventually(t, "the printer column", func() bool { return proj.Columns(gvr).Has("Phase") })
+
+	_, err = mgr.DiscoverResources("crd")
+	testza.AssertNoError(t, err)
+	_, err = dyn.Resource(crdGVR).Update(context.Background(), widgetCRD("Ready", ".status.ready"), metav1.UpdateOptions{})
+	testza.AssertNoError(t, err)
+	_, err = mgr.DiscoverResources("crd")
+	testza.AssertNoError(t, err)
+	realtimetest.Eventually(t, "the changed printer column", func() bool { return proj.Columns(gvr).Has("Ready") })
+
+	testza.AssertEqual(t, []string{gvr, gvr}, cols.get(), "one announcement per CRD change, none for built-in kinds")
+	testza.AssertEqual(t, []string(nil), reprojected.get())
 }
