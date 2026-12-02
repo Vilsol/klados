@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow|drawer|plans|yaml] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow|drawer|plans|yaml|list] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -421,7 +421,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -1328,6 +1328,78 @@ async function yamlChecks(browser) {
       const tab = page.locator("[data-panel-tab] .cm-content");
       await until("the real password in the bottom panel", async () => (await tab.count()) > 0 && (await tab.first().innerText()).includes(current.data.password), 30_000);
       assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+// The new list's keyboard and row menu (A1): the Delete key reaches the bulk
+// delete, a menu action works, and the menu stays on screen at the corner.
+async function listChecks(browser) {
+  const server = await startServer({spec: "pods=200,churn=0"});
+  const page = await newPage(browser, server);
+  try {
+    await openPods(page);
+    await page.waitForSelector("text=new list engine");
+    await waitTotal(page, 200);
+
+    await check("the Delete key opens the bulk delete for the selected pod, which then deletes it", async () => {
+      await byName(page);
+      const i = 3;
+      await page.getByRole("checkbox", {name: `Select ${podName(i)}`, exact: true}).click();
+      await page.keyboard.press("Delete");
+      const dialog = page.locator("[data-bulk-dialog=delete]");
+      await dialog.waitFor({timeout: 10_000});
+      await until("bulk count", async () => (await dialog.locator("[data-bulk-count]").textContent()).includes("1 object"));
+      await dialog.getByRole("button", {name: "Delete", exact: true}).click();
+      await until(`${podName(i)} gone at the source`, async () => (await apiStatus(server, podName(i), i)) === 404, 30_000);
+      await waitTotal(page, 199, 30_000);
+      await page.keyboard.press("Escape");
+      await source(server, "create", i);
+      await waitTotal(page, 200);
+    });
+
+    await check("the row menu opened at the bottom-right corner stays inside the viewport", async () => {
+      await byName(page);
+      // A toast (the bulk delete's) can cover the corner for a few seconds.
+      const at = await until("a row clear of toasts at the bottom-right", () => page.evaluate(() => {
+        const grid = document.querySelector("[role=grid]").getBoundingClientRect();
+        const rows = [...document.querySelectorAll("[role=grid] [data-row-index]")].filter((r) => r.getBoundingClientRect().bottom <= grid.bottom);
+        const last = rows.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0];
+        const r = last.getBoundingClientRect();
+        // Left of the actions column, whose buttons take their own clicks.
+        const x = Math.round(Math.min(r.right, grid.right) - 120);
+        const y = Math.round(r.top + r.height / 2);
+        return last.contains(document.elementFromPoint(x, y)) && {x, y, width: innerWidth, height: innerHeight};
+      }), 15_000);
+      await page.mouse.click(at.x, at.y, {button: "right"});
+      const menu = page.locator("[role=menu]");
+      await menu.waitFor({timeout: 5000});
+      const box = await until("the clamped menu", async () => {
+        const b = await menu.boundingBox();
+        return b && b.x + b.width <= at.width && b.y + b.height <= at.height && b;
+      }, 5000);
+      assert(at.x + box.width > at.width || at.y + box.height > at.height, `the click at ${at.x},${at.y} leaves room for the ${box.width}x${box.height} menu; it proves nothing`);
+      assert(box.x >= 0 && box.y >= 0, `menu at ${box.x},${box.y}`);
+      // Any click closes the menu; the body itself is a click that does nothing else.
+      await page.evaluate(() => document.body.click());
+      await until("the menu closed", async () => (await menu.count()) === 0, 5000);
+    });
+
+    await check("View YAML from the row menu opens the pod's YAML in the bottom panel", async () => {
+      await byName(page);
+      const i = 5;
+      const ns = `ns-${String(i % 40).padStart(3, "0")}`;
+      const pod = await (await fetch(`${server.api}/api/v1/namespaces/${ns}/pods/${podName(i)}`)).json();
+      await (await rowByName(page, podName(i))).click({button: "right"});
+      await page.getByRole("menuitem", {name: "View YAML"}).click();
+      const tab = page.locator("[data-panel-tab] .cm-content");
+      const text = await until("the pod's YAML in the bottom panel", async () => (await tab.count()) > 0 && (await tab.first().innerText()).includes(pod.metadata.uid) && tab.first().innerText(), 30_000);
+      for (const want of ["kind: Pod", `name: ${podName(i)}`, `namespace: ${ns}`, pod.metadata.resourceVersion]) {
+        assert(text.includes(want), `the YAML lacks ${want}:\n${text.slice(0, 400)}`);
+      }
     });
   } finally {
     await page.context().close();

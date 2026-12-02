@@ -7,6 +7,8 @@ import ViewList from "../components/ViewList.svelte";
 import {SETTLE_MS} from "../view-store.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {descriptorRegistry} from "$lib/registry/index";
 import {FetchResponder} from "./scripted-objects";
 import {ScriptedView, rows} from "./scripted-view";
 
@@ -404,6 +406,80 @@ describe("ViewList", () => {
     await fireEvent.keyDown(env.grid, {key: " "});
     await flush(env.scheduler);
     expect(rowEl(env, "uid-0000099")?.querySelector("[role=checkbox]")?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("keeps the row menu inside the viewport when opened near its bottom-right corner", async () => {
+    const env = await mount(3);
+    const size = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "menu" ? new DOMRect(0, 0, 150, 200) : new DOMRect(0, 0, 0, 0);
+    });
+    vi.stubGlobal("innerWidth", 800);
+    vi.stubGlobal("innerHeight", 600);
+    try {
+      const row = rowEl(env, "uid-0000001");
+      if (!row) {
+        throw new Error("row 1 not rendered");
+      }
+      const menuAt = async (x: number, y: number) => {
+        await fireEvent.contextMenu(row, {clientX: x, clientY: y});
+        await flush(env.scheduler);
+        const menu = document.querySelector<HTMLElement>("[role=menu]");
+        return {left: menu?.style.left, top: menu?.style.top};
+      };
+      expect(await menuAt(790, 590)).toEqual({left: `${800 - 150 - 8}px`, top: `${600 - 200 - 8}px`});
+      expect(await menuAt(100, 120)).toEqual({left: "100px", top: "120px"});
+    } finally {
+      size.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("opens a container's logs from its square without opening the row", async () => {
+    const gvr = "test.v1.containerpods";
+    descriptorRegistry.registerVirtual(gvr, {
+      group: "test",
+      version: "v1",
+      resource: "containerpods",
+      kind: "Pod",
+      gvr,
+      columns: [
+        {name: "Name", expr: "metadata.name", renderType: "text"},
+        {name: "Containers", expr: "status.containerStatuses", renderType: "containers"},
+      ],
+      overviewFields: [],
+      detailPanels: [],
+      actions: [],
+    });
+    const env = await mount(0, {gvr});
+    const fetch = new FetchResponder(env.session, env.view);
+    const squares = new TextEncoder().encode(JSON.stringify({containers: [{name: "app", state: "healthy"}, {name: "sidecar", state: "healthy"}]}));
+    env.view.rows = rows(1).map((r) => ({...r, cells: {...r.cells, Containers: {v: {case: "json", value: squares}}}}));
+    env.view.push();
+    await flush(env.scheduler);
+    const addTab = vi.spyOn(bottomPanelStore, "addTab").mockReturnValue("tab");
+    try {
+      const square = rowEl(env, "uid-0000000")?.querySelector<HTMLElement>('[data-col="Containers"] button[data-container="sidecar"]');
+      if (!square) {
+        throw new Error("no container square");
+      }
+      await fireEvent.click(square);
+      await env.session.waitFor("fetchObjects");
+      fetch.answer(new Map([["uid-0000000", {obj: {kind: "Pod", metadata: {uid: "uid-0000000", name: "pod-0000000", namespace: "default"}}, version: 1n}]]));
+      await flush(env.scheduler);
+      expect(addTab).toHaveBeenCalledOnce();
+      expect(addTab.mock.calls[0]?.[0]).toMatchObject({kind: "logs", container: "sidecar", name: "pod-0000000", gvr});
+      expect(env.onselect).not.toHaveBeenCalled();
+
+      // The row itself still opens, so the assertion above is about the square and not a dead handler.
+      const name = rowEl(env, "uid-0000000")?.querySelector<HTMLElement>('[data-col="Name"]');
+      if (!name) {
+        throw new Error("no Name cell");
+      }
+      await fireEvent.click(name);
+      expect(env.onselect).toHaveBeenCalledOnce();
+    } finally {
+      addTab.mockRestore();
+    }
   });
 
   // The server side of these is the View's provisional order and the

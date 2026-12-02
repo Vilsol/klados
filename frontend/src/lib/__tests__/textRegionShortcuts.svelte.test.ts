@@ -1,9 +1,27 @@
-import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
-import {render, cleanup, waitFor} from "@testing-library/svelte";
+import {describe, it, expect, vi, beforeAll, beforeEach, afterEach} from "vitest";
+import {render, cleanup, fireEvent, waitFor} from "@testing-library/svelte";
 import {EditorView} from "@codemirror/view";
 import {LogViewer, YAMLEditor} from "@klados/ui";
 import {shortcutStore} from "$lib/stores/shortcuts.svelte";
+import {RealtimeClient} from "$lib/realtime/client";
+import ViewList from "$lib/realtime/components/ViewList.svelte";
+import {FakeScheduler, FakeServer, tick} from "$lib/realtime/__tests__/fake";
+import {ScriptedView, rows} from "$lib/realtime/__tests__/scripted-view";
 import DrawerYamlHarness from "./DrawerYamlHarness.svelte";
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetColumnPrefs: vi.fn().mockResolvedValue(null),
+  GetCompactRows: vi.fn().mockResolvedValue(false),
+  SetColumnPrefs: vi.fn(),
+  DeleteColumnPrefs: vi.fn(),
+  SetCompactRows: vi.fn(),
+  GetSavedFilters: vi.fn().mockResolvedValue([]),
+  GetResolvedPrefs: vi.fn().mockResolvedValue(null),
+}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn(), GetResource: vi.fn()}));
+vi.mock("$lib/stores/cluster.svelte", () => ({
+  clusterStore: {canMutate: () => true, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined},
+}));
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -23,9 +41,6 @@ class FakeWebSocket {
 
 const cm = {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "cm", namespace: "default"}, data: {key: "value"}};
 
-// The bindings ResourceList registers while a list is on screen.
-const selectAllRows = vi.fn();
-const deleteSelected = vi.fn();
 const dispatch = (e: KeyboardEvent) => shortcutStore.dispatch(e);
 
 function press(target: Element, init: KeyboardEventInit): KeyboardEvent {
@@ -51,29 +66,90 @@ function clickInto(el: Element): HTMLElement {
   return focusable!;
 }
 
-beforeEach(() => {
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute("role") === "grid" ? 360 : 0;
+    },
+  });
+});
+
+const clients: RealtimeClient[] = [];
+let scheduler: FakeScheduler;
+let list: HTMLElement;
+
+async function flush() {
+  for (let i = 0; i < 3; i++) {
+    await tick();
+    scheduler.runFrames();
+  }
+  await tick();
+}
+
+// The list on screen, whose bindings (select-all, delete-selected) are the ones under test, with pod-0000000 selected.
+async function mountList() {
+  const server = new FakeServer();
+  scheduler = new FakeScheduler();
+  const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
+  clients.push(client);
+  client.start();
+  const session = await server.session(0);
+  session.welcome();
+  await tick();
+  list = render(ViewList, {contextName: "kind", gvr: "core.v1.pods", client, scheduler, searchDebounceMs: 0}).container;
+  await session.waitFor("openView");
+  const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, rows(3));
+  view.push();
+  await flush();
+  view.push();
+  await flush();
+  const box = list.querySelector<HTMLElement>('[role=checkbox][aria-label="Select pod-0000000"]');
+  expect(box).not.toBeNull();
+  await fireEvent.click(box!);
+  expect(bulkBar()).toBe("1 selected");
+}
+
+function bulkBar(): string | undefined {
+  return list.querySelector("[data-bulk-bar] span")?.textContent?.trim();
+}
+
+// What the list's Ctrl+A and Delete would have done had they fired.
+async function expectListUntouched() {
+  await flush();
+  expect(bulkBar()).toBe("1 selected");
+  expect(document.querySelector("[data-bulk-dialog]")).toBeNull();
+}
+
+beforeEach(async () => {
   vi.stubGlobal("WebSocket", FakeWebSocket);
   shortcutStore.setMode("normal");
-  shortcutStore.register({id: "select-all", keys: "Control+a", description: "", category: "Resources", action: selectAllRows});
-  shortcutStore.register({id: "delete-selected", keys: "Delete", description: "", category: "Resources", action: deleteSelected});
   window.addEventListener("keydown", dispatch);
-  selectAllRows.mockClear();
-  deleteSelected.mockClear();
   window.getSelection()?.removeAllRanges();
+  await mountList();
 });
 
 afterEach(() => {
   window.removeEventListener("keydown", dispatch);
-  shortcutStore.unregister("select-all");
-  shortcutStore.unregister("delete-selected");
   cleanup();
+  for (const c of clients.splice(0)) {
+    c.close();
+  }
   vi.unstubAllGlobals();
 });
 
 describe("shortcuts yield to text the user is focused on", () => {
-  it("Ctrl+A on the page still selects all rows", () => {
+  it("Ctrl+A on the page still toggles every row, and Delete opens the bulk delete", async () => {
     press(document.body, ctrlA);
-    expect(selectAllRows).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(bulkBar()).toBeUndefined();
+    press(document.body, ctrlA);
+    await flush();
+    expect(bulkBar()).toBe("All 3 matching rows selected");
+
+    press(document.body, {key: "Delete"});
+    await flush();
+    expect(document.querySelector("[data-bulk-dialog=delete]")).not.toBeNull();
   });
 
   it("Ctrl+A in the log viewer selects the log text, not the rows", async () => {
@@ -89,8 +165,7 @@ describe("shortcuts yield to text the user is focused on", () => {
     const event = press(region, ctrlA);
     press(region, {key: "Delete"});
 
-    expect(selectAllRows).not.toHaveBeenCalled();
-    expect(deleteSelected).not.toHaveBeenCalled();
+    await expectListUntouched();
     expect(event.defaultPrevented).toBe(true);
     expect(selectionWithin(region)).toBe(true);
   });
@@ -102,18 +177,19 @@ describe("shortcuts yield to text the user is focused on", () => {
 
     press(view.contentDOM, ctrlA);
 
-    expect(selectAllRows).not.toHaveBeenCalled();
+    await expectListUntouched();
     await waitFor(() => expect(view.state.selection.main.to - view.state.selection.main.from).toBe(view.state.doc.length));
   });
 
-  it("Ctrl+A in the detail drawer selects drawer text, not the rows", () => {
+  it("Ctrl+A in the detail drawer selects drawer text, not the rows", async () => {
     const {container} = render(DrawerYamlHarness, {props: {item: cm, onclose: vi.fn()}});
     const drawer = container.querySelector('[role="dialog"]')!;
     const region = clickInto(drawer.querySelector(".flex-1.overflow-hidden")!);
 
     press(region, ctrlA);
+    press(region, {key: "Delete"});
 
-    expect(selectAllRows).not.toHaveBeenCalled();
+    await expectListUntouched();
     expect(selectionWithin(region)).toBe(true);
   });
 });

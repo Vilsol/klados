@@ -17,6 +17,28 @@ function keyOf(row: Row): ObjectKey {
 
 const EMPTY: SelectionState = {mode: "explicit", keys: new Map()};
 
+export interface ShownSelection {
+  context: string;
+  gvr: string;
+  selection: ViewSelection;
+}
+
+let shown: ShownSelection | null = null;
+
+/** Makes entry the selection of the list on screen, for commands from outside it ("Browse volume"); returns its removal. */
+export function showSelection(entry: ShownSelection): () => void {
+  shown = entry;
+  return () => {
+    if (shown === entry) {
+      shown = null;
+    }
+  };
+}
+
+export function shownSelection(): ShownSelection | null {
+  return shown;
+}
+
 export class ViewSelection {
   state = $state.raw<SelectionState>(EMPTY);
   readonly #store: ViewStore;
@@ -39,6 +61,12 @@ export class ViewSelection {
 
   get empty(): boolean {
     return this.count === 0;
+  }
+
+  /** The only selected object when exactly one was picked row by row; an "all matching" selection never names one. */
+  single(): ObjectKey | undefined {
+    const s = this.state;
+    return s.mode === "explicit" && s.keys.size === 1 ? s.keys.values().next().value : undefined;
   }
 
   isSelected(uid: string): boolean {

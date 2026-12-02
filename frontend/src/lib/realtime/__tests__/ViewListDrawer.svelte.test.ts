@@ -3,8 +3,9 @@
 // and never shows an object that is not the current selection.
 
 import {create} from "@bufbuild/protobuf";
-import {fireEvent, render, screen} from "@testing-library/svelte";
-import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
+import {EditorView} from "@codemirror/view";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from "vitest";
 import {CellSchema, ObjectFidelity, SourceState} from "../../../gen/klados/v1/realtime_pb";
 import {RealtimeClient} from "../client";
 import {FakeServer, type FakeSession, tick} from "./fake";
@@ -14,12 +15,15 @@ import {ScriptedView, type ScriptRow, rows} from "./scripted-view";
 const api = vi.hoisted(() => ({
   GetResource: vi.fn(),
   DeleteResource: vi.fn(),
+  UpdateResource: vi.fn(),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   GetResource: api.GetResource,
   DeleteResource: api.DeleteResource,
+  UpdateResource: api.UpdateResource,
 }));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn().mockResolvedValue({})}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
   GetCompactRows: vi.fn().mockResolvedValue(false),
@@ -76,6 +80,17 @@ descriptorRegistry.registerVirtual("core.v1.secrets", {
   columns: [columns[0]],
   overviewFields: [],
   detailPanels: ["overview", "secret"],
+  actions: [],
+});
+descriptorRegistry.registerVirtual("core.v1.configmaps", {
+  group: "",
+  version: "v1",
+  resource: "configmaps",
+  kind: "ConfigMap",
+  gvr: "core.v1.configmaps",
+  columns: [columns[0]],
+  overviewFields: [],
+  detailPanels: ["overview", "yaml"],
   actions: [],
 });
 setRegistryLoaded();
@@ -315,6 +330,62 @@ describe("ViewListPage drawer", () => {
     await fireEvent.click(screen.getByRole("button", {name: "Close"}));
     await settle();
     expect(lines()[4]).toEqual(["rt.fe.detail.end", {...ids, name: "pod-0000002", reason: "closed", open_ms: expect.any(Number), completed: false, complete_ms: -1}]);
+  });
+});
+
+describe("ViewListPage drawer with unsaved YAML edits", () => {
+  const configMap = (i: number): Obj => ({apiVersion: "v1", kind: "ConfigMap", metadata: {uid: `cm-${i}`, name: `cm-${i}`, namespace: "default", resourceVersion: "1"}, data: {key: `value-${i}`}});
+  const cmRows: ScriptRow[] = [0, 1].map((i) => ({uid: `cm-${i}`, name: `cm-${i}`, namespace: "default", cells: {Name: {v: {case: "s", value: `cm-${i}`}}}}));
+
+  async function editInDrawer() {
+    api.GetResource.mockImplementation(async (_c: string, _g: string, _ns: string, name: string) => configMap(Number(name.slice(3))));
+    const {session, container} = await mountList("core.v1.configmaps", cmRows);
+    await clickRow(container, "cm-0");
+    await session.waitFor("watchObject");
+    sendObject(session, lastWatch(session), {object: configMap(0)});
+    await settle();
+    await fireEvent.click(screen.getByRole("button", {name: "YAML"}));
+    await waitFor(() => expect(drawer()?.querySelector(".cm-editor")).not.toBeNull());
+    await fireEvent.click(screen.getByRole("button", {name: "Edit"}));
+    const view = EditorView.findFromDOM(drawer()?.querySelector(".cm-editor") as HTMLElement);
+    if (!view) {
+      throw new Error("no editor");
+    }
+    view.dispatch({changes: {from: view.state.doc.length, insert: "# unsaved\n"}});
+    return {session, container, view};
+  }
+
+  const confirmSpy = vi.fn();
+  beforeAll(() => {
+    vi.stubGlobal("confirm", confirmSpy);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks before another row replaces them, and keeps the drawer and the text when the user says no", async () => {
+    confirmSpy.mockReturnValue(false);
+    const {session, container, view} = await editInDrawer();
+    const watches = session.of("watchObject").length;
+
+    await clickRow(container, "cm-1");
+    await settle();
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(drawer()?.getAttribute("aria-label")).toBe("Resource detail: cm-0");
+    expect(view.state.doc.toString()).toContain("# unsaved");
+    expect(session.of("watchObject")).toHaveLength(watches);
+  });
+
+  it("switches to the other row when the user agrees to discard them", async () => {
+    confirmSpy.mockReturnValue(true);
+    const {container} = await editInDrawer();
+
+    await clickRow(container, "cm-1");
+    await settle();
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(drawer()?.getAttribute("aria-label")).toBe("Resource detail: cm-1");
   });
 });
 
