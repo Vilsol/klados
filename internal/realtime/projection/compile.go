@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -66,6 +67,15 @@ func newCompiler(limit uint64) *compiler {
 		limit = DefaultCostLimit
 	}
 	return &compiler{base: env, limit: limit}
+}
+
+var checker = sync.OnceValue(func() *compiler { return newCompiler(0) })
+
+// CheckExpr reports whether a column expression compiles as the Projector
+// compiles it, without a Projector.
+func CheckExpr(expr string) error {
+	_, err := checker().compile("", "", expr, kindValue)
+	return err
 }
 
 // controllerRef(metadata) is the owner reference with controller: true as
