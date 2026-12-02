@@ -1,21 +1,22 @@
-// Object streams for frontend plugins (ctx.k8s.watch): an initial snapshot,
-// then changes. realtimeObjectStream serves them over the realtime Session
-// (Welcome.features "object_stream"); until a transport is registered with
-// setObjectStreamTransport, the fallback builds the same stream from
+// Object streams for frontend plugins (ctx.k8s.watch with the new list engine
+// on): an initial snapshot, then changes. They ride the window's realtime
+// Session (realtimeObjectStream) when it offers Welcome.features
+// "object_stream"; otherwise the fallback builds the same stream from
 // ListResourcesWithVersion and the legacy watch:{ctx}:{gvr}:{ns} topic.
 
 import {Events} from "@wailsio/runtime";
 import {ListResourcesWithVersion, StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {getLogger} from "$lib/logger";
 import type {RealtimeClient} from "$lib/realtime/client";
+import {realtimeClient} from "$lib/realtime/index";
 import {type ObjectEvent, ObjectEvent_Type, ObjectFidelity} from "../../gen/klados/v1/realtime_pb";
 
 const log = getLogger("plugins");
 
 /**
- * How a plugin watch behaves. The cap is an assumption the owner has not
- * confirmed yet: a watch over more objects than this fails instead of
- * delivering them.
+ * How the fallback plugin watch behaves: a watch over more objects than
+ * maxObjects fails instead of delivering them. On the Session the server
+ * applies the same cap (plugin.ObjectStreamLimit).
  */
 export const PLUGIN_WATCH_OPTIONS = {maxObjects: 2000, initialSnapshot: true};
 
@@ -210,11 +211,56 @@ export function realtimeObjectStream(client: RealtimeClient): ObjectStreamTransp
   };
 }
 
-let transport: ObjectStreamTransport = fallbackObjectStream;
+/**
+ * Picks each watch's transport from the window's Session: realtimeObjectStream
+ * when the Session offers "object_stream", else the fallback. A watch started
+ * before the first Welcome waits for it.
+ */
+export function sessionObjectStream(getClient: () => RealtimeClient): ObjectStreamTransport {
+  return {
+    watch(params, onEvent, onError) {
+      const client = getClient();
+      let stop: (() => void) | undefined;
+      let off: (() => void) | undefined;
+      let closed = false;
+      const begin = () => {
+        if (!closed) {
+          stop = (client.hasFeature("object_stream") ? realtimeObjectStream(client) : fallbackObjectStream).watch(params, onEvent, onError);
+        }
+      };
+      if (client.state === "live") {
+        begin();
+      } else {
+        off = client.onState((state) => {
+          if (state === "live") {
+            off?.();
+            // The client re-opens every subscription right after announcing
+            // "live", so one added from this listener would be opened twice.
+            queueMicrotask(begin);
+          } else if (state === "failed" || state === "closed") {
+            off?.();
+            if (!closed) {
+              closed = true;
+              onError(new Error(`watching ${params.gvr} failed: the realtime session is unavailable`));
+            }
+          }
+        });
+      }
+      return () => {
+        closed = true;
+        off?.();
+        stop?.();
+      };
+    },
+  };
+}
 
-/** Registers the transport plugin watches use; null restores the fallback. */
+const sessionTransport = sessionObjectStream(realtimeClient);
+let transport: ObjectStreamTransport | null = null;
+
+/** Overrides the transport plugin watches use (tests); null restores the Session's. */
 export function setObjectStreamTransport(t: ObjectStreamTransport | null): void {
-  transport = t ?? fallbackObjectStream;
+  transport = t;
 }
 
 /** Starts a plugin watch. Exceptions from the plugin's callbacks are logged and never end the stream. */
@@ -232,5 +278,5 @@ export function watchObjects(
         log.error("Plugin watch callback threw", {plugin: params.plugin, gvr: params.gvr, error: String(e)});
       }
     };
-  return transport.watch(params, guard(onEvent), guard(onError));
+  return (transport ?? sessionTransport).watch(params, guard(onEvent), guard(onError));
 }

@@ -228,6 +228,7 @@
       {sortState}
       {loading}
       emptyMessage="No resources found"
+      fixedColumns
       suffixGridCols={[rowActionsTrack(actionCount)]}
       onsort={(column, direction) => { sortState = {column, direction} }}
       onresize={(column, width) => { widths = {...widths, [column]: width} }}

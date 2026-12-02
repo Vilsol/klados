@@ -4,6 +4,7 @@
     y,
     columnName,
     isPinned = false,
+    canPin = true,
     canHide = true,
     onSort,
     onAutoFit,
@@ -15,6 +16,7 @@
     y: number;
     columnName: string;
     isPinned?: boolean;
+    canPin?: boolean;
     canHide?: boolean;
     onSort: (direction: "asc" | "desc") => void;
     onAutoFit: () => void;
@@ -53,10 +55,14 @@
   <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(() => onSort("asc"))}>Sort ascending</button>
   <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(() => onSort("desc"))}>Sort descending</button>
   <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(onAutoFit)}>Auto-fit width</button>
-  <div class="border-t border-border my-1"></div>
-  <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(onTogglePin)}>
-    {isPinned ? "Unpin" : "Pin to left"}
-  </button>
+  {#if canPin || canHide}
+    <div class="border-t border-border my-1"></div>
+  {/if}
+  {#if canPin}
+    <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(onTogglePin)}>
+      {isPinned ? "Unpin" : "Pin to left"}
+    </button>
+  {/if}
   {#if canHide}
     <button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={() => clickAndClose(onHide)}>Hide column</button>
   {/if}

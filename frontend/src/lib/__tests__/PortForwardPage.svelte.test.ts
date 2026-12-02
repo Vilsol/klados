@@ -181,6 +181,17 @@ describe("PortForwardPage", () => {
     expect(screen.queryByText("View YAML")).toBeNull();
   });
 
+  it("offers only the header controls that work here: sort and auto-fit, no pin, hide or drag", async () => {
+    await renderRows([saved("f1")]);
+    const header = document.querySelector<HTMLElement>('[data-header-col="Status"]');
+    expect(header?.parentElement?.getAttribute("aria-describedby")).toBe("dnd-zone-drag-disabled");
+    await fireEvent.contextMenu(header?.querySelector("[role=button]") as HTMLElement);
+    expect(screen.getByText("Sort ascending")).toBeTruthy();
+    expect(screen.getByText("Auto-fit width")).toBeTruthy();
+    expect(screen.queryByText("Pin to left")).toBeNull();
+    expect(screen.queryByText("Hide column")).toBeNull();
+  });
+
   it("shows each forward's real state and reason", async () => {
     await renderRows(
       [saved("gone"), saved("retrying", {targetName: "api"}), saved("off", {enabled: false, targetName: "db"})],

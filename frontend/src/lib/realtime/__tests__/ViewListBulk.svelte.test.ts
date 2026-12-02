@@ -1,4 +1,4 @@
-import {fireEvent, render, screen} from "@testing-library/svelte";
+import {cleanup, fireEvent, render, screen} from "@testing-library/svelte";
 import {fromJsonString} from "@bufbuild/protobuf";
 import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
 import {ErrorCode, FilterTerm_Field, SubKind, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
@@ -7,6 +7,9 @@ import {RealtimeClient} from "../client";
 import ViewList from "../components/ViewList.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {ScriptedView, rows} from "./scripted-view";
+import {shortcutStore} from "$lib/stores/shortcuts.svelte";
+import {selectionStore} from "$lib/stores/selection.svelte";
+import {focusedPVC} from "$lib/utils/focusedPVC";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
@@ -21,8 +24,9 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   GetResolvedPrefs: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
+const access = vi.hoisted(() => ({mutate: true}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => true, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined},
+  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind"},
 }));
 
 beforeAll(() => {
@@ -39,6 +43,8 @@ afterEach(() => {
   for (const c of clients.splice(0)) {
     c.close();
   }
+  access.mutate = true;
+  cleanup();
 });
 
 async function flush(scheduler: FakeScheduler) {
@@ -54,7 +60,7 @@ interface Sent {
   body: {context: string; gvr: string; targets: {uid: string; namespace: string; name: string}[]; force?: boolean};
 }
 
-async function mount(n: number, post?: Post, exporter?: (q: string, f: string) => Promise<void>) {
+async function mount(n: number, post?: Post, exporter?: (q: string, f: string) => Promise<void>, gvr = "core.v1.pods") {
   const server = new FakeServer();
   const scheduler = new FakeScheduler();
   const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
@@ -63,7 +69,7 @@ async function mount(n: number, post?: Post, exporter?: (q: string, f: string) =
   const session = await server.session(0);
   session.welcome();
   await tick();
-  const {container} = render(ViewList, {contextName: "kind", gvr: "core.v1.pods", client, scheduler, searchDebounceMs: 0, bulkPost: post, exporter});
+  const {container} = render(ViewList, {contextName: "kind", gvr, client, scheduler, searchDebounceMs: 0, bulkPost: post, exporter});
   await session.waitFor("openView");
   const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, rows(n));
   view.push();
@@ -174,5 +180,78 @@ describe("ViewList bulk actions and export", () => {
     const q = fromJsonString(ViewQuerySchema, json);
     expect(q).toMatchObject({context: "kind", gvr: "core.v1.pods"});
     expect(q.filter?.terms).toEqual([expect.objectContaining({field: FilterTerm_Field.NAME, value: "web"})]);
+  });
+});
+
+function press(init: KeyboardEventInit) {
+  shortcutStore.dispatch(new KeyboardEvent("keydown", {bubbles: true, cancelable: true, ...init}));
+}
+
+function toggleRow(container: HTMLElement, name: string) {
+  const box = [...container.querySelectorAll<HTMLElement>("[role=checkbox]")].find((b) => [`Select ${name}`, `Deselect ${name}`].includes(b.getAttribute("aria-label") ?? ""));
+  if (!box) throw new Error(`no checkbox for ${name}`);
+  return fireEvent.click(box);
+}
+
+describe("the Delete key on the list", () => {
+  it("opens the bulk delete dialog for the selection", async () => {
+    const {scheduler, container} = await mount(3);
+    await toggleRow(container, "pod-0000001");
+    press({key: "Delete"});
+    await flush(scheduler);
+    const dialog = document.querySelector("[data-bulk-dialog=delete]");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector("[data-bulk-count]")?.textContent).toContain("1 object");
+  });
+
+  it("does nothing with nothing selected", async () => {
+    const {scheduler} = await mount(3);
+    press({key: "Delete"});
+    await flush(scheduler);
+    expect(document.querySelector("[data-bulk-dialog]")).toBeNull();
+  });
+
+  it("does nothing in read-only mode, even with rows selected", async () => {
+    access.mutate = false;
+    const {scheduler, container} = await mount(3);
+    press({key: "a", ctrlKey: true});
+    await flush(scheduler);
+    expect(container.querySelector("[data-bulk-bar]")?.textContent).toContain("All 3 matching rows selected");
+    press({key: "Delete"});
+    await flush(scheduler);
+    expect(document.querySelector("[data-bulk-dialog]")).toBeNull();
+  });
+});
+
+describe("Browse volume on the new list", () => {
+  const PVC = "core.v1.persistentvolumeclaims";
+
+  it("finds the one selected PVC, and nothing for none, two or after the list closes", async () => {
+    const {container} = await mount(3, undefined, undefined, PVC);
+    expect(focusedPVC()).toBeNull();
+    await toggleRow(container, "pod-0000002");
+    expect(focusedPVC()).toEqual({contextName: "kind", namespace: "default", name: "pod-0000002"});
+    await toggleRow(container, "pod-0000000");
+    expect(focusedPVC()).toBeNull();
+    await toggleRow(container, "pod-0000000");
+    expect(focusedPVC()).toEqual({contextName: "kind", namespace: "default", name: "pod-0000002"});
+    cleanup();
+    expect(focusedPVC()).toBeNull();
+  });
+
+  it("ignores a selection on a list of another kind", async () => {
+    const {container} = await mount(3);
+    await toggleRow(container, "pod-0000002");
+    expect(focusedPVC()).toBeNull();
+  });
+
+  it("keeps reading the old list's selection when the new list is not shown", () => {
+    selectionStore.setGVR(PVC);
+    selectionStore.select("default/data", {metadata: {name: "data", namespace: "default"}});
+    try {
+      expect(focusedPVC()).toEqual({contextName: "kind", namespace: "default", name: "data"});
+    } finally {
+      selectionStore.clear();
+    }
   });
 });

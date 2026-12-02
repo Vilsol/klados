@@ -6,12 +6,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Vilsol/slox"
+
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/engine"
+	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/realtime/source"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
@@ -56,8 +59,15 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 	reg := deps.Resource.Registry()
 	enrichment := deps.Plugin.Enrichment()
+	// A kind with neither a built-in nor a plugin descriptor (CRDs) gets
+	// the one the frontend generates from discovery, under the same column
+	// ids (resource.DiscoveryDescriptors: one per GVR, the first context's).
+	derived := resource.NewDiscoveryDescriptors(projection.CheckExpr)
 	descriptor := func(gvr string) *resource.Descriptor {
-		d, _ := reg.Get(gvr)
+		d, ok := reg.Get(gvr)
+		if !ok && !slices.ContainsFunc(deps.Plugin.GetPluginDescriptors(), func(p *resource.Descriptor) bool { return p.GVR() == gvr }) {
+			d = derived.Get(gvr)
+		}
 		return deps.Plugin.MergeDescriptor(gvr, d)
 	}
 	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
@@ -80,6 +90,17 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		ViewGrace: viewGrace,
 	})
 
+	// Every discovery result (connect, recovery, and the CRD watch's
+	// rediscovery after a CRD is installed, changed or deleted) updates the
+	// derived descriptors; the kinds in use whose derived descriptor changed
+	// get new columns. Kinds with a built-in or plugin descriptor never do.
+	cancelDiscovery := info.OnChange(func(context string) {
+		if gvrs := derived.Update(context, info.Resources(context)); len(gvrs) > 0 {
+			slox.Debug(ctx, "rt.descriptors.derived", "context", context, "gvrs", gvrs)
+			eng.Projector.Invalidate(gvrs...)
+		}
+	})
+
 	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
@@ -96,7 +117,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		default:
 		}
 	}
-	cancels := []func(){hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
+	cancels := []func(){cancelDiscovery, hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for {

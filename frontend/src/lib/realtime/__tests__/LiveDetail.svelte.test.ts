@@ -223,4 +223,36 @@ describe("LiveResourceDetailPage", () => {
     expect(container.querySelector("[data-live-related]")?.textContent).toContain("No related resources found");
     expect(session.of("fetchObjects")).toHaveLength(0);
   });
+
+  it("watches a cluster-scoped object with an empty namespace and lists its events in every namespace", async () => {
+    descriptorRegistry.registerVirtual("rbac.authorization.k8s.io.v1.clusterroles", {
+      group: "rbac.authorization.k8s.io",
+      version: "v1",
+      resource: "clusterroles",
+      kind: "ClusterRole",
+      gvr: "rbac.authorization.k8s.io.v1.clusterroles",
+      columns: [],
+      overviewFields: [],
+      detailPanels: ["overview", "events"],
+      actions: [],
+    });
+    const server = new FakeServer();
+    const client = new RealtimeClient({transport: server.transport, scheduler: new FakeScheduler(), random: () => 0.5});
+    clients.push(client);
+    client.start();
+    const session = await server.session(0);
+    session.welcome();
+    await tick();
+    render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "rbac.authorization.k8s.io.v1.clusterroles", ns: "_", name: "admin"}, client});
+    await session.waitFor("watchObject");
+    expect(session.of("watchObject")[0]).toMatchObject({context: "kind", gvr: "rbac.authorization.k8s.io.v1.clusterroles", namespace: "", name: "admin"});
+
+    const role = {apiVersion: "rbac.authorization.k8s.io/v1", kind: "ClusterRole", metadata: {uid: "cr1", name: "admin"}};
+    sendObject(session, watchId(session), {object: role as Obj, version: 1n});
+    await tick();
+    await fireEvent.click(screen.getByRole("button", {name: "Events"}));
+    await session.waitFor("openView");
+    expect(session.of("openView")[0]?.query).toMatchObject({gvr: "core.v1.events", namespaces: [], fieldSelector: "involvedObject.uid=cr1"});
+    expectNoOldPipeline();
+  });
 });

@@ -34,6 +34,12 @@ describe("HeaderContextMenu", () => {
     expect(screen.queryByText(/hide column/i)).toBeNull();
   });
 
+  it("never offers Pin when canPin=false", () => {
+    render(HeaderContextMenu, {props: props({canPin: false})});
+    expect(screen.queryByText(/pin to left/i)).toBeNull();
+    expect(screen.getByText(/hide column/i)).toBeTruthy();
+  });
+
   it("calls onSort with 'asc' / 'desc'", async () => {
     const p = props();
     render(HeaderContextMenu, {props: p});

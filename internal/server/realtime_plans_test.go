@@ -12,7 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 func bootstrapDeps(t *testing.T) (*Hub, *config.Config, Deps) {
@@ -27,8 +27,7 @@ func bootstrapDeps(t *testing.T) (*Hub, *config.Config, Deps) {
 			c.Clusters = nil
 		})
 	})
-	sess, err := session.Load()
-	testza.AssertNoError(t, err)
+	sess := sessiontest.Load(t)
 	hub := NewHub(ctx)
 	deps, err := Bootstrap(ctx, hub, cfg, sess, Capabilities{Mode: "server"})
 	testza.AssertNoError(t, err)

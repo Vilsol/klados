@@ -286,6 +286,17 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 
 **Old list path** (the default until the new list engine is switched on). The list and watch RPCs still run enrichers inline per object. The plugin enricher goes through the same executor (one background call per object version, shared by concurrent callers): a looping guest is stopped at its deadline and degrades the plugin (after which it is skipped), and output is cached by UID and resourceVersion so a relist does not call the guest again. The output is written into the object as `plugins.<pluginKey>`, the same place as on the new path, so the same column expressions work on both (the old path's CEL binds `plugins` next to `metadata`, `spec`, `status` and `type`). A response never waits on one plugin for more than `OldPathBudget` (100 ms) in total: objects wait for the executor while that allowance lasts (it refills at a tenth of real time), then go out with the plugin's cells blank. An idle plugin answers a 5 KB pod in about 1.2 ms, so a list of up to about 80 pods normally gets every cell inline. When a result arrives after its object went out, and that version is still the newest seen, the object is enriched again by the whole chain and sent as a `MODIFIED` event on `watch:{ctx}:{gvr}:` and `watch:{ctx}:{gvr}:{ns}`, so the list fills the cells in. Measured with the SDK-built test guest: a 100-pod list during a looping command took 115 ms (it was 9.7 s with a 600 ms wait per object).
 
+**Where the output is visible.** Plugin output is meant to be seen as cells: list columns and overview fields whose expressions read `plugins.<pluginKey>`. Do not build UI on finding it inside objects. What holds today:
+
+| Object | New list engine | Old list path (setting off) |
+|---|---|---|
+| List cells and overview-field expressions | yes (Projector) | yes (merged into the object) |
+| `resource` given to plugin detail tabs and overview-field components, the drawer, the detail page | no `plugins` field (realtime objects never hold plugin output) | `plugins.<pluginKey>` (the object comes from `GetResource`) |
+| `ctx.k8s.list` / `ctx.k8s.get` results | `plugins.<pluginKey>` (the unary RPCs still run `PluginEnricher`) | `plugins.<pluginKey>` |
+| `ctx.k8s.watch` events, list exports | no `plugins` field | `plugins.<pluginKey>` (enriched watch events and webview copies) |
+
+When the old path is deleted, `PluginEnricher` and `OldPathBudget` go with it (docs/DEFAULT_ENGINE_PLAN.md, decision 9), and no object handed to a plugin carries `plugins` any more: cells are the only place plugin output appears.
+
 ### Descriptor Registration
 
 Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, on both list paths.
@@ -366,8 +377,9 @@ interface PluginContext {
         get(gvr: string, ns: string, name: string): Promise<KubernetesObject>;
         // new list engine off: raw {type, object} watch events from now, no cap;
         // on: SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then
-        // changes, failing above 2,000 objects (use a list column instead)
-        watch(gvr: string, ns: string, cb: (ev: WatchEvent) => void): () => void;
+        // changes over the realtime Session, stripped objects, failing above
+        // 2,000 objects (use a list column instead); see below
+        watch(gvr: string, ns: string, cb: (ev: WatchEvent) => void, onError?: (err: Error) => void): () => void;
     };
     logs?: {     // permissions.logs
         stream(pod: string, ns: string, container: string, opts?: LogOpts): Promise<string>; // stream id
@@ -388,7 +400,27 @@ interface PluginContext {
 }
 ```
 
-With `experimental.newListEngine` off (the default), `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap. The 2,000-object cap and the initial snapshot apply only with the setting on; they are assumptions (docs/REALTIME_REDESIGN.md, section 18, question 10) not yet confirmed. On the realtime engine the watch is meant to ride the Session as an object stream (`Welcome.features` "object_stream"); until the Session carries it, it is a snapshot from `ListResources` followed by the old watch events. `WatchEvent.partial` (`sdk/js`) has the meaning of the Wasm `partial` flag above; it is set only by the Session object stream (`realtimeObjectStream` in `frontend/src/lib/plugins/object-stream.ts`), which is written but not yet in use, so today's UI plugin watches never see it.
+#### `ctx.k8s.watch`
+
+With `experimental.newListEngine` off, `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap.
+
+With the setting on, the watch is an object stream on the window's realtime Session (`WatchObjects`, `Welcome.features` "object_stream"; `realtimeObjectStream` in `frontend/src/lib/plugins/object-stream.ts`, served by `internal/plugin/objectstream.go`). A watch started before the Session's first Welcome waits for it.
+
+- **Events.** `SNAPSHOT_BEGIN`, one `ADDED` per existing object, `SNAPSHOT_END`, then `ADDED`, `MODIFIED` and `DELETED`. A `DELETED` object is `{metadata: {uid, name, namespace}}` only.
+- **Stripped objects.** The objects are the engine's stored objects: Secret `data`/`stringData` and ConfigMap `binaryData` values are `""`, and `metadata.managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are absent. Read a real value with `ctx.k8s.get`. Plugin output (`plugins.<key>`) is never in them.
+- **`partial: true`** marks a metadata-only object (Helm release Secrets always, other kinds while their load plan's metadata step runs), with the meaning of the Wasm `partial` flag above. The whole object follows as an ordinary `MODIFIED`.
+- **Limits, enforced by the server.** A stream may hold at most 2,000 objects (`plugin.ObjectStreamLimit`); past that, the server ends it and `onError` gets `Error("too many objects for an object stream: more than 2000 objects; use a view")`. A window holds at most 16 object streams (`MaxObjectStreams`, shared by every UI plugin in the window); a 17th gets `onError` with "at most 16 object streams per window" and the others continue. The server also checks the plugin's `watch` permission on the GVR (`onError` gets `plugin "<name>" may not watch <gvr>`), next to the frontend check that throws at the call. An ended stream delivers nothing more; start a new watch to retry.
+- **Reconnects.** When the Session reconnects, the stream is reopened and the plugin gets a new `SNAPSHOT_BEGIN` … `SNAPSHOT_END` with the current objects. Treat every `SNAPSHOT_BEGIN` as "drop what you hold": changes made during the outage, deletions included, are only in the new snapshot.
+- **Unsubscribe** (the returned function) closes the stream on the server. A callback that throws is logged and does not end the stream or affect other watches.
+
+If the Session does not offer "object_stream" (an older server), the watch falls back to the same event sequence built from `ListResources` and the old watch topic, capped at 2,000 objects on the client, with whole objects and no `partial`.
+
+**Breaking change for UI plugins** (DEFAULT_ENGINE_PLAN.md, decision 5), which matters once the new list engine is the default. A plugin written for the old behaviour must:
+
+1. Expect `SNAPSHOT_BEGIN`/`SNAPSHOT_END` and the existing objects as `ADDED` instead of events from now, and rebuild its state on every `SNAPSHOT_BEGIN`.
+2. Not read Secret or binary ConfigMap values, `managedFields`, last-applied or `plugins.<key>` from watch objects; fetch the object with `ctx.k8s.get` when it needs them.
+3. Skip or handle `partial: true` events.
+4. Pass `onError`, and use a list column instead of a watch for kinds that can exceed 2,000 objects.
 
 ### UI Slots
 
@@ -601,7 +633,7 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
 3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase). This applies on both list paths.
 4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.
-5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): read `resource.plugins.<key>.<field>` instead of the merged field.
+5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. `resource.plugins.<key>.<field>` exists only on the old list path and in `ctx.k8s.list`/`ctx.k8s.get` results until the old path is deleted, and never on objects from the new list engine (see "Where the output is visible" under Enrichers).
 
 `examples/plugin-node-annotator` was migrated this way.
 

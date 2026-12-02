@@ -19,7 +19,7 @@ import (
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 const devOrigin = "http://localhost:5173"
@@ -67,8 +67,7 @@ func bootstrapServer(t *testing.T) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	sess, err := session.Load()
-	testza.AssertNoError(t, err)
+	sess := sessiontest.Load(t)
 	caps := Capabilities{Mode: "server"}
 	hub := NewHub(ctx)
 	deps, err := Bootstrap(ctx, hub, cfg, sess, caps)

@@ -41,6 +41,7 @@
     onHideColumn,
     onrowclick,
     oncontextmenu,
+    fixedColumns = false,
     scrollContainer = $bindable<HTMLDivElement | undefined>(undefined),
   }: {
     items: T[];
@@ -68,6 +69,8 @@
     onHideColumn?: (name: string) => void;
     onrowclick?: (item: T) => void;
     oncontextmenu?: (event: MouseEvent, item: T) => void;
+    /** Columns stay where they are: no drag to reorder, and no Pin or Hide in the header menu. */
+    fixedColumns?: boolean;
     scrollContainer?: HTMLDivElement;
   } = $props();
 
@@ -253,7 +256,7 @@
       onclick={() => toggleSort(col.name)}
       onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.name); } }}
       oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, columnName: col.name}; }}
-      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full cursor-grab active:cursor-grabbing select-none {compact ? 'py-1' : 'py-2'}"
+      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full select-none {fixedColumns ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'} {compact ? 'py-1' : 'py-2'}"
     >
       {col.name}
       {#if sortState?.column === col.name}
@@ -313,6 +316,7 @@
             type: "table-columns",
             flipDurationMs: 150,
             dropTargetStyle: {outline: "2px dashed currentColor"},
+            dragDisabled: fixedColumns,
           }}
           onconsider={handleDndConsider}
           onfinalize={handleDndFinalize}
@@ -428,7 +432,8 @@
     y={menu.y}
     columnName={menu.columnName}
     isPinned={pinnedSet.has(menu.columnName)}
-    canHide={menu.columnName !== "Name" && !pinnedSet.has(menu.columnName)}
+    canPin={!fixedColumns}
+    canHide={!fixedColumns && menu.columnName !== "Name" && !pinnedSet.has(menu.columnName)}
     onSort={(dir) => onsort?.(menu.columnName, dir)}
     onAutoFit={() => autoFit(menu.columnName)}
     onTogglePin={() => onTogglePin?.(menu.columnName)}

@@ -20,6 +20,7 @@
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {fireShortcutAction} from "$lib/stores/shortcutActions";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {itemToYaml} from "$lib/utils/yamlClipboard";
@@ -32,7 +33,7 @@
   import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
   import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
-  import {ViewSelection} from "../view-selection.svelte";
+  import {showSelection, ViewSelection} from "../view-selection.svelte";
   import {type ListQuery, toViewQuery, ViewStore} from "../view-store.svelte";
   import ViewBulkBar from "./ViewBulkBar.svelte";
   import ViewCell from "./ViewCell.svelte";
@@ -102,6 +103,7 @@
   let appliedTerms = $state<FilterTermInit[]>([]);
   let now = $state(Date.now());
   let ctxMenu = $state<{x: number; y: number; row: Row} | null>(null);
+  let ctxMenuEl = $state<HTMLDivElement | null>(null);
   let columnMenuOpen = $state(false);
   let viewMenuOpen = $state(false);
   let exportMenuOpen = $state(false);
@@ -246,7 +248,33 @@
     return () => window.removeEventListener("click", close);
   });
 
+  // Keeps the menu inside the viewport when opened near its right or bottom edge.
+  $effect(() => {
+    if (!(ctxMenu && ctxMenuEl)) {
+      return;
+    }
+    const rect = ctxMenuEl.getBoundingClientRect();
+    const maxX = window.innerWidth - rect.width - 8;
+    const maxY = window.innerHeight - rect.height - 8;
+    if (ctxMenu.x > maxX || ctxMenu.y > maxY) {
+      ctxMenu = {
+        ...ctxMenu,
+        x: Math.max(0, Math.min(ctxMenu.x, maxX)),
+        y: Math.max(0, Math.min(ctxMenu.y, maxY)),
+      };
+    }
+  });
+
+  $effect(() => showSelection({context: contextName, gvr, selection}));
+
   onMount(() => {
+    shortcutStore.register({
+      id: "delete-selected",
+      keys: "Delete",
+      description: "Delete selected resources",
+      category: "Resources",
+      action: () => fireShortcutAction("deleteSelected"),
+    });
     shortcutStore.register({
       id: "select-all",
       keys: "Control+a",
@@ -262,6 +290,7 @@
       action: () => void copySelectedNames(),
     });
     return () => {
+      shortcutStore.unregister("delete-selected");
       shortcutStore.unregister("select-all");
       shortcutStore.unregister("copy-resource-names");
     };
@@ -655,6 +684,7 @@
 {#if ctxMenu}
   {@const menuRow = ctxMenu.row}
   <div
+    bind:this={ctxMenuEl}
     class="fixed z-50 bg-surface border border-border rounded shadow-lg py-1 min-w-36"
     style="left:{ctxMenu.x}px; top:{ctxMenu.y}px"
     role="menu"
