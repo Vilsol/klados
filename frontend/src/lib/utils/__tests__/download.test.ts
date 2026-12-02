@@ -26,8 +26,20 @@ describe("exportView on desktop", () => {
     expect(success).toHaveBeenCalledWith("Saved to /tmp/secrets.yaml (2 skipped, 900 metadata only, details error)");
   });
 
+  it("says how many Secrets had their values redacted", async () => {
+    saved = {path: "/tmp/secrets.yaml", skipped: 0, partial: 3, redacted: 12};
+    await exportView(JSON.stringify({context: "kind", gvr: "core.v1.secrets"}), "yaml");
+    expect(success).toHaveBeenCalledWith("Saved to /tmp/secrets.yaml (values of 12 Secrets redacted, 3 metadata only)");
+  });
+
+  it("names ConfigMaps for redacted binary values, in the singular for one", async () => {
+    saved = {path: "/tmp/cms.yaml", redacted: 1};
+    await exportView(JSON.stringify({context: "kind", gvr: "core.v1.configmaps"}), "yaml");
+    expect(success).toHaveBeenCalledWith("Saved to /tmp/cms.yaml (binary values of 1 ConfigMap redacted)");
+  });
+
   it("says nothing extra for a complete export", async () => {
-    saved = {path: "/tmp/pods.json", skipped: 0, partial: 0};
+    saved = {path: "/tmp/pods.json", skipped: 0, partial: 0, redacted: 0};
     await exportView("{}", "json");
     expect(success).toHaveBeenCalledWith("Saved to /tmp/pods.json");
   });

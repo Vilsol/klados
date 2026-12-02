@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
@@ -83,6 +85,61 @@ func TestViewExport_CountsMetadataOnlyRecords(t *testing.T) {
 	testza.AssertNoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	testza.AssertEqual(t, 1, res.Skipped)
 	testza.AssertEqual(t, 1, res.Partial)
+}
+
+func objRec(uid, name, object string) *realtime.Record {
+	r := realtimetest.Rec(uid, name, 0, 1)
+	r.Object = []byte(object)
+	return r
+}
+
+// Stored Secrets and ConfigMaps hold blanked values (decision 3): the export
+// says how many of its objects had values redacted, next to the other counts.
+func TestViewExport_CountsObjectsWithRedactedValues(t *testing.T) {
+	views := realtimetest.NewViews()
+	helm := metadataRec("u3", "sh.helm.release.v1.web.v1", 1)
+	rowsOnly := realtimetest.Rec("u4", "gone", 0, 1)
+	rowsOnly.Object = nil
+	views.View("core.v1.secrets").Set(
+		objRec("u1", "token", `{"kind":"Secret","metadata":{"name":"token","uid":"u1"},"data":{"a":"","b":""},"stringData":{"c":""}}`),
+		objRec("u2", "empty", `{"kind":"Secret","metadata":{"name":"empty","uid":"u2"},"data":{}}`),
+		helm,
+		rowsOnly,
+		objRec("u5", "plain", `{"kind":"Secret","metadata":{"name":"plain","uid":"u5"},"stringData":{"d":""}}`),
+	)
+	views.View("core.v1.configmaps").Set(
+		objRec("c1", "bin", `{"kind":"ConfigMap","metadata":{"name":"bin","uid":"c1"},"binaryData":{"x":""}}`),
+		objRec("c2", "text", `{"kind":"ConfigMap","metadata":{"name":"text","uid":"c2"},"data":{"y":"z"}}`),
+	)
+	views.View("core.v1.pods").Set(objRec("p1", "pod", `{"kind":"Pod","metadata":{"name":"pod","uid":"p1"},"data":{"k":""}}`))
+	query := func(gvr string) *kladosv1.ViewQuery { return &kladosv1.ViewQuery{Context: "c", Gvr: gvr} }
+
+	for _, tc := range []struct {
+		gvr      string
+		redacted string
+	}{{"core.v1.secrets", "2"}, {"core.v1.configmaps", "1"}, {"core.v1.pods", "0"}} {
+		rec := httptest.NewRecorder()
+		NewViewExport(testLogCtx, views, nil).Download(rec, httptest.NewRequest(http.MethodGet, exportURL("/download/view", "json", query(tc.gvr)), nil))
+		testza.AssertEqual(t, http.StatusOK, rec.Code, tc.gvr)
+		testza.AssertEqual(t, tc.redacted, rec.Result().Trailer.Get(exportRedactedHeader), tc.gvr)
+	}
+
+	desktop := &fakeDesktop{savePath: filepath.Join(t.TempDir(), "secrets.json")}
+	rec := httptest.NewRecorder()
+	NewViewExport(testLogCtx, views, desktop).Save(rec, httptest.NewRequest(http.MethodPost, exportURL("/save/view", "json", query("core.v1.secrets")), nil))
+	testza.AssertEqual(t, http.StatusOK, rec.Code)
+	var res struct {
+		Skipped  int
+		Partial  int
+		Redacted int
+	}
+	testza.AssertNoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+	testza.AssertEqual(t, 1, res.Skipped)
+	testza.AssertEqual(t, 1, res.Partial)
+	testza.AssertEqual(t, 2, res.Redacted)
+	written, err := os.ReadFile(desktop.savePath)
+	testza.AssertNoError(t, err)
+	testza.AssertContains(t, string(written), `"a": ""`)
 }
 
 // Details that cannot load end the wait at once: the export holds what the

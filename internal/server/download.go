@@ -162,7 +162,8 @@ func writeSaved(w http.ResponseWriter, body map[string]any) {
 // ViewExport serves every object of a realtime view query from the server-side
 // cache: GET /download/view streams an attachment, POST /save/view writes the
 // file chosen in the desktop save dialog. Objects are the stored, stripped
-// ones, without klados-injected fields.
+// ones, without klados-injected fields; Secret and ConfigMap binary values
+// are blanked, and the objects that had any are counted.
 type ViewExport struct {
 	ctx     context.Context
 	views   realtime.Views
@@ -182,6 +183,8 @@ const (
 	// that could not load), and why details did not load.
 	exportPartialHeader = "X-Klados-Export-Partial"
 	exportDetailsHeader = "X-Klados-Export-Details"
+	// Objects written with blanked values (realtime.Redacted).
+	exportRedactedHeader = "X-Klados-Export-Redacted"
 )
 
 func NewViewExport(ctx context.Context, views realtime.Views, desktop Desktop) *ViewExport {
@@ -375,14 +378,15 @@ func (e *ViewExport) Download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", req.contentType())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": req.filename()}))
-	w.Header().Set("Trailer", exportSkippedHeader+", "+exportPartialHeader)
-	n, err := writeExport(w, view, req.format)
+	w.Header().Set("Trailer", exportSkippedHeader+", "+exportPartialHeader+", "+exportRedactedHeader)
+	n, err := writeExport(w, view, req.format, realtime.Redacted(req.query.GetGvr()))
 	if err != nil {
 		slox.Warn(e.ctx, "view export interrupted", "gvr", req.query.GetGvr(), "error", err)
 		panic(http.ErrAbortHandler)
 	}
 	w.Header().Set(exportSkippedHeader, strconv.Itoa(n.skipped))
 	w.Header().Set(exportPartialHeader, strconv.Itoa(n.partial))
+	w.Header().Set(exportRedactedHeader, strconv.Itoa(n.redacted))
 }
 
 func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +412,7 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 		done = make(chan struct{})
 		go func() {
 			defer close(done)
-			n, err := writeExport(pw, view, req.format)
+			n, err := writeExport(pw, view, req.format, realtime.Redacted(req.query.GetGvr()))
 			counts = n
 			_ = pw.CloseWithError(err)
 		}()
@@ -421,7 +425,7 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res := map[string]any{"path": path, "skipped": counts.skipped, "partial": counts.partial}
+	res := map[string]any{"path": path, "skipped": counts.skipped, "partial": counts.partial, "redacted": counts.redacted}
 	if state := w.Header().Get(exportStateHeader); state != "" {
 		res["state"] = state
 	}
@@ -436,11 +440,30 @@ type exportCounts struct {
 	skipped int
 	// Metadata-only Records, written as their metadata object.
 	partial int
+	// Objects written with a non-empty redacted field (its values blanked).
+	redacted int
+}
+
+// hasRedactedValues reports whether object holds a key in one of the
+// top-level fields whose values the Stores blank.
+func hasRedactedValues(object []byte, fields []string) bool {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(object, &top) != nil {
+		return false
+	}
+	for _, f := range fields {
+		var values map[string]json.RawMessage
+		if raw, ok := top[f]; ok && json.Unmarshal(raw, &values) == nil && len(values) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // writeExport writes view's objects in order, exportChunk keys per write.
-// Records gone since Keys are dropped.
-func writeExport(w io.Writer, view realtime.View, format string) (n exportCounts, err error) {
+// Records gone since Keys are dropped. redacted names the GVR's blanked
+// fields (realtime.Redacted).
+func writeExport(w io.Writer, view realtime.View, format string, redacted []string) (n exportCounts, err error) {
 	keys, _, _ := view.Keys(0, 0)
 	var buf bytes.Buffer
 	written := 0
@@ -449,8 +472,12 @@ func writeExport(w io.Writer, view realtime.View, format string) (n exportCounts
 	}
 	for i, k := range keys {
 		rec := view.Get(k.UID)
-		if rec != nil && rec.Object != nil && rec.MetadataOnly {
-			n.partial++
+		if rec != nil && rec.Object != nil {
+			if rec.MetadataOnly {
+				n.partial++
+			} else if len(redacted) > 0 && hasRedactedValues(rec.Object, redacted) {
+				n.redacted++
+			}
 		}
 		switch {
 		case rec == nil:

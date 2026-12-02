@@ -73,12 +73,21 @@ interface SavedExport {
   state?: string;
   /** Why details did not load, when the export is partial ("ERROR", "FORBIDDEN", …). */
   details?: string;
+  /** Objects written with blanked values: Secret data/stringData, ConfigMap binaryData. */
+  redacted?: number;
+}
+
+function redactedNote(queryJson: string, n: number): string {
+  const configMaps = (JSON.parse(queryJson) as {gvr?: string}).gvr === "core.v1.configmaps";
+  const kind = configMaps ? "ConfigMap" : "Secret";
+  return `${configMaps ? "binary values" : "values"} of ${n} ${kind}${n === 1 ? "" : "s"} redacted`;
 }
 
 /**
  * Exports every object a realtime view query matches, from the server's
- * cache (the stored objects, without klados-injected fields). queryJson is
- * the protojson of a klados.v1.ViewQuery.
+ * cache (the stored objects, without klados-injected fields, Secret and
+ * ConfigMap binary values blanked). queryJson is the protojson of a
+ * klados.v1.ViewQuery.
  */
 export async function exportView(queryJson: string, format: ExportFormat): Promise<void> {
   const params = new URLSearchParams({format, query: queryJson}).toString();
@@ -96,6 +105,7 @@ export async function exportView(queryJson: string, format: ExportFormat): Promi
     }
     const saved = (await res.json()) as SavedExport;
     const notes = [
+      saved.redacted ? redactedNote(queryJson, saved.redacted) : "",
       saved.skipped ? `${saved.skipped} skipped` : "",
       saved.partial ? `${saved.partial} metadata only` : "",
       saved.details ? `details ${saved.details.toLowerCase().replaceAll("_", " ")}` : "",
