@@ -94,6 +94,47 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
   node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" "$@"
 '''
 
+# Not part of the gate: frame times of the new list in headless Chromium at a
+# 4x CPU throttle (e2e/perf-scroll.mjs), at 1920x1080 and 3840x2160, against
+# `klados serve --fake-cluster pods=100000,churn=1000` in a throwaway HOME.
+# Each run waits up to 10 minutes for the 1-minute load to drop below 6 and
+# prints `uptime` before and after it. PERF_OUT=dir keeps the JSON results;
+# PERF_SIZES="1920x1080" runs one size only.
+[tasks."perf:scroll"]
+description = "List scrolling and animation frame times in headless Chromium (not in ci)"
+depends = ["generate:proto", "install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+(cd frontend && pnpm build)
+work="$(mktemp -d /tmp/klados-perf-XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+go build -tags headless -o "$work/klados" .
+pin=()
+if command -v taskset >/dev/null; then
+  n="$(nproc)"
+  pin=(taskset -c "$((n > 3 ? n - 3 : 0))-$((n - 1))")
+fi
+for size in ${PERF_SIZES:-1920x1080 3840x2160}; do
+  for _ in $(seq 60); do
+    awk '{exit !($1 < 6)}' /proc/loadavg && break
+    sleep 10
+  done
+  echo "before $size: $(uptime)"
+  out=()
+  if [ -n "${PERF_OUT:-}" ]; then
+    mkdir -p "$PERF_OUT"
+    out=(--out "$PERF_OUT/$size.json")
+  fi
+  timeout 600 "${pin[@]}" env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" TMPDIR="$work" \
+    NODE_PATH="$(mise where npm:playwright-core)/node_modules" \
+    KLADOS_E2E_CHROMIUM="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}" \
+    node e2e/perf-scroll.mjs --bin "$work/klados" \
+      --width "${size%x*}" --height "${size#*x}" "${out[@]}"
+  echo "after $size: $(uptime)"
+done
+'''
+
 # The CI gate. `mise run ci` runs every check that .github/workflows/ci.yml
 # runs; each step there calls one of the ci:* tasks below. Add
 # --continue-on-error to see every failure instead of stopping at the first.
