@@ -55,6 +55,27 @@ export function visibleRange(total: number, rowHeight: number, viewport: number,
   return {first, count};
 }
 
+/** Rows rendered past the edge of the viewport the list scrolls towards, so a scroll step does not uncover unrendered area. */
+export const OVERSCAN_ROWS = 8;
+
+/**
+ * The rows to render: the visible range plus overscan on the side the list
+ * last scrolled towards (above when back is set, else below; the other edge
+ * is not uncovered by scrolling). The overscan is capped by what the server
+ * window keeps around the viewport (see ViewStore's window request), so the
+ * extra rows are ones the window already holds.
+ */
+export function renderRange(visible: VisibleRange, total: number, viewportRows: number, maxWindowRows: number, back = false): VisibleRange {
+  if (visible.count === 0) {
+    return visible;
+  }
+  const rows = Math.min(viewportRows, maxWindowRows);
+  const extra = Math.max(0, Math.min(OVERSCAN_ROWS, 2 * rows, Math.floor((maxWindowRows - rows) / 2)));
+  const first = Math.max(0, visible.first - (back ? extra : 0));
+  const end = Math.min(total, visible.first + visible.count + (back ? 0 : extra));
+  return {first, count: end - first};
+}
+
 /** Where row index renders inside the content element, in actual pixels. */
 export function rowTop(index: number, rowHeight: number, virtualTop: number, actualTop: number): number {
   return actualTop + (index * rowHeight - virtualTop);

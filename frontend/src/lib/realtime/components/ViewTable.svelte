@@ -5,7 +5,7 @@
   import type {Row} from "../../../gen/klados/v1/realtime_pb";
   import HeaderContextMenu from "$lib/components/HeaderContextMenu.svelte";
   import {measureColumnWidth} from "$lib/components/autofit";
-  import {MAX_SCROLL_PX, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
+  import {MAX_SCROLL_PX, renderRange, rowTop, scrollLayout, toActual, toVirtual, visibleRange} from "../scroll-map";
   import type {ListSort, ViewStore} from "../view-store.svelte";
   import type {ViewColumn} from "../view-columns.svelte";
 
@@ -77,6 +77,8 @@
   let headerEl = $state<HTMLDivElement | undefined>();
   let viewport = $state(0);
   let virtualTop = $state(0);
+  // Whether the last move was upwards: the overscan goes on the side the list scrolls towards.
+  let scrolledBack = $state(false);
   let actualTop = $state(0);
   let pendingVirtual = $state<number | undefined>(undefined);
   let activeIndex = $state(0);
@@ -87,7 +89,9 @@
   const total = $derived(store.total);
   const layout = $derived(scrollLayout(total, rowHeight, viewport, scrollCap));
   const range = $derived(visibleRange(total, rowHeight, viewport, virtualTop));
-  const indices = $derived(Array.from({length: range.count}, (_, i) => range.first + i));
+  const viewportRows = $derived(Math.max(1, Math.ceil(viewport / rowHeight)));
+  const drawn = $derived(renderRange(range, total, viewportRows, store.maxWindowRows, scrolledBack));
+  const indices = $derived(Array.from({length: drawn.count}, (_, i) => drawn.first + i));
   const status = $derived(store.shownStatus);
   const dimmed = $derived(store.stale);
 
@@ -108,10 +112,12 @@
       return activeIndex;
     }
     if (selectedRow) {
-      return indices.find((i) => {
+      for (let i = range.first; i < range.first + range.count; i++) {
         const row = store.rowAt(i);
-        return row !== undefined && selectedRow(row);
-      });
+        if (row !== undefined && selectedRow(row)) {
+          return i;
+        }
+      }
     }
     return undefined;
   }
@@ -211,8 +217,15 @@
     }),
   );
 
+  function setVirtualTop(v: number) {
+    if (v !== virtualTop) {
+      scrolledBack = v < virtualTop;
+    }
+    virtualTop = v;
+  }
+
   function applyVirtual(v: number) {
-    virtualTop = Math.min(layout.maxVirtual, Math.max(0, v));
+    setVirtualTop(Math.min(layout.maxVirtual, Math.max(0, v)));
     const el = scrollEl;
     if (!el) {
       return;
@@ -221,7 +234,7 @@
     actualTop = el.scrollTop;
     expectedActual = actualTop;
     if (layout.scale === 1) {
-      virtualTop = actualTop;
+      setVirtualTop(actualTop);
     }
     onoffset?.(virtualTop);
   }
@@ -274,7 +287,7 @@
 
   $effect(() => {
     if (viewport > 0) {
-      store.setViewport(range.first, Math.max(1, Math.ceil(viewport / rowHeight)));
+      store.setViewport(range.first, viewportRows);
     }
   });
 
@@ -285,9 +298,9 @@
     }
     const top = el.scrollTop;
     if (layout.scale === 1) {
-      virtualTop = top;
+      setVirtualTop(top);
     } else if (expectedActual === undefined || Math.abs(top - expectedActual) >= 1) {
-      virtualTop = toVirtual(layout, top);
+      setVirtualTop(toVirtual(layout, top));
     }
     expectedActual = undefined;
     actualTop = top;
@@ -353,7 +366,7 @@
     e.preventDefault();
   }
 
-  const activeRendered = $derived(activeIndex >= range.first && activeIndex < range.first + range.count);
+  const activeRendered = $derived(activeIndex >= drawn.first && activeIndex < drawn.first + drawn.count);
 
   // Header: same interactions as DataTable (sort, resize, drag to reorder, context menu).
   let resizing = $state<{id: string; startX: number; startWidth: number} | null>(null);
