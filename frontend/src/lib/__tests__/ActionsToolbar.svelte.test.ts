@@ -2,6 +2,7 @@ import {describe, it, expect, beforeEach, vi} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 const rpc = vi.hoisted(() => ({
+  DeleteResource: vi.fn(),
   ScaleResource: vi.fn(),
   StartDrain: vi.fn(),
   CordonNode: vi.fn(),
@@ -14,7 +15,7 @@ const rpc = vi.hoisted(() => ({
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  DeleteResource: vi.fn(),
+  DeleteResource: rpc.DeleteResource,
   ForceDeleteResource: vi.fn(),
   ScaleResource: rpc.ScaleResource,
   RestartResource: vi.fn(),
@@ -130,6 +131,9 @@ describe("ActionsToolbar confirmations", () => {
   });
 });
 
+const CHANGED = /changed to/i;
+const CHANGED_TO_3 = /changed to 3/i;
+
 describe("ActionsToolbar scale dialog", () => {
   const deployment = (replicas: number) => ({metadata: {name: "web", namespace: "ns"}, spec: {replicas}});
   const props = (replicas: number) => ({
@@ -151,14 +155,17 @@ describe("ActionsToolbar scale dialog", () => {
     await fireEvent.input(input, {target: {value: "5"}});
     await rerender(props(2));
     expect(input.value).toBe("5");
-    expect(screen.queryByText(/changed to/i)).toBeNull();
+    expect(screen.queryByText(CHANGED)).toBeNull();
 
     await rerender(props(3));
     expect(input.value).toBe("5");
-    expect(screen.getByRole("status").textContent).toMatch(/changed to 3/i);
+    expect(screen.getByRole("status").textContent).toMatch(CHANGED_TO_3);
 
-    const dialog = screen.getByRole("dialog");
-    await fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Scale")!);
+    const confirm = Array.from(screen.getByRole("dialog").querySelectorAll("button")).find((b) => b.textContent?.trim() === "Scale");
+    if (!confirm) {
+      throw new Error("no Scale button in the dialog");
+    }
+    await fireEvent.click(confirm);
     await waitFor(() => expect(rpc.ScaleResource).toHaveBeenCalledWith("ctx", "apps.v1.deployments", "ns", "web", 5));
   });
 
@@ -173,5 +180,41 @@ describe("ActionsToolbar scale dialog", () => {
     await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
     expect(((await screen.findByLabelText("Replicas")) as HTMLInputElement).value).toBe("4");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("ActionsToolbar delete", () => {
+  beforeEach(() => {
+    rpc.DeleteResource.mockReset();
+    rpc.DeleteResource.mockResolvedValue(undefined);
+  });
+
+  it("asks for a namespace's name to be typed and says what goes with it", async () => {
+    renderToolbar("core.v1.namespaces", "", [{name: "delete", label: "Delete"}]);
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("everything in it");
+    const confirm = Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Delete");
+    if (!confirm) {
+      throw new Error("no Delete button in the dialog");
+    }
+    expect(confirm.disabled).toBe(true);
+
+    await fireEvent.input(screen.getByLabelText("Type target to confirm"), {target: {value: "target"}});
+    await fireEvent.click(confirm);
+    await waitFor(() => expect(rpc.DeleteResource).toHaveBeenCalledWith("ctx", "core.v1.namespaces", "", "target"));
+  });
+
+  it("keeps a plain confirmation for a pod", async () => {
+    renderToolbar("core.v1.pods", "ns", [{name: "delete", label: "Delete"}]);
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const confirm = Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Delete");
+    if (!confirm) {
+      throw new Error("no Delete button in the dialog");
+    }
+    await fireEvent.click(confirm);
+    await waitFor(() => expect(rpc.DeleteResource).toHaveBeenCalledWith("ctx", "core.v1.pods", "ns", "target"));
   });
 });

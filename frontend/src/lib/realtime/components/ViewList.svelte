@@ -2,7 +2,8 @@
   import {Check, Columns3, Download, Eye, Minus, Trash2} from "lucide-svelte";
   import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
-  import {ConfirmDialog, copyText} from "@klados/ui";
+  import {copyText} from "@klados/ui";
+  import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
@@ -730,10 +731,11 @@
   </div>
 {/if}
 
-<ConfirmDialog
+<DeleteConfirmDialog
   bind:open={confirmOpen}
-  title="Delete resource"
-  message="Delete {deleteTarget?.name}? This action cannot be undone."
-  confirmLabel="Delete"
+  {gvr}
+  {contextName}
+  namespace={deleteTarget?.namespace ?? ""}
+  name={deleteTarget?.name ?? ""}
   onconfirm={confirmDelete}
 />

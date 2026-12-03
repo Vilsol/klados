@@ -25,6 +25,8 @@ vi.mock("$lib/stores/notification.svelte", () => ({notificationStore: notify}));
 import SecretPanel from "$lib/components/panels/SecretPanel.svelte";
 import LiveSecretPanel from "$lib/realtime/components/detail/LiveSecretPanel.svelte";
 
+const BINARY_5 = /binary, 5 bytes/;
+const BASE64 = /base64/;
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const text = "héllo ✓ 日本 🚀";
 const textB64 = b64(new TextEncoder().encode(text));
@@ -69,7 +71,7 @@ describe.each(panels)("$name values", ({component, obj}) => {
   it("shows a value that is not UTF-8 as binary with a hex preview", async () => {
     render(component, {props: {obj}});
     await reveal("bin");
-    expect(await screen.findByText(/binary, 5 bytes/)).toBeTruthy();
+    expect(await screen.findByText(BINARY_5)).toBeTruthy();
     expect(screen.getByText("ff fe 00 41 c3")).toBeTruthy();
   });
 
@@ -77,7 +79,7 @@ describe.each(panels)("$name values", ({component, obj}) => {
     render(component, {props: {obj}});
     await fireEvent.click(screen.getByRole("button", {name: "Copy decoded value for bin"}));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith(binB64));
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/base64/)));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(BASE64)));
   });
 
   it("handles an empty value", async () => {

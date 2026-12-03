@@ -19,6 +19,7 @@
   import {CordonNode, UncordonNode, StartDrain} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
   import {ConfirmDialog, Tooltip} from "@klados/ui";
   import {withBusy} from "$lib/utils/async";
+  import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
   import {push} from "svelte-spa-router";
   import {paths} from "$lib/paths";
   import type {ActionDef} from "$lib/registry/index";
@@ -382,13 +383,7 @@
   {/each}
 </div>
 
-<ConfirmDialog
-  bind:open={deleteOpen}
-  title="Delete {name}"
-  message="This action cannot be undone."
-  confirmLabel="Delete"
-  onconfirm={doDelete}
-/>
+<DeleteConfirmDialog bind:open={deleteOpen} {gvr} contextName={ctxName} {namespace} {name} onconfirm={doDelete} />
 
 <ConfirmDialog
   bind:open={forceDeleteOpen}
