@@ -62,3 +62,21 @@ contexts:
 		t.Fatal("kubeconfigs:updated event not emitted")
 	}
 }
+
+func TestReloadAfterFileChange_ContextMovedToAnotherFileIsDisconnected(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "default", "https://a.invalid:6443", "admin", "token-a"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "default", "https://b.invalid:6443", "admin", "token-b"))
+
+	m := NewManager(func(string, any) {}, nil, context.Background())
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a, b}))
+	testza.AssertNoError(t, m.Connect(context.Background(), "shared"))
+
+	var changed []string
+	m.reloadAfterFileChange([]string{b}, func(c []string) { changed = c })
+
+	testza.AssertLen(t, changed, 0)
+	_, err := m.GetConnection("shared")
+	testza.AssertNotNil(t, err, "the connection made with file A's credentials must not survive")
+	testza.AssertEqual(t, b, contextByName(m.ListContexts(), "shared").SourcePath)
+}

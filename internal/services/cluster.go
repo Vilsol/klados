@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 type ClusterService struct {
@@ -164,9 +166,27 @@ func (c *ClusterService) DeleteNamespace(contextName, name string) error {
 	return c.manager().DeleteNamespace(c.ctx, contextName, name)
 }
 
+// InvalidKubeconfigError is a kubeconfig the user tried to add or import that
+// cannot be used; nothing was saved.
+type InvalidKubeconfigError struct{ Err error }
+
+func (e *InvalidKubeconfigError) Error() string { return e.Err.Error() }
+func (e *InvalidKubeconfigError) Unwrap() error { return e.Err }
+
+func checkKubeconfig(name string, cfg *clientcmdapi.Config) error {
+	if len(cfg.Contexts) == 0 {
+		return &InvalidKubeconfigError{fmt.Errorf("%s defines no contexts", name)}
+	}
+	return nil
+}
+
 func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, error) {
-	if _, err := os.Stat(path); err != nil {
-		return nil, fmt.Errorf("cannot read file: %w", err)
+	parsed, err := cluster.ReadKubeconfigFile(path)
+	if err != nil {
+		return nil, &InvalidKubeconfigError{err}
+	}
+	if err := checkKubeconfig(path, parsed); err != nil {
+		return nil, err
 	}
 	var paths []string
 	if err := c.appService.Config().Update(func(cfg *config.Config) {
@@ -177,58 +197,71 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	}); err != nil {
 		return nil, err
 	}
-	if err := c.manager().LoadKubeconfigs(paths); err != nil {
-		return nil, err
-	}
+	_ = c.manager().LoadKubeconfigs(paths)
 	return c.manager().ListContexts(), nil
 }
 
-// supersedes reports whether a new import defining newCtxs fully replaces an
-// existing klados-managed kubeconfig defining existingCtxs — i.e. every context
-// in the existing file is also present in the new import. An empty existing set
-// never qualifies.
-func supersedes(newCtxs map[string]struct{}, existingCtxs []string) bool {
-	if len(existingCtxs) == 0 {
+// ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
+// used, and contexts hidden by an earlier file that defines the same name.
+func (c *ClusterService) ListKubeconfigIssues() cluster.KubeconfigIssues {
+	return c.manager().Issues()
+}
+
+// contextIdentity is what makes a context in a new import the same as one in
+// an earlier import: the API server it talks to and the user entry it uses.
+// Credentials are not part of it, so a rotated token or certificate still
+// matches.
+type contextIdentity struct {
+	server string
+	user   string
+}
+
+func contextIdentities(cfg *clientcmdapi.Config) map[string]contextIdentity {
+	out := make(map[string]contextIdentity, len(cfg.Contexts))
+	for name, kctx := range cfg.Contexts {
+		id := contextIdentity{user: kctx.AuthInfo}
+		if cl, ok := cfg.Clusters[kctx.Cluster]; ok {
+			id.server = cl.Server
+		}
+		out[name] = id
+	}
+	return out
+}
+
+// supersedes reports whether a new import replaces an earlier klados-managed
+// import: every context of the earlier one is in the new one under the same
+// name, server and user, i.e. a refreshed copy of the same kubeconfig. Another
+// cluster that reuses the context names never qualifies; it is added beside
+// the earlier import and reported as hidden by it.
+func supersedes(newIDs, existing map[string]contextIdentity) bool {
+	if len(existing) == 0 {
 		return false
 	}
-	for _, name := range existingCtxs {
-		if _, ok := newCtxs[name]; !ok {
+	for name, id := range existing {
+		if id.server == "" || newIDs[name] != id {
 			return false
 		}
 	}
 	return true
 }
 
-func contextNamesFromFile(path string) ([]string, error) {
-	cfg, err := clientcmd.LoadFromFile(path)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(cfg.Contexts))
-	for name := range cfg.Contexts {
-		names = append(names, name)
-	}
-	return names, nil
-}
-
 func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.KubeContext, error) {
 	parsed, err := clientcmd.Load([]byte(content))
 	if err != nil {
-		return nil, fmt.Errorf("invalid kubeconfig: %w", err)
+		return nil, &InvalidKubeconfigError{errors.New("not a valid kubeconfig")}
 	}
-	newCtxs := make(map[string]struct{}, len(parsed.Contexts))
-	for name := range parsed.Contexts {
-		newCtxs[name] = struct{}{}
+	if err := checkKubeconfig("the kubeconfig", parsed); err != nil {
+		return nil, err
 	}
+	newIDs := contextIdentities(parsed)
 
 	dir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 
-	// Find prior klados-managed imports this one fully supersedes, so an updated
-	// kubeconfig replaces the stale copy instead of being shadowed by it during
-	// the clientcmd merge.
+	// Find prior klados-managed imports this one supersedes, so an updated
+	// kubeconfig replaces the stale copy instead of being hidden by it.
 	cfg := c.appService.Config()
 	var stalePaths []string
 	cfg.Read(func(cfg *config.Config) {
@@ -236,11 +269,11 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 			if filepath.Dir(p) != dir {
 				continue
 			}
-			existing, err := contextNamesFromFile(p)
+			existing, err := cluster.ReadKubeconfigFile(p)
 			if err != nil {
 				continue
 			}
-			if supersedes(newCtxs, existing) {
+			if supersedes(newIDs, contextIdentities(existing)) {
 				stalePaths = append(stalePaths, p)
 			}
 		}
@@ -277,7 +310,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 	// were activated) so we can reconnect them with the refreshed credentials.
 	reactivate := map[string]bool{}
 	var reconnect []string
-	for name := range newCtxs {
+	for name := range newIDs {
 		if _, err := c.manager().GetConnection(name); err == nil {
 			reconnect = append(reconnect, name)
 			reactivate[name] = c.manager().IsActivated(name)
@@ -289,6 +322,12 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		return nil, err
 	}
 
+	// A context hidden by another file keeps that file's connection.
+	fromImport := map[string]bool{}
+	for _, kc := range contexts {
+		fromImport[kc.Name] = kc.SourcePath == path
+	}
+	reconnect = slices.DeleteFunc(reconnect, func(name string) bool { return !fromImport[name] })
 	for _, name := range reconnect {
 		if err := c.manager().Disconnect(name); err != nil {
 			slox.Warn(c.ctx, "import: reconnect disconnect failed", "context", name, "error", err)
@@ -323,13 +362,19 @@ func contains(s []string, v string) bool {
 func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContext, error) {
 	for _, p := range clientcmd.NewDefaultClientConfigLoadingRules().Precedence {
 		if p == path {
-			return nil, fmt.Errorf("cannot forget default kubeconfig path")
+			return nil, &InvalidKubeconfigError{errors.New("cannot forget default kubeconfig path")}
 		}
 	}
 
-	cfg := c.appService.Config()
+	var owned []string
+	for _, kc := range c.manager().ListContexts() {
+		if kc.SourcePath == path {
+			owned = append(owned, kc.Name)
+		}
+	}
+
 	var paths []string
-	if err := cfg.Update(func(cfg *config.Config) {
+	if err := c.appService.Config().Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
 		for _, p := range cfg.KubeconfigPaths {
 			if p != path {
@@ -342,24 +387,51 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		return nil, err
 	}
 
-	if err := c.manager().LoadKubeconfigs(paths); err != nil {
-		return nil, err
-	}
+	_ = c.manager().LoadKubeconfigs(paths)
+	c.forgetContexts(path, owned)
+	return c.manager().ListContexts(), nil
+}
 
-	newContexts := c.manager().ListContexts()
-	alive := make(map[string]struct{}, len(newContexts))
-	for _, kc := range newContexts {
-		alive[kc.Name] = struct{}{}
+// forgetContexts drops what klados keeps about contexts that came from a
+// removed kubeconfig: their connection, settings (cluster preferences,
+// metrics, saved port-forwards, startup cluster) and session state. Their
+// names may now belong to another file's cluster, which must start clean.
+// Open tabs are the frontend's and stay; a tab of a gone context shows an
+// error.
+func (c *ClusterService) forgetContexts(path string, names []string) {
+	if len(names) == 0 {
+		return
 	}
-	_ = cfg.Update(func(cfg *config.Config) {
-		for name := range cfg.Clusters {
-			if _, ok := alive[name]; !ok {
-				delete(cfg.Clusters, name)
+	slox.Info(c.ctx, "forgetting contexts of removed kubeconfig", "path", path, "contexts", names)
+	for _, name := range names {
+		if _, err := c.manager().GetConnection(name); err != nil {
+			continue
+		}
+		if err := c.Disconnect(name); err != nil {
+			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "context", name, "error", err)
+		}
+	}
+	if err := c.appService.Config().Update(func(cfg *config.Config) {
+		for _, name := range names {
+			delete(cfg.Clusters, name)
+			delete(cfg.Metrics, name)
+			delete(cfg.PortForwards, name)
+			if cfg.StartupCluster == name {
+				cfg.StartupCluster = ""
+			}
+		}
+	}); err != nil {
+		slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
+	}
+	c.session.Update(func(s *session.Session) {
+		for _, name := range names {
+			s.ConnectedClusters = removeString(s.ConnectedClusters, name)
+			delete(s.ActiveNamespaces, name)
+			if s.LastActiveContext == name {
+				s.LastActiveContext = ""
 			}
 		}
 	})
-
-	return newContexts, nil
 }
 
 type CapabilityState string
@@ -394,13 +466,7 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	}
 	info.Context = *found
 
-	if raw := c.manager().RawConfig(); raw != nil {
-		if kctx, ok := raw.Contexts[ctxName]; ok {
-			if clst, ok := raw.Clusters[kctx.Cluster]; ok {
-				info.ServerURL = clst.Server
-			}
-		}
-	}
+	info.ServerURL = c.manager().ServerURL(ctxName)
 
 	resolved := c.appService.Config().ResolveForCluster(ctxName)
 	if resolved.Metrics != nil && resolved.Metrics.PrometheusURL != "" {
