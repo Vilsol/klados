@@ -2,10 +2,14 @@ package synthetic
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"math/rand/v2"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // Secrets (docs/REALTIME_REDESIGN.md, sections 22.2 and 22.10): Opaque
@@ -106,6 +110,53 @@ func (c *Cluster) value(o object, salt uint64, size int) string {
 	return c.noise[off : off+size]
 }
 
+// releasePayload is the release value as the API serves it: base64 of
+// Helm's base64 of the gzipped release JSON, which decodes as Helm's does.
+// The manifest is noise that makes the value HelmPayloadBytes long (rounded
+// down to a multiple of 16, never shorter than the release needs); the gzip
+// stream stores it uncompressed, so rendering costs a CRC and two encodings.
+func (c *Cluster) releasePayload(o object, r helmRef, v map[string]string) string {
+	deployed, _ := strconv.ParseInt(v["modifiedAt"], 10, 64)
+	at := time.Unix(deployed, 0).UTC().Format(time.RFC3339)
+	head := fmt.Sprintf(`{"name":%q,"namespace":%q,"version":%d,"info":{"first_deployed":%q,"last_deployed":%q,"description":"Upgrade complete","status":%q},"chart":{"metadata":{"name":"chart-%d","version":"1.%d.0","appVersion":"2.%d"}},"manifest":"`,
+		r.releaseName(), v["namespace"], r.version, v["created"], at, v["status"], r.release%5, r.version, o.gen)
+	const tail = `"}`
+	// 16 served bytes are 12 of Helm's base64 and 9 of gzip.
+	gzLen := c.cfg.HelmPayloadBytes / 16 * 9
+	blocks := 1
+	for gzLen-18-5*blocks > 65535*blocks {
+		blocks++
+	}
+	jsonLen := gzLen - 18 - 5*blocks
+	filler := c.value(o, 1, max(0, jsonLen-len(head)-len(tail)))
+	doc := head + filler + tail + strings.Repeat(" ", max(0, jsonLen-len(head)-len(filler)-len(tail)))
+	inner := base64.StdEncoding.EncodeToString(storedGzip([]byte(doc)))
+	return base64.StdEncoding.EncodeToString([]byte(inner))
+}
+
+// storedGzip is a gzip stream of data in stored (uncompressed) deflate
+// blocks: 18 bytes plus 5 per block of up to 65535 bytes.
+func storedGzip(data []byte) []byte {
+	out := make([]byte, 0, len(data)+18+5*(len(data)/65535+1))
+	out = append(out, 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff)
+	rest := data
+	for {
+		n := min(len(rest), 65535)
+		final := byte(0)
+		if n == len(rest) {
+			final = 1
+		}
+		out = append(out, final, byte(n), byte(n>>8), ^byte(n), ^byte(n>>8))
+		out = append(out, rest[:n]...)
+		rest = rest[n:]
+		if final == 1 {
+			break
+		}
+	}
+	out = binary.LittleEndian.AppendUint32(out, crc32.ChecksumIEEE(data))
+	return binary.LittleEndian.AppendUint32(out, uint32(len(data)))
+}
+
 var helmSecretTemplate = newForm(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}","labels":{"modifiedAt":"{{modifiedAt}}","name":"{{releaseName}}","owner":"helm","status":"{{status}}","version":"{{version}}"},"managedFields":[{"manager":"helm","operation":"Update","apiVersion":"v1","time":"{{created}}","fieldsType":"FieldsV1","fieldsV1":{"f:data":{".":{},"f:release":{}},"f:metadata":{"f:labels":{".":{},"f:modifiedAt":{},"f:name":{},"f:owner":{},"f:status":{},"f:version":{}}},"f:type":{}}}]},"type":"helm.sh/release.v1","data":{"release":"{{payload}}"}}`)
 
 var opaqueSecretTemplate = newForm(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}","labels":{"app.kubernetes.io/name":"{{app}}","team":"{{team}}"},"managedFields":[{"manager":"kubectl-create","operation":"Update","apiVersion":"v1","time":"{{created}}","fieldsType":"FieldsV1","fieldsV1":{"f:data":{".":{},"f:password":{},"f:url":{},"f:username":{}},"f:metadata":{"f:labels":{".":{},"f:app.kubernetes.io/name":{},"f:team":{}}},"f:type":{}}}]},"type":"Opaque","data":{"password":"{{password}}","url":"{{url}}","username":"YWRtaW4="}}`)
@@ -129,7 +180,7 @@ func (c *Cluster) renderSecret(b []byte, o object, meta bool, ct *counter) []byt
 		if meta {
 			return helmSecretTemplate.render(b, v, true)
 		}
-		v["payload"] = c.value(o, 1, c.cfg.HelmPayloadBytes)
+		v["payload"] = c.releasePayload(o, r, v)
 		if ct != nil {
 			ct.payload.Add(int64(len(v["payload"])))
 		}

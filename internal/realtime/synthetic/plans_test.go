@@ -9,15 +9,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	khelm "github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/source"
@@ -145,6 +148,14 @@ func TestSecretsAndTypeSelectors(t *testing.T) {
 		testza.AssertNoError(t, err, "the API's base64")
 		_, err = base64.StdEncoding.DecodeString(string(inner))
 		testza.AssertNoError(t, err, "Helm's base64")
+		rel, err := khelm.DecodeRelease(&corev1.Secret{Type: corev1.SecretType(s.Type), Data: map[string][]byte{"release": inner}})
+		testza.AssertNoError(t, err, "the release decodes as Helm's")
+		testza.AssertEqual(t, l["name"], rel.Name)
+		testza.AssertEqual(t, s.Metadata.Namespace, rel.Namespace)
+		testza.AssertEqual(t, l["version"], strconv.Itoa(rel.Version))
+		testza.AssertEqual(t, l["status"], rel.Info.Status.String())
+		testza.AssertTrue(t, rel.Chart.Metadata.Name != "" && rel.Chart.Metadata.Version != "", "chart %+v", rel.Chart.Metadata)
+		testza.AssertFalse(t, rel.Info.LastDeployed.IsZero())
 		testza.AssertLen(t, s.Metadata.ManagedFields, 1)
 	}
 	testza.AssertEqual(t, 30, len(namespaces), "three revisions per release")

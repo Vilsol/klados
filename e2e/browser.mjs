@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow|drawer|plans|yaml|list] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -423,7 +423,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -1809,5 +1809,137 @@ async function clusterLoadingSettingChecks(browser) {
   } finally {
     await page.context().close();
     await server.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helm releases: the list the command palette opens, on the new engine, from
+// the release Secrets of the fake cluster. The releases view decodes release
+// payloads by design; the Secrets list still serves none.
+
+async function helmChecks(browser) {
+  const payloadKB = 8;
+  const server = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`});
+  const page = await newPage(browser, server);
+  // What each release should show: its latest revision, read as metadata
+  // (no payload) from the fake API server.
+  const res = await fetch(`${server.api}/api/v1/secrets?fieldSelector=${encodeURIComponent("type=helm.sh/release.v1")}`, {
+    headers: {Accept: "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"},
+  });
+  const want = {};
+  for (const s of (await res.json()).items) {
+    const l = s.metadata.labels;
+    const version = Number(l.version);
+    if (!want[l.name] || want[l.name].version < version) {
+      want[l.name] = {namespace: s.metadata.namespace, version, status: l.status};
+    }
+  }
+  const names = Object.keys(want).sort();
+  const cells = () => page.evaluate(() => [...document.querySelectorAll("[role=grid] [data-row-index]")]
+    .sort((a, b) => Number(a.getAttribute("data-row-index")) - Number(b.getAttribute("data-row-index")))
+    .map((row) => Object.fromEntries(["Name", "Namespace", "Status", "Revision", "Chart"].map((c) => [c, row.querySelector(`[data-col="${c}"]`)?.textContent?.trim() ?? ""]))));
+  const capitalize = (s) => s[0].toUpperCase() + s.slice(1);
+  const chart = (name, version) => `chart-${Number(/release-(\d+)/.exec(name)[1]) % 5}-1.${version}.0`;
+  let afterHelm = 0;
+  try {
+    const before = payloadBytes(await servedStats(server));
+
+    await check("the command palette opens Helm releases on the new engine with one row per release and real columns", async () => {
+      assert(names.length === 8, `want 8 releases in the fake cluster, got ${names.length}`);
+      await page.keyboard.press("Control+k");
+      await page.getByPlaceholder("Search resources, navigate, run actions…").fill("HelmRelease");
+      await page.getByRole("option").filter({hasText: /^HelmRelease/}).first().click();
+      await page.waitForSelector(ENGINE.realtime);
+      console.log(`     opened ${await page.evaluate(() => location.hash)}`);
+      await until("Helm releases live with 8 rows", async () => {
+        const p = await phase(page);
+        if (p && !["live", "syncing", "loading"].includes(p)) {
+          const msg = await page.locator("[data-status-message]").first().textContent({timeout: 1000}).catch(() => "");
+          throw new Error(`list phase ${p}: ${msg?.trim()}`);
+        }
+        return p === "live" && (await totalText(page))?.trim() === "8 items";
+      }, 60_000);
+      console.log(`     Name header before sorting: aria-sort=${await page.locator('[data-header-col="Name"]').getAttribute("aria-sort")}`);
+      await sortBy(page, "Name", false);
+      const rows = await until("8 rendered rows by name", async () => {
+        const r = await cells();
+        if (r.length === 8 && !isDeepStrictEqual(r.map((x) => x.Name), names)) {
+          throw new Error(`rows: ${r.map((x) => x.Name)}`);
+        }
+        return r.length === 8 && r.every((x) => x.Status && x.Chart) && r;
+      });
+      for (const r of rows) {
+        const w = want[r.Name];
+        const expect = {Name: r.Name, Namespace: w.namespace, Status: capitalize(w.status), Revision: `rev ${w.version}`, Chart: chart(r.Name, w.version)};
+        assert(isDeepStrictEqual(r, expect), `row ${JSON.stringify(r)}, want ${JSON.stringify(expect)}`);
+      }
+      assert(rows.some((r) => r.Status === "Failed") && rows.some((r) => r.Revision === "rev 2"), `want a failed release and one with two revisions: ${JSON.stringify(rows)}`);
+    });
+
+    await check("sorting Helm releases by name descending reverses the rows", async () => {
+      await sortBy(page, "Name", true);
+      await until("rows by name, descending", async () => isDeepStrictEqual((await cells()).map((r) => r.Name), [...names].reverse()));
+    });
+
+    await check("the drawer of a Helm release shows its status, revision and chart", async () => {
+      const name = names.find((n) => want[n].status === "failed");
+      await (await rowByName(page, name)).click();
+      const drawer = page.locator("[role=dialog]");
+      await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+      const w = want[name];
+      const expect = ["Failed", `rev ${w.version}`, chart(name, w.version), w.namespace];
+      await until(`the drawer shows ${expect}`, async () => {
+        const text = await drawer.textContent();
+        if (!expect.every((e) => text.includes(e))) {
+          throw new Error(`drawer text: ${text.slice(0, 300)}`);
+        }
+        return true;
+      }, 30_000);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the Helm releases view downloads release payloads", async () => {
+      afterHelm = payloadBytes(await servedStats(server));
+      console.log(`     Helm payload bytes served for the releases view: ${afterHelm - before}`);
+      assert(afterHelm - before >= 23 * (payloadKB << 10), `${afterHelm - before} payload bytes, want every release Secret's`);
+    });
+
+    await check("the Secrets list next to it serves no Helm payload", async () => {
+      await openList(page, SECRETS);
+      await page.waitForSelector(ENGINE.realtime);
+      await waitTotal(page, 30);
+      await until("live", async () => (await phase(page)) === "live", 60_000);
+      const stats = await servedStats(server);
+      assert(payloadBytes(stats) === afterHelm, `the Secrets list served ${payloadBytes(stats) - afterHelm} Helm payload bytes: ${JSON.stringify(stats)}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+
+  // The old engine keeps its own Helm path (virtual backend and watch) until
+  // it is deleted.
+  const state = join(root, "state-helm-classic");
+  writeConfig(state, {experimental: {newListEngine: false}});
+  const classic = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`, state});
+  const oldPage = await newPage(browser, classic);
+  try {
+    await check("the old engine lists Helm releases with their status, revision and chart", async () => {
+      await openList(oldPage, "helm.v1.releases");
+      await oldPage.waitForSelector(ENGINE.classic, {timeout: 60_000});
+      const failed = names.find((n) => want[n].status === "failed");
+      const expect = [...names, "Failed", `rev ${want[failed].version}`, chart(failed, want[failed].version)];
+      await until(`the old list shows ${expect}`, async () => {
+        const text = await oldPage.evaluate(() => document.body.innerText);
+        const missing = expect.filter((e) => !text.includes(e));
+        if (missing.length > 0) {
+          throw new Error(`missing ${missing}`);
+        }
+        return true;
+      }, 30_000);
+    });
+  } finally {
+    await oldPage.context().close();
+    await classic.stop();
   }
 }

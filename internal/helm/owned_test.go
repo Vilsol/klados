@@ -64,16 +64,13 @@ func TestGetOwnedResources_LabelFallback(t *testing.T) {
 	// Deployment from manifest exists.
 	getter.exists["apps.v1.deployments|default|nginx"] = true
 	// Service from manifest does NOT exist (will surface Exists=false).
-	// Label-fallback turns up a ConfigMap that's NOT in the manifest.
+	// Label-fallback turns up a ConfigMap that's NOT in the manifest. Helm
+	// marks what it manages with a label and names the release in an
+	// annotation, not a label.
 	getter.byLabel["core.v1.configmaps|default"] = []map[string]any{
-		{
-			"apiVersion": "v1",
-			"kind":       "ConfigMap",
-			"metadata": map[string]any{
-				"name":      "nginx-extra",
-				"namespace": "default",
-			},
-		},
+		helmManaged("nginx-extra", "myrel"),
+		helmManaged("other-extra", "otherrel"),
+		{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "unmanaged", "namespace": "default"}},
 	}
 	b := NewBackend(NewClientCache(), lister)
 	refs, err := b.GetOwnedResources(context.Background(), "ctx1", "default", "myrel", false, getter)
@@ -104,6 +101,21 @@ func TestGetOwnedResources_LabelFallback(t *testing.T) {
 	testza.AssertTrue(t, foundSvc)
 }
 
+// helmManaged is a ConfigMap with the ownership metadata Helm stamps on the
+// resources of release.
+func helmManaged(name, release string) map[string]any {
+	return map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]any{
+			"name":        name,
+			"namespace":   "default",
+			"labels":      map[string]any{"app.kubernetes.io/managed-by": "Helm"},
+			"annotations": map[string]any{"meta.helm.sh/release-name": release, "meta.helm.sh/release-namespace": "default"},
+		},
+	}
+}
+
 func TestGetOwnedResources_ScanAll(t *testing.T) {
 	lister := newFakeSecretLister()
 	lister.put("ctx1", "default", []corev1.Secret{
@@ -113,13 +125,9 @@ func TestGetOwnedResources_ScanAll(t *testing.T) {
 	getter.knownGVRs = []string{
 		"custom.example.com.v1.widgets",
 	}
-	getter.byLabel["custom.example.com.v1.widgets|default"] = []map[string]any{
-		{
-			"apiVersion": "custom.example.com/v1",
-			"kind":       "Widget",
-			"metadata":   map[string]any{"name": "w1", "namespace": "default"},
-		},
-	}
+	widget := helmManaged("w1", "myrel")
+	widget["apiVersion"], widget["kind"] = "custom.example.com/v1", "Widget"
+	getter.byLabel["custom.example.com.v1.widgets|default"] = []map[string]any{widget}
 	b := NewBackend(NewClientCache(), lister)
 	refs, err := b.GetOwnedResources(context.Background(), "ctx1", "default", "myrel", true, getter)
 	testza.AssertNoError(t, err)
