@@ -53,10 +53,17 @@
   let rollbackOpen = $state(false);
   let confirmOpen = $state(false);
   let confirmSpec = $state({title: "", message: "", confirmLabel: "", onconfirm: () => {}});
+  // The dialog takes the replica count when it opens and then leaves the
+  // input alone; a change in the cluster meanwhile is shown next to it.
+  const currentReplicas = $derived<number>(obj.spec?.replicas ?? 1);
   let scaleReplicas = $state<number>(1);
-  $effect(() => {
-    scaleReplicas = obj.spec?.replicas ?? 1;
-  });
+  let scaleOpenedWith = $state<number>(1);
+
+  function openScale() {
+    scaleReplicas = currentReplicas;
+    scaleOpenedWith = currentReplicas;
+    scaleOpen = true;
+  }
   let busy = $state(false);
 
   let expandOpen = $state(false);
@@ -216,7 +223,7 @@
   function getHandler(actionName: string): (() => void) | null {
     switch (actionName) {
       case "scale":
-        return () => (scaleOpen = true);
+        return openScale;
       case "restart":
         return () => (restartOpen = true);
       case "delete":
@@ -431,8 +438,14 @@
         type="number"
         min="0"
         bind:value={scaleReplicas}
+        aria-describedby={currentReplicas !== scaleOpenedWith ? 'scale-replicas-changed' : undefined}
         class="w-full text-sm bg-bg border border-border rounded px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-accent"
       >
+      {#if currentReplicas !== scaleOpenedWith}
+        <p id="scale-replicas-changed" role="status" class="text-xs text-muted mt-1">
+          Changed to {currentReplicas} in the cluster since this dialog opened (was {scaleOpenedWith}).
+        </p>
+      {/if}
       <div class="flex justify-end gap-2 mt-4">
         <Dialog.Close class="px-3 py-1.5 text-sm rounded border border-border hover:bg-surface-hover transition-colors"
           >Cancel</Dialog.Close

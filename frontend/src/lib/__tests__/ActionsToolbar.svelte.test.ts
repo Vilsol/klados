@@ -2,6 +2,7 @@ import {describe, it, expect, beforeEach, vi} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 const rpc = vi.hoisted(() => ({
+  ScaleResource: vi.fn(),
   StartDrain: vi.fn(),
   CordonNode: vi.fn(),
   UncordonNode: vi.fn(),
@@ -15,7 +16,7 @@ const rpc = vi.hoisted(() => ({
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   DeleteResource: vi.fn(),
   ForceDeleteResource: vi.fn(),
-  ScaleResource: vi.fn(),
+  ScaleResource: rpc.ScaleResource,
   RestartResource: vi.fn(),
   PauseRollout: vi.fn(),
   ResumeRollout: vi.fn(),
@@ -126,5 +127,51 @@ describe("ActionsToolbar confirmations", () => {
 
     await fireEvent.click(screen.getByRole("button", {name: "Uncordon"}));
     await waitFor(() => expect(rpc.UncordonNode).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("ActionsToolbar scale dialog", () => {
+  const deployment = (replicas: number) => ({metadata: {name: "web", namespace: "ns"}, spec: {replicas}});
+  const props = (replicas: number) => ({
+    obj: deployment(replicas), ctxName: "ctx", gvr: "apps.v1.deployments", namespace: "ns", name: "web",
+    actions: [{name: "scale", label: "Scale"}], onrefresh: vi.fn(),
+  });
+
+  beforeEach(() => {
+    rpc.ScaleResource.mockReset();
+    rpc.ScaleResource.mockResolvedValue(undefined);
+  });
+
+  it("keeps what the user typed when the object updates, and says the cluster changed", async () => {
+    const {rerender} = render(ActionsToolbar, {props: props(2)});
+    await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
+    const input = (await screen.findByLabelText("Replicas")) as HTMLInputElement;
+    expect(input.value).toBe("2");
+
+    await fireEvent.input(input, {target: {value: "5"}});
+    await rerender(props(2));
+    expect(input.value).toBe("5");
+    expect(screen.queryByText(/changed to/i)).toBeNull();
+
+    await rerender(props(3));
+    expect(input.value).toBe("5");
+    expect(screen.getByRole("status").textContent).toMatch(/changed to 3/i);
+
+    const dialog = screen.getByRole("dialog");
+    await fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Scale")!);
+    await waitFor(() => expect(rpc.ScaleResource).toHaveBeenCalledWith("ctx", "apps.v1.deployments", "ns", "web", 5));
+  });
+
+  it("takes the current value each time it opens", async () => {
+    const {rerender} = render(ActionsToolbar, {props: props(2)});
+    await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
+    await fireEvent.input(await screen.findByLabelText("Replicas"), {target: {value: "7"}});
+    await fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await rerender(props(4));
+    await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
+    expect(((await screen.findByLabelText("Replicas")) as HTMLInputElement).value).toBe("4");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
