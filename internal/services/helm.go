@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -268,23 +269,33 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 	}, nil
 }
 
-// CleanupTestPods deletes pods labelled as Helm test hooks for the given
-// release. Both the "helm.sh/hook=test-success" and "helm.sh/hook=test" labels
-// are recognised; the annotation form is not labelled and is not selectable
-// server-side, so we filter client-side by annotation as a fallback.
+// CleanupTestPods deletes the test hook pods of the release's latest
+// revision. Helm puts no release metadata on hooks, so the release record
+// names them; a pod of that name is deleted only if it is a test hook.
 func (s *HelmService) CleanupTestPods(ctx context.Context, contextName, namespace, releaseName string) error {
 	conn, err := s.cluster.GetConnection(contextName)
 	if err != nil {
 		return err
 	}
-	selector := fmt.Sprintf("app.kubernetes.io/managed-by=Helm,meta.helm.sh/release-name=%s", releaseName)
-	pods, err := conn.Clientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	hooks, err := s.backend.GetHooks(ctx, contextName, namespace, releaseName, 0)
 	if err != nil {
 		return err
 	}
 	var firstErr error
-	for i := range pods.Items {
-		p := &pods.Items[i]
+	for _, h := range hooks {
+		if h.Kind != "Pod" || !slices.ContainsFunc(h.Events, isTestHook) {
+			continue
+		}
+		p, getErr := conn.Clientset.CoreV1().Pods(namespace).Get(ctx, h.Name, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
+			continue
+		}
+		if getErr != nil {
+			if firstErr == nil {
+				firstErr = getErr
+			}
+			continue
+		}
 		if !isHelmTestPod(p) {
 			continue
 		}
@@ -333,21 +344,17 @@ func (s *HelmService) getterFor(contextName, namespace string) (genericclioption
 	return flags, nil
 }
 
+// isTestHook reports whether a helm.sh/hook event runs on helm test
+// (test-success and test-failure are Helm 2's spellings).
+func isTestHook(event string) bool {
+	return event == "test" || event == "test-success" || event == "test-failure"
+}
+
 func isHelmTestPod(p *corev1.Pod) bool {
-	if v, ok := p.Annotations["helm.sh/hook"]; ok {
-		for _, hk := range splitCSV(v) {
-			if hk == "test" || hk == "test-success" || hk == "test-failure" {
-				return true
-			}
-		}
+	if v, ok := p.Annotations["helm.sh/hook"]; ok && slices.ContainsFunc(splitCSV(v), isTestHook) {
+		return true
 	}
-	if v, ok := p.Labels["helm.sh/hook"]; ok {
-		switch v {
-		case "test", "test-success", "test-failure":
-			return true
-		}
-	}
-	return false
+	return isTestHook(p.Labels["helm.sh/hook"])
 }
 
 func splitCSV(s string) []string {
