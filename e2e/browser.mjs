@@ -37,6 +37,7 @@ const SLOW_CHECKS = [
   "a slow load of a non-empty kind never says empty or unsupported",
 ];
 const SECRETS = "core.v1.secrets";
+const CONFIGMAPS = "core.v1.configmaps";
 // The list page roots: the new engine is the default, the old one the fallback.
 const ENGINE = {realtime: '[data-list-engine="realtime"]', classic: '[data-list-engine="classic"]'};
 // helm_payload_kb=50 in the plans group.
@@ -1414,7 +1415,7 @@ async function apiSecret(server, namespace, name) {
 // save is a full replace: the YAML tab must edit the object read from the
 // API server, or a label edit writes empty values back (the B1 data loss).
 async function yamlChecks(browser) {
-  const server = await startServer({spec: "pods=10,secrets=20,churn=0"});
+  const server = await startServer({spec: "pods=10,secrets=20,configmaps=3,churn=0"});
   const page = await newPage(browser, server);
   try {
     const list = await (await fetch(`${server.api}/api/v1/secrets`)).json();
@@ -1457,10 +1458,104 @@ async function yamlChecks(browser) {
       await until("the real password in the bottom panel", async () => (await tab.count()) > 0 && (await tab.first().innerText()).includes(current.data.password), 30_000);
       assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
     });
+
+    await configMapYamlChecks(page, server);
   } finally {
     await page.context().close();
     await server.stop();
   }
+}
+
+
+async function apiConfigMap(server, namespace, name) {
+  const res = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`);
+  assert(res.ok, `GET ${namespace}/${name}: ${res.status}`);
+  return res.json();
+}
+
+// The YAML tab edits exactly what the API server stores (no enricher fields
+// such as status.dataKeysCount), a write elsewhere during an edit is a
+// conflict the user sees and resolves, and list toasts carry the server's text.
+async function configMapYamlChecks(page, server) {
+  const list = await (await fetch(`${server.api}/api/v1/configmaps`)).json();
+  assert(list.items.length >= 2, `${list.items.length} ConfigMaps in the fake cluster`);
+  const {name, namespace} = list.items[0].metadata;
+  const team = list.items[0].metadata.labels.team;
+  await openList(page, CONFIGMAPS);
+  await page.waitForSelector(ENGINE.realtime);
+  await filter(page, name);
+  await waitTotal(page, 1);
+
+  await check("a ConfigMap edit that lost to another writer shows the conflict, keeps the text, and saves against the new version", async () => {
+    const before = await apiConfigMap(server, namespace, name);
+    await (await until("the ConfigMap's row", () => rowByName(page, name))).click();
+    const drawer = page.locator('[role="dialog"][aria-label^="Resource detail"]');
+    await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+    await drawer.getByRole("button", {name: "YAML", exact: true}).click();
+    const editor = drawer.locator(".cm-content");
+    const shown = await until("the ConfigMap in the YAML tab", async () => {
+      const t = await editor.innerText();
+      return t.includes(`name: ${name}`) && t.includes(before.metadata.resourceVersion) && t;
+    }, 30_000);
+    assert(!shown.includes("status"), `the YAML tab shows fields the API server does not store:\n${shown}`);
+
+    await drawer.getByRole("button", {name: "Edit", exact: true}).click();
+    await drawer.locator(".cm-line", {hasText: /^\s*version: /}).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+End");
+    await page.keyboard.type("version: user-edit");
+
+    // Another writer changes the label while the user edits.
+    const theirs = structuredClone(before);
+    theirs.metadata.labels.team = "elsewhere-writer";
+    const put = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`, {method: "PUT", body: JSON.stringify(theirs), headers: {"Content-Type": "application/json"}});
+    const putBody = await put.text();
+    assert(put.ok, `the other writer's PUT: ${put.status} ${putBody}`);
+    const moved = JSON.parse(putBody).metadata.resourceVersion;
+
+    await drawer.getByRole("button", {name: "Save", exact: true}).click();
+    const banner = drawer.getByText(/^Conflict: /);
+    await banner.waitFor({timeout: 15_000});
+    const said = await banner.innerText();
+    assert(said.includes(`resourceVersion ${before.metadata.resourceVersion} → ${moved}`) && said.includes("Changed: metadata"), `banner: ${said}`);
+
+    await drawer.getByRole("button", {name: "Refresh", exact: true}).click();
+    const diff = page.locator("[data-dialog-content]", {hasText: "Review Changes"});
+    await diff.waitFor({timeout: 10_000});
+    const diffText = await until("both versions in the diff", async () => {
+      const t = await diff.innerText();
+      return t.includes("elsewhere-writer") && t.includes("user-edit") && t;
+    }, 10_000);
+    const kept = await editor.innerText();
+    assert(kept.includes("version: user-edit") && kept.includes(moved), `the edit after Refresh:\n${kept}`);
+    assert(diffText.includes(team), "the diff does not show that the other writer's label goes back");
+
+    await diff.getByRole("button", {name: "Apply", exact: true}).click();
+    const stored = await until("the user's change on the fake API server", async () => {
+      const cm = await apiConfigMap(server, namespace, name);
+      return cm.data.version === "user-edit" && cm;
+    }, 30_000);
+    assert(!("status" in stored), `a status was stored: ${JSON.stringify(stored.status)}`);
+    // The replace reverts the other writer's label: the diff above showed it.
+    assert(stored.metadata.labels.team === team, `team label ${stored.metadata.labels.team}`);
+    await drawer.getByRole("button", {name: "Edit", exact: true}).waitFor({timeout: 10_000});
+    await page.keyboard.press("Escape");
+  });
+
+  await check("a failed row action toasts the server's message, not ConnectError or a [code]", async () => {
+    const gone = list.items[1].metadata;
+    await filter(page, gone.name);
+    await waitTotal(page, 1);
+    // Gone at the source without a watch event: the row stays until a relist.
+    await source(server, "delete-unseen", Number(gone.name.split("-").pop()), CONFIGMAPS);
+    await (await until("the gone ConfigMap's row", () => rowByName(page, gone.name))).click({button: "right"});
+    await page.getByRole("menuitem", {name: "Copy YAML"}).click();
+    const toast = page.getByText(`Failed to load ${gone.name}:`);
+    await toast.waitFor({timeout: 10_000});
+    const text = await toast.innerText();
+    assert(text.includes(`configmaps "${gone.name}" not found`), `toast: ${text}`);
+    assert(!text.includes("ConnectError") && !text.includes("["), `toast: ${text}`);
+  });
 }
 
 // The new list's keyboard and row menu (A1): the Delete key reaches the bulk
