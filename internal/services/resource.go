@@ -111,6 +111,13 @@ func (s *ResourceService) GetResource(contextName, gvr, namespace, name string) 
 	return s.engine.Get(s.ctx, contextName, gvr, namespace, name)
 }
 
+// GetResourceRaw is the object as the API server has it, with no enricher or
+// plugin fields: what an editor shows and a full replace sends back.
+func (s *ResourceService) GetResourceRaw(contextName, gvr, namespace, name string) (map[string]any, error) {
+	namespace = s.sanitizeNamespace(gvr, namespace)
+	return s.engine.GetRaw(s.ctx, contextName, gvr, namespace, name)
+}
+
 func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name string) error {
 	namespace = s.sanitizeNamespace(gvr, namespace)
 	return s.engine.Delete(s.ctx, contextName, gvr, namespace, name)
@@ -181,6 +188,10 @@ func (s *ResourceService) CreateResource(contextName, gvr, namespace string, obj
 
 func (s *ResourceService) UpdateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	return s.engine.Update(s.ctx, contextName, gvr, namespace, obj)
+}
+
+func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	return s.engine.UpdateRaw(s.ctx, contextName, gvr, namespace, obj)
 }
 
 func (s *ResourceService) ForceDeleteResource(contextName, gvr, namespace, name string) error {
