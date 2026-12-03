@@ -754,7 +754,9 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "App Version", Expr: "status.appVersion", RenderType: RenderText},
 			{Label: "Last Deployed", Expr: "status.lastDeployedDisplay", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"helm-overview", "helm-values", "helm-manifest", "helm-history", "helm-notes", "helm-resources", "helm-hooks"},
+		// The helm-* panels (values, manifest, history, ...) are not built
+		// yet; panels without a component render nothing.
+		DetailPanels: []string{"overview"},
 	},
 }
 
