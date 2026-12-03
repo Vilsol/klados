@@ -14,6 +14,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   SwitchNamespace: vi.fn(),
   GetActiveNamespace: vi.fn().mockResolvedValue(""),
   GetStatus: vi.fn(),
+  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: [], shadowed: []}),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
   SetReadOnly: vi.fn().mockResolvedValue(undefined),
@@ -42,6 +43,7 @@ import {
   Activate,
   Deactivate,
   ListNamespaces,
+  ListKubeconfigIssues,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice";
 import {SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice";
 import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice";
@@ -107,6 +109,19 @@ describe("clusterStore", () => {
     expect(clusterStore.contexts).toHaveLength(2);
     expect(clusterStore.connectionStatus.ctx1).toBe("connected");
     expect(clusterStore.connectionStatus.ctx2).toBe("disconnected");
+  });
+
+  it("loadContexts fetches kubeconfig problems", async () => {
+    const issues = {
+      errors: [{path: "/kube/bad.yaml", error: "/kube/bad.yaml: not a valid kubeconfig"}],
+      shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
+    };
+    mockedListContexts.mockResolvedValue([] as never);
+    vi.mocked(ListKubeconfigIssues).mockResolvedValueOnce(issues as never);
+
+    await clusterStore.loadContexts();
+
+    await vi.waitFor(() => expect(clusterStore.kubeconfigIssues).toEqual(issues));
   });
 
   it("connect updates status without auto-setting active context", async () => {

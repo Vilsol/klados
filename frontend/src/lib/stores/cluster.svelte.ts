@@ -10,6 +10,7 @@ import {
   DeleteNamespace,
   SwitchNamespace,
   GetActiveNamespace,
+  ListKubeconfigIssues,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
 import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -36,6 +37,12 @@ export interface PermissionSet {
   inferred: boolean;
 }
 
+// Mirrors cluster.KubeconfigIssues (internal/cluster/kubeconfig_sources.go).
+export interface KubeconfigIssues {
+  errors: Array<{path: string; context?: string; error: string}>;
+  shadowed: Array<{name: string; sourcePath: string; hiddenBy: string}>;
+}
+
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
 
 const statusToString: Record<number, ConnectionStatusType> = {
@@ -56,6 +63,7 @@ class ClusterStore {
   permissions = $state<Record<string, PermissionSet>>({});
   isReadOnly = $state<boolean>(false);
   kindGVRMap = $state<Map<string, string>>(new Map());
+  kubeconfigIssues = $state<KubeconfigIssues>({errors: [], shadowed: []});
 
   private statusUnsubs: Array<() => void> = [];
   private metaUnsubs: Array<() => void> = [];
@@ -142,12 +150,21 @@ class ClusterStore {
     return this.selectedNamespaces[ctxName] ?? [];
   }
 
+  async loadKubeconfigIssues() {
+    try {
+      this.kubeconfigIssues = (await ListKubeconfigIssues()) ?? {errors: [], shadowed: []};
+    } catch (e) {
+      log.warn("ListKubeconfigIssues failed", {error: String(e)});
+    }
+  }
+
   async loadContexts() {
     if (!this.kubeconfigsUnsub) {
       this.kubeconfigsUnsub = Events.On("kubeconfigs:updated", () => {
         this.loadContexts();
       });
     }
+    void this.loadKubeconfigIssues();
     try {
       const result = await ListContexts();
       this.contexts = result ?? [];
