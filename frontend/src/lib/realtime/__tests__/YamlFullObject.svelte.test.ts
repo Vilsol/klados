@@ -1,9 +1,10 @@
 // Every YAML view, edit and copy on the new engine works on the object read
-// with GetResource, never on the cache's copy: the cache blanks Secret values
+// with GetResourceRaw, never on the cache's copy: the cache blanks Secret values
 // and ConfigMap binaryData and drops last-applied-configuration, and a save
 // is a full replace (PUT), so an edit of the cached copy would write the
 // blanks back to the cluster.
 
+import {Code, ConnectError} from "@connectrpc/connect";
 import {EditorView} from "@codemirror/view";
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {Events} from "@wailsio/runtime";
@@ -17,7 +18,9 @@ import {ScriptedView} from "./scripted-view";
 
 const api = vi.hoisted(() => ({
   GetResource: vi.fn(),
+  GetResourceRaw: vi.fn(),
   UpdateResource: vi.fn(),
+  UpdateResourceRaw: vi.fn(),
   DeleteResource: vi.fn(),
   GetEvents: vi.fn().mockResolvedValue([]),
   StartWatch: vi.fn(),
@@ -104,6 +107,7 @@ const clients: RealtimeClient[] = [];
 beforeEach(() => {
   experiments.newListEngine = true;
   api.UpdateResource.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
+  api.UpdateResourceRaw.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
 });
 afterEach(() => {
   for (const c of clients.splice(0)) {
@@ -189,7 +193,7 @@ async function settle() {
   }
 }
 
-/** Edits the label app=web to app=web2 in the YAML tab under root and saves; returns what UpdateResource was sent. */
+/** Edits the label app=web to app=web2 in the YAML tab under root and saves; returns what UpdateResourceRaw was sent. */
 async function editLabelAndSave(root: HTMLElement): Promise<Record<string, unknown>> {
   await waitFor(() => expect(root.querySelector(".cm-editor")).not.toBeNull());
   await fireEvent.click(within(root, "Edit"));
@@ -199,8 +203,8 @@ async function editLabelAndSave(root: HTMLElement): Promise<Record<string, unkno
   const from = text.indexOf("app: web");
   view.dispatch({changes: {from, to: from + "app: web".length, insert: "app: web2"}});
   await fireEvent.click(within(root, "Save"));
-  await waitFor(() => expect(api.UpdateResource).toHaveBeenCalled());
-  return api.UpdateResource.mock.calls.at(-1)?.[3] as Record<string, unknown>;
+  await waitFor(() => expect(api.UpdateResourceRaw).toHaveBeenCalled());
+  return api.UpdateResourceRaw.mock.calls.at(-1)?.[3] as Record<string, unknown>;
 }
 
 function within(root: HTMLElement, name: string): HTMLElement {
@@ -269,7 +273,7 @@ async function rightClickMenu(container: HTMLElement, uid: string, item: string)
 
 describe("YAML on the new engine edits the object read from the API server", () => {
   it("drawer: editing a label of a Secret keeps its values and last-applied", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, container} = await mountSecretList();
     const row = container.querySelector<HTMLElement>('[data-uid="s1"]');
     if (!row) {
@@ -287,17 +291,17 @@ describe("YAML on the new engine edits the object read from the API server", () 
       throw new Error("no drawer");
     }
     expectRealSecret(await editLabelAndSave(drawer));
-    expect(api.GetResource).toHaveBeenCalledWith("kind", "core.v1.secrets", "default", "creds");
+    expect(api.GetResourceRaw).toHaveBeenCalledWith("kind", "core.v1.secrets", "default", "creds");
   });
 
   it("detail page: editing a label of a Secret keeps its values and last-applied", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {container} = await openDetailPage("core.v1.secrets", "creds", cachedSecret());
     expectRealSecret(await editLabelAndSave(container));
   });
 
   it("detail page: a ConfigMap keeps its binaryData and last-applied", async () => {
-    api.GetResource.mockResolvedValue(realConfigMap());
+    api.GetResourceRaw.mockResolvedValue(realConfigMap());
     const {container} = await openDetailPage("core.v1.configmaps", "blobs", cachedConfigMap());
     const sent = await editLabelAndSave(container);
     expect(sent.binaryData).toEqual(realConfigMap().binaryData);
@@ -305,7 +309,7 @@ describe("YAML on the new engine edits the object read from the API server", () 
   });
 
   it("View YAML from a row: the bottom panel tab edits the real Secret", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, view, container} = await mountSecretList();
     const fetches = new FetchResponder(session, view);
     await rightClickMenu(container, "s1", "View YAML");
@@ -320,7 +324,7 @@ describe("YAML on the new engine edits the object read from the API server", () 
   });
 
   it("pop-out YAML tab: edits the real Secret, whatever object the tab carried", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {container} = render(PanelWindow, {panelId: "p1"});
     await tick();
     const call = vi.mocked(Events.On).mock.calls.find((c) => c[0] === "panel:init:p1");
@@ -334,7 +338,7 @@ describe("YAML on the new engine edits the object read from the API server", () 
   });
 
   it("Copy YAML from a row copies the real Secret", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {value: {writeText}, configurable: true});
     const {session, view, container} = await mountSecretList();
@@ -350,7 +354,7 @@ describe("YAML on the new engine edits the object read from the API server", () 
   });
 
   it("drawer overview: editing labels keeps a Secret's values and last-applied", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, container} = await mountSecretList();
     const row = container.querySelector<HTMLElement>('[data-uid="s1"]');
     if (!row) {
@@ -384,7 +388,7 @@ function secretAt(base: Obj, rv: string, app: string): Obj {
 describe("the YAML tab's read", () => {
   it("shows a loading state, then the error with Retry, and never the cached copy", async () => {
     let fail: (e: Error) => void = () => undefined;
-    api.GetResource.mockImplementationOnce(
+    api.GetResourceRaw.mockImplementationOnce(
       () =>
         new Promise((_, reject) => {
           fail = reject;
@@ -399,40 +403,119 @@ describe("the YAML tab's read", () => {
     expect(container.querySelector("[data-yaml-error]")?.textContent).toContain("forbidden");
     expect(container.querySelector(".cm-editor")).toBeNull();
 
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     await fireEvent.click(within(container, "Retry"));
     await settle();
     expectRealSecret(await editLabelAndSave(container));
   });
 
   it("follows newer versions while not editing, and keeps the user's text and base while editing", async () => {
-    api.GetResource.mockResolvedValue(realSecret());
+    api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, container} = await openDetailPage("core.v1.secrets", "creds", cachedSecret());
     await waitFor(() => expect(editorView(container).state.doc.toString()).toContain("app: web"));
     const watch = lastWatch(session);
 
-    api.GetResource.mockResolvedValue(secretAt(realSecret(), "8", "v8"));
+    api.GetResourceRaw.mockResolvedValue(secretAt(realSecret(), "8", "v8"));
     sendObject(session, watch, {object: secretAt(cachedSecret(), "8", "v8"), version: 2n, fidelity: ObjectFidelity.FULL, redactedFields: ["data", "stringData"]});
     await settle();
     await waitFor(() => expect(editorView(container).state.doc.toString()).toContain("app: v8"));
     expect(editorView(container).state.doc.toString()).toContain(btoa("hunter2"));
-    expect(api.GetResource).toHaveBeenCalledTimes(2);
+    expect(api.GetResourceRaw).toHaveBeenCalledTimes(2);
 
     await fireEvent.click(within(container, "Edit"));
     const view = editorView(container);
     const from = view.state.doc.toString().indexOf("app: v8");
     view.dispatch({changes: {from, to: from + "app: v8".length, insert: "app: mine"}});
-    api.GetResource.mockResolvedValue(secretAt(realSecret(), "9", "v9"));
+    api.GetResourceRaw.mockResolvedValue(secretAt(realSecret(), "9", "v9"));
     sendObject(session, watch, {object: secretAt(cachedSecret(), "9", "v9"), version: 3n, fidelity: ObjectFidelity.FULL, redactedFields: ["data", "stringData"]});
     await settle();
     expect(editorView(container).state.doc.toString()).toContain("app: mine");
 
     // The text keeps the version it was edited from: the API server answers 409 and the editor's conflict handling takes over.
     await fireEvent.click(within(container, "Save"));
-    await waitFor(() => expect(api.UpdateResource).toHaveBeenCalled());
-    const sent = api.UpdateResource.mock.calls.at(-1)?.[3] as {metadata: {resourceVersion: string; labels: Record<string, string>}; data: unknown};
+    await waitFor(() => expect(api.UpdateResourceRaw).toHaveBeenCalled());
+    const sent = api.UpdateResourceRaw.mock.calls.at(-1)?.[3] as {metadata: {resourceVersion: string; labels: Record<string, string>}; data: unknown};
     expect(sent.metadata.resourceVersion).toBe("8");
     expect(sent.metadata.labels).toEqual({app: "mine"});
     expect(sent.data).toEqual(realSecret().data);
+  });
+});
+
+const CONFLICT =
+  'updating core.v1.secrets/creds: Operation cannot be fulfilled on secrets "creds": the object has been modified; please apply your changes to the latest version and try again';
+
+describe("the YAML tab works on the stored object only", () => {
+  // What GetResource answers: klados' enrichers add fields the API server never stored.
+  function enriched(o: Obj): Obj {
+    return {...o, status: {dataKeysCount: 1, readyDisplay: "1/1"}};
+  }
+
+  it("shows and saves no enricher or plugin field", async () => {
+    api.GetResource.mockResolvedValue(enriched(realConfigMap()));
+    api.GetResourceRaw.mockResolvedValue(realConfigMap());
+    const {container} = await openDetailPage("core.v1.configmaps", "blobs", cachedConfigMap());
+    await waitFor(() => expect(editorView(container).state.doc.toString()).toContain("binaryData"));
+    expect(editorView(container).state.doc.toString()).not.toContain("status");
+
+    const sent = await editLabelAndSave(container);
+    expect(sent).toEqual({...realConfigMap(), metadata: {...realConfigMap().metadata, labels: {app: "web2"}}});
+    expect(api.UpdateResource).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(container, "Edit")).toBeTruthy());
+    expect(editorView(container).state.doc.toString()).not.toContain("status");
+  });
+
+  it("Copy YAML from a row copies no enricher or plugin field", async () => {
+    api.GetResource.mockResolvedValue(enriched(realSecret()));
+    api.GetResourceRaw.mockResolvedValue(realSecret());
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {value: {writeText}, configurable: true});
+    const {session, view, container} = await mountSecretList();
+    const fetches = new FetchResponder(session, view);
+    await rightClickMenu(container, "s1", "Copy YAML");
+    await settle();
+    await session.waitFor("fetchObjects").catch(() => undefined);
+    fetches.answer(new Map([["s1", {obj: cachedSecret(), version: 1n, fidelity: ObjectFidelity.FULL}]]));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    // Copy leaves managedFields out (lib/utils/yamlClipboard.ts) and adds nothing.
+    const {managedFields: _, ...metadata} = realSecret().metadata as Record<string, unknown>;
+    expect(parse(String(writeText.mock.calls[0]?.[0]))).toEqual({...realSecret(), metadata});
+  });
+});
+
+describe("a conflict on the new engine", () => {
+  it("says what changed, keeps the user's text, and saves again against the new resourceVersion", async () => {
+    api.GetResourceRaw.mockResolvedValue(realSecret());
+    const {session, container} = await openDetailPage("core.v1.secrets", "creds", cachedSecret());
+    await waitFor(() => expect(editorView(container).state.doc.toString()).toContain("app: web"));
+
+    await fireEvent.click(within(container, "Edit"));
+    const view = editorView(container);
+    const from = view.state.doc.toString().indexOf("app: web");
+    view.dispatch({changes: {from, to: from + "app: web".length, insert: "app: mine"}});
+
+    // Someone else's write arrives while editing; the text stays on version 7.
+    const v8 = secretAt(realSecret(), "8", "theirs");
+    api.GetResourceRaw.mockResolvedValue(v8);
+    sendObject(session, lastWatch(session), {object: secretAt(cachedSecret(), "8", "theirs"), version: 2n, fidelity: ObjectFidelity.FULL, redactedFields: ["data", "stringData"]});
+    await settle();
+
+    api.UpdateResourceRaw.mockRejectedValueOnce(new ConnectError(CONFLICT, Code.Aborted));
+    await fireEvent.click(within(container, "Save"));
+    await waitFor(() => expect(within(container, "Refresh")).toBeTruthy());
+    expect(container.textContent).toContain("resourceVersion 7 → 8. Changed: metadata.");
+    expect(editorView(container).state.doc.toString()).toContain("app: mine");
+
+    await fireEvent.click(within(container, "Refresh"));
+    await waitFor(() => expect((parse(editorView(container).state.doc.toString()) as Obj).metadata?.resourceVersion).toBe("8"));
+    expect(editorView(container).state.doc.toString()).toContain("app: mine");
+
+    await fireEvent.click(await screen.findByText("Apply"));
+    await waitFor(() => expect(api.UpdateResourceRaw).toHaveBeenCalledTimes(2));
+    const [, , , sent, base] = api.UpdateResourceRaw.mock.calls[1] as [string, string, string, Obj, Obj];
+    expect(sent.metadata?.resourceVersion).toBe("8");
+    expect(sent.metadata?.labels).toEqual({app: "mine"});
+    expect(sent.data).toEqual(realSecret().data);
+    expect(base).toEqual(v8);
+    await waitFor(() => expect(within(container, "Edit")).toBeTruthy());
   });
 });

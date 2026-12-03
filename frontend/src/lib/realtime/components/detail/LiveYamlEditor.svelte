@@ -1,16 +1,18 @@
 <script lang="ts">
   // The YAML tab on the new engine (drawer, detail page, bottom panel, pop-out).
-  // It shows, edits, copies and saves the object read with GetResource, never
-  // the cache's copy it is handed: that one has Secret values and binaryData
-  // blanked and last-applied dropped, and a save is a full replace. The handed
-  // object only says when a newer version exists; the editor ignores updates
-  // while editing, where a 409 and its Refresh stay the mechanism.
+  // It shows, edits, copies and saves the object read with GetResourceRaw,
+  // never the cache's copy it is handed (Secret values and binaryData blanked,
+  // last-applied dropped) nor GetResource's (klados' computed fields injected):
+  // a save is a full replace. The handed object only says when a newer version
+  // exists; the editor ignores updates while editing, where a conflict and its
+  // Refresh stay the mechanism.
   import {untrack} from "svelte";
   import {YAMLEditor} from "@klados/ui";
-  import {GetResource, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {GetResourceRaw, UpdateResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
+  import {isConflict} from "$lib/transport/errors";
   import {unwrapError} from "$lib/utils/async";
   import {exportText} from "$lib/utils/download";
 
@@ -39,7 +41,7 @@
     }
     reading = true;
     try {
-      const got = (await GetResource(ctxName, gvr, namespace, name)) as Obj | null;
+      const got = (await GetResourceRaw(ctxName, gvr, namespace, name)) as Obj | null;
       if (got) {
         full = got;
         failure = undefined;
@@ -69,7 +71,7 @@
   });
 
   async function save(c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) {
-    const result = (await UpdateResource(c, g, ns, parsed, base)) as Obj | null;
+    const result = (await UpdateResourceRaw(c, g, ns, parsed, base)) as Obj | null;
     if (result) {
       full = result;
     }
@@ -93,7 +95,8 @@
         {name}
         {kind}
         onSave={save}
-        onGetResource={(c: string, g: string, ns: string, n: string) => GetResource(c, g, ns, n)}
+        onGetResource={(c: string, g: string, ns: string, n: string) => GetResourceRaw(c, g, ns, n)}
+        {isConflict}
         onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
