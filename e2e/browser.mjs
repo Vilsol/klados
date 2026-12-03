@@ -1916,4 +1916,30 @@ async function helmChecks(browser) {
     await page.context().close();
     await server.stop();
   }
+
+  // The old engine keeps its own Helm path (virtual backend and watch) until
+  // it is deleted.
+  const state = join(root, "state-helm-classic");
+  writeConfig(state, {experimental: {newListEngine: false}});
+  const classic = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`, state});
+  const oldPage = await newPage(browser, classic);
+  try {
+    await check("the old engine lists Helm releases with their status, revision and chart", async () => {
+      await openList(oldPage, "helm.v1.releases");
+      await oldPage.waitForSelector(ENGINE.classic, {timeout: 60_000});
+      const failed = names.find((n) => want[n].status === "failed");
+      const expect = [...names, "Failed", `rev ${want[failed].version}`, chart(failed, want[failed].version)];
+      await until(`the old list shows ${expect}`, async () => {
+        const text = await oldPage.evaluate(() => document.body.innerText);
+        const missing = expect.filter((e) => !text.includes(e));
+        if (missing.length > 0) {
+          throw new Error(`missing ${missing}`);
+        }
+        return true;
+      }, 30_000);
+    });
+  } finally {
+    await oldPage.context().close();
+    await classic.stop();
+  }
 }
