@@ -12,18 +12,22 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// VirtualGVR is the synthetic GVR for Helm releases. The "helm" pseudo-group
-// distinguishes it from any real cluster resource; the dot-separated form
-// matches the klados ParseGVR convention.
-const VirtualGVR = "helm.klados.io.v1.releases"
-
-// VirtualAPIVersion is the synthetic apiVersion stamped on virtual unstructured
-// release objects.
-const VirtualAPIVersion = "helm.klados.io/v1"
-
-// VirtualKind is the synthetic kind stamped on virtual unstructured release
-// objects.
-const VirtualKind = "Release"
+// The one name of the Helm releases kind, which no API server serves: the
+// built-in descriptor, its enricher, the realtime virtual resource and Source,
+// the classic engine's virtual backend and watch, and the frontend (which
+// opens the descriptor's GVR) all use it. The "helm" pseudo-group has no dot,
+// so no CRD can claim it.
+const (
+	VirtualGroup    = "helm"
+	VirtualVersion  = "v1"
+	VirtualResource = "releases"
+	// VirtualGVR in the klados dot-separated form (ParseGVR).
+	VirtualGVR = VirtualGroup + "." + VirtualVersion + "." + VirtualResource
+	// VirtualAPIVersion and VirtualKind are stamped on the virtual release
+	// objects.
+	VirtualAPIVersion = VirtualGroup + "/" + VirtualVersion
+	VirtualKind       = "HelmRelease"
+)
 
 // VirtualEvent is a synthesized watch event for a Helm release.
 type VirtualEvent struct {

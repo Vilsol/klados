@@ -21,10 +21,6 @@ import (
 	"github.com/Vilsol/klados/internal/watcher"
 )
 
-// HelmGVR is the synthetic GVR string used everywhere klados refers to Helm
-// releases. Must match the descriptor registered in resource.builtin.go.
-const HelmGVR = "helm.v1.releases"
-
 // HelmService exposes Helm verbs and lazy detail-tab fetches over Wails RPC.
 // It owns the Helm backend, actions wrapper, and per-release SAR-gated calls.
 type HelmService struct {
@@ -81,10 +77,10 @@ func (s *HelmService) Startup(ctx context.Context) error {
 	s.watchMgr = s.resourceSvc.WatchMgr()
 
 	if s.engine != nil {
-		s.engine.RegisterVirtual(HelmGVR, s.backend)
+		s.engine.RegisterVirtual(helm.VirtualGVR, s.backend)
 	}
 	if s.watchMgr != nil {
-		s.watchMgr.RegisterVirtual(HelmGVR, s.watchSrc)
+		s.watchMgr.RegisterVirtual(helm.VirtualGVR, s.watchSrc)
 	}
 	return nil
 }
@@ -136,7 +132,7 @@ func (s *HelmService) OnClusterConnected(ctx context.Context, contextName string
 	s.available[contextName] = hasReleases
 	s.mu.Unlock()
 	if s.descReg != nil {
-		s.descReg.SetAvailable(HelmGVR, true)
+		s.descReg.SetAvailable(helm.VirtualGVR, true)
 	}
 }
 

@@ -734,7 +734,7 @@ var builtinDescriptors = []*Descriptor{
 		Actions:      []Action{{Name: "delete", Label: "Delete"}},
 	},
 	{
-		Group: "helm", Version: "v1", Resource: "releases", Kind: "HelmRelease",
+		Group: helm.VirtualGroup, Version: helm.VirtualVersion, Resource: helm.VirtualResource, Kind: helm.VirtualKind,
 		IsVirtual:  true,
 		GroupLabel: "Helm",
 		Columns: []Column{
@@ -830,7 +830,7 @@ func RegisterBuiltin(reg *Registry, enricherReg *EnricherRegistry, drainSvc enri
 	enricherReg.Register("admissionregistration.k8s.io.v1.mutatingwebhookconfigurations", webhookEnricher)
 	enricherReg.Register("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", webhookEnricher)
 	enricherReg.Register("scheduling.k8s.io.v1.priorityclasses", &enrichers.PriorityClassEnricher{})
-	enricherReg.Register("helm.v1.releases", &helm.Enricher{})
+	enricherReg.Register(helm.VirtualGVR, &helm.Enricher{})
 
 	return nil
 }
