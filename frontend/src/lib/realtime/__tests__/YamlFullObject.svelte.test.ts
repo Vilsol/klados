@@ -480,6 +480,16 @@ describe("the YAML tab works on the stored object only", () => {
     const {managedFields: _, ...metadata} = realSecret().metadata as Record<string, unknown>;
     expect(parse(String(writeText.mock.calls[0]?.[0]))).toEqual({...realSecret(), metadata});
   });
+
+  it("Copy YAML of an object gone at the source toasts the server's message", async () => {
+    const {notificationStore} = await import("$lib/stores/notification.svelte");
+    const gone = 'getting core.v1.secrets/creds: secrets "creds" not found';
+    api.GetResourceRaw.mockRejectedValue(new ConnectError(gone, Code.NotFound));
+    const {container} = await mountSecretList();
+    await rightClickMenu(container, "s1", "Copy YAML");
+    await waitFor(() => expect(notificationStore.notifications.map((n) => n.message)).toContain(`Failed to load creds: ${gone}`));
+    notificationStore.notifications = [];
+  });
 });
 
 describe("a conflict on the new engine", () => {
