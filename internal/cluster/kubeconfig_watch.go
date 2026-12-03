@@ -2,41 +2,17 @@ package cluster
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/fsnotify/fsnotify"
 	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // kubeconfigDebounce coalesces the write bursts most tools produce when
 // rewriting kubeconfigs (truncate+write, atomic rename). Var for tests.
 var kubeconfigDebounce = 500 * time.Millisecond
-
-// contextCredHash hashes everything that affects how we connect to the named
-// context: the context entry, its cluster (server, CA), and its user (certs,
-// tokens, exec config). Changes here mean live connections hold stale creds.
-func contextCredHash(cfg *clientcmdapi.Config, name string) string {
-	kctx, ok := cfg.Contexts[name]
-	if !ok {
-		return ""
-	}
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	_ = enc.Encode(kctx)
-	if c, ok := cfg.Clusters[kctx.Cluster]; ok {
-		_ = enc.Encode(c)
-	}
-	if u, ok := cfg.AuthInfos[kctx.AuthInfo]; ok {
-		_ = enc.Encode(u)
-	}
-	return fmt.Sprintf("%x", h.Sum(nil))
-}
 
 // WatchKubeconfigs watches every kubeconfig source (default precedence paths,
 // current extra paths, and importsDir for klados-managed imports) and reloads
@@ -113,36 +89,7 @@ func (m *Manager) reloadAfterFileChange(extras []string, onChanged func([]string
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
 
-	m.mu.RLock()
-	old := m.rawConfig
-	m.mu.RUnlock()
-	oldHashes := map[string]string{}
-	if old != nil {
-		for name := range old.Contexts {
-			oldHashes[name] = contextCredHash(old, name)
-		}
-	}
-
-	if err := m.LoadKubeconfigs(extras); err != nil {
-		slox.Warn(m.ctx, "kubeconfig reload after file change failed", "error", err)
-		return
-	}
-
-	m.mu.RLock()
-	cur := m.rawConfig
-	m.mu.RUnlock()
-	var changed []string
-	for name := range cur.Contexts {
-		if contextCredHash(cur, name) != oldHashes[name] {
-			changed = append(changed, name)
-		}
-	}
-	for name := range oldHashes {
-		if _, ok := cur.Contexts[name]; !ok {
-			changed = append(changed, name)
-		}
-	}
-
+	changed := m.reloadLocked(extras)
 	m.emitEvent("kubeconfigs:updated", m.ListContexts())
 	if len(changed) > 0 {
 		slox.Info(m.ctx, "kubeconfig files changed on disk", "changedContexts", changed)
@@ -150,4 +97,55 @@ func (m *Manager) reloadAfterFileChange(extras []string, onChanged func([]string
 			onChanged(changed)
 		}
 	}
+}
+
+// ReloadKubeconfigs loads the kubeconfigs again. A connected context that can
+// no longer use what it connected with is disconnected: it is gone, cannot
+// resolve its cluster or user any more (a borrowed definition was removed or
+// became ambiguous), or now takes its context, cluster or user from another
+// file (another cluster under the same name). It returns the contexts whose
+// definitions changed in their same files, which a caller reconnects to pick
+// up new credentials.
+func (m *Manager) ReloadKubeconfigs(extras []string) []string {
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+	return m.reloadLocked(extras)
+}
+
+func (m *Manager) reloadLocked(extras []string) []string {
+	m.mu.RLock()
+	old := m.entries
+	m.mu.RUnlock()
+
+	_ = m.LoadKubeconfigs(extras)
+
+	m.mu.RLock()
+	cur := m.entries
+	m.mu.RUnlock()
+	var changed []string
+	for name, prev := range old {
+		e, ok := cur[name]
+		var reason string
+		switch {
+		case !ok:
+			reason = "no longer defined"
+		case e.invalid != "":
+			reason = e.invalid
+		case !e.sameFiles(prev):
+			reason = "now defined by another file"
+		case e.hash() != prev.hash():
+			changed = append(changed, name)
+			continue
+		default:
+			continue
+		}
+		if _, err := m.GetConnection(name); err != nil {
+			continue
+		}
+		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", name, "reason", reason)
+		if err := m.Disconnect(name); err != nil {
+			slox.Warn(m.ctx, "disconnecting context after kubeconfig change failed", "context", name, "error", err)
+		}
+	}
+	return changed
 }

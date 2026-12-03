@@ -404,6 +404,22 @@ export class KubeContext {
              */
             this["isDefault"] = false;
         }
+        if (!("clusterSourcePath" in $$source)) {
+            /**
+             * Set when the cluster is defined in another file than the context.
+             * @member
+             * @type {string}
+             */
+            this["clusterSourcePath"] = "";
+        }
+        if (!("userSourcePath" in $$source)) {
+            /**
+             * Set when the user is defined in another file than the context.
+             * @member
+             * @type {string}
+             */
+            this["userSourcePath"] = "";
+        }
 
         Object.assign(this, $$source);
     }

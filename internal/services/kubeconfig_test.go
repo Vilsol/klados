@@ -1,0 +1,261 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/session"
+)
+
+func writeFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	testza.AssertNoError(t, os.WriteFile(p, []byte(content), 0o600))
+	return p
+}
+
+func TestAddKubeconfigPath_RejectsUnusableFileWithoutPersisting(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name    string
+		path    string
+		message string
+	}{
+		{"missing", filepath.Join(dir, "missing.yaml"), "no such file"},
+		{"malformed", writeFile(t, dir, "bad.yaml", "apiVersion: v1\nclusters: [::: oops\n"), "not a valid kubeconfig"},
+		{"empty", writeFile(t, dir, "empty.yaml", "apiVersion: v1\nkind: Config\n"), "defines no contexts, clusters or users"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, cfg := setupClusterServiceWithConfig(t)
+			_, err := svc.AddKubeconfigPath(tc.path)
+			_, invalid := errors.AsType[*InvalidKubeconfigError](err)
+			testza.AssertTrue(t, invalid)
+			testza.AssertContains(t, err.Error(), tc.message)
+			cfg.Read(func(c *config.Config) {
+				testza.AssertFalse(t, slices.Contains(c.KubeconfigPaths, tc.path))
+			})
+		})
+	}
+}
+
+func TestAddKubeconfigPath_AcceptsUsersOnlyFile(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	users := writeFile(t, t.TempDir(), "users.yaml", "apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user: {token: tok}\n")
+	_, err := svc.AddKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+	cfg.Read(func(c *config.Config) { testza.AssertTrue(t, slices.Contains(c.KubeconfigPaths, users)) })
+}
+
+func TestListKubeconfigIssues_BrokenFileDoesNotHideOthers(t *testing.T) {
+	svc, _ := setupClusterServiceWithConfig(t)
+	second := writeSecondKubeconfig(t)
+	_, err := svc.AddKubeconfigPath(second)
+	testza.AssertNoError(t, err)
+
+	// The file breaks on disk after it was added.
+	testza.AssertNoError(t, os.WriteFile(second, []byte("apiVersion: v1\nclusters: [::: oops\n"), 0o600))
+	third := writeFile(t, t.TempDir(), "third.yaml", importableKubeconfig("third-context", "third", "https://third.invalid:6443"))
+	contexts, err := svc.AddKubeconfigPath(third)
+	testza.AssertNoError(t, err)
+
+	names := map[string]bool{}
+	for _, kc := range contexts {
+		names[kc.Name] = true
+	}
+	testza.AssertTrue(t, names["test-context"])
+	testza.AssertTrue(t, names["third-context"])
+	issues := svc.ListKubeconfigIssues()
+	testza.AssertLen(t, issues.Errors, 1)
+	testza.AssertEqual(t, second, issues.Errors[0].Path)
+}
+
+func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, names ...string) {
+	t.Helper()
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.Clusters = map[string]*config.ClusterPrefs{}
+		c.Metrics = map[string]*config.MetricsConfig{}
+		c.PortForwards = map[string][]config.SavedPortForward{}
+		for _, n := range names {
+			c.Clusters[n] = &config.ClusterPrefs{}
+			c.Metrics[n] = &config.MetricsConfig{PrometheusURL: "http://prom.invalid"}
+			c.PortForwards[n] = []config.SavedPortForward{{ID: n + "-fwd"}}
+		}
+	}))
+	svc.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = slices.Clone(names)
+		s.ActiveNamespaces = map[string]string{}
+		for _, n := range names {
+			s.ActiveNamespaces[n] = "ns"
+		}
+	})
+}
+
+func hasContextState(svc *ClusterService, cfg *config.Config, name string) (prefs, inSession bool) {
+	cfg.Read(func(c *config.Config) {
+		_, a := c.Clusters[name]
+		_, b := c.Metrics[name]
+		_, d := c.PortForwards[name]
+		prefs = a || b || d
+	})
+	svc.session.Read(func(s *session.Session) {
+		_, ns := s.ActiveNamespaces[name]
+		inSession = ns || slices.Contains(s.ConnectedClusters, name)
+	})
+	return prefs, inSession
+}
+
+func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	second := writeSecondKubeconfig(t)
+	_, err := svc.AddKubeconfigPath(second)
+	testza.AssertNoError(t, err)
+	// offline-context comes from no loaded file right now (a file on an
+	// unmounted disk, a deleted import): its state stays.
+	seedContextState(t, svc, cfg, "test-context", "second-context", "offline-context")
+	svc.session.Update(func(s *session.Session) { s.LastActiveContext = "second-context" })
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "second-context"))
+
+	_, err = svc.RemoveKubeconfigPath(second)
+	testza.AssertNoError(t, err)
+
+	prefs, sess := hasContextState(svc, cfg, "second-context")
+	testza.AssertFalse(t, prefs)
+	testza.AssertFalse(t, sess)
+	svc.session.Read(func(s *session.Session) { testza.AssertEqual(t, "", s.LastActiveContext) })
+	_, err = svc.manager().GetConnection("second-context")
+	testza.AssertNotNil(t, err, "a context of the removed file is disconnected")
+
+	for _, keep := range []string{"test-context", "offline-context"} {
+		prefs, sess := hasContextState(svc, cfg, keep)
+		testza.AssertTrue(t, prefs, keep)
+		testza.AssertTrue(t, sess, keep)
+	}
+}
+
+// Removing a file whose user another file's context borrows disconnects that
+// context and lists it with an error; its own settings stay.
+func TestRemoveKubeconfigPath_BorrowedUserFileRemoved(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	dir := t.TempDir()
+	ctxFile := writeFile(t, dir, "ctx.yaml", `apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster: {server: "https://split.invalid:6443"}
+contexts:
+- name: split
+  context: {cluster: c, user: shared-user}
+`)
+	users := writeFile(t, dir, "users.yaml", importableKubeconfigFor("users-ctx", "u", "https://u.invalid:6443", "shared-user", "tok"))
+	_, err := svc.AddKubeconfigPath(ctxFile)
+	testza.AssertNoError(t, err)
+	_, err = svc.AddKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+	seedContextState(t, svc, cfg, "split")
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "split"))
+
+	contexts, err := svc.RemoveKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+
+	_, err = svc.manager().GetConnection("split")
+	testza.AssertNotNil(t, err)
+	var listed bool
+	for _, kc := range contexts {
+		listed = listed || kc.Name == "split"
+	}
+	testza.AssertTrue(t, listed)
+	testza.AssertEqual(t, "split", svc.ListKubeconfigIssues().Errors[0].Context)
+	prefs, _ := hasContextState(svc, cfg, "split")
+	testza.AssertTrue(t, prefs)
+}
+
+func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	dir := t.TempDir()
+	a := writeFile(t, dir, "a.yaml", importableKubeconfig("shared", "c", "https://a.invalid:6443"))
+	b := writeFile(t, dir, "b.yaml", importableKubeconfig("shared", "c", "https://b.invalid:6443"))
+	_, err := svc.AddKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	_, err = svc.AddKubeconfigPath(b)
+	testza.AssertNoError(t, err)
+	seedContextState(t, svc, cfg, "shared")
+
+	_, err = svc.RemoveKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+
+	// "shared" is now file B's cluster: file A's settings must not carry over.
+	info, err := svc.GetClusterInfo("shared")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "https://b.invalid:6443", info.ServerURL)
+	prefs, sess := hasContextState(svc, cfg, "shared")
+	testza.AssertFalse(t, prefs)
+	testza.AssertFalse(t, sess)
+}
+
+func setupImports(t *testing.T) (*ClusterService, *config.Config, string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	xdg.Reload()
+	t.Cleanup(xdg.Reload)
+	svc, cfg := setupClusterServiceWithConfig(t)
+	return svc, cfg, filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
+}
+
+func TestImportKubeconfigContent_Replacement(t *testing.T) {
+	first := importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "admin", "token-a")
+	cases := []struct {
+		name     string
+		second   string
+		imports  int
+		shadowed bool
+	}{
+		{"same file again", first, 1, false},
+		{"same context, server and user, rotated token", importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "admin", "token-rotated"), 1, false},
+		{"same context name, other server", importableKubeconfigFor("prod", "default", "https://b.invalid:6443", "admin", "token-b"), 2, true},
+		{"same context name and server, other user", importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "viewer", "token-v"), 2, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, cfg, importDir := setupImports(t)
+			_, err := svc.ImportKubeconfigContent(first)
+			testza.AssertNoError(t, err)
+			_, err = svc.ImportKubeconfigContent(tc.second)
+			testza.AssertNoError(t, err)
+
+			cfg.Read(func(c *config.Config) {
+				testza.AssertEqual(t, tc.imports, countImportedPaths(c.KubeconfigPaths, importDir))
+			})
+			entries, err := os.ReadDir(importDir)
+			testza.AssertNoError(t, err)
+			testza.AssertLen(t, entries, tc.imports, "a kept import keeps its file")
+			testza.AssertEqual(t, tc.shadowed, len(svc.ListKubeconfigIssues().Shadowed) == 1)
+			if tc.shadowed {
+				// The earlier import stays visible under the name.
+				info, err := svc.GetClusterInfo("prod")
+				testza.AssertNoError(t, err)
+				testza.AssertEqual(t, "https://a.invalid:6443", info.ServerURL)
+			}
+		})
+	}
+}
+
+func TestImportKubeconfigContent_RejectsInvalid(t *testing.T) {
+	svc, cfg, importDir := setupImports(t)
+	for _, content := range []string{"clusters: [::: oops", "apiVersion: v1\nkind: Config\n"} {
+		_, err := svc.ImportKubeconfigContent(content)
+		_, invalid := errors.AsType[*InvalidKubeconfigError](err)
+		testza.AssertTrue(t, invalid)
+	}
+	cfg.Read(func(c *config.Config) {
+		testza.AssertEqual(t, 0, countImportedPaths(c.KubeconfigPaths, importDir))
+	})
+}

@@ -44,6 +44,7 @@ vi.mock("$lib/utils/focusedPVC", () => ({
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   ListContexts: vi.fn().mockResolvedValue([]),
+  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: [], shadowed: []}),
   Connect: vi.fn().mockResolvedValue(undefined),
   Disconnect: vi.fn().mockResolvedValue(undefined),
   ListNamespaces: vi.fn().mockResolvedValue([]),

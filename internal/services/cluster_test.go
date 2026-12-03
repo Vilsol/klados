@@ -222,14 +222,34 @@ func TestRemoveKubeconfigPath_PrunesClusterPrefs(t *testing.T) {
 }
 
 func TestSupersedes(t *testing.T) {
-	newC := map[string]struct{}{"a": {}, "b": {}}
-	testza.AssertTrue(t, supersedes(newC, []string{"a"}))
-	testza.AssertTrue(t, supersedes(newC, []string{"a", "b"}))
-	testza.AssertFalse(t, supersedes(newC, []string{"a", "c"}))
-	testza.AssertFalse(t, supersedes(newC, []string{}))
+	a := contextIdentity{server: "https://a.invalid:6443", user: "admin"}
+	b := contextIdentity{server: "https://b.invalid:6443", user: "admin"}
+	newC := map[string]contextIdentity{"x": a, "y": a}
+	cases := []struct {
+		name     string
+		existing map[string]contextIdentity
+		want     bool
+	}{
+		{"same name, server and user", map[string]contextIdentity{"x": a}, true},
+		{"all contexts covered", map[string]contextIdentity{"x": a, "y": a}, true},
+		{"one context missing", map[string]contextIdentity{"x": a, "z": a}, false},
+		{"same name, other server", map[string]contextIdentity{"x": b}, false},
+		{"same name and server, other user", map[string]contextIdentity{"x": {server: a.server, user: "dev"}}, false},
+		{"no server", map[string]contextIdentity{"x": {user: "admin"}}, false},
+		{"empty", map[string]contextIdentity{}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testza.AssertEqual(t, tc.want, supersedes(newC, tc.existing))
+		})
+	}
 }
 
 func importableKubeconfig(ctxName, clusterName, server string) string {
+	return importableKubeconfigFor(ctxName, clusterName, server, ctxName+"-user", "tok")
+}
+
+func importableKubeconfigFor(ctxName, clusterName, server, userName, token string) string {
 	return `apiVersion: v1
 kind: Config
 clusters:
@@ -239,12 +259,12 @@ clusters:
 contexts:
 - context:
     cluster: ` + clusterName + `
-    user: ` + ctxName + `-user
+    user: ` + userName + `
   name: ` + ctxName + `
 users:
-- name: ` + ctxName + `-user
+- name: ` + userName + `
   user:
-    token: tok
+    token: ` + token + `
 `
 }
 
@@ -271,15 +291,17 @@ func TestImportKubeconfigContent_ReplacesSupersededImport(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, countImportedPaths(cfg.KubeconfigPaths, importDir))
 
-	// Re-import the same context with updated server — must replace, not duplicate.
-	v2 := importableKubeconfig("imported-ctx", "cluster-v2", "https://127.0.0.2:6443")
+	// Re-import of the same context, server and user with a rotated token
+	// (and a renamed cluster entry): replaces, does not duplicate.
+	v2 := importableKubeconfigFor("imported-ctx", "cluster-v2", "https://127.0.0.1:6443", "imported-ctx-user", "rotated")
 	_, err = svc.ImportKubeconfigContent(v2)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, countImportedPaths(cfg.KubeconfigPaths, importDir))
 
-	info, err := svc.GetClusterInfo("imported-ctx")
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "imported-ctx"))
+	conn, err := svc.manager().GetConnection("imported-ctx")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "https://127.0.0.2:6443", info.ServerURL)
+	testza.AssertTrue(t, conn.Config.BearerToken == "rotated", "the re-imported credentials are used")
 }
 
 func TestImportKubeconfigContent_ReconnectsConnectedContext(t *testing.T) {
@@ -298,13 +320,14 @@ func TestImportKubeconfigContent_ReconnectsConnectedContext(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://127.0.0.1:6443", conn.Config.Host)
 
-	v2 := importableKubeconfig("imported-ctx", "cluster-v2", "https://127.0.0.2:6443")
+	v2 := importableKubeconfigFor("imported-ctx", "cluster-v1", "https://127.0.0.1:6443", "imported-ctx-user", "rotated")
 	_, err = svc.ImportKubeconfigContent(v2)
 	testza.AssertNoError(t, err)
 
 	conn2, err := svc.manager().GetConnection("imported-ctx")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "https://127.0.0.2:6443", conn2.Config.Host)
+	testza.AssertTrue(t, conn2 != conn, "the connection was rebuilt")
+	testza.AssertTrue(t, conn2.Config.BearerToken == "rotated", "the reconnect uses the re-imported credentials")
 }
 
 func TestGetClusterInfo_Disconnected(t *testing.T) {

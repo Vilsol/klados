@@ -22,7 +22,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/client-go/util/flowcontrol"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -62,6 +61,10 @@ type KubeContext struct {
 	Provider      string           `json:"provider"`
 	SourcePath    string           `json:"sourcePath"`
 	IsDefault     bool             `json:"isDefault"`
+	// Set when the cluster or user is defined in another file than the
+	// context (a split kubeconfig).
+	ClusterSourcePath string `json:"clusterSourcePath,omitempty"`
+	UserSourcePath    string `json:"userSourcePath,omitempty"`
 }
 
 func detectProvider(clusterName, serverVersion string) string {
@@ -107,7 +110,8 @@ type Manager struct {
 	mu                  deadlock.RWMutex
 	connections         map[string]*Connection
 	contexts            []KubeContext
-	rawConfig           *clientcmdapi.Config
+	entries             map[string]*contextEntry
+	issues              KubeconfigIssues
 	emitEvent           func(string, any)
 	config              *config.Config
 	ctx                 context.Context
@@ -118,13 +122,13 @@ type Manager struct {
 	// discovery does not list are not served.
 	discoveryFailed   map[string]map[string]bool
 	discoveryInFlight map[string]bool
-	connecting          map[string]*connectCall
-	onConnect           []func(string)
-	onDisconnect        []func(string)
-	onRecovery          []func(string)
-	onInfoChange        []func(string)
-	qps                 float32
-	burst               int
+	connecting        map[string]*connectCall
+	onConnect         []func(string)
+	onDisconnect      []func(string)
+	onRecovery        []func(string)
+	onInfoChange      []func(string)
+	qps               float32
+	burst             int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
 	// separate from mu because it's held across slow reconnect callbacks.
 	reloadMu deadlock.Mutex
@@ -212,64 +216,46 @@ func (m *Manager) runHooks(hooks []func(string), contextName string) {
 	}
 }
 
-type sourceEntry struct {
-	path      string
-	isDefault bool
-}
-
+// LoadKubeconfigs loads every kubeconfig file on its own (see
+// kubeconfig_sources.go). A file that cannot be read never hides the others:
+// it is reported by Issues, like contexts hidden by an earlier file. The error
+// result is always nil and stays for callers.
 func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
-	defaultPaths := clientcmd.NewDefaultClientConfigLoadingRules().Precedence
-
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if len(extraPaths) > 0 {
-		rules.Precedence = append(rules.Precedence, extraPaths...)
+	entries, issues := loadContextEntries(m.ctx, extraPaths)
+	for _, e := range issues.Errors {
+		slox.Warn(m.ctx, "kubeconfig not usable", "path", e.Path, "context", e.Context, "error", e.Error)
 	}
-
-	cfg, err := rules.Load()
-	if err != nil {
-		return fmt.Errorf("loading kubeconfigs: %w", err)
-	}
-
-	defaultSet := make(map[string]bool, len(defaultPaths))
-	for _, p := range defaultPaths {
-		defaultSet[p] = true
-	}
-
-	sources := make(map[string]sourceEntry)
-	for _, p := range append(defaultPaths, extraPaths...) {
-		fileCfg, loadErr := clientcmd.LoadFromFile(p)
-		if loadErr != nil {
-			continue
-		}
-		isDefault := defaultSet[p]
-		for name := range fileCfg.Contexts {
-			if _, seen := sources[name]; !seen {
-				sources[name] = sourceEntry{path: p, isDefault: isDefault}
-			}
-		}
+	for _, sh := range issues.Shadowed {
+		slox.Info(m.ctx, "kubeconfig context hidden by an earlier file", "context", sh.Name, "path", sh.SourcePath, "hiddenBy", sh.HiddenBy)
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rawConfig = cfg
-	m.contexts = make([]KubeContext, 0, len(cfg.Contexts))
+	m.entries = entries
+	m.issues = issues
+	m.contexts = make([]KubeContext, 0, len(entries))
 
-	for name, ctx := range cfg.Contexts {
+	for name, e := range entries {
+		ctx := e.config.Contexts[name]
 		ns := ctx.Namespace
 		if ns == "" {
 			ns = "default"
 		}
 		kc := KubeContext{
-			Name:      name,
-			Cluster:   ctx.Cluster,
-			User:      ctx.AuthInfo,
-			Namespace: ns,
-			Status:    StatusDisconnected,
+			Name:       name,
+			Cluster:    ctx.Cluster,
+			User:       ctx.AuthInfo,
+			Namespace:  ns,
+			Status:     StatusDisconnected,
+			SourcePath: e.source,
+			IsDefault:  e.isDefault,
 		}
-		if src, ok := sources[name]; ok {
-			kc.SourcePath = src.path
-			kc.IsDefault = src.isDefault
+		if e.clusterSource != e.source {
+			kc.ClusterSourcePath = e.clusterSource
+		}
+		if e.userSource != "" && e.userSource != e.source {
+			kc.UserSourcePath = e.userSource
 		}
 		if conn, ok := m.connections[name]; ok {
 			kc.Status = conn.Status
@@ -390,9 +376,9 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 	m.mu.Lock()
 	inCluster := contextName == InClusterContextName && inClusterAvailable()
 	var rawCtx *clientcmdapi.Context
-	// rawCfg is captured under the lock so a concurrent reload (kubeconfig
-	// watch) can't swap m.rawConfig out from under us after we unlock.
-	var rawCfg *clientcmdapi.Config
+	// The entry is captured under the lock; a concurrent reload (kubeconfig
+	// watch) replaces m.entries but never mutates an entry.
+	var entry *contextEntry
 	if inCluster {
 		rawCtx = &clientcmdapi.Context{
 			Cluster:   InClusterContextName,
@@ -400,17 +386,13 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 			Namespace: inClusterNamespace(),
 		}
 	} else {
-		if m.rawConfig == nil {
-			m.mu.Unlock()
-			return nil, fmt.Errorf("kubeconfigs not loaded")
-		}
-		rawCfg = m.rawConfig
 		var ok bool
-		rawCtx, ok = rawCfg.Contexts[contextName]
+		entry, ok = m.entries[contextName]
 		if !ok {
 			m.mu.Unlock()
 			return nil, fmt.Errorf("context %q not found", contextName)
 		}
+		rawCtx = entry.config.Contexts[contextName]
 	}
 	qps, burst := m.qps, m.burst
 	m.mu.Unlock()
@@ -422,10 +404,7 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 	if inCluster {
 		restCfg, err = rest.InClusterConfig()
 	} else {
-		clientCfg := clientcmd.NewDefaultClientConfig(*rawCfg, &clientcmd.ConfigOverrides{
-			CurrentContext: contextName,
-		})
-		restCfg, err = clientCfg.ClientConfig()
+		restCfg, err = entry.restConfig(contextName)
 	}
 	if err != nil {
 		m.emitStatus(contextName, StatusError)
@@ -693,10 +672,25 @@ func (m *Manager) Disconnect(contextName string) error {
 	return nil
 }
 
-func (m *Manager) RawConfig() *clientcmdapi.Config {
+// Issues returns the kubeconfig files and contexts the last load could not
+// use, and the contexts hidden by an earlier file of the same name.
+func (m *Manager) Issues() KubeconfigIssues {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.rawConfig
+	return KubeconfigIssues{
+		Errors:   append([]SourceError{}, m.issues.Errors...),
+		Shadowed: append([]ShadowedContext{}, m.issues.Shadowed...),
+	}
+}
+
+// ServerURL is the API server the context connects to, from its own file.
+func (m *Manager) ServerURL(contextName string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if e, ok := m.entries[contextName]; ok {
+		return e.server()
+	}
+	return ""
 }
 
 func (m *Manager) GetConnection(contextName string) (*Connection, error) {

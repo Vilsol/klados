@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect/v2"
 
@@ -72,7 +73,7 @@ func (h *ClusterHandler) DeleteNamespace(ctx context.Context, req *kladosv1.Name
 func (h *ClusterHandler) AddKubeconfigPath(ctx context.Context, req *kladosv1.KubeconfigPathRequest) (*kladosv1.JsonResponse, error) {
 	contexts, err := h.svc.AddKubeconfigPath(req.GetPath())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, kubeconfigError(err)
 	}
 	return jsonResponse(contexts)
 }
@@ -80,7 +81,7 @@ func (h *ClusterHandler) AddKubeconfigPath(ctx context.Context, req *kladosv1.Ku
 func (h *ClusterHandler) ImportKubeconfigContent(ctx context.Context, req *kladosv1.ImportKubeconfigContentRequest) (*kladosv1.JsonResponse, error) {
 	contexts, err := h.svc.ImportKubeconfigContent(req.GetContent())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, kubeconfigError(err)
 	}
 	return jsonResponse(contexts)
 }
@@ -88,9 +89,23 @@ func (h *ClusterHandler) ImportKubeconfigContent(ctx context.Context, req *klado
 func (h *ClusterHandler) RemoveKubeconfigPath(ctx context.Context, req *kladosv1.KubeconfigPathRequest) (*kladosv1.JsonResponse, error) {
 	contexts, err := h.svc.RemoveKubeconfigPath(req.GetPath())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+		return nil, kubeconfigError(err)
 	}
 	return jsonResponse(contexts)
+}
+
+func (h *ClusterHandler) ListKubeconfigIssues(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.ListKubeconfigIssues())
+}
+
+// kubeconfigError marks a kubeconfig the user supplied that cannot be used as
+// InvalidArgument; the message names the file and the problem.
+func kubeconfigError(err error) error {
+	code := connect.CodeUnknown
+	if _, ok := errors.AsType[*services.InvalidKubeconfigError](err); ok {
+		code = connect.CodeInvalidArgument
+	}
+	return connect.NewError(code, err.Error()).WithCause(err)
 }
 
 func (h *ClusterHandler) GetClusterInfo(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {

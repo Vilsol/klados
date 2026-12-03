@@ -21,6 +21,7 @@ service ClusterService {
   rpc ImportKubeconfigContent(ImportKubeconfigContentRequest) returns (JsonResponse);
   rpc RemoveKubeconfigPath(KubeconfigPathRequest) returns (JsonResponse);
   rpc GetClusterInfo(ContextRequest) returns (JsonResponse);
+  rpc ListKubeconfigIssues(EmptyRequest) returns (JsonResponse);
 }
 
 message SwitchNamespaceRequest {

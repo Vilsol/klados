@@ -59,6 +59,10 @@ export function RemoveKubeconfigPath(path) {
     return cluster.removeKubeconfigPath({ path }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
+export function ListKubeconfigIssues() {
+    return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson) ?? {errors: [], shadowed: []});
+}
+
 export function GetClusterInfo(ctxName) {
     return cluster.getClusterInfo({ context: ctxName }).then((r) => fromJsonBytes(r.resultJson));
 }
