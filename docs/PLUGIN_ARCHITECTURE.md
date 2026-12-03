@@ -202,7 +202,7 @@ Default posture: **deny all**. The plugin manifest explicitly requests WASI capa
 | Capability | Default | Notes |
 |---|---|---|
 | `clock` | Denied | Not wired: wazero's default clocks apply either way |
-| `filesystem` | Denied | Mounts the plugin's install directory at `/data`. **Escapable** (audit C3); do not grant to plugins you do not trust |
+| `filesystem` | Denied | Mounts a private data directory, `$XDG_DATA_HOME/klados/plugin-data/{name}/`, read-write at `/data`. It is outside the plugins directory, so it holds neither the plugin's code nor its manifest and is not hot-reload watched. The guest cannot create symlinks or hard links there, and a path through an existing symlink is refused, so nothing outside the directory is reachable. The plugin's code, manifest and `storage.json` are never mounted. The directory survives upgrades and is removed on uninstall |
 | `network` | Denied | Not wired: there are no sockets either way. Kubernetes access goes through the host API |
 | `env` | Denied | Sets `KLADOS_PLUGIN=<name>`; no host environment is passed |
 
