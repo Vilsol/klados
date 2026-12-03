@@ -41,6 +41,7 @@ vi.mock("@klados/ui", () => ({
 }));
 
 import LogsPanel from "$lib/components/panels/LogsPanel.svelte";
+import LogsPanelHarness from "./LogsPanelHarness.svelte";
 
 // A running pod: LogsPanel gates log streaming on container readiness
 // (state.running / terminated in status), so the fixture must report status
@@ -179,5 +180,72 @@ describe("LogsPanel", () => {
     await waitFor(() => expect(mockStartLogStream).toHaveBeenCalled());
     // The error is not shown in the UI (silent failure), but starting resets
     await waitFor(() => expect(screen.queryByText("Connecting…")).toBeNull());
+  });
+});
+
+// The live detail and bottom panel hand LogsPanel a new object on every watch
+// event; only a change that makes the old stream wrong may restart it.
+describe("LogsPanel across object updates", () => {
+  function version(rv: string, over: {uid?: string; containers?: string[]; restarts?: number} = {}) {
+    const names = over.containers ?? ["app", "sidecar"];
+    return {
+      metadata: {uid: over.uid ?? "uid-1", resourceVersion: rv},
+      spec: {containers: names.map((name) => ({name}))},
+      status: {
+        conditions: [{type: "Ready", status: rv}],
+        containerStatuses: names.map((name) => ({
+          name,
+          restartCount: over.restarts ?? 0,
+          state: {running: {startedAt: "2026-01-01T00:00:00Z"}},
+        })),
+      },
+    };
+  }
+
+  beforeEach(() => {
+    mockStartLogStream.mockClear();
+    mockStopLogStream.mockClear();
+    mockStartLogStream.mockResolvedValue("stream-id-123");
+  });
+
+  async function mounted() {
+    const r = render(LogsPanelHarness, {props: {obj: version("1"), name: "mypod"}});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    return r;
+  }
+
+  it("keeps the stream for a new version of the same pod", async () => {
+    const {rerender} = await mounted();
+    await rerender({obj: version("2")});
+    await rerender({obj: version("3")});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockStartLogStream).toHaveBeenCalledOnce();
+    expect(mockStopLogStream).not.toHaveBeenCalled();
+  });
+
+  it("restarts when the container list changes", async () => {
+    const {rerender} = await mounted();
+    await rerender({obj: version("2", {containers: ["app", "sidecar", "extra"]})});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
+    expect(mockStopLogStream).toHaveBeenCalledWith("stream-id-123");
+  });
+
+  it("restarts for a recreated pod with the same name", async () => {
+    const {rerender} = await mounted();
+    await rerender({obj: version("2", {uid: "uid-2"})});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
+  });
+
+  it("restarts when the container restarts", async () => {
+    const {rerender} = await mounted();
+    await rerender({obj: version("2", {restarts: 1})});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
+  });
+
+  it("restarts for a different pod", async () => {
+    const {rerender} = await mounted();
+    await rerender({obj: version("2", {uid: "uid-9"}), name: "otherpod"});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
+    expect(mockStartLogStream.mock.calls[1][2]).toBe("otherpod");
   });
 });

@@ -18,12 +18,16 @@ type fakeDesktop struct {
 	// savePath is what the save dialog returns; "" is a cancel.
 	savePath  string
 	browseErr error
+	urls      []string
 }
 
 func (f *fakeDesktop) BrowseKubeconfigFile() (string, error) { return "", f.browseErr }
 func (f *fakeDesktop) BrowseManifestFile() (string, error)   { return "", f.browseErr }
 func (f *fakeDesktop) BrowsePluginFile() (string, error)     { return "", f.browseErr }
-func (f *fakeDesktop) OpenURL(string) error                  { return nil }
+func (f *fakeDesktop) OpenURL(u string) error {
+	f.urls = append(f.urls, u)
+	return nil
+}
 
 func TestAppHandler_BrowseWithoutAnyFileDialog(t *testing.T) {
 	h := NewAppHandler(nil, Capabilities{}, &fakeDesktop{browseErr: ErrNoFileDialog})
@@ -78,4 +82,52 @@ func TestWindowHandler_ClosePanelWindow_ServerMode(t *testing.T) {
 
 	testza.AssertNotNil(t, err)
 	testza.AssertEqual(t, connect.CodeUnimplemented, connect.CodeOf(err))
+}
+
+// Audit transport-security H1: any scheme went to xdg-open.
+func TestAppHandler_OpenURL_OnlyWebLinks(t *testing.T) {
+	ctx := context.Background()
+	for _, u := range []string{
+		"http://localhost:8080",
+		"https://example.com/path?q=1#frag",
+		"HTTPS://Example.com",
+		"https://[::1]:8443/",
+	} {
+		desktop := &fakeDesktop{}
+		_, err := NewAppHandler(nil, Capabilities{}, desktop).OpenURL(ctx, &kladosv1.AppOpenURLRequest{Url: u})
+		testza.AssertNoError(t, err, u)
+		testza.AssertEqual(t, []string{u}, desktop.urls, u)
+	}
+
+	for _, u := range []string{
+		"file:///etc/passwd",
+		"javascript:alert(1)",
+		"vscode://file/etc/passwd",
+		"smb://host/share",
+		"data:text/html,<script>alert(1)</script>",
+		"https://user:pass@example.com/",
+		"https://user@example.com/",
+		"http:///no-host",
+		"//example.com",
+		"example.com",
+		"",
+		" https://example.com",
+		"https://example.com/ evil",
+		"https://example.com/\nevil",
+		"https://example.com/\x00",
+		"https://example.com/\u2028",
+		"-https://example.com",
+	} {
+		for _, desktop := range []*fakeDesktop{{}, nil} {
+			var d Desktop
+			if desktop != nil {
+				d = desktop
+			}
+			_, err := NewAppHandler(nil, Capabilities{}, d).OpenURL(ctx, &kladosv1.AppOpenURLRequest{Url: u})
+			testza.AssertEqual(t, connect.CodeInvalidArgument, connect.CodeOf(err), u)
+			if desktop != nil {
+				testza.AssertEqual(t, 0, len(desktop.urls), u)
+			}
+		}
+	}
 }

@@ -1,0 +1,83 @@
+<script lang="ts">
+  // The confirmation for deleting one object. Objects whose deletion takes
+  // much more with it (a namespace, a CRD, a node, a PV) say what goes and
+  // ask for the name to be typed; others get a plain confirmation.
+  import {Dialog} from "bits-ui";
+  import {deleteConsequence} from "$lib/utils/delete-impact";
+  import TypedConfirm from "./TypedConfirm.svelte";
+
+  let {
+    open = $bindable(false),
+    gvr,
+    contextName,
+    namespace = "",
+    name,
+    onconfirm,
+  }: {
+    open: boolean;
+    gvr: string;
+    contextName: string;
+    namespace?: string;
+    name: string;
+    onconfirm: () => void;
+  } = $props();
+
+  const consequence = $derived(deleteConsequence(gvr, name));
+  let typed = $state("");
+  const canConfirm = $derived(consequence === null || typed === name);
+
+  $effect(() => {
+    if (!open) {
+      typed = "";
+    }
+  });
+
+  function confirm(e: SubmitEvent) {
+    e.preventDefault();
+    if (!canConfirm) {
+      return;
+    }
+    open = false;
+    onconfirm();
+  }
+</script>
+
+<Dialog.Root bind:open>
+  <Dialog.Portal>
+    <Dialog.Overlay class="fixed inset-0 bg-black/50 z-40" />
+    <Dialog.Content
+      class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-surface border border-border rounded-lg shadow-xl p-6 w-[28rem] max-w-[90vw]"
+      data-delete-confirm={consequence ? "typed" : "plain"}
+    >
+      <form onsubmit={confirm} class="flex flex-col gap-4">
+        <Dialog.Title class="text-base font-semibold">Delete {name}</Dialog.Title>
+        <Dialog.Description class="text-sm text-muted flex flex-col gap-2">
+          {#if consequence}
+            <span class="text-destructive font-medium">{consequence}</span>
+          {/if}
+          <span>
+            Deletes {namespace ? `${namespace}/` : ""}{name} in cluster {contextName}. This cannot be undone.
+          </span>
+        </Dialog.Description>
+        {#if consequence}
+          <TypedConfirm expected={name} bind:value={typed} />
+        {/if}
+        <div class="flex justify-end gap-2">
+          <Dialog.Close
+            type="button"
+            class="px-3 py-1.5 text-sm rounded border border-border hover:bg-surface-hover transition-colors"
+          >
+            Cancel
+          </Dialog.Close>
+          <button
+            type="submit"
+            disabled={!canConfirm}
+            class="px-3 py-1.5 text-sm rounded bg-destructive text-destructive-fg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Delete
+          </button>
+        </div>
+      </form>
+    </Dialog.Content>
+  </Dialog.Portal>
+</Dialog.Root>

@@ -417,18 +417,15 @@ func (s *PluginService) activeContext() string {
 // InvokeCommand dispatches a plugin command asynchronously.
 // Returns immediately; failures are logged and may degrade the plugin.
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
-	if s.appService != nil && s.appService.config != nil {
-		var readOnly bool
-		s.appService.config.Read(func(c *config.Config) { readOnly = c.ReadOnly })
-		if readOnly {
-			return fmt.Errorf("app is in read-only mode")
-		}
+	contextName := s.activeContext()
+	if s.appService.Config().ResolveForCluster(contextName).ReadOnly {
+		return ErrReadOnly
 	}
 	rt, ok := s.runtime(pluginName)
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(s.activeContext(), commandID)
+	return rt.Command(contextName, commandID)
 }
 
 func (s *PluginService) Shutdown() error {
@@ -645,6 +642,9 @@ func (s *PluginService) UninstallPlugin(name string) error {
 
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
+	}
+	if err := os.RemoveAll(plugin.DataDir(name)); err != nil {
+		return fmt.Errorf("removing plugin data dir: %w", err)
 	}
 
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))

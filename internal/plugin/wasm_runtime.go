@@ -7,15 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
-	"github.com/adrg/xdg"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental/sysfs"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
@@ -247,10 +246,11 @@ func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, p
 		modCfg = modCfg.WithEnv("KLADOS_PLUGIN", pluginName)
 	}
 	if perms.AllowsWasi("filesystem") {
-		pluginDataDir := filepath.Join(xdg.DataHome, "klados", "plugins", pluginName)
-		if err := os.MkdirAll(pluginDataDir, 0o700); err == nil {
-			modCfg = modCfg.WithFSConfig(wazero.NewFSConfig().WithDirMount(pluginDataDir, "/data"))
+		dataDir := DataDir(pluginName)
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			return fail(fmt.Errorf("creating data directory: %w", err))
 		}
+		modCfg = modCfg.WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(newDataFS(dataDir), "/data"))
 	}
 
 	initCtx, cancel := context.WithTimeout(base, limits.InitTimeout)

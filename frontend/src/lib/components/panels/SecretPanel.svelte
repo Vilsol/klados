@@ -1,7 +1,9 @@
 <script lang="ts">
   import {Eye, EyeOff, Copy, Check} from "lucide-svelte";
-  import {SectionHeader, copyText} from "@klados/ui";
+  import {SectionHeader} from "@klados/ui";
   import {toggleSet} from "$lib/utils/collections";
+  import {copySecretValue} from "$lib/utils/secret-value";
+  import SecretValue from "./SecretValue.svelte";
   import type {KubernetesResource} from "$lib/types";
 
   let {obj}: {obj: Record<string, KubernetesResource>} = $props();
@@ -13,23 +15,12 @@
   let revealed = $state<Set<string>>(new Set());
   let copied = $state<string | null>(null);
 
-  function decode(b64: string): string {
-    try {
-      return atob(b64);
-    } catch {
-      return b64;
-    }
-  }
-
   async function copyDecoded(key: string, b64: string) {
-    try {
-      await copyText(decode(b64));
+    if (await copySecretValue(key, b64)) {
       copied = key;
       setTimeout(() => {
         copied = null;
       }, 2000);
-    } catch {
-      // clipboard unavailable
     }
   }
 </script>
@@ -52,7 +43,6 @@
       <div class="flex flex-col gap-2">
         {#each entries as [ key, value ]}
           {@const isRevealed = revealed.has(key)}
-          {@const decoded = decode(value)}
           <div class="bg-surface border border-border rounded-lg overflow-hidden">
             <div class="flex items-center justify-between px-3 py-1.5 border-b border-border bg-surface-hover">
               <span class="text-xs font-medium font-mono">{key}</span>
@@ -75,6 +65,7 @@
                   onclick={() => revealed = toggleSet(revealed, key)}
                   class="p-1 rounded hover:bg-surface transition-colors text-muted hover:text-fg"
                   title={isRevealed ? 'Hide value' : 'Reveal value'}
+                  aria-label="{isRevealed ? 'Hide' : 'Reveal'} value for {key}"
                 >
                   {#if isRevealed}
                     <EyeOff size={12} />
@@ -86,7 +77,7 @@
             </div>
             <div class="px-3 py-2 text-xs font-mono">
               {#if isRevealed}
-                <pre class="whitespace-pre-wrap break-all">{decoded}</pre>
+                <SecretValue b64={value} />
               {:else}
                 <span class="text-muted tracking-widest">••••••••</span>
               {/if}
