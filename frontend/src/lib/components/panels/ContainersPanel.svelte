@@ -6,9 +6,9 @@
   import {SectionHeader, DataTable} from "@klados/ui";
   import {portForwardStore} from "$lib/stores/portforward.svelte";
   import {StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
-  import {Browser} from "@wailsio/runtime";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {unwrapError} from "$lib/utils/async.js";
+  import {openLink} from "$lib/utils/links";
   import {podPortOf, statusTone} from "$lib/utils/portforward";
   import type {KubernetesResource} from "$lib/types";
 
@@ -85,7 +85,7 @@
               {#if fwd.status === 'active' && fwd.localPort > 0}
                 <button
                   type="button"
-                  onclick={() => Browser.OpenURL(`http://localhost:${fwd.localPort}`)}
+                  onclick={() => void openLink(`http://localhost:${fwd.localPort}`)}
                   class="p-1 rounded text-muted hover:text-fg hover:bg-surface-hover transition-colors"
                   title="Open in browser"
                   aria-label="Open in browser"
@@ -115,7 +115,7 @@
       {#if fwd}
         <button
           type="button"
-          onclick={() => { if (fwd.status === 'active' && fwd.localPort > 0) Browser.OpenURL(`http://localhost:${fwd.localPort}`); }}
+          onclick={() => { if (fwd.status === 'active' && fwd.localPort > 0) void openLink(`http://localhost:${fwd.localPort}`); }}
           class="inline-flex items-center gap-1 text-xs font-mono rounded px-1.5 py-0.5 border {badgeClass[statusTone(fwd.status)]}"
           title="Forwarded to localhost:{fwd.localPort} ({fwd.status})"
         >

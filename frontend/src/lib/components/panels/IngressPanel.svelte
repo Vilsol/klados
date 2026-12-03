@@ -1,7 +1,7 @@
 <script lang="ts">
-  import {Browser} from "@wailsio/runtime";
   import {SectionHeader, EmptyState} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {openLink} from "$lib/utils/links";
 
   let {obj}: {obj: Record<string, KubernetesResource>} = $props();
 
@@ -9,7 +9,7 @@
   const tls = $derived<KubernetesResource[]>(obj.spec?.tls ?? []);
 
   function openURL(host: string) {
-    Browser.OpenURL(`https://${host}`);
+    void openLink(`https://${host}`);
   }
 </script>
 

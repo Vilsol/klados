@@ -105,11 +105,11 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 }
 
 // fakeClusterHandler is the fake API server plus POST
-// /klados-fake/{update,delete,create}?gvr=&index=, which change the
+// /klados-fake/{update,delete,delete-unseen,create}?gvr=&index=, which change the
 // synthetic objects at the source for tests, and GET /klados-fake/stats,
 // what the server served by request kind (synthetic.RequestStats).
 func fakeClusterHandler(c *synthetic.Cluster) http.Handler {
-	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "create": c.Create}
+	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /klados-fake/stats", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

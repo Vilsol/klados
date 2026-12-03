@@ -2,7 +2,6 @@
   import {X} from "lucide-svelte";
   import {Combobox} from "@klados/ui";
   import {StartForward, ListForwards} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
-  import {Browser} from "@wailsio/runtime";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {unwrapError} from "$lib/utils/async.js";
@@ -10,6 +9,7 @@
   import {portForwardStore} from "$lib/stores/portforward.svelte";
   import {getLogger} from "$lib/logger";
   import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
+  import {openLink} from "$lib/utils/links";
 
   const log = getLogger("portforward");
 
@@ -72,7 +72,7 @@
         }
         if (fw.status === "active" && fw.localPort > 0) {
           if (open) {
-            Browser.OpenURL(`http://localhost:${fw.localPort}`);
+            void openLink(`http://localhost:${fw.localPort}`);
           }
           return;
         }

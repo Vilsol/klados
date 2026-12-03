@@ -51,6 +51,10 @@ func TestFakeClusterControl(t *testing.T) {
 	code, _ = get("pod-0000003")
 	testza.AssertEqual(t, http.StatusOK, code)
 
+	testza.AssertEqual(t, http.StatusNoContent, post("delete-unseen", synthetic.GVRPods, "2"))
+	code, _ = get("pod-0000002")
+	testza.AssertEqual(t, http.StatusNotFound, code)
+
 	testza.AssertEqual(t, http.StatusNotFound, post("explode", synthetic.GVRPods, "0"))
 	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "x"))
 	testza.AssertEqual(t, http.StatusBadRequest, post("update", synthetic.GVRPods, "9"))

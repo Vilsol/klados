@@ -6,6 +6,7 @@
   import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource, GetResource, GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {serverMessage} from "$lib/utils/errors";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
   import SmartSearch from "$lib/components/SmartSearch.svelte";
@@ -320,7 +321,7 @@
         notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
       }
     } catch (e) {
-      notificationStore.push(`Failed to copy names: ${String(e)}`, "error");
+      notificationStore.push(`Failed to copy names: ${serverMessage(e)}`, "error");
     }
   }
 
@@ -337,7 +338,7 @@
       }
       return markCached(JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject);
     } catch (e) {
-      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      notificationStore.push(`Failed to load ${row.name}: ${serverMessage(e)}`, "error");
       return undefined;
     }
   }
@@ -355,7 +356,7 @@
       }
       return whole;
     } catch (e) {
-      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      notificationStore.push(`Failed to load ${row.name}: ${serverMessage(e)}`, "error");
       return undefined;
     }
   }
@@ -446,7 +447,7 @@
       await DeleteResource(contextName, gvr, namespace, name);
       notificationStore.push(`Deleted ${name}`, "success");
     } catch (e: unknown) {
-      notificationStore.push(`Failed to delete: ${(e as {message?: string})?.message ?? String(e)}`, "error");
+      notificationStore.push(`Failed to delete: ${serverMessage(e)}`, "error");
     }
     deleteTarget = null;
   }
