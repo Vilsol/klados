@@ -31,7 +31,7 @@ func TestAddKubeconfigPath_RejectsUnusableFileWithoutPersisting(t *testing.T) {
 	}{
 		{"missing", filepath.Join(dir, "missing.yaml"), "no such file"},
 		{"malformed", writeFile(t, dir, "bad.yaml", "apiVersion: v1\nclusters: [::: oops\n"), "not a valid kubeconfig"},
-		{"no contexts", writeFile(t, dir, "empty.yaml", "apiVersion: v1\nkind: Config\n"), "defines no contexts"},
+		{"empty", writeFile(t, dir, "empty.yaml", "apiVersion: v1\nkind: Config\n"), "defines no contexts, clusters or users"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,6 +45,14 @@ func TestAddKubeconfigPath_RejectsUnusableFileWithoutPersisting(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAddKubeconfigPath_AcceptsUsersOnlyFile(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	users := writeFile(t, t.TempDir(), "users.yaml", "apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user: {token: tok}\n")
+	_, err := svc.AddKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+	cfg.Read(func(c *config.Config) { testza.AssertTrue(t, slices.Contains(c.KubeconfigPaths, users)) })
 }
 
 func TestListKubeconfigIssues_BrokenFileDoesNotHideOthers(t *testing.T) {
@@ -131,6 +139,43 @@ func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
 		testza.AssertTrue(t, prefs, keep)
 		testza.AssertTrue(t, sess, keep)
 	}
+}
+
+// Removing a file whose user another file's context borrows disconnects that
+// context and lists it with an error; its own settings stay.
+func TestRemoveKubeconfigPath_BorrowedUserFileRemoved(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	dir := t.TempDir()
+	ctxFile := writeFile(t, dir, "ctx.yaml", `apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster: {server: "https://split.invalid:6443"}
+contexts:
+- name: split
+  context: {cluster: c, user: shared-user}
+`)
+	users := writeFile(t, dir, "users.yaml", importableKubeconfigFor("users-ctx", "u", "https://u.invalid:6443", "shared-user", "tok"))
+	_, err := svc.AddKubeconfigPath(ctxFile)
+	testza.AssertNoError(t, err)
+	_, err = svc.AddKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+	seedContextState(t, svc, cfg, "split")
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "split"))
+
+	contexts, err := svc.RemoveKubeconfigPath(users)
+	testza.AssertNoError(t, err)
+
+	_, err = svc.manager().GetConnection("split")
+	testza.AssertNotNil(t, err)
+	var listed bool
+	for _, kc := range contexts {
+		listed = listed || kc.Name == "split"
+	}
+	testza.AssertTrue(t, listed)
+	testza.AssertEqual(t, "split", svc.ListKubeconfigIssues().Errors[0].Context)
+	prefs, _ := hasContextState(svc, cfg, "split")
+	testza.AssertTrue(t, prefs)
 }
 
 func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testing.T) {

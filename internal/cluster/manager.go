@@ -61,6 +61,10 @@ type KubeContext struct {
 	Provider      string           `json:"provider"`
 	SourcePath    string           `json:"sourcePath"`
 	IsDefault     bool             `json:"isDefault"`
+	// Set when the cluster or user is defined in another file than the
+	// context (a split kubeconfig).
+	ClusterSourcePath string `json:"clusterSourcePath,omitempty"`
+	UserSourcePath    string `json:"userSourcePath,omitempty"`
 }
 
 func detectProvider(clusterName, serverVersion string) string {
@@ -217,7 +221,7 @@ func (m *Manager) runHooks(hooks []func(string), contextName string) {
 // it is reported by Issues, like contexts hidden by an earlier file. The error
 // result is always nil and stays for callers.
 func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
-	entries, issues := loadContextEntries(extraPaths)
+	entries, issues := loadContextEntries(m.ctx, extraPaths)
 	for _, e := range issues.Errors {
 		slox.Warn(m.ctx, "kubeconfig not usable", "path", e.Path, "context", e.Context, "error", e.Error)
 	}
@@ -246,6 +250,12 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 			Status:     StatusDisconnected,
 			SourcePath: e.source,
 			IsDefault:  e.isDefault,
+		}
+		if e.clusterSource != e.source {
+			kc.ClusterSourcePath = e.clusterSource
+		}
+		if e.userSource != "" && e.userSource != e.source {
+			kc.UserSourcePath = e.userSource
 		}
 		if conn, ok := m.connections[name]; ok {
 			kc.Status = conn.Status
@@ -447,25 +457,20 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 		ns = "default"
 	}
 
-	kc := KubeContext{
-		Name:      contextName,
-		Cluster:   rawCtx.Cluster,
-		User:      rawCtx.AuthInfo,
-		Namespace: ns,
-		Status:    StatusConnected,
-	}
-	if entry != nil {
-		kc.SourcePath = entry.source
-		kc.IsDefault = entry.isDefault
-	}
 	conn := &Connection{
-		KubeContext: kc,
-		Config:      restCfg,
-		Clientset:   clientset,
-		Dynamic:     dynClient,
-		Discovery:   disc,
-		cancel:      cancel,
-		connCtx:     connCtx,
+		KubeContext: KubeContext{
+			Name:      contextName,
+			Cluster:   rawCtx.Cluster,
+			User:      rawCtx.AuthInfo,
+			Namespace: ns,
+			Status:    StatusConnected,
+		},
+		Config:    restCfg,
+		Clientset: clientset,
+		Dynamic:   dynClient,
+		Discovery: disc,
+		cancel:    cancel,
+		connCtx:   connCtx,
 	}
 
 	return conn, nil

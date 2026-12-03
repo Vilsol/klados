@@ -299,6 +299,12 @@
         <dd class="text-fg break-all">
           {info.context.sourcePath || "—"}
           {#if info.context.isDefault}<span class="ml-1 text-xs text-muted">(default)</span>{/if}
+          {#if info.context.clusterSourcePath}
+            <div class="text-xs text-muted">Cluster "{info.context.cluster}" from {info.context.clusterSourcePath}</div>
+          {/if}
+          {#if info.context.userSourcePath}
+            <div class="text-xs text-muted">User "{info.context.user}" from {info.context.userSourcePath}</div>
+          {/if}
           {#each contextIssues.errors as e (e.path)}
             <div class="text-xs text-destructive">{e.error}</div>
           {/each}

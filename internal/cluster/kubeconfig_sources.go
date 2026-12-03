@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,24 +10,33 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/Vilsol/slox"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
-// Each kubeconfig file is resolved on its own: a context only ever sees the
-// cluster and user of the file that defines it. client-go's merged loading
-// resolves names across files, first file wins, which wires a context to
-// another file's server or credentials when two files reuse a cluster or
-// user name ("default", "admin").
+// Each kubeconfig file is resolved on its own: a context uses the cluster and
+// user of the file that defines it. client-go's merged loading resolves names
+// across files, first file wins, which wires a context to another file's
+// server or credentials when two files reuse a cluster or user name
+// ("default", "admin"). Only a name its own file does not define is looked up
+// elsewhere, and only when exactly one other file defines it (split
+// kubeconfigs: clusters, users and contexts in separate files).
 
-// contextEntry is a context as its own file defines it.
+// contextEntry is a context with the cluster and user it references.
 type contextEntry struct {
 	source    string
 	isDefault bool
-	// config holds this context, and the cluster and user it names, all from
-	// source. Never mutated after load.
+	// The files the cluster and user came from; equal to source unless
+	// borrowed from another file.
+	clusterSource string
+	userSource    string
+	// config holds this context, its cluster and its user. Never mutated
+	// after load.
 	config *clientcmdapi.Config
 	// invalid says why the context cannot connect; empty when it can.
 	invalid string
@@ -103,34 +113,78 @@ func ReadKubeconfigFile(path string) (*clientcmdapi.Config, error) {
 	return cfg, nil
 }
 
-func newContextEntry(name string, file *clientcmdapi.Config, src kubeconfigSource) *contextEntry {
-	kctx := file.Contexts[name]
+type loadedFile struct {
+	kubeconfigSource
+	cfg *clientcmdapi.Config
+}
+
+// definitionFor finds what a context in own references by name: own's
+// definition if it has one, else the only other file's. Several other
+// definitions, or none, is an error naming the candidates.
+func definitionFor[T any](kind, name string, own loadedFile, files []loadedFile, defs func(*clientcmdapi.Config) map[string]T) (T, string, string) {
+	var zero T
+	if def, ok := defs(own.cfg)[name]; ok {
+		return def, own.path, ""
+	}
+	var found []string
+	var def T
+	for _, f := range files {
+		if f.path == own.path {
+			continue
+		}
+		if d, ok := defs(f.cfg)[name]; ok {
+			def = d
+			found = append(found, f.path)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return def, found[0], ""
+	case 0:
+		return zero, "", fmt.Sprintf("%s %q is not defined in any loaded kubeconfig", kind, name)
+	default:
+		return zero, "", fmt.Sprintf("%s %q is not defined in this file and is defined in several others: %s", kind, name, strings.Join(found, ", "))
+	}
+}
+
+func newContextEntry(name string, own loadedFile, files []loadedFile) *contextEntry {
+	kctx := own.cfg.Contexts[name]
 	cfg := clientcmdapi.NewConfig()
 	cfg.CurrentContext = name
 	cfg.Contexts[name] = kctx
-	e := &contextEntry{source: src.path, isDefault: src.isDefault, config: cfg}
-	if c, ok := file.Clusters[kctx.Cluster]; ok {
-		cfg.Clusters[kctx.Cluster] = c
+	e := &contextEntry{source: own.path, isDefault: own.isDefault, config: cfg}
+	c, src, problem := definitionFor("cluster", kctx.Cluster, own, files, func(c *clientcmdapi.Config) map[string]*clientcmdapi.Cluster { return c.Clusters })
+	if problem != "" {
+		e.invalid = problem
 	} else {
-		e.invalid = fmt.Sprintf("cluster %q is not defined in this file", kctx.Cluster)
+		cfg.Clusters[kctx.Cluster] = c
+		e.clusterSource = src
 	}
-	if kctx.AuthInfo != "" {
-		if u, ok := file.AuthInfos[kctx.AuthInfo]; ok {
-			cfg.AuthInfos[kctx.AuthInfo] = u
-		} else if e.invalid == "" {
-			e.invalid = fmt.Sprintf("user %q is not defined in this file", kctx.AuthInfo)
+	if kctx.AuthInfo == "" {
+		return e
+	}
+	u, src, problem := definitionFor("user", kctx.AuthInfo, own, files, func(c *clientcmdapi.Config) map[string]*clientcmdapi.AuthInfo { return c.AuthInfos })
+	if problem != "" {
+		if e.invalid == "" {
+			e.invalid = problem
 		}
+	} else {
+		cfg.AuthInfos[kctx.AuthInfo] = u
+		e.userSource = src
 	}
 	return e
 }
 
 // restConfig builds the client configuration from the entry alone. Refreshed
-// auth-provider tokens are written back to the entry's own file.
+// auth-provider tokens are written back to the file that defines the user.
 func (e *contextEntry) restConfig(name string) (*rest.Config, error) {
 	if e.invalid != "" {
 		return nil, fmt.Errorf("context %q in %s: %s", name, e.source, e.invalid)
 	}
-	access := &clientcmd.ClientConfigLoadingRules{ExplicitPath: e.source}
+	access := &clientcmd.ClientConfigLoadingRules{ExplicitPath: e.userSource}
+	if e.userSource == "" {
+		access.ExplicitPath = e.source
+	}
 	return clientcmd.NewNonInteractiveClientConfig(*e.config, name, &clientcmd.ConfigOverrides{}, access).ClientConfig()
 }
 
@@ -142,14 +196,19 @@ func (e *contextEntry) server() string {
 	return ""
 }
 
-// hash covers everything that decides how the context connects: its file,
-// the context entry, its cluster (server, CA) and its user (certificates,
-// tokens, exec config). A change means live connections hold stale
-// credentials, or another file's.
+// sameFiles reports whether the context and its cluster and user still come
+// from the files they came from in prev.
+func (e *contextEntry) sameFiles(prev *contextEntry) bool {
+	return e.source == prev.source && e.clusterSource == prev.clusterSource && e.userSource == prev.userSource
+}
+
+// hash covers everything that decides how the context connects: the context
+// entry, its cluster (server, CA) and its user (certificates, tokens, exec
+// config). A change means live connections hold stale credentials.
 func (e *contextEntry) hash() string {
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	_ = enc.Encode(e.source)
+	_ = enc.Encode(e.invalid)
 	_ = enc.Encode(e.config)
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
@@ -157,11 +216,11 @@ func (e *contextEntry) hash() string {
 // loadContextEntries reads every source. A file that cannot be read is an
 // error entry and the others still load; a context name defined again by a
 // later file stays with the earlier one and the later one is shadowed.
-func loadContextEntries(extraPaths []string) (map[string]*contextEntry, KubeconfigIssues) {
-	entries := map[string]*contextEntry{}
+func loadContextEntries(ctx context.Context, extraPaths []string) (map[string]*contextEntry, KubeconfigIssues) {
 	issues := KubeconfigIssues{Errors: []SourceError{}, Shadowed: []ShadowedContext{}}
+	var files []loadedFile
 	for _, src := range kubeconfigSources(extraPaths) {
-		file, err := ReadKubeconfigFile(src.path)
+		cfg, err := ReadKubeconfigFile(src.path)
 		if err != nil {
 			// Missing default files are normal (no ~/.kube/config yet).
 			if src.isDefault && errors.Is(err, fs.ErrNotExist) {
@@ -170,19 +229,31 @@ func loadContextEntries(extraPaths []string) (map[string]*contextEntry, Kubeconf
 			issues.Errors = append(issues.Errors, SourceError{Path: src.path, Error: err.Error()})
 			continue
 		}
-		names := make([]string, 0, len(file.Contexts))
-		for name := range file.Contexts {
+		files = append(files, loadedFile{kubeconfigSource: src, cfg: cfg})
+	}
+
+	entries := map[string]*contextEntry{}
+	for _, f := range files {
+		names := make([]string, 0, len(f.cfg.Contexts))
+		for name := range f.cfg.Contexts {
 			names = append(names, name)
 		}
 		slices.Sort(names)
 		for _, name := range names {
 			if prev, ok := entries[name]; ok {
-				issues.Shadowed = append(issues.Shadowed, ShadowedContext{Name: name, SourcePath: src.path, HiddenBy: prev.source})
+				issues.Shadowed = append(issues.Shadowed, ShadowedContext{Name: name, SourcePath: f.path, HiddenBy: prev.source})
 				continue
 			}
-			e := newContextEntry(name, file, src)
+			e := newContextEntry(name, f, files)
 			if e.invalid != "" {
-				issues.Errors = append(issues.Errors, SourceError{Path: src.path, Context: name, Error: e.invalid})
+				issues.Errors = append(issues.Errors, SourceError{Path: f.path, Context: name, Error: e.invalid})
+			}
+			kctx := e.config.Contexts[name]
+			if e.clusterSource != "" && e.clusterSource != f.path {
+				slox.Info(ctx, "kubeconfig context uses a cluster from another file", "context", name, "path", f.path, "cluster", kctx.Cluster, "from", e.clusterSource)
+			}
+			if e.userSource != "" && e.userSource != f.path {
+				slox.Info(ctx, "kubeconfig context uses a user from another file", "context", name, "path", f.path, "user", kctx.AuthInfo, "from", e.userSource)
 			}
 			entries[name] = e
 		}

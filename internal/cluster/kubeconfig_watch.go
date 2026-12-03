@@ -89,6 +89,30 @@ func (m *Manager) reloadAfterFileChange(extras []string, onChanged func([]string
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
 
+	changed := m.reloadLocked(extras)
+	m.emitEvent("kubeconfigs:updated", m.ListContexts())
+	if len(changed) > 0 {
+		slox.Info(m.ctx, "kubeconfig files changed on disk", "changedContexts", changed)
+		if onChanged != nil {
+			onChanged(changed)
+		}
+	}
+}
+
+// ReloadKubeconfigs loads the kubeconfigs again. A connected context that can
+// no longer use what it connected with is disconnected: it is gone, cannot
+// resolve its cluster or user any more (a borrowed definition was removed or
+// became ambiguous), or now takes its context, cluster or user from another
+// file (another cluster under the same name). It returns the contexts whose
+// definitions changed in their same files, which a caller reconnects to pick
+// up new credentials.
+func (m *Manager) ReloadKubeconfigs(extras []string) []string {
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+	return m.reloadLocked(extras)
+}
+
+func (m *Manager) reloadLocked(extras []string) []string {
 	m.mu.RLock()
 	old := m.entries
 	m.mu.RUnlock()
@@ -98,39 +122,30 @@ func (m *Manager) reloadAfterFileChange(extras []string, onChanged func([]string
 	m.mu.RLock()
 	cur := m.entries
 	m.mu.RUnlock()
-	// A context whose name now comes from another file (the file that hid it
-	// is gone) is another cluster under the same name: disconnect it rather
-	// than let the caller reconnect it there.
-	var changed, moved []string
-	for name, e := range cur {
-		prev, had := old[name]
+	var changed []string
+	for name, prev := range old {
+		e, ok := cur[name]
+		var reason string
 		switch {
-		case had && prev.source != e.source:
-			moved = append(moved, name)
-		case !had || prev.hash() != e.hash():
+		case !ok:
+			reason = "no longer defined"
+		case e.invalid != "":
+			reason = e.invalid
+		case !e.sameFiles(prev):
+			reason = "now defined by another file"
+		case e.hash() != prev.hash():
 			changed = append(changed, name)
+			continue
+		default:
+			continue
 		}
-	}
-	for name := range old {
-		if _, ok := cur[name]; !ok {
-			changed = append(changed, name)
-		}
-	}
-	for _, name := range moved {
 		if _, err := m.GetConnection(name); err != nil {
 			continue
 		}
-		slox.Info(m.ctx, "kubeconfig context now comes from another file, disconnecting", "context", name, "path", cur[name].source)
+		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", name, "reason", reason)
 		if err := m.Disconnect(name); err != nil {
-			slox.Warn(m.ctx, "disconnecting moved context failed", "context", name, "error", err)
+			slox.Warn(m.ctx, "disconnecting context after kubeconfig change failed", "context", name, "error", err)
 		}
 	}
-
-	m.emitEvent("kubeconfigs:updated", m.ListContexts())
-	if len(changed) > 0 {
-		slox.Info(m.ctx, "kubeconfig files changed on disk", "changedContexts", changed)
-		if onChanged != nil {
-			onChanged(changed)
-		}
-	}
+	return changed
 }

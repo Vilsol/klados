@@ -195,30 +195,53 @@ func TestLoadKubeconfigs_PerFileResolution(t *testing.T) {
 			},
 		},
 		{
-			name: "user only defined in another file is not borrowed",
+			name: "user only defined in one other file is borrowed from it",
 			setup: func(t *testing.T, dir string) (string, []string) {
 				a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("ctx-a", "cluster-a", "https://a.invalid:6443", "admin", "token-a"))
-				b := writeKubeconfigFile(t, dir, "b.yaml", `apiVersion: v1
-kind: Config
-clusters:
-- name: cluster-b
-  cluster: {server: "https://b.invalid:6443"}
-contexts:
-- name: ctx-b
-  context: {cluster: cluster-b, user: admin}
-`)
+				b := writeKubeconfigFile(t, dir, "b.yaml", clusterOnlyContext("ctx-b", "cluster-b", "https://b.invalid:6443", "admin"))
 				return "", []string{a, b}
 			},
 			check: func(t *testing.T, e env) {
+				kc := contextByName(e.mgr.ListContexts(), "ctx-b")
+				testza.AssertNotNil(t, kc)
+				testza.AssertEqual(t, filepath.Join(e.dir, "a.yaml"), kc.UserSourcePath)
+				testza.AssertEqual(t, "", kc.ClusterSourcePath)
+				cfg, err := e.mgr.restConfigFor("ctx-b")
+				testza.AssertNoError(t, err)
+				testza.AssertEqual(t, "https://b.invalid:6443", cfg.Host)
+				testza.AssertTrue(t, cfg.BearerToken == "token-a", "the only definition of the user is used")
+				testza.AssertLen(t, e.mgr.Issues().Errors, 0)
+			},
+		},
+		{
+			name: "user defined in several other files is an error naming them",
+			setup: func(t *testing.T, dir string) (string, []string) {
+				a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("ctx-a", "cluster-a", "https://a.invalid:6443", "admin", "token-a"))
+				c := writeKubeconfigFile(t, dir, "c.yaml", tokenKubeconfig("ctx-c", "cluster-c", "https://c.invalid:6443", "admin", "token-c"))
+				b := writeKubeconfigFile(t, dir, "b.yaml", clusterOnlyContext("ctx-b", "cluster-b", "https://b.invalid:6443", "admin"))
+				return "", []string{a, c, b}
+			},
+			check: func(t *testing.T, e env) {
 				testza.AssertNotNil(t, contextByName(e.mgr.ListContexts(), "ctx-b"))
+				want := `user "admin" is not defined in this file and is defined in several others: ` +
+					filepath.Join(e.dir, "a.yaml") + ", " + filepath.Join(e.dir, "c.yaml")
 				_, err := e.mgr.restConfigFor("ctx-b")
 				testza.AssertNotNil(t, err)
-				testza.AssertContains(t, err.Error(), `user "admin" is not defined in this file`)
-				testza.AssertEqual(t, []SourceError{{
-					Path:    filepath.Join(e.dir, "b.yaml"),
-					Context: "ctx-b",
-					Error:   `user "admin" is not defined in this file`,
-				}}, e.mgr.Issues().Errors)
+				testza.AssertContains(t, err.Error(), want)
+				testza.AssertEqual(t, []SourceError{{Path: filepath.Join(e.dir, "b.yaml"), Context: "ctx-b", Error: want}}, e.mgr.Issues().Errors)
+			},
+		},
+		{
+			name: "user defined nowhere is an error",
+			setup: func(t *testing.T, dir string) (string, []string) {
+				b := writeKubeconfigFile(t, dir, "b.yaml", clusterOnlyContext("ctx-b", "cluster-b", "https://b.invalid:6443", "admin"))
+				return "", []string{b}
+			},
+			check: func(t *testing.T, e env) {
+				_, err := e.mgr.restConfigFor("ctx-b")
+				testza.AssertNotNil(t, err)
+				testza.AssertContains(t, err.Error(), `user "admin" is not defined in any loaded kubeconfig`)
+				testza.AssertLen(t, e.mgr.Issues().Errors, 1)
 			},
 		},
 		{

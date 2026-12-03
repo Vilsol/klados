@@ -174,8 +174,9 @@ func (e *InvalidKubeconfigError) Error() string { return e.Err.Error() }
 func (e *InvalidKubeconfigError) Unwrap() error { return e.Err }
 
 func checkKubeconfig(name string, cfg *clientcmdapi.Config) error {
-	if len(cfg.Contexts) == 0 {
-		return &InvalidKubeconfigError{fmt.Errorf("%s defines no contexts", name)}
+	// A file of only clusters or only users is part of a split kubeconfig.
+	if len(cfg.Contexts) == 0 && len(cfg.Clusters) == 0 && len(cfg.AuthInfos) == 0 {
+		return &InvalidKubeconfigError{fmt.Errorf("%s defines no contexts, clusters or users", name)}
 	}
 	return nil
 }
@@ -197,7 +198,9 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	}); err != nil {
 		return nil, err
 	}
-	_ = c.manager().LoadKubeconfigs(paths)
+	// A new file can make a borrowed cluster or user ambiguous; contexts
+	// using one are disconnected.
+	c.manager().ReloadKubeconfigs(paths)
 	return c.manager().ListContexts(), nil
 }
 
@@ -387,8 +390,10 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		return nil, err
 	}
 
-	_ = c.manager().LoadKubeconfigs(paths)
 	c.forgetContexts(path, owned)
+	// Also disconnects contexts of other files that used a cluster or user
+	// from this one.
+	c.manager().ReloadKubeconfigs(paths)
 	return c.manager().ListContexts(), nil
 }
 

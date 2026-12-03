@@ -6,9 +6,18 @@ Status: proposal, not implemented. Owner decisions are listed at the end.
 
 Since the per-file loading fix (`internal/cluster/kubeconfig_sources.go`):
 
-- Every kubeconfig file is resolved on its own. A context only uses the cluster
-  and user of the file that defines it, so two files can both say `admin` or
-  `default` safely.
+- Every kubeconfig file is resolved on its own. A context uses the cluster and
+  user of the file that defines it, so two files can both say `admin` or
+  `default` safely; a same-named definition in another file never overrides
+  the context's own.
+- Split kubeconfigs work when the reference is unambiguous: a cluster or user
+  that the context's file does not define is taken from the only other loaded
+  file that defines it (its relative paths resolve against that file, and
+  refreshed auth-provider tokens are written there). The context's settings
+  page shows where it came from and the info log says "context X in A uses
+  user Y from B". Defined in no file, or in several other files, the context is
+  listed with an error naming the candidates; a connected context in that state
+  is disconnected, never reconnected with another definition.
 - The **context name is still the app's key**. When two files define the same
   context name, the first file in load order (`$KUBECONFIG` or
   `~/.kube/config`, then the added paths and imports in config order) wins and
@@ -69,6 +78,11 @@ file label (`prod · work.yaml`).
 - Extra benefit: ids contain no `:`; topics built from EKS ARN context names
   (`arn:aws:eks:…`) stop mixing the context into the topic separator.
 - Cost: a file that moves gets new ids, unless ids are re-homed (decision 2).
+- Split kubeconfigs: the id is (file of the context entry, context name). A
+  borrowed cluster or user is not part of the identity, the same way
+  credentials are not: when the borrowed definition moves to another file the
+  id stays, and the context is disconnected and reconnects only on request (as
+  now). State is never keyed by the borrowed file.
 
 ### B. Context name stays the key; collisions get a derived name
 
@@ -121,4 +135,4 @@ Tasks 1 to 3 come first; 4 to 8 can run in parallel after them; 9 last.
 4. State stored under a name that is not loaded at upgrade time: keep it and attach it when exactly one context of that name appears? **Recommended: yes; never attach on ambiguity.**
 5. Plugin API: accept context names next to ids for one release? **Recommended: yes, with a deprecation warning.**
 6. URLs: `/c/<id>/…` only, with old name URLs redirected while the name is unique? **Recommended: yes.**
-7. Split kubeconfigs (a context in one file using a user from another, which kubectl allows) are rejected with a visible error since the per-file fix. Support them? **Recommended: no, until a user asks; then as an explicit per-file "credentials from" setting, never implicit name lookup.**
+7. Split kubeconfigs work when the reference is unambiguous (built: a cluster or user missing from the context's file comes from the only other file that defines it; ambiguity is an error). Keep it that way in the id design, with the id taken from the context's own file only? **Recommended: yes.**

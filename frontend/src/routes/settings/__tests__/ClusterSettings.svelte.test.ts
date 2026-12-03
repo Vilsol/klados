@@ -87,6 +87,21 @@ describe("ClusterSettings", () => {
     expect(await screen.findByText("A context with the same name in /kube/b.yaml is hidden by this file.")).toBeTruthy();
   });
 
+  it("shows a user taken from another kubeconfig file", async () => {
+    vi.mocked(GetClusterInfo).mockResolvedValueOnce({
+      context: {
+        name: "prod", cluster: "c", user: "u", namespace: "default", status: 0,
+        sourcePath: "/kube/contexts.yaml", isDefault: true, userSourcePath: "/kube/users.yaml",
+      },
+      serverUrl: "https://prod.invalid",
+      metricsServer: "unknown",
+      prometheusUrl: "",
+      prometheusSource: "",
+    });
+    render(ClusterSettings, {ctxName: "prod"});
+    expect(await screen.findByText('User "u" from /kube/users.yaml')).toBeTruthy();
+  });
+
   it("debounces typing and sends only the changed field", async () => {
     const {input} = await renderLoaded();
     await fireEvent.input(input, {target: {value: "Prod-"}});

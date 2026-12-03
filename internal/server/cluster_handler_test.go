@@ -35,7 +35,7 @@ func TestClusterHandler_KubeconfigErrorsAndIssues(t *testing.T) {
 	cerr, ok = errors.AsType[*connect.Error](err)
 	testza.AssertTrue(t, ok)
 	testza.AssertEqual(t, connect.CodeInvalidArgument, cerr.Code())
-	testza.AssertEqual(t, "the kubeconfig defines no contexts", cerr.Message())
+	testza.AssertEqual(t, "the kubeconfig defines no contexts, clusters or users", cerr.Message())
 
 	res, err := c.cluster.ListKubeconfigIssues(ctx, &kladosv1.EmptyRequest{})
 	testza.AssertNoError(t, err)
