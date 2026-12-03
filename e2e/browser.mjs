@@ -423,7 +423,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowLoadChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -974,6 +974,11 @@ async function drawerChecks(browser) {
   }
 }
 
+async function slowChecks(browser) {
+  await slowLoadChecks(browser);
+  await scrolledLoadChecks(browser);
+}
+
 async function slowLoadChecks(browser) {
   let server;
   try {
@@ -1113,6 +1118,64 @@ async function slowLoadChecks(browser) {
       const shown = server.log().split("\n").filter((l) => l.includes(" rt.fe.view.display ") && l.includes(`gvr=${PODS}`));
       const empty = shown.find((l) => / shown=empty /.test(l) || / label=Unsupported/.test(l));
       assert(!empty, `the debug log has ${empty}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/**
+ * Scrolled into a loading list without pointing at it: when the load ends
+ * and the sort applies, the first row the user could fully see stays where
+ * it was on screen.
+ */
+async function scrolledLoadChecks(browser) {
+  const name = "a list scrolled during a slow load, without a hovered row, keeps its first visible row in place when the sort applies";
+  if (args.only && !new RegExp(args.only).test(name)) {
+    return;
+  }
+  const server = await startServer({spec: "pods=1500,churn=0,ttfb_ms=2000,bytes_per_s=20000", env: {KLADOS_LOG_LEVEL: "debug"}});
+  const page = await newPage(browser, server);
+  try {
+    await page.evaluate(recordFrames);
+    await openPods(page);
+    await sortBy(page, "Age", true);
+    await page.mouse.move(1, 1);
+    await check(name, async () => {
+      await until("600 rows while syncing", async () => {
+        if ((await phase(page)) === "live") {
+          throw new Error("the load finished before the check could act on it; slow the fake cluster down");
+        }
+        return Number((await totalText(page)).replace(/\D/g, "")) >= 600;
+      }, 120_000);
+      await page.evaluate(() => {
+        const el = document.querySelector("[role=grid]");
+        el.scrollTop = 300 * 36 + 10;
+        el.dispatchEvent(new Event("scroll"));
+      });
+      await untilFrame(page, "rows after scrolling", (f) => f.scroll >= 300 * 36 && f.rows.length > 5);
+      await sleep(300);
+      // Row 300 is cut off by 10px at the top; 301 is the first fully visible row.
+      const anchor = await page.evaluate(() => {
+        const grid = document.querySelector("[role=grid]");
+        const el = grid.querySelector('[data-row-index="301"][data-uid]');
+        return el && {uid: el.getAttribute("data-uid"), y: Math.round(el.getBoundingClientRect().top - grid.getBoundingClientRect().top)};
+      });
+      assert(anchor, "row 301 is not rendered after scrolling");
+      const from = (await allFrames(page)).length;
+      assert((await phase(page)) !== "live", "the load finished before the check scrolled; slow the fake cluster down");
+      await untilFrame(page, "live and sorted", (f) => f.phase === "live" && !f.provisional, 300_000);
+      // The sort cue and any last window land within a moment of LIVE.
+      await sleep(500);
+      const all = (await allFrames(page)).slice(from);
+      assert(sortApplications(all) === 1, `the sort was applied ${sortApplications(all)} times`);
+      const last = all.at(-1);
+      const y = new Map(last.rows).get(anchor.uid);
+      assert(Math.abs((y ?? Number.NaN) - anchor.y) <= 1, `${anchor.uid} was at ${anchor.y}, now at ${y} (scrollTop ${last.scroll})`);
+      const counters = logAttrs(server.log(), "rt.fe.view.live", PODS);
+      assert(counters, "no rt.fe.view.live line in the server log");
+      assert(counters.loading_disturbed === "0", `loading_disturbed=${counters.loading_disturbed}`);
     });
   } finally {
     await page.context().close();

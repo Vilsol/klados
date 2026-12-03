@@ -70,12 +70,15 @@ func TestRealtimePlansFollowLoadingSettings(t *testing.T) {
 	realtimetest.Eventually(t, "global metadata first", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
 	realtimetest.Eventually(t, "every context announced", func() bool { return changed.has("") })
 
-	testza.AssertNoError(t, deps.Config.SetClusterPrefs("prod", &config.ClusterPrefs{Realtime: &config.ClusterRealtimeConfig{
-		Loading: &config.LoadingConfig{MetadataFirst: new(false)},
-	}}))
+	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{
+		MetadataFirst: config.Optional[bool]{Set: true, Value: new(false)},
+	}))
 	realtimetest.Eventually(t, "the cluster turns it off", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
 	realtimetest.Eventually(t, "the cluster announced", func() bool { return changed.has("prod") })
 	testza.AssertNotNil(t, plans.Plan("dev", "core.v1.pods").First, "other clusters keep the global setting")
+
+	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{MetadataFirst: config.Optional[bool]{Set: true}}))
+	realtimetest.Eventually(t, "the cluster inherits again", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
 }
 
 // A descriptor change reaches the plans on plugins:loaded, which is when the

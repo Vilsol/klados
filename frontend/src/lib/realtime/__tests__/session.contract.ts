@@ -606,6 +606,68 @@ describe("slow load contract", () => {
     expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
     expect(shown).toEqual(["skeleton/syncing", "rows/syncing", "rows/live"]);
   }, 30_000);
+
+  /**
+   * 300 rows loaded in six batches under a sort by spec.n, highest first,
+   * with the list at the given position (first row at least partly visible,
+   * first row fully visible) from the third batch on and nothing pinned. The
+   * list's part: its position moves by every anchor shift.
+   */
+  async function scrolledLoad(gvr: string, at: {first: number; full: number}) {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ViewStore({client, scheduler: frames});
+    let shift = 0;
+    store.onAnchorShift((n) => {
+      shift += n;
+    });
+    const pump = (cond: () => boolean) =>
+      until(() => {
+        frames.run();
+        return cond();
+      });
+    store.open({context: "c", gvr, namespaces: [], terms: [], sort: {columnId: "spec.n", descending: true}, columnIds: ["metadata.name", "spec.n"]});
+    store.setViewport(0, 20);
+    await pushObject(`load?gvr=${gvr}&op=begin&expected=300`);
+    let seen: string | undefined;
+    for (let batch = 0; batch < 6; batch++) {
+      await pushObject(`load?gvr=${gvr}&op=rows&from=${batch * 50}&to=${(batch + 1) * 50}&expected=300`);
+      await pump(() => store.total === (batch + 1) * 50);
+      if (batch === 2) {
+        store.setViewport(at.first, 20, at.full);
+        await pump(() => store.rowAt(at.full) !== undefined);
+        seen = store.rowAt(at.full)?.uid;
+      }
+      if (batch >= 2) {
+        // Rows already shown do not move while the load runs.
+        expect(store.rowAt(at.full + shift)?.uid).toBe(seen);
+        expect(shift).toBe(0);
+      }
+      await sleep(50);
+      frames.run();
+    }
+    await pushObject(`load?gvr=${gvr}&op=end&expected=300`);
+    await pump(() => store.status?.state === SourceState.LIVE && store.sortApplied === 1);
+    return {store, seen, shift};
+  }
+
+  it("keeps the first fully visible row in place when the sort applies and nothing is pinned", async () => {
+    // Row 40 is cut off at the top of the screen, 41 the first one fully visible.
+    const {store, seen, shift} = await scrolledLoad("batch.v1.jobs", {first: 40, full: 41});
+    expect(seen).toBe("s-00041");
+    // Sorted by spec.n, highest first: s-00041 moved from 41 to 258, and the list with it.
+    expect(shift).toBe(258 - 41);
+    expect(store.rowAt(41 + shift)?.uid).toBe(seen);
+    store.close();
+  }, 30_000);
+
+  it("shows the first rows of the sorted list when the sort applies at the top", async () => {
+    const {store, shift} = await scrolledLoad("batch.v1.cronjobs", {first: 0, full: 0});
+    expect(shift).toBe(0);
+    expect(store.rowAt(0)?.uid).toBe("s-00299");
+    store.close();
+  }, 30_000);
 });
 
 // Load plans through the real View, reference Stores and Session: a
@@ -685,6 +747,44 @@ describe("details contract", () => {
     expect(store.rowAt(first + 5)?.uid).toBe(pinnedUid);
     expect(store.rowAt(94)?.fidelity).toBe(ObjectFidelity.UNSPECIFIED);
     expect(store.listStatus.label).toBe("Live");
+    store.close();
+  }, 30_000);
+
+  it("keeps the first fully visible row in place when a sort waiting for details applies and nothing is pinned", async () => {
+    const gvr = "apps.v1.statefulsets";
+    await control(`plan?context=c&gvr=${gvr}&sweep=always`);
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    const store = new ViewStore({client, scheduler: frames});
+    let shift = 0;
+    store.onAnchorShift((n) => {
+      shift += n;
+    });
+    const pump = (cond: () => boolean) =>
+      until(() => {
+        frames.run();
+        return cond();
+      });
+    store.open({context: "c", gvr, namespaces: [], terms: [], sort: {columnId: "spec.n", descending: true}, columnIds: ["metadata.name", "spec.n"]});
+    store.setViewport(0, 20);
+    await firstSweep(gvr, 100, pump, store);
+    expect(store.provisional).toBe(true);
+    // Row 40 is cut off at the top of the screen, 41 the first one fully visible.
+    store.setViewport(40, 20, 41);
+    await pump(() => store.rowAt(41) !== undefined);
+    await sleep(50);
+    frames.run();
+    const seen = store.rowAt(41)?.uid;
+    expect(seen).toBe("s-00041");
+
+    await pushObject(`load?gvr=${gvr}&op=begin&expected=100`);
+    await pushObject(`load?gvr=${gvr}&op=rows&from=0&to=100&expected=100`);
+    await pushObject(`load?gvr=${gvr}&op=end&expected=100`);
+    await pump(() => store.sortApplied === 1 && store.details === undefined);
+    // Sorted by spec.n, highest first: s-00041 moved from 41 to 58, and the list with it.
+    expect(shift).toBe(58 - 41);
+    expect(store.rowAt(41 + shift)?.uid).toBe(seen);
     store.close();
   }, 30_000);
 

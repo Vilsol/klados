@@ -295,7 +295,7 @@
 
   $effect(() => {
     if (viewport > 0) {
-      store.setViewport(range.first, viewportRows);
+      store.setViewport(range.first, viewportRows, Math.ceil(virtualTop / rowHeight));
     }
   });
 

@@ -218,6 +218,10 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 	})
 }
 
+func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
+	return c.config.UpdateClusterSettings(ctxName, patch)
+}
+
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
 	return c.config.Update(func(cfg *config.Config) {
 		delete(cfg.Clusters, ctxName)

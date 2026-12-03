@@ -34,7 +34,7 @@ run = "buf generate"
 [tasks."generate:crd-golden"]
 description = "Rewrite the CRD descriptor fixture the Go generator port is tested against, from generator.ts"
 dir = "frontend"
-run = "pnpm exec vitest run -u src/lib/registry/__tests__/generator.golden.test.ts"
+run = "pnpm exec vitest run src/lib/registry/__tests__/generator.golden.test.ts --update"
 
 [tasks."install:frontend"]
 description = "Install pnpm workspace dependencies exactly as locked"

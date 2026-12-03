@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
+import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 vi.mock("codemirror-json-schema", () => ({
@@ -15,15 +15,14 @@ vi.mock("codemirror-yaml-completion", () => ({
 }));
 
 let stored: Record<string, unknown> = {};
-const SetClusterPrefs = vi.fn(async (_ctx: string, prefs: Record<string, unknown>) => {
-  stored = JSON.parse(JSON.stringify(prefs));
-});
 const GetClusterPrefs = vi.fn(async () => JSON.parse(JSON.stringify(stored)));
+const UpdateClusterSettings = vi.fn(async (_ctx: string, _patch: Record<string, unknown>) => undefined);
 let globalLoading: Record<string, unknown> | undefined;
 
+// No SetClusterPrefs: the page must not replace the whole entry.
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetClusterPrefs: (...args: unknown[]) => GetClusterPrefs(...(args as [])),
-  SetClusterPrefs: (...args: unknown[]) => SetClusterPrefs(...(args as [string, Record<string, unknown>])),
+  UpdateClusterSettings: (...args: unknown[]) => UpdateClusterSettings(...(args as [string, Record<string, unknown>])),
   GetConfig: async () => ({realtime: globalLoading ? {loading: globalLoading} : undefined}),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
@@ -40,10 +39,20 @@ import ClusterSettings from "../ClusterSettings.svelte";
 const savedFilters = {"core.v1.pods": [{name: "web", query: "name:web"}]};
 const columnPrefs = {"core.v1.pods": {hidden: ["IP"], order: ["Name"]}};
 
-function lastSaved(): Record<string, unknown> {
-  const call = SetClusterPrefs.mock.calls.at(-1);
-  expect(call).toBeDefined();
-  return call?.[1] ?? {};
+const PROMETHEUS_LABEL = /Prometheus URL/;
+
+// Patches sent for another context are left out, so they fail the test.
+function patches(): Record<string, unknown>[] {
+  return UpdateClusterSettings.mock.calls.filter(([ctx]) => ctx === "prod").map(([, patch]) => patch);
+}
+
+async function renderLoaded() {
+  const view = render(ClusterSettings, {ctxName: "prod"});
+  const input = (await screen.findByDisplayValue("Prod")) as HTMLInputElement;
+  await waitFor(() => expect((screen.getByRole("radio", {name: "On"}) as HTMLInputElement).checked).toBe(true));
+  // Fake only the page's debounce timer; Svelte and the mocks run as usual.
+  vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+  return {...view, input};
 }
 
 describe("ClusterSettings", () => {
@@ -53,61 +62,114 @@ describe("ClusterSettings", () => {
     stored = {displayName: "Prod", savedFilters, columnPrefs, realtime: {loading: {metadataFirst: true}}};
   });
 
-  it("keeps the cluster's saved filters, column preferences and loading override when another field is saved", async () => {
-    render(ClusterSettings, {ctxName: "prod"});
-    const input = (await screen.findByDisplayValue("Prod")) as HTMLInputElement;
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("debounces typing and sends only the changed field", async () => {
+    const {input} = await renderLoaded();
+    await fireEvent.input(input, {target: {value: "Prod-"}});
+    await vi.advanceTimersByTimeAsync(300);
+    await fireEvent.input(input, {target: {value: "Prod-e"}});
+    await vi.advanceTimersByTimeAsync(300);
+    await fireEvent.input(input, {target: {value: "Prod-eu"}});
+    await vi.advanceTimersByTimeAsync(300);
+    expect(UpdateClusterSettings).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.waitFor(() => expect(patches()).toEqual([{displayName: "Prod-eu"}]));
+    expect(GetClusterPrefs).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when typing ends where it started", async () => {
+    const {input} = await renderLoaded();
+    await fireEvent.input(input, {target: {value: "Pro"}});
+    await fireEvent.input(input, {target: {value: "Prod"}});
+    await vi.advanceTimersByTimeAsync(1000);
+    await fireEvent.blur(input);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(UpdateClusterSettings).not.toHaveBeenCalled();
+  });
+
+  it("saves a pending name on blur, once", async () => {
+    const {input} = await renderLoaded();
     await fireEvent.input(input, {target: {value: "Production"}});
-    await waitFor(() => expect(SetClusterPrefs).toHaveBeenCalled());
-    const saved = lastSaved();
-    expect(saved.displayName).toBe("Production");
-    expect(saved.savedFilters).toEqual(savedFilters);
-    expect(saved.columnPrefs).toEqual(columnPrefs);
-    expect(saved.realtime).toEqual({loading: {metadataFirst: true}});
+    await fireEvent.blur(input);
+    await vi.waitFor(() => expect(patches()).toEqual([{displayName: "Production"}]));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(UpdateClusterSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps saved filters added elsewhere after the page loaded", async () => {
-    render(ClusterSettings, {ctxName: "prod"});
-    const input = (await screen.findByDisplayValue("Prod")) as HTMLInputElement;
-    stored = {...stored, savedFilters: {...savedFilters, "apps.v1.deployments": [{name: "api", query: "name:api"}]}};
-    await fireEvent.input(input, {target: {value: "P"}});
-    await waitFor(() => expect(SetClusterPrefs).toHaveBeenCalled());
-    expect(Object.keys(lastSaved().savedFilters as object)).toEqual(["core.v1.pods", "apps.v1.deployments"]);
+  it("saves a pending name when leaving the page", async () => {
+    const {input, unmount} = await renderLoaded();
+    await fireEvent.input(input, {target: {value: ""}});
+    unmount();
+    await vi.waitFor(() => expect(patches()).toEqual([{displayName: ""}]));
   });
 
-  it("shows a failed save and puts the controls back to the stored value", async () => {
-    const error = vi.spyOn(notificationStore, "error");
-    SetClusterPrefs.mockRejectedValueOnce(new ConnectError("config directory is read-only", Code.Internal));
-    render(ClusterSettings, {ctxName: "prod"});
-    const on = (await screen.findByRole("radio", {name: "On"})) as HTMLInputElement;
-    await waitFor(() => expect(on.checked).toBe(true));
-
-    await fireEvent.click(screen.getByRole("radio", {name: "Off"}));
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to save cluster settings", "config directory is read-only"));
-    await waitFor(() => expect((screen.getByRole("radio", {name: "On"}) as HTMLInputElement).checked).toBe(true));
-    expect((screen.getByRole("radio", {name: "Off"}) as HTMLInputElement).checked).toBe(false);
-    expect(stored.realtime).toEqual({loading: {metadataFirst: true}});
+  it("debounces the Prometheus URL and saves it on blur", async () => {
+    await renderLoaded();
+    const url = screen.getByLabelText(PROMETHEUS_LABEL) as HTMLInputElement;
+    await fireEvent.input(url, {target: {value: "http://prom"}});
+    expect(UpdateClusterSettings).not.toHaveBeenCalled();
+    await fireEvent.blur(url);
+    await vi.waitFor(() => expect(patches()).toEqual([{prometheusUrl: "http://prom"}]));
   });
 
-  it("shows inherit as the first choice and sends the per-cluster loading override", async () => {
-    stored = {savedFilters};
+  it("shows inherit as the first choice and sends only the loading field it changes", async () => {
+    stored = {displayName: "Prod", savedFilters};
     globalLoading = {metadataFirst: true, fullSweep: "onDemand"};
     render(ClusterSettings, {ctxName: "prod"});
     const inheritFirst = (await screen.findByRole("radio", {name: "Inherit (On)"})) as HTMLInputElement;
     expect(inheritFirst.checked).toBe(true);
     const group = screen.getByRole("radiogroup", {name: "Metadata first"});
     expect((group.querySelector("input") as HTMLInputElement).value).toBe("inherit");
+    await screen.findByDisplayValue("Prod");
 
     await fireEvent.click(screen.getByRole("radio", {name: "Off"}));
-    await waitFor(() => expect(SetClusterPrefs).toHaveBeenCalled());
-    expect(lastSaved().realtime).toEqual({loading: {metadataFirst: false}});
-    expect(lastSaved().savedFilters).toEqual(savedFilters);
-
+    await waitFor(() => expect(patches()).toEqual([{metadataFirst: false}]));
     await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
-    await waitFor(() => expect((lastSaved().realtime as {loading: {fullSweep?: string}}).loading.fullSweep).toBe("auto"));
-    expect(lastSaved().realtime).toEqual({loading: {metadataFirst: false, fullSweep: "auto"}});
-
+    await waitFor(() => expect(patches().at(-1)).toEqual({fullSweep: "auto"}));
     await fireEvent.click(screen.getByRole("radio", {name: "Inherit (On demand)"}));
+    await waitFor(() => expect(patches().at(-1)).toEqual({fullSweep: null}));
     await fireEvent.click(screen.getByRole("radio", {name: "Inherit (On)"}));
-    await waitFor(() => expect(lastSaved().realtime).toBeUndefined());
+    await waitFor(() => expect(patches().at(-1)).toEqual({metadataFirst: null}));
+    expect(patches()).toHaveLength(4);
+    expect(GetClusterPrefs).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a pending name with a choice made before the debounce ends", async () => {
+    const {input} = await renderLoaded();
+    await fireEvent.input(input, {target: {value: "Production"}});
+    await fireEvent.click(screen.getByRole("radio", {name: "Off"}));
+    await vi.waitFor(() => expect(patches()).toEqual([{displayName: "Production", metadataFirst: false}]));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(UpdateClusterSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failed save and puts the controls back to the stored value", async () => {
+    const error = vi.spyOn(notificationStore, "error");
+    UpdateClusterSettings.mockRejectedValueOnce(new ConnectError("config directory is read-only", Code.Internal));
+    await renderLoaded();
+
+    await fireEvent.click(screen.getByRole("radio", {name: "Off"}));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith("Failed to save cluster settings", "config directory is read-only"));
+    await vi.waitFor(() => expect((screen.getByRole("radio", {name: "On"}) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole("radio", {name: "Off"}) as HTMLInputElement).checked).toBe(false);
+
+    // The failed change is not sent again with the next one.
+    await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
+    await vi.waitFor(() => expect(patches().at(-1)).toEqual({fullSweep: "auto"}));
+  });
+
+  it("puts a name that failed to save back to the stored one", async () => {
+    const error = vi.spyOn(notificationStore, "error");
+    UpdateClusterSettings.mockRejectedValueOnce(new ConnectError("disk full", Code.Internal));
+    const {input} = await renderLoaded();
+
+    await fireEvent.input(input, {target: {value: "Production"}});
+    await fireEvent.blur(input);
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith("Failed to save cluster settings", "disk full"));
+    await vi.waitFor(() => expect(input.value).toBe("Prod"));
   });
 });

@@ -20,7 +20,7 @@ service ConfigService {
   // Sets experimental.newListEngine; GetConfig reads it.
   rpc SetNewListEngine(ConfigSetBoolRequest) returns (EmptyResponse);
   // Replaces realtime.loading (load plans' global defaults); GetConfig
-  // reads it, per-cluster overrides ride SetClusterPrefs.
+  // reads it, per-cluster overrides ride UpdateClusterSettings.
   rpc SetRealtimeLoading(ConfigSetRealtimeLoadingRequest) returns (EmptyResponse);
   rpc GetConfig(EmptyRequest) returns (JsonResponse);
   rpc GetResolvedPrefs(ContextRequest) returns (JsonResponse);
@@ -34,6 +34,9 @@ service ConfigService {
   rpc ResetKeybindings(EmptyRequest) returns (EmptyResponse);
   rpc GetClusterPrefs(ContextRequest) returns (JsonResponse);
   rpc SetClusterPrefs(ConfigSetClusterPrefsRequest) returns (EmptyResponse);
+  // Changes only the fields of a cluster's entry the cluster settings page
+  // owns, under the config lock, so other writers' fields are never lost.
+  rpc UpdateClusterSettings(ConfigUpdateClusterSettingsRequest) returns (EmptyResponse);
   rpc DeleteClusterPrefs(ContextRequest) returns (EmptyResponse);
   rpc GetSavedFilters(ConfigGVRRequest) returns (JsonResponse);
   rpc SetSavedFilters(ConfigSetSavedFiltersRequest) returns (EmptyResponse);
@@ -90,6 +93,18 @@ message ConfigSetClusterPrefsRequest {
   string context = 1;
   // JSON-encoded *config.ClusterPrefs.
   bytes prefs_json = 2;
+}
+
+message ConfigUpdateClusterSettingsRequest {
+  string context = 1;
+  // JSON-encoded config.ClusterSettingsPatch: any of "displayName",
+  // "accentColor", "prometheusUrl" (string), "readOnly", "compactRows",
+  // "metadataFirst" (bool), "favoriteNamespaces" (string[]), "volumeBrowser"
+  // (object, replaced whole) and "fullSweep" ("always" | "onDemand" |
+  // "auto"). An absent key is left alone; null, "" or [] clears the field,
+  // so the cluster inherits the global value. An unknown fullSweep is
+  // refused with invalid_argument.
+  bytes patch_json = 2;
 }
 
 message ConfigSetSavedFiltersRequest {

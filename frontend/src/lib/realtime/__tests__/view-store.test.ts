@@ -386,6 +386,53 @@ describe("ViewStore", () => {
       expect(env.store.sortApplied).toBe(1);
     });
 
+    describe("when the sort is applied at the end of a load", () => {
+      /** 60 rows in load order, the viewport set as given, then the sort (the reverse here) in one state. */
+      async function sortAfter(viewport: {first: number; full?: number}, pin?: number) {
+        const env = await setup(rows(60));
+        env.view.provisional = true;
+        env.view.push();
+        await flush(env.scheduler);
+        const shifts: number[] = [];
+        env.store.onAnchorShift((n) => shifts.push(n));
+        if (pin !== undefined) {
+          env.store.setPin(() => pin);
+        }
+        env.store.setViewport(viewport.first, 10, viewport.full);
+        env.scheduler.runFrames();
+        await env.session.waitFor("setWindow");
+        env.view.syncQuery();
+        const sent = env.session.of("setWindow").at(-1)?.window;
+        env.view.rows = [...env.view.rows].reverse();
+        env.view.provisional = false;
+        env.view.push();
+        await flush(env.scheduler);
+        expect(env.store.sortApplied).toBe(1);
+        return {env, sent, shift: shifts.reduce((a, b) => a + b, 0)};
+      }
+
+      it("keeps the first fully visible row in place when no row is pinned", async () => {
+        // Row 12 is cut off at the top; 13 is the first row the user sees whole.
+        const {env, sent, shift} = await sortAfter({first: 12, full: 13});
+        expect(sent).toMatchObject({anchorUid: "uid-0000013", anchorIndex: 13});
+        expect(shift).toBe(46 - 13);
+        expect(env.store.rowAt(13 + shift)?.uid).toBe("uid-0000013");
+      });
+
+      it("keeps the pinned row in place over the first visible one", async () => {
+        const {env, sent, shift} = await sortAfter({first: 12, full: 13}, 15);
+        expect(sent).toMatchObject({anchorUid: "uid-0000015", anchorIndex: 15});
+        expect(env.store.rowAt(15 + shift)?.uid).toBe("uid-0000015");
+      });
+
+      it("stays at the top, on the first rows of the sorted list, when the list was not scrolled", async () => {
+        const {env, sent, shift} = await sortAfter({first: 0});
+        expect(sent?.anchorUid).toBe("");
+        expect(shift).toBe(0);
+        expect(env.store.rowAt(0)?.uid).toBe("uid-0000059");
+      });
+    });
+
     it("anchors the pinned row, also at the top of the list, and only while it is on screen", async () => {
       const env = await setup(rows(50));
       env.view.push();

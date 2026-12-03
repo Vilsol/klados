@@ -23,8 +23,8 @@ describe("jsonPathToCEL", () => {
     expect(jsonPathToCEL("")).toBe("");
   });
 
-  it("returns empty for unsupported filter expressions", () => {
-    expect(jsonPathToCEL('.status.conditions[?(@.type=="Ready")].status')).toBe("");
+  it("returns empty for paths outside the supported dialect", () => {
+    expect(jsonPathToCEL(".status.conditions[0:2].status")).toBe("");
   });
 });
 
@@ -80,7 +80,7 @@ describe("generateDescriptor", () => {
   it("skips printer columns with unsupported JSONPath", () => {
     const d = generateDescriptor(baseResource({
       printerColumns: [
-        { name: "Filtered", type: "string", jsonPath: '.status.conditions[?(@.type=="Ready")].status', priority: 0 },
+        { name: "Sliced", type: "string", jsonPath: ".status.conditions[0:2].status", priority: 0 },
       ] as APIResource["printerColumns"],
     }));
     expect(d.columns.map((c) => c.name)).toEqual(["Name", "Namespace", "Age"]);

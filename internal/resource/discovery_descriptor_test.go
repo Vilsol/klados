@@ -3,6 +3,7 @@ package resource_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -97,16 +98,9 @@ func TestGenerateDescriptorMatchesTheFrontendGenerator(t *testing.T) {
 	}
 }
 
-// notCompiling are the golden columns whose translated expression is not CEL
-// the Projector compiles; the derived descriptor leaves them out.
-var notCompiling = map[string][]string{
-	"jsonpath shapes": {"Braces", "Escaped"},
-}
-
 // Every column id the new list asks for (ViewColumns over the frontend's
 // generated descriptor) and its default sort are cells the Projector computes
-// from the derived descriptor, except columns whose expression does not
-// compile: those are unavailable, and the kind's other columns stay.
+// from the derived descriptor: every translated JSONPath compiles.
 func TestDerivedDescriptorServesTheIDsTheListAsksFor(t *testing.T) {
 	for _, c := range goldenCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -120,33 +114,35 @@ func TestDerivedDescriptorServesTheIDsTheListAsksFor(t *testing.T) {
 					missing = append(missing, id)
 				}
 			}
-			slices.Sort(missing)
-			testza.AssertEqual(t, notCompiling[c.Name], missing)
+			testza.AssertNil(t, missing)
 			testza.AssertTrue(t, set.Has(realtime.SortCellID(c.Sort)), "default sort %q", c.Sort)
 		})
 	}
 }
 
 func TestDerivedPrinterColumnsAreCostLimited(t *testing.T) {
-	var shapes goldenCase
+	var adversaries goldenCase
 	for _, c := range goldenCases(t) {
-		if c.Name == "jsonpath shapes" {
-			shapes = c
+		if c.Name == "adversarial printer columns" {
+			adversaries = c
 		}
 	}
 	derived := resource.NewDiscoveryDescriptors(projection.CheckExpr)
-	derived.Update("c", []cluster.APIResource{shapes.Input})
+	derived.Update("c", []cluster.APIResource{adversaries.Input})
 	p := projection.New(context.Background(), projection.Options{Descriptor: derived.Get})
-	gvr := shapes.Input.GVR
+	gvr := adversaries.Input.GVR
 	set := p.Columns(gvr)
-	n := make([]any, 100)
-	for i := range n {
-		n[i] = int64(i)
+	inner := make([]any, 100)
+	for i := range inner {
+		inner[i] = map[string]any{"y": int64(i)}
+	}
+	outer := make([]any, 100)
+	for i := range outer {
+		outer[i] = map[string]any{"m": inner}
 	}
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"metadata": map[string]any{"name": "g", "namespace": "ns"},
-		"spec":     map[string]any{"n": n, "dollar": "d"},
-		"status":   map[string]any{"last": int64(1)},
+		"spec":     map[string]any{"n": outer, "x)||(true": "inj"},
 	}}
 	cells := p.Project("c", gvr, set, obj, nil)
 	at := func(id string) realtime.Cell {
@@ -154,10 +150,12 @@ func TestDerivedPrinterColumnsAreCostLimited(t *testing.T) {
 		testza.AssertTrue(t, ok, id)
 		return cells[i]
 	}
-	testza.AssertEqual(t, realtime.StateCell(realtime.CellError), at("Comprehension"), "cut off at the cost limit")
-	testza.AssertEqual(t, realtime.StringCell("d"), at("Dollar"))
+	testza.AssertEqual(t, realtime.StateCell(realtime.CellError), at("Costly"), "cut off at the cost limit")
+	testza.AssertEqual(t, realtime.StringCell("inj"), at("Parens"))
 	testza.AssertEqual(t, realtime.StringCell("g"), at("Name"))
-	testza.AssertEqual(t, realtime.Cell{}, at("NoDot"), "a missing field is an empty cell")
+	testza.AssertEqual(t, realtime.Cell{}, at("Quotes"), "a missing field is an empty cell")
+	_, ok := set.Index("Long")
+	testza.AssertFalse(t, ok, "a path over the limits has no column")
 }
 
 func crd(gvr string, columns ...cluster.AdditionalPrinterColumn) cluster.APIResource {
@@ -217,13 +215,37 @@ func TestDiscoveryDescriptorsReportOnlyKindsTheyDescribe(t *testing.T) {
 	testza.AssertEqual(t, []string{gvr}, d.Update("a", []cluster.APIResource{crd(gvr, cluster.AdditionalPrinterColumn{Name: "A", JSONPath: ".spec.a"})}), "pods gone, the CRD changed")
 }
 
-func TestDiscoveryDescriptorsLeaveOutColumnsThatDoNotCompile(t *testing.T) {
+// A printer column's JSONPath is parsed, never passed through: CEL-looking
+// text is a key like any other, and a path outside the dialect has no column.
+func TestDiscoveryDescriptorsParsePrinterColumnPaths(t *testing.T) {
 	const gvr = "example.com.v1.widgets"
 	d := resource.NewDiscoveryDescriptors(projection.CheckExpr)
 	d.Update("a", []cluster.APIResource{crd(gvr,
 		cluster.AdditionalPrinterColumn{Name: "Good", JSONPath: ".spec.good"},
-		cluster.AdditionalPrinterColumn{Name: "Bad", JSONPath: ".spec.(("},
-		cluster.AdditionalPrinterColumn{Name: "Undeclared", JSONPath: ".spec.nope(1)"},
+		cluster.AdditionalPrinterColumn{Name: "Parens", JSONPath: ".spec.(("},
+		cluster.AdditionalPrinterColumn{Name: "Call", JSONPath: ".spec.nope(1)"},
+		cluster.AdditionalPrinterColumn{Name: "Template", JSONPath: "{.spec.good}"},
+		cluster.AdditionalPrinterColumn{Name: "Also", JSONPath: ".status.also"},
+	)})
+	desc := d.Get(gvr)
+	testza.AssertEqual(t, []string{"Name", "Namespace", "Good", "Parens", "Call", "Also", "Age"}, columnNames(desc))
+	testza.AssertEqual(t, `spec["(("]`, desc.Columns[3].Expr)
+	testza.AssertEqual(t, `spec["nope(1)"]`, desc.Columns[4].Expr)
+}
+
+// A column whose expression the Projector does not compile is left out; the
+// kind's other columns stay.
+func TestDiscoveryDescriptorsLeaveOutColumnsThatDoNotCompile(t *testing.T) {
+	const gvr = "example.com.v1.widgets"
+	d := resource.NewDiscoveryDescriptors(func(expr string) error {
+		if expr == "spec.bad" {
+			return errors.New("does not compile")
+		}
+		return nil
+	})
+	d.Update("a", []cluster.APIResource{crd(gvr,
+		cluster.AdditionalPrinterColumn{Name: "Good", JSONPath: ".spec.good"},
+		cluster.AdditionalPrinterColumn{Name: "Bad", JSONPath: ".spec.bad"},
 		cluster.AdditionalPrinterColumn{Name: "Also", JSONPath: ".status.also"},
 	)})
 	testza.AssertEqual(t, []string{"Name", "Namespace", "Good", "Also", "Age"}, columnNames(d.Get(gvr)))

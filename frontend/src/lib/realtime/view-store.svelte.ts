@@ -38,8 +38,11 @@ export interface ListQuery {
 }
 
 export interface Viewport {
+  /** The first row at least partly visible. */
   first: number;
   count: number;
+  /** The first row fully visible: where the anchor is looked for when no row is pinned. */
+  full: number;
 }
 
 interface RequestedWindow {
@@ -55,7 +58,7 @@ interface StaleWindow {
 }
 
 const DEFAULT_MAX_WINDOW_ROWS = 500;
-const DEFAULT_VIEWPORT: Viewport = {first: 0, count: 50};
+const DEFAULT_VIEWPORT: Viewport = {first: 0, count: 50, full: 0};
 
 export function toViewQuery(q: ListQuery): ViewQueryInit {
   return {
@@ -212,8 +215,8 @@ export class ViewStore {
   /**
    * pin returns the index of the row to keep in place on screen while rows
    * move (the hovered, focused or selected row), or undefined; it is read
-   * when a window is requested. Without a pin the first visible row anchors
-   * once the list is scrolled.
+   * when a window is requested. Without a pin the first fully visible row
+   * anchors once the list is scrolled.
    */
   setPin(pin: (() => number | undefined) | undefined): void {
     this.#pin = pin;
@@ -316,7 +319,7 @@ export class ViewStore {
     const keepPosition = !!prev && matchKey(prev) === matchKey(query) && JSON.stringify(prev.sort) === JSON.stringify(query.sort);
     const window: RequestedWindow = keepPosition
       ? {...(this.#requested ?? this.#windowFor(this.#viewport))}
-      : this.#windowFor({first: 0, count: this.#viewport.count});
+      : this.#windowFor({first: 0, count: this.#viewport.count, full: 0});
     try {
       handle.update(toViewQuery(query), window);
     } catch (err) {
@@ -327,7 +330,7 @@ export class ViewStore {
     this.#query = query;
     this.#requested = window;
     if (!keepPosition) {
-      this.#viewport = {first: 0, count: this.#viewport.count};
+      this.#viewport = {first: 0, count: this.#viewport.count, full: 0};
       this.positionRev++;
     }
     this.#setRev(handle.queryRev, query);
@@ -336,9 +339,13 @@ export class ViewStore {
     this.#refresh();
   }
 
-  /** The list's visible rows changed; the window follows on the next animation frame. */
-  setViewport(first: number, count: number): void {
-    this.#viewport = {first: Math.max(0, first), count: Math.max(1, count)};
+  /**
+   * The list's visible rows changed; the window follows on the next animation
+   * frame. full is the first row fully visible, when the top one is cut off.
+   */
+  setViewport(first: number, count: number, full = first): void {
+    first = Math.max(0, first);
+    this.#viewport = {first, count: Math.max(1, count), full: Math.max(first, full)};
     this.#scheduleWindow();
   }
 
@@ -422,7 +429,7 @@ export class ViewStore {
       anchorUid = pinnedRow.uid;
       anchorIndex = pinned;
     } else if (viewport.first > 0) {
-      for (let i = viewport.first; i < viewport.first + visible; i++) {
+      for (let i = viewport.full; i < viewport.first + visible; i++) {
         const row = this.rowAt(i);
         if (row) {
           anchorUid = row.uid;
@@ -595,7 +602,11 @@ export class ViewStore {
           anchorIndex: this.#requested.anchorUid ? this.#requested.anchorIndex + shift : 0,
         };
       }
-      this.#viewport = {first: Math.max(0, this.#viewport.first + shift), count: this.#viewport.count};
+      this.#viewport = {
+        first: Math.max(0, this.#viewport.first + shift),
+        count: this.#viewport.count,
+        full: Math.max(0, this.#viewport.full + shift),
+      };
       for (const listener of this.#shiftListeners) {
         try {
           listener(shift);
