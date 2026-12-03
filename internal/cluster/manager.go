@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/client-go/util/flowcontrol"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -94,9 +95,11 @@ type Connection struct {
 	Permissions       PermissionSet
 	cancel            context.CancelFunc
 	connCtx           context.Context
-	monitorCancel     context.CancelFunc
-	activated         bool
-	permsFetched      bool
+	// entry is what the connection was resolved from; nil in-cluster.
+	entry         *contextEntry
+	monitorCancel context.CancelFunc
+	activated     bool
+	permsFetched  bool
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.
@@ -471,6 +474,7 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 		Discovery: disc,
 		cancel:    cancel,
 		connCtx:   connCtx,
+		entry:     entry,
 	}
 
 	return conn, nil
@@ -693,15 +697,44 @@ func (m *Manager) ServerURL(contextName string) string {
 	return ""
 }
 
+// GetConnection returns the context's connection. For a context that cannot
+// connect because its cluster or user does not resolve, the error is an
+// *UnusableContextError saying why.
 func (m *Manager) GetConnection(contextName string) (*Connection, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	conn, ok := m.connections[contextName]
 	if !ok {
+		if e, ok := m.entries[contextName]; ok && e.invalid != "" {
+			return nil, e.unusable(contextName)
+		}
 		return nil, fmt.Errorf("not connected to %q", contextName)
 	}
 	return conn, nil
+}
+
+// ResolvedClient returns what a connected context's connection was built
+// from, for libraries that build their own clients (Helm): a copy of the
+// connection's rest.Config, and a kubeconfig loader over the same cluster and
+// user definitions whose namespace is namespace, or the context's own when
+// empty. Nothing is read from kubeconfig files again.
+func (m *Manager) ResolvedClient(contextName, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
+	conn, err := m.GetConnection(contextName)
+	if err != nil {
+		return nil, nil, err
+	}
+	if namespace == "" {
+		namespace = conn.Namespace
+	}
+	overrides := &clientcmd.ConfigOverrides{Context: clientcmdapi.Context{Namespace: namespace}}
+	var loader clientcmd.ClientConfig
+	if conn.entry != nil {
+		loader = conn.entry.clientConfig(contextName, overrides)
+	} else {
+		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), contextName, overrides, nil)
+	}
+	return rest.CopyConfig(conn.Config), loader, nil
 }
 
 func (m *Manager) GetMetricsCapability(contextName string) metrics.MetricsCapability {

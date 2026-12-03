@@ -179,13 +179,32 @@ func newContextEntry(name string, own loadedFile, files []loadedFile) *contextEn
 // auth-provider tokens are written back to the file that defines the user.
 func (e *contextEntry) restConfig(name string) (*rest.Config, error) {
 	if e.invalid != "" {
-		return nil, fmt.Errorf("context %q in %s: %s", name, e.source, e.invalid)
+		return nil, e.unusable(name)
 	}
+	return e.clientConfig(name, &clientcmd.ConfigOverrides{}).ClientConfig()
+}
+
+func (e *contextEntry) clientConfig(name string, overrides *clientcmd.ConfigOverrides) clientcmd.ClientConfig {
 	access := &clientcmd.ClientConfigLoadingRules{ExplicitPath: e.userSource}
 	if e.userSource == "" {
 		access.ExplicitPath = e.source
 	}
-	return clientcmd.NewNonInteractiveClientConfig(*e.config, name, &clientcmd.ConfigOverrides{}, access).ClientConfig()
+	return clientcmd.NewNonInteractiveClientConfig(*e.config, name, overrides, access)
+}
+
+// UnusableContextError is a context whose cluster or user cannot be resolved.
+type UnusableContextError struct {
+	Context string
+	Path    string
+	Reason  string
+}
+
+func (e *UnusableContextError) Error() string {
+	return fmt.Sprintf("context %q in %s: %s", e.Context, e.Path, e.Reason)
+}
+
+func (e *contextEntry) unusable(name string) error {
+	return &UnusableContextError{Context: name, Path: e.source, Reason: e.invalid}
 }
 
 func (e *contextEntry) server() string {

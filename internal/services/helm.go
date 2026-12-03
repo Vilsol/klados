@@ -69,6 +69,8 @@ func (s *HelmService) Startup(ctx context.Context) error {
 
 	lister := &clusterSecretAdapter{cluster: s.cluster}
 	s.clients = helm.NewClientCache()
+	// A reconnect can carry new credentials or another file's definitions.
+	s.cluster.OnDisconnect(s.clients.Evict)
 	s.backend = helm.NewBackend(s.clients, lister)
 	s.actions = helm.NewActions(s.clients, s.getterFor, slog.Default().Handler(), lister)
 	s.watchSrc = helm.NewWatchSource(s.backend, lister)
@@ -321,27 +323,20 @@ func (s *HelmService) requireAccess(ctx context.Context, contextName, namespace,
 	return nil
 }
 
-// getterFor returns a Helm RESTClientGetter wired to the kubeconfig path and
-// context of the named cluster. Each call mints a fresh ConfigFlags; the
-// underlying *action.Configuration is cached by ClientCache.
+// getterFor returns a Helm RESTClientGetter over the connection's resolved
+// configuration: the same server, credentials, impersonation, exec plugin,
+// proxy and TLS settings, and the context's namespace when namespace is
+// empty. The *action.Configuration built from it is cached by ClientCache
+// until the context disconnects.
 func (s *HelmService) getterFor(contextName, namespace string) (genericclioptions.RESTClientGetter, error) {
 	if s.cluster == nil {
 		return nil, fmt.Errorf("helm: cluster manager not configured")
 	}
-	conn, err := s.cluster.GetConnection(contextName)
+	cfg, loader, err := s.cluster.ResolvedClient(contextName, namespace)
 	if err != nil {
 		return nil, err
 	}
-	flags := genericclioptions.NewConfigFlags(true)
-	if conn.SourcePath != "" {
-		p := conn.SourcePath
-		flags.KubeConfig = &p
-	}
-	c := contextName
-	flags.Context = &c
-	n := namespace
-	flags.Namespace = &n
-	return flags, nil
+	return helm.NewRESTClientGetter(cfg, loader), nil
 }
 
 // isTestHook reports whether a helm.sh/hook event runs on helm test
