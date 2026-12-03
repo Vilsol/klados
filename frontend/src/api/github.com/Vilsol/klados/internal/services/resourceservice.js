@@ -26,6 +26,17 @@ export function UpdateResource(contextName, gvr, $namespace, obj, base) {
         .then((r) => fromJsonBytes(r.resultJson));
 }
 
+// UpdateResource answering with the stored object, without klados' computed
+// fields: for an editor, which shows what it saved.
+export function UpdateResourceRaw(contextName, gvr, $namespace, obj, base) {
+    if (fromCache(obj) || fromCache(base)) {
+        return Promise.reject(new Error(CACHED_SAVE_REFUSED));
+    }
+    return resource
+        .updateResourceRaw({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })
+        .then((r) => fromJsonBytes(r.resultJson));
+}
+
 export function DeleteResource(contextName, gvr, $namespace, name) {
     return resource.deleteResource({ context: contextName, gvr, namespace: $namespace, name }).then(() => undefined);
 }
@@ -58,8 +69,16 @@ export function GetEvents(contextName, $namespace, uid) {
     return resource.getEvents({ context: contextName, namespace: $namespace, uid }).then((r) => fromJsonBytes(r.resultJson));
 }
 
+// The object with klados' computed fields (enrichers, plugins) injected, for
+// display panels that evaluate CEL against them. Never edit or copy it.
 export function GetResource(contextName, gvr, $namespace, name) {
     return resource.getResource({ context: contextName, gvr, namespace: $namespace, name }).then((r) => fromJsonBytes(r.resultJson));
+}
+
+// The object exactly as the API server has it: what every editor, YAML view
+// and copy works on, since a save is a full replace.
+export function GetResourceRaw(contextName, gvr, $namespace, name) {
+    return resource.getResourceRaw({ context: contextName, gvr, namespace: $namespace, name }).then((r) => fromJsonBytes(r.resultJson));
 }
 
 export function GetRolloutHistory(contextName, gvr, $namespace, name) {

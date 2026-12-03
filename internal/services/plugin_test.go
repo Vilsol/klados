@@ -12,6 +12,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/resource"
@@ -228,4 +229,50 @@ func TestReloadPlugin_KeepsPendingStorageWrites(t *testing.T) {
 	val, err := svc.GetPluginStorageKey("test-plugin", "k")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "v", val)
+}
+
+// Audit P-N3: commands checked the global read-only flag while bulk actions
+// checked the cluster's own, so a read-only cluster still ran commands.
+func TestInvokeCommand_HonoursPerClusterReadOnly(t *testing.T) {
+	svc, cfg := newTestPluginService(t)
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+	testza.AssertNoError(t, os.WriteFile(kubeconfig, []byte(`apiVersion: v1
+kind: Config
+clusters: [{name: c, cluster: {server: "https://127.0.0.1:1"}}]
+users: [{name: u, user: {}}]
+contexts: [{name: kind-ro, context: {cluster: c, user: u}}]
+`), 0o600))
+	t.Setenv("KUBECONFIG", kubeconfig)
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
+	mgr.SetConnectionForTest("kind-ro", &cluster.Connection{
+		KubeContext: cluster.KubeContext{Name: "kind-ro", Status: cluster.StatusConnected},
+	})
+	svc.appService.clusterMgr = mgr
+
+	readOnly := true
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.Clusters = map[string]*config.ClusterPrefs{"kind-ro": {ReadOnly: &readOnly}}
+	}))
+	testza.AssertTrue(t, errors.Is(svc.InvokeCommand("test-plugin", "go"), ErrReadOnly))
+
+	readOnly = false
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.ReadOnly = true
+		c.Clusters = map[string]*config.ClusterPrefs{"kind-ro": {ReadOnly: &readOnly}}
+	}))
+	err := svc.InvokeCommand("test-plugin", "go")
+	testza.AssertFalse(t, errors.Is(err, ErrReadOnly), err)
+}
+
+func TestUninstallPlugin_RemovesDataDir(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.1.0")))
+	data := plugin.DataDir("test-plugin")
+	testza.AssertNoError(t, os.MkdirAll(data, 0o700))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(data, "x"), []byte("x"), 0o600))
+
+	testza.AssertNoError(t, svc.UninstallPlugin("test-plugin"))
+	_, err := os.Stat(data)
+	testza.AssertTrue(t, os.IsNotExist(err), err)
 }

@@ -201,8 +201,9 @@ func (e *ResourceEngine) ListRaw(ctx context.Context, contextName, gvr, namespac
 	return result, nil
 }
 
-// GetRaw gets one resource without running enrichers, for the plugin host
-// API: an enriching read from inside a guest call would call a guest again.
+// GetRaw gets one resource without running enrichers: for the plugin host
+// API (an enriching read from inside a guest call would call a guest again)
+// and for every read that feeds an editor, a YAML view or a copy.
 func (e *ResourceEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -344,6 +345,24 @@ func (e *ResourceEngine) Create(ctx context.Context, contextName, gvr, namespace
 }
 
 func (e *ResourceEngine) Update(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	updated, err := e.replace(ctx, contextName, gvr, namespace, obj)
+	if err != nil {
+		return nil, err
+	}
+	e.enrich(contextName, gvr, updated)
+	return updated.Object, nil
+}
+
+// UpdateRaw is Update answering with the stored object, without enrichers.
+func (e *ResourceEngine) UpdateRaw(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	updated, err := e.replace(ctx, contextName, gvr, namespace, obj)
+	if err != nil {
+		return nil, err
+	}
+	return updated.Object, nil
+}
+
+func (e *ResourceEngine) replace(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (*unstructured.Unstructured, error) {
 	client, err := e.client(ctx, contextName, gvr, namespace)
 	if err != nil {
 		return nil, err
@@ -354,9 +373,7 @@ func (e *ResourceEngine) Update(ctx context.Context, contextName, gvr, namespace
 	if err != nil {
 		return nil, fmt.Errorf("updating %s/%s: %w", gvr, u.GetName(), err)
 	}
-
-	e.enrich(contextName, gvr, updated)
-	return updated.Object, nil
+	return updated, nil
 }
 
 func (e *ResourceEngine) Patch(ctx context.Context, contextName, gvr, namespace, name string, patchType types.PatchType, data []byte) (map[string]any, error) {

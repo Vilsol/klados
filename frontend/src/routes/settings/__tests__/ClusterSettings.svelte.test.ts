@@ -30,9 +30,18 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   GetClusterInfo: vi.fn().mockRejectedValue(new Error("not connected")),
   RemoveKubeconfigPath: vi.fn(),
 }));
-vi.mock("$lib/stores/cluster.svelte.js", () => ({clusterStore: {loadContexts: vi.fn()}}));
+vi.mock("$lib/stores/cluster.svelte.js", () => ({
+  clusterStore: {
+    loadContexts: vi.fn(),
+    kubeconfigIssues: {
+      errors: [],
+      shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
+    },
+  },
+}));
 
 import {Code, ConnectError} from "@connectrpc/connect";
+import {GetClusterInfo} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import ClusterSettings from "../ClusterSettings.svelte";
 
@@ -64,6 +73,33 @@ describe("ClusterSettings", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("says when a context of the same name in another kubeconfig is hidden", async () => {
+    vi.mocked(GetClusterInfo).mockResolvedValueOnce({
+      context: {name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false},
+      serverUrl: "https://prod.invalid",
+      metricsServer: "unknown",
+      prometheusUrl: "",
+      prometheusSource: "",
+    });
+    render(ClusterSettings, {ctxName: "prod"});
+    expect(await screen.findByText("A context with the same name in /kube/b.yaml is hidden by this file.")).toBeTruthy();
+  });
+
+  it("shows a user taken from another kubeconfig file", async () => {
+    vi.mocked(GetClusterInfo).mockResolvedValueOnce({
+      context: {
+        name: "prod", cluster: "c", user: "u", namespace: "default", status: 0,
+        sourcePath: "/kube/contexts.yaml", isDefault: true, userSourcePath: "/kube/users.yaml",
+      },
+      serverUrl: "https://prod.invalid",
+      metricsServer: "unknown",
+      prometheusUrl: "",
+      prometheusSource: "",
+    });
+    render(ClusterSettings, {ctxName: "prod"});
+    expect(await screen.findByText('User "u" from /kube/users.yaml')).toBeTruthy();
   });
 
   it("debounces typing and sends only the changed field", async () => {

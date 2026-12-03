@@ -11,7 +11,7 @@
   import OwnerChain from "./OwnerChain.svelte";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
-  import {GetResource, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {GetResourceRaw, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import PortForwardDialog from "$lib/components/PortForwardDialog.svelte";
   import ContainerSections from "./ContainerSections.svelte";
@@ -73,7 +73,7 @@
   let editLabels = $state<[string, string][]>([]);
   let editAnnotations = $state<[string, string][]>([]);
 
-  // Live: what the edit started from, applied as a delta onto the object read with GetResource.
+  // Live: what the edit started from, applied as a delta onto the object read with GetResourceRaw.
   let editBefore: MetadataMaps = {labels: {}, annotations: {}};
 
   function startEdit() {
@@ -86,7 +86,7 @@
   // The live object is the cache's copy (Secret values blanked, last-applied
   // dropped) and the save is a full replace, so it starts from the API server's.
   async function saveLiveLabels() {
-    const fresh = (await GetResource(ctxName, gvr, namespace, name)) as Record<string, KubernetesResource> | null;
+    const fresh = (await GetResourceRaw(ctxName, gvr, namespace, name)) as Record<string, KubernetesResource> | null;
     if (!fresh) {
       throw new Error(`${name} was not found`);
     }

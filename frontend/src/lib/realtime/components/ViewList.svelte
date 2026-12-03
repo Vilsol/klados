@@ -2,9 +2,11 @@
   import {Check, Columns3, Download, Eye, Minus, Trash2} from "lucide-svelte";
   import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
-  import {ConfirmDialog, copyText} from "@klados/ui";
+  import {copyText} from "@klados/ui";
+  import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
-  import {DeleteResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {DeleteResource, GetResource, GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {serverMessage} from "$lib/utils/errors";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
   import SmartSearch from "$lib/components/SmartSearch.svelte";
@@ -319,7 +321,7 @@
         notificationStore.push(`Copied ${names.length} name${names.length > 1 ? "s" : ""}`, "info");
       }
     } catch (e) {
-      notificationStore.push(`Failed to copy names: ${String(e)}`, "error");
+      notificationStore.push(`Failed to copy names: ${serverMessage(e)}`, "error");
     }
   }
 
@@ -336,22 +338,25 @@
       }
       return markCached(JSON.parse(new TextDecoder().decode(obj.objectJson)) as K8sObject);
     } catch (e) {
-      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      notificationStore.push(`Failed to load ${row.name}: ${serverMessage(e)}`, "error");
       return undefined;
     }
   }
 
-  /** The object as the API server has it, for YAML: the cache's copy has Secret values and binaryData blanked. */
-  async function readObject(row: Row): Promise<K8sObject | undefined> {
+  /**
+   * The whole object from the API server: the cache's copy has Secret values and binaryData blanked.
+   * read is GetResourceRaw for YAML (no computed fields), GetResource for the detail panels.
+   */
+  async function readObject(row: Row, read: typeof GetResource = GetResource): Promise<K8sObject | undefined> {
     try {
-      const whole = (await GetResource(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
+      const whole = (await read(contextName, gvr, row.namespace, row.name)) as K8sObject | null;
       if (!whole) {
         notificationStore.push(`${row.name} is no longer available`, "error");
         return undefined;
       }
       return whole;
     } catch (e) {
-      notificationStore.push(`Failed to load ${row.name}: ${String(e)}`, "error");
+      notificationStore.push(`Failed to load ${row.name}: ${serverMessage(e)}`, "error");
       return undefined;
     }
   }
@@ -442,7 +447,7 @@
       await DeleteResource(contextName, gvr, namespace, name);
       notificationStore.push(`Deleted ${name}`, "success");
     } catch (e: unknown) {
-      notificationStore.push(`Failed to delete: ${(e as {message?: string})?.message ?? String(e)}`, "error");
+      notificationStore.push(`Failed to delete: ${serverMessage(e)}`, "error");
     }
     deleteTarget = null;
   }
@@ -697,7 +702,7 @@
       type="button"
       role="menuitem"
       class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover"
-      onclick={fromMenu(async (row) => { const obj = await readObject(row); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } })}
+      onclick={fromMenu(async (row) => { const obj = await readObject(row, GetResourceRaw); if (obj) { await copyText(itemToYaml(obj)); notificationStore.push("Copied YAML", "info") } })}
     >Copy YAML</button>
     <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-hover" onclick={fromMenu((row) => void openPanel(row, "yaml"))}>View YAML</button>
     {#if canViewLogs}
@@ -730,10 +735,11 @@
   </div>
 {/if}
 
-<ConfirmDialog
+<DeleteConfirmDialog
   bind:open={confirmOpen}
-  title="Delete resource"
-  message="Delete {deleteTarget?.name}? This action cannot be undone."
-  confirmLabel="Delete"
+  {gvr}
+  {contextName}
+  namespace={deleteTarget?.namespace ?? ""}
+  name={deleteTarget?.name ?? ""}
   onconfirm={confirmDelete}
 />

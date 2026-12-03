@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow|drawer|plans|yaml|list] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|setting|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -37,6 +37,7 @@ const SLOW_CHECKS = [
   "a slow load of a non-empty kind never says empty or unsupported",
 ];
 const SECRETS = "core.v1.secrets";
+const CONFIGMAPS = "core.v1.configmaps";
 // The list page roots: the new engine is the default, the old one the fallback.
 const ENGINE = {realtime: '[data-list-engine="realtime"]', classic: '[data-list-engine="classic"]'};
 // helm_payload_kb=50 in the plans group.
@@ -423,7 +424,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -1414,7 +1415,7 @@ async function apiSecret(server, namespace, name) {
 // save is a full replace: the YAML tab must edit the object read from the
 // API server, or a label edit writes empty values back (the B1 data loss).
 async function yamlChecks(browser) {
-  const server = await startServer({spec: "pods=10,secrets=20,churn=0"});
+  const server = await startServer({spec: "pods=10,secrets=20,configmaps=3,churn=0"});
   const page = await newPage(browser, server);
   try {
     const list = await (await fetch(`${server.api}/api/v1/secrets`)).json();
@@ -1457,10 +1458,104 @@ async function yamlChecks(browser) {
       await until("the real password in the bottom panel", async () => (await tab.count()) > 0 && (await tab.first().innerText()).includes(current.data.password), 30_000);
       assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
     });
+
+    await configMapYamlChecks(page, server);
   } finally {
     await page.context().close();
     await server.stop();
   }
+}
+
+
+async function apiConfigMap(server, namespace, name) {
+  const res = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`);
+  assert(res.ok, `GET ${namespace}/${name}: ${res.status}`);
+  return res.json();
+}
+
+// The YAML tab edits exactly what the API server stores (no enricher fields
+// such as status.dataKeysCount), a write elsewhere during an edit is a
+// conflict the user sees and resolves, and list toasts carry the server's text.
+async function configMapYamlChecks(page, server) {
+  const list = await (await fetch(`${server.api}/api/v1/configmaps`)).json();
+  assert(list.items.length >= 2, `${list.items.length} ConfigMaps in the fake cluster`);
+  const {name, namespace} = list.items[0].metadata;
+  const team = list.items[0].metadata.labels.team;
+  await openList(page, CONFIGMAPS);
+  await page.waitForSelector(ENGINE.realtime);
+  await filter(page, name);
+  await waitTotal(page, 1);
+
+  await check("a ConfigMap edit that lost to another writer shows the conflict, keeps the text, and saves against the new version", async () => {
+    const before = await apiConfigMap(server, namespace, name);
+    await (await until("the ConfigMap's row", () => rowByName(page, name))).click();
+    const drawer = page.locator('[role="dialog"][aria-label^="Resource detail"]');
+    await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+    await drawer.getByRole("button", {name: "YAML", exact: true}).click();
+    const editor = drawer.locator(".cm-content");
+    const shown = await until("the ConfigMap in the YAML tab", async () => {
+      const t = await editor.innerText();
+      return t.includes(`name: ${name}`) && t.includes(before.metadata.resourceVersion) && t;
+    }, 30_000);
+    assert(!shown.includes("status"), `the YAML tab shows fields the API server does not store:\n${shown}`);
+
+    await drawer.getByRole("button", {name: "Edit", exact: true}).click();
+    await drawer.locator(".cm-line", {hasText: /^\s*version: /}).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+End");
+    await page.keyboard.type("version: user-edit");
+
+    // Another writer changes the label while the user edits.
+    const theirs = structuredClone(before);
+    theirs.metadata.labels.team = "elsewhere-writer";
+    const put = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`, {method: "PUT", body: JSON.stringify(theirs), headers: {"Content-Type": "application/json"}});
+    const putBody = await put.text();
+    assert(put.ok, `the other writer's PUT: ${put.status} ${putBody}`);
+    const moved = JSON.parse(putBody).metadata.resourceVersion;
+
+    await drawer.getByRole("button", {name: "Save", exact: true}).click();
+    const banner = drawer.getByText(/^Conflict: /);
+    await banner.waitFor({timeout: 15_000});
+    const said = await banner.innerText();
+    assert(said.includes(`resourceVersion ${before.metadata.resourceVersion} → ${moved}`) && said.includes("Changed: metadata"), `banner: ${said}`);
+
+    await drawer.getByRole("button", {name: "Refresh", exact: true}).click();
+    const diff = page.locator("[data-dialog-content]", {hasText: "Review Changes"});
+    await diff.waitFor({timeout: 10_000});
+    const diffText = await until("both versions in the diff", async () => {
+      const t = await diff.innerText();
+      return t.includes("elsewhere-writer") && t.includes("user-edit") && t;
+    }, 10_000);
+    const kept = await editor.innerText();
+    assert(kept.includes("version: user-edit") && kept.includes(moved), `the edit after Refresh:\n${kept}`);
+    assert(diffText.includes(team), "the diff does not show that the other writer's label goes back");
+
+    await diff.getByRole("button", {name: "Apply", exact: true}).click();
+    const stored = await until("the user's change on the fake API server", async () => {
+      const cm = await apiConfigMap(server, namespace, name);
+      return cm.data.version === "user-edit" && cm;
+    }, 30_000);
+    assert(!("status" in stored), `a status was stored: ${JSON.stringify(stored.status)}`);
+    // The replace reverts the other writer's label: the diff above showed it.
+    assert(stored.metadata.labels.team === team, `team label ${stored.metadata.labels.team}`);
+    await drawer.getByRole("button", {name: "Edit", exact: true}).waitFor({timeout: 10_000});
+    await page.keyboard.press("Escape");
+  });
+
+  await check("a failed row action toasts the server's message, not ConnectError or a [code]", async () => {
+    const gone = list.items[1].metadata;
+    await filter(page, gone.name);
+    await waitTotal(page, 1);
+    // Gone at the source without a watch event: the row stays until a relist.
+    await source(server, "delete-unseen", Number(gone.name.split("-").pop()), CONFIGMAPS);
+    await (await until("the gone ConfigMap's row", () => rowByName(page, gone.name))).click({button: "right"});
+    await page.getByRole("menuitem", {name: "Copy YAML"}).click();
+    const toast = page.getByText(`Failed to load ${gone.name}:`);
+    await toast.waitFor({timeout: 10_000});
+    const text = await toast.innerText();
+    assert(text.includes(`configmaps "${gone.name}" not found`), `toast: ${text}`);
+    assert(!text.includes("ConnectError") && !text.includes("["), `toast: ${text}`);
+  });
 }
 
 // The new list's keyboard and row menu (A1): the Delete key reaches the bulk
@@ -1809,5 +1904,137 @@ async function clusterLoadingSettingChecks(browser) {
   } finally {
     await page.context().close();
     await server.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helm releases: the list the command palette opens, on the new engine, from
+// the release Secrets of the fake cluster. The releases view decodes release
+// payloads by design; the Secrets list still serves none.
+
+async function helmChecks(browser) {
+  const payloadKB = 8;
+  const server = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`});
+  const page = await newPage(browser, server);
+  // What each release should show: its latest revision, read as metadata
+  // (no payload) from the fake API server.
+  const res = await fetch(`${server.api}/api/v1/secrets?fieldSelector=${encodeURIComponent("type=helm.sh/release.v1")}`, {
+    headers: {Accept: "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"},
+  });
+  const want = {};
+  for (const s of (await res.json()).items) {
+    const l = s.metadata.labels;
+    const version = Number(l.version);
+    if (!want[l.name] || want[l.name].version < version) {
+      want[l.name] = {namespace: s.metadata.namespace, version, status: l.status};
+    }
+  }
+  const names = Object.keys(want).sort();
+  const cells = () => page.evaluate(() => [...document.querySelectorAll("[role=grid] [data-row-index]")]
+    .sort((a, b) => Number(a.getAttribute("data-row-index")) - Number(b.getAttribute("data-row-index")))
+    .map((row) => Object.fromEntries(["Name", "Namespace", "Status", "Revision", "Chart"].map((c) => [c, row.querySelector(`[data-col="${c}"]`)?.textContent?.trim() ?? ""]))));
+  const capitalize = (s) => s[0].toUpperCase() + s.slice(1);
+  const chart = (name, version) => `chart-${Number(/release-(\d+)/.exec(name)[1]) % 5}-1.${version}.0`;
+  let afterHelm = 0;
+  try {
+    const before = payloadBytes(await servedStats(server));
+
+    await check("the command palette opens Helm releases on the new engine with one row per release and real columns", async () => {
+      assert(names.length === 8, `want 8 releases in the fake cluster, got ${names.length}`);
+      await page.keyboard.press("Control+k");
+      await page.getByPlaceholder("Search resources, navigate, run actions…").fill("HelmRelease");
+      await page.getByRole("option").filter({hasText: /^HelmRelease/}).first().click();
+      await page.waitForSelector(ENGINE.realtime);
+      console.log(`     opened ${await page.evaluate(() => location.hash)}`);
+      await until("Helm releases live with 8 rows", async () => {
+        const p = await phase(page);
+        if (p && !["live", "syncing", "loading"].includes(p)) {
+          const msg = await page.locator("[data-status-message]").first().textContent({timeout: 1000}).catch(() => "");
+          throw new Error(`list phase ${p}: ${msg?.trim()}`);
+        }
+        return p === "live" && (await totalText(page))?.trim() === "8 items";
+      }, 60_000);
+      console.log(`     Name header before sorting: aria-sort=${await page.locator('[data-header-col="Name"]').getAttribute("aria-sort")}`);
+      await sortBy(page, "Name", false);
+      const rows = await until("8 rendered rows by name", async () => {
+        const r = await cells();
+        if (r.length === 8 && !isDeepStrictEqual(r.map((x) => x.Name), names)) {
+          throw new Error(`rows: ${r.map((x) => x.Name)}`);
+        }
+        return r.length === 8 && r.every((x) => x.Status && x.Chart) && r;
+      });
+      for (const r of rows) {
+        const w = want[r.Name];
+        const expect = {Name: r.Name, Namespace: w.namespace, Status: capitalize(w.status), Revision: `rev ${w.version}`, Chart: chart(r.Name, w.version)};
+        assert(isDeepStrictEqual(r, expect), `row ${JSON.stringify(r)}, want ${JSON.stringify(expect)}`);
+      }
+      assert(rows.some((r) => r.Status === "Failed") && rows.some((r) => r.Revision === "rev 2"), `want a failed release and one with two revisions: ${JSON.stringify(rows)}`);
+    });
+
+    await check("sorting Helm releases by name descending reverses the rows", async () => {
+      await sortBy(page, "Name", true);
+      await until("rows by name, descending", async () => isDeepStrictEqual((await cells()).map((r) => r.Name), [...names].reverse()));
+    });
+
+    await check("the drawer of a Helm release shows its status, revision and chart", async () => {
+      const name = names.find((n) => want[n].status === "failed");
+      await (await rowByName(page, name)).click();
+      const drawer = page.locator("[role=dialog]");
+      await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
+      const w = want[name];
+      const expect = ["Failed", `rev ${w.version}`, chart(name, w.version), w.namespace];
+      await until(`the drawer shows ${expect}`, async () => {
+        const text = await drawer.textContent();
+        if (!expect.every((e) => text.includes(e))) {
+          throw new Error(`drawer text: ${text.slice(0, 300)}`);
+        }
+        return true;
+      }, 30_000);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the Helm releases view downloads release payloads", async () => {
+      afterHelm = payloadBytes(await servedStats(server));
+      console.log(`     Helm payload bytes served for the releases view: ${afterHelm - before}`);
+      assert(afterHelm - before >= 23 * (payloadKB << 10), `${afterHelm - before} payload bytes, want every release Secret's`);
+    });
+
+    await check("the Secrets list next to it serves no Helm payload", async () => {
+      await openList(page, SECRETS);
+      await page.waitForSelector(ENGINE.realtime);
+      await waitTotal(page, 30);
+      await until("live", async () => (await phase(page)) === "live", 60_000);
+      const stats = await servedStats(server);
+      assert(payloadBytes(stats) === afterHelm, `the Secrets list served ${payloadBytes(stats) - afterHelm} Helm payload bytes: ${JSON.stringify(stats)}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+
+  // The old engine keeps its own Helm path (virtual backend and watch) until
+  // it is deleted.
+  const state = join(root, "state-helm-classic");
+  writeConfig(state, {experimental: {newListEngine: false}});
+  const classic = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`, state});
+  const oldPage = await newPage(browser, classic);
+  try {
+    await check("the old engine lists Helm releases with their status, revision and chart", async () => {
+      await openList(oldPage, "helm.v1.releases");
+      await oldPage.waitForSelector(ENGINE.classic, {timeout: 60_000});
+      const failed = names.find((n) => want[n].status === "failed");
+      const expect = [...names, "Failed", `rev ${want[failed].version}`, chart(failed, want[failed].version)];
+      await until(`the old list shows ${expect}`, async () => {
+        const text = await oldPage.evaluate(() => document.body.innerText);
+        const missing = expect.filter((e) => !text.includes(e));
+        if (missing.length > 0) {
+          throw new Error(`missing ${missing}`);
+        }
+        return true;
+      }, 30_000);
+    });
+  } finally {
+    await oldPage.context().close();
+    await classic.stop();
   }
 }

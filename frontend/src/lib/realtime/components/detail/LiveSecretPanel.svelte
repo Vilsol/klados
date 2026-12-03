@@ -3,10 +3,12 @@
   // only the keys are real. Revealing or copying a value reads the Secret once
   // with GetResource, on that click, and never through the watch.
   import {Check, Copy, Eye, EyeOff} from "lucide-svelte";
-  import {SectionHeader, copyText} from "@klados/ui";
+  import {SectionHeader} from "@klados/ui";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import type {KubernetesResource} from "$lib/types";
   import {toggleSet} from "$lib/utils/collections";
+  import {copySecretValue} from "$lib/utils/secret-value";
+  import SecretValue from "$lib/components/panels/SecretValue.svelte";
   import {liveDetail} from "../../live-detail";
 
   let {obj}: {obj: Record<string, KubernetesResource>} = $props();
@@ -79,14 +81,6 @@
     return promise;
   }
 
-  function decode(b64: string): string {
-    try {
-      return atob(b64);
-    } catch {
-      return b64;
-    }
-  }
-
   async function toggleReveal(key: string) {
     if (revealed.has(key)) {
       revealed = toggleSet(revealed, key);
@@ -107,14 +101,11 @@
     if (!data) {
       return;
     }
-    try {
-      await copyText(decode(data[key] ?? ""));
+    if (await copySecretValue(key, data[key] ?? "")) {
       copied = key;
       setTimeout(() => {
         copied = null;
       }, 2000);
-    } catch {
-      // clipboard unavailable
     }
   }
 </script>
@@ -176,7 +167,7 @@
             </div>
             <div class="px-3 py-2 text-xs font-mono">
               {#if isRevealed && values}
-                <pre class="whitespace-pre-wrap break-all">{decode(values.data[key] ?? "")}</pre>
+                <SecretValue b64={values.data[key] ?? ""} />
               {:else if busy === key}
                 <span class="text-muted">Reading…</span>
               {:else}

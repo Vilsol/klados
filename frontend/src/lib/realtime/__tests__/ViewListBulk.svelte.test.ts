@@ -255,3 +255,57 @@ describe("Browse volume on the new list", () => {
     }
   });
 });
+
+describe("stronger delete confirmations", () => {
+  it("asks for the count to be typed before a bulk delete above the threshold", async () => {
+    const sent: string[] = [];
+    const post: Post = async (url, body) => {
+      sent.push(url);
+      const parsed = JSON.parse(body) as Sent["body"];
+      return new Response(JSON.stringify({results: parsed.targets.map((t) => ({...t, status: "ok"}))}), {status: 200});
+    };
+    const {session, scheduler, container} = await mount(12, post);
+    const selectAll = container.querySelector<HTMLElement>("[data-select-all]");
+    if (!selectAll) {
+      throw new Error("no select-all");
+    }
+    await fireEvent.click(selectAll);
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    await session.waitFor("resolveKeys");
+    answerKeys(session, rows(12).map((r) => ({uid: r.uid, name: r.name})));
+    await flush(scheduler);
+
+    const confirm = document.querySelector<HTMLButtonElement>("[data-bulk-dialog=delete] button.bg-destructive");
+    if (!confirm) {
+      throw new Error("no confirm button");
+    }
+    expect(confirm.disabled).toBe(true);
+    const typed = screen.getByLabelText("Type 12 to confirm");
+    await fireEvent.input(typed, {target: {value: "11"}});
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(typed, {target: {value: "12"}});
+    expect(confirm.disabled).toBe(false);
+    await fireEvent.click(confirm);
+    await flush(scheduler);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("asks for a namespace's name to be typed before deleting its row", async () => {
+    const {DeleteResource} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
+    vi.mocked(DeleteResource).mockResolvedValue(undefined);
+    const {scheduler} = await mount(2, undefined, undefined, "core.v1.namespaces");
+    await fireEvent.click(screen.getByRole("button", {name: "Delete pod-0000001"}));
+    await flush(scheduler);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("everything in it");
+    const confirm = Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Delete");
+    if (!confirm) {
+      throw new Error("no Delete button in the dialog");
+    }
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(screen.getByLabelText("Type pod-0000001 to confirm"), {target: {value: "pod-0000001"}});
+    await fireEvent.click(confirm);
+    expect(DeleteResource).toHaveBeenCalledWith("kind", "core.v1.namespaces", "default", "pod-0000001");
+  });
+});

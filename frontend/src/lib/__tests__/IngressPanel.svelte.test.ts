@@ -1,5 +1,6 @@
 import {describe, it, expect, vi} from "vitest";
-import {render, screen, fireEvent} from "@testing-library/svelte";
+import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
+import {Code, ConnectError} from "@connectrpc/connect";
 import IngressPanel from "$lib/components/panels/IngressPanel.svelte";
 
 vi.mock("@wailsio/runtime", () => ({
@@ -59,6 +60,16 @@ describe("IngressPanel", () => {
     render(IngressPanel, {props: {obj}});
     await fireEvent.click(screen.getByText("Open ↗"));
     expect(Browser.OpenURL).toHaveBeenCalledWith("https://app.example.com");
+  });
+
+  it("shows a toast with the server's message when the link is refused", async () => {
+    const {Browser} = await import("@wailsio/runtime");
+    const {notificationStore} = await import("$lib/stores/notification.svelte");
+    vi.mocked(Browser.OpenURL).mockRejectedValueOnce(new ConnectError("URL has no host", Code.InvalidArgument));
+    render(IngressPanel, {props: {obj}});
+    await fireEvent.click(screen.getByText("Open ↗"));
+    await waitFor(() => expect(notificationStore.notifications.some((n) => n.details === "URL has no host")).toBe(true));
+    notificationStore.notifications = [];
   });
 
   it("shows wildcard host for rules without host", () => {

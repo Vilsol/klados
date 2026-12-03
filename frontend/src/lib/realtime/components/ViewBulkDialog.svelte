@@ -7,6 +7,8 @@
   import {ErrorCode, type ObjectKey} from "../../../gen/klados/v1/realtime_pb";
   import {BULK_CONFIRM_THRESHOLD, type BulkOp, type BulkParams, type BulkResult, type Post, runBulk, summarize} from "../bulk";
   import {SubscriptionError} from "../client";
+  import TypedConfirm from "$lib/components/TypedConfirm.svelte";
+  import {bulkDeleteConsequence, bulkDeleteNeedsTyping} from "$lib/utils/delete-impact";
   import type {ViewSelection} from "../view-selection.svelte";
 
   let {
@@ -35,6 +37,7 @@
   let finished = $state(false);
   let force = $state(false);
   let confirmedLarge = $state(false);
+  let typedCount = $state("");
   let pairs = $state<[string, string][]>([]);
   let removeText = $state("");
   let replicas = $state(1);
@@ -48,6 +51,7 @@
       finished = false;
       force = false;
       confirmedLarge = false;
+      typedCount = "";
       pairs = [];
       removeText = "";
       return;
@@ -84,8 +88,12 @@
     }
   });
   const hasChanges = $derived(op === "delete" || op === "scale" || Object.keys(params.set ?? {}).length > 0 || (params.remove ?? []).length > 0);
-  const large = $derived((keys?.length ?? 0) > BULK_CONFIRM_THRESHOLD);
-  const canRun = $derived(!!keys && keys.length > 0 && !running && !finished && hasChanges && (!large || confirmedLarge));
+  // A delete above a few objects, or of a kind whose deletion takes more with
+  // it, asks for the count to be typed; other large operations for a tick.
+  const typedDelete = $derived(op === "delete" && !!keys && bulkDeleteNeedsTyping(gvr, keys.length));
+  const large = $derived(!typedDelete && (keys?.length ?? 0) > BULK_CONFIRM_THRESHOLD);
+  const confirmed = $derived(typedDelete ? typedCount.trim() === String(keys?.length) : !large || confirmedLarge);
+  const canRun = $derived(!!keys && keys.length > 0 && !running && !finished && hasChanges && confirmed);
   const counts = $derived(summarize(results));
   const problems = $derived(results.filter((r) => r.status === "replaced" || r.status === "error"));
 
@@ -166,6 +174,13 @@
             <span class="text-xs font-medium text-muted uppercase tracking-wide">Remove keys (comma separated)</span>
             <input type="text" bind:value={removeText} disabled={running || finished} class="px-2 py-1 text-sm bg-bg border border-border rounded" />
           </label>
+        {/if}
+
+        {#if typedDelete && !finished}
+          <p class="text-sm text-destructive font-medium" data-bulk-delete-warning>
+            {bulkDeleteConsequence(gvr, keys?.length ?? 0, contextName)}
+          </p>
+          <TypedConfirm expected={String(keys?.length)} bind:value={typedCount} disabled={running} />
         {/if}
 
         {#if large && !finished}

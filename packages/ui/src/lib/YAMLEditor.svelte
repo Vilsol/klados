@@ -25,6 +25,7 @@
     kind = '',
     onSave,
     onGetResource,
+    isConflict = () => false,
     onGetSchema,
     onNotify,
     onSetEditorMode,
@@ -41,6 +42,8 @@
     /** base is the object the edited text derives from, so the host can refuse one it must not write back. */
     onSave?: (ctx: string, gvr: string, ns: string, parsed: Record<string, any>, base: Record<string, any>) => Promise<Record<string, any> | null>
     onGetResource?: (ctx: string, gvr: string, ns: string, name: string) => Promise<Record<string, any> | null>
+    /** True for a save that lost to a newer version of the object (a 409); it starts the conflict flow instead of a toast. */
+    isConflict?: (e: unknown) => boolean
     onGetSchema?: (ctx: string, gvr: string, kind: string) => Promise<Record<string, any>>
     onNotify?: (msg: string, type: 'info' | 'success' | 'error') => void
     onSetEditorMode?: (mode: string) => void
@@ -64,6 +67,9 @@
   let schema: Record<string, any> | null = null
   let hideManagedFields = $state(true)
   let editBase = ''
+  // The object the edited text derives from: current moves on while editing,
+  // the text does not until Refresh rebases it.
+  let editFrom: Record<string, any> = {}
 
   // Follows obj, but also takes the server's answer to a save or refresh so
   // hosts that never pass a fresh obj back still edit the latest version.
@@ -191,6 +197,7 @@
   function startEdit() {
     conflictError = null
     editing = true
+    editFrom = current
     editBase = makeYaml(current)
     initEditor(editBase, false)
   }
@@ -208,7 +215,7 @@
     try {
       const yamlText = view.state.doc.toString()
       const parsed = parse(yamlText) as Record<string, any>
-      const result = await onSave?.(ctxName, gvr, namespace, parsed, current)
+      const result = await onSave?.(ctxName, gvr, namespace, parsed, editFrom)
       if (result) {
         current = result
         onupdate?.(result)
@@ -217,31 +224,42 @@
         onNotify?.('Changes applied.', 'success')
       }
     } catch (e: any) {
-      const msg: string = e?.message ?? String(e)
-      if (msg.includes('409') || msg.toLowerCase().includes('conflict')) {
+      if (isConflict(e)) {
         await handleConflict()
       } else {
-        onNotify?.(msg, 'error')
+        onNotify?.(e?.message ?? String(e), 'error')
       }
     } finally {
       saving = false
     }
   }
 
+  // metadata changes on every write (resourceVersion, managedFields); only
+  // the rest of it says what someone else changed.
+  function comparable(k: string, v: any) {
+    if (k !== 'metadata' || !v) return JSON.stringify(v)
+    const { resourceVersion, managedFields, generation, ...rest } = v
+    return JSON.stringify(rest)
+  }
+
   async function handleConflict() {
+    conflictError = 'Conflict: resource was modified on the server.'
     try {
       const latest = await onGetResource?.(ctxName, gvr, namespace, name)
       if (latest) {
-        const changed = (['spec', 'metadata', 'status'] as const).filter(
-          (k) => JSON.stringify(current[k]) !== JSON.stringify(latest[k])
+        const changed = [...new Set([...Object.keys(editFrom), ...Object.keys(latest)])].filter(
+          (k) => comparable(k, editFrom[k]) !== comparable(k, latest[k])
         )
         const serverRV = latest.metadata?.resourceVersion ?? '?'
-        const ourRV = current.metadata?.resourceVersion ?? '?'
+        const ourRV = editFrom.metadata?.resourceVersion ?? '?'
         conflictError = `Conflict: resourceVersion ${ourRV} → ${serverRV}.`
         if (changed.length > 0) conflictError += ` Changed: ${changed.join(', ')}.`
+        // Cancel then shows the object as it is now.
+        current = latest
+        onupdate?.(latest)
       }
     } catch {
-      conflictError = 'Conflict: resource was modified on the server.'
+      // The generic message stands.
     }
   }
 
@@ -255,6 +273,7 @@
     if (!latest || !view) return
     conflictError = null
     current = latest
+    editFrom = latest
     onupdate?.(latest)
     const doc = parseDocument(view.state.doc.toString())
     if (doc.errors.length === 0) {

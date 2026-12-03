@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type {Component} from "svelte";
+  import {type Component, untrack} from "svelte";
   import type {DescriptorDef} from "$lib/registry/index";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
@@ -16,6 +16,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte.js";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {isConflict} from "$lib/transport/errors";
   import {exportText} from "$lib/utils/download.js";
   import type {ControllerRef} from "$lib/utils/relationships";
   import {ExternalLink} from "lucide-svelte";
@@ -191,6 +192,17 @@
   let panelContainer = $state("");
   let panelHost = $state<HTMLDivElement | undefined>();
 
+  // A shell or a log stream is lost work, so once opened these stay mounted
+  // (hidden) until the detail view closes; other panels mount when shown.
+  const keepAlivePanels = new Set(["logs", "terminal"]);
+  let openedKeepAlive = $state<string[]>([]);
+  $effect(() => {
+    const panel = activePanel;
+    if (keepAlivePanels.has(panel) && !untrack(() => openedKeepAlive).includes(panel)) {
+      openedKeepAlive = [...untrack(() => openedKeepAlive), panel];
+    }
+  });
+
   function switchPanel(panel: string) {
     if (panel !== activePanel && activePanel === "yaml" && !confirmDiscardEdits(panelHost)) {
       return;
@@ -323,7 +335,14 @@
       {/if}
     {/each}
     {#each visiblePanels as panel}
-      {#if activePanel === panel}
+      {#if keepAlivePanels.has(panel)}
+        {#if activePanel === panel || openedKeepAlive.includes(panel)}
+          {@const PanelCmp = (live?.panels.get(panel) ?? panelComponents.get(panel)) as PanelComponent}
+          <div class="h-full {activePanel === panel ? '' : 'hidden'}">
+            <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
+          </div>
+        {/if}
+      {:else if activePanel === panel}
         {@const PanelCmp = (live?.panels.get(panel) ?? panelComponents.get(panel)) as PanelComponent}
         {#if panel === 'overview'}
           <PanelCmp
@@ -350,6 +369,7 @@
               kind={descriptor.kind ?? ''}
               onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
               onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
+              isConflict={isConflict}
               onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
               onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
               onExport={exportText}
@@ -377,7 +397,7 @@
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} {onopenresource} onopencontainer={openContainer} /></div>
         {:else if panel === 'deployment-detail'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
-        {:else if panel === 'logs' || panel === 'terminal' || panel === 'aggregate-logs'}
+        {:else if panel === 'aggregate-logs'}
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}
           <PanelCmp {obj} {ctxName} />

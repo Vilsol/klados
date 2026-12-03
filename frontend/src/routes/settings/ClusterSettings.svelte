@@ -142,6 +142,10 @@
     return statusLabels[s] ?? "unknown";
   }
 
+  const contextIssues = $derived({
+    errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === ctxName && e.path === info?.context.sourcePath),
+    shadowed: clusterStore.kubeconfigIssues.shadowed.filter((s) => s.name === ctxName),
+  });
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
 
@@ -295,6 +299,18 @@
         <dd class="text-fg break-all">
           {info.context.sourcePath || "—"}
           {#if info.context.isDefault}<span class="ml-1 text-xs text-muted">(default)</span>{/if}
+          {#if info.context.clusterSourcePath}
+            <div class="text-xs text-muted">Cluster "{info.context.cluster}" from {info.context.clusterSourcePath}</div>
+          {/if}
+          {#if info.context.userSourcePath}
+            <div class="text-xs text-muted">User "{info.context.user}" from {info.context.userSourcePath}</div>
+          {/if}
+          {#each contextIssues.errors as e (e.path)}
+            <div class="text-xs text-destructive">{e.error}</div>
+          {/each}
+          {#each contextIssues.shadowed as s (s.sourcePath)}
+            <div class="text-xs text-muted">A context with the same name in {s.sourcePath} is hidden by this file.</div>
+          {/each}
         </dd>
         <dt class="text-muted">Status</dt><dd class="text-fg">{statusLabel(info.context.status)}</dd>
         <dt class="text-muted">metrics-server</dt><dd class="text-fg">{info.metricsServer}</dd>
@@ -526,7 +542,7 @@
 <ConfirmDialog
   bind:open={forgetConfirmOpen}
   title="Forget cluster"
-  message="This will remove the kubeconfig file path from Klados. The cluster will no longer appear in the list."
+  message="Klados stops loading this kubeconfig file. Every context from it leaves the list, and their settings, saved port-forwards and session state are deleted. The file itself is kept."
   confirmLabel="Forget"
   onconfirm={async () => {
     if (!info) return;

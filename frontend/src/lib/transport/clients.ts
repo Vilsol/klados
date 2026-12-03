@@ -5,6 +5,7 @@ import { createClient, type Client } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 import { serverOrigin } from "./base";
+import { plainErrorMessages } from "./errors";
 import { AppService } from "../../gen/klados/v1/app_pb";
 import { ClusterService } from "../../gen/klados/v1/cluster_pb";
 import { ConfigService } from "../../gen/klados/v1/config_pb";
@@ -26,6 +27,7 @@ import { WindowService } from "../../gen/klados/v1/window_pb";
 const transport = createConnectTransport({
 	baseUrl: serverOrigin(),
 	useBinaryFormat: true,
+	interceptors: [plainErrorMessages],
 });
 
 export const app: Client<typeof AppService> = createClient(AppService, transport);

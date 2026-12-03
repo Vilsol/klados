@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,10 +21,6 @@ import (
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/watcher"
 )
-
-// HelmGVR is the synthetic GVR string used everywhere klados refers to Helm
-// releases. Must match the descriptor registered in resource.builtin.go.
-const HelmGVR = "helm.v1.releases"
 
 // HelmService exposes Helm verbs and lazy detail-tab fetches over Wails RPC.
 // It owns the Helm backend, actions wrapper, and per-release SAR-gated calls.
@@ -72,6 +69,8 @@ func (s *HelmService) Startup(ctx context.Context) error {
 
 	lister := &clusterSecretAdapter{cluster: s.cluster}
 	s.clients = helm.NewClientCache()
+	// A reconnect can carry new credentials or another file's definitions.
+	s.cluster.OnDisconnect(s.clients.Evict)
 	s.backend = helm.NewBackend(s.clients, lister)
 	s.actions = helm.NewActions(s.clients, s.getterFor, slog.Default().Handler(), lister)
 	s.watchSrc = helm.NewWatchSource(s.backend, lister)
@@ -81,10 +80,10 @@ func (s *HelmService) Startup(ctx context.Context) error {
 	s.watchMgr = s.resourceSvc.WatchMgr()
 
 	if s.engine != nil {
-		s.engine.RegisterVirtual(HelmGVR, s.backend)
+		s.engine.RegisterVirtual(helm.VirtualGVR, s.backend)
 	}
 	if s.watchMgr != nil {
-		s.watchMgr.RegisterVirtual(HelmGVR, s.watchSrc)
+		s.watchMgr.RegisterVirtual(helm.VirtualGVR, s.watchSrc)
 	}
 	return nil
 }
@@ -136,7 +135,7 @@ func (s *HelmService) OnClusterConnected(ctx context.Context, contextName string
 	s.available[contextName] = hasReleases
 	s.mu.Unlock()
 	if s.descReg != nil {
-		s.descReg.SetAvailable(HelmGVR, true)
+		s.descReg.SetAvailable(helm.VirtualGVR, true)
 	}
 }
 
@@ -272,23 +271,33 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 	}, nil
 }
 
-// CleanupTestPods deletes pods labelled as Helm test hooks for the given
-// release. Both the "helm.sh/hook=test-success" and "helm.sh/hook=test" labels
-// are recognised; the annotation form is not labelled and is not selectable
-// server-side, so we filter client-side by annotation as a fallback.
+// CleanupTestPods deletes the test hook pods of the release's latest
+// revision. Helm puts no release metadata on hooks, so the release record
+// names them; a pod of that name is deleted only if it is a test hook.
 func (s *HelmService) CleanupTestPods(ctx context.Context, contextName, namespace, releaseName string) error {
 	conn, err := s.cluster.GetConnection(contextName)
 	if err != nil {
 		return err
 	}
-	selector := fmt.Sprintf("app.kubernetes.io/managed-by=Helm,meta.helm.sh/release-name=%s", releaseName)
-	pods, err := conn.Clientset.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	hooks, err := s.backend.GetHooks(ctx, contextName, namespace, releaseName, 0)
 	if err != nil {
 		return err
 	}
 	var firstErr error
-	for i := range pods.Items {
-		p := &pods.Items[i]
+	for _, h := range hooks {
+		if h.Kind != "Pod" || !slices.ContainsFunc(h.Events, isTestHook) {
+			continue
+		}
+		p, getErr := conn.Clientset.CoreV1().Pods(namespace).Get(ctx, h.Name, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
+			continue
+		}
+		if getErr != nil {
+			if firstErr == nil {
+				firstErr = getErr
+			}
+			continue
+		}
 		if !isHelmTestPod(p) {
 			continue
 		}
@@ -314,44 +323,33 @@ func (s *HelmService) requireAccess(ctx context.Context, contextName, namespace,
 	return nil
 }
 
-// getterFor returns a Helm RESTClientGetter wired to the kubeconfig path and
-// context of the named cluster. Each call mints a fresh ConfigFlags; the
-// underlying *action.Configuration is cached by ClientCache.
+// getterFor returns a Helm RESTClientGetter over the connection's resolved
+// configuration: the same server, credentials, impersonation, exec plugin,
+// proxy and TLS settings, and the context's namespace when namespace is
+// empty. The *action.Configuration built from it is cached by ClientCache
+// until the context disconnects.
 func (s *HelmService) getterFor(contextName, namespace string) (genericclioptions.RESTClientGetter, error) {
 	if s.cluster == nil {
 		return nil, fmt.Errorf("helm: cluster manager not configured")
 	}
-	conn, err := s.cluster.GetConnection(contextName)
+	cfg, loader, err := s.cluster.ResolvedClient(contextName, namespace)
 	if err != nil {
 		return nil, err
 	}
-	flags := genericclioptions.NewConfigFlags(true)
-	if conn.SourcePath != "" {
-		p := conn.SourcePath
-		flags.KubeConfig = &p
-	}
-	c := contextName
-	flags.Context = &c
-	n := namespace
-	flags.Namespace = &n
-	return flags, nil
+	return helm.NewRESTClientGetter(cfg, loader), nil
+}
+
+// isTestHook reports whether a helm.sh/hook event runs on helm test
+// (test-success and test-failure are Helm 2's spellings).
+func isTestHook(event string) bool {
+	return event == "test" || event == "test-success" || event == "test-failure"
 }
 
 func isHelmTestPod(p *corev1.Pod) bool {
-	if v, ok := p.Annotations["helm.sh/hook"]; ok {
-		for _, hk := range splitCSV(v) {
-			if hk == "test" || hk == "test-success" || hk == "test-failure" {
-				return true
-			}
-		}
+	if v, ok := p.Annotations["helm.sh/hook"]; ok && slices.ContainsFunc(splitCSV(v), isTestHook) {
+		return true
 	}
-	if v, ok := p.Labels["helm.sh/hook"]; ok {
-		switch v {
-		case "test", "test-success", "test-failure":
-			return true
-		}
-	}
-	return false
+	return isTestHook(p.Labels["helm.sh/hook"])
 }
 
 func splitCSV(s string) []string {

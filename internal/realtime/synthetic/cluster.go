@@ -113,7 +113,8 @@ type Config struct {
 	// helm.sh/release.v1, Helm's labels, one data key release), spread
 	// evenly among the others; the others are Opaque and kubernetes.io/tls.
 	// HelmPayloadBytes is the length of a release value as served (Helm's
-	// base64 of the gzipped release, base64-encoded again by the API).
+	// base64 of the gzipped release, base64-encoded again by the API),
+	// rounded down to a multiple of 16; the release decodes as Helm's.
 	HelmSecrets      int
 	HelmPayloadBytes int
 	// IgnoreMetadata answers metadata requests (as=PartialObjectMetadata)

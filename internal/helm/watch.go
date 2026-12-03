@@ -24,7 +24,7 @@ type secretWatcher interface {
 	SecretsClient(contextName string) (kubernetes.Interface, error)
 }
 
-// WatchSource is a VirtualWatchSource for helm.v1.releases. It watches the
+// WatchSource is a VirtualWatchSource for VirtualGVR. It watches the
 // underlying release Secrets (type=helm.sh/release.v1) and emits aggregator-
 // collapsed virtual events.
 type WatchSource struct {
@@ -198,7 +198,7 @@ func (w *WatchSource) processStream(ctx context.Context, wi watch.Interface, con
 // syncEventName returns the synthetic SYNC_START / SYNC_END topic for the
 // helm watch on (contextName, namespace).
 func syncEventName(contextName, namespace string, phase string) string {
-	return fmt.Sprintf("watch:%s:helm.v1.releases:%s:%s", contextName, namespace, phase)
+	return fmt.Sprintf("watch:%s:%s:%s:%s", contextName, VirtualGVR, namespace, phase)
 }
 
 const (
@@ -210,7 +210,7 @@ const (
 // dispatch. Emitting via this name allows frontend consumers to subscribe in
 // exactly the same way as Kubernetes-backed watches.
 func watchEventName(contextName, namespace string) string {
-	return fmt.Sprintf("watch:%s:helm.v1.releases:%s", contextName, namespace)
+	return fmt.Sprintf("watch:%s:%s:%s", contextName, VirtualGVR, namespace)
 }
 
 // eventPayload matches watcher.WatchEvent's wire shape so the frontend

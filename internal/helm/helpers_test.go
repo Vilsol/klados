@@ -15,6 +15,8 @@ import (
 	release "helm.sh/helm/v4/pkg/release/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 func makeReleaseSecret(t *testing.T, name, ns string, rev int, status common.Status, values map[string]any, manifest string) corev1.Secret {
@@ -124,10 +126,22 @@ func (f *fakeResourceGetter) Exists(_ context.Context, _ string, gvr, ns, name s
 	return f.exists[gvr+"|"+ns+"|"+name], nil
 }
 
-func (f *fakeResourceGetter) ListByLabel(_ context.Context, _, gvr, ns, _ string) ([]map[string]any, error) {
+// ListByLabel applies the selector to the objects' labels, as the API
+// server does.
+func (f *fakeResourceGetter) ListByLabel(_ context.Context, _, gvr, ns, selector string) ([]map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.byLabel[gvr+"|"+ns], nil
+	sel, err := labels.Parse(selector)
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	for _, obj := range f.byLabel[gvr+"|"+ns] {
+		if sel.Matches(labels.Set((&unstructured.Unstructured{Object: obj}).GetLabels())) {
+			out = append(out, obj)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeResourceGetter) KnownGVRs(_ string) []string {

@@ -9,6 +9,7 @@
   import {rowActionsTrack} from "$lib/components/rowActions";
   import ColumnMenu from "$lib/components/ColumnMenu.svelte";
   import KubeconfigImportDialog from "$lib/components/KubeconfigImportDialog.svelte";
+  import KubeconfigIssues from "$lib/components/KubeconfigIssues.svelte";
   import {
     GetColumnPrefs,
     SetColumnPrefs,
@@ -191,6 +192,7 @@
   {#snippet toolbar()}
     <h1 class="text-sm font-semibold">Clusters</h1>
     <span class="text-xs text-muted">{clusterStore.contexts.length} clusters</span>
+    <KubeconfigIssues issues={clusterStore.kubeconfigIssues} />
     <div class="flex-1"></div>
     <div class="relative">
       <button

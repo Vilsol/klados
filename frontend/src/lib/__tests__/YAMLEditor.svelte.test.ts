@@ -2,6 +2,7 @@ import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, fireEvent, waitFor, cleanup} from "@testing-library/svelte";
 import {EditorView} from "@codemirror/view";
 import {parse} from "yaml";
+import {Code, ConnectError} from "@connectrpc/connect";
 import type {DescriptorDef} from "$lib/registry/index";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
@@ -31,6 +32,7 @@ vi.mock("$lib/components/panels/TerminalPanel.svelte", () => ({default: vi.fn()}
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));
 
 import {YAMLEditor} from "@klados/ui";
+import {isConflict} from "$lib/transport/errors";
 import DrawerYamlHarness from "./DrawerYamlHarness.svelte";
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
@@ -123,22 +125,70 @@ describe("YAMLEditor saving", () => {
     expect(docText()).toContain("key: saved");
   });
 
-  it("Refresh after a conflict keeps the edits and rebases them on the latest resourceVersion", async () => {
+  const CONFLICT =
+    'updating core.v1.configmaps/cm: Operation cannot be fulfilled on configmaps "cm": the object has been modified; please apply your changes to the latest version and try again';
+
+  function conflictThenSaved() {
+    return vi
+      .fn()
+      .mockRejectedValueOnce(new ConnectError(CONFLICT, Code.Aborted))
+      .mockImplementation(async (_c: string, _g: string, _n: string, parsed: Record<string, unknown>) => withRV(parsed, "6", parsed.data as Record<string, string>));
+  }
+
+  it("a conflict says what changed, Refresh keeps the edits on the latest resourceVersion, and the next save goes against it", async () => {
     const latest = withRV(base, "5", {key: "theirs"});
-    const onSave = vi.fn().mockRejectedValue(new Error("409 Conflict"));
+    const onSave = conflictThenSaved();
     const onGetResource = vi.fn().mockResolvedValue(latest);
-    renderEditor({onSave, onGetResource});
+    renderEditor({onSave, onGetResource, isConflict});
 
     await fireEvent.click(screen.getByText("Edit"));
     typeInto("key: old", "key: mine # keep me");
     await fireEvent.click(screen.getByText("Save"));
     await screen.findByText("Refresh");
+    expect(screen.getByText(/resourceVersion 1 → 5/).textContent).toContain("Changed: data");
 
     await fireEvent.click(screen.getByText("Refresh"));
-
     await waitFor(() => expect((parse(docText()) as {metadata: {resourceVersion: string}}).metadata.resourceVersion).toBe("5"));
     expect(docText()).toContain("key: mine # keep me");
-    expect(screen.getByText("Save")).toBeTruthy();
+
+    await fireEvent.click(await screen.findByText("Apply"));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    const [, , , sent, base5] = onSave.mock.calls[1] as [string, string, string, {metadata: {resourceVersion: string}; data: unknown}, typeof latest];
+    expect(sent.metadata.resourceVersion).toBe("5");
+    expect(sent.data).toEqual({key: "mine"});
+    expect(base5).toEqual(latest);
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    expect(docText()).toContain("resourceVersion: \"6\"");
+  });
+
+  it("a conflict can be discarded: Cancel shows the latest object", async () => {
+    const onGetResource = vi.fn().mockResolvedValue(withRV(base, "5", {key: "theirs"}));
+    renderEditor({onSave: conflictThenSaved(), onGetResource, isConflict});
+
+    await fireEvent.click(screen.getByText("Edit"));
+    typeInto("key: old", "key: mine");
+    await fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Refresh");
+
+    await fireEvent.click(screen.getByText("Cancel"));
+    await waitFor(() => expect(docText()).toContain("key: theirs"));
+    expect(screen.queryByText("Refresh")).toBeNull();
+  });
+
+  it("recognises a conflict by its code, not by text: any other failure is a toast", async () => {
+    const onNotify = vi.fn();
+    const onGetResource = vi.fn();
+    const err = new ConnectError('configmaps "cm" is forbidden: 409 Conflict in a webhook message', Code.PermissionDenied);
+    renderEditor({onSave: vi.fn().mockRejectedValue(err), onGetResource, onNotify, isConflict});
+
+    await fireEvent.click(screen.getByText("Edit"));
+    typeInto("key: old", "key: mine");
+    await fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(err.message, "error"));
+    expect(screen.queryByText("Refresh")).toBeNull();
+    expect(onGetResource).not.toHaveBeenCalled();
+    expect(docText()).toContain("key: mine");
   });
 });
 

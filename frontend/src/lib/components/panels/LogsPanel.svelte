@@ -72,6 +72,23 @@
     return !!(cs.state?.running || cs.state?.terminated || cs.lastState?.terminated);
   });
 
+  // Every watch event brings a new obj, and with it a new containers array;
+  // the stream depends on these strings instead, so it restarts only for a
+  // recreated pod, a changed container list or a container restart (whose
+  // follow stream has ended).
+  const containerKey = $derived(containers.map((c) => c.name).join("\n"));
+  const uid = $derived<string>(obj.metadata?.uid ?? "");
+  const restarts = $derived.by(() => {
+    const statuses = [
+      ...(obj.status?.containerStatuses ?? []),
+      ...(obj.status?.initContainerStatuses ?? []),
+      ...(obj.status?.ephemeralContainerStatuses ?? []),
+    ] as KubernetesResource[];
+    return statuses
+      .filter((s) => !effectContainer || s.name === effectContainer)
+      .reduce((n, s) => n + (s.restartCount ?? 0), 0);
+  });
+
   let tailLines = $state<number | undefined>(200);
   let scrollToTopOnLoad = $state(false);
 
@@ -108,9 +125,12 @@
     const _name = name;
     const _tail = tailLines;
     const ready = containerReady;
+    const _containers = containerKey;
+    void uid;
+    void restarts;
     // container === "" is the All selection, not "nothing selected" — testing
     // it for truthiness would skip the multi-container stream entirely.
-    if (containers.length === 0 || !streamingStore.config || !ready) {
+    if (_containers === "" || !streamingStore.config || !ready) {
       return;
     }
 

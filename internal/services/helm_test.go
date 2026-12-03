@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"helm.sh/helm/v4/pkg/release/common"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,6 +26,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/helm"
 )
 
 // newHelmTestService builds a HelmService backed by a *cluster.Manager whose
@@ -257,41 +260,58 @@ func TestHelmService_OnClusterConnected_Probe(t *testing.T) {
 	}
 }
 
+// Pods as Helm leaves them: a test hook pod carries the chart's labels and
+// the hook annotation, never Helm's release-name metadata (Helm does not
+// stamp it on hooks, and it is an annotation, not a label, where it does).
+// The release record names its hooks.
 func TestHelmService_CleanupTestPods(t *testing.T) {
-	testPod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "myrel-test",
+	pod := func(name string, hook string) *corev1.Pod {
+		p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
 			Namespace: "ns1",
-			Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "Helm",
-				"meta.helm.sh/release-name":    "myrel",
-			},
-			Annotations: map[string]string{
-				"helm.sh/hook": "test-success",
-			},
+			Labels:    map[string]string{"app.kubernetes.io/managed-by": "Helm", "app.kubernetes.io/instance": strings.Split(name, "-")[0]},
+		}}
+		if hook != "" {
+			p.Annotations = map[string]string{"helm.sh/hook": hook}
+		}
+		return p
+	}
+	rel := &release.Release{
+		Name: "myrel", Namespace: "ns1", Version: 2,
+		Info: &release.Info{Status: common.StatusDeployed},
+		Hooks: []*release.Hook{
+			{Name: "myrel-test", Kind: "Pod", Events: []release.HookEvent{release.HookTest}},
+			{Name: "myrel-migrate", Kind: "Pod", Events: []release.HookEvent{release.HookPreUpgrade}},
+			{Name: "myrel-test-config", Kind: "ConfigMap", Events: []release.HookEvent{release.HookTest}},
 		},
 	}
-	otherPod := &corev1.Pod{
+	payload, err := helm.EncodeRelease(rel)
+	testza.AssertNoError(t, err)
+	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "myrel-real",
-			Namespace: "ns1",
-			Labels: map[string]string{
-				"app.kubernetes.io/managed-by": "Helm",
-				"meta.helm.sh/release-name":    "myrel",
-			},
+			Name: "sh.helm.release.v1.myrel.v2", Namespace: "ns1",
+			Labels: map[string]string{"name": "myrel", "owner": "helm", "version": "2", "status": "deployed"},
 		},
+		Type: helm.ReleaseSecretType,
+		Data: map[string][]byte{"release": payload},
 	}
-	client := fake.NewSimpleClientset(testPod, otherPod)
+	client := fake.NewSimpleClientset(secret,
+		pod("myrel-test", "test"), pod("myrel-migrate", "pre-upgrade"), pod("myrel-real", ""), pod("otherrel-test", "test"))
 	svc := newHelmTestService(t, "ctx1", client)
+	svc.backend = helm.NewBackend(helm.NewClientCache(), &clusterSecretAdapter{cluster: svc.cluster})
 
-	err := svc.CleanupTestPods(context.Background(), "ctx1", "ns1", "myrel")
-	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, svc.CleanupTestPods(context.Background(), "ctx1", "ns1", "myrel"))
 
-	// Test pod is gone, other is preserved.
-	_, err = client.CoreV1().Pods("ns1").Get(context.Background(), "myrel-test", metav1.GetOptions{})
-	testza.AssertNotNil(t, err)
-	_, err = client.CoreV1().Pods("ns1").Get(context.Background(), "myrel-real", metav1.GetOptions{})
+	pods, err := client.CoreV1().Pods("ns1").List(context.Background(), metav1.ListOptions{})
 	testza.AssertNoError(t, err)
+	var left []string
+	for _, p := range pods.Items {
+		left = append(left, p.Name)
+	}
+	testza.AssertEqual(t, []string{"myrel-migrate", "myrel-real", "otherrel-test"}, left, "only the release's test hook pod is deleted")
+
+	// Cleaning up again, with the pod gone, is not an error.
+	testza.AssertNoError(t, svc.CleanupTestPods(context.Background(), "ctx1", "ns1", "myrel"))
 }
 
 // Concurrent verb test exercises the per-release mutex in helm.Actions.

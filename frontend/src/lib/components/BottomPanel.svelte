@@ -16,6 +16,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {isConflict} from "$lib/transport/errors";
   import {exportText} from "$lib/utils/download.js";
   import {getLogger} from "$lib/logger";
 
@@ -217,6 +218,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
                 kind={tab.resourceKind}
                 onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
                 onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
+                isConflict={isConflict}
                 onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
                 onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
                 onExport={exportText}

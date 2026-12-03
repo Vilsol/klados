@@ -14,12 +14,14 @@ import {ScriptedView, type ScriptRow, rows} from "./scripted-view";
 
 const api = vi.hoisted(() => ({
   GetResource: vi.fn(),
+  GetResourceRaw: vi.fn(),
   DeleteResource: vi.fn(),
   UpdateResource: vi.fn(),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   GetResource: api.GetResource,
+  GetResourceRaw: api.GetResourceRaw,
   DeleteResource: api.DeleteResource,
   UpdateResource: api.UpdateResource,
 }));
@@ -346,7 +348,7 @@ describe("ViewListPage drawer with unsaved YAML edits", () => {
   const cmRows: ScriptRow[] = [0, 1].map((i) => ({uid: `cm-${i}`, name: `cm-${i}`, namespace: "default", cells: {Name: {v: {case: "s", value: `cm-${i}`}}}}));
 
   async function editInDrawer() {
-    api.GetResource.mockImplementation(async (_c: string, _g: string, _ns: string, name: string) => configMap(Number(name.slice(3))));
+    api.GetResourceRaw.mockImplementation(async (_c: string, _g: string, _ns: string, name: string) => configMap(Number(name.slice(3))));
     const {session, container} = await mountList("core.v1.configmaps", cmRows);
     await clickRow(container, "cm-0");
     await session.waitFor("watchObject");

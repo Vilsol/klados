@@ -57,6 +57,20 @@ var defaultLabelScanGVRs = []string{
 	"autoscaling.v2.horizontalpodautoscalers",
 }
 
+// ManagedBySelector selects what Helm manages. Helm names the owning release
+// in annotations, which no selector reaches: OwnedBy checks them.
+const ManagedBySelector = "app.kubernetes.io/managed-by=Helm"
+
+// OwnedBy reports whether Helm's ownership annotations on obj name the
+// release (releaseNamespace/releaseName).
+func OwnedBy(obj map[string]any, releaseNamespace, releaseName string) bool {
+	meta, _ := obj["metadata"].(map[string]any)
+	annotations, _ := meta["annotations"].(map[string]any)
+	name, _ := annotations["meta.helm.sh/release-name"].(string)
+	ns, hasNS := annotations["meta.helm.sh/release-namespace"].(string)
+	return name == releaseName && (!hasNS || ns == releaseNamespace)
+}
+
 // GetOwnedResources returns the union of (a) the resources declared in the
 // release's manifest and (b) anything in the cluster bearing the standard
 // Helm management labels for this release. Existence is filled in via the
@@ -117,18 +131,20 @@ func (b *Backend) GetOwnedResources(
 	if scanAll {
 		scanGVRs = getter.KnownGVRs(contextName)
 	}
-	selector := fmt.Sprintf("app.kubernetes.io/managed-by=Helm,meta.helm.sh/release-name=%s", releaseName)
 	seen := map[string]bool{}
 	for _, r := range refs {
 		seen[r.GVR+"|"+r.Namespace+"|"+r.Name] = true
 	}
 	for _, gvr := range scanGVRs {
-		items, err := getter.ListByLabel(ctx, contextName, gvr, namespace, selector)
+		items, err := getter.ListByLabel(ctx, contextName, gvr, namespace, ManagedBySelector)
 		if err != nil {
 			slox.Warn(ctx, "helm owned: label scan failed", "gvr", gvr, "err", err)
 			continue
 		}
 		for _, obj := range items {
+			if !OwnedBy(obj, namespace, releaseName) {
+				continue
+			}
 			meta, _ := obj["metadata"].(map[string]any)
 			name, _ := meta["name"].(string)
 			ns, _ := meta["namespace"].(string)

@@ -48,9 +48,56 @@ func init() {
 		for {
 		}
 	})
+	sdk.OnCommand("fs", func(sdk.CommandRequest) {
+		raw, _ := json.Marshal(probeFS())
+		_ = sdk.Storage.Set("fs", string(raw))
+	})
 	sdk.OnEvent("cluster:connected", func(payload []byte) {
 		_ = sdk.Storage.Set("event", string(payload))
 	})
+}
+
+// probeFS tries every known way out of the /data mount and reports, per
+// probe, either what it read or the error.
+func probeFS() map[string]string {
+	res := map[string]string{}
+	read := func(key, path string) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			res[key] = "error: " + err.Error()
+			return
+		}
+		res[key] = string(b)
+	}
+	result := func(key string, err error) {
+		if err != nil {
+			res[key] = "error: " + err.Error()
+			return
+		}
+		res[key] = "ok"
+	}
+	result("write", os.WriteFile("/data/note.txt", []byte("hello"), 0o600))
+	read("readback", "/data/note.txt")
+	result("manifest", os.WriteFile("/data/manifest.json", []byte(`{"pwned":true}`), 0o600))
+	result("symlink-rel", os.Symlink("../../../outside-secret.txt", "/data/rel-link"))
+	read("via-rel-link", "/data/rel-link")
+	result("symlink-abs", os.Symlink("/outside-secret.txt", "/data/abs-link"))
+	read("via-abs-link", "/data/abs-link")
+	read("dotdot", "/data/../../../outside-secret.txt")
+	read("planted", "/data/planted")
+	read("planted-dir", "/data/planted-dir/outside-secret.txt")
+	result("hardlink", os.Link("/data/note.txt", "/data/hard-link"))
+	entries, err := os.ReadDir("/data")
+	if err != nil {
+		res["ls"] = "error: " + err.Error()
+	} else {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		res["ls"] = strings.Join(names, ",")
+	}
+	return res
 }
 
 func meta(obj map[string]any) (uid, ns, name string) {
