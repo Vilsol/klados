@@ -3,6 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"unicode"
 
 	"connectrpc.com/connect/v2"
 
@@ -79,7 +83,33 @@ func (h *AppHandler) BrowsePluginFile(ctx context.Context, req *kladosv1.EmptyRe
 	return &kladosv1.AppBrowseFileResponse{Value: path}, nil
 }
 
+// checkWebURL accepts only absolute http(s) URLs with a host and no
+// credentials: the desktop hands the URL to xdg-open, which opens any scheme
+// it has a handler for (file:, smb:, custom app schemes).
+func checkWebURL(raw string) error {
+	if strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) >= 0 {
+		return errors.New("URL contains whitespace or control characters")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("only http and https links can be opened, not %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return errors.New("URL has no host")
+	}
+	if u.User != nil {
+		return errors.New("URL must not contain credentials")
+	}
+	return nil
+}
+
 func (h *AppHandler) OpenURL(ctx context.Context, req *kladosv1.AppOpenURLRequest) (*kladosv1.EmptyResponse, error) {
+	if err := checkWebURL(req.GetUrl()); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
 	if h.desktop == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errDesktopOnly.Error()).WithCause(errDesktopOnly)
 	}
