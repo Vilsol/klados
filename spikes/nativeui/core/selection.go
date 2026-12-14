@@ -1,8 +1,6 @@
 package core
 
 import (
-	"time"
-
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -78,39 +76,4 @@ func ScrollTo(i, first, visible int) int {
 		return i - visible + 1
 	}
 	return first
-}
-
-// FrameMeter keeps the last second of frames: how long each took to build
-// (layout and draw calls, CPU) and how many were presented.
-type FrameMeter struct {
-	frames []frame
-}
-
-type frame struct {
-	at    time.Time
-	build time.Duration
-}
-
-// Add records a frame that started at start and was handed to the GPU at end.
-func (m *FrameMeter) Add(start, end time.Time) {
-	m.frames = append(m.frames, frame{at: end, build: end.Sub(start)})
-	cut := 0
-	for cut < len(m.frames) && end.Sub(m.frames[cut].at) > time.Second {
-		cut++
-	}
-	m.frames = m.frames[cut:]
-}
-
-// Stats are the frames of the last second: count (fps while redrawing
-// continuously, as during a scroll), mean and worst build time.
-func (m *FrameMeter) Stats() (fps int, mean, worst time.Duration) {
-	if len(m.frames) == 0 {
-		return 0, 0, 0
-	}
-	var sum time.Duration
-	for _, f := range m.frames {
-		sum += f.build
-		worst = max(worst, f.build)
-	}
-	return len(m.frames), sum / time.Duration(len(m.frames)), worst
 }

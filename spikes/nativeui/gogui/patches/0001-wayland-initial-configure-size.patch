@@ -1,0 +1,17 @@
+--- a/gui/backend/gl/wayland_linux.go
++++ b/gui/backend/gl/wayland_linux.go
+@@ -569,6 +569,14 @@
+ 	ww.setOpaque()
+ 	ww.ready = true
+ 	ww.dirty = true
++	// klados spike patch: a compositor may configure another size than the
++	// one asked for before the window is ready (a tiling compositor always
++	// does). resize only records it then and emits nothing, and later
++	// configures of that same size return early, so gui would lay out at
++	// WindowCfg's size forever. Tell gui the configured size now.
++	if lw, lh := b.logicalXY(b.physW, b.physH); int(lw) != cfg.Width || int(lh) != cfg.Height {
++		b.emit(gui.Event{Type: gui.EventResized, WindowWidth: int(lw), WindowHeight: int(lh)})
++	}
+ 
+ 	w.SetTitleFn(ww.setTitle)
+ 	w.SetClipboardFn(func(s string) { d.setSelection(b, wlSelClipboard, s) })

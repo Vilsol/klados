@@ -150,15 +150,27 @@ func TestSelectionTarget(t *testing.T) {
 	}
 }
 
-func TestFrameMeter(t *testing.T) {
-	var m FrameMeter
+func TestFrameMeterAndScrollTest(t *testing.T) {
+	m := NewFrameMeter()
+	m.Record(true)
 	t0 := time.Now()
 	for i := range 120 {
-		start := t0.Add(time.Duration(i) * 16 * time.Millisecond)
-		m.Add(start, start.Add(2*time.Millisecond))
+		start := t0.Add(time.Duration(i) * 16667 * time.Microsecond)
+		if i == 60 {
+			start = start.Add(16667 * time.Microsecond) // one missed refresh
+		}
+		m.End(start, start.Add(2*time.Millisecond), start.Add(3*time.Millisecond))
 	}
-	fps, mean, worst := m.Stats()
-	if fps < 60 || fps > 64 || mean != 2*time.Millisecond || worst != 2*time.Millisecond {
-		t.Fatalf("fps %d mean %v worst %v", fps, mean, worst)
+	st := m.History()
+	if st.Frames != 120 || st.BuildAvg != 2*time.Millisecond || st.SubmitAvg != time.Millisecond || st.Dropped != 1 {
+		t.Fatalf("%+v", st)
+	}
+	s := ScrollTest{Step: 40}
+	var seen []int
+	for p := s.Next(100, 20, true); p >= 0; p = s.Next(100, 20, true) {
+		seen = append(seen, p)
+	}
+	if seen[0] != 0 || seen[2] != 80 || seen[len(seen)-1] != 0 || !s.Done {
+		t.Fatalf("%v", seen)
 	}
 }

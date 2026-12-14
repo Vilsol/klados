@@ -48,13 +48,17 @@ type App struct {
 	sel       core.Selection
 	lastFocus int
 	focused   bool
-	meter     core.FrameMeter
+	meter     *core.FrameMeter
+	mode      core.Mode
+	scroll    core.ScrollTest
 	now       time.Time
+	width     int
+	height    int
 
-	// Rows fetched this frame: [winOff, winOff+len(win)).
-	win    []*realtime.Record
-	winOff int
-	total  int
+	rows core.Rows
+	// The first row the list built last frame: VirtualList decides what is
+	// visible while it lays out, after the view function has run.
+	first, seenMin int
 }
 
 func main() {
@@ -70,7 +74,9 @@ func main() {
 	defer eng.Close()
 
 	gui.SetTheme(gui.ThemeDark)
-	app := &App{eng: eng}
+	core.Profile()
+	app := &App{eng: eng, meter: core.NewFrameMeter(), mode: core.ModeFromEnv()}
+	app.scroll.Step = app.mode.ScrollStep
 	var pending atomic.Bool
 	w := gui.NewWindow(gui.WindowCfg{
 		State:   app,
@@ -91,6 +97,7 @@ func main() {
 			})
 		}
 	}, "Node")
+	app.rows.T = app.tbl
 	defer app.tbl.Close()
 
 	if *shot != "" {
@@ -149,14 +156,34 @@ func mainView(w *gui.Window) gui.View {
 	app := gui.State[App](w)
 	app.now = time.Now()
 	t := w.Timings()
-	app.meter.Add(app.now.Add(-(t.ViewGen + t.LayoutArrange + t.RenderBuild)), app.now)
+	// go-gui reports the previous frame's view, layout and render-list
+	// build; the GL submit is not timed per frame, so submit stays 0.
+	app.meter.End(app.now.Add(-(t.ViewGen + t.LayoutArrange + t.RenderBuild)), app.now, app.now)
+	if app.mode.Stress || (app.scroll.Step > 0 && !app.scroll.Done) {
+		w.QueueCommand(func(w *gui.Window) { w.UpdateWindow() })
+	}
 	if !app.focused {
 		app.focused = true
 		w.QueueCommand(func(w *gui.Window) { w.SetFocus(listID) })
 	}
 
-	app.win, app.winOff = nil, 0
-	app.total = app.tbl.Window(0, 0).Total
+	ww, wh := w.WindowSize()
+	app.width, app.height = ww, wh
+	page := max((wh-100)/rowH, 1)
+	if app.seenMin < 1<<62 {
+		app.first = app.seenMin
+	}
+	app.seenMin = 1 << 62
+	if pos := app.scroll.Next(app.rows.Total, page, app.tbl.Live()); pos >= 0 {
+		app.meter.Record(true)
+		w.ScrollToIndex(listID, pos)
+		app.first = pos
+	} else if app.scroll.Done && app.scroll.Step > 0 {
+		app.scroll.Step = 0
+		app.meter.Record(false)
+		fmt.Fprintln(os.Stderr, app.meter.History().Summary("gogui", app.rows.WindowsPerSecond()))
+	}
+	app.rows.Frame(app.first, page)
 	if fi := w.VirtualListFocusedIndex(listID); fi != app.lastFocus {
 		app.lastFocus = fi
 		if k, ok := app.tbl.KeyAt(fi); ok {
@@ -199,17 +226,6 @@ func (app *App) selectRow(k realtime.ObjectKey, i int) {
 	app.pane = p
 }
 
-func (app *App) record(i int) *realtime.Record {
-	if i < app.winOff || i >= app.winOff+len(app.win) {
-		w := app.tbl.Window(max(i-8, 0), 96)
-		app.win, app.winOff = w.Records, w.Offset
-	}
-	if j := i - app.winOff; j >= 0 && j < len(app.win) {
-		return app.win[j]
-	}
-	return nil
-}
-
 func text(s string, c gui.Color, size float32) gui.View {
 	st := gui.CurrentTheme().TextStyleBody
 	st.Color = c
@@ -218,7 +234,20 @@ func text(s string, c gui.Color, size float32) gui.View {
 }
 
 func toolbar(app *App) gui.View {
-	fps, mean, worst := app.meter.Stats()
+	lines := app.meter.Stats().Lines()
+	mode := "redraw on change"
+	switch {
+	case app.scroll.Step > 0 && !app.scroll.Done:
+		mode = "SCROLL TEST"
+	case app.mode.Stress:
+		mode = "STRESS: redraw every frame"
+	}
+	lines = append(lines, fmt.Sprintf("%dx%d logical px  %s  %s  View.Window %.0f/s   %s",
+		app.width, app.height, windowing(), core.GraphicsInfo(), app.rows.WindowsPerSecond(), mode))
+	readout := make([]gui.View, len(lines))
+	for i, l := range lines {
+		readout[i] = mono(l, colMuted, 11)
+	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:  gui.FillFit,
 		Padding: gui.PadAll(8),
@@ -240,13 +269,32 @@ func toolbar(app *App) gui.View {
 				OnEnter: func(ctx gui.EventCtx) { ctx.Window.SetFocus(listID) },
 			}),
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, HAlign: gui.HAlignEnd, Content: []gui.View{
-				text(fmt.Sprintf("frame %.2f ms (worst %.2f) · %d fps", ms(mean), ms(worst), fps), colMuted, 12),
+				gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, HAlign: gui.HAlignEnd, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, Content: readout}),
 			}}),
 		},
 	})
 }
 
-func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+func mono(s string, c gui.Color, size float32) gui.View {
+	st := gui.CurrentTheme().TextStyleCodeSmall
+	st.Color = c
+	st.Size = size
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: st})
+}
+
+// windowing repeats go-gui's choice (gui/backend/gl/runapp_x11.go).
+func windowing() string {
+	switch os.Getenv("GOGUI_WAYLAND") {
+	case "0":
+		return "X11"
+	case "1":
+		return "Wayland"
+	}
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
+		return "Wayland"
+	}
+	return "X11"
+}
 
 func cell(col core.Column, content gui.View, onClick func(gui.EventCtx)) gui.View {
 	cfg := gui.ContainerCfg{
@@ -288,18 +336,15 @@ func tableView(w *gui.Window, app *App) gui.View {
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: rowH, Color: colSurface, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, Content: header}),
 			gui.VirtualList(gui.VirtualListCfg{
 				ID:         listID,
-				ItemCount:  app.total,
+				ItemCount:  app.rows.Total,
 				Sizing:     gui.FillFill,
 				Color:      colBg,
 				SizeBorder: gui.NoBorder,
+				// One row past each edge, as Gio's layout.List builds: the
+				// default (half a viewport each side) builds twice the rows.
+				OverscanPx: rowH,
 				Padding:    gui.PaddingNone,
 				ItemHeight: func(int, float32) float32 { return rowH },
-				ItemKey: func(i int) string {
-					if r := app.record(i); r != nil {
-						return r.UID
-					}
-					return fmt.Sprint(i)
-				},
 				ItemView: func(i int, _ float32) gui.View { return rowView(app, i) },
 			}),
 		},
@@ -307,7 +352,8 @@ func tableView(w *gui.Window, app *App) gui.View {
 }
 
 func rowView(app *App, i int) gui.View {
-	rec := app.record(i)
+	app.seenMin = min(app.seenMin, i)
+	rec := app.rows.At(i)
 	if rec == nil {
 		return gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: rowH})
 	}
@@ -361,7 +407,7 @@ func paneView(app *App) gui.View {
 }
 
 func statusBar(app *App) gui.View {
-	line := app.tbl.StatusLine(app.total)
+	line := app.tbl.StatusLine(app.rows.Total)
 	if id, desc := app.tbl.Sort(); id != "" {
 		line += fmt.Sprintf(" · sorted by %s %s", id, map[bool]string{false: "asc", true: "desc"}[desc])
 	}
