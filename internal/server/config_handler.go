@@ -49,7 +49,7 @@ func (h *ConfigHandler) GetCompactRows(ctx context.Context, req *kladosv1.EmptyR
 }
 
 func (h *ConfigHandler) SetNewListEngine(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.SetNewListEngine(req.GetEnabled()))
+	return nil, connect.NewError(connect.CodeUnimplemented, "the list engine setting is gone; the realtime engine is the only one")
 }
 
 func (h *ConfigHandler) SetRealtimeLoading(ctx context.Context, req *kladosv1.ConfigSetRealtimeLoadingRequest) (*kladosv1.EmptyResponse, error) {
