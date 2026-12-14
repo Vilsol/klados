@@ -506,3 +506,25 @@ func TestAssignContextIDs_HashCollision(t *testing.T) {
 	ids, _, _ = assignContextIDs(in[1:], map[string]bool{"/b": true}, nil, known, derive)
 	testza.AssertEqual(t, deriveContextID("/b", "y", 16), ids[0])
 }
+
+// Transitional: a connection announced under a name is dropped when the name
+// comes to mean another file's context, as before ids.
+func TestContextID_NameMovesToAnotherContextDisconnects(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	sep := string(os.PathListSeparator)
+	m := newIDManager(t, nil, a+sep+b)
+	fromA, _ := m.Resolve("shared")
+	testza.AssertNoError(t, m.Connect(context.Background(), "shared"))
+
+	t.Setenv("KUBECONFIG", b+sep+a)
+	m.ReloadKubeconfigs(nil)
+
+	_, err := m.GetConnection(string(fromA))
+	testza.AssertNotNil(t, err)
+	now, _ := m.Resolve("shared")
+	testza.AssertNotEqual(t, fromA, now)
+	_, ok := m.LookupContext(fromA)
+	testza.AssertTrue(t, ok, "the context itself stays, under its id")
+}

@@ -148,13 +148,32 @@ func (m *Manager) reloadLocked(extras []string) []string {
 		default:
 			continue
 		}
-		if !m.isConnected(prev.id) {
-			continue
-		}
-		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", prev.name, "id", id, "reason", reason)
-		if err := m.Disconnect(id); err != nil {
-			slox.Warn(m.ctx, "disconnecting context after kubeconfig change failed", "context", prev.name, "id", id, "error", err)
+		m.disconnectAfterReload(prev.id, prev.name, reason)
+	}
+
+	// Transitional: a connection announced under its name (contextKey) is
+	// dropped when the name now resolves to another context, so that
+	// name-keyed callers and topics never mix two contexts.
+	m.mu.RLock()
+	var nameMoved []*Connection
+	for id, conn := range m.connections {
+		if conn.entry != nil && m.byID[id] != nil && conn.key != m.contextKeyLocked(id) {
+			nameMoved = append(nameMoved, conn)
 		}
 	}
+	m.mu.RUnlock()
+	for _, conn := range nameMoved {
+		m.disconnectAfterReload(conn.ID, conn.Name, "its name now resolves to another file's context")
+	}
 	return changed
+}
+
+func (m *Manager) disconnectAfterReload(id ContextID, name, reason string) {
+	if !m.isConnected(id) {
+		return
+	}
+	slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", name, "id", id, "reason", reason)
+	if err := m.Disconnect(string(id)); err != nil {
+		slox.Warn(m.ctx, "disconnecting context after kubeconfig change failed", "context", name, "id", id, "error", err)
+	}
 }
