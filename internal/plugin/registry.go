@@ -273,9 +273,9 @@ func (r *Registry) RegisterFailed(p *LoadedPlugin) error {
 	return nil
 }
 
-// Deactivate removes a plugin's extension points (sidebar, tabs, commands, enrichers)
+// Deactivate removes a plugin's extension points (sidebar, tabs, commands)
 // but keeps its entry in the registry for management UI display.
-func (r *Registry) Deactivate(name string, enricherReg *resource.EnricherRegistry) {
+func (r *Registry) Deactivate(name string) {
 	slox.Info(r.ctx, "plugin deactivated", "plugin", name)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -289,10 +289,6 @@ func (r *Registry) Deactivate(name string, enricherReg *resource.EnricherRegistr
 	r.headerWidgets = filterHeaderWidgets(r.headerWidgets, name)
 	r.statusBarWidgets = filterStatusBarWidgets(r.statusBarWidgets, name)
 	r.metricQueries = filterMetricQueries(r.metricQueries, name)
-
-	if enricherReg != nil {
-		enricherReg.UnregisterPlugin(name)
-	}
 }
 
 // Remove completely removes a plugin from the registry (for uninstall).
