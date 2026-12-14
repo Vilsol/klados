@@ -10,12 +10,19 @@
 
   let { resource, ctx }: { resource: Record<string, any>; ctx: PluginContext } = $props()
 
-  const annotations = $derived(resource?.plugins?.nodeAnnotator ?? {})
-  const spec = $derived(resource?.spec ?? {})
+  // The enricher's output (plugins.nodeAnnotator) is not in any object:
+  // the overview panel's Readiness field and the list's Status and Taints
+  // columns show it. This reads the same Ready condition from the object.
+  function readinessOf(node: any): string {
+    const cond = (node?.status?.conditions ?? []).find((c: any) => c?.type === 'Ready')
+    if (!cond) return 'Unknown'
+    if (cond.status === 'True') return 'Ready'
+    return cond.reason ? `NotReady:${cond.reason}` : 'NotReady'
+  }
 
-  const taints = $derived<any[]>(spec.taints ?? [])
-  const taintCount = $derived<number>(annotations.taintCount ?? taints.length)
-  const readinessSummary = $derived<string>(annotations.readinessSummary ?? "Unknown")
+  const taints = $derived<any[]>(resource?.spec?.taints ?? [])
+  const taintCount = $derived<number>(taints.length)
+  const readinessSummary = $derived<string>(readinessOf(resource))
   const ready = $derived(readinessSummary === 'Ready')
 
   interface NodeRow {
@@ -38,8 +45,8 @@
       .then((items) => {
         nodes = items.map((n) => ({
           name: n.metadata?.name ?? '',
-          taintCount: n.plugins?.nodeAnnotator?.taintCount ?? n.spec?.taints?.length ?? 0,
-          readiness: n.plugins?.nodeAnnotator?.readinessSummary ?? 'Unknown',
+          taintCount: n.spec?.taints?.length ?? 0,
+          readiness: readinessOf(n),
         }))
         loading = false
       })

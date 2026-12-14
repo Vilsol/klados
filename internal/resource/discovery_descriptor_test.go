@@ -142,7 +142,7 @@ func TestDerivedPrinterColumnsAreCostLimited(t *testing.T) {
 	}
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"metadata": map[string]any{"name": "g", "namespace": "ns"},
-		"spec":     map[string]any{"n": outer, "x)||(true": "inj"},
+		"spec":     map[string]any{"n": outer, "x)||(true": "inj", "a": int64(3)},
 	}}
 	cells := p.Project("c", gvr, set, obj, nil)
 	at := func(id string) realtime.Cell {
@@ -154,6 +154,7 @@ func TestDerivedPrinterColumnsAreCostLimited(t *testing.T) {
 	testza.AssertEqual(t, realtime.StringCell("inj"), at("Parens"))
 	testza.AssertEqual(t, realtime.StringCell("g"), at("Name"))
 	testza.AssertEqual(t, realtime.Cell{}, at("Quotes"), "a missing field is an empty cell")
+	testza.AssertEqual(t, realtime.Cell{}, at("Deep"), "a value of the wrong type is an empty cell, as kubectl prints nothing")
 	_, ok := set.Index("Long")
 	testza.AssertFalse(t, ok, "a path over the limits has no column")
 }

@@ -2480,6 +2480,86 @@
           }
         ]
       }
+    },
+    "mistyped": {
+      "metadata": {
+        "name": "m",
+        "labels": [
+          "app"
+        ],
+        "annotations": "flat"
+      },
+      "spec": {
+        "replicas": {
+          "n": 1
+        },
+        "items": 7,
+        "ints": {
+          "a": 1
+        },
+        "floats": "1.5",
+        "l": [
+          "x",
+          3,
+          [
+            1
+          ]
+        ],
+        "deep": [
+          "flat",
+          {
+            "v": 1
+          }
+        ],
+        "a": {
+          "b": "c"
+        },
+        "n": "str"
+      },
+      "status": {
+        "last-seen": {
+          "a": 1
+        },
+        "名前": 5,
+        "loadBalancer": [
+          {
+            "ingress": "x"
+          }
+        ],
+        "conditions": {
+          "type": "Ready",
+          "status": "True"
+        },
+        "addresses": "10.0.0.1",
+        "empty": {},
+        "nil": 5,
+        "items": [
+          1,
+          "two",
+          {
+            "x": "third"
+          }
+        ],
+        "nums": [
+          "a",
+          1.5
+        ]
+      },
+      "summary": [
+        "pass-count"
+      ],
+      "it0": "x"
+    },
+    "scalars": {
+      "metadata": "m",
+      "spec": 3,
+      "status": [
+        {
+          "conditions": []
+        }
+      ],
+      "summary": true,
+      "it0": 1.5
     }
   },
   "jsonPaths": [

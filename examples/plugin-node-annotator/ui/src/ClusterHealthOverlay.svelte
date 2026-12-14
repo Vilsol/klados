@@ -10,6 +10,16 @@
 
   let { ctx }: { ctx: PluginContext } = $props()
 
+  // The enricher's output (plugins.nodeAnnotator) is not in any object:
+  // the overview panel's Readiness field and the list's Status and Taints
+  // columns show it. This reads the same Ready condition from the object.
+  function readinessOf(node: any): string {
+    const cond = (node?.status?.conditions ?? []).find((c: any) => c?.type === 'Ready')
+    if (!cond) return 'Unknown'
+    if (cond.status === 'True') return 'Ready'
+    return cond.reason ? `NotReady:${cond.reason}` : 'NotReady'
+  }
+
   interface TaintKey {
     key: string
     count: number
@@ -39,9 +49,9 @@
         const items = await ctx.k8s!.list('core.v1.nodes')
         nodes = items.map((n: any) => ({
           name: n.metadata?.name ?? '',
-          readiness: n.plugins?.nodeAnnotator?.readinessSummary ?? 'Unknown',
-          ready: (n.plugins?.nodeAnnotator?.readinessSummary ?? '') === 'Ready',
-          taintCount: n.plugins?.nodeAnnotator?.taintCount ?? n.spec?.taints?.length ?? 0,
+          readiness: readinessOf(n),
+          ready: readinessOf(n) === 'Ready',
+          taintCount: n.spec?.taints?.length ?? 0,
         }))
 
         const keyMap = new Map<string, { count: number; effects: Set<string> }>()
