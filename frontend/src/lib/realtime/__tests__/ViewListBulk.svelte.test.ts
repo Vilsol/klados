@@ -8,7 +8,7 @@ import ViewList from "../components/ViewList.svelte";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "./fake";
 import {ScriptedView, rows} from "./scripted-view";
 import {shortcutStore} from "$lib/stores/shortcuts.svelte";
-import {selectionStore} from "$lib/stores/selection.svelte";
+import {fireShortcutAction} from "$lib/stores/shortcutActions";
 import {focusedPVC} from "$lib/utils/focusedPVC";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
@@ -132,6 +132,31 @@ describe("ViewList bulk actions and export", () => {
     expect(container.querySelector("[data-bulk-bar]")).toBeNull();
   });
 
+  it("Ctrl+Enter runs the open delete dialog once, with force when checked, and not before it opens", async () => {
+    const sent: Sent[] = [];
+    const post: Post = async (url, body) => {
+      const parsed = JSON.parse(body) as Sent["body"];
+      sent.push({url, body: parsed});
+      return new Response(JSON.stringify({results: parsed.targets.map((t) => ({...t, status: "ok"}))}), {status: 200});
+    };
+    const {scheduler, container} = await mount(3, post);
+    await toggleRow(container, "pod-0000001");
+    fireShortcutAction("confirmDialog");
+    await flush(scheduler);
+    expect(sent).toEqual([]);
+
+    await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
+    await flush(scheduler);
+    await fireEvent.click(screen.getByRole("checkbox", {name: "Force (grace period 0)"}));
+    fireShortcutAction("confirmDialog");
+    fireShortcutAction("confirmDialog");
+    await flush(scheduler);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toMatch(/\/bulk\/delete$/);
+    expect(sent[0]?.body).toMatchObject({force: true, targets: [expect.objectContaining({uid: "uid-0000001"})]});
+  });
+
   it("refuses to freeze a selection above the server's key limit", async () => {
     const {session, scheduler, container} = await mount(3);
     const selectAll = container.querySelector<HTMLElement>("[data-select-all]");
@@ -243,16 +268,6 @@ describe("Browse volume on the new list", () => {
     const {container} = await mount(3);
     await toggleRow(container, "pod-0000002");
     expect(focusedPVC()).toBeNull();
-  });
-
-  it("keeps reading the old list's selection when the new list is not shown", () => {
-    selectionStore.setGVR(PVC);
-    selectionStore.select("default/data", {metadata: {name: "data", namespace: "default"}});
-    try {
-      expect(focusedPVC()).toEqual({contextName: "kind", namespace: "default", name: "data"});
-    } finally {
-      selectionStore.clear();
-    }
   });
 });
 

@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach, beforeAll, afterAll} from "vitest";
+import {describe, it, expect, vi, beforeEach} from "vitest";
 import {clusterStore, ConnectionStatus} from "$lib/stores/cluster.svelte";
 
 // Mock the binding module
@@ -31,9 +31,22 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => (
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetConfig: vi.fn().mockResolvedValue({readOnly: false}),
 }));
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
+
+const liveNs = vi.hoisted(() => ({opened: [] as {context: string; onNames: (names: string[]) => void; closed: boolean}[]}));
+vi.mock("$lib/realtime/index", () => ({realtimeClient: () => ({})}));
+vi.mock("$lib/realtime/namespace-list.svelte", () => ({
+  LiveNamespaces: class {
+    readonly context: string;
+    readonly #entry: {context: string; onNames: (names: string[]) => void; closed: boolean};
+    constructor(_client: unknown, context: string, onNames: (names: string[]) => void) {
+      this.context = context;
+      this.#entry = {context, onNames, closed: false};
+      liveNs.opened.push(this.#entry);
+    }
+    close() {
+      this.#entry.closed = true;
+    }
+  },
 }));
 
 import {
@@ -46,9 +59,7 @@ import {
   ListKubeconfigIssues,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice";
 import {SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice";
-import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice";
 import {Events} from "@wailsio/runtime";
-import {experiments} from "$lib/stores/experiments.svelte";
 
 const mockedListContexts = vi.mocked(ListContexts);
 const mockedConnect = vi.mocked(Connect);
@@ -57,19 +68,7 @@ const mockedActivate = vi.mocked(Activate);
 const mockedDeactivate = vi.mocked(Deactivate);
 const mockedSetLastActive = vi.mocked(SetLastActiveContext);
 const mockedListNamespaces = vi.mocked(ListNamespaces);
-const mockedStartWatch = vi.mocked(StartWatch);
-const mockedStopWatch = vi.mocked(StopWatch);
 const mockedEventsOn = vi.mocked(Events.On);
-
-// Find the namespace-watch event handler registered for a context and invoke it
-// with a synthetic Wails event payload.
-function emitNamespaceWatch(ctx: string, type: string, name: string) {
-  const eventName = `watch:${ctx}:core.v1.namespaces:`;
-  const call = mockedEventsOn.mock.calls.find((c) => c[0] === eventName);
-  if (!call) throw new Error(`no handler registered for ${eventName}`);
-  const handler = call[1] as (e: unknown) => void;
-  handler({data: {type, object: {metadata: {name}}}});
-}
 
 function invokeStatusHandler(ctx: string, status: string) {
   const call = mockedEventsOn.mock.calls.find((c) => c[0] === `status:${ctx}:connection`);
@@ -77,20 +76,13 @@ function invokeStatusHandler(ctx: string, status: string) {
   (call[1] as (e: unknown) => void)({data: status});
 }
 
-// The namespace watch here is the old engine's; old-pipeline-guard covers the new one.
 describe("clusterStore", () => {
-  beforeAll(() => {
-    experiments.newListEngine = false;
-  });
-  afterAll(() => {
-    experiments.newListEngine = true;
-  });
-
   beforeEach(async () => {
     // Tear down any namespace watch left active by the previous test before
     // clearing mock call history.
     await clusterStore.setActiveContext(null);
     vi.clearAllMocks();
+    liveNs.opened = [];
     clusterStore.contexts = [];
     clusterStore.activeContext = null;
     clusterStore.selectedNamespaces = {};
@@ -210,39 +202,22 @@ describe("clusterStore", () => {
     expect(clusterStore.activeContext).toBe("ctx2");
   });
 
-  it("setActiveContext starts a namespace watch for the new context", async () => {
-    mockedListNamespaces.mockResolvedValue(["default"] as never);
-
+  it("setActiveContext opens a namespace view for the new context", async () => {
     await clusterStore.setActiveContext("ctx1");
 
-    expect(mockedStartWatch).toHaveBeenCalledWith("ctx1", "core.v1.namespaces", "", "");
+    expect(liveNs.opened.map((v) => v.context)).toEqual(["ctx1"]);
+    liveNs.opened[0].onNames(["default", "new-ns"]);
+    expect(clusterStore.getNamespaces("ctx1")).toEqual(["default", "new-ns"]);
   });
 
-  it("namespace ADDED watch event adds to the dropdown list", async () => {
-    mockedListNamespaces.mockResolvedValue(["default"] as never);
-    await clusterStore.setActiveContext("ctx1");
-
-    emitNamespaceWatch("ctx1", "ADDED", "new-ns");
-
-    expect(clusterStore.getNamespaces("ctx1")).toContain("new-ns");
-  });
-
-  it("namespace DELETED watch event removes from the dropdown list", async () => {
-    mockedListNamespaces.mockResolvedValue(["default", "doomed"] as never);
-    await clusterStore.setActiveContext("ctx1");
-
-    emitNamespaceWatch("ctx1", "DELETED", "doomed");
-
-    expect(clusterStore.getNamespaces("ctx1")).not.toContain("doomed");
-  });
-
-  it("switching active context stops the previous namespace watch", async () => {
-    mockedListNamespaces.mockResolvedValue([] as never);
+  it("switching active context closes the previous namespace view", async () => {
     await clusterStore.setActiveContext("ctx1");
     await clusterStore.setActiveContext("ctx2");
 
-    expect(mockedStopWatch).toHaveBeenCalledWith("ctx1", "core.v1.namespaces", "");
-    expect(mockedStartWatch).toHaveBeenCalledWith("ctx2", "core.v1.namespaces", "", "");
+    expect(liveNs.opened.map((v) => [v.context, v.closed])).toEqual([
+      ["ctx1", true],
+      ["ctx2", false],
+    ]);
   });
 
   it("setNamespaces updates selected namespaces per context", async () => {
@@ -252,37 +227,18 @@ describe("clusterStore", () => {
     expect(clusterStore.getSelectedNamespaces("ctx2")).toEqual([]);
   });
 
-  it("reconnect of the active context restarts the namespace watch", async () => {
+  it("reconnect of the active context reopens the namespace view", async () => {
     mockedListContexts.mockResolvedValue([
       {name: "ctx1", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
     ] as never);
-    mockedListNamespaces.mockResolvedValue(["default"] as never);
     await clusterStore.loadContexts(); // registers status handler + auto-restores ctx1
+    const before = liveNs.opened.length;
 
-    mockedStartWatch.mockClear();
-    mockedStopWatch.mockClear();
     invokeStatusHandler("ctx1", "error");
     invokeStatusHandler("ctx1", "connected");
 
-    await vi.waitFor(() => {
-      expect(mockedStopWatch).toHaveBeenCalledWith("ctx1", "core.v1.namespaces", "");
-      expect(mockedStartWatch).toHaveBeenCalledWith("ctx1", "core.v1.namespaces", "", "");
-    });
-  });
-
-  it("namespace watch :resync reloads the list and re-watches", async () => {
-    mockedListNamespaces.mockResolvedValue(["default"] as never);
-    await clusterStore.setActiveContext("ctx1");
-    mockedListNamespaces.mockClear();
-    mockedStartWatch.mockClear();
-
-    const call = mockedEventsOn.mock.calls.find((c) => c[0] === "watch:ctx1:core.v1.namespaces::resync");
-    expect(call).toBeDefined();
-    (call![1] as () => void)();
-
-    await vi.waitFor(() => {
-      expect(mockedListNamespaces).toHaveBeenCalledWith("ctx1");
-      expect(mockedStartWatch).toHaveBeenCalledWith("ctx1", "core.v1.namespaces", "", "");
-    });
+    await vi.waitFor(() => expect(liveNs.opened.length).toBe(before + 1));
+    expect(liveNs.opened.at(-2)?.closed).toBe(true);
+    expect(liveNs.opened.at(-1)).toMatchObject({context: "ctx1", closed: false});
   });
 });

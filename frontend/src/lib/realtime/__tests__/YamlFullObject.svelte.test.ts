@@ -67,7 +67,6 @@ vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.
 
 const {descriptorRegistry} = await import("$lib/registry/index");
 const {setRegistryLoaded} = await import("$lib/registry/loaded.svelte");
-const {experiments} = await import("$lib/stores/experiments.svelte");
 const {bottomPanelStore} = await import("$lib/stores/bottom-panel.svelte");
 const {default: ViewListPage} = await import("../components/ViewListPage.svelte");
 const {default: LiveResourceDetailPage} = await import("../components/detail/LiveResourceDetailPage.svelte");
@@ -105,7 +104,6 @@ beforeAll(() => {
 
 const clients: RealtimeClient[] = [];
 beforeEach(() => {
-  experiments.newListEngine = true;
   api.UpdateResource.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
   api.UpdateResourceRaw.mockImplementation(async (_c: string, _g: string, _n: string, o: Record<string, unknown>) => o);
 });
@@ -117,7 +115,6 @@ afterEach(() => {
     bottomPanelStore.closeTab(t.id, {skipStop: true});
   }
   vi.clearAllMocks();
-  experiments.newListEngine = false;
 });
 
 // What the cluster holds.

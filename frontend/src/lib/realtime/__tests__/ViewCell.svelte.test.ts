@@ -134,6 +134,13 @@ describe("ViewCell", () => {
     expect([...squares].map((s) => s.getAttribute("data-container"))).toEqual(["init", "app"]);
     expect(pods.container.querySelectorAll("[data-divider]")).toHaveLength(1);
     expect(squares[1]?.getAttribute("title")).toBe("app\nCrashLoopBackOff (exit 1) · restarted ×4");
+    expect(squares[1]?.getAttribute("aria-label")).toBe(squares[1]?.getAttribute("title"));
+    const dot = (i: number) => squares[i]?.querySelector<HTMLElement>("span");
+    expect(dot(0)?.className).toContain("border-state-healthy");
+    expect(dot(0)?.style.outline).toBe("");
+    expect(dot(1)?.className).toContain("bg-destructive");
+    expect(dot(1)?.style.outline).not.toBe("");
+    expect(pods.container.querySelector<HTMLElement>("[data-autofit-width]")?.style.opacity).toBe("0.6");
     (squares[1] as HTMLButtonElement).click();
     expect(onlogs).toHaveBeenCalledWith("app");
   });
@@ -141,8 +148,14 @@ describe("ViewCell", () => {
   it("shows the Name column's health input and the clickable namespace", () => {
     const onnamespace = vi.fn();
     const name = render(ViewCell, {cell: cell({v: {case: "s", value: "web"}}), column: col({id: "Name", name: "Name"}), now: NOW, health: json({level: "unhealthy", reason: "CrashLoopBackOff"})});
-    expect(name.getByLabelText("CrashLoopBackOff")).toBeTruthy();
+    expect(name.getByLabelText("CrashLoopBackOff").className).toContain("bg-destructive");
     name.unmount();
+    const progressing = render(ViewCell, {cell: cell({v: {case: "s", value: "web"}}), column: col({id: "Name", name: "Name"}), now: NOW, health: json({level: "progressing", reason: "Rolling out"})});
+    expect(progressing.getByLabelText("Rolling out").className).toContain("bg-amber-500");
+    progressing.unmount();
+    const plain = render(ViewCell, {cell: cell({v: {case: "s", value: "web"}}), column: col({id: "Name", name: "Name"}), now: NOW});
+    expect(plain.container.querySelector(".rounded-full")).toBeNull();
+    plain.unmount();
     const ns = render(ViewCell, {cell: cell({v: {case: "s", value: "prod"}}), column: col({id: "Namespace", name: "Namespace"}), now: NOW, onnamespace});
     ns.getByRole("button", {name: "prod"}).click();
     expect(onnamespace).toHaveBeenCalledWith("prod");

@@ -31,8 +31,8 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   },
 }));
 
-// jsdom has no layout, so the virtualizer renders every row (as in the old
-// EventStreamPage test), following count changes.
+// jsdom has no layout, so the virtualizer renders every row, following count
+// changes.
 vi.mock("@tanstack/svelte-virtual", () => ({
   createVirtualizer: ({count: initialCount}: {count: number}) => {
     let count = initialCount;
