@@ -52,10 +52,9 @@ const sandboxEnv = (home) => ({
   XDG_RUNTIME_DIR: join(home, "run"),
   DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "no-session-bus")}`,
 });
-for (const d of ["srv/tmp", "srv/run", "browser/tmp", "browser/run", "state/config/klados"]) {
+for (const d of ["srv/tmp", "srv/run", "browser/tmp", "browser/run", "state"]) {
   mkdirSync(join(root, d), {recursive: true});
 }
-writeFileSync(join(root, "state/config/klados/config.json"), JSON.stringify({experimental: {newListEngine: true}}));
 
 const server = spawn(args.bin, ["serve", "--fake-cluster", args.spec, "--fake-cluster-state", join(root, "state"), "--addr", "127.0.0.1:0"], {
   env: sandboxEnv(join(root, "srv")),

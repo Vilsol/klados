@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|setting|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -38,8 +38,8 @@ const SLOW_CHECKS = [
 ];
 const SECRETS = "core.v1.secrets";
 const CONFIGMAPS = "core.v1.configmaps";
-// The list page roots: the new engine is the default, the old one the fallback.
-const ENGINE = {realtime: '[data-list-engine="realtime"]', classic: '[data-list-engine="classic"]'};
+// The list page root, the readiness hook of a list.
+const ENGINE = '[data-list-engine="realtime"]';
 // helm_payload_kb=50 in the plans group.
 const HELM_PAYLOAD = 50 << 10;
 // The plans group's metadata-first servers: a metadata sweep of about 200 KB
@@ -424,7 +424,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["setting", settingChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -451,8 +451,8 @@ async function bigClusterChecks(browser) {
   try {
     await openPods(page);
 
-    await check("pod list renders 100,000 pods on the new engine", async () => {
-      await page.waitForSelector(ENGINE.realtime);
+    await check("pod list renders 100,000 pods", async () => {
+      await page.waitForSelector(ENGINE);
       await waitTotal(page, 100_000);
       await expectRows(page, null, "first rows");
     });
@@ -652,14 +652,28 @@ function watchEngines() {
   }).observe(document, {childList: true, subtree: true});
 }
 
-async function settingChecks(browser) {
+/**
+ * Answers GetCapabilities with mode "desktop", as the desktop shell's server
+ * does; everything else in the answer stays the server's. A unary Connect
+ * reply in binary format is the bare message, and a repeated scalar field's
+ * last value wins, so appending field 4 overrides the mode.
+ */
+async function asDesktop(context) {
+  await context.route("**/klados.v1.AppService/GetCapabilities", async (route) => {
+    const res = await route.fetch();
+    const mode = Buffer.from("desktop");
+    const body = Buffer.concat([await res.body(), Buffer.from([(4 << 3) | 2, mode.length]), mode]);
+    await route.fulfill({response: res, body});
+  });
+}
+
+async function configChecks(browser) {
   const spec = "pods=2000,churn=0";
-  const state = join(root, "state-setting");
+  const state = join(root, "state-config");
   const configFile = join(state, "config", "klados", "config.json");
-  // undefined when the file or the field is absent (both mean on).
-  const stored = () => {
+  const config = () => {
     try {
-      return JSON.parse(readFileSync(configFile, "utf8")).experimental?.newListEngine;
+      return JSON.parse(readFileSync(configFile, "utf8"));
     } catch {
       return undefined;
     }
@@ -670,58 +684,17 @@ async function settingChecks(browser) {
     await server.stop();
     server = await startServer({spec, state, port});
   };
-  const toggle = async (on) => {
-    const page = await newPage(browser, server);
-    try {
-      await page.evaluate(() => {
-        location.hash = "/settings";
-      });
-      const box = page.getByLabel("New list engine");
-      assert(await box.isChecked() === !on, `the setting already reads ${on ? "on" : "off"}`);
-      await (on ? box.check() : box.uncheck());
-      // Off is stored as false; on removes the field.
-      await until("config written", () => stored() === (on ? undefined : false));
-    } finally {
-      await page.context().close();
-    }
-  };
-  const expectNew = async () => {
-    const page = await newPage(browser, server);
-    try {
-      await openPods(page);
-      await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
-      await waitTotal(page, 2000);
-      assert(await page.locator(ENGINE.classic).count() === 0, "the old list is mounted too");
-    } finally {
-      await page.context().close();
-    }
-  };
-  const expectOld = async () => {
-    const page = await newPage(browser, server);
-    try {
-      await openPods(page);
-      await page.waitForSelector(ENGINE.classic, {timeout: 60_000});
-      await page.waitForSelector("text=2000 items", {timeout: 60_000});
-      assert(await page.locator(ENGINE.realtime).count() === 0, "the new list is mounted too");
-      const names = await page.evaluate(() => document.body.innerText.match(/pod-\d{7}/g) ?? []);
-      assert(names.length >= 10, `only ${names.length} pod names on the page`);
-    } finally {
-      await page.context().close();
-    }
-  };
   try {
-    await check("by default the pod list opens on the new engine, from the first paint, without mounting the old one", async () => {
-      assert(stored() === undefined, `the fresh config already sets newListEngine: ${stored()}`);
+    await check("the pod list opens on the realtime engine from the first paint and mounts no other list root", async () => {
       const page = await newPage(browser, server);
       try {
         await openPods(page);
-        await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
-        // A reload with no mirrored setting starts the app on the list itself
-        // like a first launch: the first paint comes before GetConfig answers.
+        await page.waitForSelector(ENGINE, {timeout: 60_000});
+        // A reload with empty storage starts the app on the list itself like a first launch.
         await page.evaluate(() => localStorage.clear());
         await page.addInitScript(watchEngines);
         await page.reload();
-        await page.waitForSelector(ENGINE.realtime, {timeout: 60_000});
+        await page.waitForSelector(ENGINE, {timeout: 60_000});
         await waitTotal(page, 2000);
         const engines = await page.evaluate(() => window.__engines);
         assert(isDeepStrictEqual(engines, ["realtime"]), `list roots mounted: ${JSON.stringify(engines)}`);
@@ -730,22 +703,93 @@ async function settingChecks(browser) {
       }
     });
 
-    await check("with the setting off the old list path renders the pods", async () => {
-      await toggle(false);
-      await expectOld();
+    for (const on of [false, true]) {
+      await check(`a config with the retired newListEngine: ${on} lists on the one engine and loses the field on the next save`, async () => {
+        writeConfig(state, {experimental: {newListEngine: on}});
+        await restart();
+        const page = await newPage(browser, server);
+        try {
+          await openPods(page);
+          await page.waitForSelector(ENGINE, {timeout: 60_000});
+          await waitTotal(page, 2000);
+          const roots = await page.evaluate(() => [...document.querySelectorAll("[data-list-engine]")].map((el) => el.getAttribute("data-list-engine")));
+          assert(isDeepStrictEqual(roots, ["realtime"]), `list roots: ${JSON.stringify(roots)}`);
+          await page.evaluate(() => {
+            location.hash = "/settings";
+          });
+          await page.getByRole("button", {name: on ? "Dark" : "Light", exact: true}).click();
+          await until("config saved", () => config()?.theme === (on ? "dark" : "light"));
+          const saved = config();
+          assert(!("experimental" in saved), `the saved config still has experimental: ${JSON.stringify(saved)}`);
+        } finally {
+          await page.context().close();
+        }
+      });
+    }
+
+    // The webview's reload is the default action of F5 and Ctrl+R, so the
+    // page sees whether it was cancelled: a window listener added after the
+    // app's own reads defaultPrevented once every handler has run. Headless
+    // Chromium carries out that reload only sometimes, so a reload counts as
+    // a kept default; the desktop app must never reload.
+    const pressReloadKeys = async (desktop) => {
+      const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+      if (desktop) {
+        await asDesktop(context);
+      }
+      const page = await context.newPage();
+      currentPage = page;
+      page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+      // A focused text field stands in for a terminal's textarea.
+      const focus = async () => {
+        await page.waitForSelector(ENGINE, {timeout: 60_000});
+        await page.getByPlaceholder("Filter resources...", {exact: false}).focus();
+        await page.evaluate(() => {
+          window.__keys = [];
+          const record = (where) => (e) => {
+            if (e.key !== "Control") {
+              window.__keys.push({where, key: e.key, prevented: e.defaultPrevented});
+            }
+          };
+          document.activeElement.addEventListener("keydown", record("focused"));
+          window.addEventListener("keydown", record("window"));
+        });
+      };
+      try {
+        await page.goto(`http://${server.addr}/#/`);
+        await page.getByText(CTX, {exact: true}).first().click();
+        await openPods(page);
+        await focus();
+        const out = {};
+        for (const key of ["Control+r", "F5"]) {
+          await page.keyboard.press(key);
+          await new Promise((r) => setTimeout(r, 1000));
+          const keys = await page.evaluate(() => window.__keys?.splice(0));
+          out[key] = keys ?? "reloaded";
+          if (!keys) {
+            await focus();
+          }
+        }
+        return out;
+      } finally {
+        await context.close();
+      }
+    };
+
+    await check("in the desktop app F5 and Ctrl+R do not reload, and the focused element still receives both keys", async () => {
+      const got = await pressReloadKeys(true);
+      for (const [press, key] of [["Control+r", "r"], ["F5", "F5"]]) {
+        const want = [{where: "focused", key, prevented: true}, {where: "window", key, prevented: true}];
+        assert(isDeepStrictEqual(got[press], want), `${press}: ${JSON.stringify(got[press])}, want ${JSON.stringify(want)}`);
+      }
     });
 
-    await check("the setting off persists across a server restart", async () => {
-      await restart();
-      assert(stored() === false, `config holds newListEngine: ${stored()}`);
-      await expectOld();
-    });
-
-    await check("turning the setting on again renders the new engine, also after a restart", async () => {
-      await toggle(true);
-      await expectNew();
-      await restart();
-      await expectNew();
+    await check("in a browser tab F5 and Ctrl+R keep their default action, the reload", async () => {
+      const got = await pressReloadKeys(false);
+      for (const [press, key] of [["Control+r", "r"], ["F5", "F5"]]) {
+        const want = [{where: "focused", key, prevented: false}, {where: "window", key, prevented: false}];
+        assert(got[press] === "reloaded" || isDeepStrictEqual(got[press], want), `${press}: ${JSON.stringify(got[press])}, want ${JSON.stringify(want)} or a reload`);
+      }
     });
   } finally {
     await server.stop();
@@ -754,7 +798,6 @@ async function settingChecks(browser) {
 
 async function pluginChecks(browser) {
   const state = join(root, "state-plugins");
-  writeConfig(state, {experimental: {newListEngine: true}});
   const podPerms = {resources: [{group: "", version: "v1", resource: "pods", verbs: ["get", "list", "watch"]}]};
   await installPlugin(state, "guest-echo", {permissions: podPerms, label: "Echo"});
   await installPlugin(state, "guest-loop", {permissions: podPerms, label: "Loop"});
@@ -1237,7 +1280,7 @@ async function planChecks(browser) {
 // while its metadata requests work.
 async function detailsTroubleChecks(browser) {
   const state = join(root, "state-trouble");
-  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading: {metadataFirst: true}}});
+  writeConfig(state, {realtime: {loading: {metadataFirst: true}}});
   const server = await startServer({spec: "pods=300,churn=0,fail_full=pods", state, env: {KLADOS_LOG_LEVEL: "debug"}});
   const page = await newPage(browser, server);
   try {
@@ -1259,7 +1302,7 @@ async function detailsTroubleChecks(browser) {
 
 async function plansServer(name, loading) {
   const state = join(root, `state-${name}`);
-  writeConfig(state, {experimental: {newListEngine: true}, realtime: {loading}});
+  writeConfig(state, {realtime: {loading}});
   return startServer({spec: PLAN_SPEC, state, env: {KLADOS_LOG_LEVEL: "debug"}});
 }
 
@@ -1358,7 +1401,7 @@ async function secretsPlanChecks(browser) {
     await check("the Secrets list reaches live without serving a Helm payload and shows Type for Helm rows", async () => {
       assert(probe["secrets list metadata"]?.requests >= 1, "the Helm connect probe was not seen");
       assert(before === 0, `the connect probe served ${before} Helm payload bytes`);
-      await page.waitForSelector(ENGINE.realtime);
+      await page.waitForSelector(ENGINE);
       await waitTotal(page, 1200, 120_000);
       await until("live", async () => (await phase(page)) === "live", 60_000);
       const stats = await servedStats(server);
@@ -1425,7 +1468,7 @@ async function yamlChecks(browser) {
     const before = await apiSecret(server, namespace, name);
     assert(Object.values(before.data).every((v) => v !== ""), `the fake Secret has empty values: ${JSON.stringify(before.data)}`);
     await openList(page, SECRETS);
-    await page.waitForSelector(ENGINE.realtime);
+    await page.waitForSelector(ENGINE);
     await waitTotal(page, 20);
     await filter(page, name);
     await waitTotal(page, 1);
@@ -1482,7 +1525,7 @@ async function configMapYamlChecks(page, server) {
   const {name, namespace} = list.items[0].metadata;
   const team = list.items[0].metadata.labels.team;
   await openList(page, CONFIGMAPS);
-  await page.waitForSelector(ENGINE.realtime);
+  await page.waitForSelector(ENGINE);
   await filter(page, name);
   await waitTotal(page, 1);
 
@@ -1565,7 +1608,7 @@ async function listChecks(browser) {
   const page = await newPage(browser, server);
   try {
     await openPods(page);
-    await page.waitForSelector(ENGINE.realtime);
+    await page.waitForSelector(ENGINE);
     await waitTotal(page, 200);
 
     await check("the Delete key opens the bulk delete for the selected pod, which then deletes it", async () => {
@@ -1873,7 +1916,7 @@ async function clusterLoadingSettingChecks(browser) {
     columnPrefs: {[PODS]: {columns: {Name: {width: 321}}, order: ["Name", "Namespace", "Status", "Age"]}},
     savedFilters: {[PODS]: [{name: "e2e kept filter", search: "pod-00001"}]},
   };
-  writeConfig(state, {experimental: {newListEngine: true}, clusters: {[CTX]: kept}});
+  writeConfig(state, {clusters: {[CTX]: kept}});
   const server = await startServer({spec: "pods=300,churn=0", state, env: {KLADOS_LOG_LEVEL: "debug"}});
   const page = await newPage(browser, server);
   const configFile = join(state, "config", "klados", "config.json");
@@ -1908,8 +1951,8 @@ async function clusterLoadingSettingChecks(browser) {
 }
 
 // ---------------------------------------------------------------------------
-// Helm releases: the list the command palette opens, on the new engine, from
-// the release Secrets of the fake cluster. The releases view decodes release
+// Helm releases: the list the command palette opens, from the release
+// Secrets of the fake cluster. The releases view decodes release
 // payloads by design; the Secrets list still serves none.
 
 async function helmChecks(browser) {
@@ -1939,12 +1982,12 @@ async function helmChecks(browser) {
   try {
     const before = payloadBytes(await servedStats(server));
 
-    await check("the command palette opens Helm releases on the new engine with one row per release and real columns", async () => {
+    await check("the command palette opens Helm releases with one row per release and real columns", async () => {
       assert(names.length === 8, `want 8 releases in the fake cluster, got ${names.length}`);
       await page.keyboard.press("Control+k");
       await page.getByPlaceholder("Search resources, navigate, run actions…").fill("HelmRelease");
       await page.getByRole("option").filter({hasText: /^HelmRelease/}).first().click();
-      await page.waitForSelector(ENGINE.realtime);
+      await page.waitForSelector(ENGINE);
       console.log(`     opened ${await page.evaluate(() => location.hash)}`);
       await until("Helm releases live with 8 rows", async () => {
         const p = await phase(page);
@@ -2001,7 +2044,7 @@ async function helmChecks(browser) {
 
     await check("the Secrets list next to it serves no Helm payload", async () => {
       await openList(page, SECRETS);
-      await page.waitForSelector(ENGINE.realtime);
+      await page.waitForSelector(ENGINE);
       await waitTotal(page, 30);
       await until("live", async () => (await phase(page)) === "live", 60_000);
       const stats = await servedStats(server);
@@ -2010,31 +2053,5 @@ async function helmChecks(browser) {
   } finally {
     await page.context().close();
     await server.stop();
-  }
-
-  // The old engine keeps its own Helm path (virtual backend and watch) until
-  // it is deleted.
-  const state = join(root, "state-helm-classic");
-  writeConfig(state, {experimental: {newListEngine: false}});
-  const classic = await startServer({spec: `pods=10,secrets=7,helm_secrets=23,helm_payload_kb=${payloadKB},namespaces=3,churn=0`, state});
-  const oldPage = await newPage(browser, classic);
-  try {
-    await check("the old engine lists Helm releases with their status, revision and chart", async () => {
-      await openList(oldPage, "helm.v1.releases");
-      await oldPage.waitForSelector(ENGINE.classic, {timeout: 60_000});
-      const failed = names.find((n) => want[n].status === "failed");
-      const expect = [...names, "Failed", `rev ${want[failed].version}`, chart(failed, want[failed].version)];
-      await until(`the old list shows ${expect}`, async () => {
-        const text = await oldPage.evaluate(() => document.body.innerText);
-        const missing = expect.filter((e) => !text.includes(e));
-        if (missing.length > 0) {
-          throw new Error(`missing ${missing}`);
-        }
-        return true;
-      }, 30_000);
-    });
-  } finally {
-    await oldPage.context().close();
-    await classic.stop();
   }
 }
