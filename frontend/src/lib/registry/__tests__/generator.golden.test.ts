@@ -1,7 +1,7 @@
 // Writes (`mise run generate:crd-golden`, vitest -u) or checks the
 // fixture the Go port of the generator is tested against
 // (internal/resource/discovery_descriptor_test.go): for each discovery
-// entry, the descriptor generator.ts builds and the column ids the new list
+// entry, the descriptor generator.ts builds and the column ids the list
 // asks the server for (ViewColumns).
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
@@ -27,11 +27,11 @@ vi.mock("../loaded.svelte", () => ({
   registryLoaded: vi.fn().mockReturnValue(true),
 }));
 
-import {parse} from "cel-js";
 import {generateDescriptor} from "../generator";
 import {jsonPathToCEL, scaleReplicasPathToCEL} from "../jsonpath";
-import {descriptorRegistry, evalExpr} from "../index";
+import {descriptorRegistry} from "../index";
 import {columnId, ViewColumns} from "../../realtime/view-columns.svelte";
+import written from "../../../../../internal/resource/testdata/discovery_descriptors.json?raw";
 
 const FIXTURE = "../../../../../internal/resource/testdata/discovery_descriptors.json";
 
@@ -269,8 +269,8 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
 
 // Every JSONPath the two generators must translate alike (internal/resource/
 // jsonpath's tests compare the Go output, compile each expression in the
-// Projector and check its values on OBJECTS against cel-js's below and
-// against client-go's util/jsonpath, which is what kubectl get prints).
+// Projector and check its values on OBJECTS, the fixture's values, against
+// client-go's util/jsonpath, which is what kubectl get prints).
 const PATHS = [
   ...CASES.flatMap((c) => ((c.input.printerColumns ?? []) as {jsonPath?: string}[]).map((p) => p.jsonPath ?? "")),
   ".spec.replicas",
@@ -401,14 +401,17 @@ const OBJECTS: Record<string, Record<string, unknown>> = {
   },
 };
 
+// The frontend evaluates no CEL, so each path's values are carried over from
+// the fixture; those of a new path come from the Go tests, which say what
+// kubectl prints for it.
+const writtenValues = new Map(
+  (JSON.parse(written) as {jsonPaths: {jsonPath: string; values: Record<string, unknown>}[]}).jsonPaths.map((t) => [t.jsonPath, t.values]),
+);
+
 function translations() {
   return [...new Set(PATHS)].map((jsonPath) => {
     const expr = jsonPathToCEL(jsonPath);
-    const values: Record<string, unknown> = {};
-    if (expr) {
-      for (const [name, obj] of Object.entries(OBJECTS)) values[name] = evalExpr(expr, obj);
-    }
-    return {jsonPath, expr, values};
+    return {jsonPath, expr, values: expr ? (writtenValues.get(jsonPath) ?? {}) : {}};
   });
 }
 
@@ -456,12 +459,6 @@ async function build() {
 describe("generator golden fixture", () => {
   beforeEach(() => {
     (descriptorRegistry as unknown as {descriptors: Map<string, unknown>}).descriptors = new Map();
-  });
-
-  it("translates into expressions cel-js parses", () => {
-    for (const {jsonPath, expr} of translations()) {
-      if (expr) expect(parse(expr).isSuccess, jsonPath).toBe(true);
-    }
   });
 
   it("matches what generator.ts and ViewColumns produce", async () => {

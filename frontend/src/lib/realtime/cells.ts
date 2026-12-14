@@ -60,9 +60,8 @@ export function cellText(cell: Cell | undefined): string {
 }
 
 /**
- * The value an expression produced, in the shapes evalExpr returned for the
- * same expression: numbers, strings, booleans, ISO strings for timestamps,
- * parsed JSON. Null and state cells are undefined.
+ * The value an expression produced: numbers, strings, booleans, ISO strings
+ * for timestamps, parsed JSON. Null and state cells are undefined.
  */
 export function cellValue(cell: Cell | undefined): unknown {
   const v = cell?.v;
