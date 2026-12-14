@@ -264,28 +264,27 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 }
 
 type Config struct {
-	Theme                  string                        `json:"theme"`
-	KubeconfigPaths        []string                      `json:"kubeconfigPaths"`
-	TerminalWebGL          bool                          `json:"terminalWebGL"`
-	DisabledPlugins        []string                      `json:"disabledPlugins,omitempty"`
-	InsecureRegistries     []string                      `json:"insecureRegistries,omitempty"`
-	InsecureSkipTLSVerify  bool                          `json:"insecureSkipTLSVerify,omitempty"`
-	Metrics                map[string]*MetricsConfig     `json:"metrics,omitempty"`
-	ColumnPrefs            map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
-	CompactRows            bool                          `json:"compactRows,omitempty"`
-	ReadOnly               bool                          `json:"readOnly,omitempty"`
-	PortForwards           map[string][]SavedPortForward `json:"portForwards,omitempty"`
-	Clusters               map[string]*ClusterPrefs      `json:"clusters,omitempty"`
-	Keybindings            map[string]string             `json:"keybindings,omitempty"`
-	SavedFilters           map[string][]SavedFilter      `json:"savedFilters,omitempty"`
-	StartupBehavior        string                        `json:"startupBehavior,omitempty"`
-	StartupCluster         string                        `json:"startupCluster,omitempty"`
-	AccentColor            string                        `json:"accentColor,omitempty"`
-	FontSize               int                           `json:"fontSize,omitempty"`
-	ContextualAutocomplete *bool                         `json:"contextualAutocomplete,omitempty"`
-	VolumeBrowser          VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
-	ContainerStateColors   *ContainerStateColors         `json:"containerStateColors,omitempty"`
-	Realtime               RealtimeConfig                `json:"realtime,omitzero"`
+	Theme                 string                        `json:"theme"`
+	KubeconfigPaths       []string                      `json:"kubeconfigPaths"`
+	TerminalWebGL         bool                          `json:"terminalWebGL"`
+	DisabledPlugins       []string                      `json:"disabledPlugins,omitempty"`
+	InsecureRegistries    []string                      `json:"insecureRegistries,omitempty"`
+	InsecureSkipTLSVerify bool                          `json:"insecureSkipTLSVerify,omitempty"`
+	Metrics               map[string]*MetricsConfig     `json:"metrics,omitempty"`
+	ColumnPrefs           map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
+	CompactRows           bool                          `json:"compactRows,omitempty"`
+	ReadOnly              bool                          `json:"readOnly,omitempty"`
+	PortForwards          map[string][]SavedPortForward `json:"portForwards,omitempty"`
+	Clusters              map[string]*ClusterPrefs      `json:"clusters,omitempty"`
+	Keybindings           map[string]string             `json:"keybindings,omitempty"`
+	SavedFilters          map[string][]SavedFilter      `json:"savedFilters,omitempty"`
+	StartupBehavior       string                        `json:"startupBehavior,omitempty"`
+	StartupCluster        string                        `json:"startupCluster,omitempty"`
+	AccentColor           string                        `json:"accentColor,omitempty"`
+	FontSize              int                           `json:"fontSize,omitempty"`
+	VolumeBrowser         VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
+	ContainerStateColors  *ContainerStateColors         `json:"containerStateColors,omitempty"`
+	Realtime              RealtimeConfig                `json:"realtime,omitzero"`
 
 	mu   deadlock.Mutex
 	path string

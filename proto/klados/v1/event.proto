@@ -23,7 +23,7 @@ message PublishRequest {
 message PublishResponse {}
 
 message SubscribeRequest {
-  // Exact event names, e.g. "watch:{ctx}:{gvr}:{ns}", "status:{ctx}:connection".
+  // Exact event names, e.g. "status:{ctx}:connection", "portforward:{ctx}:updated".
   // Topics are opaque strings matched exactly — same semantics as Events.On.
   repeated string topics = 1;
 }

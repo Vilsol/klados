@@ -16,9 +16,6 @@ service ConfigService {
   rpc SetInsecureSkipTLSVerify(ConfigSetBoolRequest) returns (EmptyResponse);
   rpc GetCompactRows(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetCompactRows(ConfigSetBoolRequest) returns (EmptyResponse);
-  rpc SetContextualAutocomplete(ConfigSetBoolRequest) returns (EmptyResponse);
-  // Sets experimental.newListEngine; GetConfig reads it.
-  rpc SetNewListEngine(ConfigSetBoolRequest) returns (EmptyResponse);
   // Replaces realtime.loading (load plans' global defaults); GetConfig
   // reads it, per-cluster overrides ride UpdateClusterSettings.
   rpc SetRealtimeLoading(ConfigSetRealtimeLoadingRequest) returns (EmptyResponse);
