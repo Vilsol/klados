@@ -6,32 +6,35 @@ run them). Owner's input: the report "Discord Phoenix and Go" (12 December
 
 ## Verdict
 
-Updated after the owner's first runs (section "The owner's runs"). A native
-Go UI drawn on the GPU works for the part of klados that matters most and is
-hardest in a webview: both spikes drive the real realtime engine in process
-(no HTTP, no WebSocket, no JSON) and show 100,000 live pods with server-side
-sort and filter, keyboard navigation and a live YAML pane. On the owner's
-RTX 2080 Ti at 4K under Hyprland, **go-gui ran smoothly at 60 fps** and
-scrolled long distances "basically instant"; **Gio paced at 30 fps on EGL**,
-better on Vulkan, and stutters on long scrolls on both. The stutter is
-Gio's design, not the spike: Gio draws text as GPU paths built from glyph
-outlines, so every frame of new text (a long scroll) decodes outlines and
-stencils paths again, where go-gui draws cached glyphs from an atlas. The
-30 fps pacing is unexplained; the new readout and the experiment list below
-are how to pin it. What no Go toolkit gives today is the rest of the app: a
-YAML editor at CodeMirror's level, a terminal at xterm.js's level,
-accessibility tested with a screen reader, and a way to keep JavaScript
-plugin UIs; those are months of work whichever toolkit is chosen.
-**On the evidence so far, go-gui's architecture fits klados better than
-Gio's**, and its risk is the project (nine months old, one main author,
-heavily AI-assisted, four outside dependents), not the code: a fork is
-cheap insurance (MIT, pure Go). Gio stays the mature fallback if go-gui's
-project risk turns out to be real. Before committing to either, compare
-with the webview on the `dmabuf-nosync` path from
-`docs/audit/ui-perf-investigation.md`, and answer the browser question
-(section "klados serve and the browser"): a native UI either means two
-frontends, or one Go UI compiled to WebAssembly with real losses for the
-browser user.
+Updated after the owner's second round and a third spike (sections "The
+owner's runs" and "Second round and the third spike"). A native UI works for
+the part of klados that matters most: all three spikes drive the real
+realtime engine in process and show 100,000 live pods with server-side sort
+and filter, keyboard navigation and a live YAML pane. On the owner's RTX
+2080 Ti at 4K under Hyprland, **go-gui** runs at a steady 60 fps and now
+follows the compositor's size (a go-gui bug, patched); **Gio** presents
+every other refresh on EGL (30 fps) and stutters on long scrolls, which is
+its GPU-path text and its presentation on this stack, not the spike's
+work; the third spike, **Qt 6 Widgets through miqt**, is built and verified
+under virtual displays and waits for the owner's run.
+
+The criteria that turned out to matter are text caching and steady
+presentation on NVIDIA Wayland, not "drawn on the GPU by Go". go-gui meets
+them and is the most pleasant to write, but it is nine months old with one
+main author and breaks its API about every third release. Qt meets them by
+a different route (CPU raster with a glyph cache, damaged regions only,
+`wl_shm` presentation, no EGL by default) and brings, finished, most of
+what klados would otherwise write: the table with resizable columns, text
+input and selection with fontconfig fallback and IME, shortcuts, splitters,
+accessibility, portal dialogs, Windows and macOS. **If Qt is smooth on the
+owner's machine, it is the least painful toolkit to live with for years**
+(section "Working with each toolkit"); its costs are cgo over C++,
+four-minute clean builds, Go bindings that can drift from the C++ libraries
+(it happened with QScintilla), LGPL, and no browser build, so `klados
+serve` keeps the Svelte frontend or goes. If Qt is not smooth, go-gui is
+the choice, with a fork ready as insurance. Gio is the fallback for neither.
+What no toolkit gives is a CodeMirror-level YAML editor and an xterm-level
+terminal; those stay months of work on any of them.
 
 ## The owner's report, claim by claim
 
@@ -97,6 +100,7 @@ macOS; (i) NixOS build, cgo-free; (j) maturity and bus factor.
 | Cogent Core | ◐ reflection Table | ◐ | ✓ textcore with diff, completion | ✓ terminal | ◐ GLFW, Wayland DnD partial | ✗ | ✗ | ✓ | ✗ cgo, Go 1.27 | ✗ bus factor 1 |
 | gogpu/ui | ◐ DataTable | ✗ no Linux IME | ✗ | ✗ | ◐ native Wayland | ✗ | ✗ | ◐ | ✓ | ✗ |
 | cimgui-go | ✓ | ✗ | ◐ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ◐ |
+| **Qt 6 (miqt)**, spiked third | ✓ QTableView over a pull model (spike); interactive column resize built in; pinned columns via a second view | ✓ raster text with glyph cache, fontconfig fallback, IME, selection, clipboard, context menu | ◐ QScintilla has a binding but it did not compile against nixpkgs' 2.14; QPlainTextEdit + QSyntaxHighlighter works; diff/completion ours | ◐ no Go binding for qtermwidget; log view = QPlainTextEdit or a model view | ✓ native Wayland and X11, HiDPI, DnD, multi-window; portal dialogs through Qt's xdg-desktop-portal theme plugin | ◐ declarative only; QtWebEngine is bound (Chromium per surface) | ✓ AT-SPI | ✓ best of all here | ✗ cgo C++, Qt toolchain, 5-minute first build | ✓ Qt; bindings ◐ (two maintainers, hobby-scale users) |
 | GTK 4 (gotk4) | ✓ ColumnView | ✓ | ✓ GtkSourceView 5 | ◐ VTE binding tiny | ✓ | ◐ embed WebKitGTK 6 per surface | ✓ | ◐ | ✗ cgo | ✓ GTK; bindings ◐ |
 
 Plugins (f), what each makes possible:
@@ -159,7 +163,8 @@ Each serious alternative not spiked, and the one reason it lost:
 | BellUI | CPU-rasterized like Fyne; five months old, one author; a11y behind a tag |
 | Fyne | CPU-rasterized text and shapes; no Linux accessibility |
 | cimgui-go / giu | No IME preedit, Wayland scale 1.0, no Wayland multi-window; ImGui text |
-| Qt (miqt) / GTK 4 (gotk4) | Not drawn by Go (the question asked); cgo and C++/GTK toolchains; GTK is the stack that already failed here once (GTK 3) |
+| GTK 4 (gotk4) | Not drawn by Go; cgo; GTK is the stack that already failed here once (GTK 3); weak on Windows and macOS (runner-up for the third spike) |
+| Qt (miqt) | Not drawn by Go (the question first asked); spiked third once the owner's numbers changed the question |
 
 **Would I choose differently now?** Yes, in the ranking, not in the pair.
 The owner's numbers turned criterion 2 around: "GPU-rasterized text" is
@@ -173,7 +178,9 @@ whether GTK 4's Vulkan renderer is smooth on this NVIDIA/Hyprland stack and
 what accessibility, IME, portals and a real code editor are worth against
 "drawn by Go". Cost: one to two days, cgo builds in the flake shell, the same
 `core/` adapter. I would not spike unison, Cogent Core or Fyne: each fails a
-criterion this machine makes decisive.
+criterion this machine makes decisive. (Later: the third spike went to Qt
+rather than GTK 4, once the owner's numbers showed which criteria decide;
+see "Second round and the third spike".)
 
 ## What the spikes do and what was verified
 
@@ -314,8 +321,8 @@ One spike fault was found and fixed on the way: the new readout read
 ### The readout now
 
 Three lines, the same in both spikes: `build` (the spike's frame code:
-average, p95, worst), `submit` (Gio: `FrameEvent.Frame`; go-gui: not timed,
-0), heap allocated per frame; `frame interval` (time between frame ends:
+average, p95, worst), `submit` (Gio: `FrameEvent.Frame`; go-gui: GL draw
+and swap since `patches/0002`; it read 0 before), heap allocated per frame; `frame interval` (time between frame ends:
 average, p95, worst, frames per second, dropped frames against
 `SPIKE_REFRESH_HZ`, default 60); window size in pixels, scale, Wayland or
 X11, the GPU API and driver the process actually loaded (from
@@ -352,6 +359,443 @@ then while dragging the scrollbar. I could not run any of these.
    spike:gogui`: the same scripted long scroll in both; compare the two
    `SCROLLTEST` lines in the terminal (build p95, interval p95, dropped).
 
+## Second round and the third spike
+
+### The owner's numbers, all spikes
+
+4K monitor at scale 1, Wayland (Hyprland), NVIDIA 620.85.02; default
+builds (Gio on EGL). Idle is the readout with the list live and churning;
+the scroll test is `SPIKE_SCROLLTEST=40`.
+
+| | go-gui | Gio (EGL) | Qt 6 |
+|---|---|---|---|
+| Owner's words | "still super smooth, and now resizes to screen" | "better, but still not as smooth as gogui" | not yet run |
+| Idle: build avg | 1.91 ms (p95 2.47) | 1.37 ms | |
+| Idle: submit avg | 0.00 (not measured then, see below) | 13.48 ms (max 15.87) | |
+| Idle: frame interval / fps | 16.72 ms / 60 | 30.82 ms / 33 | |
+| Idle: dropped per second | 1 | 28 | |
+| Idle: allocated per frame | 3.0 MB | 3.8 MB | |
+| Scroll test: build avg / p95 | 1.91 / 2.45 ms | 2.89 / 3.46 ms | |
+| Scroll test: interval avg / p95 / max | 8.33 / 14.96 / 19.45 ms (view calls, not presents, see below) | 30.58 / 33.58 / 49.90 ms | |
+| Scroll test: dropped | 0 (meaningless, see below) | 4,173 of 4,999 | |
+| Scroll test: View.Window per second | 120 | 35 | |
+
+Gio's numbers settle where its 30 fps comes from: the spike's own work is
+1.4–2.9 ms, the rest of every frame (12–13 ms) is inside
+`FrameEvent.Frame`, and frames arrive every other refresh. It is
+presentation (GPU work and swap on NVIDIA's EGL path, plus frame-callback
+pacing), not layout; the experiments in the section above narrow it
+further.
+
+**go-gui's `submit 0.00` and its 120 frames a second were measurement
+faults, and the comparison was not fair.** go-gui does its GL draw and
+buffer swap in the backend after the view function returns, and exposes no
+timing for it, so the spike recorded frames from inside the view function
+with submit 0. go-gui also runs the view function twice for some presented
+frames (`FrameFn` re-runs its update pass whenever a deferred callback ran,
+and the stress mode's queued command is one), so in the scroll test the
+spike counted two "frames" per presented frame: hence an 8.33 ms interval at
+60 Hz, zero "dropped", and, worse, the scroll test stepped twice per
+presented frame, so go-gui scrolled twice as far per frame as Gio. Fixed:
+`gogui/patches/0002-present-hook.patch` adds a hook go-gui calls after it
+has drawn and presented a frame (Wayland and both X11 loops), the spike
+counts frames there with submit = draw + swap, and the scroll test steps
+there. Under Xvfb the go-gui scroll test went from 1,001 counted frames to
+500 presented ones for the same run, with submit now measured. Every
+spike's interval now means presented frames; the go-gui figures above
+should be re-measured.
+
+### The third toolkit: Qt 6 Widgets through miqt
+
+The question it answers: **is there a mature toolkit that gives go-gui's
+behaviour on this machine (cached glyphs, steady presentation) without
+go-gui's longevity risk, and what does it give for free that klados would
+otherwise write?** The owner has seen that the criteria that matter are
+text caching and presentation pacing on NVIDIA Wayland, not "GPU-rendered"
+as such; go-gui fits and Gio does not; go-gui's weakness is that it is
+nine months old with one main author. A third Go-drawn toolkit would repeat
+go-gui's risk or Gio's rendering; the mature toolkits are the only place a
+different answer can come from.
+
+Re-checking the field with those criteria:
+
+- **Qt 6 Widgets (miqt)**: text through the raster engine's glyph cache,
+  repaint of damaged regions only, presentation through `wl_shm` by default
+  (no EGL, so no explicit-sync exposure; `QT_WIDGETS_RHI=1` composites on
+  the GPU when wanted); native Wayland and X11; `QTableView` over a model
+  that pulls rows while painting, which fits the realtime View exactly; Qt
+  is 30 years old with LTS releases; the Go bindings are MIT, generated,
+  two maintainers. Brings text selection, context menus, shortcuts, a
+  splitter, accessibility and portal dialogs with no code.
+- **GTK 4 via gotk4** (runner-up): the same rendering class (GSK with a
+  glyph atlas, Vulkan by default), GtkColumnView, GtkSourceView,
+  accessibility. Lost because it is the toolkit family whose GL path
+  already died here with error 71, so it adds risk, not information;
+  GtkColumnView needs a hand-written `GListModel` in Go for a windowed
+  model (gotk4's interface subclassing is the hard part of gotk4); the Go
+  bindings for GtkSourceView and VTE are one-person repositories with a
+  handful of stars; and GTK is weaker than Qt on Windows and macOS.
+- **unison**: the right rendering (Skia-style GPU canvas, glyph atlas) and
+  a production app, but X11 only and one author: it changes neither the
+  presentation question (XWayland) nor the longevity one.
+- **Fyne**: mature and Go-drawn, but caches rendered text per string, so a
+  long scroll rasterizes every new string on the CPU, the pattern that hurt
+  Gio.
+- **Cogent Core, BellUI**: CPU rasterizing, one author each.
+- **gogpu/ui**: SDF text atlas (the right idea), no Linux IME, one author.
+
+### What the Qt spike does and how it differs
+
+The same demo on the same core: `core.Rows` windowing (the model's
+`data()` asks it for each visible cell while the table paints), the same
+three-line readout, `SPIKE_STRESS` and `SPIKE_SCROLLTEST`, arrows,
+PageUp/PageDown by a screenful, Home/End, Ctrl+F, Escape, header-click
+server sort, name filter, live YAML pane, dark palette (Fusion style).
+Differences: the table, header, scrollbars, column resizing, splitter
+and the pane's text selection, copy and context menu are Qt's; the YAML
+pane is a read-only `QPlainTextEdit` with a 40-line `QSyntaxHighlighter`
+(QScintilla was the plan; see "Working with each toolkit"); the readout's
+text refreshes twice a second; frames are counted per `UpdateRequest`, in
+which Qt paints and flushes a window once per frame callback (build = the
+table's paint, submit = the rest of that event). The window follows every
+configure, the first included, with no code. cgo over C++: a first build
+compiles the bindings for QtCore, QtGui and QtWidgets (254 s clean on six cores, klados' dependencies included, against 34 s for Gio; 17 s incremental), the
+binary is 315 MB unstripped and 183 MB stripped, plus Qt's shared libraries, and cross-compiling needs a Qt for the target.
+
+Verified under virtual displays only (`spikes/nativeui/screenshots/qt-*`):
+the scripted Xvfb run (wheel scroll, click selection with YAML, arrows,
+End, Home, header sort both ways, Ctrl+F filter, Escape, then a resize to
+1300x800 after the first frame); a headless Weston kiosk that configures
+2400x1400 before the first frame (`qt-2400-wayland.png`, fills the window);
+Weston at scale 2 (`qt-scale2-wayland.png`); Qt's offscreen platform with
+no display at all (`qt-offscreen.png`); the scroll test with profiles
+(1,001 presented frames; under software rendering the table's paint took
+2.9 ms a frame with 0.9 MB allocated, against 2.6 ms and 5.3 MB for Gio's
+layout and 2.4 ms and 5.1 MB for go-gui's build: the CPU work is
+comparable, and the intervals mean nothing without a GPU); core tests with `-race`. Only the owner can judge frame
+pacing, smoothness and text quality at 4K on the NVIDIA card, whether the
+raster path keeps up at 3840x2160 (it repaints damaged regions on the CPU
+and copies through `wl_shm`), and how `QT_WIDGETS_RHI=1` compares.
+
+## Working with each toolkit
+
+The same application written three times on one shared core
+(`spikes/nativeui/core`, 780 lines: engine boot, the View as a table model,
+windowing, selection, meter). **First-hand** means what happened while
+building, running and verifying the spikes on 14 December 2026; **read**
+means taken from documentation, changelogs or issue trackers (cited), not
+experienced.
+
+| | Gio v0.10.3 | go-gui v0.101.0 | Qt 6.10 via miqt v0.15.0 |
+|---|---|---|---|
+| 1. Programming model | Immediate: my layout code emits draw ops every frame; widget state structs live in my struct; events are polled during layout | A view function returns a tree of `Cfg` structs every frame; the toolkit lays out, focuses, scrolls; callbacks on the structs | Retained widget tree; model/view (Qt pulls rows from my model while painting); signals as Go closures; virtual methods overridable |
+| 2. Written by me | 578 lines; the table (header, cells, widths, clipping, selection, hover), focus wiring, split pane | 393 lines + 2 patches to go-gui; table header and cells on `VirtualList`, selection follows the list's focused index | 470 lines; the model glue, selection colour, a 40-line YAML highlighter; the table, header, splitter, shortcuts are Qt's |
+| 3. Layout and styling | `layout.Flex`, insets, constraints by hand; `material` theme palette; everything else is paint ops | Row/Column containers with Fill/Fit/Fixed sizing, padding/spacing roles, theme tokens; easy | Box layouts and a `QSplitter`; Fusion style plus a `QPalette`; header and table look native-ish, little control without style sheets |
+| 4. Text and input | GPU path text, Go fonts only (no fontconfig), IME on Wayland/X11, editor with selection/copy; key focus model subtle | Atlas text, fonts by scanning directories (no fontconfig: no fonts, no text), IME, Input with selection/copy | Raster glyph cache, fontconfig fallback, IME, selection, copy, context menu, shortcuts, Tab order: all out of the box |
+| 5. Extending | Everything is a custom widget: draw ops plus input filters; gio-x and gvcode to start from | Custom widgets via its cookbook (focus, keys, a11y); go-edit, go-term, go-charts exist (not checked) | Subclass any widget and override `paintEvent` etc. from Go; delegates for cells; QScintilla/QtCharts bound, but bindings can lag the C++ library |
+| 6. Tooling | cgo (C), clean build 34 s, incremental 6.7 s, 101 MB stripped; `gpu/headless` for screenshots | no cgo, clean 32 s, incremental 2.8 s, 86 MB stripped; CPU renderer → PNG; inspector (F12) and time-travel in source | cgo (C++), clean 254 s, incremental 16.6 s, 183 MB stripped; offscreen platform + `QWidget::grab` |
+| 7. Stability and upkeep | Seven years; small breaking changes per minor release, announced in newsletters; Elias Naur + Chris Waldon (paid via OpenCollective) | Nine months; 58 breaking changelog entries over 32 releases; one main author; answers within hours; the sizing bug is not reported upstream yet | Qt: decades, 5-year LTS; miqt: two maintainers, a release every 2–4 months, breaking entries in 2 of the last 6, answers in about 2 days |
+| 8. Friction, in one line | Focus and key routing rules; building every widget; GPU text cost | Wayland sizing bug; no fonts without font dirs; frame timing not exposed; paged data grid | QScintilla binding out of step with nixpkgs; numbered overload names; 4-minute C++ builds |
+
+Line counts are non-blank, non-comment Go lines in `spikes/nativeui/<toolkit>/`
+excluding `wasmsize/`; build times are this machine (12-core Ryzen, six
+parallel jobs), clean = empty Go build cache for that spike (klados' own
+dependencies included, so the toolkit's share is the difference between
+columns), incremental = one changed line in `main.go`, through
+`mise run spike:<toolkit>:build`.
+
+### 1. Programming model (first-hand)
+
+The filter box, from each spike:
+
+```go
+// spikes/nativeui/gio/main.go:273 — events are polled from the widget's
+// state during layout, then the widget is laid out.
+for {
+	ev, ok := u.filter.Update(gtx)
+	if !ok {
+		break
+	}
+	switch ev.(type) {
+	case widget.ChangeEvent:
+		u.tbl.SetSearch(u.filter.Text())
+		u.list.ScrollTo(0)
+	case widget.SubmitEvent:
+		gtx.Execute(key.FocusCmd{Tag: &u.listTag})
+	}
+}
+// ... later in the same function:
+ed := material.Editor(u.th, &u.filter, "Filter by name (Ctrl+F)")
+```
+
+```go
+// spikes/nativeui/gogui/main.go:271 — a value in the tree the view
+// function returns every frame; the callback gets the window's state.
+gui.Input(gui.InputCfg{
+	ID:          filterID,
+	Text:        app.filter,
+	Placeholder: "Filter by name (Ctrl+F)",
+	Width:       360,
+	OnTextChanged: func(s string, ctx gui.EventCtx) {
+		a := gui.State[App](ctx.Window)
+		a.filter = s
+		a.tbl.SetSearch(s)
+		ctx.Window.ScrollToIndex(listID, 0)
+	},
+	OnEnter: func(ctx gui.EventCtx) { ctx.Window.SetFocus(listID) },
+}),
+```
+
+```go
+// spikes/nativeui/qt/main.go:176 — a widget created once; signals bound
+// to closures.
+u.filter = qt6.NewQLineEdit2()
+u.filter.SetPlaceholderText("Filter by name (Ctrl+F)")
+u.filter.SetFixedWidth(360)
+u.filter.OnTextChanged(func(s string) {
+	u.tbl.SetSearch(s)
+	u.table.VerticalScrollBar().SetValue(0)
+})
+u.filter.OnReturnPressed(func() { u.table.SetFocus() })
+```
+
+Updates from the engine's goroutines: Gio's `Window.Invalidate` is safe to
+call from any goroutine (`gio/main.go:116`); go-gui needs
+`Window.QueueCommand` and a call to `UpdateWindow` inside it
+(`gogui/main.go:117`); Qt needs `mainthread.Start` to run on the Qt thread
+(`qt/main.go:125`). All three coalesce with one atomic flag in the spike.
+
+Who decides what to redraw: in Gio, every frame re-runs all of my layout
+code and Gio paces frames by the compositor's frame callbacks; in go-gui,
+every refresh re-runs the whole view function (sometimes twice per
+presented frame) and go-gui diffs nothing but re-lays out cheaply; in Qt,
+`update()` marks a region dirty and Qt repaints only that, asking the model
+for exactly the visible cells (`qt/main.go:356`, `data()`). Qt's pull
+model fits the realtime View best: the spike never has to know which rows
+are visible; Gio and go-gui tell `core.Rows` the first visible row from the
+list's scroll position (go-gui only after its layout, so the spike tracks
+the smallest row it was asked to build last frame).
+
+### 2. What the toolkit gave and what I built (first-hand)
+
+| Piece | Gio | go-gui | Qt |
+|---|---|---|---|
+| Virtualised list | given (`layout.List`) | given (`VirtualList`) | given (`QTableView`) |
+| Table: header, columns, widths, sort indicator | built (about 120 lines) | built on containers (about 60 lines) | given; header clicks and indicator wired (15 lines) |
+| Column resize by drag | not built | not built | given |
+| Text input | given (`widget.Editor`) | given (`Input`) | given (`QLineEdit`) |
+| Focus and keyboard navigation | built; the focus rules cost the most time | arrows/pages given by `VirtualList` (selection follows its focused index) | built over `keyPressEvent`; Tab order given |
+| Scrolling and scrollbar | given (`material.List`) | given | given |
+| Selection highlight | built | built | built (a `BackgroundRole` colour) |
+| Theming, dark mode | palette given, the rest built | `ThemeDark` given, colours set per container | Fusion + `QPalette`; style sheets exist but cost paint time |
+| Split pane | fixed 60/40 flex, no drag | fixed width, no drag (a splitter widget exists) | `QSplitter`, draggable, given |
+| YAML pane: selection, copy | read-only `Editor`: given | read-only multiline `Input`: given | `QPlainTextEdit`: given, plus a context menu |
+| Tooltips, context menus, dialogs | none in core (gio-x has tooltip, menu, context area) | in the library, not used | in the library, not used |
+
+### 3. Layout and styling (first-hand)
+
+Gio: constraints and dimensions are explicit; the table is a loop of
+`op.Offset` and clip rectangles with column widths I compute. Precise and
+predictable, verbose. Resize is free (every frame lays out from the
+current size). Fonts: the embedded Go fonts unless I load others; icons
+would be vector ops or images.
+
+go-gui: `Row`/`Column` with `FillFill`/`FixedFill`/`FitFit` sizing, spacing
+and padding roles; the closest to CSS flexbox of the three, and the
+quickest to get right. One trap: `NoSpacing` vs zero `Spacing{}` (zero means
+theme default). The window ignored the compositor's first size until
+patched (`gogui/patches/0001`).
+
+Qt: box layouts, stretch factors and a splitter; the table, header and
+splitter needed no layout code. Dark mode through a palette on the Fusion
+style gets 90% of the way; matching klados' design exactly would need
+style sheets or a `QProxyStyle`, and style sheets slow painting. HiDPI and
+resize work with no code; fonts come from fontconfig.
+
+### 4. Text and input (first-hand)
+
+Gio: IME, selection and copy in its editor worked; key handling needs care.
+A `key.Filter` bound to a focus tag gets nothing unless the tag also
+registers a `key.FocusFilter`, and a `key.FocusCmd` issued before the tag's
+`event.Op` in the same frame silently clears focus: arrows did nothing in
+the first Xvfb run until I read `io/input/key.go`. No fontconfig: Go fonts
+only, no fallback for other scripts unless loaded by hand.
+
+go-gui: `Input` gave IME, selection and copy. Shortcuts go through
+`WindowCfg.OnEvent` for unconsumed events; the list consumes arrows, so the
+spike lets the list's focused index drive the selection, which makes
+PageUp/PageDown move 10 rows instead of a screenful. With no fonts in its
+search path it drew no text at all and logged nothing.
+
+Qt: everything worked out of the box: fontconfig fallback, IME,
+selection, copy, a context menu in the text pane, `QShortcut` for Ctrl+F
+and Escape, Tab between the filter and the table. Overriding
+`keyPressEvent` from Go took five lines.
+
+### 5. Extending it (first-hand for the mechanism, read for components)
+
+Gio: a custom widget is a function that records ops and reads events; the
+virtual table in the spike is one. Building pinned columns, a terminal or a
+sparkline is the same work as the table. Components to start from:
+gio-x (`component.Table/Grid`, tooltips, menus; v0.10.3), gvcode
+(https://github.com/oligo/gvcode v0.8.2, an editor core with highlighting
+hooks, completion and diff gutters; one maintainer), giocanvas for drawing.
+
+go-gui: widgets are Go functions returning views; its
+`docs/cookbook-add-widget.md` covers focus, keys and accessibility, and
+custom drawing goes through its canvas API (not used in the spike). Read,
+not checked: go-edit (editor with chroma highlighting), go-term
+(terminal), go-charts, in the same organisation.
+
+Qt: any widget can be subclassed from Go and its virtual methods
+overridden (the spike overrides `QTableView::paintEvent` and
+`keyPressEvent` and `QApplication::notify`), and `QStyledItemDelegate`
+paints custom cells; pinned columns are Qt's "frozen column" pattern (a
+second view sharing the model). Components: QScintilla (bound by miqt, but
+see the friction log), `QSyntaxHighlighter`, QtCharts (bound), and Qt's
+own model/view. No Go binding for qtermwidget; a terminal would be
+charmbracelet/x/vt drawn in a custom widget, as on the other two. Every
+override is a cgo callback; for the table that is about 700 `data()` calls
+per frame, which cost about 3 ms per frame under software rendering.
+
+### 6. Tooling and day-to-day work (first-hand)
+
+Build: Gio needs C headers and pkg-config (a nix shell), builds in 34 s
+clean and 7 s incremental. go-gui builds with `CGO_ENABLED=0` anywhere,
+32 s clean, 3 s incremental, and runs only with `LD_LIBRARY_PATH` set on
+NixOS (purego dlopens by soname). Qt needs a C++ toolchain and Qt's
+development files, 254 s clean (most of it compiling miqt's generated C++),
+17 s incremental (a large link). Stripped sizes include klados' engine
+(about 80 MB of the total): Gio 101 MB, go-gui 86 MB, Qt 183 MB plus the Qt
+shared libraries. Cross-compiling: go-gui from Linux to Windows and macOS
+without a C toolchain (purego) is the easiest (read: it ships Metal and
+Win32 backends); Gio needs a C cross toolchain for each target; miqt needs
+a Qt for each target (its docs give MSYS2 and Docker recipes).
+
+No live reload in any of them. Debugging: Gio has no inspector (I used
+screenshots and reading the source); go-gui has an F12 inspector,
+`GOGUI_DEBUG=1` audits and time-travel in source (seen, not used); Qt has
+`QT_LOGGING_RULES`, GammaRay as an external inspector (read).
+
+Testing UI code: all three were verified the same way (Xvfb with xdotool,
+headless Weston, an offscreen mode). Offscreen screenshots were easiest
+in go-gui (`soft.RenderToPNG`, a single call) and Qt
+(`QT_QPA_PLATFORM=offscreen` and `QWidget::grab`), and needed a GPU
+(llvmpipe) in Gio (`gpu/headless`). go-gui also has `gui.NewTestWindow`
+and `Test*` input helpers for in-process tests (read, not used).
+
+Documentation: Qt's documentation is the best by far, but miqt's Go names
+are generated overload numbers (`NewQLabel3`, `NewQFont5`, `SetColor2`),
+so I grepped miqt's generated sources for nearly every call. go-gui's
+`llms.txt` and `docs/dx-cheat-sheet.md` are short and accurate and written
+for AI tools; I still read its source four times (data grid paging,
+`VirtualList` keys, the Wayland configure path, frame timing). Gio's godoc
+is terse and correct; I read its source for focus routing and Wayland
+pacing.
+
+### 7. Stability and upkeep (read, except the bugs)
+
+- **Gio** (read): minor releases about every 6–8 months (0.7 June 2024,
+  0.8 January 2025, 0.9 September 2025, 0.10 May 2026), each with a few
+  small breaking changes listed in a newsletter ("Breaking Changes by
+  Author"); the big input rewrite was 0.5/0.6 in 2024. Issues on
+  todo.sr.ht, about 40 new tickets a year; response times not measurable
+  (the tracker blocks automated reads). Elias Naur owns it, Chris Waldon
+  releases it, paid from OpenCollective. Unlicense or MIT. If one of them
+  stops, the other remains; the code base is small enough to fork.
+- **go-gui** (read): 145 versions in nine months, 58 breaking changelog
+  entries over 32 releases (about one minor release in three breaks
+  something); outside issues answered in a median of 3.3 hours and closed in
+  15. One author wrote about 1,755 of the commits and filed 381 of the 547
+  issues. MIT. If he stops, the project stops; a fork would be large (the
+  `gui/` package alone has about 488,000 lines with tests, much of it written with
+  AI help). First-hand: two bugs in one day (the Wayland initial size, and
+  no presented-frame timing), both patched locally in a few lines; neither
+  is reported upstream (this branch does not push; worth filing).
+- **Qt via miqt** (read): Qt has 5-year LTS releases (6.8 until October
+  2029; every fourth minor), patch releases after the first months for
+  commercial customers only. miqt releases every 2–4 months, breaking
+  entries in two of the last six releases, outside issues answered in a
+  median of about two days, a third of issues open; two maintainers. Qt is
+  LGPL; miqt is MIT. If miqt stops, the bindings are generated, so
+  regenerating them is possible but not small. First-hand: QScintilla's
+  binding did not compile against the QScintilla in the pinned nixpkgs.
+
+### 8. Friction log (first-hand, most costly first)
+
+Gio:
+1. Key focus (about 20 minutes): arrows did nothing until I found that a
+   focus tag needs `key.FocusFilter` and that a `FocusCmd` before the tag's
+   `event.Op` clears focus.
+2. Building the table: header, widths, clipping, hover, selection by hand.
+3. Frame pacing on NVIDIA (the owner's 30 fps): reading the Wayland backend
+   to understand it; still open.
+4. Pleasant: everything is plain Go, explicit and debuggable; the headless
+   renderer made screenshot tests easy; builds are quick.
+
+go-gui:
+1. The Wayland window kept its initial size under a tiling compositor
+   (about 45 minutes with reproduction and patch; owner-visible).
+2. Frame timing: `submit` was invisible and the view function runs twice
+   for some frames, which made the first numbers wrong; second patch.
+3. No fontconfig: the first virtual-display run drew a UI without any
+   text.
+4. The data grid takes paged sources, not a windowed one; `VirtualList`
+   instead.
+5. Pleasant: the fastest spike to write, the best numbers on the owner's
+   machine, no cgo, quick builds, documentation written for AI tools.
+
+Qt via miqt:
+1. QScintilla: no pkg-config file in nixpkgs, headers under `Qsci/`, then
+   a binding generated against QScintilla 2.13 that does not compile
+   against 2.14 (`bytesAsText`); dropped for `QPlainTextEdit` (about 20
+   minutes).
+2. Names: generated overload numbers and enum constants; constant
+   grepping of the generated sources.
+3. Build time: four minutes of C++ on the first build, 17 s links after.
+4. Frame accounting needs a `QApplication::notify` override, and a
+   scroll-test bug of mine (a scroll value set to its current value
+   schedules no paint) took a run to find.
+5. Pleasant: the table, header, splitter, shortcuts, text selection,
+   context menu and resize all worked with no code; the model's pull
+   `data()` is the natural shape for a windowed View.
+
+Not spiked, not first-hand: GTK 4 through gotk4 would share Qt's "toolkit
+gives everything" side with slower cgo builds (read: gotk4's own README
+warns of long compile times) and thin Go bindings for GtkSourceView and VTE;
+unison's API is a retained widget tree similar in spirit to Qt (read).
+
+### Judgement: which is least painful to live with
+
+For a long-lived, text-heavy desktop application maintained mostly by one
+person with AI help, **Qt through miqt would be the least painful to live
+with, if the owner's machine shows it smooth**, and that differs from the
+performance winner so far (go-gui). Qt gives, finished and stable for
+decades, most of what klados would otherwise write and keep alive itself:
+the table with resizable columns, text with fontconfig fallback, IME,
+selection and context menus, shortcuts, splitters, accessibility, portal
+dialogs, Windows and macOS. AI assistants know Qt's C++ API very well, and
+miqt's names map to it once you know the numbering. Its worst day: a
+nixpkgs bump moves Qt or a Qt library out of step with miqt's generated
+bindings and the C++ build breaks (it happened today with QScintilla), or a
+cgo callback misbehaves and the crash is in C++; plus 4-minute clean builds,
+a C++ toolchain for every target, LGPL obligations, and no browser build
+(serve keeps the Svelte frontend or goes).
+
+go-gui is the most pleasant to write and the fastest on this machine, but
+its worst day is the one that cannot be patched locally: a breaking release
+every few weeks, or the one author stopping, with a code base too large to
+take over. Gio is the safest Go-drawn base and the most work: every widget
+is klados' to write, and its text rendering is the wrong shape for these
+screens.
+
+What a spike cannot tell: how Qt's CPU raster path holds up at 3840x2160
+on the owner's machine (the next measurement); how miqt's Go-to-C++
+object ownership behaves over months of real code (leaks, use-after-free in
+callbacks); how often nixpkgs and miqt drift apart; whether AI assistance
+stays accurate on miqt's naming at scale; how each toolkit's accessibility
+works with Orca; and what the plugin story costs on any of them.
+
 ## klados serve and the browser
 
 Does a native UI mean two frontends? Only if the browser keeps the Svelte
@@ -370,7 +814,8 @@ both, with real losses for the browser user.
 | unison | None | | |
 | gogpu/ui | A browser backend in gogpu/wgpu under a build tag (claim, not checked) | WebGPU | No |
 | cimgui-go | None in Go (only through Ebitengine's wasm) | | No |
-| GTK 4 / Qt | GTK's Broadway (HTML5) and Qt for WebAssembly exist, not through these Go bindings | | |
+| Qt 6 (miqt), spiked | None for Go: Qt for WebAssembly is a C++/Emscripten build, and a cgo binding cannot target `GOOS=js` (or wasip1). A Qt desktop UI therefore means option 1 (keep the Svelte frontend for serve) or option 3 (drop serve) below | | Qt's own AT-SPI on the desktop only |
+| GTK 4 | GTK's Broadway (HTML5 over a socket) exists, not through gotk4 in a browser tab | | |
 
 Maturity: Gio's wasm target is as old as the toolkit and used for its own
 demos; no large app is known to ship on it. go-gui's is months old like the

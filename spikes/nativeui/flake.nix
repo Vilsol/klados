@@ -32,6 +32,13 @@
         libdecor
         libgbm
       ];
+      # Qt 6 through miqt: cgo (C++) against Qt6Widgets. At run
+      # time Qt needs its platform plugins (xcb in qtbase, wayland in
+      # qtwayland), which a binary not wrapped by wrapQtAppsHook finds
+      # only through QT_PLUGIN_PATH.
+      qt = pkgs.qt6;
+      qtBuild = [ pkgs.pkg-config qt.qtbase ];
+      qtPlugins = "${qt.qtbase}/${qt.qtbase.qtPluginPrefix}:${qt.qtwayland}/${qt.qtbase.qtPluginPrefix}";
       # Driver libraries (libEGL_nvidia, Mesa) come from the system:
       # /run/opengl-driver/lib, which glvnd's dispatchers load.
       driverPath = "/run/opengl-driver/lib";
@@ -53,6 +60,12 @@
             export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath goguiRuntime}:${driverPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           '';
         };
+        qt = pkgs.mkShell {
+          buildInputs = qtBuild;
+          shellHook = ''
+            export QT_PLUGIN_PATH="${qtPlugins}"
+          '';
+        };
         # Verification under a virtual display: Xvfb, xdotool, ImageMagick and
         # Mesa's software rasterizers (llvmpipe, lavapipe).
         verify = pkgs.mkShell {
@@ -64,6 +77,8 @@
             export SPIKE_GIO_LIBS="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.libGL ]}"
             export SPIKE_GOGUI_LIBS="${pkgs.lib.makeLibraryPath goguiRuntime}"
             export SPIKE_FONTS_SHARE="${pkgs.dejavu_fonts}/share"
+            export SPIKE_QT_PLUGINS="${qtPlugins}"
+            export SPIKE_FONTCONFIG="${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}"
           '';
         };
       };

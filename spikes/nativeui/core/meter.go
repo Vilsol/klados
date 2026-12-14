@@ -190,6 +190,9 @@ type ScrollTest struct {
 	Done    bool
 }
 
+// Active reports whether the test has started and not finished.
+func (s *ScrollTest) Active() bool { return s.started && !s.Done && s.Step > 0 }
+
 func (s *ScrollTest) Next(total, visible int, live bool) int {
 	if s.Done || s.Step == 0 || total == 0 || (!s.started && !live) {
 		return -1

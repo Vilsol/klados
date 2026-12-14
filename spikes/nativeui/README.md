@@ -9,6 +9,7 @@ The research behind the choice of toolkits is in `docs/NATIVE_UI_SPIKE.md`.
 |---|---|---|---|
 | `gio/` | [Gio](https://gioui.org) v0.10.3 | Immediate mode, low level: the table is ours, drawn with Gio's GPU path renderer (text too) | yes |
 | `gogui/` | [go-gui](https://github.com/go-gui-org/go-gui) v0.101.0 | A view function rebuilt every frame over a widget library (`VirtualList`, `Input`) | no (purego) |
+| `qt/` | Qt 6.10 Widgets through [miqt](https://github.com/mappu/miqt) v0.15.0 | A mature retained toolkit: `QTableView` over a `QAbstractTableModel` that asks the View for rows while it paints, a read-only `QPlainTextEdit` with a 40-line YAML `QSyntaxHighlighter` for the object pane. Not drawn by Go: Qt paints with its raster engine (glyph cache, damage regions) and presents through `wl_shm` | yes (C++) |
 | `core/` | none | What both share: boots klados (`server.Bootstrap`) against the synthetic cluster, wraps a `realtime.View` as a table model, an object pane over `realtime.Objects`, keyboard selection, a frame meter | no |
 
 Each directory is a nested Go module (`github.com/Vilsol/klados/spikes/nativeui/<name>`,
@@ -24,6 +25,7 @@ From the repository root, after `buf generate` (the tasks run it):
 ```sh
 mise run spike:gio      # Gio; builds bin/klados-spike-gio
 mise run spike:gogui    # go-gui; builds bin/klados-spike-gogui
+mise run spike:qt       # Qt 6; builds bin/klados-spike-qt (first build: minutes)
 ```
 
 Both open one window from your session (Wayland when `WAYLAND_DISPLAY` is
@@ -74,18 +76,23 @@ read.
 
 ## What to look at
 
-- **Readout, top right**, three lines, the same in both spikes:
-  1. `build`: CPU time of the spike's own frame code (view, layout, text
-     shaping), average, 95th percentile and worst over the last second;
-     `submit`: time the toolkit then took to hand the frame to the GPU
-     (Gio: `FrameEvent.Frame`; go-gui does not time its GL submit per frame,
-     so 0 there); heap allocated per frame.
-  2. `frame interval`: time between the ends of successive frames, average,
+- **Readout, top right**, three lines, the same in every spike. Every
+  figure is per **presented** frame, counted where the toolkit presents:
+  Gio when `FrameEvent.Frame` returns, go-gui when its backend has drawn
+  and swapped (`gogui/patches/0002`), Qt when it has painted and flushed a
+  window for an `UpdateRequest`.
+  1. `build`: CPU time of the frame's own code (Gio: the spike's layout;
+     go-gui: view, layout and render-list build; Qt: the table's paint),
+     average, 95th percentile and worst over the last second; `submit`: the
+     rest of the frame until it is presented (Gio: `FrameEvent.Frame`;
+     go-gui: GL draw and buffer swap; Qt: other widgets and the flush), which
+     includes any wait for the display; heap allocated per frame.
+  2. `frame interval`: time between successive presented frames, average,
      95th percentile, worst; frames in the last second; dropped frames
      (intervals longer than one refresh, at `SPIKE_REFRESH_HZ`, default 60).
      This is presentation pacing only while frames are drawn back to back:
      in stress mode, during the scroll test, or while scrolling. When idle,
-     both toolkits draw only on change and the interval is the gap between
+     the toolkits draw only on change and the interval is the gap between
      changes.
   3. Window size in pixels (Gio) or logical pixels (go-gui), scale (Gio),
      Wayland or X11, the GPU API and driver the process actually loaded
@@ -114,6 +121,45 @@ read.
 - **Status bar**: the View's state (`syncing` with progress, then `live`),
   row count, sort, selection.
 
+## Qt
+
+`mise run spike:qt` builds inside the `qt` shell of the spikes flake: Qt
+6.10 (`qt6.qtbase`, `qt6.qtwayland`). miqt is cgo over C++: the first
+build compiles the bindings for QtCore, QtGui and QtWidgets (about four
+minutes on six cores, then cached by
+Go's build cache), every build needs a C++ compiler and the Qt
+development files, and cross-compiling needs a Qt for the target (miqt
+documents MSYS2 and Docker setups for Windows, Homebrew for macOS). Qt is
+LGPL: link it dynamically, as here, or meet its relinking terms. At run
+time the binary finds Qt's libraries through its RUNPATH but its platform
+plugins only through `QT_PLUGIN_PATH`, which the shell sets.
+
+What differs from the other two: the table is Qt's own widget (no table
+code in the spike beyond the model's `data()`), the YAML pane is a real
+Qt text widget (selection, copy, keyboard navigation, Qt's own
+context menu) with a small highlighter. QScintilla was the plan: miqt
+v0.15.0 has bindings for it, but they were generated against QScintilla
+2.13 and fail to compile against the 2.14.1 in nixpkgs (`bytesAsText`
+changed its signature), and QScintilla for Qt 6 ships no pkg-config file
+either; a real editor would mean pinning 2.13 or patching the binding, focus and keyboard follow Qt (Tab moves between the filter and
+the table), the window size is Qt's business (it follows every configure,
+the first one included), and the readout's third line says `widgets:
+raster`: Qt Widgets paint on the CPU with a glyph cache and repaint only
+damaged regions, presenting through `wl_shm` on Wayland unless
+`QT_WIDGETS_RHI=1` asks for GPU composition. PageUp and PageDown move by a
+screenful, as in Gio. Frames are counted per `UpdateRequest`, the event
+in which Qt paints and flushes a window once per frame callback; build is
+the table's paint, submit the rest of that event (other widgets, the
+flush). The readout updates twice a second (a label changed every frame
+would itself request the next frame).
+
+If the window dies on start or on the first frame, look for a Wayland
+protocol error in the terminal (`Error 71`, `wp_linux_drm_syncobj`) and
+run it again with `__NV_DISABLE_EXPLICIT_SYNC=1`; the task prints this hint
+when the spike exits with an error. Default Qt Widgets do not present
+through EGL, so this is unlikely unless `QT_WIDGETS_RHI=1` is set.
+`QT_QPA_PLATFORM=xcb` runs it through XWayland.
+
 ## Environment variables
 
 | Variable | Toolkit | Effect |
@@ -123,11 +169,13 @@ read.
 | `GOGUI_WAYLAND=0` / `1` | go-gui | Force X11 / force Wayland |
 | `GOGUI_RENDERER=gl` / `soft` | go-gui | Force OpenGL / the CPU renderer. Unset, go-gui probes and picks the CPU renderer when EGL reports llvmpipe |
 | `__NV_DISABLE_EXPLICIT_SYNC=1` | both | NVIDIA: turn explicit sync off for this process, if a Wayland protocol error 71 appears (see `docs/audit/ui-perf-investigation.md`) |
-| `SPIKE_STRESS=1` | both | Redraw every frame |
-| `SPIKE_SCROLLTEST=40` | both | Scripted scroll test, summary on stderr |
-| `SPIKE_REFRESH_HZ=60` | both | Refresh rate for counting dropped frames |
+| `SPIKE_STRESS=1` | all | Redraw every frame |
+| `SPIKE_SCROLLTEST=40` | all | Scripted scroll test, summary on stderr |
+| `SPIKE_REFRESH_HZ=60` | all | Refresh rate for counting dropped frames |
 | `SPIKE_CPUPROFILE`, `SPIKE_MEMPROFILE`, `SPIKE_PROFILE_SECONDS` | both | pprof profiles |
-| `KLADOS_LOG_LEVEL=warn` | both | Quieter engine logs |
+| `QT_QPA_PLATFORM=wayland` / `xcb` | Qt | Force Wayland / X11 (XWayland) |
+| `QT_WIDGETS_RHI=1`, `QT_WIDGETS_RHI_BACKEND=opengl` / `vulkan` | Qt | Composite the widgets on the GPU instead of presenting the raster backing store through `wl_shm` (painting stays CPU) |
+| `KLADOS_LOG_LEVEL=warn` | all | Quieter engine logs |
 
 ## go-gui patch
 
@@ -140,6 +188,13 @@ of the same size return early; the UI stays at `WindowCfg` size in a corner
 of a larger, grey surface. The patch emits the resize once the window is
 ready. `verify/weston.sh` with `WESTON_W=2400 WESTON_H=1400` shows it
 (`screenshots/gogui-before-2400-wayland.png`, `gogui-after-2400-wayland.png`).
+
+`gogui/patches/0002-present-hook.patch` adds `gui.OnPresented`, which
+go-gui's Wayland and X11 loops call after drawing and presenting a frame.
+The spike counts frames there: go-gui runs the view function twice for some
+presented frames, so counting view calls (as the first version did) showed
+120 "frames" a second at 60 Hz, a `submit` of 0, and a scroll test that
+moved twice as far per frame as the other spikes.
 
 ## Known rough edges
 

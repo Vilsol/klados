@@ -1,0 +1,62 @@
+--- a/gui/backend/gl/runapp_x11.go
++++ b/gui/backend/gl/runapp_x11.go
+@@ -7,6 +7,7 @@
+ 	"log"
+ 	"os"
+ 	"runtime"
++	"time"
+ 
+ 	"github.com/jezek/xgb"
+ 
+@@ -68,7 +69,11 @@
+ 		}
+ 		rendered = w.FrameFn()
+ 		if rendered {
++			t0 := time.Now()
+ 			b.presentX11(w)
++			if gui.OnPresented != nil {
++				gui.OnPresented(w, time.Since(t0))
++			}
+ 		}
+ 		b.plat.setCursor(w.MouseCursorState())
+ 		if !rendered {
+@@ -274,7 +279,11 @@
+ 				continue
+ 			}
+ 			if w.FrameFn() {
++				t0 := time.Now()
+ 				b.presentX11(w)
++				if gui.OnPresented != nil {
++					gui.OnPresented(w, time.Since(t0))
++				}
+ 				rendered = true
+ 			}
+ 			b.plat.setCursor(w.MouseCursorState())
+--- a/gui/backend/gl/wayland_loop_linux.go
++++ b/gui/backend/gl/wayland_loop_linux.go
+@@ -206,7 +206,11 @@
+ 				// A soft window that committed nothing (every buffer
+ 				// still held) stays dirty and draws after the next
+ 				// event, which the buffer's release is.
++				t0 := time.Now()
+ 				if b.presentWayland(w, now) {
++					if gui.OnPresented != nil {
++						gui.OnPresented(w, time.Since(t0))
++					}
+ 					ww.dirty = false
+ 					rendered = true
+ 				} else {
+--- a/gui/window.go
++++ b/gui/window.go
+@@ -11,6 +11,11 @@
+ 	"github.com/go-gui-org/go-gui/gui/appinfo"
+ )
+ 
++// OnPresented (klados spike patch), when set, runs on the window's thread
++// after the backend has drawn and presented a frame of w, with the time
++// the draw and present took. Frames counted here are presented frames.
++var OnPresented func(w *Window, submit time.Duration)
++
+ // TextMeasurer measures text dimensions. Set by the backend
+ // after initialization; nil in tests (placeholder fallback).
+ type TextMeasurer interface {
