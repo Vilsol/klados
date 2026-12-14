@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -32,6 +33,8 @@ type Table struct {
 	gvr      string
 	Columns  []Column
 	onChange func()
+
+	windows atomic.Int64 // View.Window calls, for the readout
 
 	mu      sync.Mutex
 	query   realtime.Query
@@ -166,6 +169,7 @@ func (t *Table) Window(offset, limit int) realtime.WindowResult {
 	if v == nil {
 		return realtime.WindowResult{}
 	}
+	t.windows.Add(1)
 	return v.Window(realtime.WindowRequest{Offset: offset, Limit: limit})
 }
 
@@ -198,6 +202,15 @@ func (t *Table) StatusLine(total int) string {
 		line += " · " + st.Message
 	}
 	return line
+}
+
+// Live reports whether the View is LIVE with its sort applied.
+func (t *Table) Live() bool {
+	v := t.current()
+	if v == nil || v.Status().State != realtime.StateLive {
+		return false
+	}
+	return !v.Window(realtime.WindowRequest{Limit: 0}).Provisional
 }
 
 // Close releases the View.

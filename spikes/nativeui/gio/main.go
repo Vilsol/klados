@@ -65,19 +65,21 @@ type ui struct {
 	yaml    widget.Editor
 	yamlSrc string
 	headers []widget.Clickable
-	rows    []widget.Clickable
+	clicks  []widget.Clickable
 	listTag int // focus target of the table's keys
 	focused bool
 
-	// Rows fetched this frame: [winOff, winOff+len(win)).
-	win    []*realtime.Record
-	winOff int
-	total  int
-	page   int
+	rows core.Rows
+	page int
 
 	sel   core.Selection
-	meter core.FrameMeter
-	now   time.Time
+	meter     *core.FrameMeter
+	mode      core.Mode
+	scroll    core.ScrollTest
+	windowing string
+	size      image.Point
+	scale     float32
+	now       time.Time
 }
 
 func main() {
@@ -92,7 +94,9 @@ func main() {
 	}
 	defer eng.Close()
 
-	u := &ui{eng: eng, th: material.NewTheme()}
+	core.Profile()
+	u := &ui{eng: eng, th: material.NewTheme(), meter: core.NewFrameMeter(), mode: core.ModeFromEnv(), windowing: "?"}
+	u.scroll.Step = u.mode.ScrollStep
 	u.th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
 	u.th.Palette = material.Palette{Bg: colBg, Fg: colFg, ContrastBg: colAccent, ContrastFg: colFg}
 	u.list.Axis = layout.Vertical
@@ -111,6 +115,7 @@ func main() {
 		w.Option(app.Title("klados native spike: Gio"), app.Size(unit.Dp(1600), unit.Dp(1000)))
 		u.inval = w.Invalidate
 		u.tbl = eng.OpenTable(gvr, u.inval, "Node")
+		u.rows.T = u.tbl
 		if err := u.run(w); err != nil {
 			log.Println(err)
 		}
@@ -134,18 +139,31 @@ func (u *ui) run(w *app.Window) error {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case app.WaylandViewEvent:
+			if e.Surface != nil {
+				u.windowing = "Wayland"
+			}
+		case app.X11ViewEvent:
+			if e.Window != 0 {
+				u.windowing = "X11"
+			}
 		case app.FrameEvent:
-			start := time.Now()
+			start := u.meter.Begin()
 			gtx := app.NewContext(&ops, e)
+			u.size, u.scale = e.Size, e.Metric.PxPerDp
 			u.layout(gtx)
+			built := time.Now()
 			e.Frame(gtx.Ops)
-			u.meter.Add(start, time.Now())
+			u.meter.End(start, built, time.Now())
 		}
 	}
 }
 
 func (u *ui) layout(gtx layout.Context) {
 	u.now = time.Now()
+	if u.mode.Stress || (u.scroll.Step > 0 && !u.scroll.Done) {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	u.handleKeys(gtx)
 	paint.Fill(gtx.Ops, colBg)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -218,7 +236,7 @@ func navOf(n key.Name) core.Nav {
 }
 
 func (u *ui) navigate(nav core.Nav) {
-	i := u.sel.Target(nav, u.page, u.total)
+	i := u.sel.Target(nav, u.page, u.rows.Total)
 	if i < 0 {
 		return
 	}
@@ -285,19 +303,37 @@ func (u *ui) toolbar(gtx layout.Context) layout.Dimensions {
 					})
 				})
 			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				fps, mean, worst := u.meter.Stats()
-				l := material.Label(u.th, unit.Sp(12), fmt.Sprintf("frame %.2f ms (worst %.2f) · %d fps", ms(mean), ms(worst), fps))
-				l.Color = colMuted
-				l.Alignment = text.End
-				l.Font.Typeface = "Go Mono"
-				return l.Layout(gtx)
-			}),
+			layout.Flexed(1, u.readout),
 		)
 	})
 }
 
-func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+// readout shows, right-aligned: build and submit times, the interval
+// between frames, then what the frames are drawn on.
+func (u *ui) readout(gtx layout.Context) layout.Dimensions {
+	lines := u.meter.Stats().Lines()
+	mode := "redraw on change"
+	switch {
+	case u.scroll.Step > 0 && !u.scroll.Done:
+		mode = "SCROLL TEST"
+	case u.mode.Stress:
+		mode = "STRESS: redraw every frame"
+	}
+	lines = append(lines, fmt.Sprintf("%dx%d px  scale %.2g  %s  %s  build %s   View.Window %.0f/s   %s",
+		u.size.X, u.size.Y, u.scale, u.windowing, core.GraphicsInfo(), gpuBuild, u.rows.WindowsPerSecond(), mode))
+	children := make([]layout.FlexChild, len(lines))
+	for i, line := range lines {
+		children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			l := material.Label(u.th, unit.Sp(11), line)
+			l.Color = colMuted
+			l.Alignment = text.End
+			l.Font.Typeface = "Go Mono"
+			l.MaxLines = 1
+			return l.Layout(gtx)
+		})
+	}
+	return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx, children...)
+}
 
 // widths resolves column widths in pixels: fixed widths from the
 // descriptor, the rest share what is left.
@@ -329,8 +365,16 @@ func (u *ui) table(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.header(gtx, widths, rowH) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			u.page = max(gtx.Constraints.Max.Y/rowH, 1)
-			u.fetch(u.list.Position.First, u.page+4)
-			u.sel.Track(u.winOff, u.win)
+			if pos := u.scroll.Next(u.rows.Total, u.page, u.tbl.Live()); pos >= 0 {
+				u.meter.Record(true)
+				u.list.Position.First, u.list.Position.Offset = pos, 0
+			} else if u.scroll.Done && u.scroll.Step > 0 {
+				u.scroll.Step = 0
+				u.meter.Record(false)
+				fmt.Fprintln(os.Stderr, u.meter.History().Summary("gio", u.rows.WindowsPerSecond()))
+			}
+			u.rows.Frame(u.list.Position.First, u.page)
+			u.sel.Track(u.rows.Window())
 			area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 			event.Op(gtx.Ops, &u.listTag)
 			if !u.focused {
@@ -347,33 +391,16 @@ func (u *ui) table(gtx layout.Context) layout.Dimensions {
 				}
 			}
 			area.Pop()
-			if len(u.rows) < u.page+8 {
-				u.rows = make([]widget.Clickable, u.page+8)
+			if len(u.clicks) < u.page+8 {
+				u.clicks = make([]widget.Clickable, u.page+8)
 			}
 			l := material.List(u.th, &u.list)
 			l.AnchorStrategy = material.Overlay
-			return l.Layout(gtx, u.total, func(gtx layout.Context, i int) layout.Dimensions {
+			return l.Layout(gtx, u.rows.Total, func(gtx layout.Context, i int) layout.Dimensions {
 				return u.row(gtx, i, widths, rowH)
 			})
 		}),
 	)
-}
-
-// fetch asks the View for rows [first, first+n) unless this frame already
-// holds them; one Window call per frame in the steady state.
-func (u *ui) fetch(first, n int) {
-	w := u.tbl.Window(first, n)
-	u.win, u.winOff, u.total = w.Records, w.Offset, w.Total
-}
-
-func (u *ui) record(i, n int) *realtime.Record {
-	if i < u.winOff || i >= u.winOff+len(u.win) {
-		u.fetch(i, n)
-	}
-	if j := i - u.winOff; j >= 0 && j < len(u.win) {
-		return u.win[j]
-	}
-	return nil
 }
 
 func (u *ui) header(gtx layout.Context, widths []int, rowH int) layout.Dimensions {
@@ -408,11 +435,11 @@ func (u *ui) header(gtx layout.Context, widths []int, rowH int) layout.Dimension
 
 func (u *ui) row(gtx layout.Context, i int, widths []int, rowH int) layout.Dimensions {
 	size := image.Pt(gtx.Constraints.Max.X, rowH)
-	rec := u.record(i, u.page+4)
+	rec := u.rows.At(i)
 	if rec == nil {
 		return layout.Dimensions{Size: size}
 	}
-	click := &u.rows[(i%len(u.rows)+len(u.rows))%len(u.rows)]
+	click := &u.clicks[i%len(u.clicks)]
 	if click.Clicked(gtx) {
 		u.selectRow(realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name}, i)
 		gtx.Execute(key.FocusCmd{Tag: &u.listTag})
@@ -477,7 +504,7 @@ func (u *ui) yamlPane(gtx layout.Context) layout.Dimensions {
 }
 
 func (u *ui) statusBar(gtx layout.Context) layout.Dimensions {
-	line := u.tbl.StatusLine(u.total)
+	line := u.tbl.StatusLine(u.rows.Total)
 	if id, desc := u.tbl.Sort(); id != "" {
 		line += fmt.Sprintf(" · sorted by %s %s", id, map[bool]string{false: "asc", true: "desc"}[desc])
 	}
@@ -521,18 +548,22 @@ func (u *ui) screenshots(prefix string) error {
 	}
 	defer hw.Release()
 	u.tbl = u.eng.OpenTable(gvr, func() {}, "Node")
+	u.rows.T = u.tbl
+	u.windowing = "headless"
 	u.inval = func() {}
 	defer u.close()
 	var ops op.Ops
 	frame := func(name string) error {
 		ops.Reset()
-		start := time.Now()
+		start := u.meter.Begin()
 		gtx := layout.Context{Ops: &ops, Now: time.Now(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(wpx, hpx))}
+		u.size, u.scale = image.Pt(wpx, hpx), 1
 		u.layout(gtx)
+		built := time.Now()
 		if err := hw.Frame(&ops); err != nil {
 			return err
 		}
-		u.meter.Add(start, time.Now())
+		u.meter.End(start, built, time.Now())
 		if name == "" {
 			return nil
 		}
@@ -566,9 +597,9 @@ func (u *ui) screenshots(prefix string) error {
 	if err := frame("-1-live"); err != nil {
 		return err
 	}
-	u.list.ScrollTo(u.total / 2)
+	u.list.ScrollTo(u.rows.Total / 2)
 	_ = frame("")
-	u.sel = core.Selection{Index: u.total/2 + 3, Valid: true}
+	u.sel = core.Selection{Index: u.rows.Total/2 + 3, Valid: true}
 	u.navigate(core.NavDown)
 	for range 20 {
 		_ = frame("")
