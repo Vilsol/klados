@@ -31,6 +31,8 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
+  import {installReloadGuard} from "$lib/utils/reloadGuard";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
   const panelId = new URLSearchParams(window.location.search).get("panel");
   let paletteOpen = $state(false);
@@ -95,6 +97,7 @@
 
     let unsubPlugins: (() => void) | undefined;
     let handler: ((e: KeyboardEvent) => void) | undefined;
+    const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
 
     (async () => {
       try {
@@ -274,6 +277,7 @@
         window.removeEventListener("keydown", handler);
       }
       unsubPlugins?.();
+      removeReloadGuard();
       preferencesStore.destroy();
     };
   });
