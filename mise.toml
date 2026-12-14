@@ -271,3 +271,35 @@ if [ "$rc" -ne 0 ]; then
 fi
 exit "$rc"
 '''
+
+# The native YAML editor on go-gui (spikes/nativeui/editor, README there):
+# a toolkit-agnostic core module, the go-gui widget module and a demo that
+# wires them to klados in process. Not part of the gate.
+[tasks."spike:editor:test"]
+description = "Test the native editor's core and widget (race detector, throwaway HOME, half the cores)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/editor"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+run() { env -u KUBECONFIG -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
+  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" "$@"; }
+for m in . gogui demo; do
+  [ -f "$m/go.mod" ] || continue
+  echo "== $m"
+  (cd "$m" && run timeout 900 go test -race -p 6 -timeout 600s ./...)
+done
+'''
+
+[tasks."spike:editor:bench"]
+description = "Benchmarks of the native editor's core (buffer, tokeniser, search, diff, schema) on a 20 MB YAML file"
+dir = "spikes/nativeui/editor"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOMAXPROCS=6
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+env -u KUBECONFIG HOME="$sandbox" XDG_CACHE_HOME="$sandbox/.cache" timeout 900 go test -run '^$' -bench "${BENCH:-.}" -benchmem -benchtime "${BENCHTIME:-1x}" -count 1 ./...
+'''
