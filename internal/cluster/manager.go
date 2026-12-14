@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/sasha-s/go-deadlock"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,7 +54,14 @@ func (s ConnectionStatus) String() string {
 }
 
 type KubeContext struct {
-	Name          string           `json:"name"`
+	ID   ContextID `json:"id"`
+	Name string    `json:"name"`
+	// DisplayName is Name, followed by " · " and SourceLabel when another
+	// loaded context has the same name.
+	DisplayName string `json:"displayName"`
+	// SourceLabel is the shortest end of SourcePath that tells it apart from
+	// the other files defining Name; empty unless the name collides.
+	SourceLabel   string           `json:"sourceLabel,omitempty"`
 	Cluster       string           `json:"cluster"`
 	User          string           `json:"user"`
 	Namespace     string           `json:"namespace"`
@@ -96,7 +104,10 @@ type Connection struct {
 	cancel            context.CancelFunc
 	connCtx           context.Context
 	// entry is what the connection was resolved from; nil in-cluster.
-	entry         *contextEntry
+	entry *contextEntry
+	// key is the transitional name the connection is announced under to
+	// name-keyed callers (contextKey).
+	key           string
 	monitorCancel context.CancelFunc
 	activated     bool
 	permsFetched  bool
@@ -109,27 +120,39 @@ func (c *Connection) Context() context.Context {
 	return c.connCtx
 }
 
+// contextHook receives a context's id and its transitional key (contextKey).
+type contextHook func(id ContextID, key string)
+
 type Manager struct {
-	mu                  deadlock.RWMutex
-	connections         map[string]*Connection
-	contexts            []KubeContext
-	entries             map[string]*contextEntry
+	mu          deadlock.RWMutex
+	connections map[ContextID]*Connection
+	contexts    []KubeContext
+	// entries in load order; byName holds the first entry of each name.
+	entries   []*contextEntry
+	byID      map[ContextID]*contextEntry
+	byName    map[string]*contextEntry
+	inCluster bool
+	// known is what the last load remembered (assignContextIDs); memory
+	// persists it when set.
+	known               []KnownContext
+	memory              ContextMemory
+	saveMu              deadlock.Mutex
 	issues              KubeconfigIssues
 	emitEvent           func(string, any)
 	config              *config.Config
 	ctx                 context.Context
-	discoveredResources map[string][]APIResource
+	discoveredResources map[ContextID][]APIResource
 	// A context is in discoveryFailed once a discovery round finished for
 	// it, with the group/versions ("core.v1", "metrics.k8s.io.v1beta1")
 	// that round could not read; kinds of other group/versions that
 	// discovery does not list are not served.
-	discoveryFailed   map[string]map[string]bool
-	discoveryInFlight map[string]bool
-	connecting        map[string]*connectCall
-	onConnect         []func(string)
-	onDisconnect      []func(string)
-	onRecovery        []func(string)
-	onInfoChange      []func(string)
+	discoveryFailed   map[ContextID]map[string]bool
+	discoveryInFlight map[ContextID]bool
+	connecting        map[ContextID]*connectCall
+	onConnect         []contextHook
+	onDisconnect      []contextHook
+	onRecovery        []contextHook
+	onInfoChange      []contextHook
 	qps               float32
 	burst             int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
@@ -139,17 +162,123 @@ type Manager struct {
 
 func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Context) *Manager {
 	return &Manager{
-		connections:         make(map[string]*Connection),
+		connections:         make(map[ContextID]*Connection),
+		byID:                map[ContextID]*contextEntry{},
+		byName:              map[string]*contextEntry{},
 		emitEvent:           emitEvent,
 		config:              cfg,
 		ctx:                 ctx,
-		discoveredResources: map[string][]APIResource{},
-		discoveryFailed:     map[string]map[string]bool{},
-		discoveryInFlight:   map[string]bool{},
-		connecting:          map[string]*connectCall{},
+		discoveredResources: map[ContextID][]APIResource{},
+		discoveryFailed:     map[ContextID]map[string]bool{},
+		discoveryInFlight:   map[ContextID]bool{},
+		connecting:          map[ContextID]*connectCall{},
 		qps:                 DefaultQPS,
 		burst:               DefaultBurst,
 	}
+}
+
+// SetContextMemory makes ids survive restarts and moved files: what mem
+// returns seeds the next load, and every load that changes it saves it. Call
+// it before the first LoadKubeconfigs.
+func (m *Manager) SetContextMemory(mem ContextMemory) {
+	known := mem.LoadKnownContexts()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.memory = mem
+	m.known = known
+}
+
+// ForgetSource drops what is remembered of the contexts of the kubeconfig at
+// path, so that they are not re-homed into another file. For a path the user
+// removes; a file that merely disappears keeps its contexts re-homeable.
+func (m *Manager) ForgetSource(path string) {
+	src := canonicalSource(path)
+	m.mu.Lock()
+	m.known = slices.DeleteFunc(slices.Clone(m.known), func(k KnownContext) bool { return k.Source == src })
+	m.mu.Unlock()
+	m.saveKnown()
+}
+
+func (m *Manager) saveKnown() {
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	m.mu.RLock()
+	mem, known := m.memory, slices.Clone(m.known)
+	m.mu.RUnlock()
+	if mem == nil {
+		return
+	}
+	if err := mem.SaveKnownContexts(known); err != nil {
+		slox.Warn(m.ctx, "saving known kubeconfig contexts failed", "error", err)
+	}
+}
+
+// resolveLocked turns a context reference into an id: a loaded or connected
+// id as it is, else (transitional) the context a name resolves to. An
+// unknown reference comes back as it is, so that lookups report it missing.
+func (m *Manager) resolveLocked(ref string) ContextID {
+	id := ContextID(ref)
+	if m.byID[id] != nil || m.connections[id] != nil || m.isInClusterLocked(id) {
+		return id
+	}
+	if e := m.byName[ref]; e != nil {
+		return e.id
+	}
+	return id
+}
+
+func (m *Manager) isInClusterLocked(id ContextID) bool {
+	return m.inCluster && id == InClusterContextName
+}
+
+// contextKey is the transitional string name-keyed callers know a context
+// by: its name while the name resolves to it, else its id. Hooks and the
+// name-keyed event topics carry it. The last identity task makes it the id.
+func (m *Manager) contextKeyLocked(id ContextID) string {
+	if e := m.byID[id]; e != nil && m.byName[e.name] == e {
+		return e.name
+	}
+	return string(id)
+}
+
+// Resolve turns a context reference (an id, or transitionally a name) into
+// the id of a loaded or connected context; false when there is none.
+func (m *Manager) Resolve(ref string) (ContextID, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id := m.resolveLocked(ref)
+	return id, m.knowsIDLocked(id)
+}
+
+// ResolveName finds the loaded context a name stands for. For an ambiguous
+// name the id is the first context in load order, the one the name meant
+// before ids.
+func (m *Manager) ResolveName(name string) (ContextID, NameMatch) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	first := m.byName[name]
+	if first == nil {
+		if m.isInClusterLocked(ContextID(name)) {
+			return ContextID(name), NameUnique
+		}
+		return "", NameUnknown
+	}
+	for _, e := range m.entries {
+		if e.name == name && e != first {
+			return first.id, NameAmbiguous
+		}
+	}
+	return first.id, NameUnique
+}
+
+// LookupContext returns a loaded context by id.
+func (m *Manager) LookupContext(id ContextID) (KubeContext, bool) {
+	for _, kc := range m.ListContexts() {
+		if kc.ID == id {
+			return kc, true
+		}
+	}
+	return KubeContext{}, false
 }
 
 // Client-side rate limits of each connection, shared by all of its clients.
@@ -170,18 +299,27 @@ func (m *Manager) SetRateLimits(qps float32, burst int) {
 }
 
 // OnInfoChange registers fn to run after a context's discovery result or
-// permissions change, and after it disconnects.
-func (m *Manager) OnInfoChange(fn func(contextName string)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onInfoChange = append(m.onInfoChange, fn)
+// permissions change, and after it disconnects. fn receives the context's
+// transitional key (contextKey).
+func (m *Manager) OnInfoChange(fn func(contextKey string)) {
+	m.addHook(&m.onInfoChange, keyHook(fn))
 }
 
-func (m *Manager) infoChanged(contextName string) {
+func (m *Manager) infoChanged(id ContextID, key string) {
 	m.mu.RLock()
-	hooks := append([]func(string){}, m.onInfoChange...)
+	hooks := slices.Clone(m.onInfoChange)
 	m.mu.RUnlock()
-	m.runHooks(hooks, contextName)
+	m.runHooks(hooks, id, key)
+}
+
+func keyHook(fn func(string)) contextHook {
+	return func(_ ContextID, key string) { fn(key) }
+}
+
+func (m *Manager) addHook(hooks *[]contextHook, fn contextHook) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	*hooks = append(*hooks, fn)
 }
 
 type connectCall struct {
@@ -191,68 +329,98 @@ type connectCall struct {
 
 // OnConnect registers fn to run synchronously after Connect creates a new
 // connection. It does not run when Connect finds the context already connected.
-func (m *Manager) OnConnect(fn func(contextName string)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onConnect = append(m.onConnect, fn)
+// Like every public hook, fn receives the transitional key (contextKey).
+func (m *Manager) OnConnect(fn func(contextKey string)) {
+	m.addHook(&m.onConnect, keyHook(fn))
 }
 
 // OnDisconnect registers fn to run synchronously whenever a context is
 // disconnected (explicit disconnect, re-import replacement).
-func (m *Manager) OnDisconnect(fn func(contextName string)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onDisconnect = append(m.onDisconnect, fn)
+func (m *Manager) OnDisconnect(fn func(contextKey string)) {
+	m.addHook(&m.onDisconnect, keyHook(fn))
 }
 
 // OnRecovery registers fn to run whenever a connection transitions from error
 // back to connected.
-func (m *Manager) OnRecovery(fn func(contextName string)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onRecovery = append(m.onRecovery, fn)
+func (m *Manager) OnRecovery(fn func(contextKey string)) {
+	m.addHook(&m.onRecovery, keyHook(fn))
 }
 
-func (m *Manager) runHooks(hooks []func(string), contextName string) {
+func (m *Manager) runHooks(hooks []contextHook, id ContextID, key string) {
 	for _, fn := range hooks {
-		fn(contextName)
+		fn(id, key)
 	}
 }
 
 // LoadKubeconfigs loads every kubeconfig file on its own (see
-// kubeconfig_sources.go). A file that cannot be read never hides the others:
-// it is reported by Issues, like contexts hidden by an earlier file. The error
-// result is always nil and stays for callers.
+// kubeconfig_sources.go) and gives each context its id (context_id.go). A
+// file that cannot be read never hides the others: it is reported by Issues.
+// The error result is always nil and stays for callers.
 func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
-	entries, issues := loadContextEntries(m.ctx, extraPaths)
-	for _, e := range issues.Errors {
+	entries, errs, state := loadContextEntries(m.ctx, extraPaths)
+	for _, e := range errs {
 		slox.Warn(m.ctx, "kubeconfig not usable", "path", e.Path, "context", e.Context, "error", e.Error)
 	}
-	for _, sh := range issues.Shadowed {
-		slox.Info(m.ctx, "kubeconfig context hidden by an earlier file", "context", sh.Name, "path", sh.SourcePath, "hiddenBy", sh.HiddenBy)
+	inputs := make([]idInput, len(entries))
+	for i, e := range entries {
+		inputs[i] = idInput{source: e.canonical, name: e.name, server: e.server(), user: e.context().AuthInfo}
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, deriveContextID)
+	knownChanged := !slices.Equal(known, m.known)
+	m.known = known
 
 	m.entries = entries
-	m.issues = issues
-	m.contexts = make([]KubeContext, 0, len(entries))
+	m.byID = make(map[ContextID]*contextEntry, len(entries))
+	m.byName = make(map[string]*contextEntry, len(entries))
+	m.issues = KubeconfigIssues{Errors: errs, Shadowed: []ShadowedContext{}}
+	collide := map[string][]int{}
+	for i, e := range entries {
+		e.id = ids[i]
+		m.byID[e.id] = e
+		if first, ok := m.byName[e.name]; ok {
+			m.issues.Shadowed = append(m.issues.Shadowed, ShadowedContext{Name: e.name, SourcePath: e.source, HiddenBy: first.source})
+		} else {
+			m.byName[e.name] = e
+		}
+		collide[e.name] = append(collide[e.name], i)
+	}
+	labels := make([]string, len(entries))
+	for _, idx := range collide {
+		if len(idx) < 2 {
+			continue
+		}
+		paths := make([]string, len(idx))
+		for j, i := range idx {
+			paths[j] = entries[i].source
+		}
+		for j, label := range sourceLabels(paths) {
+			labels[idx[j]] = label
+		}
+	}
 
-	for name, e := range entries {
-		ctx := e.config.Contexts[name]
-		ns := ctx.Namespace
+	m.contexts = make([]KubeContext, 0, len(entries)+1)
+	for i, e := range entries {
+		kctx := e.context()
+		ns := kctx.Namespace
 		if ns == "" {
 			ns = "default"
 		}
 		kc := KubeContext{
-			Name:       name,
-			Cluster:    ctx.Cluster,
-			User:       ctx.AuthInfo,
-			Namespace:  ns,
-			Status:     StatusDisconnected,
-			SourcePath: e.source,
-			IsDefault:  e.isDefault,
+			ID:          e.id,
+			Name:        e.name,
+			DisplayName: e.name,
+			SourceLabel: labels[i],
+			Cluster:     kctx.Cluster,
+			User:        kctx.AuthInfo,
+			Namespace:   ns,
+			Status:      StatusDisconnected,
+			SourcePath:  e.source,
+			IsDefault:   e.isDefault,
+		}
+		if labels[i] != "" {
+			kc.DisplayName = e.name + " · " + labels[i]
 		}
 		if e.clusterSource != e.source {
 			kc.ClusterSourcePath = e.clusterSource
@@ -260,41 +428,44 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 		if e.userSource != "" && e.userSource != e.source {
 			kc.UserSourcePath = e.userSource
 		}
-		if conn, ok := m.connections[name]; ok {
-			kc.Status = conn.Status
-		}
 		m.contexts = append(m.contexts, kc)
 	}
 
-	if inClusterAvailable() {
-		found := false
-		for _, kc := range m.contexts {
-			if kc.Name == InClusterContextName {
-				found = true
-				break
-			}
-		}
-		if !found {
-			kc := KubeContext{
-				Name:      InClusterContextName,
-				Cluster:   InClusterContextName,
-				User:      "serviceaccount",
-				Namespace: inClusterNamespace(),
-				Status:    StatusDisconnected,
-			}
-			if conn, ok := m.connections[InClusterContextName]; ok {
-				kc.Status = conn.Status
-			}
-			m.contexts = append(m.contexts, kc)
+	m.inCluster = inClusterAvailable() && m.byName[InClusterContextName] == nil
+	if m.inCluster {
+		m.contexts = append(m.contexts, KubeContext{
+			ID:          InClusterContextName,
+			Name:        InClusterContextName,
+			DisplayName: InClusterContextName,
+			Cluster:     InClusterContextName,
+			User:        "serviceaccount",
+			Namespace:   inClusterNamespace(),
+			Status:      StatusDisconnected,
+		})
+	}
+	for i := range m.contexts {
+		if conn, ok := m.connections[m.contexts[i].ID]; ok {
+			m.contexts[i].Status = conn.Status
 		}
 	}
+	shadowed := m.issues.Shadowed
+	m.mu.Unlock()
 
+	for _, sh := range shadowed {
+		slox.Info(m.ctx, "kubeconfig context name also used by an earlier file", "context", sh.Name, "path", sh.SourcePath, "nameResolvesTo", sh.HiddenBy)
+	}
+	for i, from := range rehomed {
+		slox.Info(m.ctx, "kubeconfig context keeps its id after its file moved", "context", entries[i].name, "id", entries[i].id, "path", entries[i].source, "from", from)
+	}
+	if knownChanged {
+		m.saveKnown()
+	}
 	slox.Info(m.ctx, "loaded kubeconfigs", "contexts", len(m.contexts))
 	return nil
 }
 
 // InClusterContextName is the synthetic context exposed when the server runs
-// inside a Kubernetes pod with a mounted ServiceAccount.
+// inside a Kubernetes pod with a mounted ServiceAccount; it is its id too.
 const InClusterContextName = "in-cluster"
 
 func inClusterAvailable() bool {
@@ -316,6 +487,9 @@ func inClusterNamespace() string {
 	return "default"
 }
 
+// ListContexts returns every loaded context in load order: sources in
+// precedence order, each file's contexts by name. Contexts of different files
+// may share a name; ID tells them apart.
 func (m *Manager) ListContexts() []KubeContext {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -324,7 +498,7 @@ func (m *Manager) ListContexts() []KubeContext {
 	copy(out, m.contexts)
 
 	for i := range out {
-		if conn, ok := m.connections[out[i].Name]; ok {
+		if conn, ok := m.connections[out[i].ID]; ok {
 			out[i].Status = conn.Status
 			out[i].ServerVersion = conn.ServerVersion
 			out[i].Provider = conn.Provider
@@ -334,15 +508,31 @@ func (m *Manager) ListContexts() []KubeContext {
 	return out
 }
 
+// NameKeyedContexts is ListContexts without the contexts whose name resolves
+// to an earlier one: what callers that still key by name can address.
+// Transitional.
+func (m *Manager) NameKeyedContexts() []KubeContext {
+	out := m.ListContexts()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.DeleteFunc(out, func(kc KubeContext) bool {
+		e := m.byID[kc.ID]
+		return e != nil && m.byName[e.name] != e
+	})
+}
+
 // Connect is single-flight per context: concurrent callers for a context that
-// is being connected wait for that attempt and share its result.
-func (m *Manager) Connect(ctx context.Context, contextName string) error {
+// is being connected wait for that attempt and share its result. Like every
+// method taking a context reference, it accepts an id or, transitionally, a
+// name (resolveLocked).
+func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
-	if _, ok := m.connections[contextName]; ok {
+	id := m.resolveLocked(contextRef)
+	if _, ok := m.connections[id]; ok {
 		m.mu.Unlock()
 		return nil
 	}
-	if call, ok := m.connecting[contextName]; ok {
+	if call, ok := m.connecting[id]; ok {
 		m.mu.Unlock()
 		select {
 		case <-call.done:
@@ -352,36 +542,37 @@ func (m *Manager) Connect(ctx context.Context, contextName string) error {
 		}
 	}
 	call := &connectCall{done: make(chan struct{})}
-	m.connecting[contextName] = call
+	m.connecting[id] = call
 	m.mu.Unlock()
 	defer close(call.done)
 
-	conn, err := m.dial(ctx, contextName)
+	conn, err := m.dial(ctx, id)
 
 	m.mu.Lock()
-	delete(m.connecting, contextName)
+	delete(m.connecting, id)
 	if err != nil {
 		m.mu.Unlock()
 		call.err = err
 		return err
 	}
-	m.connections[contextName] = conn
-	hooks := append([]func(string){}, m.onConnect...)
+	m.connections[id] = conn
+	hooks := slices.Clone(m.onConnect)
 	m.mu.Unlock()
 
-	m.emitStatus(contextName, StatusConnected)
-	m.runHooks(hooks, contextName)
+	m.emitStatus(id, conn.key, StatusConnected)
+	m.runHooks(hooks, id, conn.key)
 
 	return nil
 }
 
-func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, error) {
+func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	m.mu.Lock()
-	inCluster := contextName == InClusterContextName && inClusterAvailable()
+	inCluster := m.isInClusterLocked(id)
 	var rawCtx *clientcmdapi.Context
 	// The entry is captured under the lock; a concurrent reload (kubeconfig
 	// watch) replaces m.entries but never mutates an entry.
 	var entry *contextEntry
+	name := string(id)
 	if inCluster {
 		rawCtx = &clientcmdapi.Context{
 			Cluster:   InClusterContextName,
@@ -389,29 +580,30 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 			Namespace: inClusterNamespace(),
 		}
 	} else {
-		var ok bool
-		entry, ok = m.entries[contextName]
-		if !ok {
+		entry = m.byID[id]
+		if entry == nil {
 			m.mu.Unlock()
-			return nil, fmt.Errorf("context %q not found", contextName)
+			return nil, fmt.Errorf("context %q not found", id)
 		}
-		rawCtx = entry.config.Contexts[contextName]
+		name = entry.name
+		rawCtx = entry.context()
 	}
+	key := m.contextKeyLocked(id)
 	qps, burst := m.qps, m.burst
 	m.mu.Unlock()
 
-	m.emitStatus(contextName, StatusConnecting)
+	m.emitStatus(id, key, StatusConnecting)
 
 	var restCfg *rest.Config
 	var err error
 	if inCluster {
 		restCfg, err = rest.InClusterConfig()
 	} else {
-		restCfg, err = entry.restConfig(contextName)
+		restCfg, err = entry.restConfig()
 	}
 	if err != nil {
-		m.emitStatus(contextName, StatusError)
-		return nil, fmt.Errorf("building rest config for %q: %w", contextName, err)
+		m.emitStatus(id, key, StatusError)
+		return nil, fmt.Errorf("building rest config for %q: %w", name, err)
 	}
 
 	restCfg.WarningHandler = FilteredWarningHandler
@@ -437,20 +629,20 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 
 	clientset, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
-		m.emitStatus(contextName, StatusError)
-		return nil, fmt.Errorf("creating clientset for %q: %w", contextName, err)
+		m.emitStatus(id, key, StatusError)
+		return nil, fmt.Errorf("creating clientset for %q: %w", name, err)
 	}
 
 	dynClient, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
-		m.emitStatus(contextName, StatusError)
-		return nil, fmt.Errorf("creating dynamic client for %q: %w", contextName, err)
+		m.emitStatus(id, key, StatusError)
+		return nil, fmt.Errorf("creating dynamic client for %q: %w", name, err)
 	}
 
 	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
-		m.emitStatus(contextName, StatusError)
-		return nil, fmt.Errorf("creating discovery client for %q: %w", contextName, err)
+		m.emitStatus(id, key, StatusError)
+		return nil, fmt.Errorf("creating discovery client for %q: %w", name, err)
 	}
 
 	connCtx, cancel := context.WithCancel(ctx)
@@ -462,7 +654,8 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 
 	conn := &Connection{
 		KubeContext: KubeContext{
-			Name:      contextName,
+			ID:        id,
+			Name:      name,
 			Cluster:   rawCtx.Cluster,
 			User:      rawCtx.AuthInfo,
 			Namespace: ns,
@@ -475,20 +668,27 @@ func (m *Manager) dial(ctx context.Context, contextName string) (*Connection, er
 		cancel:    cancel,
 		connCtx:   connCtx,
 		entry:     entry,
+		key:       key,
 	}
 
 	return conn, nil
 }
 
+// connectionLocked returns the connection a reference resolves to.
+func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
+	conn, ok := m.connections[m.resolveLocked(ref)]
+	return conn, ok
+}
+
 // Activate starts monitoring and runs one-shot bootstrap (permissions, server
 // version, metrics capability detection, resource discovery). Idempotent — a
 // second call on an already-activated connection is a no-op.
-func (m *Manager) Activate(ctx context.Context, contextName string) error {
+func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
-	conn, ok := m.connections[contextName]
+	conn, ok := m.connectionLocked(contextRef)
 	if !ok {
 		m.mu.Unlock()
-		return fmt.Errorf("not connected to %q", contextName)
+		return fmt.Errorf("not connected to %q", contextRef)
 	}
 	if conn.activated {
 		m.mu.Unlock()
@@ -499,25 +699,26 @@ func (m *Manager) Activate(ctx context.Context, contextName string) error {
 	conn.activated = true
 	m.mu.Unlock()
 
+	id, key := conn.ID, conn.key
 	go m.healthMonitor(monitorCtx, conn)
-	go m.fetchAndStorePermissions(monitorCtx, contextName, conn)
-	go m.startHealthPoller(monitorCtx, contextName, conn)
-	go m.emitDiscovery(monitorCtx, contextName)
-	go m.watchCRDs(monitorCtx, contextName, conn)
+	go m.fetchAndStorePermissions(monitorCtx, conn)
+	go m.startHealthPoller(monitorCtx, conn)
+	go m.emitDiscovery(monitorCtx, id, key)
+	go m.watchCRDs(monitorCtx, conn)
 	go func() {
 		sv, err := conn.Clientset.Discovery().ServerVersion()
 		if err != nil {
-			slox.Warn(m.ctx, "server version fetch failed", "context", contextName, "error", err)
+			slox.Warn(m.ctx, "server version fetch failed", "context", conn.Name, "id", id, "error", err)
 			return
 		}
 		provider := detectProvider(conn.Cluster, sv.GitVersion)
 		m.mu.Lock()
-		if c, ok := m.connections[contextName]; ok {
+		if c, ok := m.connections[id]; ok {
 			c.ServerVersion = sv.GitVersion
 			c.Provider = provider
 		}
 		m.mu.Unlock()
-		m.emitEvent(fmt.Sprintf("metadata:%s:cluster", contextName), map[string]string{
+		m.emitTopic(id, key, "metadata:%s:cluster", map[string]string{
 			"serverVersion": sv.GitVersion,
 			"provider":      provider,
 		})
@@ -525,20 +726,22 @@ func (m *Manager) Activate(ctx context.Context, contextName string) error {
 	go func() {
 		mc, err := metricsClientset.NewForConfig(conn.Config)
 		if err != nil {
-			slox.Warn(m.ctx, "metrics client creation failed", "context", contextName, "error", err)
+			slox.Warn(m.ctx, "metrics client creation failed", "context", conn.Name, "id", id, "error", err)
 			return
 		}
-		slox.Debug(m.ctx, "detecting metrics sources", "context", contextName)
+		slox.Debug(m.ctx, "detecting metrics sources", "context", conn.Name, "id", id)
 		msProvider := metrics.NewMetricsServerProvider(mc.MetricsV1beta1(), conn.Discovery)
 		cap := metrics.MetricsCapability{
 			HasMetricsServer: msProvider.Available(),
 		}
-		slox.Debug(m.ctx, "metrics-server detection result", "context", contextName, "available", cap.HasMetricsServer)
+		slox.Debug(m.ctx, "metrics-server detection result", "context", conn.Name, "id", id, "available", cap.HasMetricsServer)
 
 		var manualURL string
 		if m.config != nil {
+			// Settings are keyed by the transitional key until the config
+			// migration keys them by id.
 			m.config.Read(func(c *config.Config) {
-				if mc, ok := c.Metrics[contextName]; ok && mc != nil {
+				if mc, ok := c.Metrics[key]; ok && mc != nil {
 					manualURL = mc.PrometheusURL
 				}
 			})
@@ -547,26 +750,26 @@ func (m *Manager) Activate(ctx context.Context, contextName string) error {
 			cap.HasPrometheus = true
 			cap.PrometheusURL = promURL
 		}
-		slox.Debug(m.ctx, "metrics detection complete", "context", contextName, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", cap.PrometheusURL)
+		slox.Debug(m.ctx, "metrics detection complete", "context", conn.Name, "id", id, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", cap.PrometheusURL)
 
 		m.mu.Lock()
-		if c, ok := m.connections[contextName]; ok {
+		if c, ok := m.connections[id]; ok {
 			c.MetricsCapability = cap
 		}
 		m.mu.Unlock()
-		m.emitEvent(fmt.Sprintf("metrics:%s:capabilities", contextName), cap)
+		m.emitTopic(id, key, "metrics:%s:capabilities", cap)
 	}()
 
-	slox.Info(m.ctx, "cluster monitoring activated", "context", contextName)
+	slox.Info(m.ctx, "cluster monitoring activated", "context", conn.Name, "id", id)
 	return nil
 }
 
 // Deactivate stops monitoring but keeps the connection alive. Idempotent.
 // The cached Status is preserved (not reset) — last observed reality is more
 // useful than a stale "connected" lie.
-func (m *Manager) Deactivate(contextName string) {
+func (m *Manager) Deactivate(contextRef string) {
 	m.mu.Lock()
-	conn, ok := m.connections[contextName]
+	conn, ok := m.connectionLocked(contextRef)
 	if !ok || !conn.activated {
 		m.mu.Unlock()
 		return
@@ -579,14 +782,14 @@ func (m *Manager) Deactivate(contextName string) {
 	if cancel != nil {
 		cancel()
 	}
-	slox.Info(m.ctx, "cluster monitoring deactivated", "context", contextName)
+	slox.Info(m.ctx, "cluster monitoring deactivated", "context", conn.Name, "id", conn.ID)
 }
 
 // IsActivated reports whether monitoring is running for the given context.
-func (m *Manager) IsActivated(contextName string) bool {
+func (m *Manager) IsActivated(contextRef string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if conn, ok := m.connections[contextName]; ok {
+	if conn, ok := m.connectionLocked(contextRef); ok {
 		return conn.activated
 	}
 	return false
@@ -617,67 +820,67 @@ func discoverLoop(ctx context.Context, backoff, maxBackoff time.Duration, discov
 	}
 }
 
-func (m *Manager) emitDiscovery(ctx context.Context, contextName string) {
+func (m *Manager) emitDiscovery(ctx context.Context, id ContextID, key string) {
 	// Singleflight per context: Activate, health recovery and CRD-change
 	// debounce can all trigger discovery — one retry loop is enough.
 	m.mu.Lock()
-	if m.discoveryInFlight[contextName] {
+	if m.discoveryInFlight[id] {
 		m.mu.Unlock()
 		return
 	}
 	if m.discoveryInFlight == nil {
-		m.discoveryInFlight = map[string]bool{}
+		m.discoveryInFlight = map[ContextID]bool{}
 	}
-	m.discoveryInFlight[contextName] = true
+	m.discoveryInFlight[id] = true
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
-		delete(m.discoveryInFlight, contextName)
+		delete(m.discoveryInFlight, id)
 		m.mu.Unlock()
 	}()
 
 	discoverLoop(ctx, 2*time.Second, time.Minute,
 		func() ([]APIResource, error) {
-			res, err := m.DiscoverResources(contextName)
+			res, err := m.DiscoverResources(string(id))
 			if err != nil {
-				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "context", contextName, "error", err)
+				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "id", id, "error", err)
 			}
 			return res, err
 		},
 		func(res []APIResource) {
-			m.emitEvent(fmt.Sprintf("discovery:%s:resources", contextName), res)
+			m.emitTopic(id, key, "discovery:%s:resources", res)
 		})
 }
 
-func (m *Manager) Disconnect(contextName string) error {
-	m.Deactivate(contextName)
+func (m *Manager) Disconnect(contextRef string) error {
+	m.Deactivate(contextRef)
 
 	m.mu.Lock()
-	conn, ok := m.connections[contextName]
+	id := m.resolveLocked(contextRef)
+	conn, ok := m.connections[id]
 	if !ok {
 		m.mu.Unlock()
 		return nil
 	}
-	delete(m.connections, contextName)
+	key := conn.key
+	delete(m.connections, id)
+	hooks := slices.Clone(m.onDisconnect)
 	m.mu.Unlock()
 
-	slox.Info(m.ctx, "cluster disconnecting", "context", contextName)
+	slox.Info(m.ctx, "cluster disconnecting", "context", conn.Name, "id", id)
 	if conn.cancel != nil {
 		conn.cancel()
 	}
 
-	m.mu.RLock()
-	hooks := append([]func(string){}, m.onDisconnect...)
-	m.mu.RUnlock()
-	m.runHooks(hooks, contextName)
-	m.infoChanged(contextName)
+	m.runHooks(hooks, id, key)
+	m.infoChanged(id, key)
 
-	m.emitStatus(contextName, StatusDisconnected)
+	m.emitStatus(id, key, StatusDisconnected)
 	return nil
 }
 
 // Issues returns the kubeconfig files and contexts the last load could not
-// use, and the contexts hidden by an earlier file of the same name.
+// use, and the contexts whose name resolves to an earlier file's context.
 func (m *Manager) Issues() KubeconfigIssues {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -688,10 +891,10 @@ func (m *Manager) Issues() KubeconfigIssues {
 }
 
 // ServerURL is the API server the context connects to, from its own file.
-func (m *Manager) ServerURL(contextName string) string {
+func (m *Manager) ServerURL(contextRef string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if e, ok := m.entries[contextName]; ok {
+	if e := m.byID[m.resolveLocked(contextRef)]; e != nil {
 		return e.server()
 	}
 	return ""
@@ -700,16 +903,17 @@ func (m *Manager) ServerURL(contextName string) string {
 // GetConnection returns the context's connection. For a context that cannot
 // connect because its cluster or user does not resolve, the error is an
 // *UnusableContextError saying why.
-func (m *Manager) GetConnection(contextName string) (*Connection, error) {
+func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	conn, ok := m.connections[contextName]
+	id := m.resolveLocked(contextRef)
+	conn, ok := m.connections[id]
 	if !ok {
-		if e, ok := m.entries[contextName]; ok && e.invalid != "" {
-			return nil, e.unusable(contextName)
+		if e := m.byID[id]; e != nil && e.invalid != "" {
+			return nil, e.unusable()
 		}
-		return nil, fmt.Errorf("not connected to %q", contextName)
+		return nil, fmt.Errorf("not connected to %q", contextRef)
 	}
 	return conn, nil
 }
@@ -719,8 +923,8 @@ func (m *Manager) GetConnection(contextName string) (*Connection, error) {
 // connection's rest.Config, and a kubeconfig loader over the same cluster and
 // user definitions whose namespace is namespace, or the context's own when
 // empty. Nothing is read from kubeconfig files again.
-func (m *Manager) ResolvedClient(contextName, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
-	conn, err := m.GetConnection(contextName)
+func (m *Manager) ResolvedClient(contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
+	conn, err := m.GetConnection(contextRef)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -730,26 +934,26 @@ func (m *Manager) ResolvedClient(contextName, namespace string) (*rest.Config, c
 	overrides := &clientcmd.ConfigOverrides{Context: clientcmdapi.Context{Namespace: namespace}}
 	var loader clientcmd.ClientConfig
 	if conn.entry != nil {
-		loader = conn.entry.clientConfig(contextName, overrides)
+		loader = conn.entry.clientConfig(overrides)
 	} else {
-		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), contextName, overrides, nil)
+		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), conn.Name, overrides, nil)
 	}
 	return rest.CopyConfig(conn.Config), loader, nil
 }
 
-func (m *Manager) GetMetricsCapability(contextName string) metrics.MetricsCapability {
+func (m *Manager) GetMetricsCapability(contextRef string) metrics.MetricsCapability {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if conn, ok := m.connections[contextName]; ok {
+	if conn, ok := m.connectionLocked(contextRef); ok {
 		return conn.MetricsCapability
 	}
 	return metrics.MetricsCapability{}
 }
 
-func (m *Manager) SetMetricsCapability(contextName string, cap metrics.MetricsCapability) {
+func (m *Manager) SetMetricsCapability(contextRef string, cap metrics.MetricsCapability) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if conn, ok := m.connections[contextName]; ok {
+	if conn, ok := m.connectionLocked(contextRef); ok {
 		conn.MetricsCapability = cap
 	}
 }
@@ -882,17 +1086,17 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 
 	m.mu.Lock()
 	if m.discoveredResources == nil {
-		m.discoveredResources = map[string][]APIResource{}
+		m.discoveredResources = map[ContextID][]APIResource{}
 	}
-	m.discoveredResources[contextName] = primary
+	m.discoveredResources[conn.ID] = primary
 	if failed, ok := discoveryFailures(err); ok {
 		if m.discoveryFailed == nil {
-			m.discoveryFailed = map[string]map[string]bool{}
+			m.discoveryFailed = map[ContextID]map[string]bool{}
 		}
-		m.discoveryFailed[contextName] = failed
+		m.discoveryFailed[conn.ID] = failed
 	}
 	m.mu.Unlock()
-	m.infoChanged(contextName)
+	m.infoChanged(conn.ID, conn.key)
 
 	return primary, err
 }
@@ -927,10 +1131,10 @@ func groupVersionKey(group, version string) string {
 // subresource during the most recent discovery pass for this context. Returns
 // false when discovery hasn't run, the context is unknown, or the resource
 // lacks scale.
-func (m *Manager) HasScaleSubresource(contextName, gvr string) bool {
+func (m *Manager) HasScaleSubresource(contextRef, gvr string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	for _, r := range m.discoveredResources[contextName] {
+	for _, r := range m.discoveredResources[m.resolveLocked(contextRef)] {
 		if r.GVR == gvr {
 			return r.Subresources.Scale
 		}
@@ -983,14 +1187,14 @@ func (m *Manager) fetchCRDMetadata(conn *Connection) map[string]CRDMetadata {
 
 func (m *Manager) DisconnectAll() error {
 	m.mu.RLock()
-	names := make([]string, 0, len(m.connections))
-	for name := range m.connections {
-		names = append(names, name)
+	ids := make([]ContextID, 0, len(m.connections))
+	for id := range m.connections {
+		ids = append(ids, id)
 	}
 	m.mu.RUnlock()
 
-	for _, name := range names {
-		if err := m.Disconnect(name); err != nil {
+	for _, id := range ids {
+		if err := m.Disconnect(string(id)); err != nil {
 			return err
 		}
 	}
@@ -1019,28 +1223,28 @@ func (m *Manager) healthMonitor(ctx context.Context, conn *Connection) {
 		case <-ticker.C:
 			body, err := probeHealthz(ctx, conn)
 			if err != nil {
-				slox.Warn(m.ctx, "health check failed", "context", conn.Name, "error", err)
+				slox.Warn(m.ctx, "health check failed", "context", conn.Name, "id", conn.ID, "error", err)
 				m.mu.Lock()
-				if c, ok := m.connections[conn.Name]; ok {
+				if c, ok := m.connections[conn.ID]; ok {
 					c.Status = StatusError
 				}
 				m.mu.Unlock()
-				m.emitStatus(conn.Name, StatusError)
+				m.emitStatus(conn.ID, conn.key, StatusError)
 			} else if strings.TrimSpace(string(body)) == "ok" {
 				m.mu.Lock()
-				if c, ok := m.connections[conn.Name]; ok && c.Status != StatusConnected {
+				if c, ok := m.connections[conn.ID]; ok && c.Status != StatusConnected {
 					c.Status = StatusConnected
 					m.mu.Unlock()
-					m.emitStatus(conn.Name, StatusConnected)
+					m.emitStatus(conn.ID, conn.key, StatusConnected)
 					// Connection recovered from an error — re-run discovery so
 					// CRDs (and any other resources) added or missed during the
 					// outage are picked up.
-					go m.emitDiscovery(ctx, conn.Name)
+					go m.emitDiscovery(ctx, conn.ID, conn.key)
 
 					m.mu.RLock()
-					recoveryHooks := append([]func(string){}, m.onRecovery...)
+					recoveryHooks := slices.Clone(m.onRecovery)
 					m.mu.RUnlock()
-					go m.runHooks(recoveryHooks, conn.Name)
+					go m.runHooks(recoveryHooks, conn.ID, conn.key)
 				} else {
 					m.mu.Unlock()
 				}
@@ -1049,20 +1253,31 @@ func (m *Manager) healthMonitor(ctx context.Context, conn *Connection) {
 	}
 }
 
-func (m *Manager) emitStatus(contextName string, status ConnectionStatus) {
-	if m.emitEvent != nil {
-		m.emitEvent(fmt.Sprintf("status:%s:connection", contextName), status.String())
-	}
-	slox.Info(m.ctx, "cluster status changed", "context", contextName, "status", status)
+func (m *Manager) emitStatus(id ContextID, key string, status ConnectionStatus) {
+	m.emitTopic(id, key, "status:%s:connection", status.String())
+	slox.Info(m.ctx, "cluster status changed", "id", id, "key", key, "status", status)
 }
 
-func (m *Manager) startHealthPoller(ctx context.Context, contextName string, conn *Connection) {
+// emitTopic publishes a per-context event under the context's id and, when it
+// differs, under its transitional key (contextKey), so that subscribers by
+// name and by id both receive it. topic has one %s for the context.
+func (m *Manager) emitTopic(id ContextID, key, topic string, payload any) {
+	if m.emitEvent == nil {
+		return
+	}
+	m.emitEvent(fmt.Sprintf(topic, id), payload)
+	if key != "" && key != string(id) {
+		m.emitEvent(fmt.Sprintf(topic, key), payload)
+	}
+}
+
+func (m *Manager) startHealthPoller(ctx context.Context, conn *Connection) {
 	check := func() {
 		// CheckHealth makes 5 sequential API calls; bound the whole batch so a
 		// dead socket surfaces as an error instead of wedging the poller.
 		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		m.emitEvent(fmt.Sprintf("cluster:%s:health", contextName), CheckHealth(hctx, conn))
+		m.emitTopic(conn.ID, conn.key, "cluster:%s:health", CheckHealth(hctx, conn))
 	}
 	check()
 
@@ -1078,14 +1293,14 @@ func (m *Manager) startHealthPoller(ctx context.Context, contextName string, con
 	}
 }
 
-func (m *Manager) fetchAndStorePermissions(ctx context.Context, contextName string, conn *Connection) {
+func (m *Manager) fetchAndStorePermissions(ctx context.Context, conn *Connection) {
 	perms := FetchPermissions(ctx, conn.Clientset)
 	m.mu.Lock()
-	if c, ok := m.connections[contextName]; ok {
+	if c, ok := m.connections[conn.ID]; ok {
 		c.Permissions = perms
 		c.permsFetched = true
 	}
 	m.mu.Unlock()
-	m.emitEvent(fmt.Sprintf("cluster:%s:permissions", contextName), perms)
-	m.infoChanged(contextName)
+	m.emitTopic(conn.ID, conn.key, "cluster:%s:permissions", perms)
+	m.infoChanged(conn.ID, conn.key)
 }

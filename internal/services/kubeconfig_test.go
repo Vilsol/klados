@@ -259,3 +259,34 @@ func TestImportKubeconfigContent_RejectsInvalid(t *testing.T) {
 		testza.AssertEqual(t, 0, countImportedPaths(c.KubeconfigPaths, importDir))
 	})
 }
+
+// Two files with the same context name: the RPC list keeps one per name while
+// the frontend keys by name, and removing the file whose context the name
+// does not resolve to leaves the name's settings alone.
+func TestSameNameInTwoFiles_ServiceLayer(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	dir := t.TempDir()
+	a := writeFile(t, dir, "a.yaml", importableKubeconfig("shared", "c", "https://a.invalid:6443"))
+	b := writeFile(t, dir, "b.yaml", importableKubeconfig("shared", "c", "https://b.invalid:6443"))
+	_, err := svc.AddKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	contexts, err := svc.AddKubeconfigPath(b)
+	testza.AssertNoError(t, err)
+
+	n := 0
+	for _, kc := range contexts {
+		if kc.Name == "shared" {
+			n++
+			testza.AssertEqual(t, a, kc.SourcePath)
+		}
+	}
+	testza.AssertEqual(t, 1, n)
+	testza.AssertLen(t, svc.manager().ListContexts(), 3)
+
+	seedContextState(t, svc, cfg, "shared")
+	_, err = svc.RemoveKubeconfigPath(b)
+	testza.AssertNoError(t, err)
+	prefs, sess := hasContextState(svc, cfg, "shared")
+	testza.AssertTrue(t, prefs)
+	testza.AssertTrue(t, sess)
+}

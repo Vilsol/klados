@@ -59,7 +59,15 @@ func (c *ClusterService) manager() *cluster.Manager {
 }
 
 func (c *ClusterService) ListContexts() []cluster.KubeContext {
-	return c.manager().ListContexts()
+	return c.listedContexts()
+}
+
+// listedContexts is what the RPCs list: one context per name while the
+// frontend keys contexts by name, so that a name it shows always leads to
+// the context it connects to. Transitional: the frontend task lists
+// manager().ListContexts().
+func (c *ClusterService) listedContexts() []cluster.KubeContext {
+	return c.manager().NameKeyedContexts()
 }
 
 func (c *ClusterService) Connect(contextName string) error {
@@ -201,7 +209,7 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	// A new file can make a borrowed cluster or user ambiguous; contexts
 	// using one are disconnected.
 	c.manager().ReloadKubeconfigs(paths)
-	return c.manager().ListContexts(), nil
+	return c.listedContexts(), nil
 }
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
@@ -347,7 +355,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}
 	}
 	if len(reconnect) > 0 {
-		contexts = c.manager().ListContexts()
+		contexts = c.listedContexts()
 	}
 
 	return contexts, nil
@@ -369,8 +377,10 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		}
 	}
 
+	// Settings and session state are keyed by name for now: only the
+	// contexts the names resolve to own them.
 	var owned []string
-	for _, kc := range c.manager().ListContexts() {
+	for _, kc := range c.listedContexts() {
 		if kc.SourcePath == path {
 			owned = append(owned, kc.Name)
 		}
@@ -391,10 +401,12 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	}
 
 	c.forgetContexts(path, owned)
+	// A removed file's contexts are not re-homed into another file.
+	c.manager().ForgetSource(path)
 	// Also disconnects contexts of other files that used a cluster or user
 	// from this one.
 	c.manager().ReloadKubeconfigs(paths)
-	return c.manager().ListContexts(), nil
+	return c.listedContexts(), nil
 }
 
 // forgetContexts drops what klados keeps about contexts that came from a

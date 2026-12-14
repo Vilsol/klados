@@ -65,14 +65,14 @@ func TestConnect_SameClusterAndUserNamesInTwoFiles_UsesOwnFile(t *testing.T) {
 
 // restConfigFor resolves a context exactly as dial does, without building
 // clients.
-func (m *Manager) restConfigFor(name string) (*rest.Config, error) {
+func (m *Manager) restConfigFor(ref string) (*rest.Config, error) {
 	m.mu.RLock()
-	e, ok := m.entries[name]
+	e := m.byID[m.resolveLocked(ref)]
 	m.mu.RUnlock()
-	if !ok {
+	if e == nil {
 		return nil, errors.New("context not found")
 	}
-	return e.restConfig(name)
+	return e.restConfig()
 }
 
 func contextByName(contexts []KubeContext, name string) *KubeContext {

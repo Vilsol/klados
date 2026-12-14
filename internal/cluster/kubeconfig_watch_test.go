@@ -52,7 +52,8 @@ contexts:
 
 	select {
 	case changed := <-changedCh:
-		testza.AssertEqual(t, []string{"ctx1"}, changed)
+		id, _ := m.Resolve("ctx1")
+		testza.AssertEqual(t, []string{string(id)}, changed)
 	case <-time.After(3 * time.Second):
 		t.Fatal("kubeconfig file change was not detected")
 	}

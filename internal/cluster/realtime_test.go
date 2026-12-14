@@ -151,7 +151,7 @@ func TestRealtimeInfoOnChange(t *testing.T) {
 	m, ri, _ := infoManager(t)
 	got := make(chan string, 10)
 	cancel := ri.OnChange(func(ctx string) { got <- ctx })
-	m.infoChanged("c")
+	m.infoChanged("c", "c")
 	select {
 	case ctx := <-got:
 		testza.AssertEqual(t, "c", ctx)
@@ -160,7 +160,7 @@ func TestRealtimeInfoOnChange(t *testing.T) {
 	}
 	cancel()
 	cancel()
-	m.infoChanged("c")
+	m.infoChanged("c", "c")
 	select {
 	case <-got:
 		t.Fatal("delivered after cancel")
@@ -186,7 +186,7 @@ func TestRealtimeConnector(t *testing.T) {
 	again, _ := c.API(key)
 	testza.AssertTrue(t, api == again, "APIs are cached per connection")
 
-	m.runHooks(m.onDisconnect, "c")
+	m.runHooks(m.onDisconnect, "c", "c")
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):

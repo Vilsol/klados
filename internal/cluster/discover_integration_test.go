@@ -100,10 +100,11 @@ func TestDiscoverResources_EmitsEnrichedPayload(t *testing.T) {
 	dyn := fakedyn.NewSimpleDynamicClientWithCustomListKinds(scheme, gvrMap, widgetCRD)
 
 	m := &Manager{
-		connections: map[string]*Connection{
+		connections: map[ContextID]*Connection{
 			"c": {
-				Discovery: disc,
-				Dynamic:   dyn,
+				KubeContext: KubeContext{ID: "c"},
+				Discovery:   disc,
+				Dynamic:     dyn,
 			},
 		},
 		emitEvent: func(string, any) {},
@@ -129,7 +130,7 @@ func TestDiscoverResources_EmitsEnrichedPayload(t *testing.T) {
 
 func TestHasScaleSubresource(t *testing.T) {
 	m := &Manager{
-		discoveredResources: map[string][]APIResource{
+		discoveredResources: map[ContextID][]APIResource{
 			"c": {
 				{GVR: "apps.v1.deployments", Subresources: ResourceSubresources{Scale: true}},
 				{GVR: "core.v1.pods", Subresources: ResourceSubresources{}},

@@ -23,24 +23,33 @@ func (c *Connection) CloseForTest() {
 	}
 }
 
-// SetConnectionForTest directly injects a Connection into the Manager for unit testing.
-func (m *Manager) SetConnectionForTest(contextName string, conn *Connection) {
+// SetConnectionForTest directly injects a Connection into the Manager for
+// unit testing, under the id contextRef resolves to.
+func (m *Manager) SetConnectionForTest(contextRef string, conn *Connection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.connections[contextName] = conn
+	id := m.resolveLocked(contextRef)
+	if conn.ID == "" {
+		conn.ID = id
+	}
+	if conn.key == "" {
+		conn.key = m.contextKeyLocked(id)
+	}
+	m.connections[id] = conn
 }
 
 // SetDiscoveredResourcesForTest pre-populates the discoveredResources map for
 // unit testing, as a discovery round that read every group would.
-func (m *Manager) SetDiscoveredResourcesForTest(contextName string, resources []APIResource) {
+func (m *Manager) SetDiscoveredResourcesForTest(contextRef string, resources []APIResource) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	id := m.resolveLocked(contextRef)
 	if m.discoveredResources == nil {
-		m.discoveredResources = map[string][]APIResource{}
+		m.discoveredResources = map[ContextID][]APIResource{}
 	}
-	m.discoveredResources[contextName] = resources
+	m.discoveredResources[id] = resources
 	if m.discoveryFailed == nil {
-		m.discoveryFailed = map[string]map[string]bool{}
+		m.discoveryFailed = map[ContextID]map[string]bool{}
 	}
-	m.discoveryFailed[contextName] = map[string]bool{}
+	m.discoveryFailed[id] = map[string]bool{}
 }

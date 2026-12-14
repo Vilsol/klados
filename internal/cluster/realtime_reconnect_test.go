@@ -209,7 +209,8 @@ func TestRealtimeSourceRelistsWhenTheConnectionIsReplaced(t *testing.T) {
 	// the reload reports it, and AppService.reconnectChangedContexts
 	// disconnects and connects it.
 	writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("kind", "default", api.serve("second"), "admin", "token-2"))
-	testza.AssertEqual(t, []string{"kind"}, m.ReloadKubeconfigs([]string{a}))
+	kind, _ := m.Resolve("kind")
+	testza.AssertEqual(t, []string{string(kind)}, m.ReloadKubeconfigs([]string{a}))
 	testza.AssertNoError(t, m.Disconnect("kind"))
 	sink.await(t, "disconnected", disconnected)
 	testza.AssertNoError(t, api.cluster.Delete(synthetic.GVRPods, 0))
@@ -233,7 +234,8 @@ func TestRealtimeSourceRelistsWhenTheConnectionIsReplaced(t *testing.T) {
 
 	// The health monitor's recovery hook relists too.
 	before, _ := api.counts("third")
-	m.runHooks(m.onRecovery, "kind")
+	kind, _ = m.Resolve("kind")
+	m.runHooks(m.onRecovery, kind, "kind")
 	sink.await(t, "a relist after a recovery", live(8, 4))
 	after, _ := api.counts("third")
 	testza.AssertTrue(t, after > before, "a recovery did not list again")

@@ -82,10 +82,10 @@ func TestCanMutate_WildcardVerb(t *testing.T) {
 // backed by the provided fake clientset.
 func managerWithFakeConn(client *fake.Clientset, contextName string) *Manager {
 	m := &Manager{
-		connections: map[string]*Connection{
-			contextName: {Clientset: client},
+		connections: map[ContextID]*Connection{
+			ContextID(contextName): {Clientset: client},
 		},
-		discoveredResources: map[string][]APIResource{},
+		discoveredResources: map[ContextID][]APIResource{},
 	}
 	return m
 }
