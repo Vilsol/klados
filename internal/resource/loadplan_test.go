@@ -112,8 +112,8 @@ func TestBuiltinLoadPlans(t *testing.T) {
 	}
 }
 
-// The old list engine reads descriptors as JSON; only the new optional
-// field is added, and only where a plan is declared.
+// The frontend reads descriptors as JSON; the optional field is added only
+// where a plan is declared.
 func TestLoadPlanSerialization(t *testing.T) {
 	pods := builtin(t, "core.v1.pods")
 	raw, err := json.Marshal(pods)
