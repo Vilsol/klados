@@ -528,3 +528,24 @@ func TestContextID_NameMovesToAnotherContextDisconnects(t *testing.T) {
 	_, ok := m.LookupContext(fromA)
 	testza.AssertTrue(t, ok, "the context itself stays, under its id")
 }
+
+// The id comes from the file of the context entry only: a borrowed user
+// whose file moves changes nothing about the id.
+func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
+	dir := t.TempDir()
+	ctxFile := writeKubeconfigFile(t, dir, "ctx.yaml", clusterOnlyContext("split", "c", "https://split.invalid:6443", "shared-user"))
+	users := writeKubeconfigFile(t, dir, "users.yaml", tokenKubeconfig("other", "o", "https://o.invalid:6443", "shared-user", "token-u"))
+	m := newIDManager(t, &memMemory{}, "", ctxFile, users)
+	id := onlyID(t, m, "split")
+	testza.AssertEqual(t, deriveContextID(canonicalSource(ctxFile), "split", 10), id)
+	cfg, err := m.restConfigFor(string(id))
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, cfg.BearerToken == "token-u", "the borrowed user is used")
+
+	moved := filepath.Join(dir, "users-moved.yaml")
+	testza.AssertNoError(t, os.Rename(users, moved))
+	m.ReloadKubeconfigs([]string{ctxFile, moved})
+	testza.AssertEqual(t, id, onlyID(t, m, "split"))
+	kc, _ := m.LookupContext(id)
+	testza.AssertEqual(t, moved, kc.UserSourcePath)
+}
