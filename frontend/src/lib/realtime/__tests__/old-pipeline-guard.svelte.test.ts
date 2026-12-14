@@ -2,7 +2,7 @@
 // pipeline: no watch:* topics, no StartWatch/StopWatch, no list RPCs, no
 // GetEvents. Every consumer is rendered (or, for UI plugin watches, called)
 // the way the app reaches it (pages through the route table), against a
-// scripted Session. The old list pipeline's modules stay deleted.
+// scripted Session. The old pipeline's modules and names stay deleted.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import type {Transport} from "@connectrpc/connect";
@@ -234,6 +234,13 @@ describe("the old list pipeline stays deleted", () => {
     "lib/stores/resource.svelte.ts",
     "lib/stores/selection.svelte.ts",
     "lib/utils/export.ts",
+    "lib/components/panels/EventsPanel.svelte",
+    "lib/components/panels/PodDiagnosisBanner.svelte",
+    "lib/components/panels/RelatedResourcesPanel.svelte",
+    "lib/components/panels/SecretPanel.svelte",
+    "lib/plugins/LegacyPluginCell.svelte",
+    "lib/stores/resourceCache.svelte.ts",
+    "lib/stores/experiments.svelte.ts",
   ];
   const sources = import.meta.glob<string>(["/src/**/*.{ts,svelte}", "!/src/gen/**", "!**/old-pipeline-guard.svelte.test.ts"], {
     query: "?raw",
@@ -254,5 +261,28 @@ describe("the old list pipeline stays deleted", () => {
       .filter(([, src]) => specifier.test(src))
       .map(([file]) => file);
     expect(naming).toEqual([]);
+  });
+
+  it.each([
+    "evalExpr",
+    "cel-js",
+    "legacyWatch",
+    "fallbackObjectStream",
+    "computeHealth",
+    "containerSquares",
+    "squareTooltip",
+    "newListEngine",
+    "contextualAutocomplete",
+  ])("nothing names %s", (symbol) => {
+    const word = new RegExp(`(^|[^\\w-])${symbol}($|[^\\w-])`);
+    const naming = Object.entries(sources)
+      .filter(([, src]) => word.test(src))
+      .map(([file]) => file);
+    expect(naming).toEqual([]);
+  });
+
+  it("does not depend on cel-js", async () => {
+    const pkg = (await import("../../../../package.json")).default as {dependencies?: Record<string, string>; devDependencies?: Record<string, string>};
+    expect({...pkg.dependencies, ...pkg.devDependencies}).not.toHaveProperty("cel-js");
   });
 });
