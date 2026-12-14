@@ -31,7 +31,6 @@ import {generateDescriptor} from "../generator";
 import {jsonPathToCEL, scaleReplicasPathToCEL} from "../jsonpath";
 import {descriptorRegistry} from "../index";
 import {columnId, ViewColumns} from "../../realtime/view-columns.svelte";
-import written from "../../../../../internal/resource/testdata/discovery_descriptors.json?raw";
 
 const FIXTURE = "../../../../../internal/resource/testdata/discovery_descriptors.json";
 
@@ -269,8 +268,8 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
 
 // Every JSONPath the two generators must translate alike (internal/resource/
 // jsonpath's tests compare the Go output, compile each expression in the
-// Projector and check its values on OBJECTS, the fixture's values, against
-// client-go's util/jsonpath, which is what kubectl get prints).
+// Projector and check its value on each of OBJECTS against client-go's
+// util/jsonpath, which is what kubectl get prints).
 const PATHS = [
   ...CASES.flatMap((c) => ((c.input.printerColumns ?? []) as {jsonPath?: string}[]).map((p) => p.jsonPath ?? "")),
   ".spec.replicas",
@@ -321,6 +320,9 @@ const PATHS = [
   ".spec.deep[0][0].v",
   ".spec.deep[*][*].v",
   ".spec.deep[-1][-1]",
+  ".status.items[-2].x",
+  ".spec.a[*].b[*].c",
+  ".spec.l[?(@.n<3)].m[?(@.k==\"v\")].x",
   ".summary.pass-count",
   ".summary.list[1]",
   ".it0.items[*].name",
@@ -399,20 +401,21 @@ const OBJECTS: Record<string, Record<string, unknown>> = {
     status: {conditions: [{type: "Ready"}], addresses: [], empty: [null]},
     summary: {list: ["only"]},
   },
+  nested: {
+    spec: {
+      a: [{b: [{c: [{d: [{e: "first"}]}]}, {c: [{d: [{e: "second"}]}]}]}, {b: [{c: [{d: [{e: "third"}]}]}]}],
+      l: [
+        {n: 5, m: [{k: "v", x: "too big"}]},
+        {n: 1, m: [{k: "w", x: "other key"}, {k: "v", x: "hit"}]},
+        {n: 2, m: [{k: "v", x: "later hit"}]},
+      ],
+    },
+    status: {items: [{x: "first"}, {x: "second"}, {x: "third"}]},
+  },
 };
 
-// The frontend evaluates no CEL, so each path's values are carried over from
-// the fixture; those of a new path come from the Go tests, which say what
-// kubectl prints for it.
-const writtenValues = new Map(
-  (JSON.parse(written) as {jsonPaths: {jsonPath: string; values: Record<string, unknown>}[]}).jsonPaths.map((t) => [t.jsonPath, t.values]),
-);
-
 function translations() {
-  return [...new Set(PATHS)].map((jsonPath) => {
-    const expr = jsonPathToCEL(jsonPath);
-    return {jsonPath, expr, values: expr ? (writtenValues.get(jsonPath) ?? {}) : {}};
-  });
+  return [...new Set(PATHS)].map((jsonPath) => ({jsonPath, expr: jsonPathToCEL(jsonPath)}));
 }
 
 const SCALE_PATHS = [".spec.replicas", ".spec.size", ".spec.shards[0].replicas", ".spec.replica-count", "spec.replicas", "", ".", "$.spec.replicas", ".spec.a\\b", ".spec..replicas"];
