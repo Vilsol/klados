@@ -12,3 +12,7 @@ columns:
   - name: "Age"
     expr: "metadata.creationTimestamp"
     renderType: "age"
+overviewFields:
+  - label: "Readiness"
+    expr: "plugins.nodeAnnotator.readinessSummary"
+    renderType: "badge"

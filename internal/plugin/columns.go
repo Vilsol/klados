@@ -52,9 +52,10 @@ func (e ListColumnEntry) Column() resource.Column {
 }
 
 // MergeDescriptor is the descriptor the realtime Projector uses for gvr: the
-// columns of an active plugin descriptor for gvr replace the built-in ones
-// (as the frontend merges them), and every active plugin list column for gvr
-// is appended. builtin may be nil. The result is a copy.
+// columns of an active plugin descriptor for gvr replace the built-in ones and
+// its overview fields follow the built-in ones (as the frontend merges them),
+// and every active plugin list column for gvr is appended. builtin may be nil.
+// The result is a copy.
 func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -76,6 +77,7 @@ func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *re
 				out = &c
 			} else {
 				out.Columns = d.Columns
+				out.OverviewFields = append(slices.Clone(out.OverviewFields), d.OverviewFields...)
 			}
 		}
 	}
