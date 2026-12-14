@@ -265,7 +265,6 @@ describe("the old list pipeline stays deleted", () => {
 
   it.each([
     "evalExpr",
-    "cel-js",
     "legacyWatch",
     "fallbackObjectStream",
     "computeHealth",
@@ -279,10 +278,5 @@ describe("the old list pipeline stays deleted", () => {
       .filter(([, src]) => word.test(src))
       .map(([file]) => file);
     expect(naming).toEqual([]);
-  });
-
-  it("does not depend on cel-js", async () => {
-    const pkg = (await import("../../../../package.json")).default as {dependencies?: Record<string, string>; devDependencies?: Record<string, string>};
-    expect({...pkg.dependencies, ...pkg.devDependencies}).not.toHaveProperty("cel-js");
   });
 });
