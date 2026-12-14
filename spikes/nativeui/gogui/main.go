@@ -59,6 +59,7 @@ type App struct {
 	// The first row the list built last frame: VirtualList decides what is
 	// visible while it lays out, after the view function has run.
 	first, seenMin int
+	page           int
 }
 
 func main() {
@@ -74,6 +75,30 @@ func main() {
 	defer eng.Close()
 
 	gui.SetTheme(gui.ThemeDark)
+	// Frames are counted where the backend presents them (patches/0002):
+	// build is the frame's view, layout and render-list build
+	// (WindowCfg.Timings), submit the GL draw and buffer swap after it. The
+	// view function itself can run twice for one presented frame.
+	gui.OnPresented = func(w *gui.Window, submit time.Duration) {
+		a := gui.State[App](w)
+		t := w.Timings()
+		end := time.Now()
+		built := end.Add(-submit)
+		a.meter.End(built.Add(-(t.ViewGen + t.LayoutArrange + t.RenderBuild)), built, end)
+		// The scroll test steps once per presented frame, as in the other
+		// spikes (a step per view call would move twice as far per frame).
+		if a.scroll.Step > 0 {
+			if pos := a.scroll.Next(a.rows.Total, a.page, a.tbl.Live()); pos >= 0 {
+				a.meter.Record(true)
+				w.ScrollToIndex(listID, pos)
+				a.first = pos
+			} else if a.scroll.Done {
+				a.scroll.Step = 0
+				a.meter.Record(false)
+				fmt.Fprintln(os.Stderr, a.meter.History().Summary("gogui", a.rows.WindowsPerSecond()))
+			}
+		}
+	}
 	core.Profile()
 	app := &App{eng: eng, meter: core.NewFrameMeter(), mode: core.ModeFromEnv()}
 	app.scroll.Step = app.mode.ScrollStep
@@ -155,11 +180,7 @@ func onEvent(e *gui.Event, w *gui.Window) {
 func mainView(w *gui.Window) gui.View {
 	app := gui.State[App](w)
 	app.now = time.Now()
-	t := w.Timings()
-	// go-gui reports the previous frame's view, layout and render-list
-	// build; the GL submit is not timed per frame, so submit stays 0.
-	app.meter.End(app.now.Add(-(t.ViewGen + t.LayoutArrange + t.RenderBuild)), app.now, app.now)
-	if app.mode.Stress || (app.scroll.Step > 0 && !app.scroll.Done) {
+	if app.mode.Stress || app.scroll.Step > 0 {
 		w.QueueCommand(func(w *gui.Window) { w.UpdateWindow() })
 	}
 	if !app.focused {
@@ -170,19 +191,11 @@ func mainView(w *gui.Window) gui.View {
 	ww, wh := w.WindowSize()
 	app.width, app.height = ww, wh
 	page := max((wh-100)/rowH, 1)
-	if app.seenMin < 1<<62 {
+	if app.seenMin < 1<<62 && !app.scroll.Active() {
 		app.first = app.seenMin
 	}
 	app.seenMin = 1 << 62
-	if pos := app.scroll.Next(app.rows.Total, page, app.tbl.Live()); pos >= 0 {
-		app.meter.Record(true)
-		w.ScrollToIndex(listID, pos)
-		app.first = pos
-	} else if app.scroll.Done && app.scroll.Step > 0 {
-		app.scroll.Step = 0
-		app.meter.Record(false)
-		fmt.Fprintln(os.Stderr, app.meter.History().Summary("gogui", app.rows.WindowsPerSecond()))
-	}
+	app.page = page
 	app.rows.Frame(app.first, page)
 	if fi := w.VirtualListFocusedIndex(listID); fi != app.lastFocus {
 		app.lastFocus = fi
