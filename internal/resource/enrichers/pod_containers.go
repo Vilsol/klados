@@ -11,10 +11,9 @@ import (
 
 // EnrichProjection writes status.containerSquares, the cell of the pod
 // Containers column: {terminating, containers: [{name, group, state,
-// restarts, message}]}. state is containerSquares() of
-// frontend/src/lib/kubernetes/containers.ts and message is squareTooltip()
-// without its name line and restart suffix (the renderer adds both),
-// computed once per pod change on the server instead of per render.
+// restarts, message}]}. message is the square's tooltip without its name line
+// and restart suffix (the renderer adds both), computed once per pod change
+// on the server instead of per render.
 func (e *PodEnricher) EnrichProjection(_ string, obj *unstructured.Unstructured) error {
 	status, ok := obj.Object["status"].(map[string]any)
 	if !ok {
@@ -63,7 +62,7 @@ type squareCtx struct {
 	runOnce         bool
 }
 
-// ContainerSquares is containerSquares() of the frontend for a pod object.
+// ContainerSquares is the Containers cell of a pod object.
 func ContainerSquares(pod map[string]any) SquaresResult {
 	meta, _ := pod["metadata"].(map[string]any)
 	spec, _ := pod["spec"].(map[string]any)
@@ -152,8 +151,8 @@ func squareState(cs map[string]any, ctx squareCtx) string {
 	return "unscheduled"
 }
 
-// squareMessage is squareTooltip() of the frontend from its second line on,
-// without the " · restarted ×N" suffix.
+// squareMessage is a square's tooltip from its second line on, without the
+// " · restarted ×N" suffix.
 func squareMessage(cs map[string]any, state string, nodeLost bool) string {
 	if nodeLost {
 		return "node unreachable"

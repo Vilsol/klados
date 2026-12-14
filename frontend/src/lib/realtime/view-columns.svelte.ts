@@ -1,7 +1,6 @@
 // Column state for a view list, keyed by stable column id (section 6.2):
-// show, hide, reorder, resize, pin, sort. Persisted through the same per-GVR
-// column prefs as the classic list; ids default to the column name, so the
-// stored prefs mean the same thing to both lists.
+// show, hide, reorder, resize, pin, sort. Persisted through the per-GVR
+// column prefs; ids default to the column name.
 
 import {
   DeleteColumnPrefs,

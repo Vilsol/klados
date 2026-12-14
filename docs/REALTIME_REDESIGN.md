@@ -1,6 +1,6 @@
 # Realtime list and watch redesign
 
-Status: accepted (section 18). Tasks 1 to 6 are implemented: the Session protocol is normative in `proto/klados/v1/realtime.proto` (section 7.8 lists where it departs from the sketch below), and the server runs the real engine behind it (section 19, "Task 6 as built").
+Status: accepted (section 18). Tasks 1 to 6 are implemented, and since stage D of `docs/DEFAULT_ENGINE_PLAN.md` (2026-12-14) this engine is the only list pipeline: the Session protocol is normative in `proto/klados/v1/realtime.proto` (section 7.8 lists where it departs from the sketch below), and the server runs the real engine behind it (section 19, "Task 6 as built").
 Date: 2026-11-29. Baseline: branch `audit/wave-3` (`c3758c4`, "Merge audit/phase-0: safety fixes and CI gate").
 
 This document replaces how klados gets Kubernetes objects from the cluster onto the screen and keeps them current. It is written for someone who has not read the audit in `docs/audit/` (which is gitignored). Section 1 restates the problem; everything after it is the proposal.
@@ -48,7 +48,7 @@ Words used throughout:
 
 ## 1. The problem
 
-### 1.1 How a list works today
+### 1.1 How a list worked before this design
 
 ```
 ResourceListPage
@@ -63,7 +63,7 @@ ResourceListPage
   ResourceList.svelte: filter, then evaluate the sort column's CEL per row, then TanStack Virtual
 ```
 
-Files: `internal/watcher/manager.go`, `internal/server/hub.go`, `internal/server/events_handler.go`, `frontend/src/lib/transport/wails-runtime.ts`, `frontend/src/lib/stores/resource.svelte.ts`, `frontend/src/lib/components/ResourceList.svelte`.
+Files at the time (the watcher, `ResourceStore` and `ResourceList.svelte` were deleted in stage D, 2026-12-14): `internal/watcher/manager.go`, `internal/server/hub.go`, `internal/server/events_handler.go`, `frontend/src/lib/transport/wails-runtime.ts`, `frontend/src/lib/stores/resource.svelte.ts`, `frontend/src/lib/components/ResourceList.svelte`.
 
 ### 1.2 Why updates arrive "sometimes, chaotically" and deleted pods linger
 
@@ -818,7 +818,14 @@ Export runs on the server, from the Store, for the current query. On desktop the
 
 ## 12. What gets deleted
 
-At the end of the migration:
+**Done (stage D of `docs/DEFAULT_ENGINE_PLAN.md`, 2026-12-14),** except what was deliberately kept:
+
+- `ListResourcesWithVersion` (the RPC and handler): the unary `ListResources` facade (plugin `ctx.k8s.list` and a few detail panels) is built on it. Its facade export is gone.
+- The Hub with its coalescing, `EventService.Subscribe` and the stream multiplexer in `wails-runtime.ts`: they carry the small UI topics until the optional stage C moves topics onto the Session. Nothing sends `watch:` topics any more.
+- `internal/helm/continuation.go`: the Helm list, history, diff, detail and owned-resources reads reassemble chunked release Secrets with it.
+- `DataTable` and `columnStore` (`lib/stores/columns.svelte.ts`): the detail panels, the port-forward page and the events page use them.
+
+The list as planned, at the end of the migration:
 
 - `internal/watcher/` entirely (`WatchManager`, grace timers, `VirtualWatchSource`, `SYNC_START`/`SYNC_END`, its go-deadlock mutex).
 - `ResourceService.StartWatch`, `StopWatch`, `ListResourcesWithVersion` RPCs and their handlers and facades; `GetEvents`.
@@ -844,6 +851,8 @@ Each step leaves the app working and can be merged on its own.
 6. **Plugins:** asynchronous executor for Wasm enrichers, namespaced output, plugin column `inputs` and `needsObject`, internal subscription API for Wasm `k8s.watch`, capped object stream for frontend plugins.
 7. **Topics onto the Session.** Re-implement `Events.On` over `SubscribeTopics`, restrict `Publish`, delete `EventService.Subscribe` and the stream multiplexer.
 8. **Delete the old path** (section 12) and the setting; update documentation.
+
+Status (2026-12-14): steps 1 to 6 and 8 are done. Step 7 is the optional stage C of `docs/DEFAULT_ENGINE_PLAN.md`, not started.
 
 Steps 3 and 4 can overlap once the contract from step 2 exists (see section 19).
 
@@ -964,6 +973,7 @@ These change the design; I have not assumed answers.
 - **The plan is `docs/DEFAULT_ENGINE_PLAN.md`, approved on 2026-12-02 with every recommendation accepted.** Questions 8, 9, 10 and 12 are thereby confirmed as built: exports contain the stored objects (Secret values blanked; the summary is to say how many Secrets are redacted); the Related tab starts bounded watches for the known child kinds; frontend plugin `ctx.k8s.watch` moves to the Session object stream (snapshot, 2,000 objects, stripped and partial objects, 16 streams per window; a documented breaking change); `klados serve` has no per-user identity until it has per-user credentials. Copy YAML and View YAML read the real object with `GetResource`.
 - **Data-loss bug found and fixed (2026-12-02):** on the new engine the YAML tab, View/Copy YAML and the overview's label editor worked on the cache's stripped copy, so saving (a full replace) wrote empty Secret values and binaryData and dropped last-applied; they now read `GetResource`, and `UpdateResource` refuses cached objects. Secrets edited this way with the setting on before the fix may have lost their values.
 - **Default flipped (2026-12-02, `DEFAULT_ENGINE_PLAN.md` task B1):** the new list engine is on unless `experimental.newListEngine` is `false` (absent or `true` means on; turning it on again removes the field), in the desktop app and `klados serve`; the old engine stays behind the Settings toggle for the owner's trial, and the "new list engine" badge is gone. This supersedes the "off by default" rollout assumption above.
+- **Stage D done (2026-12-14) at the owner's go:** the old list pipeline and the engine setting are deleted (`docs/DEFAULT_ENGINE_PLAN.md`); section 12 lists what was kept.
 
 1. **connect-go v2 and the dependency.** Migrating to connect-go v2 is required for any Connect bidi RPC over a WebSocket. Do you accept that? And do you prefer depending on `connect-bidi-web` pinned, or vendoring a fork into the repo from the start?
 2. **Plugin list columns.** May plugin column components switch from receiving the full `resource` to `{value, inputs, ref, ctx}` with an opt-in `needsObject` for visible rows? This breaks existing plugin columns.

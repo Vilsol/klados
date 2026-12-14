@@ -17,7 +17,7 @@ Technical architecture for a Kubernetes desktop IDE built on Go + Wails 3 + Svel
 | Code/YAML editor | CodeMirror 6 | No web workers (WebKitGTK safe), modular, immutable state, per-instance schema isolation |
 | Streaming transport | Go Fiber (WebSocket) | localhost WebSocket server for terminal I/O and log streaming — Wails events are too slow for binary/high-throughput data |
 | Request/response transport | Wails bindings | Wails bound methods for synchronous operations (list, get, apply, scale, etc.) |
-| Descriptor expressions | CEL (Common Expression Language) | Same language used in k8s itself, runs in both Go (cel-go) and JS (cel-js), eliminates logic duplication |
+| Descriptor expressions | CEL (Common Expression Language) | Same language used in k8s itself; evaluated only in Go (cel-go), so the frontend holds no expression logic |
 | K8s client approach | Dynamic client (unstructured) | One codepath for core resources and CRDs, extensible via descriptor registry |
 | Plugin runtime | Wasm (wazero) | Cross-platform, sandboxed, no CGO, any source language |
 | Plugin UI | Svelte components | Dynamically loaded bundles in defined UI slots |
@@ -56,7 +56,6 @@ Preferences stored at `$XDG_CONFIG_HOME/klados/config.json`. Schema cache stored
 | Terminal emulator | `xterm.js` + `@xterm/addon-webgl`, `@xterm/addon-fit`, `@xterm/addon-search`, `@xterm/addon-web-links`, `@xterm/addon-clipboard` |
 | Code/YAML editor | CodeMirror 6 + `@codemirror/lang-yaml`, `@codemirror/search`, `@codemirror/autocomplete`, `@codemirror/merge` |
 | Schema validation | `codemirror-json-schema` |
-| CEL expressions | `cel-js` |
 | Virtual scrolling | `@tanstack/svelte-virtual` |
 | Testing | Vitest + `@testing-library/svelte` |
 
@@ -89,15 +88,15 @@ Operations: List, Get, Create, Update, Patch, Delete.
 
 Returns `unstructured.Unstructured` objects. Type-specific logic lives in the **descriptor registry** (see below), not in this layer.
 
-### Layer 3 — Watch Manager
+### Layer 3 — Realtime List Engine
 
-Manages client-go informers for real-time resource updates.
+`internal/realtime` serves every list, the detail views and plugin watches (spec: docs/REALTIME_REDESIGN.md; contracts in `internal/realtime/api.go`).
 
-- **Metadata-only informers** for list views — reduced memory footprint, no full object caching
-- **Full object fetch** on demand for detail views
-- Informer lifecycle tied to frontend navigation — start on view mount, stop on unmount (with grace period for back-navigation)
-- Diffs pushed to frontend via Wails events, namespaced as `{clusterID}:{gvr}:{namespace}`
-- Reconnection state exposed to frontend for disconnect indicator
+- **Sources and Stores** — one shared Store per kind and scope, fed by list-and-watch Sources; a kind loads by its load plan (steps in full or as metadata only)
+- **Projector** — runs the built-in enrichers, then evaluates every column, overview field and action condition with cel-go, so each Record holds its cells; plugin enricher output reaches the cells as `plugins.<pluginKey>`
+- **Views** — sort, filter and facets over a Store's Records, computed on the server
+- **Session** — one per window, the `RealtimeService.Session` Connect bidi RPC carried over a WebSocket (`internal/realtime/transport`); it opens views, object watches (detail pages) and plugin object streams
+- Stores and Views outlive their last subscriber by a grace period, for back-navigation
 
 ### Layer 4 — Session Services
 
@@ -152,7 +151,7 @@ Thin service structs bound to Wails. These are the only layer the frontend calls
 | Service | Responsibilities |
 |---|---|
 | `ClusterService` | Connect, disconnect, list contexts, switch namespace, connection health |
-| `ResourceService` | List, get, create, update, delete for any GVR; start/stop watches |
+| `ResourceService` | List, get, create, update, delete for any GVR (live lists and watches ride the realtime Session, not this service) |
 | `LogService` | Start/stop log streams (returns WebSocket stream ID) |
 | `ExecService` | Open/close terminal sessions (returns WebSocket session ID) |
 | `PortForwardService` | Start/stop port-forwards, list active |
@@ -216,7 +215,7 @@ Svelte 5 runes for reactivity. Key stores:
 
 **ClusterStore** — active cluster, connection status, available contexts, active namespace, disconnect state.
 
-**ResourceStore** — generic reactive store bound to a watch channel. Components request a watch on mount; the store receives Wails events and updates reactively. Watch released on unmount.
+**Realtime stores** (`lib/realtime/`) — `ViewStore` holds the visible window of a server-side View (rows with their server-computed cells), `ObjectStore` a single watched object for the detail views. Both subscribe over the window's realtime Session on mount and release on unmount.
 
 **SessionStore** — active terminals (WebSocket connections), active log streams, active port-forwards.
 
@@ -224,7 +223,7 @@ Svelte 5 runes for reactivity. Key stores:
 
 The central abstraction for type-specific rendering. A registry mapping GVRs to descriptor definitions.
 
-Descriptors use **CEL (Common Expression Language)** for data extraction — the same expression language used in Kubernetes itself (ValidatingAdmissionPolicy, CRD validation rules). This eliminates logic duplication: both Go and JS evaluate the same expressions via `cel-go` and `cel-js` respectively.
+Descriptors use **CEL (Common Expression Language)** for data extraction — the same expression language used in Kubernetes itself (ValidatingAdmissionPolicy, CRD validation rules). Expressions are evaluated only in Go, by the realtime Projector with `cel-go`; the frontend receives the resulting cells and evaluates no CEL.
 
 The rendering pipeline has three stages:
 
@@ -272,12 +271,12 @@ App
 │   └── PortForwardList
 ├── TabBar (open resource tabs)
 └── ContentArea
-    ├── ResourceList (generic — takes GVR + descriptor, renders columns)
-    │   └── ResourceRow
-    ├── ResourceDetail (generic shell, descriptor defines panels)
+    ├── ViewListPage (generic — a server-side View of a GVR, renders its cells)
+    │   └── ViewList → ViewTable
+    ├── LiveResourceDetailPage → LiveResourceDetail → ResourceDetail (generic shell, descriptor defines panels)
     │   ├── OverviewPanel (type-specific computed fields)
     │   ├── YAMLEditor (CodeMirror 6)
-    │   ├── EventsPanel
+    │   ├── LiveEventsPanel
     │   ├── LogsPanel (xterm.js via WebSocket)
     │   └── TerminalPanel (xterm.js via WebSocket)
     └── MultiResourceView (workloads/networking/storage/config grouped)
@@ -330,12 +329,11 @@ No toasts or banners — the header is always visible and non-intrusive.
 All Wails events use a strict namespacing scheme to prevent cross-cluster leaks:
 
 ```
-watch:{clusterID}:{gvr}:{namespace}     — resource watch updates
 status:{clusterID}:connection            — connection state changes
 portforward:{clusterID}:{forwardID}      — port-forward state changes
 ```
 
-Terminal and log streams do NOT use Wails events — they go over Fiber WebSocket with session/stream IDs embedded in the URL path.
+Resource lists and watched objects do NOT use these events — they ride the realtime Session (see Layer 3). Terminal and log streams do NOT use Wails events either — they go over Fiber WebSocket with session/stream IDs embedded in the URL path.
 
 ---
 
@@ -369,9 +367,14 @@ klados/
 │   ├── resource/                    # Generic resource engine
 │   │   ├── engine.go
 │   │   └── descriptors.go           # Built-in resource descriptors
-│   ├── watcher/                     # Watch/informer lifecycle
-│   │   ├── manager.go
-│   │   └── metadata.go              # Metadata-only informer helpers
+│   ├── realtime/                    # Realtime list engine
+│   │   ├── api.go                   # Contracts between the parts
+│   │   ├── source/                  # List-and-watch Sources
+│   │   ├── store/                   # Stores per kind
+│   │   ├── projection/              # Projector: enrichers + cel-go cells
+│   │   ├── view/                    # Views: sort, filter, facets
+│   │   ├── session/                 # Session (Connect bidi RPC)
+│   │   └── transport/               # Session over WebSocket
 │   ├── logs/                        # Log streaming over WebSocket
 │   │   └── streamer.go
 │   ├── exec/                        # Terminal exec sessions over WebSocket
@@ -389,7 +392,7 @@ klados/
 │   │   ├── host_api.go             # wazero host functions
 │   │   ├── permissions.go          # Manifest permission enforcement
 │   │   ├── wasm_runtime.go         # wazero module lifecycle
-│   │   ├── enricher_adapter.go     # Plugin → resource.Enricher bridge
+│   │   ├── enrichment.go           # Wasm enrichers in the realtime projection
 │   │   ├── storage.go              # Per-plugin key-value store
 │   │   └── watcher.go              # fsnotify hot reload
 │   └── services/                    # Wails-bound service structs
@@ -407,7 +410,6 @@ klados/
 │   │   │   │   ├── Header.svelte
 │   │   │   │   ├── Sidebar.svelte
 │   │   │   │   ├── TabBar.svelte
-│   │   │   │   ├── ResourceList.svelte
 │   │   │   │   ├── ResourceDetail.svelte
 │   │   │   │   ├── Terminal.svelte
 │   │   │   │   ├── LogViewer.svelte
@@ -416,8 +418,12 @@ klados/
 │   │   │   │   └── ...
 │   │   │   ├── stores/              # Svelte stores
 │   │   │   │   ├── cluster.svelte.ts
-│   │   │   │   ├── resource.svelte.ts
 │   │   │   │   └── session.svelte.ts
+│   │   │   ├── realtime/            # Realtime Session client, view/object stores
+│   │   │   │   ├── client.ts
+│   │   │   │   ├── view-store.svelte.ts
+│   │   │   │   ├── object-store.svelte.ts
+│   │   │   │   └── components/      # ViewListPage, ViewEventStreamPage, detail/LiveResourceDetailPage, ...
 │   │   │   ├── registry/            # Resource descriptor registry
 │   │   │   │   ├── index.ts
 │   │   │   │   ├── pods.ts
@@ -433,8 +439,7 @@ klados/
 │   │   │       └── events.ts
 │   │   ├── routes/                  # Page components
 │   │   │   ├── ClusterChooser.svelte
-│   │   │   ├── ResourceListPage.svelte
-│   │   │   ├── ResourceDetailPage.svelte
+│   │   │   ├── routes.ts            # Lists and details route to lib/realtime/components
 │   │   │   └── ...
 │   │   └── App.svelte
 │   ├── package.json
@@ -476,7 +481,7 @@ The shortcut handler checks the current mode before dispatching. Shortcuts are d
 
 Clusters are connected **simultaneously**, not one-at-a-time. Each cluster maintains its own independent:
 - Connection state and health monitoring
-- Watch manager and informer set
+- Realtime Stores (list-and-watch per kind)
 - Auth token lifecycle
 - Namespace selection
 
@@ -594,7 +599,7 @@ UI shows forward status: **Active**, **Reconnecting...** (transport drop or pod 
 
 **Unit tests** — fast, no external dependencies:
 - Resource engine, enrichers, descriptor evaluation
-- Watch manager lifecycle logic
+- Realtime engine: Store, View and Session conformance suites (`internal/realtime/realtimetest`), Projector cells
 - Port-forward manager state machine
 - Auth token refresh logic
 - Use `k8s.io/client-go/dynamic/fake` for fake dynamic client
@@ -606,9 +611,8 @@ UI shows forward status: **Active**, **Reconnecting...** (transport drop or pod 
 
 ### Frontend (Vitest + Svelte testing library)
 
-- Component tests for ResourceList, ResourceDetail, Terminal, YAMLEditor
-- Store tests for ClusterStore, ResourceStore, SessionStore
-- CEL expression evaluation tests (via cel-js)
+- Component tests for ViewList, ResourceDetail, Terminal, YAMLEditor
+- Store tests for ClusterStore, ViewStore, ObjectStore, SessionStore
 - Mock Wails bindings and events
 
 ### No E2E initially

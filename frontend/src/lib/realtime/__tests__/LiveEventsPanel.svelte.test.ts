@@ -1,5 +1,5 @@
-// The rendering cases of the old EventsPanel test, on LiveEventsPanel: the
-// events come from a scripted field-selected view instead of GetEvents.
+// LiveEventsPanel's rendering cases: the events come from a scripted
+// field-selected view.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";

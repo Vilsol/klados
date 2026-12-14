@@ -17,9 +17,8 @@ var (
 	progressingConditions = map[string]bool{"Progressing": true, "Reconciling": true}
 )
 
-// health(status) is computeHealth() of frontend/src/lib/kubernetes/
-// conditions.ts as {level, reason}, or null where that says "unknown" (the
-// list shows no dot then).
+// health(status) is computeHealth() as {level, reason}, or null where that
+// says "unknown" (the list shows no dot then).
 func health(v ref.Val) ref.Val {
 	status, ok := v.Value().(map[string]any)
 	if !ok {

@@ -65,10 +65,6 @@ export function GetDescriptors() {
     return resource.getDescriptors({}).then((r) => fromJsonBytes(r.resultJson));
 }
 
-export function GetEvents(contextName, $namespace, uid) {
-    return resource.getEvents({ context: contextName, namespace: $namespace, uid }).then((r) => fromJsonBytes(r.resultJson));
-}
-
 // The object with klados' computed fields (enrichers, plugins) injected, for
 // display panels that evaluate CEL against them. Never edit or copy it.
 export function GetResource(contextName, gvr, $namespace, name) {
@@ -101,13 +97,6 @@ export function ListResources(contextName, gvr, $namespace) {
         .then((r) => fromJsonBytes(r.itemsJson) ?? []);
 }
 
-export function ListResourcesWithVersion(contextName, gvr, $namespace) {
-    return resource.listResourcesWithVersion({ context: contextName, gvr, namespace: $namespace }).then((r) => ({
-        items: fromJsonBytes(r.itemsJson) ?? [],
-        resourceVersion: r.resourceVersion,
-    }));
-}
-
 export function PauseRollout(contextName, $namespace, name) {
     return resource.pauseRollout({ context: contextName, namespace: $namespace, name }).then(() => undefined);
 }
@@ -130,14 +119,6 @@ export function ScaleResource(contextName, gvr, $namespace, name, replicas) {
     return resource.scaleResource({ context: contextName, gvr, namespace: $namespace, name, replicas }).then(() => undefined);
 }
 
-export function StartWatch(contextName, gvr, $namespace, resourceVersion) {
-    return resource.startWatch({ context: contextName, gvr, namespace: $namespace, resourceVersion }).then(() => undefined);
-}
-
-export function StopWatch(contextName, gvr, $namespace) {
-    return resource.stopWatch({ context: contextName, gvr, namespace: $namespace }).then(() => undefined);
-}
-
 export function SuspendCronJob(contextName, $namespace, name) {
     return resource.suspendCronJob({ context: contextName, namespace: $namespace, name }).then(() => undefined);
 }
@@ -158,4 +139,3 @@ function unavailable(name) {
 export const Engine = unavailable("ResourceService.Engine");
 export const EnricherRegistry = unavailable("ResourceService.EnricherRegistry");
 export const Registry = unavailable("ResourceService.Registry");
-export const WatchMgr = unavailable("ResourceService.WatchMgr");

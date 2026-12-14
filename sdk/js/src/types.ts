@@ -49,8 +49,9 @@ export interface EventsContext {
   subscribe(eventName: string, cb: (payload: unknown) => void): () => void
 }
 
-// KubernetesObject is an unstructured Kubernetes object. Enricher output of
-// plugins is under plugins.<pluginKey> (the plugin name in camelCase).
+// KubernetesObject is an unstructured Kubernetes object. Column and overview
+// expressions see enricher output under plugins.<pluginKey> (the plugin name
+// in camelCase); objects a plugin reads (k8s.list, get, watch) never carry it.
 export interface KubernetesObject {
   apiVersion?: string
   kind?: string

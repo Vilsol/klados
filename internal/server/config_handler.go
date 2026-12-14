@@ -48,10 +48,6 @@ func (h *ConfigHandler) GetCompactRows(ctx context.Context, req *kladosv1.EmptyR
 	return &kladosv1.ConfigBoolResponse{Value: h.svc.GetCompactRows()}, nil
 }
 
-func (h *ConfigHandler) SetNewListEngine(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, "the list engine setting is gone; the realtime engine is the only one")
-}
-
 func (h *ConfigHandler) SetRealtimeLoading(ctx context.Context, req *kladosv1.ConfigSetRealtimeLoadingRequest) (*kladosv1.EmptyResponse, error) {
 	var l config.LoadingConfig
 	if len(req.GetLoadingJson()) > 0 {
@@ -76,10 +72,6 @@ func checkLoading(l *config.LoadingConfig) error {
 
 func (h *ConfigHandler) SetCompactRows(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
 	return emptyResponse(h.svc.SetCompactRows(req.GetEnabled()))
-}
-
-func (h *ConfigHandler) SetContextualAutocomplete(ctx context.Context, req *kladosv1.ConfigSetBoolRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.SetContextualAutocomplete(req.GetEnabled()))
 }
 
 func (h *ConfigHandler) GetConfig(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {

@@ -1,8 +1,8 @@
-// Nothing that moved to the realtime Session may still reach the old
-// pipeline: no watch:* topics, no StartWatch/StopWatch, no list RPCs, no
-// GetEvents. Every consumer is rendered (or, for UI plugin watches, called)
-// the way the app reaches it (pages through the route table), against a
-// scripted Session. The old pipeline's modules and names stay deleted.
+// Nothing that moved to the realtime Session may reach the old pipeline's
+// last traces: no watch:* topics, no unary list RPC. Every consumer is
+// rendered (or, for UI plugin watches, called) the way the app reaches it
+// (pages through the route table), against a scripted Session. The old
+// pipeline's modules, names and facade exports stay deleted.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import type {Transport} from "@connectrpc/connect";
@@ -22,11 +22,7 @@ vi.mock("../transport", () => ({
 }));
 
 const old = vi.hoisted(() => ({
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
   ListResources: vi.fn().mockResolvedValue([]),
-  ListResourcesWithVersion: vi.fn().mockResolvedValue({items: [], resourceVersion: "1"}),
-  GetEvents: vi.fn().mockResolvedValue([]),
   ListNamespaces: vi.fn().mockResolvedValue([]),
   GetResource: vi.fn().mockResolvedValue(null),
   DeleteResource: vi.fn(),
@@ -129,7 +125,7 @@ function expectNoOldPipeline() {
   expect(watchTopics).toEqual([]);
 }
 
-describe("new list engine: no consumer reaches the old pipeline", () => {
+describe("no consumer reaches the old pipeline", () => {
   it("header namespaces", async () => {
     await clusterStore.setActiveContext("kind");
     await settle();
@@ -242,7 +238,7 @@ describe("the old list pipeline stays deleted", () => {
     "lib/stores/resourceCache.svelte.ts",
     "lib/stores/experiments.svelte.ts",
   ];
-  const sources = import.meta.glob<string>(["/src/**/*.{ts,svelte}", "!/src/gen/**", "!**/old-pipeline-guard.svelte.test.ts"], {
+  const sources = import.meta.glob<string>(["/src/**/*.{ts,svelte,js}", "!/src/gen/**", "!**/old-pipeline-guard.svelte.test.ts"], {
     query: "?raw",
     import: "default",
     eager: true,
@@ -272,6 +268,12 @@ describe("the old list pipeline stays deleted", () => {
     "squareTooltip",
     "newListEngine",
     "contextualAutocomplete",
+    "StartWatch",
+    "StopWatch",
+    "GetEvents",
+    "ListResourcesWithVersion",
+    "SetNewListEngine",
+    "SetContextualAutocomplete",
   ])("nothing names %s", (symbol) => {
     const word = new RegExp(`(^|[^\\w-])${symbol}($|[^\\w-])`);
     const naming = Object.entries(sources)

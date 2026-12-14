@@ -4,6 +4,8 @@
 
 **B1 done (2026-12-02):** the new list engine is the default. `experimental.newListEngine` is a `*bool`: absent or `true` loads as on, `false` as off. Settings stores off as `false` and on by removing the field (on is the default, so a config that turned it back on is the same as one that never touched it, and stage D has nothing to clean up); `GetConfig` always sends the resolved boolean, and the frontend also counts a missing field as on. The localStorage mirror is `"0"`/`"1"`, missing meaning on. The badge is gone from the list and event stream headers; the list roots carry `data-list-engine="realtime"` or `"classic"`, which the browser checks wait for. The fake cluster no longer forces the setting. The soak can start.
 
+**Stage D done (2026-12-14), at the owner's go:** D1 to D4 merged. The old list pipeline (watcher, `ResourceStore`, the old pages, client-side CEL and cel-js, the old-path `PluginEnricher`, the old Helm watch), the engine setting and the contextual autocomplete preference are deleted, with the RPCs `StartWatch`, `StopWatch`, `GetEvents`, `SetNewListEngine` and `SetContextualAutocomplete`. A config file that still has `experimental.newListEngine` or `contextualAutocomplete` loads and loses the field on the next save. Kept on purpose: the "Not worth doing now" list below. What remains is the optional stage C.
+
 Branch read: `audit/wave-15` at `fc41f21`. Everything below comes from reading the code at that commit; nothing was built or run. Where a claim is "by reading" and has not been reproduced, it says so. Section numbers (§) refer to `docs/REALTIME_REDESIGN.md`.
 
 Short version:

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The YAML tab on the new engine (drawer, detail page, bottom panel, pop-out).
+  // The YAML tab (drawer, detail page, bottom panel, pop-out).
   // It shows, edits, copies and saves the object read with GetResourceRaw,
   // never the cache's copy it is handed (Secret values and binaryData blanked,
   // last-applied dropped) nor GetResource's (klados' computed fields injected):

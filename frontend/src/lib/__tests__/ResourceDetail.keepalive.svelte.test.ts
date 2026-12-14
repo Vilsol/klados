@@ -3,11 +3,8 @@ import {render, screen, fireEvent} from "@testing-library/svelte";
 import type {DescriptorDef} from "$lib/registry/index";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  GetEvents: vi.fn().mockResolvedValue([]),
   GetResource: vi.fn().mockResolvedValue({}),
   ListResources: vi.fn().mockResolvedValue([]),
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
   UpdateResource: vi.fn().mockResolvedValue({}),
 }));
 

@@ -25,13 +25,13 @@ import (
 
 // The fixture is written from jsonpath.ts by
 // frontend/src/lib/registry/__tests__/generator.golden.test.ts: every path's
-// translation there, and its value under cel-js on each object.
+// translation there, and the objects to evaluate them on. Expected values
+// come from client-go's evaluator, never from the fixture.
 const goldenFile = "../testdata/discovery_descriptors.json"
 
 type translation struct {
-	JSONPath string         `json:"jsonPath"`
-	Expr     string         `json:"expr"`
-	Values   map[string]any `json:"values"`
+	JSONPath string `json:"jsonPath"`
+	Expr     string `json:"expr"`
 }
 
 type golden struct {
@@ -138,30 +138,6 @@ func cellValue(t *testing.T, c realtime.Cell) any {
 	return fmt.Sprintf("<cell kind %d>", c.Kind())
 }
 
-// Every translation compiles in the Projector, and cel-go computes on each
-// object exactly the value cel-js computed when the fixture was written.
-func TestEvaluatesLikeCelJS(t *testing.T) {
-	g, objects := load(t)
-	var exprs []string
-	for _, tr := range g.JSONPaths {
-		if tr.Expr != "" {
-			testza.AssertNoError(t, projection.CheckExpr(tr.Expr), tr.JSONPath)
-			exprs = append(exprs, tr.Expr)
-		}
-	}
-	for name, obj := range objects {
-		cells := evaluate(t, exprs, obj)
-		i := 0
-		for _, tr := range g.JSONPaths {
-			if tr.Expr == "" {
-				continue
-			}
-			testza.AssertEqual(t, tr.Values[name], cellValue(t, cells[i]), "%s on %s", tr.JSONPath, name)
-			i++
-		}
-	}
-}
-
 // kubectl is what kubectl get prints for jsonPath on obj: the API server's
 // table convertor (apiextensions-apiserver tableconvertor.go) parses
 // "{"+jsonPath+"}" with client-go's util/jsonpath, allowing missing keys, and
@@ -181,21 +157,27 @@ func kubectl(t *testing.T, jsonPath string, obj map[string]any) (any, error) {
 	return plain(t, results[0][0].Interface()), nil
 }
 
-// Every path the generators translate is one client-go parses, and its value
-// on each fixture object is what kubectl prints.
-func TestFixtureValuesMatchKubectl(t *testing.T) {
+// Every path the generators translate is one client-go parses and compiles
+// in the Projector, and its value on each fixture object is what kubectl
+// prints (nothing where kubectl fails).
+func TestEvaluatesLikeKubectl(t *testing.T) {
 	g, objects := load(t)
+	var paths, exprs []string
 	for _, tr := range g.JSONPaths {
-		if tr.Expr == "" {
-			continue
+		if tr.Expr != "" {
+			testza.AssertNoError(t, projection.CheckExpr(tr.Expr), tr.JSONPath)
+			paths = append(paths, tr.JSONPath)
+			exprs = append(exprs, tr.Expr)
 		}
-		for name, obj := range objects {
-			want, err := kubectl(t, tr.JSONPath, obj)
+	}
+	for name, obj := range objects {
+		cells := evaluate(t, exprs, obj)
+		for i, p := range paths {
+			want, err := kubectl(t, p, obj)
 			if err != nil {
-				testza.AssertEqual(t, "", tr.Values[name], "%s on %s: kubectl fails with %v", tr.JSONPath, name, err)
-				continue
+				want = ""
 			}
-			testza.AssertEqual(t, want, tr.Values[name], "%s on %s", tr.JSONPath, name)
+			testza.AssertEqual(t, want, cellValue(t, cells[i]), "%s on %s (kubectl error: %v)", p, name, err)
 		}
 	}
 }

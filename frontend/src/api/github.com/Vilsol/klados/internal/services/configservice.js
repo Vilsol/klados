@@ -35,14 +35,6 @@ export function SetCompactRows(compact) {
     return configSvc.setCompactRows({ enabled: compact }).then(() => undefined);
 }
 
-export function SetContextualAutocomplete(enabled) {
-    return configSvc.setContextualAutocomplete({ enabled }).then(() => undefined);
-}
-
-export function SetNewListEngine(enabled) {
-    return configSvc.setNewListEngine({ enabled }).then(() => undefined);
-}
-
 /**
  * Replaces realtime.loading: {metadataFirst?: boolean, fullSweep?: "always" | "onDemand" | "auto"};
  * a field left out takes the default.

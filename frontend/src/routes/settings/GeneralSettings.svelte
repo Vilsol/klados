@@ -175,7 +175,7 @@
       <span class="text-sm text-fg">Metadata first</span>
     </label>
     <p class="text-sm text-muted-foreground mt-1">
-      Lists of the new engine load names, labels and ages first, then the rest of each object. Rows appear sooner on large clusters. Each cluster can override this.
+      Lists load names, labels and ages first, then the rest of each object. Rows appear sooner on large clusters. Each cluster can override this.
     </p>
     <div role="radiogroup" aria-label="Full sweep" class="space-y-2 mt-3">
       <span class="block text-sm text-fg">Full sweep after metadata</span>

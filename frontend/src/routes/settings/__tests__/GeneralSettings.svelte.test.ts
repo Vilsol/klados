@@ -24,7 +24,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   SetStartupBehavior: vi.fn(),
   SetTerminalWebGL: vi.fn(),
   SetVolumeBrowser: vi.fn(),
-  SetNewListEngine: vi.fn().mockResolvedValue(undefined),
   SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
 }));
 

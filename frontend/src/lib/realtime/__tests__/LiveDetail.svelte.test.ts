@@ -10,11 +10,7 @@ import {ScriptedView} from "./scripted-view";
 
 const old = vi.hoisted(() => ({
   GetResource: vi.fn(),
-  GetEvents: vi.fn(),
-  StartWatch: vi.fn(),
-  StopWatch: vi.fn(),
   ListResources: vi.fn(),
-  ListResourcesWithVersion: vi.fn(),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => old);
@@ -93,7 +89,7 @@ function watchId(session: FakeSession): number {
 const restart = () => screen.getByRole("button", {name: "Restart"});
 
 function expectNoOldPipeline() {
-  for (const fn of [old.GetEvents, old.StartWatch, old.StopWatch, old.ListResources, old.ListResourcesWithVersion]) {
+  for (const fn of [old.ListResources]) {
     expect(fn).not.toHaveBeenCalled();
   }
   const topics = vi.mocked(Events.On).mock.calls.map((c) => String(c[0]));

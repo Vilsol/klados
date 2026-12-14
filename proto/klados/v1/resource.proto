@@ -23,11 +23,8 @@ service ResourceService {
   rpc GetResourceRaw(GetResourceRequest) returns (JsonResponse);
   // UpdateResource answering with the stored object, without enrichment.
   rpc UpdateResourceRaw(MutateResourceRequest) returns (JsonResponse);
-  rpc StartWatch(StartWatchRequest) returns (EmptyResponse);
-  rpc StopWatch(StopWatchRequest) returns (EmptyResponse);
   rpc ListAPIResources(ContextRequest) returns (JsonResponse);
   rpc GetDescriptors(EmptyRequest) returns (JsonResponse);
-  rpc GetEvents(GetEventsRequest) returns (JsonResponse);
   rpc ScaleResource(ScaleResourceRequest) returns (EmptyResponse);
   rpc ExpandPVC(ExpandPVCRequest) returns (EmptyResponse);
   rpc RestartResource(ResourceRefRequest) returns (EmptyResponse);
@@ -101,25 +98,6 @@ message MutateResourceRequest {
   string namespace = 3;
   // JSON-encoded unstructured object.
   bytes object_json = 4;
-}
-
-message StartWatchRequest {
-  string context = 1;
-  string gvr = 2;
-  string namespace = 3;
-  string resource_version = 4;
-}
-
-message StopWatchRequest {
-  string context = 1;
-  string gvr = 2;
-  string namespace = 3;
-}
-
-message GetEventsRequest {
-  string context = 1;
-  string namespace = 2;
-  string uid = 3;
 }
 
 message ScaleResourceRequest {
