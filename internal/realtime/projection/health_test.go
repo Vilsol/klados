@@ -14,7 +14,6 @@ func conds(pairs ...string) []any {
 	return out
 }
 
-// Mirrors computeHealth in frontend/src/lib/kubernetes/conditions.ts.
 func TestComputeHealth(t *testing.T) {
 	cases := []struct {
 		status        map[string]any

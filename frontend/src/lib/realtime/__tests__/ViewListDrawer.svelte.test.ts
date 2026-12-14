@@ -1,4 +1,4 @@
-// The drawer of the new list engine opens on the click with what the row
+// The list's drawer opens on the click with what the row
 // knew, swaps to the live detail when the object watch delivers the object,
 // and never shows an object that is not the current selection.
 

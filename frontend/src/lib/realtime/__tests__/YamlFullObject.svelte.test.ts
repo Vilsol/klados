@@ -1,4 +1,4 @@
-// Every YAML view, edit and copy on the new engine works on the object read
+// Every YAML view, edit and copy works on the object read
 // with GetResourceRaw, never on the cache's copy: the cache blanks Secret values
 // and ConfigMap binaryData and drops last-applied-configuration, and a save
 // is a full replace (PUT), so an edit of the cached copy would write the
@@ -263,7 +263,7 @@ async function rightClickMenu(container: HTMLElement, uid: string, item: string)
   await fireEvent.click(screen.getByRole("menuitem", {name: item}));
 }
 
-describe("YAML on the new engine edits the object read from the API server", () => {
+describe("YAML edits the object read from the API server", () => {
   it("drawer: editing a label of a Secret keeps its values and last-applied", async () => {
     api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, container} = await mountSecretList();
@@ -484,7 +484,7 @@ describe("the YAML tab works on the stored object only", () => {
   });
 });
 
-describe("a conflict on the new engine", () => {
+describe("a YAML save conflict", () => {
   it("says what changed, keeps the user's text, and saves again against the new resourceVersion", async () => {
     api.GetResourceRaw.mockResolvedValue(realSecret());
     const {session, container} = await openDetailPage("core.v1.secrets", "creds", cachedSecret());

@@ -253,7 +253,7 @@ describe("PortForwardPage", () => {
     expect(cellText(row, "Remote Port")).toBe("80");
   });
 
-  it("renders the status as a badge toned like the old list", async () => {
+  it("renders the status as a toned badge", async () => {
     await renderRows([saved("a"), saved("b"), saved("c", {enabled: false})], [live("a", "active"), live("b", "failed")]);
     expect(screen.getByText("Active").className).toContain("text-accent");
     expect(screen.getByText("Failed").className).toContain("text-destructive");

@@ -125,7 +125,7 @@ function expectNoOldPipeline() {
   expect(watchTopics).toEqual([]);
 }
 
-describe("new list engine: no consumer reaches the old pipeline", () => {
+describe("no consumer reaches the old pipeline", () => {
   it("header namespaces", async () => {
     await clusterStore.setActiveContext("kind");
     await settle();

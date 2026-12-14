@@ -15,12 +15,11 @@
 // path over the limits below, has no translation (""), so its column is left
 // out: the input is never passed through as text.
 //
-// The CEL is evaluated by cel-go (the realtime Projector) and cel-js (the old
-// list) alike, so it uses only what both support: has() on identifier
-// selections only, `in` for other keys, size(), exists/filter, ternaries and
-// right-nested && (cel-js evaluates every operand of a flat && chain once the
-// first is true). It is total over missing fields, nulls and short lists: the
-// first match, or null.
+// The CEL, evaluated by cel-go in the realtime Projector, is the same text
+// frontend/src/lib/registry/jsonpath.ts emits (the shared fixture pins both)
+// and keeps to a small subset: has() on identifier selections only, `in` for
+// other keys, size(), exists/filter, ternaries and right-nested &&. It is
+// total over missing fields, nulls and short lists: the first match, or null.
 package jsonpath
 
 import (
@@ -352,8 +351,8 @@ func parseLiteral(cs []rune) (string, any) {
 	return "", nil
 }
 
-// lit is a CEL string literal both cel-go and cel-js read as s (cel-js does
-// not unescape).
+// lit is a CEL string literal of s; a string that would need an escape has
+// no translation.
 func lit(s string) string {
 	for _, r := range s {
 		if r == '\\' || r < 0x20 || (r >= 0x7f && r <= 0x9f) {

@@ -262,8 +262,8 @@ export class Descriptor {
         if (/** @type {any} */(false)) {
             /**
              * IsVirtual marks a descriptor as backed by a VirtualBackend rather than
-             * the dynamic Kubernetes client. Engine and WatchManager dispatch to a
-             * registered virtual source when this is true.
+             * the dynamic Kubernetes client. The Engine dispatches to a registered
+             * virtual backend when this is true.
              * @member
              * @type {boolean | undefined}
              */
