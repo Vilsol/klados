@@ -251,3 +251,23 @@ description = "Run the go-gui spike against the fake cluster"
 depends = ["spike:gogui:build"]
 dir = "spikes/nativeui/gogui"
 run = 'nix develop "path:$PWD/..#gogui" -c ../../../bin/klados-spike-gogui --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
+
+[tasks."spike:qt:build"]
+description = "Build the Qt 6 spike into bin/klados-spike-qt (cgo, miqt; the first build compiles the Qt bindings, minutes)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/qt"
+run = 'nix develop "path:$PWD/..#qt" -c go build -o ../../../bin/klados-spike-qt .'
+
+[tasks."spike:qt"]
+description = "Run the Qt 6 spike against the fake cluster"
+depends = ["spike:qt:build"]
+dir = "spikes/nativeui/qt"
+run = '''
+#!/usr/bin/env bash
+nix develop "path:$PWD/..#qt" -c ../../../bin/klados-spike-qt --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "klados-spike-qt exited with status $rc. If it printed a Wayland protocol error (Error 71, wp_linux_drm_syncobj), run it again with __NV_DISABLE_EXPLICIT_SYNC=1; QT_QPA_PLATFORM=xcb takes Wayland out of the picture." >&2
+fi
+exit "$rc"
+'''

@@ -86,4 +86,8 @@ x key Escape
 sleep 1
 shot 8-escape-pane-closed
 
+x windowsize "$wid" 1300 800
+sleep 3
+shot 9-resized-1300x800
+
 kill -0 "$spike" 2>/dev/null && echo "spike still running" || { echo "spike exited early"; cat "$out/$name-run.log"; }
