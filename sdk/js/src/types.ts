@@ -49,16 +49,16 @@ export interface EventsContext {
   subscribe(eventName: string, cb: (payload: unknown) => void): () => void
 }
 
-// KubernetesObject is an unstructured Kubernetes object. Column and overview
-// expressions see enricher output under plugins.<pluginKey> (the plugin name
-// in camelCase); objects a plugin reads (k8s.list, get, watch) never carry it.
+// KubernetesObject is an unstructured Kubernetes object. It never carries
+// enricher output: only the server's column and overview expressions see it,
+// as plugins.<pluginKey> (the plugin name in camelCase), and a list column
+// component receives their results as value and inputs.
 export interface KubernetesObject {
   apiVersion?: string
   kind?: string
   metadata?: ObjectMeta
   spec?: Record<string, unknown>
   status?: Record<string, unknown>
-  plugins?: Record<string, unknown>
   [key: string]: unknown
 }
 
@@ -93,7 +93,8 @@ export interface ObjectRef {
 
 // ListColumnProps are the props of a list column component (manifest
 // extensions.listColumns). value is the column's expr evaluated on the
-// server, inputs its declared inputs; object is only set for columns that
+// server, inputs its declared inputs (the only place a component sees enricher
+// output, read by those expressions as plugins.<pluginKey>); object is only set for columns that
 // declare needsObject, and only for visible rows.
 export interface ListColumnProps<V = unknown, I extends Record<string, unknown> = Record<string, unknown>> {
   value: V | undefined

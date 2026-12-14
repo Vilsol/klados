@@ -627,7 +627,7 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
 3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase).
 4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.
-5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. No object handed to a plugin carries `plugins.<key>` (see "Where the output is visible" under Enrichers).
+5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. No object handed to a plugin carries `plugins.<key>` (see "Where the output is visible" under Enrichers), and `KubernetesObject` in `@klados/plugin-sdk` (`sdk/js`) no longer has a `plugins` field: code reading `object.plugins` now gets `unknown` from the index signature.
 
 `examples/plugin-node-annotator` was migrated this way.
 
