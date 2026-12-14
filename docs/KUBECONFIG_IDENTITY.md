@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: proposal, not implemented. Owner decisions are listed at the end.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Not implemented yet. Scheduled after stage D of `docs/DEFAULT_ENGINE_PLAN.md`, because it changes the same routes, stores and settings that stage D removes old copies of.
 
 ## Where things stand
 
