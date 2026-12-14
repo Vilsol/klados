@@ -89,6 +89,9 @@ type def struct {
 	ev      *evaluator
 	// The cell belongs to a plugin's column.
 	plugin bool
+	// The column's expression comes from a printer column's JSONPath
+	// (resource.Column.FromJSONPath).
+	jsonPath bool
 }
 
 // renderPlugin is plugin.RenderPlugin, the render type of plugin columns.
@@ -261,7 +264,7 @@ func (p *Projector) rebuildLocked(gvr string, e *gvrEntry) (changed, reproject b
 		}
 		ev := d.ev
 		if ev == nil {
-			if old := reuse[d.id]; old != nil && old.expr == d.expr && old.kind == d.kind && old.pluginColumn == d.plugin {
+			if old := reuse[d.id]; old != nil && old.expr == d.expr && old.kind == d.kind && old.pluginColumn == d.plugin && old.jsonPath == d.jsonPath {
 				ev = old
 			} else {
 				ev = p.compileDef(gvr, *d)
@@ -292,7 +295,7 @@ func aliasMap(defs []def) map[string]string {
 
 func sameDefs(a, b []def) bool {
 	return slices.EqualFunc(a, b, func(x, y def) bool {
-		return x.id == y.id && x.expr == y.expr && x.kind == y.kind && x.aliasOf == y.aliasOf && x.plugin == y.plugin
+		return x.id == y.id && x.expr == y.expr && x.kind == y.kind && x.aliasOf == y.aliasOf && x.plugin == y.plugin && x.jsonPath == y.jsonPath
 	})
 }
 
@@ -303,6 +306,7 @@ func (p *Projector) compileDef(gvr string, d def) *evaluator {
 		ev = broken(gvr, d.id, d.expr)
 	}
 	ev.pluginColumn = d.plugin
+	ev.jsonPath = d.jsonPath
 	return ev
 }
 
@@ -336,7 +340,7 @@ func (p *Projector) definitions(gvr string, e *gvrEntry) []def {
 	for _, c := range cols {
 		id := c.ColumnID()
 		plugin := c.RenderType == renderPlugin
-		if realtime.IsDerivedCellID(id) || !add(def{id: id, expr: c.Expr, kind: kindFor(c.RenderType), plugin: plugin}) {
+		if realtime.IsDerivedCellID(id) || !add(def{id: id, expr: c.Expr, kind: kindFor(c.RenderType), plugin: plugin, jsonPath: c.FromJSONPath}) {
 			p.logs.once(fmt.Sprintf("dup|%s|%s", gvr, id), "column skipped: duplicate or reserved id", "gvr", gvr, "id", id)
 			continue
 		}

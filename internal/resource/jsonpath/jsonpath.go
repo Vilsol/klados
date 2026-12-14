@@ -20,6 +20,21 @@
 // and keeps to a small subset: has() on identifier selections only, `in` for
 // other keys, size(), exists/filter, ternaries and right-nested &&. It is
 // total over missing fields, nulls and short lists: the first match, or null.
+// A value of the wrong type (a list or scalar where a field is read, a map or
+// scalar where an index, wildcard or filter is) makes cel-go fail; the
+// Projector shows such a column (resource.Column.FromJSONPath) as empty, as
+// kubectl prints nothing, and keeps the error cell for the cost limit only.
+//
+// Where kubectl prints something else:
+//   - After a wildcard or filter, an element of the wrong type for the next
+//     field (a list or scalar) empties the cell; kubectl skips the element
+//     and prints the next match.
+//   - A filter whose operand and literal differ in type compares them as CEL
+//     does: == and != hold or fail for that element alone, and an integer
+//     orders against a float; kubectl fails the whole path and prints
+//     nothing.
+//   - .* over a map or a string empties the cell; kubectl iterates the map's
+//     values and the string's bytes.
 package jsonpath
 
 import (

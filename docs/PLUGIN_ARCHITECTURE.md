@@ -293,9 +293,11 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 | Wasm `k8s.list` / `k8s.get` results | the raw API object (no enrichers run; see "No re-entry") |
 | `ctx.k8s.watch` events | the stored object, no `plugins` field (see `ctx.k8s.watch` below) |
 
+A detail tab or overview-field component therefore cannot read its plugin's output for the object it shows: the plugin context has no call that returns cells. To show the value next to the object, declare an overview field in the plugin's descriptor (`expr: plugins.<pluginKey>.<field>`), as `examples/plugin-node-annotator` does; a component that needs the value itself recomputes it from the object.
+
 ### Descriptor Registration
 
-Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR.
+Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR and its overview fields are **added** after the built-in ones (on the server, which computes them, and in the frontend, which lists them).
 
 **`loadPlan`** (docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
 
@@ -625,7 +627,7 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
 3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase).
 4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.
-5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. No object handed to a plugin carries `plugins.<key>` (see "Where the output is visible" under Enrichers).
+5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. No object handed to a plugin carries `plugins.<key>` (see "Where the output is visible" under Enrichers), and `KubernetesObject` in `@klados/plugin-sdk` (`sdk/js`) no longer has a `plugins` field: code reading `object.plugins` now gets `unknown` from the index signature.
 
 `examples/plugin-node-annotator` was migrated this way.
 
@@ -647,7 +649,7 @@ An old copy in a directory not named after its manifest (`plugins/plugin-cert-ma
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it, a list column with an input, a detail tab, a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, a list column with an input, a detail tab, a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

@@ -1,9 +1,7 @@
 <script lang="ts">
   let { resource }: { resource: Record<string, any> } = $props()
 
-  const count = $derived<number>(
-    resource?.plugins?.nodeAnnotator?.taintCount ?? resource?.spec?.taints?.length ?? 0
-  )
+  const count = $derived<number>(resource?.spec?.taints?.length ?? 0)
 </script>
 
 <span

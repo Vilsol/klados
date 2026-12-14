@@ -3,6 +3,7 @@ package plugin_test
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	reg := plugin.NewRegistry(t.Context())
 	testza.AssertNoError(t, reg.Register(p, descReg))
 
-	builtin, _ := descReg.Get("core.v1.nodes")
+	i := slices.IndexFunc(resource.BuiltinDescriptors(), func(d *resource.Descriptor) bool { return d.GVR() == "core.v1.nodes" })
+	builtin := resource.BuiltinDescriptors()[i]
 	merged := reg.MergeDescriptor("core.v1.nodes", builtin)
 	var ids []string
 	for _, c := range merged.Columns {
@@ -37,6 +39,10 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	col := merged.Columns[3]
 	testza.AssertEqual(t, "plugins.nodeAnnotator.taintCount", col.Expr)
 	testza.AssertEqual(t, map[string]string{"readiness": "plugins.nodeAnnotator.readinessSummary"}, col.Inputs)
+	// The plugin descriptor's overview field joins the built-in ones, so the
+	// drawer shows the enricher output for the open node.
+	testza.AssertEqual(t, len(builtin.OverviewFields)+1, len(merged.OverviewFields))
+	testza.AssertEqual(t, resource.OverviewField{Label: "Readiness", Expr: "plugins.nodeAnnotator.readinessSummary", RenderType: resource.RenderBadge}, merged.OverviewFields[len(merged.OverviewFields)-1])
 
 	storage, err := plugin.NewPluginStorage(p.Manifest.Name)
 	testza.AssertNoError(t, err)
@@ -58,12 +64,18 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	// The list column evaluates against the namespaced output with the real
 	// Projector, as on the realtime path.
 	proj := projection.New(t.Context(), projection.Options{Descriptor: func(string) *resource.Descriptor { return merged }})
+	release, err := proj.Require("core.v1.nodes", []string{"overview:Readiness"})
+	testza.AssertNoError(t, err)
+	defer release()
 	cols := proj.Columns("core.v1.nodes")
 	node.Object[plugin.PluginsField] = map[string]any{"nodeAnnotator": map[string]any{"taintCount": int64(1), "readinessSummary": got["readinessSummary"]}}
 	cells := proj.Project("test", "core.v1.nodes", cols, node, nil)
-	i, _ := cols.Index("node-annotator/taints")
+	i, _ = cols.Index("node-annotator/taints")
 	testza.AssertEqual(t, int64(1), cells[i].Int())
 	i, _ = cols.Index("Status")
+	testza.AssertEqual(t, "NotReady:KubeletDown", cells[i].Str())
+	i, ok := cols.Index("overview:Readiness")
+	testza.AssertTrue(t, ok)
 	testza.AssertEqual(t, "NotReady:KubeletDown", cells[i].Str())
 
 	// Events reach the guest (the example logs them); the command runs.
