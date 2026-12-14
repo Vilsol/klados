@@ -11,8 +11,6 @@ import (
 	"github.com/Vilsol/klados/internal/resource/enrichers"
 )
 
-// The cases mirror containerSquares in frontend/src/lib/__tests__/containers.test.ts.
-
 func running(name string, ready bool, extra map[string]any) map[string]any {
 	m := map[string]any{"name": name, "ready": ready, "restartCount": int64(0), "state": map[string]any{"running": map[string]any{"startedAt": "2026-07-28T14:03:11Z"}}}
 	maps.Copy(m, extra)
@@ -146,8 +144,7 @@ func TestContainerSquaresFields(t *testing.T) {
 	testza.AssertEqual(t, []any{int64(3), int64(0), int64(3), nil}, []any{restarted[0].Restarts, restarted[1].Restarts, restarted[2].Restarts, restarted[3].Restarts})
 }
 
-// The cases mirror squareTooltip in containers.test.ts; message is the
-// tooltip without the name line and the restart suffix.
+// message is the tooltip without the name line and the restart suffix.
 func TestContainerSquaresMessages(t *testing.T) {
 	one := func(spec, status map[string]any) string { return squares(pod(spec, status, nil))[0].Message }
 	cases := []struct{ name, got, want string }{

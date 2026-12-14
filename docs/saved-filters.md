@@ -1,6 +1,6 @@
 # Saved Filters — Implementation Reference
 
-How saved filters are stored, resolved, and accessed. Use this when wiring them into `ResourceListPage` / `ResourceList`.
+How saved filters are stored, resolved, and accessed. Use this when wiring them into `ViewListPage` / `ViewList` (`frontend/src/lib/realtime/components/`).
 
 ## Data Model
 
@@ -88,7 +88,7 @@ interface SavedFilter {
 - The active cluster context changes (via `$effect` in `App.svelte`)
 - Any config write occurs (via `config:updated` Wails event subscription)
 
-## Integration into ResourceList (TODO)
+## Integration into ViewList (TODO)
 
 The intended UX is a dropdown in the resource list toolbar that lets the user pick a saved filter. When selected, it should apply the filter's fields to the existing filter state:
 

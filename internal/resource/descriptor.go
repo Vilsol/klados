@@ -79,8 +79,8 @@ type Descriptor struct {
 	Actions        []Action        `json:"actions,omitempty"`
 	ClusterScoped  bool            `json:"clusterScoped,omitempty"`
 	// IsVirtual marks a descriptor as backed by a VirtualBackend rather than
-	// the dynamic Kubernetes client. Engine and WatchManager dispatch to a
-	// registered virtual source when this is true.
+	// the dynamic Kubernetes client. The Engine dispatches to a registered
+	// virtual backend when this is true.
 	IsVirtual bool `json:"isVirtual,omitempty"`
 	// GroupLabel is a synthetic sidebar group label (e.g. "Helm"). Optional.
 	GroupLabel string `json:"groupLabel,omitempty"`
@@ -95,8 +95,8 @@ type Descriptor struct {
 	// frontend under its own lock.
 	Available bool `json:"available"`
 	// LoadPlan is how the realtime engine loads the kind (section 22.3);
-	// nil loads it in one full sweep. The old list engine ignores it, and a
-	// plugin's loadPlan counts only for a GVR without a built-in descriptor.
+	// nil loads it in one full sweep. A plugin's loadPlan counts only for a
+	// GVR without a built-in descriptor.
 	LoadPlan *LoadPlanSpec `json:"loadPlan,omitempty"`
 }
 

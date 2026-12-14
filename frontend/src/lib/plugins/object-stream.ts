@@ -1,24 +1,14 @@
-// Object streams for frontend plugins (ctx.k8s.watch with the new list engine
-// on): an initial snapshot, then changes. They ride the window's realtime
-// Session (realtimeObjectStream) when it offers Welcome.features
-// "object_stream"; otherwise the fallback builds the same stream from
-// ListResourcesWithVersion and the legacy watch:{ctx}:{gvr}:{ns} topic.
+// Object streams for frontend plugins (ctx.k8s.watch): an initial snapshot,
+// then changes, over the window's realtime Session (WatchObjects). The server
+// checks the plugin's permission and caps the objects a watch may hold
+// (plugin.ObjectStreamLimit).
 
-import {Events} from "@wailsio/runtime";
-import {ListResourcesWithVersion, StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {getLogger} from "$lib/logger";
 import type {RealtimeClient} from "$lib/realtime/client";
 import {realtimeClient} from "$lib/realtime/index";
 import {type ObjectEvent, ObjectEvent_Type, ObjectFidelity} from "../../gen/klados/v1/realtime_pb";
 
 const log = getLogger("plugins");
-
-/**
- * How the fallback plugin watch behaves: a watch over more objects than
- * maxObjects fails instead of delivering them. On the Session the server
- * applies the same cap (plugin.ObjectStreamLimit).
- */
-export const PLUGIN_WATCH_OPTIONS = {maxObjects: 2000, initialSnapshot: true};
 
 export type ObjectStreamEventType = "SNAPSHOT_BEGIN" | "ADDED" | "MODIFIED" | "DELETED" | "SNAPSHOT_END";
 
@@ -39,113 +29,6 @@ export interface ObjectStreamParams {
 export interface ObjectStreamTransport {
   watch(params: ObjectStreamParams, onEvent: (event: ObjectStreamEvent) => void, onError: (err: Error) => void): () => void;
 }
-
-const DELTA_TYPES = new Set<string>(["ADDED", "MODIFIED", "DELETED"]);
-
-function uidOf(object: unknown): string | undefined {
-  const uid = (object as {metadata?: {uid?: unknown}} | undefined)?.metadata?.uid;
-  return typeof uid === "string" && uid ? uid : undefined;
-}
-
-function capError(gvr: string, count: number): Error {
-  return new Error(`watch over ${gvr} holds ${count} objects, more than the ${PLUGIN_WATCH_OPTIONS.maxObjects} a plugin watch may hold`);
-}
-
-export const fallbackObjectStream: ObjectStreamTransport = {
-  watch({context, gvr, namespace}, onEvent, onError) {
-    const {maxObjects, initialSnapshot} = PLUGIN_WATCH_OPTIONS;
-    let closed = false;
-    let started = false;
-    let live = !initialSnapshot;
-    const buffered: ObjectStreamEvent[] = [];
-    const uids = new Set<string>();
-
-    const stop = () => {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      unsub();
-      if (started) {
-        StopWatch(context, gvr, namespace).catch((e: unknown) => log.warn("StopWatch failed", {gvr, error: String(e)}));
-      }
-    };
-    const fail = (err: Error) => {
-      if (!closed) {
-        stop();
-        onError(err);
-      }
-    };
-    const deliver = (event: ObjectStreamEvent) => {
-      if (closed) {
-        return;
-      }
-      const uid = uidOf(event.object);
-      if (uid) {
-        if (event.type === "DELETED") {
-          uids.delete(uid);
-        } else {
-          uids.add(uid);
-        }
-      }
-      if (uids.size > maxObjects) {
-        fail(capError(gvr, uids.size));
-        return;
-      }
-      onEvent(event);
-    };
-    const startWatch = (resourceVersion: string) => {
-      started = true;
-      StartWatch(context, gvr, namespace, resourceVersion).catch((e: unknown) => fail(new Error(`watching ${gvr} failed: ${String(e)}`)));
-    };
-
-    // Subscribe before listing so changes during the list are kept, then replayed after the snapshot.
-    const unsub = Events.On(`watch:${context}:${gvr}:${namespace}`, (wailsEvent: unknown) => {
-      const data = (wailsEvent as {data?: {type?: string; object?: unknown}} | undefined)?.data;
-      if (closed || !data?.type || !DELTA_TYPES.has(data.type)) {
-        return;
-      }
-      const event = {type: data.type as ObjectStreamEventType, object: data.object};
-      if (live) {
-        deliver(event);
-      } else {
-        buffered.push(event);
-      }
-    });
-
-    if (!initialSnapshot) {
-      startWatch("");
-      return stop;
-    }
-
-    ListResourcesWithVersion(context, gvr, namespace).then(
-      ({items, resourceVersion}: {items: unknown[]; resourceVersion: string}) => {
-        if (closed) {
-          return;
-        }
-        if (items.length > maxObjects) {
-          fail(capError(gvr, items.length));
-          return;
-        }
-        startWatch(resourceVersion ?? "");
-        onEvent({type: "SNAPSHOT_BEGIN"});
-        for (const object of items) {
-          deliver({type: "ADDED", object});
-        }
-        if (closed) {
-          return;
-        }
-        onEvent({type: "SNAPSHOT_END"});
-        live = true;
-        for (const event of buffered.splice(0)) {
-          deliver(event);
-        }
-      },
-      (e: unknown) => fail(new Error(`listing ${gvr} failed: ${String(e)}`)),
-    );
-    return stop;
-  },
-};
 
 const EVENT_TYPES: Partial<Record<ObjectEvent_Type, ObjectStreamEventType>> = {
   [ObjectEvent_Type.ADDED]: "ADDED",
@@ -212,9 +95,9 @@ export function realtimeObjectStream(client: RealtimeClient): ObjectStreamTransp
 }
 
 /**
- * Picks each watch's transport from the window's Session: realtimeObjectStream
- * when the Session offers "object_stream", else the fallback. A watch started
- * before the first Welcome waits for it.
+ * Plugin watches over the window's Session. A watch started before the first
+ * Welcome waits for it; a Session without "object_stream" refuses the watch,
+ * which reaches the plugin as an error.
  */
 export function sessionObjectStream(getClient: () => RealtimeClient): ObjectStreamTransport {
   return {
@@ -225,7 +108,7 @@ export function sessionObjectStream(getClient: () => RealtimeClient): ObjectStre
       let closed = false;
       const begin = () => {
         if (!closed) {
-          stop = (client.hasFeature("object_stream") ? realtimeObjectStream(client) : fallbackObjectStream).watch(params, onEvent, onError);
+          stop = realtimeObjectStream(client).watch(params, onEvent, onError);
         }
       };
       if (client.state === "live") {

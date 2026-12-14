@@ -100,7 +100,7 @@ type ClusterRealtimeConfig struct {
 }
 
 // LoadingConfig is realtime.loading, and clusters.<context>.realtime.loading
-// (docs/REALTIME_REDESIGN.md, section 22.9): how the new list engine loads
+// (docs/REALTIME_REDESIGN.md, section 22.9): how the list engine loads
 // kinds. Unset fields inherit the global value (per cluster) or take the
 // default; values are never mutated in place, a change replaces them.
 type LoadingConfig struct {
@@ -232,12 +232,6 @@ type UserColumn struct {
 	Inputs     map[string]string `json:"inputs,omitempty"`
 }
 
-type ExperimentalConfig struct {
-	// NewListEngine moves resource lists onto the realtime Session. Absent
-	// means on (the default); only an explicit false turns it off.
-	NewListEngine *bool `json:"newListEngine,omitempty"`
-}
-
 const (
 	DefaultCacheBudgetBytes int64 = 1 << 30
 	DefaultGraceSeconds           = 120
@@ -269,51 +263,28 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 	return out
 }
 
-func (c *Config) NewListEngine() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.newListEngineLocked()
-}
-
-func (c *Config) newListEngineLocked() bool {
-	return c.Experimental.NewListEngine == nil || *c.Experimental.NewListEngine
-}
-
-// SetNewListEngine stores off as false and on by removing the field, so a
-// config that turned it back on is the same as one that never touched it.
-func (c *Config) SetNewListEngine(on bool) error {
-	return c.Update(func(cfg *Config) {
-		cfg.Experimental.NewListEngine = nil
-		if !on {
-			cfg.Experimental.NewListEngine = new(false)
-		}
-	})
-}
-
 type Config struct {
-	Theme                  string                        `json:"theme"`
-	KubeconfigPaths        []string                      `json:"kubeconfigPaths"`
-	TerminalWebGL          bool                          `json:"terminalWebGL"`
-	DisabledPlugins        []string                      `json:"disabledPlugins,omitempty"`
-	InsecureRegistries     []string                      `json:"insecureRegistries,omitempty"`
-	InsecureSkipTLSVerify  bool                          `json:"insecureSkipTLSVerify,omitempty"`
-	Metrics                map[string]*MetricsConfig     `json:"metrics,omitempty"`
-	ColumnPrefs            map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
-	CompactRows            bool                          `json:"compactRows,omitempty"`
-	ReadOnly               bool                          `json:"readOnly,omitempty"`
-	PortForwards           map[string][]SavedPortForward `json:"portForwards,omitempty"`
-	Clusters               map[string]*ClusterPrefs      `json:"clusters,omitempty"`
-	Keybindings            map[string]string             `json:"keybindings,omitempty"`
-	SavedFilters           map[string][]SavedFilter      `json:"savedFilters,omitempty"`
-	StartupBehavior        string                        `json:"startupBehavior,omitempty"`
-	StartupCluster         string                        `json:"startupCluster,omitempty"`
-	AccentColor            string                        `json:"accentColor,omitempty"`
-	FontSize               int                           `json:"fontSize,omitempty"`
-	ContextualAutocomplete *bool                         `json:"contextualAutocomplete,omitempty"`
-	VolumeBrowser          VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
-	ContainerStateColors   *ContainerStateColors         `json:"containerStateColors,omitempty"`
-	Realtime               RealtimeConfig                `json:"realtime,omitzero"`
-	Experimental           ExperimentalConfig            `json:"experimental,omitzero"`
+	Theme                 string                        `json:"theme"`
+	KubeconfigPaths       []string                      `json:"kubeconfigPaths"`
+	TerminalWebGL         bool                          `json:"terminalWebGL"`
+	DisabledPlugins       []string                      `json:"disabledPlugins,omitempty"`
+	InsecureRegistries    []string                      `json:"insecureRegistries,omitempty"`
+	InsecureSkipTLSVerify bool                          `json:"insecureSkipTLSVerify,omitempty"`
+	Metrics               map[string]*MetricsConfig     `json:"metrics,omitempty"`
+	ColumnPrefs           map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
+	CompactRows           bool                          `json:"compactRows,omitempty"`
+	ReadOnly              bool                          `json:"readOnly,omitempty"`
+	PortForwards          map[string][]SavedPortForward `json:"portForwards,omitempty"`
+	Clusters              map[string]*ClusterPrefs      `json:"clusters,omitempty"`
+	Keybindings           map[string]string             `json:"keybindings,omitempty"`
+	SavedFilters          map[string][]SavedFilter      `json:"savedFilters,omitempty"`
+	StartupBehavior       string                        `json:"startupBehavior,omitempty"`
+	StartupCluster        string                        `json:"startupCluster,omitempty"`
+	AccentColor           string                        `json:"accentColor,omitempty"`
+	FontSize              int                           `json:"fontSize,omitempty"`
+	VolumeBrowser         VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
+	ContainerStateColors  *ContainerStateColors         `json:"containerStateColors,omitempty"`
+	Realtime              RealtimeConfig                `json:"realtime,omitzero"`
 
 	mu   deadlock.Mutex
 	path string
@@ -417,14 +388,12 @@ func (c *Config) Read(fn func(*Config)) {
 }
 
 // Snapshot is a deep copy of a Config for readers. It has none of Config's
-// methods, so it can never be saved over the real file. Defaults that the
-// file leaves out are filled in, so readers never mistake absent for off.
+// methods, so it can never be saved over the real file.
 type Snapshot Config
 
 func (c *Config) Snapshot() (*Snapshot, error) {
 	c.mu.Lock()
 	data, err := json.Marshal(c)
-	newListEngine := c.newListEngineLocked()
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -433,6 +402,5 @@ func (c *Config) Snapshot() (*Snapshot, error) {
 	if err := json.Unmarshal(data, snap); err != nil {
 		return nil, err
 	}
-	snap.Experimental.NewListEngine = new(newListEngine)
 	return snap, nil
 }

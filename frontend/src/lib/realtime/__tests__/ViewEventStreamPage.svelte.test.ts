@@ -8,11 +8,7 @@ import {ScriptedView} from "./scripted-view";
 
 const old = vi.hoisted(() => ({
   GetResource: vi.fn(),
-  GetEvents: vi.fn(),
-  StartWatch: vi.fn(),
-  StopWatch: vi.fn(),
   ListResources: vi.fn(),
-  ListResourcesWithVersion: vi.fn(),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => old);
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
@@ -31,8 +27,8 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   },
 }));
 
-// jsdom has no layout, so the virtualizer renders every row (as in the old
-// EventStreamPage test), following count changes.
+// jsdom has no layout, so the virtualizer renders every row, following count
+// changes.
 vi.mock("@tanstack/svelte-virtual", () => ({
   createVirtualizer: ({count: initialCount}: {count: number}) => {
     let count = initialCount;
@@ -121,8 +117,7 @@ describe("ViewEventStreamPage", () => {
     await fireEvent.click(screen.getByRole("button", {name: "Normal"}));
     await session.waitFor("updateView");
     expect(session.of("updateView")[0]?.query?.filter?.cel).toBe("type == 'Warning'");
-    expect(old.ListResourcesWithVersion).not.toHaveBeenCalled();
-    expect(old.StartWatch).not.toHaveBeenCalled();
+    expect(old.ListResources).not.toHaveBeenCalled();
   });
 
   it("groups identical reason and object rows when Group is on", async () => {

@@ -3,21 +3,12 @@
   import {X, ChevronDown, ChevronUp, PanelTopOpen, ScrollText, TerminalSquare, Layers, FileCode} from "lucide-svelte";
   import {Events} from "@wailsio/runtime";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
-  import LogsPanel from "./panels/LogsPanel.svelte";
-  import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
-  import {experiments} from "$lib/stores/experiments.svelte";
-  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
-  import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
+  import {confirmDiscardEdits} from "@klados/ui";
   import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
-  import {notificationStore} from "$lib/stores/notification.svelte.js";
-import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
-  import {isConflict} from "$lib/transport/errors";
-  import {exportText} from "$lib/utils/download.js";
   import {getLogger} from "$lib/logger";
 
   const log = getLogger("panels");
@@ -180,7 +171,7 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
       <div class="flex-1 overflow-hidden relative" bind:this={contentEl}>
         {#each visibleTabs as tab (tab.id)}
           <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
-            {#if (tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending') && experiments.newListEngine}
+            {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
               <LivePodPanel
                 panel={tab.kind === 'logs' ? 'logs' : 'terminal'}
                 tabId={tab.id}
@@ -192,42 +183,10 @@ import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
                 name={tab.name}
                 initialContainer={tab.container ?? ''}
               />
-            {:else if tab.kind === 'logs'}
-              <LogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} initialContainer={tab.container ?? ''} />
-            {:else if tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
-              <TerminalPanel
-                tabId={tab.id}
-                tabKind={tab.kind}
-                managedId={tab.managedId}
-                obj={tab.obj}
-                ctxName={tab.ctxName}
-                namespace={tab.namespace}
-                name={tab.name}
-              />
             {:else if tab.kind === 'aggregate-logs'}
               <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} />
-            {:else if tab.kind === 'yaml' && experiments.newListEngine}
-              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} />
             {:else if tab.kind === 'yaml'}
-              <YAMLEditor
-                obj={tab.obj}
-                ctxName={tab.ctxName}
-                gvr={tab.gvr}
-                namespace={tab.namespace}
-                name={tab.name}
-                kind={tab.resourceKind}
-                onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
-                onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
-                isConflict={isConflict}
-                onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
-                onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
-                onExport={exportText}
-                onNotify={(msg: string, type: 'info' | 'success' | 'error') => {
-                  if (type === 'success') { notificationStore.success(msg); }
-                  else if (type === 'error') { notificationStore.error(unwrapError(msg)); }
-                  else { notificationStore.push(msg, type); }
-                }}
-              />
+              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} />
             {/if}
           </div>
         {/each}

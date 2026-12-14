@@ -255,7 +255,7 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 | `k8s.get` | `{context?, gvr, namespace, name}` → `{object}` | some resource permission has `get` |
 | `k8s.create` / `k8s.update` | `{gvr, namespace, object}` → `{object}` | `create` / `update` |
 | `k8s.delete` | `{gvr, namespace, name}` | `delete` |
-| `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` (needs the realtime list engine) |
+| `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` |
 | `k8s.unwatch` | `{watchId}` | `watch` |
 | `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
 | `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
@@ -280,28 +280,24 @@ A plugin enricher computes a **small value per object**, which the host stores a
 
 A plugin receives objects only for the GVRs in `extensions.enrichers.gvrs` it holds the **`get` permission** for; the others are refused at load and shown as a warning on the plugin.
 
-**Realtime list engine** (docs/REALTIME_REDESIGN.md, section 6.5). Enrichers never run on the ingest path. A Record is committed with its built-in cells; each change queues the object's key on the plugin's executor (latest wins: an object that changes ten times while queued is enriched once). The executor reads the stored bytes when it picks the key up, calls `plugin_enrich`, keeps the output by UID and resourceVersion, and announces outputs in batches through `Projector.OnReproject`; the Stores then recompute those Records, with the outputs bound to the CEL variable `plugins`. Until a plugin has run for an object its cells are `PENDING`; while it is degraded they are `UNAVAILABLE`; when it failed for that object they are `ERROR`. A slow or crashing plugin delays only its own cells.
+**Where they run** (docs/REALTIME_REDESIGN.md, section 6.5). Plugin enrichers run only in the realtime projection (`internal/plugin/enrichment.go`), never on the ingest path and never for the unary RPCs. A Record is committed with its built-in cells; each change queues the object's key on the plugin's executor (latest wins: an object that changes ten times while queued is enriched once). The executor reads the stored bytes when it picks the key up, calls `plugin_enrich`, keeps the output by UID and resourceVersion, and announces outputs in batches through `Projector.OnReproject`; the Stores then recompute those Records, with the outputs bound to the CEL variable `plugins`. Until a plugin has run for an object its cells are `PENDING`; while it is degraded they are `UNAVAILABLE`; when it failed for that object they are `ERROR`. A slow or crashing plugin delays only its own cells.
 
 Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 12-core machine): about 0.2 ms per call for a tiny object and **1.1 to 1.2 ms per call for a 5 KB pod**, almost all of it the guest's own JSON decoding; a backfill of **100,000 pods takes about 107 s** for one plugin, while the built-in cells are visible after 0.4 s. Keep enricher output small and the work per object cheap.
 
-**Old list path** (the default until the new list engine is switched on). The list and watch RPCs still run enrichers inline per object. The plugin enricher goes through the same executor (one background call per object version, shared by concurrent callers): a looping guest is stopped at its deadline and degrades the plugin (after which it is skipped), and output is cached by UID and resourceVersion so a relist does not call the guest again. The output is written into the object as `plugins.<pluginKey>`, the same place as on the new path, so the same column expressions work on both (the old path's CEL binds `plugins` next to `metadata`, `spec`, `status` and `type`). A response never waits on one plugin for more than `OldPathBudget` (100 ms) in total: objects wait for the executor while that allowance lasts (it refills at a tenth of real time), then go out with the plugin's cells blank. An idle plugin answers a 5 KB pod in about 1.2 ms, so a list of up to about 80 pods normally gets every cell inline. When a result arrives after its object went out, and that version is still the newest seen, the object is enriched again by the whole chain and sent as a `MODIFIED` event on `watch:{ctx}:{gvr}:` and `watch:{ctx}:{gvr}:{ns}`, so the list fills the cells in. Measured with the SDK-built test guest: a 100-pod list during a looping command took 115 ms (it was 9.7 s with a 600 ms wait per object).
+**Where the output is visible.** Plugin output appears only as cells: list columns and overview fields whose expressions read `plugins.<pluginKey>`, computed by the Projector. No object handed to a plugin or to the UI carries a `plugins` field:
 
-**Where the output is visible.** Plugin output is meant to be seen as cells: list columns and overview fields whose expressions read `plugins.<pluginKey>`. Do not build UI on finding it inside objects. What holds today:
-
-| Object | New list engine | Old list path (setting off) |
-|---|---|---|
-| List cells and overview-field expressions | yes (Projector) | yes (merged into the object) |
-| `resource` given to plugin detail tabs and overview-field components, the drawer, the detail page | no `plugins` field (realtime objects never hold plugin output) | `plugins.<pluginKey>` (the object comes from `GetResource`) |
-| `ctx.k8s.list` / `ctx.k8s.get` results | `plugins.<pluginKey>` (the unary RPCs still run `PluginEnricher`) | `plugins.<pluginKey>` |
-| `ctx.k8s.watch` events, list exports | no `plugins` field | `plugins.<pluginKey>` (enriched watch events and webview copies) |
-
-When the old path is deleted, `PluginEnricher` and `OldPathBudget` go with it (docs/DEFAULT_ENGINE_PLAN.md, decision 9), and no object handed to a plugin carries `plugins` any more: cells are the only place plugin output appears.
+| Object | Contents |
+|---|---|
+| `resource` given to plugin detail tabs and overview-field components, the drawer, the detail page | the object from the realtime Session, no `plugins` field |
+| `ctx.k8s.list` / `ctx.k8s.get` results (unary `ListResources`/`GetResource`) | the object with the built-in enrichers' computed fields, no `plugins` field |
+| Wasm `k8s.list` / `k8s.get` results | the raw API object (no enrichers run; see "No re-entry") |
+| `ctx.k8s.watch` events | the stored object, no `plugins` field (see `ctx.k8s.watch` below) |
 
 ### Descriptor Registration
 
-Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, on both list paths.
+Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR.
 
-**`loadPlan`** (realtime engine only; docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
+**`loadPlan`** (docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
 
 ```yaml
 loadPlan:
@@ -375,8 +371,7 @@ interface PluginContext {
     k8s?: {
         list(gvr: string, ns?: string): Promise<KubernetesObject[]>;
         get(gvr: string, ns: string, name: string): Promise<KubernetesObject>;
-        // new list engine off: raw {type, object} watch events from now, no cap;
-        // on: SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then
+        // SNAPSHOT_BEGIN, ADDED per existing object, SNAPSHOT_END, then
         // changes over the realtime Session, stripped objects, failing above
         // 2,000 objects (use a list column instead); see below
         watch(gvr: string, ns: string, cb: (ev: WatchEvent) => void, onError?: (err: Error) => void): () => void;
@@ -402,9 +397,7 @@ interface PluginContext {
 
 #### `ctx.k8s.watch`
 
-With `experimental.newListEngine` off, `ctx.k8s.watch` is unchanged from before the realtime engine: the callback gets each `watch:{ctx}:{gvr}:{ns}` payload as is, starting from now, with no snapshot and no cap.
-
-With the setting on, the watch is an object stream on the window's realtime Session (`WatchObjects`, `Welcome.features` "object_stream"; `realtimeObjectStream` in `frontend/src/lib/plugins/object-stream.ts`, served by `internal/plugin/objectstream.go`). A watch started before the Session's first Welcome waits for it.
+The watch is an object stream on the window's realtime Session (`WatchObjects`, `Welcome.features` "object_stream"; `realtimeObjectStream` in `frontend/src/lib/plugins/object-stream.ts`, served by `internal/plugin/objectstream.go`). A watch started before the Session's first Welcome waits for it.
 
 - **Events.** `SNAPSHOT_BEGIN`, one `ADDED` per existing object, `SNAPSHOT_END`, then `ADDED`, `MODIFIED` and `DELETED`. A `DELETED` object is `{metadata: {uid, name, namespace}}` only.
 - **Stripped objects.** The objects are the engine's stored objects: Secret `data`/`stringData` and ConfigMap `binaryData` values are `""`, and `metadata.managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are absent. Read a real value with `ctx.k8s.get`. Plugin output (`plugins.<key>`) is never in them.
@@ -413,9 +406,9 @@ With the setting on, the watch is an object stream on the window's realtime Sess
 - **Reconnects.** When the Session reconnects, the stream is reopened and the plugin gets a new `SNAPSHOT_BEGIN` … `SNAPSHOT_END` with the current objects. Treat every `SNAPSHOT_BEGIN` as "drop what you hold": changes made during the outage, deletions included, are only in the new snapshot.
 - **Unsubscribe** (the returned function) closes the stream on the server. A callback that throws is logged and does not end the stream or affect other watches.
 
-If the Session does not offer "object_stream" (an older server), the watch falls back to the same event sequence built from `ListResources` and the old watch topic, capped at 2,000 objects on the client, with whole objects and no `partial`.
+There is no fallback: if the Session does not offer "object_stream" (an older server), or fails or closes before it is live, the watch reaches the plugin as an `onError`.
 
-**Breaking change for UI plugins** (DEFAULT_ENGINE_PLAN.md, decision 5), which matters once the new list engine is the default. A plugin written for the old behaviour must:
+**Breaking change for UI plugins** (DEFAULT_ENGINE_PLAN.md, decision 5). Before the realtime engine, the callback got each raw watch event from the moment of the call, with no snapshot and no cap. A plugin written for that behaviour must:
 
 1. Expect `SNAPSHOT_BEGIN`/`SNAPSHOT_END` and the existing objects as `ADDED` instead of events from now, and rebuild its state on every `SNAPSHOT_BEGIN`.
 2. Not read Secret or binary ConfigMap values, `managedFields`, last-applied or `plugins.<key>` from watch objects; fetch the object with `ctx.k8s.get` when it needs them.
@@ -463,7 +456,7 @@ Compiled modules are kept in `$XDG_CACHE_HOME/klados/wasm/host-<HostVersion>-abi
 ### Plugin Unload Sequence
 
 ```
-1. Stop enriching (realtime) and unregister the old-path enrichers
+1. Stop enriching
 2. Stop the executor (waiting at most for the call in progress), end watches,
    call plugin_destroy under the init deadline, close the module
 3. Flush storage, unregister templates and slots
@@ -605,8 +598,7 @@ internal/plugin/
 ├── wasm_runtime.go     # Module lifecycle, the executor, limits and breaker
 ├── host_api.go         # klados_host imports; method table built from permissions
 ├── watch.go            # Wasm k8s.watch over Store.Subscribe
-├── enrichment.go       # Realtime path: Store attachments, outputs, Projector wrapper
-├── enricher_adapter.go # Old list path: inline enricher through the executor
+├── enrichment.go       # Enrichers: Store attachments, outputs, Projector wrapper
 ├── objectstream.go     # Capped object stream for frontend ctx.k8s.watch
 ├── storage.go          # File-backed per-plugin key-value store
 ├── watcher.go          # fsnotify hot reload
@@ -631,9 +623,9 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 
 1. **Enricher**: `sdk.RegisterEnricher(gvr, func(req sdk.EnrichRequest) (any, error))` returns only the plugin's own values (for example `{"taintCount": 2}`), not the modified object. Commands take `func(sdk.CommandRequest)`. Build with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` and point `extensions.enrichers.wasm` at that file.
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
-3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase). This applies on both list paths.
+3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase).
 4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.
-5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. `resource.plugins.<key>.<field>` exists only on the old list path and in `ctx.k8s.list`/`ctx.k8s.get` results until the old path is deleted, and never on objects from the new list engine (see "Where the output is visible" under Enrichers).
+5. **UI reading enriched objects** (detail tabs, overview fields, `ctx.k8s.list` results): the merged field is gone. Show the value through a list column or overview field expression (`plugins.<key>.<field>`) instead. No object handed to a plugin carries `plugins.<key>` (see "Where the output is visible" under Enrichers).
 
 `examples/plugin-node-annotator` was migrated this way.
 

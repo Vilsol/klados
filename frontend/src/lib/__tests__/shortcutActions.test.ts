@@ -7,11 +7,11 @@ describe("shortcutActions", () => {
   });
 
   it("does not replay a fire to handlers registered later", () => {
-    fireShortcutAction("refreshList");
+    fireShortcutAction("focusSearch");
     const handler = vi.fn();
-    const off = onShortcutAction("refreshList", handler);
+    const off = onShortcutAction("focusSearch", handler);
     expect(handler).not.toHaveBeenCalled();
-    fireShortcutAction("refreshList");
+    fireShortcutAction("focusSearch");
     expect(handler).toHaveBeenCalledTimes(1);
     off();
   });

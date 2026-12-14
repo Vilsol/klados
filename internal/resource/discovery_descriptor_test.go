@@ -98,7 +98,7 @@ func TestGenerateDescriptorMatchesTheFrontendGenerator(t *testing.T) {
 	}
 }
 
-// Every column id the new list asks for (ViewColumns over the frontend's
+// Every column id the list asks for (ViewColumns over the frontend's
 // generated descriptor) and its default sort are cells the Projector computes
 // from the derived descriptor: every translated JSONPath compiles.
 func TestDerivedDescriptorServesTheIDsTheListAsksFor(t *testing.T) {

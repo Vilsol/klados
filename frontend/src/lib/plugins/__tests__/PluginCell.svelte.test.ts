@@ -16,7 +16,6 @@ import {loadPluginComponent} from "$lib/plugins/loader.js";
 import type {RegisteredListColumn} from "$lib/plugins/slots.svelte.js";
 import {cellValue} from "$lib/plugins/cell-value";
 import {ObjectCache} from "$lib/plugins/object-cache";
-import LegacyPluginCell from "$lib/plugins/LegacyPluginCell.svelte";
 import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
 import CellRow from "./CellRow.svelte";
 
@@ -243,29 +242,6 @@ describe("ObjectCache", () => {
     const cache = new ObjectCache(store);
     expect(await cache.get(makeRow())).toBeUndefined();
     expect(await cache.get(makeRow())).toEqual({metadata: {name: "obj-1"}});
-  });
-});
-
-describe("LegacyPluginCell", () => {
-  it("computes value and inputs from the object", async () => {
-    const item = {metadata: {name: "web", namespace: "prod", uid: "u9"}, plugins: {p: {score: 7, note: "hi"}}};
-    const {container} = render(LegacyPluginCell, {
-      props: {
-        entry: entry({expr: "plugins.p.score", inputs: {note: "plugins.p.note", missing: "plugins.p.nothing"}, needsObject: true}),
-        item,
-        gvr: "core.v1.pods",
-        context: "kind",
-      },
-    });
-    await waitFor(() => probe(container));
-    expect(probe(container)).toEqual({
-      value: 7,
-      inputs: {note: "hi", missing: ""},
-      ref: {context: "kind", gvr: "core.v1.pods", namespace: "prod", name: "web", uid: "u9"},
-      cluster: "kind",
-      object: item,
-      hasObject: true,
-    });
   });
 });
 

@@ -87,7 +87,7 @@ func TestFakeClusterStats(t *testing.T) {
 	testza.AssertTrue(t, stats["secrets list full"].Bytes > 2048)
 }
 
-func TestFakeClusterStateDirIsKeptAndKeepsTheSetting(t *testing.T) {
+func TestFakeClusterStateDirIsKeptAndKeepsTheConfig(t *testing.T) {
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "KUBECONFIG"} {
 		t.Setenv(k, os.Getenv(k))
 	}
@@ -104,13 +104,13 @@ func TestFakeClusterStateDirIsKeptAndKeepsTheSetting(t *testing.T) {
 		testza.AssertEqual(t, filepath.Join(dir, "config"), os.Getenv("XDG_CONFIG_HOME"))
 		cfg, err := config.Load()
 		testza.AssertNoError(t, err)
-		return cfg.NewListEngine()
+		return cfg.CompactRows
 	}
 
-	testza.AssertTrue(t, run())
+	testza.AssertFalse(t, run())
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, cfg.SetNewListEngine(false))
-	testza.AssertFalse(t, run())
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) { c.CompactRows = true }))
+	testza.AssertTrue(t, run())
 	testza.AssertFileExists(t, filepath.Join(dir, "kubeconfig"))
 }

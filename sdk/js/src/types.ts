@@ -18,11 +18,10 @@ export interface PluginContext {
 export interface K8sContext {
   list(gvr: string, namespace?: string): Promise<KubernetesObject[]>
   get(gvr: string, namespace: string, name: string): Promise<KubernetesObject>
-  // With the new list engine off (the default): the watch payloads
-  // {type, object} from now on, no snapshot, no cap. With it on: SNAPSHOT_BEGIN,
-  // one ADDED per existing object, SNAPSHOT_END, then changes; fails when the
-  // scope holds more than 2,000 objects (use a list column instead). Returns
-  // the unsubscribe function.
+  // SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then
+  // changes; a reconnect starts again from SNAPSHOT_BEGIN. The server ends the
+  // watch (onError) when the scope holds more than 2,000 objects (use a list
+  // column instead). Returns the unsubscribe function.
   watch(gvr: string, namespace: string, cb: (event: WatchEvent) => void, onError?: (error: Error) => void): () => void
 }
 
@@ -50,8 +49,9 @@ export interface EventsContext {
   subscribe(eventName: string, cb: (payload: unknown) => void): () => void
 }
 
-// KubernetesObject is an unstructured Kubernetes object. Enricher output of
-// plugins is under plugins.<pluginKey> (the plugin name in camelCase).
+// KubernetesObject is an unstructured Kubernetes object. Column and overview
+// expressions see enricher output under plugins.<pluginKey> (the plugin name
+// in camelCase); objects a plugin reads (k8s.list, get, watch) never carry it.
 export interface KubernetesObject {
   apiVersion?: string
   kind?: string
@@ -77,7 +77,7 @@ export interface WatchEvent {
   type: 'SNAPSHOT_BEGIN' | 'SNAPSHOT_END' | 'ADDED' | 'MODIFIED' | 'DELETED'
   object?: KubernetesObject
   // Set when object holds only apiVersion, kind, metadata and the fields its
-  // load step's selector fixes (new list engine with metadata first); the
+  // load step's selector fixes (a metadata-first load); the
   // full object follows as MODIFIED. Absent for full objects.
   partial?: boolean
 }

@@ -13,11 +13,9 @@ import {
   ListKubeconfigIssues,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
-import {StartWatch, StopWatch} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
 import {preferencesStore} from "./preferences.svelte";
-import {experiments} from "./experiments.svelte";
 import {realtimeClient} from "$lib/realtime/index";
 import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
 
@@ -71,7 +69,6 @@ class ClusterStore {
   private kubeconfigsUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
-  private nsWatch: {ctx: string; unsub: () => void; unsubResync: () => void} | null = null;
   private liveNs: LiveNamespaces | null = null;
 
   /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
@@ -129,7 +126,7 @@ class ClusterStore {
       } catch (e) {
         log.warn("Activate failed", {ctxName, error: String(e)});
       }
-      await this.startNamespaceWatch(ctxName);
+      this.startNamespaceWatch(ctxName);
     } else {
       this.stopNamespaceWatch();
     }
@@ -230,7 +227,7 @@ class ClusterStore {
         } catch (e) {
           log.debug("Could not restore saved namespace", {error: String(e)});
         }
-        await this.startNamespaceWatch(this.activeContext);
+        this.startNamespaceWatch(this.activeContext);
       }
     } catch (e) {
       log.error("Failed to load contexts", {error: String(e)});
@@ -247,7 +244,7 @@ class ClusterStore {
     } catch (e) {
       log.debug("Could not restore saved namespace", {error: String(e)});
     }
-    await this.startNamespaceWatch(ctxName);
+    this.startNamespaceWatch(ctxName);
   }
 
   async connect(ctxName: string) {
@@ -289,63 +286,20 @@ class ClusterStore {
   }
 
   /**
-   * Load the namespace list for ctxName and keep it live via a watch on
-   * core.v1.namespaces, so namespaces created/deleted outside the app update the
-   * header dropdown. Idempotent for the already-watched context.
+   * Keep the namespace list for ctxName live through a namespace view on the
+   * realtime Session. Idempotent for the already-watched context.
    */
-  private async startNamespaceWatch(ctxName: string, force = false) {
-    if (experiments.newListEngine) {
-      if (!force && this.liveNs?.context === ctxName) return;
-      this.stopNamespaceWatch();
-      this.liveNs = new LiveNamespaces(realtimeClient(), ctxName, (names) => {
-        this.namespaces[ctxName] = names;
-      });
-      return;
-    }
-    if (!force && this.nsWatch?.ctx === ctxName) return;
+  private startNamespaceWatch(ctxName: string, force = false) {
+    if (!force && this.liveNs?.context === ctxName) return;
     this.stopNamespaceWatch();
-
-    await this.loadNamespaces(ctxName);
-
-    const eventName = `watch:${ctxName}:core.v1.namespaces:`;
-    const unsub = Events.On(eventName, (wailsEvent: unknown) => {
-      const event = (wailsEvent as {data?: {type: string; object?: {metadata?: {name?: string}}}})?.data;
-      const name = event?.object?.metadata?.name;
-      if (!event || !name) return;
-      const current = this.namespaces[ctxName] ?? [];
-      if (event.type === "DELETED") {
-        this.namespaces[ctxName] = current.filter((n) => n !== name);
-      } else if (!current.includes(name)) {
-        this.namespaces[ctxName] = [...current, name].sort();
-      }
+    this.liveNs = new LiveNamespaces(realtimeClient(), ctxName, (names) => {
+      this.namespaces[ctxName] = names;
     });
-    // Backend emits :resync when the namespace watch hit a 410 and died —
-    // reload the list and start a fresh watch or the dropdown goes stale.
-    const unsubResync = Events.On(`${eventName}:resync`, () => {
-      log.info("namespace watch resync", {ctxName});
-      this.loadNamespaces(ctxName);
-      StartWatch(ctxName, "core.v1.namespaces", "", "").catch((e) =>
-        log.warn("namespace watch restart failed", {ctxName, error: String(e)}),
-      );
-    });
-    this.nsWatch = {ctx: ctxName, unsub, unsubResync};
-
-    // resourceVersion "" replays existing namespaces as ADDED (idempotent) and
-    // then streams subsequent changes.
-    StartWatch(ctxName, "core.v1.namespaces", "", "").catch((e) =>
-      log.warn("namespace watch start failed", {ctxName, error: String(e)}),
-    );
   }
 
   private stopNamespaceWatch() {
     this.liveNs?.close();
     this.liveNs = null;
-    if (!this.nsWatch) return;
-    const {ctx, unsub, unsubResync} = this.nsWatch;
-    this.nsWatch = null;
-    unsub();
-    unsubResync();
-    StopWatch(ctx, "core.v1.namespaces", "").catch((e) => log.warn("namespace watch stop failed", {ctx, error: String(e)}));
   }
 
   async createNamespace(ctxName: string, name: string) {

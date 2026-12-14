@@ -1,13 +1,13 @@
-// With the new list engine on, nothing that moved to the realtime Session may
-// still reach the old pipeline: no watch:* topics, no StartWatch/StopWatch,
-// no list RPCs, no GetEvents. Every consumer is rendered (or, for UI plugin
-// watches, called) through the same switch points the app uses, against a
-// scripted Session.
+// Nothing that moved to the realtime Session may reach the old pipeline's
+// last traces: no watch:* topics, no unary list RPC. Every consumer is
+// rendered (or, for UI plugin watches, called) the way the app reaches it
+// (pages through the route table), against a scripted Session. The old
+// pipeline's modules, names and facade exports stay deleted.
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import type {Transport} from "@connectrpc/connect";
 import {Events} from "@wailsio/runtime";
-import {afterAll, beforeAll, describe, expect, it, vi} from "vitest";
+import {beforeAll, describe, expect, it, vi} from "vitest";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import {FakeServer, type FakeSession, tick} from "./fake";
 import {sendObject} from "./scripted-objects";
@@ -22,11 +22,7 @@ vi.mock("../transport", () => ({
 }));
 
 const old = vi.hoisted(() => ({
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
   ListResources: vi.fn().mockResolvedValue([]),
-  ListResourcesWithVersion: vi.fn().mockResolvedValue({items: [], resourceVersion: "1"}),
-  GetEvents: vi.fn().mockResolvedValue([]),
   ListNamespaces: vi.fn().mockResolvedValue([]),
   GetResource: vi.fn().mockResolvedValue(null),
   DeleteResource: vi.fn(),
@@ -47,7 +43,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => (
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetConfig: vi.fn().mockResolvedValue({}),
-  SetNewListEngine: vi.fn().mockResolvedValue(undefined),
   GetColumnPrefs: vi.fn().mockResolvedValue(null),
   GetCompactRows: vi.fn().mockResolvedValue(false),
   SetColumnPrefs: vi.fn(),
@@ -65,14 +60,15 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/execservice.js", () => 
 const server = new FakeServer();
 holder.transport = server.transport;
 
-const {experiments} = await import("$lib/stores/experiments.svelte");
 const {clusterStore} = await import("$lib/stores/cluster.svelte");
 const {bottomPanelStore} = await import("$lib/stores/bottom-panel.svelte");
 const {descriptorRegistry} = await import("$lib/registry/index");
 const {setRegistryLoaded} = await import("$lib/registry/loaded.svelte");
-const {default: ResourceListRoute} = await import("../../../routes/ResourceListRoute.svelte");
-const {default: ResourceDetailRoute} = await import("../../../routes/ResourceDetailRoute.svelte");
-const {default: EventStreamRoute} = await import("../../../routes/EventStreamRoute.svelte");
+const {routes} = await import("../../../routes/routes");
+const {routePatterns} = await import("$lib/paths");
+const ListRoute = routes[routePatterns.list];
+const DetailRoute = routes[routePatterns.detail];
+const EventsRoute = routes[routePatterns.events];
 const {default: BottomPanel} = await import("$lib/components/BottomPanel.svelte");
 
 for (const [gvr, kind, resource, group] of [
@@ -102,17 +98,11 @@ beforeAll(async () => {
       return this.getAttribute("role") === "grid" ? 360 : 0;
     },
   });
-  await experiments.load();
-  expect(experiments.newListEngine).toBe(true);
   const {realtimeClient} = await import("../index");
   realtimeClient();
   session = await server.session(0);
   session.welcome(45, ["object_stream"]);
   await tick();
-});
-
-afterAll(() => {
-  experiments.newListEngine = false;
 });
 
 async function settle() {
@@ -135,7 +125,7 @@ function expectNoOldPipeline() {
   expect(watchTopics).toEqual([]);
 }
 
-describe("new list engine: no consumer reaches the old pipeline", () => {
+describe("no consumer reaches the old pipeline", () => {
   it("header namespaces", async () => {
     await clusterStore.setActiveContext("kind");
     await settle();
@@ -145,7 +135,7 @@ describe("new list engine: no consumer reaches the old pipeline", () => {
 
   it("list page and its drawer", async () => {
     const before = session.of("openView").length;
-    const {container, unmount} = render(ResourceListRoute, {params: {ctx: "kind", gvr: "core.v1.pods"}});
+    const {container, unmount} = render(ListRoute, {params: {ctx: "kind", gvr: "core.v1.pods"}});
     await session.waitFor("openView", before + 1);
     const open = session.of("openView").at(-1);
     expect(open?.query?.gvr).toBe("core.v1.pods");
@@ -166,7 +156,7 @@ describe("new list engine: no consumer reaches the old pipeline", () => {
   it("detail page with its events and related tabs", async () => {
     const watches = session.of("watchObject").length;
     const views = session.of("openView").length;
-    const {unmount} = render(ResourceDetailRoute, {params: {ctx: "kind", gvr: "apps.v1.deployments", ns: "default", name: "web"}});
+    const {unmount} = render(DetailRoute, {params: {ctx: "kind", gvr: "apps.v1.deployments", ns: "default", name: "web"}});
     await session.waitFor("watchObject", watches + 1);
     const id = session.of("watchObject").at(-1)?.watchId ?? 0;
     sendObject(session, id, {object: {apiVersion: "apps/v1", kind: "Deployment", metadata: {uid: "d1", name: "web", namespace: "default"}}});
@@ -183,7 +173,7 @@ describe("new list engine: no consumer reaches the old pipeline", () => {
 
   it("event stream page", async () => {
     const views = session.of("openView").length;
-    const {unmount} = render(EventStreamRoute, {params: {ctx: "kind"}});
+    const {unmount} = render(EventsRoute, {params: {ctx: "kind"}});
     await session.waitFor("openView", views + 1);
     expect(session.of("openView").at(-1)?.query?.gvr).toBe("core.v1.events");
     unmount();
@@ -219,5 +209,76 @@ describe("new list engine: no consumer reaches the old pipeline", () => {
     stop?.();
     await settle();
     expectNoOldPipeline();
+  });
+});
+
+describe("the old list pipeline stays deleted", () => {
+  const deleted = [
+    "routes/ResourceListPage.svelte",
+    "routes/ResourceListRoute.svelte",
+    "routes/EventStreamPage.svelte",
+    "routes/EventStreamRoute.svelte",
+    "routes/ResourceDetailPage.svelte",
+    "routes/ResourceDetailRoute.svelte",
+    "lib/components/ResourceList.svelte",
+    "lib/components/HealthBadge.svelte",
+    "lib/components/ContainerSquares.svelte",
+    "lib/components/BulkActionBar.svelte",
+    "lib/components/BulkDeleteDialog.svelte",
+    "lib/components/BulkMetadataDialog.svelte",
+    "lib/components/BulkScaleDialog.svelte",
+    "lib/stores/resource.svelte.ts",
+    "lib/stores/selection.svelte.ts",
+    "lib/utils/export.ts",
+    "lib/components/panels/EventsPanel.svelte",
+    "lib/components/panels/PodDiagnosisBanner.svelte",
+    "lib/components/panels/RelatedResourcesPanel.svelte",
+    "lib/components/panels/SecretPanel.svelte",
+    "lib/plugins/LegacyPluginCell.svelte",
+    "lib/stores/resourceCache.svelte.ts",
+    "lib/stores/experiments.svelte.ts",
+  ];
+  const sources = import.meta.glob<string>(["/src/**/*.{ts,svelte,js}", "!/src/gen/**", "!**/old-pipeline-guard.svelte.test.ts"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+
+  it("finds the sources it scans", () => {
+    expect(Object.keys(sources)).toContain("/src/routes/routes.ts");
+  });
+
+  it.each(deleted)("%s is gone and nothing names it", (path) => {
+    expect(Object.keys(sources)).not.toContain(`/src/${path}`);
+    // An import or mock specifier ends in the module's name: "…/ResourceList.svelte", "$lib/stores/resource.svelte".
+    const name = (path.split("/").at(-1) ?? "").replace(/\.ts$/, "").replaceAll(".", "\\.");
+    const specifier = new RegExp(`/${name}(\\.js|\\.ts)?["'?]`);
+    const naming = Object.entries(sources)
+      .filter(([, src]) => specifier.test(src))
+      .map(([file]) => file);
+    expect(naming).toEqual([]);
+  });
+
+  it.each([
+    "evalExpr",
+    "legacyWatch",
+    "fallbackObjectStream",
+    "computeHealth",
+    "containerSquares",
+    "squareTooltip",
+    "newListEngine",
+    "contextualAutocomplete",
+    "StartWatch",
+    "StopWatch",
+    "GetEvents",
+    "ListResourcesWithVersion",
+    "SetNewListEngine",
+    "SetContextualAutocomplete",
+  ])("nothing names %s", (symbol) => {
+    const word = new RegExp(`(^|[^\\w-])${symbol}($|[^\\w-])`);
+    const naming = Object.entries(sources)
+      .filter(([, src]) => word.test(src))
+      .map(([file]) => file);
+    expect(naming).toEqual([]);
   });
 });

@@ -6,20 +6,19 @@ import (
 )
 
 type ResolvedPrefs struct {
-	Theme                  string                     `json:"theme"`
-	AccentColor            string                     `json:"accentColor"`
-	FontSize               int                        `json:"fontSize"`
-	CompactRows            bool                       `json:"compactRows"`
-	ReadOnly               bool                       `json:"readOnly"`
-	TerminalWebGL          bool                       `json:"terminalWebGL"`
-	Metrics                *MetricsConfig             `json:"metrics,omitempty"`
-	ColumnPrefs            map[string]*GVRColumnPrefs `json:"columnPrefs,omitempty"`
-	FavoriteNS             []string                   `json:"favoriteNamespaces,omitempty"`
-	Keybindings            map[string]string          `json:"keybindings,omitempty"`
-	SavedFilters           map[string][]SavedFilter   `json:"savedFilters,omitempty"`
-	ContextualAutocomplete bool                       `json:"contextualAutocomplete"`
-	VolumeBrowser          VolumeBrowserConfig        `json:"volumeBrowser"`
-	ContainerStateColors   *ContainerStateColors      `json:"containerStateColors,omitempty"`
+	Theme                string                     `json:"theme"`
+	AccentColor          string                     `json:"accentColor"`
+	FontSize             int                        `json:"fontSize"`
+	CompactRows          bool                       `json:"compactRows"`
+	ReadOnly             bool                       `json:"readOnly"`
+	TerminalWebGL        bool                       `json:"terminalWebGL"`
+	Metrics              *MetricsConfig             `json:"metrics,omitempty"`
+	ColumnPrefs          map[string]*GVRColumnPrefs `json:"columnPrefs,omitempty"`
+	FavoriteNS           []string                   `json:"favoriteNamespaces,omitempty"`
+	Keybindings          map[string]string          `json:"keybindings,omitempty"`
+	SavedFilters         map[string][]SavedFilter   `json:"savedFilters,omitempty"`
+	VolumeBrowser        VolumeBrowserConfig        `json:"volumeBrowser"`
+	ContainerStateColors *ContainerStateColors      `json:"containerStateColors,omitempty"`
 }
 
 func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
@@ -42,12 +41,6 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 	if c.ContainerStateColors != nil {
 		cp := *c.ContainerStateColors
 		r.ContainerStateColors = &cp
-	}
-
-	if c.ContextualAutocomplete != nil {
-		r.ContextualAutocomplete = *c.ContextualAutocomplete
-	} else {
-		r.ContextualAutocomplete = true
 	}
 
 	if c.Metrics != nil {

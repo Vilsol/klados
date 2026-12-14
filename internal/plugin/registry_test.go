@@ -108,7 +108,6 @@ func TestRegistryDuplicatePluginRejected(t *testing.T) {
 func TestRegistryDeactivate(t *testing.T) {
 	reg := NewRegistry(context.Background())
 	descReg := newDescReg(t)
-	enricherReg := resource.NewEnricherRegistry()
 
 	p := makePlugin("myplugin", nil, []types.SidebarEntry{
 		{Category: "Tools", Label: "Certs", Gvr: "certs.v1.certs"},
@@ -116,7 +115,7 @@ func TestRegistryDeactivate(t *testing.T) {
 	testza.AssertNoError(t, reg.Register(p, descReg))
 	testza.AssertLen(t, reg.GetSidebarEntries(), 1)
 
-	reg.Deactivate("myplugin", enricherReg)
+	reg.Deactivate("myplugin")
 
 	// Extensions removed, but plugin entry still present
 	testza.AssertLen(t, reg.GetSidebarEntries(), 0)
@@ -220,7 +219,6 @@ func TestRegistryMetricQueriesNoField(t *testing.T) {
 func TestRegistryMetricQueriesDeactivate(t *testing.T) {
 	reg := NewRegistry(context.Background())
 	descReg := newDescReg(t)
-	enricherReg := resource.NewEnricherRegistry()
 
 	p := makePluginWithMetrics("istio-metrics", []types.MetricTemplateGroup{
 		{Gvr: "core.v1.pods", Queries: []types.MetricTemplateQuery{
@@ -230,7 +228,7 @@ func TestRegistryMetricQueriesDeactivate(t *testing.T) {
 	testza.AssertNoError(t, reg.Register(p, descReg))
 	testza.AssertLen(t, reg.GetMetricQueries("core.v1.pods"), 1)
 
-	reg.Deactivate("istio-metrics", enricherReg)
+	reg.Deactivate("istio-metrics")
 	testza.AssertLen(t, reg.GetMetricQueries("core.v1.pods"), 0)
 	// Plugin entry still present
 	testza.AssertLen(t, reg.GetPlugins(), 1)

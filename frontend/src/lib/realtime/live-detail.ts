@@ -1,25 +1,17 @@
-// What ResourceDetail and its panels read when the object comes from a live
-// watch instead of a fetched copy: overview fields and action enablement as
-// the server evaluated them, and the panels that have a realtime counterpart.
-// Absent (the classic path), every consumer behaves as before.
+// What ResourceDetail and its panels read about the watched object besides the
+// object itself: overview fields and action enablement as the server
+// evaluated them, and where the object lives.
 
-import {type Component, getContext, setContext} from "svelte";
+import {getContext, setContext} from "svelte";
 import type {ActionDef, DescriptorDef, OverviewFieldDef} from "$lib/registry/index";
-import type {KubernetesResource} from "$lib/types";
 import {cellValue} from "./cells";
 import type {ObjectStore} from "./object-store.svelte";
 
-export type LivePanel = Component<KubernetesResource>;
-
 export interface LiveDetail {
-  /** The server's value of the overview field whose expression is expr. */
-  overview(expr: string): unknown;
+  /** The server's value of the overview field. */
+  overview(field: Pick<OverviewFieldDef, "label">): unknown;
   /** The server's verdict on the action's disabledWhen. */
   actionDisabled(name: string): boolean;
-  /** Panels replacing the classic ones by panel id. */
-  readonly panels: ReadonlyMap<string, LivePanel>;
-  /** Replaces PodDiagnosisBanner. */
-  readonly banner: LivePanel;
   /** Where the object lives, for panels that read it directly (a Secret's values). */
   where(): {context: string; gvr: string};
 }
@@ -48,23 +40,14 @@ export function detailCellIds(descriptor: DescriptorDef | null | undefined): str
   return ids;
 }
 
-export function createLiveDetail(
-  store: ObjectStore,
-  descriptor: () => DescriptorDef,
-  panels: ReadonlyMap<string, LivePanel>,
-  banner: LivePanel,
-  where: () => {context: string; gvr: string},
-): LiveDetail {
+export function createLiveDetail(store: ObjectStore, where: () => {context: string; gvr: string}): LiveDetail {
   return {
-    overview(expr) {
-      const field = descriptor().overviewFields.find((f) => f.expr === expr);
-      return field ? cellValue(store.cell(overviewCellId(field))) : undefined;
+    overview(field) {
+      return cellValue(store.cell(overviewCellId(field)));
     },
     actionDisabled(name) {
       return cellValue(store.cell(actionCellId({name}))) === true;
     },
-    panels,
-    banner,
     where,
   };
 }
@@ -73,6 +56,11 @@ export function setLiveDetail(detail: LiveDetail): void {
   setContext(KEY, detail);
 }
 
-export function liveDetail(): LiveDetail | undefined {
-  return getContext<LiveDetail | undefined>(KEY);
+/** The watched object's LiveDetail; ResourceDetail renders only inside LiveResourceDetail, which sets it. */
+export function liveDetail(): LiveDetail {
+  const detail = getContext<LiveDetail | undefined>(KEY);
+  if (!detail) {
+    throw new Error("liveDetail() outside LiveResourceDetail");
+  }
+  return detail;
 }

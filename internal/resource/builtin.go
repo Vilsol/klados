@@ -15,8 +15,7 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText, Width: 150},
 			{Name: "Ready", Expr: "status.readyDisplay", RenderType: RenderText, Width: 80},
 			// status.containerSquares exists only in the realtime projection
-			// (PodEnricher.EnrichProjection), so the list that evaluates this
-			// with cel-js today still sorts by the count.
+			// (PodEnricher.EnrichProjection); the list sorts by the count.
 			{Name: "Containers", Expr: "has(status.containerSquares) ? status.containerSquares : status.containerCount", SortExpr: "status.containerCount", RenderType: RenderContainers, Width: 140},
 			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Width: 100},
 			{Name: "Restarts", Expr: "status.restartCount", RenderType: RenderText, Width: 80},
@@ -766,8 +765,7 @@ func BuiltinDescriptors() []*Descriptor {
 
 // ControlledByColumn is the controller owner reference as a JSON cell
 // ({apiVersion, kind, name, uid}, null without a controller), sorted by
-// kind/name. Every kind has it, as the frontend's list does today; it is not
-// part of any descriptor's Columns so the descriptors it serves stay as they
+// kind/name. Every kind has it; it is not part of any descriptor's Columns so the descriptors it serves stay as they
 // are. controllerRef is a function of the projection's CEL environment.
 var ControlledByColumn = Column{
 	Name:       "Controlled By",
@@ -777,8 +775,7 @@ var ControlledByColumn = Column{
 }
 
 // CommonInputs are renderer inputs (column id -> input -> expression) that
-// the column of that id has on every kind, as the frontend's list adds them
-// today: the health dot of the name column ({level, reason}, null when
+// the column of that id has on every kind: the health dot of the name column ({level, reason}, null when
 // unknown). health is a function of the projection's CEL environment.
 var CommonInputs = map[string]map[string]string{
 	"Name": {"health": "health(status)"},

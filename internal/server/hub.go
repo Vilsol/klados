@@ -20,8 +20,8 @@ type Event struct {
 }
 
 const (
-	// flushWindow coalesces bursts (Kubernetes watch storms) into single
-	// frames. Small enough to be imperceptible for one-shot events.
+	// flushWindow coalesces bursts into single frames. Small enough to be
+	// imperceptible for one-shot events.
 	flushWindow = 75 * time.Millisecond
 	// maxPending is the per-subscriber backlog cap. A consumer that falls
 	// this far behind is cut off and must resubscribe (and re-list), the

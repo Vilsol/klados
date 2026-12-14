@@ -39,12 +39,9 @@
   });
 
   async function read(rev: string): Promise<Record<string, string> | undefined> {
-    const where = live?.where();
+    const where = live.where();
     const namespace: string = obj.metadata?.namespace ?? "";
     const name: string = obj.metadata?.name ?? "";
-    if (!where) {
-      throw new Error("no cluster to read from");
-    }
     const res: unknown = await GetResource(where.context, where.gvr, namespace, name);
     const raw = isRecord(res) && isRecord(res.data) ? res.data : {};
     const data: Record<string, string> = {};

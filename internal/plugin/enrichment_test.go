@@ -1,10 +1,15 @@
 package plugin_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,4 +408,56 @@ func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Delete(uid(0), "") }))
 	time.Sleep(200 * time.Millisecond)
 	testza.AssertTrue(t, changed(), events())
+}
+
+// fakeK8s is an in-memory K8sAPI.
+type fakeK8s struct {
+	mu   sync.Mutex
+	objs map[string]map[string]any
+	gets atomic.Int64
+}
+
+func (f *fakeK8s) put(gvr string, obj map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.objs == nil {
+		f.objs = map[string]map[string]any{}
+	}
+	u := unstructured.Unstructured{Object: obj}
+	f.objs[gvr+"/"+u.GetNamespace()+"/"+u.GetName()] = obj
+}
+
+func (f *fakeK8s) ListRaw(_ context.Context, _, gvr, _ string) ([]map[string]any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []map[string]any
+	for k, o := range f.objs {
+		if len(k) > len(gvr) && k[:len(gvr)+1] == gvr+"/" {
+			out = append(out, maps.Clone(o))
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeK8s) GetRaw(_ context.Context, _, gvr, ns, name string) (map[string]any, error) {
+	f.gets.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o, ok := f.objs[gvr+"/"+ns+"/"+name]
+	if !ok {
+		return nil, fmt.Errorf("%s %s/%s not found", gvr, ns, name)
+	}
+	return maps.Clone(o), nil
+}
+
+func (f *fakeK8s) Create(context.Context, string, string, string, map[string]any) (map[string]any, error) {
+	return nil, errors.New("not supported")
+}
+
+func (f *fakeK8s) Update(context.Context, string, string, string, map[string]any) (map[string]any, error) {
+	return nil, errors.New("not supported")
+}
+
+func (f *fakeK8s) Delete(context.Context, string, string, string, string) error {
+	return errors.New("not supported")
 }

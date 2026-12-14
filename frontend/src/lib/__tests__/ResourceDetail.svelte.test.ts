@@ -1,12 +1,9 @@
 import {describe, it, expect, vi} from "vitest";
-import {render, screen, fireEvent} from "@testing-library/svelte";
+import {render, screen} from "@testing-library/svelte";
 import type {DescriptorDef} from "$lib/registry/index";
 
 // Mock all service bindings used by child components
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  GetEvents: vi.fn().mockResolvedValue([]),
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
   UpdateResource: vi.fn().mockResolvedValue({}),
   DeleteResource: vi.fn().mockResolvedValue(undefined),
   ForceDeleteResource: vi.fn().mockResolvedValue(undefined),
@@ -51,6 +48,7 @@ vi.mock("@klados/ui", () => ({
 }));
 
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
+import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
 
 const deployDescriptor: DescriptorDef = {
   group: "apps",
@@ -74,109 +72,43 @@ const obj = {
   status: {replicas: 2, readyReplicas: 2},
 };
 
+function renderDetail(over: Record<string, unknown> = {}) {
+  return render(LiveDetailHarness, {
+    props: {
+      component: ResourceDetail,
+      live: fakeLiveDetail({Namespace: "default"}),
+      childProps: {obj, descriptor: deployDescriptor, ctxName: "ctx", gvr: "apps.v1.deployments", namespace: "default", name: "my-deploy", ...over},
+    },
+  });
+}
+
 describe("ResourceDetail", () => {
   it("renders tabs from descriptor detailPanels", () => {
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: deployDescriptor,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-      },
-    });
+    renderDetail();
     expect(screen.getByText("Overview")).toBeTruthy();
     expect(screen.getByText("Events")).toBeTruthy();
   });
 
   it("shows Overview panel by default", () => {
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: deployDescriptor,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-      },
-    });
-    // Overview fields should be visible
+    renderDetail();
     expect(screen.getByText("Namespace")).toBeTruthy();
   });
 
-  it("switches to Events panel on tab click", async () => {
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: deployDescriptor,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-      },
-    });
-
-    await fireEvent.click(screen.getByText("Events"));
-    // EventsPanel renders when tab is selected (mock resolves with empty list → "No events found.")
-    const {waitFor} = await import("@testing-library/svelte");
-    await waitFor(() => expect(screen.getByText("No events found.")).toBeTruthy());
-  });
-
   it("renders actions toolbar when actions are defined", () => {
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: deployDescriptor,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-      },
-    });
+    renderDetail();
     expect(screen.getByText("Scale")).toBeTruthy();
     expect(screen.getByText("Restart")).toBeTruthy();
     expect(screen.getByText("Delete")).toBeTruthy();
   });
 
   it("hides actions and says so when the object was deleted", () => {
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: deployDescriptor,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-        deleted: true,
-      },
-    });
+    renderDetail({deleted: true});
     expect(screen.getByRole("status").textContent).toMatch(/no longer exists/);
     expect(screen.queryByText("Delete")).toBeNull();
   });
 
   it("does not crash with unknown panel keys", () => {
-    const descWithUnknown: DescriptorDef = {
-      ...deployDescriptor,
-      detailPanels: ["overview", "unknown-panel-xyz"],
-    };
-    // Should render without throwing — unknown panels are filtered out
-    render(ResourceDetail, {
-      props: {
-        obj,
-        descriptor: descWithUnknown,
-        ctxName: "ctx",
-        gvr: "apps.v1.deployments",
-        namespace: "default",
-        name: "my-deploy",
-        onrefresh: vi.fn(),
-      },
-    });
+    renderDetail({descriptor: {...deployDescriptor, detailPanels: ["overview", "unknown-panel-xyz"]}});
     expect(screen.getByText("Overview")).toBeTruthy();
     expect(screen.queryByText("unknown-panel-xyz")).toBeNull();
   });

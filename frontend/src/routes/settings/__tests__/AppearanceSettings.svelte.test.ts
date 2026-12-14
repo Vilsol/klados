@@ -6,7 +6,6 @@ const SetContainerStateColors = vi.fn().mockResolvedValue(undefined);
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   SetAccentColor: vi.fn().mockResolvedValue(undefined),
   SetCompactRows: vi.fn().mockResolvedValue(undefined),
-  SetContextualAutocomplete: vi.fn().mockResolvedValue(undefined),
   SetContainerStateColors: (...args: unknown[]) => SetContainerStateColors(...args),
 }));
 

@@ -8,9 +8,7 @@ import type {DescriptorDef} from "$lib/registry/index";
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   UpdateResource: vi.fn().mockResolvedValue(null),
   GetResource: vi.fn().mockResolvedValue(null),
-  GetEvents: vi.fn().mockResolvedValue([]),
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
+  GetResourceRaw: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
@@ -35,9 +33,10 @@ import {YAMLEditor} from "@klados/ui";
 import {isConflict} from "$lib/transport/errors";
 import DrawerYamlHarness from "./DrawerYamlHarness.svelte";
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
+import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
-import {experiments} from "$lib/stores/experiments.svelte";
+import {GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 
 function editorView(root: ParentNode = document): EditorView {
   const el = root.querySelector(".cm-editor") as HTMLElement;
@@ -255,8 +254,9 @@ describe("hosts guard unsaved YAML edits", () => {
   };
 
   it("switching away from a dirty YAML tab asks first", async () => {
-    render(ResourceDetail, {
-      props: {obj: base, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm", onrefresh: vi.fn()},
+    vi.mocked(GetResourceRaw).mockResolvedValueOnce(base);
+    render(LiveDetailHarness, {
+      props: {component: ResourceDetail, childProps: {obj: base, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"}},
     });
     await fireEvent.click(await screen.findByText("Edit"));
     typeInto("key: old", "key: unsaved");
@@ -267,8 +267,8 @@ describe("hosts guard unsaved YAML edits", () => {
     expect(docText()).toContain("key: unsaved");
   });
 
-  it("closing a bottom-panel YAML tab with unsaved edits asks first on the old engine", async () => {
-    experiments.newListEngine = false;
+  it("closing a bottom-panel YAML tab with unsaved edits asks first", async () => {
+    vi.mocked(GetResourceRaw).mockResolvedValueOnce(base);
     bottomPanelStore.tabs = [];
     const id = bottomPanelStore.addTab({
       kind: "yaml",
@@ -289,7 +289,6 @@ describe("hosts guard unsaved YAML edits", () => {
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(bottomPanelStore.tabs.some((t) => t.id === id)).toBe(true);
     bottomPanelStore.tabs = [];
-    experiments.newListEngine = true;
   });
 });
 

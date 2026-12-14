@@ -6,10 +6,7 @@ import type {Descriptor} from "$api/github.com/Vilsol/klados/internal/resource/i
 import {generateDescriptor} from "./generator";
 
 const log = getLogger("registry");
-import {evaluate, parse, type Success} from "cel-js";
 import {setRegistryLoaded} from "./loaded.svelte";
-
-type CstNode = Success["cst"];
 
 export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin";
 
@@ -318,53 +315,3 @@ class DescriptorRegistry {
 }
 
 export const descriptorRegistry = new DescriptorRegistry();
-
-// Simple dot-path: letters, digits, underscores, separated by dots — no brackets, operators, or calls
-const simplePath = /^[a-zA-Z_]\w*(\.[a-zA-Z_]\w*)*$/;
-
-// Cache: expr → split path segments (for simple paths) or parsed CST (for CEL)
-const exprCache = new Map<string, string[] | CstNode>();
-
-function resolveExpr(expr: string): string[] | CstNode {
-  let cached = exprCache.get(expr);
-  if (cached) {
-    return cached;
-  }
-  if (simplePath.test(expr)) {
-    cached = expr.split(".");
-  } else {
-    const result = parse(expr);
-    cached = result.isSuccess ? result.cst : expr.split(".");
-  }
-  exprCache.set(expr, cached);
-  return cached;
-}
-
-export function evalExpr(expr: string, obj: Record<string, unknown>): unknown {
-  const resolved = resolveExpr(expr);
-  if (Array.isArray(resolved)) {
-    let cur: unknown = obj;
-    for (const p of resolved) {
-      if (cur == null) {
-        return "";
-      }
-      cur = (cur as Record<string, unknown>)[p];
-    }
-    return cur ?? "";
-  }
-  // Pre-parsed CEL CST. Every top-level field is a variable, as on the server
-  // (projection's compileCEL), so printer columns can read e.g. summary.x.
-  const ctx = {
-    ...obj,
-    metadata: obj.metadata ?? {},
-    spec: obj.spec ?? {},
-    status: obj.status ?? {},
-    type: obj.type ?? "",
-    plugins: obj.plugins ?? {},
-  };
-  try {
-    return evaluate(resolved, ctx) ?? "";
-  } catch {
-    return "";
-  }
-}

@@ -220,9 +220,9 @@ func TestBuiltinGolden(t *testing.T) {
 	}
 }
 
-// The three built-in expressions that render blank under cel-js today
-// (docs/REALTIME_REDESIGN.md, section 6.1).
-func TestExpressionsBlankUnderCelJS(t *testing.T) {
+// Three built-in expressions cel-js rendered blank (docs/REALTIME_REDESIGN.md,
+// section 6.1) have values.
+func TestExpressionsCelJSRenderedBlank(t *testing.T) {
 	got := projectAll(t)
 	testza.AssertEqual(t, "s:wd, wds", got["apiextensions.k8s.io.v1.customresourcedefinitions"]["full"]["overview:Short Names"])
 	testza.AssertEqual(t, "s:true", got["storage.k8s.io.v1.csidrivers"]["full"]["Attach Required"])

@@ -37,7 +37,7 @@ export interface K8SContext {
   list: (gvr: string, ns?: string) => Promise<unknown[]>;
   /** Get a single resource by GVR, namespace, and name */
   get: (gvr: string, ns: string, name: string) => Promise<unknown>;
-  /** Subscribe to resource changes. With the new list engine off: the watch payloads {type, object} from now on, uncapped. With it on: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, failing above 2,000 objects. Returns the unsubscribe function */
+  /** Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, again from SNAPSHOT_BEGIN after a reconnect; the server ends a watch above 2,000 objects (onError). Returns the unsubscribe function */
   watch: (gvr: string, ns: string, callback: (event: unknown) => void, onError?: (error: Error) => void) => () => void;
   [k: string]: unknown;
 }

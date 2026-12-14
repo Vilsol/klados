@@ -443,7 +443,7 @@
 
   <section class="space-y-3">
     <h3 class="text-sm font-semibold text-fg">List Loading</h3>
-    <p class="text-sm text-muted-foreground">Overrides the General settings for this cluster's lists in the new list engine.</p>
+    <p class="text-sm text-muted-foreground">Overrides the General settings for this cluster's lists.</p>
     <div role="radiogroup" aria-label="Metadata first" class="space-y-1">
       <span class="block text-sm font-medium text-fg mb-1">Metadata first</span>
       {#each [["inherit", `Inherit (${globalLoading.metadataFirst ? "On" : "Off"})`], ["on", "On"], ["off", "Off"]] as [value, label] (value)}

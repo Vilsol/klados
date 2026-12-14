@@ -7,26 +7,14 @@
   import type {PluginManifest} from "$lib/plugins/types/manifest.js";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
-  import {
-    ListResources,
-    GetResource,
-    UpdateResource,
-  } from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
-  import {notificationStore} from "$lib/stores/notification.svelte.js";
-  import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
-  import {unwrapError} from "$lib/utils/async.js";
-  import {isConflict} from "$lib/transport/errors";
-  import {exportText} from "$lib/utils/download.js";
+  import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import type {ControllerRef} from "$lib/utils/relationships";
   import {ExternalLink} from "lucide-svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
 
   import OverviewPanel from "./panels/OverviewPanel.svelte";
-  import EventsPanel from "./panels/EventsPanel.svelte";
   import LabelsAnnotationsPanel from "./panels/LabelsAnnotationsPanel.svelte";
   import ContainersPanel from "./panels/ContainersPanel.svelte";
-  import PodDiagnosisBanner from "./panels/PodDiagnosisBanner.svelte";
   import DeploymentPanel from "./panels/DeploymentPanel.svelte";
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
@@ -34,7 +22,6 @@
   import ServicePanel from "./panels/ServicePanel.svelte";
   import IngressPanel from "./panels/IngressPanel.svelte";
   import ConfigMapPanel from "./panels/ConfigMapPanel.svelte";
-  import SecretPanel from "./panels/SecretPanel.svelte";
   import NodePanel from "./panels/NodePanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
   import RulesPanel from "./panels/RulesPanel.svelte";
@@ -54,21 +41,24 @@
   import ConditionsPanel from "./panels/ConditionsPanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
-  import RelatedResourcesPanel from "./panels/RelatedResourcesPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
   import { getLastAppliedConfig } from "../kubernetes/metadata";
   import ValidationWarningBanner from "./ValidationWarningBanner.svelte";
   import MetricsTab from "./charts/MetricsTab.svelte";
-  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
+  import {confirmDiscardEdits} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
-  import {liveDetail} from "$lib/realtime/live-detail";
+  import LiveEventsPanel from "$lib/realtime/components/detail/LiveEventsPanel.svelte";
+  import LivePodDiagnosisBanner from "$lib/realtime/components/detail/LivePodDiagnosisBanner.svelte";
+  import LiveRelatedPanel from "$lib/realtime/components/detail/LiveRelatedPanel.svelte";
+  import LiveSecretPanel from "$lib/realtime/components/detail/LiveSecretPanel.svelte";
+  import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
 
   type PanelComponent = Component<KubernetesResource>;
 
   const panelComponents: Map<string, PanelComponent> = new Map([
     ["overview", OverviewPanel as PanelComponent],
-    ["yaml", YAMLEditor as PanelComponent],
-    ["events", EventsPanel as PanelComponent],
+    ["yaml", LiveYamlEditor as PanelComponent],
+    ["events", LiveEventsPanel as PanelComponent],
     ["labels", LabelsAnnotationsPanel as PanelComponent],
     ["containers", ContainersPanel as PanelComponent],
     ["deployment-detail", DeploymentPanel as PanelComponent],
@@ -78,7 +68,7 @@
     ["service", ServicePanel as PanelComponent],
     ["ingress", IngressPanel as PanelComponent],
     ["configmap", ConfigMapPanel as PanelComponent],
-    ["secret", SecretPanel as PanelComponent],
+    ["secret", LiveSecretPanel as PanelComponent],
     ["node", NodePanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
     ["rules", RulesPanel as PanelComponent],
@@ -99,7 +89,7 @@
     ["conditions", ConditionsPanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
-    ["related", RelatedResourcesPanel as PanelComponent],
+    ["related", LiveRelatedPanel as PanelComponent],
   ]);
 
   const panelLabels: Record<string, string> = {
@@ -139,15 +129,15 @@
     related: "Related",
   };
 
+  // The object comes from a live watch (LiveResourceDetail), which also sets
+  // the live-detail context OverviewPanel and ActionsToolbar read.
   let {
-    obj = $bindable(),
+    obj,
     descriptor,
     ctxName,
     gvr,
     namespace,
     name,
-    onrefresh,
-    onupdate,
     onopenowner,
     onopenresource,
     deleted = false,
@@ -158,14 +148,11 @@
     gvr: string;
     namespace: string;
     name: string;
-    onrefresh: () => void;
-    onupdate?: (updated: Record<string, KubernetesResource>) => void;
     onopenowner?: (ref: ControllerRef, namespace: string) => void;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     deleted?: boolean;
   } = $props();
 
-  const live = liveDetail();
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
 
   function openInBottomPanel(panel: string) {
@@ -262,17 +249,15 @@
       This object no longer exists in the cluster. Actions are disabled.
     </div>
   {:else if descriptor.actions.length > 0}
-    <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onrefresh} />
+    <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} />
   {/if}
 
   <!-- Validation warnings -->
   <ValidationWarningBanner {obj} />
 
   <!-- Pod failure diagnosis -->
-  {#if gvr === 'core.v1.pods' && live}
-    <live.banner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
-  {:else if gvr === 'core.v1.pods'}
-    <PodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
+  {#if gvr === 'core.v1.pods'}
+    <LivePodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
   {/if}
 
   <!-- Panel tab bar -->
@@ -337,17 +322,16 @@
     {#each visiblePanels as panel}
       {#if keepAlivePanels.has(panel)}
         {#if activePanel === panel || openedKeepAlive.includes(panel)}
-          {@const PanelCmp = (live?.panels.get(panel) ?? panelComponents.get(panel)) as PanelComponent}
+          {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
           <div class="h-full {activePanel === panel ? '' : 'hidden'}">
             <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
           </div>
         {/if}
       {:else if activePanel === panel}
-        {@const PanelCmp = (live?.panels.get(panel) ?? panelComponents.get(panel)) as PanelComponent}
+        {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
         {#if panel === 'overview'}
           <PanelCmp
             {obj}
-            onupdate={(updated: Record<string, unknown>) => { obj = updated; onupdate?.(updated) }}
             {descriptor}
             {gvr}
             {ctxName}
@@ -359,39 +343,13 @@
           />
         {:else if panel === 'yaml'}
           {#key uid}
-            <PanelCmp
-              {obj}
-              onupdate={(updated: Record<string, unknown>) => { obj = updated; onupdate?.(updated) }}
-              {ctxName}
-              {gvr}
-              {namespace}
-              {name}
-              kind={descriptor.kind ?? ''}
-              onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
-              onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
-              isConflict={isConflict}
-              onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
-              onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
-              onExport={exportText}
-              onNotify={(msg: string, type: 'info' | 'success' | 'error') => {
-                if (type === 'success') { notificationStore.success(msg); }
-                else if (type === 'error') { notificationStore.error(unwrapError(msg)); }
-                else { notificationStore.push(msg, type); }
-              }}
-            />
+            <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} kind={descriptor.kind ?? ''} />
           {/key}
         {:else if panel === 'events'}
           <PanelCmp {ctxName} {namespace} {uid} {onopenresource} />
         {:else if panel === 'labels'}
           <div class="overflow-auto h-full">
-            <PanelCmp
-              {obj}
-              onupdate={(updated: Record<string, unknown>) => { obj = updated; onupdate?.(updated) }}
-              {ctxName}
-              {gvr}
-              {namespace}
-              {name}
-            />
+            <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
           </div>
         {:else if panel === 'containers'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} {onopenresource} onopencontainer={openContainer} /></div>

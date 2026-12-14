@@ -1,7 +1,7 @@
 // Writes (`mise run generate:crd-golden`, vitest -u) or checks the
 // fixture the Go port of the generator is tested against
 // (internal/resource/discovery_descriptor_test.go): for each discovery
-// entry, the descriptor generator.ts builds and the column ids the new list
+// entry, the descriptor generator.ts builds and the column ids the list
 // asks the server for (ViewColumns).
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
@@ -27,10 +27,9 @@ vi.mock("../loaded.svelte", () => ({
   registryLoaded: vi.fn().mockReturnValue(true),
 }));
 
-import {parse} from "cel-js";
 import {generateDescriptor} from "../generator";
 import {jsonPathToCEL, scaleReplicasPathToCEL} from "../jsonpath";
-import {descriptorRegistry, evalExpr} from "../index";
+import {descriptorRegistry} from "../index";
 import {columnId, ViewColumns} from "../../realtime/view-columns.svelte";
 
 const FIXTURE = "../../../../../internal/resource/testdata/discovery_descriptors.json";
@@ -269,8 +268,8 @@ const CASES: {name: string; input: Record<string, unknown>}[] = [
 
 // Every JSONPath the two generators must translate alike (internal/resource/
 // jsonpath's tests compare the Go output, compile each expression in the
-// Projector and check its values on OBJECTS against cel-js's below and
-// against client-go's util/jsonpath, which is what kubectl get prints).
+// Projector and check its value on each of OBJECTS against client-go's
+// util/jsonpath, which is what kubectl get prints).
 const PATHS = [
   ...CASES.flatMap((c) => ((c.input.printerColumns ?? []) as {jsonPath?: string}[]).map((p) => p.jsonPath ?? "")),
   ".spec.replicas",
@@ -321,6 +320,9 @@ const PATHS = [
   ".spec.deep[0][0].v",
   ".spec.deep[*][*].v",
   ".spec.deep[-1][-1]",
+  ".status.items[-2].x",
+  ".spec.a[*].b[*].c",
+  ".spec.l[?(@.n<3)].m[?(@.k==\"v\")].x",
   ".summary.pass-count",
   ".summary.list[1]",
   ".it0.items[*].name",
@@ -399,17 +401,21 @@ const OBJECTS: Record<string, Record<string, unknown>> = {
     status: {conditions: [{type: "Ready"}], addresses: [], empty: [null]},
     summary: {list: ["only"]},
   },
+  nested: {
+    spec: {
+      a: [{b: [{c: [{d: [{e: "first"}]}]}, {c: [{d: [{e: "second"}]}]}]}, {b: [{c: [{d: [{e: "third"}]}]}]}],
+      l: [
+        {n: 5, m: [{k: "v", x: "too big"}]},
+        {n: 1, m: [{k: "w", x: "other key"}, {k: "v", x: "hit"}]},
+        {n: 2, m: [{k: "v", x: "later hit"}]},
+      ],
+    },
+    status: {items: [{x: "first"}, {x: "second"}, {x: "third"}]},
+  },
 };
 
 function translations() {
-  return [...new Set(PATHS)].map((jsonPath) => {
-    const expr = jsonPathToCEL(jsonPath);
-    const values: Record<string, unknown> = {};
-    if (expr) {
-      for (const [name, obj] of Object.entries(OBJECTS)) values[name] = evalExpr(expr, obj);
-    }
-    return {jsonPath, expr, values};
-  });
+  return [...new Set(PATHS)].map((jsonPath) => ({jsonPath, expr: jsonPathToCEL(jsonPath)}));
 }
 
 const SCALE_PATHS = [".spec.replicas", ".spec.size", ".spec.shards[0].replicas", ".spec.replica-count", "spec.replicas", "", ".", "$.spec.replicas", ".spec.a\\b", ".spec..replicas"];
@@ -456,12 +462,6 @@ async function build() {
 describe("generator golden fixture", () => {
   beforeEach(() => {
     (descriptorRegistry as unknown as {descriptors: Map<string, unknown>}).descriptors = new Map();
-  });
-
-  it("translates into expressions cel-js parses", () => {
-    for (const {jsonPath, expr} of translations()) {
-      if (expr) expect(parse(expr).isSuccess, jsonPath).toBe(true);
-    }
   });
 
   it("matches what generator.ts and ViewColumns produce", async () => {

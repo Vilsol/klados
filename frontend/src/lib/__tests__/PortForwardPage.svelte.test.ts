@@ -159,11 +159,10 @@ describe("PortForwardPage", () => {
     mockListForwards.mockResolvedValue([]);
   });
 
-  it("no longer renders through ResourceList or the descriptor registry", async () => {
+  it("does not render through the descriptor registry or the column store", async () => {
     const src = (await import("../../routes/portforwards/PortForwardPage.svelte?raw")).default;
-    expect(src).not.toMatch(/ResourceList/);
     expect(src).not.toMatch(/\$lib\/registry/);
-    expect(src).not.toMatch(/evalExpr|registerVirtual|columnStore|selectionStore/);
+    expect(src).not.toMatch(/registerVirtual|columnStore/);
   });
 
   it("renders the columns in order", async () => {
@@ -254,7 +253,7 @@ describe("PortForwardPage", () => {
     expect(cellText(row, "Remote Port")).toBe("80");
   });
 
-  it("renders the status as a badge toned like the old list", async () => {
+  it("renders the status as a toned badge", async () => {
     await renderRows([saved("a"), saved("b"), saved("c", {enabled: false})], [live("a", "active"), live("b", "failed")]);
     expect(screen.getByText("Active").className).toContain("text-accent");
     expect(screen.getByText("Failed").className).toContain("text-destructive");

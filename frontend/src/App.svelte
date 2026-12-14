@@ -2,7 +2,6 @@
   import Router from "svelte-spa-router";
   import {routes} from "./routes/routes";
   import Layout from "$lib/components/Layout.svelte";
-  import {experiments} from "$lib/stores/experiments.svelte";
   import {Notification, confirmDiscardEdits} from "@klados/ui";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import {onMount} from "svelte";
@@ -32,6 +31,8 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
+  import {installReloadGuard} from "$lib/utils/reloadGuard";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
   const panelId = new URLSearchParams(window.location.search).get("panel");
   let paletteOpen = $state(false);
@@ -96,6 +97,7 @@
 
     let unsubPlugins: (() => void) | undefined;
     let handler: ((e: KeyboardEvent) => void) | undefined;
+    const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
 
     (async () => {
       try {
@@ -114,7 +116,6 @@
         // Session restore not available
       }
 
-      await experiments.load();
       await clusterStore.loadContexts();
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
@@ -250,16 +251,6 @@
         },
       });
 
-      shortcutStore.register({
-        id: "refresh",
-        keys: "F5",
-        description: "Refresh resource list",
-        category: "Resources",
-        action: () => {
-          fireShortcutAction("refreshList");
-        },
-      });
-
       handler = (e: KeyboardEvent) => shortcutStore.dispatch(e);
       window.addEventListener("keydown", handler);
 
@@ -286,6 +277,7 @@
         window.removeEventListener("keydown", handler);
       }
       unsubPlugins?.();
+      removeReloadGuard();
       preferencesStore.destroy();
     };
   });

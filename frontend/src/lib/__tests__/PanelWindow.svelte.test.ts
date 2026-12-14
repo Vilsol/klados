@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
+import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render} from "@testing-library/svelte";
 import {tick} from "svelte";
 
@@ -12,20 +12,13 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () =
 }));
 
 vi.mock("@klados/ui", () => ({YAMLEditor: vi.fn()}));
-vi.mock("$lib/components/panels/TerminalPanel.svelte", () => ({default: vi.fn()}));
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));
 
-// Capture the props Svelte hands each logs panel instead of rendering the real one.
-const {logsProps, liveProps} = vi.hoisted(() => ({
-  logsProps: {current: null as Record<string, unknown> | null},
+// Capture the props Svelte hands the pod panel instead of rendering the real one.
+const {liveProps} = vi.hoisted(() => ({
   liveProps: {current: null as Record<string, unknown> | null},
 }));
 
-vi.mock("$lib/components/panels/LogsPanel.svelte", () => ({
-  default: vi.fn((_anchor: unknown, props: Record<string, unknown>) => {
-    logsProps.current = props;
-  }),
-}));
 vi.mock("$lib/realtime/components/detail/LivePodPanel.svelte", () => ({
   default: vi.fn((_anchor: unknown, props: Record<string, unknown>) => {
     liveProps.current = props;
@@ -34,7 +27,6 @@ vi.mock("$lib/realtime/components/detail/LivePodPanel.svelte", () => ({
 
 import {Events} from "@wailsio/runtime";
 import PanelWindow from "$lib/components/PanelWindow.svelte";
-import {experiments} from "$lib/stores/experiments.svelte";
 
 async function openLogsPopout() {
   render(PanelWindow, {props: {panelId: "panel-1"}});
@@ -61,28 +53,14 @@ async function openLogsPopout() {
 
 describe("PanelWindow", () => {
   beforeEach(() => {
-    logsProps.current = null;
     liveProps.current = null;
     (Events.On as ReturnType<typeof vi.fn>).mockClear();
   });
 
-  afterEach(() => {
-    experiments.newListEngine = true;
-  });
-
-  it("passes the container from panel:init through to the logs panel on the old engine", async () => {
-    experiments.newListEngine = false;
-    await openLogsPopout();
-
-    expect(logsProps.current?.initialContainer).toBe("sidecar");
-    expect(liveProps.current).toBeNull();
-  });
-
-  it("follows the list engine, which is the new one when nothing is stored", async () => {
+  it("passes the container from panel:init through to the live pod panel", async () => {
     await openLogsPopout();
 
     expect(liveProps.current?.panel).toBe("logs");
     expect(liveProps.current?.initialContainer).toBe("sidecar");
-    expect(logsProps.current).toBeNull();
   });
 });

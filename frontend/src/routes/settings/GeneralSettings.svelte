@@ -10,7 +10,6 @@
     SetRealtimeLoading,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
-  import {experiments} from "$lib/stores/experiments.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
@@ -169,18 +168,6 @@
     <label class="flex items-center gap-2 cursor-pointer">
       <input
         type="checkbox"
-        checked={experiments.newListEngine}
-        onchange={(e) => experiments.setNewListEngine((e.target as HTMLInputElement).checked)}
-        class="accent-accent"
-      >
-      <span class="text-sm text-fg">New list engine</span>
-    </label>
-    <p class="text-sm text-muted-foreground mt-1">
-      On by default. Turn off to use the old engine while it still exists. Takes effect at once and is saved in the config.
-    </p>
-    <label class="flex items-center gap-2 cursor-pointer mt-4">
-      <input
-        type="checkbox"
         checked={metadataFirst}
         onchange={(e) => setLoading({metadataFirst: (e.target as HTMLInputElement).checked, fullSweep})}
         class="accent-accent"
@@ -188,7 +175,7 @@
       <span class="text-sm text-fg">Metadata first</span>
     </label>
     <p class="text-sm text-muted-foreground mt-1">
-      Lists of the new engine load names, labels and ages first, then the rest of each object. Rows appear sooner on large clusters. Each cluster can override this.
+      Lists load names, labels and ages first, then the rest of each object. Rows appear sooner on large clusters. Each cluster can override this.
     </p>
     <div role="radiogroup" aria-label="Full sweep" class="space-y-2 mt-3">
       <span class="block text-sm text-fg">Full sweep after metadata</span>

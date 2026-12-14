@@ -40,7 +40,6 @@ func TestStartupWithPluginsBuiltForTheOldABI(t *testing.T) {
 
 	_, hasRuntime := svc.runtime("node-annotator")
 	testza.AssertFalse(t, hasRuntime)
-	testza.AssertEqual(t, 0, len(svc.resourceSvc.EnricherRegistry().GetAll("core.v1.nodes")))
 	testza.AssertEqual(t, 0, len(svc.GetPluginListColumns("core.v1.nodes")))
 	tabs := svc.GetPluginDetailTabs()
 	testza.AssertEqual(t, 1, len(tabs))

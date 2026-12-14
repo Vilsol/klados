@@ -485,6 +485,35 @@ describe("ViewList", () => {
     }
   });
 
+  it("aligns each cell by its render type and titles text cells with their value", async () => {
+    const gvr = "test.v1.alignedpods";
+    descriptorRegistry.registerVirtual(gvr, {
+      group: "test",
+      version: "v1",
+      resource: "alignedpods",
+      kind: "Pod",
+      gvr,
+      columns: [
+        {name: "Name", expr: "metadata.name", renderType: "text"},
+        {name: "Restarts", expr: "status.restarts", renderType: "text", align: "center"},
+        {name: "Age", expr: "metadata.creationTimestamp", renderType: "age"},
+      ],
+      overviewFields: [],
+      detailPanels: [],
+      actions: [],
+    });
+    const env = await mount(0, {gvr});
+    env.view.rows = rows(1).map((r) => ({...r, cells: {...r.cells, Restarts: {v: {case: "s", value: "3"}}}}));
+    env.view.push();
+    await flush(env.scheduler);
+    const cellEl = (id: string) => rowEl(env, "uid-0000000")?.querySelector<HTMLElement>(`[data-col="${id}"]`);
+
+    expect(cellEl("Name")?.className).toContain("text-left");
+    expect(cellEl("Restarts")?.className).toContain("text-center");
+    expect(cellEl("Age")?.className).toContain("text-right");
+    expect(cellEl("Name")?.querySelector("[title]")?.getAttribute("title")).toBe("pod-0000000");
+  });
+
   // The server side of these is the View's provisional order and the
   // Session's status ordering (internal/realtime); here the scripted view
   // plays it: rows in arrival order with provisional_order set, statuses

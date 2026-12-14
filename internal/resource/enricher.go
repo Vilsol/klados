@@ -43,7 +43,7 @@ func (r *EnricherRegistry) GetAll(gvr string) []Enricher {
 
 // ProjectionEnricher is an Enricher with extra output that only the realtime
 // projection reads (structured cells such as the pod containers column). The
-// list path that ships whole enriched objects to the webview never calls it.
+// unary List and Get never call it.
 type ProjectionEnricher interface {
 	Enricher
 	EnrichProjection(contextName string, obj *unstructured.Unstructured) error
@@ -53,23 +53,4 @@ type ProjectionEnricher interface {
 type NamedEnricher interface {
 	Enricher
 	GetPluginName() string
-}
-
-// UnregisterPlugin removes all enrichers belonging to the named plugin.
-func (r *EnricherRegistry) UnregisterPlugin(name string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	current := *r.enrichers.Load()
-	next := make(map[string][]Enricher, len(current))
-	for gvr, enrichers := range current {
-		var filtered []Enricher
-		for _, e := range enrichers {
-			if ne, ok := e.(NamedEnricher); ok && ne.GetPluginName() == name {
-				continue
-			}
-			filtered = append(filtered, e)
-		}
-		next[gvr] = filtered
-	}
-	r.enrichers.Store(&next)
 }

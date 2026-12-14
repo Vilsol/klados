@@ -129,17 +129,6 @@ func (h *ResourceHandler) UpdateResourceRaw(ctx context.Context, req *kladosv1.M
 	return jsonResponse(result)
 }
 
-func (h *ResourceHandler) StartWatch(ctx context.Context, req *kladosv1.StartWatchRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	return apiEmpty(h.svc.StartWatch(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetResourceVersion()))
-}
-
-func (h *ResourceHandler) StopWatch(ctx context.Context, req *kladosv1.StopWatchRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	h.svc.StopWatch(m.GetContext(), m.GetGvr(), m.GetNamespace())
-	return emptyResponse(nil)
-}
-
 func (h *ResourceHandler) ListAPIResources(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
 	result, err := h.svc.ListAPIResources(req.GetContext())
 	if err != nil {
@@ -150,15 +139,6 @@ func (h *ResourceHandler) ListAPIResources(ctx context.Context, req *kladosv1.Co
 
 func (h *ResourceHandler) GetDescriptors(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.GetDescriptors())
-}
-
-func (h *ResourceHandler) GetEvents(ctx context.Context, req *kladosv1.GetEventsRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	result, err := h.svc.GetEvents(m.GetContext(), m.GetNamespace(), m.GetUid())
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
 }
 
 func (h *ResourceHandler) ScaleResource(ctx context.Context, req *kladosv1.ScaleResourceRequest) (*kladosv1.EmptyResponse, error) {
