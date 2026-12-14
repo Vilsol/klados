@@ -9,9 +9,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   UpdateResource: vi.fn().mockResolvedValue(null),
   GetResource: vi.fn().mockResolvedValue(null),
   GetResourceRaw: vi.fn().mockResolvedValue(null),
-  GetEvents: vi.fn().mockResolvedValue([]),
-  StartWatch: vi.fn().mockResolvedValue(undefined),
-  StopWatch: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({

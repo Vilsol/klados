@@ -281,13 +281,6 @@ export class Config {
         if (/** @type {any} */(false)) {
             /**
              * @member
-             * @type {boolean | null | undefined}
-             */
-            this["contextualAutocomplete"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
              * @type {VolumeBrowserConfig | undefined}
              */
             this["volumeBrowser"] = undefined;
@@ -582,13 +575,6 @@ export class ResolvedPrefs {
              * @type {{ [_ in string]?: SavedFilter[] } | undefined}
              */
             this["savedFilters"] = undefined;
-        }
-        if (!("contextualAutocomplete" in $$source)) {
-            /**
-             * @member
-             * @type {boolean}
-             */
-            this["contextualAutocomplete"] = false;
         }
         if (!("volumeBrowser" in $$source)) {
             /**

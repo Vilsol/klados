@@ -22,11 +22,7 @@ const api = vi.hoisted(() => ({
   UpdateResource: vi.fn(),
   UpdateResourceRaw: vi.fn(),
   DeleteResource: vi.fn(),
-  GetEvents: vi.fn().mockResolvedValue([]),
-  StartWatch: vi.fn(),
-  StopWatch: vi.fn(),
   ListResources: vi.fn().mockResolvedValue([]),
-  ListResourcesWithVersion: vi.fn(),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => api);
@@ -40,7 +36,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   GetSavedFilters: vi.fn().mockResolvedValue([]),
   GetResolvedPrefs: vi.fn().mockResolvedValue(null),
   GetConfig: vi.fn().mockResolvedValue({}),
-  SetNewListEngine: vi.fn(),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/metricsservice.js", () => ({GetListMetrics: vi.fn().mockResolvedValue({})}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
