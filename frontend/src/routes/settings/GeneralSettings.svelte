@@ -10,7 +10,6 @@
     SetRealtimeLoading,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
-  import {experiments} from "$lib/stores/experiments.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
@@ -167,18 +166,6 @@
   <div>
     <h2 class="text-base font-medium text-fg mb-4">Experimental</h2>
     <label class="flex items-center gap-2 cursor-pointer">
-      <input
-        type="checkbox"
-        checked={experiments.newListEngine}
-        onchange={(e) => experiments.setNewListEngine((e.target as HTMLInputElement).checked)}
-        class="accent-accent"
-      >
-      <span class="text-sm text-fg">New list engine</span>
-    </label>
-    <p class="text-sm text-muted-foreground mt-1">
-      On by default. Turn off to use the old engine while it still exists. Takes effect at once and is saved in the config.
-    </p>
-    <label class="flex items-center gap-2 cursor-pointer mt-4">
       <input
         type="checkbox"
         checked={metadataFirst}

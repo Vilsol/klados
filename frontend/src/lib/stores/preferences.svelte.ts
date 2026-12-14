@@ -37,7 +37,6 @@ export interface ResolvedPrefs {
   keybindings: Record<string, string> | null;
   savedFilters: Record<string, SavedFilter[]> | null;
   favoriteNamespaces: string[] | null;
-  contextualAutocomplete: boolean;
   volumeBrowser: VolumeBrowserConfig;
   containerStateColors?: ContainerStateColors;
 }
@@ -60,7 +59,6 @@ class PreferencesStore {
     keybindings: null,
     savedFilters: null,
     favoriteNamespaces: null,
-    contextualAutocomplete: true,
     volumeBrowser: {
       image: "alpine:edge",
       mountPath: "/mnt/volume",

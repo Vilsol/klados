@@ -3,7 +3,6 @@
   import {parseSearch, type SearchTerm} from "$lib/search/parser";
   import {getSuggestions, type Suggestion} from "$lib/search/autocomplete";
   import {filterItems} from "$lib/search/filter";
-  import {preferencesStore} from "$lib/stores/preferences.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {onMount} from "svelte";
   import SmartSearchAutocomplete from "./SmartSearchAutocomplete.svelte";
@@ -94,7 +93,7 @@
       );
       return;
     }
-    const pool = preferencesStore.prefs.contextualAutocomplete ? filterItems(items, chips) : items;
+    const pool = filterItems(items, chips);
     suggestions = getSuggestions(value, value.length, pool);
     selectedIndex = 0;
     showAutocomplete = suggestions.length > 0;

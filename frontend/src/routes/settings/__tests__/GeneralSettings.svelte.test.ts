@@ -71,22 +71,3 @@ describe("GeneralSettings list loading", () => {
     expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true);
   });
 });
-
-describe("GeneralSettings list engine", () => {
-  it("is on by default and reads as the way back to the old engine", async () => {
-    const {SetNewListEngine} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
-    const {experiments} = await import("$lib/stores/experiments.svelte");
-    render(GeneralSettings);
-    const box = screen.getByRole("checkbox", {name: "New list engine"}) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    expect(screen.getByText("Turn off to use the old engine while it still exists.", {exact: false})).toBeTruthy();
-
-    await fireEvent.click(box);
-    expect(SetNewListEngine).toHaveBeenCalledWith(false);
-    expect(experiments.newListEngine).toBe(false);
-
-    await fireEvent.click(box);
-    expect(SetNewListEngine).toHaveBeenLastCalledWith(true);
-    expect(experiments.newListEngine).toBe(true);
-  });
-});
