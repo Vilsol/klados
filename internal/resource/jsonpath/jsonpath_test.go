@@ -74,12 +74,18 @@ func TestTranslatesLikeTheFrontend(t *testing.T) {
 
 const gvr = "example.com.v1.things"
 
-// projector computes exprs on an object as the realtime list does.
+// projector computes exprs on an object as the realtime list does for the
+// printer columns of a derived descriptor.
 func projector(t *testing.T, exprs []string) func(obj map[string]any) []realtime.Cell {
+	t.Helper()
+	return projectorOf(t, exprs, true)
+}
+
+func projectorOf(t *testing.T, exprs []string, fromJSONPath bool) func(obj map[string]any) []realtime.Cell {
 	t.Helper()
 	desc := &resource.Descriptor{Group: "example.com", Version: "v1", Resource: "things"}
 	for i, e := range exprs {
-		desc.Columns = append(desc.Columns, resource.Column{Name: "c" + strconv.Itoa(i), Expr: e, RenderType: resource.RenderText})
+		desc.Columns = append(desc.Columns, resource.Column{Name: "c" + strconv.Itoa(i), Expr: e, RenderType: resource.RenderText, FromJSONPath: fromJSONPath})
 	}
 	p := projection.New(context.Background(), projection.Options{Descriptor: func(string) *resource.Descriptor { return desc }})
 	set := p.Columns(gvr)
@@ -222,10 +228,30 @@ func TestCostLimit(t *testing.T) {
 	testza.AssertEqual(t, realtime.IntCell(7), cells[0], "the same path on a small object")
 }
 
+// A value of the wrong type under a path is an empty cell, as kubectl prints
+// nothing, only in a column translated from a JSONPath; the same expression
+// in any other column (built-in, plugin, user) is an error cell, because
+// there it points at a bug.
+func TestMistypedValueIsEmptyOnlyInDerivedColumns(t *testing.T) {
+	exprs := []string{jsonpath.ToCEL(".spec.items[*].name"), jsonpath.ToCEL(".spec.l[0].x"), jsonpath.ToCEL(".spec.m.x")}
+	for _, e := range exprs {
+		testza.AssertNotEqual(t, "", e)
+	}
+	obj := map[string]any{"spec": map[string]any{"items": int64(7), "l": int64(5), "m": []any{map[string]any{"x": "in a list"}}}}
+	for i, c := range projectorOf(t, exprs, true)(obj) {
+		testza.AssertEqual(t, realtime.Cell{}, c, exprs[i])
+	}
+	for i, c := range projectorOf(t, exprs, false)(obj) {
+		testza.AssertEqual(t, realtime.StateCell(realtime.CellError), c, exprs[i])
+	}
+}
+
 // Random objects shaped by each translated path (keys present or missing,
-// nulls, lists of every length, filter values that match or not) evaluate in
+// nulls, values of the wrong type, lists of every length, filter values that
+// match or not) evaluate in
 // the Projector to what kubectl prints, whenever kubectl evaluates without an
-// error. One client-go quirk is left out: [*] is the slice [:], whose
+// error. Values of the wrong type stay out of lists a wildcard or filter
+// iterates (see the package comment). One client-go quirk is left out: [*] is the slice [:], whose
 // evalArray stops at the first empty list among several candidates (after an
 // earlier wildcard or filter), dropping the matches of later ones; klados
 // keeps looking, so such a list is never empty here.
@@ -267,6 +293,9 @@ func shaped(r *rand.Rand, steps []jsonpath.Step, several bool) any {
 		return leaf(r)
 	}
 	s, rest := steps[0], steps[1:]
+	if !several && r.IntN(12) == 0 {
+		return wrongType(r, s, steps, several)
+	}
 	switch s.Kind {
 	case jsonpath.Field:
 		m := map[string]any{"other": leaf(r)}
@@ -288,6 +317,26 @@ func shaped(r *rand.Rand, steps []jsonpath.Step, several bool) any {
 		return list(r, least, 3, func() any { return shaped(r, rest, true) })
 	}
 	return list(r, 0, 4, func() any { return element(r, s, rest) })
+}
+
+// wrongType is a value of another type than step s reads: a list (holding
+// what the field would) or a string for a field, a number for a wildcard
+// (kubectl's .* also iterates maps and strings), a map or a string for an
+// index or filter.
+func wrongType(r *rand.Rand, s jsonpath.Step, steps []jsonpath.Step, several bool) any {
+	switch s.Kind {
+	case jsonpath.Field:
+		if r.IntN(2) == 0 {
+			return []any{shaped(r, steps, several)}
+		}
+		return "s"
+	case jsonpath.Wildcard:
+		return int64(3)
+	}
+	if r.IntN(2) == 0 {
+		return map[string]any{"0": leaf(r)}
+	}
+	return "s"
 }
 
 func list(r *rand.Rand, least, most int, each func() any) []any {

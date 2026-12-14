@@ -117,7 +117,11 @@ type evaluator struct {
 	// Reads plugin output, or belongs to a plugin's column (set by the
 	// Projector): never computed for a metadata object.
 	plugin, pluginColumn bool
-	logged               atomic.Uint32
+	// Translated from a printer column's JSONPath, total over missing fields
+	// and nulls: any other failure but the cost limit is a value of another
+	// type than the path expects, for which kubectl prints nothing.
+	jsonPath bool
+	logged   atomic.Uint32
 }
 
 // pluginsField is the identifier plugin output lives in (plugin.PluginsField).
@@ -297,6 +301,9 @@ func (e *evaluator) failed(err error, l *evalLog) realtime.Cell {
 		return e.noValue()
 	case strings.Contains(msg, "cost limit"):
 		l.log(e, logCost, msg)
+	case e.jsonPath:
+		l.log(e, logMissing, msg)
+		return e.noValue()
 	default:
 		l.log(e, logError, msg)
 	}

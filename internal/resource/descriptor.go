@@ -45,6 +45,10 @@ type Column struct {
 	// Inputs are extra named expressions the renderer receives next to the
 	// value, as cells "<id>:<name>".
 	Inputs map[string]string `json:"inputs,omitempty"`
+	// FromJSONPath marks Expr as translated from a CRD printer column's
+	// JSONPath (GenerateDescriptor): where the object has a value of another
+	// type than the path expects, the cell is empty, as kubectl prints nothing.
+	FromJSONPath bool `json:"-"`
 }
 
 // ColumnID returns the column's stable id: ID, or Name when ID is empty.

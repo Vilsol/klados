@@ -49,7 +49,7 @@ func GenerateDescriptor(r cluster.APIResource) *Descriptor {
 		if expr == "" || taken[pc.Name] {
 			continue
 		}
-		columns = append(columns, Column{Name: pc.Name, Expr: expr, RenderType: crdTypeToRenderType(pc.Type), Hidden: pc.Priority > 0})
+		columns = append(columns, Column{Name: pc.Name, Expr: expr, RenderType: crdTypeToRenderType(pc.Type), Hidden: pc.Priority > 0, FromJSONPath: true})
 		taken[pc.Name] = true
 	}
 	if r.Subresources.Scale {
