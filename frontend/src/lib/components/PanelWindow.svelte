@@ -2,20 +2,10 @@
   import {onMount} from "svelte";
   import {Events} from "@wailsio/runtime";
   import {ArrowDownToLine} from "lucide-svelte";
-  import LogsPanel from "./panels/LogsPanel.svelte";
-  import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
-  import {experiments} from "$lib/stores/experiments.svelte";
-  import {YAMLEditor, confirmDiscardEdits} from "@klados/ui";
-  import {UpdateResource, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
-  import {notificationStore} from "$lib/stores/notification.svelte.js";
-  import {shortcutStore} from "$lib/stores/shortcuts.svelte.js";
-  import {unwrapError} from "$lib/utils/async.js";
-  import {isConflict} from "$lib/transport/errors";
-  import {exportText} from "$lib/utils/download.js";
+  import {confirmDiscardEdits} from "@klados/ui";
   import type {PanelKind} from "$lib/stores/bottom-panel.svelte";
 
   let {panelId}: {panelId: string} = $props();
@@ -89,36 +79,12 @@
   <!-- Panel content -->
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
-      {#if (panelData.kind === 'logs' || panelData.kind === 'terminal') && experiments.newListEngine}
+      {#if panelData.kind === 'logs' || panelData.kind === 'terminal'}
         <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
-      {:else if panelData.kind === 'logs'}
-        <LogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
-      {:else if panelData.kind === 'terminal'}
-        <TerminalPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
       {:else if panelData.kind === 'aggregate-logs'}
         <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
-      {:else if panelData.kind === 'yaml' && experiments.newListEngine}
-        <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} />
       {:else if panelData.kind === 'yaml'}
-        <YAMLEditor
-          obj={panelData.obj}
-          ctxName={panelData.ctxName}
-          gvr={panelData.gvr}
-          namespace={panelData.namespace}
-          name={panelData.name}
-          kind={panelData.resourceKind}
-          onSave={(ctx: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) => UpdateResource(ctx, g, ns, parsed, base)}
-          onGetResource={(ctx: string, g: string, ns: string, n: string) => GetResource(ctx, g, ns, n)}
-          isConflict={isConflict}
-          onGetSchema={(ctx: string, g: string, k: string) => GetSchema(ctx, g, k)}
-          onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as 'normal' | 'editor')}
-          onExport={exportText}
-          onNotify={(msg: string, type: 'info' | 'success' | 'error') => {
-            if (type === 'success') { notificationStore.success(msg); }
-            else if (type === 'error') { notificationStore.error(unwrapError(msg)); }
-            else { notificationStore.push(msg, type); }
-          }}
-        />
+        <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} />
       {/if}
     {:else}
       <div class="flex items-center justify-center h-full text-sm text-muted">Loading panel...</div>

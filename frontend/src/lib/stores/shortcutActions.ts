@@ -1,7 +1,7 @@
 // Global shortcuts that trigger component-local behavior. Components register a
 // handler while they can act on it; firing calls only the most recently
 // registered one, so the front-most dialog wins over dialogs behind it.
-export type ShortcutAction = "focusSearch" | "deleteSelected" | "refreshList" | "confirmDialog";
+export type ShortcutAction = "focusSearch" | "deleteSelected" | "confirmDialog";
 
 const handlers = new Map<ShortcutAction, Array<() => void>>();
 
