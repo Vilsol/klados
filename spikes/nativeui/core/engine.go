@@ -1,0 +1,131 @@
+// Package core is the toolkit-agnostic half of the native UI spikes: klados'
+// realtime engine started in process against the built-in fake cluster, and
+// the small models (table, object pane, selection, frame meter) each toolkit
+// draws. Nothing here knows about a window.
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Vilsol/slox"
+	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/server"
+	"github.com/Vilsol/klados/internal/session"
+)
+
+// FakeContext matches cmd.FakeContext.
+const FakeContext = "FAKE-synthetic-cluster"
+
+// Engine is klados' service graph (server.Bootstrap, as `klados serve`
+// builds it) connected to a synthetic cluster, with the realtime engine
+// reachable in process.
+type Engine struct {
+	Context string
+	Views   realtime.Views
+	Objects realtime.Objects
+	ctx     context.Context
+	deps    server.Deps
+	reg     *resource.Registry
+	stop    []func()
+}
+
+// Start runs the fake cluster on loopback and boots klados against it. It
+// repeats cmd/fakecluster.go's startFakeCluster (unexported, and package cmd
+// links Wails): config, state and kubeconfig go to a fresh temporary
+// directory, KUBECONFIG names only the fake context, so the user's
+// kubeconfigs and settings are never read or written. It changes this
+// process's environment and must run before anything reads XDG paths.
+func Start(ctx context.Context, spec string) (*Engine, error) {
+	cfgSpec, err := synthetic.ParseSpec(spec)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "klados-nativeui-")
+	if err != nil {
+		return nil, err
+	}
+	e := &Engine{Context: FakeContext, ctx: ctx}
+	e.stop = append(e.stop, func() { _ = os.RemoveAll(dir) })
+	fail := func(err error) (*Engine, error) {
+		e.Close()
+		return nil, err
+	}
+	for key, sub := range map[string]string{
+		"XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data", "XDG_CACHE_HOME": "cache",
+	} {
+		if err := os.Setenv(key, filepath.Join(dir, sub)); err != nil {
+			return fail(err)
+		}
+	}
+	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
+	xdg.Reload()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fail(err)
+	}
+	c := synthetic.New(cfgSpec)
+	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slox.Error(ctx, "fake cluster API server failed", "error", err)
+		}
+	}()
+	churnCtx, cancelChurn := context.WithCancel(ctx)
+	c.Start(churnCtx)
+	e.stop = append(e.stop, func() { cancelChurn(); _ = srv.Close() })
+
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, "http://"+ln.Addr().String()); err != nil {
+		return fail(err)
+	}
+	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
+		return fail(err)
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return fail(fmt.Errorf("loading config: %w", err))
+	}
+	sess, err := session.Load()
+	if err != nil {
+		return fail(fmt.Errorf("loading session: %w", err))
+	}
+	deps, err := server.Bootstrap(ctx, server.NewHub(ctx), cfg, sess, server.Capabilities{Mode: "server"})
+	if err != nil {
+		return fail(err)
+	}
+	e.deps = deps
+	e.stop = append(e.stop, deps.Shutdown)
+	if err := deps.Cluster.Connect(FakeContext); err != nil {
+		return fail(fmt.Errorf("connecting to the fake cluster: %w", err))
+	}
+	// Opening a cluster in the UI activates it, which starts discovery.
+	if err := deps.Cluster.Activate(FakeContext); err != nil {
+		return fail(fmt.Errorf("activating the fake cluster: %w", err))
+	}
+	e.Views = deps.Realtime.Views
+	e.Objects = deps.Realtime.Objects
+	e.reg = deps.Resource.Registry()
+	return e, nil
+}
+
+// Close stops klados and the fake cluster, in reverse start order.
+func (e *Engine) Close() {
+	for i := len(e.stop) - 1; i >= 0; i-- {
+		e.stop[i]()
+	}
+	e.stop = nil
+}
