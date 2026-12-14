@@ -36,6 +36,7 @@ vi.mock("$lib/components/panels/TerminalPanel.svelte", () => ({default: vi.fn()}
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));
 
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
+import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
@@ -95,8 +96,9 @@ afterEach(() => {
 
 describe("exports in the desktop app go through the native save dialog", () => {
   it("single-object YAML export from the detail view", async () => {
-    render(ResourceDetail, {
-      props: {obj: cm, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm", onrefresh: vi.fn()},
+    vi.mocked(GetResourceRaw).mockResolvedValueOnce(cm);
+    render(LiveDetailHarness, {
+      props: {component: ResourceDetail, childProps: {obj: cm, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"}},
     });
     await fireEvent.click(await screen.findByText("Export"));
 
@@ -161,8 +163,9 @@ describe("exports in a browser download as files", () => {
   it("single-object export downloads in a browser", async () => {
     capabilitiesStore.nativeDialogs = false;
     const clicked = captureAnchors();
-    render(ResourceDetail, {
-      props: {obj: cm, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm", onrefresh: vi.fn()},
+    vi.mocked(GetResourceRaw).mockResolvedValueOnce(cm);
+    render(LiveDetailHarness, {
+      props: {component: ResourceDetail, childProps: {obj: cm, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"}},
     });
     await fireEvent.click(await screen.findByText("Export"));
 

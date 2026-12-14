@@ -23,7 +23,6 @@
   import {push} from "svelte-spa-router";
   import {paths} from "$lib/paths";
   import type {ActionDef} from "$lib/registry/index";
-  import {evalExpr} from "$lib/registry/index";
   import {liveDetail} from "$lib/realtime/live-detail";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
@@ -36,7 +35,6 @@
     namespace,
     name,
     actions,
-    onrefresh,
   }: {
     obj: KubernetesResource;
     ctxName: string;
@@ -44,7 +42,6 @@
     namespace: string;
     name: string;
     actions: ActionDef[];
-    onrefresh: () => void;
   } = $props();
 
   let deleteOpen = $state(false);
@@ -83,11 +80,7 @@
     if (!action.disabledWhen) {
       return false;
     }
-    try {
-      return live ? live.actionDisabled(action.name) : Boolean(evalExpr(action.disabledWhen, obj));
-    } catch {
-      return false;
-    }
+    return live.actionDisabled(action.name);
   }
 
   function disabledReason(action: ActionDef): string | undefined {
@@ -130,20 +123,19 @@
       "Scale failed",
       () => {
         scaleOpen = false;
-        onrefresh();
       },
     );
 
   const doRestart = () =>
-    withBusy(setBusy, () => RestartResource(ctxName, gvr, namespace, name), `Restarted ${name}`, "Restart failed", onrefresh);
+    withBusy(setBusy, () => RestartResource(ctxName, gvr, namespace, name), `Restarted ${name}`, "Restart failed");
 
-  const doPause = () => withBusy(setBusy, () => PauseRollout(ctxName, namespace, name), `Paused ${name}`, "Pause failed", onrefresh);
+  const doPause = () => withBusy(setBusy, () => PauseRollout(ctxName, namespace, name), `Paused ${name}`, "Pause failed");
 
-  const doResume = () => withBusy(setBusy, () => ResumeRollout(ctxName, namespace, name), `Resumed ${name}`, "Resume failed", onrefresh);
+  const doResume = () => withBusy(setBusy, () => ResumeRollout(ctxName, namespace, name), `Resumed ${name}`, "Resume failed");
 
-  const doCordon = () => withBusy(setBusy, () => CordonNode(ctxName, name), `Cordoned ${name}`, "Cordon failed", onrefresh);
+  const doCordon = () => withBusy(setBusy, () => CordonNode(ctxName, name), `Cordoned ${name}`, "Cordon failed");
 
-  const doUncordon = () => withBusy(setBusy, () => UncordonNode(ctxName, name), `Uncordoned ${name}`, "Uncordon failed", onrefresh);
+  const doUncordon = () => withBusy(setBusy, () => UncordonNode(ctxName, name), `Uncordoned ${name}`, "Uncordon failed");
 
   const doDrain = () => withBusy(setBusy, () => StartDrain(ctxName, name), `Drain started for ${name}`, "Drain failed");
 
@@ -168,10 +160,10 @@
   const doTriggerCronJob = () => withBusy(setBusy, () => TriggerCronJob(ctxName, namespace, name), `Triggered ${name}`, "Trigger failed");
 
   const doSuspendCronJob = () =>
-    withBusy(setBusy, () => SuspendCronJob(ctxName, namespace, name), `Suspended ${name}`, "Suspend failed", onrefresh);
+    withBusy(setBusy, () => SuspendCronJob(ctxName, namespace, name), `Suspended ${name}`, "Suspend failed");
 
   const doResumeCronJob = () =>
-    withBusy(setBusy, () => ResumeCronJob(ctxName, namespace, name), `Resumed ${name}`, "Resume failed", onrefresh);
+    withBusy(setBusy, () => ResumeCronJob(ctxName, namespace, name), `Resumed ${name}`, "Resume failed");
 
   async function openExpand() {
     expandOpen = true;
@@ -208,7 +200,6 @@
       "Expand failed",
       () => {
         expandOpen = false;
-        onrefresh();
       },
     );
 
@@ -408,7 +399,7 @@
   confirmLabel="Rollback"
   onconfirm={() => withBusy(setBusy,
     () => RollbackToRevision(ctxName, gvr, namespace, name, 0),
-    `Rolled back ${name}`, 'Rollback failed', () => { rollbackOpen = false; onrefresh() })}
+    `Rolled back ${name}`, 'Rollback failed', () => { rollbackOpen = false })}
 />
 
 <ConfirmDialog

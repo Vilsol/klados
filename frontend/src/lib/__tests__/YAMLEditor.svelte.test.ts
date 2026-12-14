@@ -36,6 +36,7 @@ import {YAMLEditor} from "@klados/ui";
 import {isConflict} from "$lib/transport/errors";
 import DrawerYamlHarness from "./DrawerYamlHarness.svelte";
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
+import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
 import {GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -256,8 +257,9 @@ describe("hosts guard unsaved YAML edits", () => {
   };
 
   it("switching away from a dirty YAML tab asks first", async () => {
-    render(ResourceDetail, {
-      props: {obj: base, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm", onrefresh: vi.fn()},
+    vi.mocked(GetResourceRaw).mockResolvedValueOnce(base);
+    render(LiveDetailHarness, {
+      props: {component: ResourceDetail, childProps: {obj: base, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"}},
     });
     await fireEvent.click(await screen.findByText("Edit"));
     typeInto("key: old", "key: unsaved");

@@ -1,12 +1,10 @@
 <script lang="ts">
   import {onDestroy} from "svelte";
   import {OpenExecSession, CloseExecSession} from "$api/github.com/Vilsol/klados/internal/services/execservice.js";
-  import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {streamingStore} from "$lib/stores/streaming.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
-  import {resourceCache} from "$lib/stores/resourceCache.svelte";
   import {Terminal, Combobox} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
 
@@ -19,7 +17,6 @@
     tabKind = "terminal",
     managedId,
     initialContainer = "",
-    followed = false,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -29,8 +26,6 @@
     tabKind?: PanelKind;
     managedId?: string;
     initialContainer?: string;
-    /** obj is kept current by a live watch; no polling and no cache lookups. */
-    followed?: boolean;
   } = $props();
 
   // ---- terminal-pending (volume browser) lifecycle ----
@@ -66,62 +61,10 @@
     ready?: boolean;
     state?: ContainerState;
   }
-  interface PodStatus {
-    phase?: string;
-    containerStatuses?: ContainerStatus[];
-  }
-  interface Pod {
-    metadata?: {name?: string; namespace?: string};
-    status?: PodStatus;
-  }
 
-  // During terminal-pending we poll GetResource directly (every 2s) so we don't
-  // depend on a ResourceStore being active for pods in this namespace. The cache
-  // is used as a fallback when it happens to be populated (e.g. user is also
-  // viewing the Pods list).
-  let polledPod = $state<Pod | undefined>(undefined);
-
-  $effect(() => {
-    if (tabKind !== "terminal-pending" || followed) return;
-    const _ctx = ctxName;
-    const _ns = namespace;
-    const _name = name;
-    let cancelled = false;
-
-    const fetchOnce = async () => {
-      try {
-        const obj = (await GetResource(_ctx, "core.v1.pods", _ns, _name)) as Pod | undefined;
-        if (!cancelled && obj) {
-          polledPod = obj;
-          if (tabId) {
-            bottomPanelStore.setObj(tabId, obj as unknown as Record<string, unknown>);
-          }
-        }
-      } catch {
-        // transient — next tick may succeed
-      }
-    };
-    void fetchOnce();
-    const h = setInterval(fetchOnce, 2000);
-    return () => {
-      cancelled = true;
-      clearInterval(h);
-    };
-  });
-
-  const cachedPod = $derived<Pod | undefined>(
-    tabKind === "terminal-pending" && !followed
-      ? (resourceCache.findByNamespaceName(ctxName, "core.v1.pods", namespace, name) as
-          | Pod
-          | undefined)
-      : undefined,
-  );
-
-  // Prefer the cache (live watch updates) when present; otherwise use the polled result.
-  const watchedPod = $derived<Pod | undefined>(followed ? obj : (cachedPod ?? polledPod));
-
-  const phase = $derived<string>(watchedPod?.status?.phase ?? "Pending");
-  const containerStatuses = $derived<ContainerStatus[]>(watchedPod?.status?.containerStatuses ?? []);
+  // obj is kept current by a live watch (LivePodPanel, LiveResourceDetail).
+  const phase = $derived<string>(obj.status?.phase ?? "Pending");
+  const containerStatuses = $derived<ContainerStatus[]>(obj.status?.containerStatuses ?? []);
   const firstState = $derived<ContainerState>(containerStatuses[0]?.state ?? {});
   const firstReady = $derived<boolean>(!!containerStatuses[0]?.ready);
 

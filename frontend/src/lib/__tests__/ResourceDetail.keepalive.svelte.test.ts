@@ -36,7 +36,10 @@ vi.mock("$lib/components/panels/TerminalPanel.svelte", async () => ({
   default: (await import("./stubs/TerminalPanelStub.svelte")).default,
 }));
 
+vi.mock("$lib/realtime/components/detail/LivePodDiagnosisBanner.svelte", () => ({default: vi.fn()}));
+
 import ResourceDetail from "$lib/components/ResourceDetail.svelte";
+import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import {logsLifecycle} from "./stubs/LogsPanelStub.svelte";
 import {terminalLifecycle} from "./stubs/TerminalPanelStub.svelte";
 
@@ -59,8 +62,8 @@ const pod = {
 };
 
 function renderPod() {
-  return render(ResourceDetail, {
-    props: {obj: pod, descriptor: podDescriptor, ctxName: "ctx", gvr: "core.v1.pods", namespace: "default", name: "web-1", onrefresh: vi.fn()},
+  return render(LiveDetailHarness, {
+    props: {component: ResourceDetail, childProps: {obj: pod, descriptor: podDescriptor, ctxName: "ctx", gvr: "core.v1.pods", namespace: "default", name: "web-1"}},
   });
 }
 

@@ -3,13 +3,8 @@
   import type {DescriptorDef} from "$lib/registry/index";
   import type {KubernetesResource} from "$lib/types";
   import type {ControllerRef} from "$lib/utils/relationships";
-  import {createLiveDetail, type LivePanel, setLiveDetail} from "../../live-detail";
+  import {createLiveDetail, setLiveDetail} from "../../live-detail";
   import type {ObjectStore} from "../../object-store.svelte";
-  import LiveEventsPanel from "./LiveEventsPanel.svelte";
-  import LivePodDiagnosisBanner from "./LivePodDiagnosisBanner.svelte";
-  import LiveRelatedPanel from "./LiveRelatedPanel.svelte";
-  import LiveSecretPanel from "./LiveSecretPanel.svelte";
-  import LiveYamlEditor from "./LiveYamlEditor.svelte";
 
   let {
     store,
@@ -29,17 +24,8 @@
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
   } = $props();
 
-  const panels = new Map<string, LivePanel>([
-    ["events", LiveEventsPanel as LivePanel],
-    ["related", LiveRelatedPanel as LivePanel],
-    ["secret", LiveSecretPanel as LivePanel],
-    ["yaml", LiveYamlEditor as LivePanel],
-  ]);
-
   // svelte-ignore state_referenced_locally
-  setLiveDetail(
-    createLiveDetail(store, () => descriptor, panels, LivePodDiagnosisBanner as LivePanel, () => ({context: ctxName, gvr})),
-  );
+  setLiveDetail(createLiveDetail(store, () => ({context: ctxName, gvr})));
 </script>
 
 <div class="flex flex-col h-full overflow-hidden" data-live-detail>
@@ -55,7 +41,6 @@
       namespace={obj.metadata?.namespace ?? ''}
       name={obj.metadata?.name ?? ''}
       deleted={store.deleted}
-      onrefresh={() => {}}
       {onopenowner}
       {onopenresource}
     />

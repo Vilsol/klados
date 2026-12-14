@@ -48,12 +48,28 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 vi.mock("svelte-spa-router", () => ({push: vi.fn()}));
 
 import ActionsToolbar from "$lib/components/panels/ActionsToolbar.svelte";
+import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
 
-function renderToolbar(gvr: string, namespace: string, actions: {name: string; label: string}[]) {
-  return render(ActionsToolbar, {
-    props: {obj: {metadata: {name: "target", namespace}}, ctxName: "ctx", gvr, namespace, name: "target", actions, onrefresh: vi.fn()},
+function toolbar(props: Record<string, unknown>, disabled: string[] = []) {
+  return {component: ActionsToolbar, live: fakeLiveDetail({}, disabled), childProps: props};
+}
+
+function renderToolbar(gvr: string, namespace: string, actions: {name: string; label: string; disabledWhen?: string}[], disabled: string[] = []) {
+  return render(LiveDetailHarness, {
+    props: toolbar({obj: {metadata: {name: "target", namespace}}, ctxName: "ctx", gvr, namespace, name: "target", actions}, disabled),
   });
 }
+
+describe("ActionsToolbar availability", () => {
+  it("disables an action when the server evaluated its disabledWhen as true", () => {
+    renderToolbar("apps.v1.deployments", "ns", [
+      {name: "pause", label: "Pause", disabledWhen: "spec.paused == true"},
+      {name: "resume", label: "Resume", disabledWhen: "spec.paused != true"},
+    ], ["resume"]);
+    expect((screen.getByRole("button", {name: "Pause"}) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", {name: "Resume"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
 
 const cases = [
   {action: "drain", label: "Drain", gvr: "core.v1.nodes", namespace: "", fn: "StartDrain", args: ["ctx", "target"]},
@@ -138,7 +154,7 @@ describe("ActionsToolbar scale dialog", () => {
   const deployment = (replicas: number) => ({metadata: {name: "web", namespace: "ns"}, spec: {replicas}});
   const props = (replicas: number) => ({
     obj: deployment(replicas), ctxName: "ctx", gvr: "apps.v1.deployments", namespace: "ns", name: "web",
-    actions: [{name: "scale", label: "Scale"}], onrefresh: vi.fn(),
+    actions: [{name: "scale", label: "Scale"}],
   });
 
   beforeEach(() => {
@@ -147,17 +163,17 @@ describe("ActionsToolbar scale dialog", () => {
   });
 
   it("keeps what the user typed when the object updates, and says the cluster changed", async () => {
-    const {rerender} = render(ActionsToolbar, {props: props(2)});
+    const {rerender} = render(LiveDetailHarness, {props: toolbar(props(2))});
     await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
     const input = (await screen.findByLabelText("Replicas")) as HTMLInputElement;
     expect(input.value).toBe("2");
 
     await fireEvent.input(input, {target: {value: "5"}});
-    await rerender(props(2));
+    await rerender(toolbar(props(2)));
     expect(input.value).toBe("5");
     expect(screen.queryByText(CHANGED)).toBeNull();
 
-    await rerender(props(3));
+    await rerender(toolbar(props(3)));
     expect(input.value).toBe("5");
     expect(screen.getByRole("status").textContent).toMatch(CHANGED_TO_3);
 
@@ -170,13 +186,13 @@ describe("ActionsToolbar scale dialog", () => {
   });
 
   it("takes the current value each time it opens", async () => {
-    const {rerender} = render(ActionsToolbar, {props: props(2)});
+    const {rerender} = render(LiveDetailHarness, {props: toolbar(props(2))});
     await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
     await fireEvent.input(await screen.findByLabelText("Replicas"), {target: {value: "7"}});
     await fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    await rerender(props(4));
+    await rerender(toolbar(props(4)));
     await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
     expect(((await screen.findByLabelText("Replicas")) as HTMLInputElement).value).toBe("4");
     expect(screen.queryByRole("status")).toBeNull();

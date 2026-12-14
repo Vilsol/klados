@@ -1,7 +1,6 @@
 <script lang="ts">
-  import {evalExpr} from "$lib/registry/index";
   import {applyMetadataEdit, getFinalizers, LAST_APPLIED_ANNOTATION, type MetadataMaps} from "$lib/kubernetes/metadata";
-  import type {DescriptorDef} from "$lib/registry/index";
+  import type {DescriptorDef, OverviewFieldDef} from "$lib/registry/index";
   import {formatAge} from "$lib/utils/age";
   import {getControllerRef, type ControllerRef} from "$lib/utils/relationships";
   import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -20,7 +19,6 @@
 
   let {
     obj,
-    onupdate,
     descriptor,
     gvr = "",
     ctxName = "",
@@ -31,7 +29,6 @@
     onopencontainer,
   }: {
     obj: Record<string, KubernetesResource>;
-    onupdate?: (updated: Record<string, KubernetesResource>) => void;
     descriptor: DescriptorDef;
     gvr?: string;
     ctxName?: string;
@@ -45,17 +42,17 @@
   const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
   const live = liveDetail();
 
-  function getRawValue(expr: string): string {
-    const raw = live ? live.overview(expr) : evalExpr(expr, obj);
+  function getRawValue(field: OverviewFieldDef): string {
+    const raw = live.overview(field);
     if (raw === null || raw === undefined) {
       return "";
     }
     return String(raw);
   }
 
-  function renderValue(expr: string, renderType: string): string {
-    const raw = live ? live.overview(expr) : evalExpr(expr, obj);
-    if (renderType === "age" && raw) {
+  function renderValue(field: OverviewFieldDef): string {
+    const raw = live.overview(field);
+    if (field.renderType === "age" && raw) {
       return formatAge(String(raw));
     }
     if (raw === null || raw === undefined) {
@@ -73,7 +70,7 @@
   let editLabels = $state<[string, string][]>([]);
   let editAnnotations = $state<[string, string][]>([]);
 
-  // Live: what the edit started from, applied as a delta onto the object read with GetResourceRaw.
+  // What the edit started from, applied as a delta onto the object read with GetResourceRaw.
   let editBefore: MetadataMaps = {labels: {}, annotations: {}};
 
   function startEdit() {
@@ -104,17 +101,7 @@
   async function saveLabels() {
     saving = true;
     try {
-      if (live) {
-        await saveLiveLabels();
-      } else {
-        const updated = JSON.parse(JSON.stringify(obj));
-        updated.metadata.labels = Object.fromEntries(editLabels.filter(([k]) => k.trim()));
-        updated.metadata.annotations = Object.fromEntries(editAnnotations.filter(([k]) => k.trim()));
-        const result = await UpdateResource(ctxName, gvr, namespace, updated, obj);
-        if (result) {
-          onupdate?.(result);
-        }
-      }
+      await saveLiveLabels();
       editingLabels = false;
       notificationStore.push("Labels and annotations saved.", "success");
     } catch (e: unknown) {
@@ -167,13 +154,13 @@
         <div class="min-w-0">
           <div class="text-xs text-muted mb-0.5">{field.label}</div>
           {#if field.renderType === 'badge'}
-            <CopyableValue value={renderValue(field.expr, field.renderType)} rawValue={getRawValue(field.expr)} class="text-xs font-mono">
-              <span class="bg-bg border border-border rounded px-2 py-0.5 inline-block"> {renderValue(field.expr, field.renderType)} </span>
+            <CopyableValue value={renderValue(field)} rawValue={getRawValue(field)} class="text-xs font-mono">
+              <span class="bg-bg border border-border rounded px-2 py-0.5 inline-block"> {renderValue(field)} </span>
             </CopyableValue>
           {:else}
             <CopyableValue
-              value={renderValue(field.expr, field.renderType)}
-              rawValue={field.renderType === 'age' ? getRawValue(field.expr) : undefined}
+              value={renderValue(field)}
+              rawValue={field.renderType === 'age' ? getRawValue(field) : undefined}
               class="text-xs font-mono"
             />
           {/if}

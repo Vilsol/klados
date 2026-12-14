@@ -1,23 +1,18 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
 
-const {mockOpenExecSession, mockCloseExecSession, mockStop, mockReplace, mockSpawn, mockAttachTab, mockGetResource} = vi.hoisted(() => ({
+const {mockOpenExecSession, mockCloseExecSession, mockStop, mockReplace, mockSpawn, mockAttachTab} = vi.hoisted(() => ({
   mockOpenExecSession: vi.fn().mockResolvedValue("session-id-abc"),
   mockCloseExecSession: vi.fn().mockResolvedValue(undefined),
   mockStop: vi.fn().mockResolvedValue(undefined),
   mockReplace: vi.fn(),
   mockSpawn: vi.fn(),
   mockAttachTab: vi.fn().mockResolvedValue(undefined),
-  mockGetResource: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/execservice.js", () => ({
   OpenExecSession: mockOpenExecSession,
   CloseExecSession: mockCloseExecSession,
-}));
-
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  GetResource: (...a: unknown[]) => mockGetResource(...a),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js", () => ({
@@ -114,19 +109,14 @@ describe("TerminalPanel", () => {
   });
 });
 
+// The pod as its live watch hands it over (LivePodPanel).
+function pendingPod(name: string, phase: string, status: Record<string, unknown>) {
+  return {...podObj, metadata: {namespace: "ns1", name}, status: {phase, containerStatuses: [{name: "browser", ...status}]}};
+}
+
 describe("TerminalPanel (terminal-pending lifecycle)", () => {
   it("transitions tab.kind to 'terminal' when pod is Running + Ready", async () => {
-    const {resourceCache} = await import("$lib/stores/resourceCache.svelte");
     const {bottomPanelStore} = await import("$lib/stores/bottom-panel.svelte");
-
-    // Seed resource cache with a Pending pod (ContainerCreating).
-    resourceCache.upsert("ctx", "core.v1.pods", {
-      metadata: {uid: "u1", namespace: "ns1", name: "pvc-browser-1"},
-      status: {
-        phase: "Pending",
-        containerStatuses: [{name: "browser", ready: false, state: {waiting: {reason: "ContainerCreating"}}}],
-      },
-    });
 
     // Register a tab so setKind has a target.
     const tabId = bottomPanelStore.addTab({
@@ -141,29 +131,26 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
       managedId: "mgd-1",
     });
 
-    render(TerminalPanel, {
+    const props = {
+      ctxName: "ctx",
+      namespace: "ns1",
+      name: "pvc-browser-1",
+      tabId,
+      tabKind: "terminal-pending" as const,
+      managedId: "mgd-1",
+    };
+    const {rerender} = render(TerminalPanel, {
       props: {
-        obj: podObj,
-        ctxName: "ctx",
-        namespace: "ns1",
-        name: "pvc-browser-1",
-        tabId,
-        tabKind: "terminal-pending",
-        managedId: "mgd-1",
+        ...props,
+        obj: pendingPod("pvc-browser-1", "Pending", {ready: false, state: {waiting: {reason: "ContainerCreating"}}}),
       },
     });
 
     // Initial: waiting UI visible.
     await waitFor(() => expect(screen.getByTestId("pending-waiting")).toBeTruthy());
 
-    // Transition pod to Running + Ready.
-    resourceCache.upsert("ctx", "core.v1.pods", {
-      metadata: {uid: "u1", namespace: "ns1", name: "pvc-browser-1"},
-      status: {
-        phase: "Running",
-        containerStatuses: [{name: "browser", ready: true, state: {running: {startedAt: "now"}}}],
-      },
-    });
+    // The watch hands over the pod, now Running + Ready.
+    await rerender({...props, obj: pendingPod("pvc-browser-1", "Running", {ready: true, state: {running: {startedAt: "now"}}})});
 
     await waitFor(() => {
       const tab = bottomPanelStore.tabs.find((t) => t.id === tabId);
@@ -178,20 +165,9 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     vi.setSystemTime(now);
 
-    const {resourceCache} = await import("$lib/stores/resourceCache.svelte");
-    resourceCache.upsert("ctx", "core.v1.pods", {
-      metadata: {uid: "u2", namespace: "ns1", name: "stuck-pod"},
-      status: {
-        phase: "Pending",
-        containerStatuses: [
-          {name: "browser", ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "Back-off pulling image foo"}}},
-        ],
-      },
-    });
-
     render(TerminalPanel, {
       props: {
-        obj: podObj,
+        obj: pendingPod("stuck-pod", "Pending", {ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "Back-off pulling image foo"}}}),
         ctxName: "ctx",
         namespace: "ns1",
         name: "stuck-pod",
@@ -216,17 +192,7 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
     vi.setSystemTime(Date.UTC(2026, 0, 2, 12, 0, 0));
     mockStop.mockClear();
 
-    const {resourceCache} = await import("$lib/stores/resourceCache.svelte");
     const {bottomPanelStore} = await import("$lib/stores/bottom-panel.svelte");
-    resourceCache.upsert("ctx", "core.v1.pods", {
-      metadata: {uid: "u-del", namespace: "ns1", name: "stuck-del"},
-      status: {
-        phase: "Pending",
-        containerStatuses: [
-          {name: "browser", ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "no"}}},
-        ],
-      },
-    });
     const tabId = bottomPanelStore.addTab({
       kind: "terminal-pending",
       ctxName: "ctx",
@@ -241,7 +207,7 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
 
     render(TerminalPanel, {
       props: {
-        obj: podObj,
+        obj: pendingPod("stuck-del", "Pending", {ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "no"}}}),
         ctxName: "ctx",
         namespace: "ns1",
         name: "stuck-del",
@@ -270,7 +236,6 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
     mockReplace.mockResolvedValue({id: "new-mgd", namespace: "ns1", podName: "pvc-browser-new"});
     mockAttachTab.mockClear();
 
-    const {resourceCache} = await import("$lib/stores/resourceCache.svelte");
     const {bottomPanelStore} = await import("$lib/stores/bottom-panel.svelte");
     const {volumeBrowserStore} = await import("$lib/stores/volumeBrowser.svelte");
 
@@ -280,16 +245,6 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
       namespace: "ns1",
       pvcName: "data-pvc",
     } as unknown as Parameters<typeof volumeBrowserStore.lastRequests.set>[1]);
-
-    resourceCache.upsert("ctx", "core.v1.pods", {
-      metadata: {uid: "u-retry", namespace: "ns1", name: "stuck-retry"},
-      status: {
-        phase: "Pending",
-        containerStatuses: [
-          {name: "browser", ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "no"}}},
-        ],
-      },
-    });
 
     const oldTabId = bottomPanelStore.addTab({
       kind: "terminal-pending",
@@ -305,7 +260,7 @@ describe("TerminalPanel (terminal-pending lifecycle)", () => {
 
     render(TerminalPanel, {
       props: {
-        obj: podObj,
+        obj: pendingPod("stuck-retry", "Pending", {ready: false, state: {waiting: {reason: "ImagePullBackOff", message: "no"}}}),
         ctxName: "ctx",
         namespace: "ns1",
         name: "stuck-retry",
