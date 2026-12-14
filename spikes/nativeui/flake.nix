@@ -1,0 +1,71 @@
+{
+  # Shells for the native UI spikes only; the app's own flake is untouched.
+  # nixpkgs is pinned to the revision the root flake.lock uses.
+  description = "klados native UI spikes";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/6201e203d09599479a3b3450ed24fa81537ebc4e";
+
+  outputs = { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      # Gio links these with cgo (pkg-config) and dlopens libGLESv2 and
+      # libvulkan, which the binary's RUNPATH (libglvnd) and
+      # LD_LIBRARY_PATH (vulkan-loader) provide.
+      gioBuild = with pkgs; [
+        pkg-config
+        wayland
+        libxkbcommon
+        libGL
+        vulkan-headers
+        libx11
+        libxcursor
+        libxfixes
+        libxcb
+      ];
+      # go-gui is purego: nothing at build time, and at run time it dlopens
+      # these by soname, which a plain binary on NixOS does not find.
+      goguiRuntime = with pkgs; [
+        wayland
+        libxkbcommon
+        libglvnd
+        libdecor
+        libgbm
+      ];
+      # Driver libraries (libEGL_nvidia, Mesa) come from the system:
+      # /run/opengl-driver/lib, which glvnd's dispatchers load.
+      driverPath = "/run/opengl-driver/lib";
+    in
+    {
+      devShells.${system} = {
+        gio = pkgs.mkShell {
+          buildInputs = gioBuild;
+          shellHook = ''
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.libGL ]}:${driverPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          '';
+        };
+        # go-gui finds fonts by scanning XDG_DATA_DIRS/fonts (no
+        # fontconfig); DejaVu makes the result the same on every machine.
+        gogui = pkgs.mkShell {
+          shellHook = ''
+            export CGO_ENABLED=0
+            export XDG_DATA_DIRS="${pkgs.dejavu_fonts}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath goguiRuntime}:${driverPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          '';
+        };
+        # Verification under a virtual display: Xvfb, xdotool, ImageMagick and
+        # Mesa's software rasterizers (llvmpipe, lavapipe).
+        verify = pkgs.mkShell {
+          buildInputs = gioBuild ++ (with pkgs; [ xorg-server xdotool imagemagick mesa weston ]);
+          shellHook = ''
+            export MESA_LIB="${pkgs.mesa}/lib"
+            export MESA_EGL_VENDOR="${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json"
+            export MESA_VK_ICD="${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json"
+            export SPIKE_GIO_LIBS="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.libGL ]}"
+            export SPIKE_GOGUI_LIBS="${pkgs.lib.makeLibraryPath goguiRuntime}"
+            export SPIKE_FONTS_SHARE="${pkgs.dejavu_fonts}/share"
+          '';
+        };
+      };
+    };
+}

@@ -1,7 +1,7 @@
 package core
 
 import (
-	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -264,6 +264,11 @@ func CellText(rec *realtime.Record, col Column, now time.Time) string {
 		}
 		return c.Time().Format(time.RFC3339)
 	case realtime.CellJSON:
+		// The pod Containers cell: one square per container.
+		var sq struct{ Containers []json.RawMessage }
+		if json.Unmarshal(c.JSON(), &sq) == nil && len(sq.Containers) > 0 {
+			return strings.Repeat("■", len(sq.Containers))
+		}
 		return string(c.JSON())
 	case realtime.CellPending:
 		return "…"
@@ -287,6 +292,3 @@ func Age(d time.Duration) string {
 	}
 	return strconv.Itoa(int(d.Hours()/24)) + "d"
 }
-
-// Background is a context for engine calls that outlive a frame.
-func (e *Engine) Background() context.Context { return e.ctx }
