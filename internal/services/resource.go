@@ -25,14 +25,12 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/watcher"
 )
 
 type ResourceService struct {
 	appService  *AppService
 	drainSvc    *DrainService
 	engine      *resource.ResourceEngine
-	watchMgr    *watcher.WatchManager
 	registry    *resource.Registry
 	enricherReg *resource.EnricherRegistry
 	templateReg *resource.TemplateRegistry
@@ -63,11 +61,6 @@ func (s *ResourceService) Startup(ctx context.Context) error {
 	s.registry = reg
 	s.enricherReg = enricherReg
 	s.engine = resource.NewResourceEngine(s.appService.ClusterManager(), enricherReg)
-	s.watchMgr = watcher.NewWatchManager(s.appService.ClusterManager(), enricherReg, s.appService.Emit, s.appService.Ctx())
-
-	cm := s.appService.ClusterManager()
-	cm.OnDisconnect(func(name string) { s.watchMgr.StopContext(name) })
-	cm.OnRecovery(s.watchMgr.ResyncContext)
 
 	templateReg := resource.NewTemplateRegistry()
 	if err := resource.LoadBuiltinTemplates(templateReg); err != nil {
@@ -78,9 +71,6 @@ func (s *ResourceService) Startup(ctx context.Context) error {
 }
 
 func (s *ResourceService) Shutdown() error {
-	if s.watchMgr != nil {
-		s.watchMgr.StopAll()
-	}
 	return nil
 }
 
@@ -95,8 +85,7 @@ func (s *ResourceService) ListResources(contextName, gvr, namespace string) ([]m
 	return items, err
 }
 
-// ListResourcesWithVersion returns list items along with the list's ResourceVersion
-// so the caller can seed a subsequent watch without triggering a synthetic ADDED replay.
+// ListResourcesWithVersion returns list items along with the list's ResourceVersion.
 func (s *ResourceService) ListResourcesWithVersion(contextName, gvr, namespace string) (*ListResult, error) {
 	namespace = s.sanitizeNamespace(gvr, namespace)
 	items, rv, err := s.engine.List(s.ctx, contextName, gvr, namespace)
@@ -123,11 +112,6 @@ func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name strin
 	return s.engine.Delete(s.ctx, contextName, gvr, namespace, name)
 }
 
-func (s *ResourceService) StartWatch(contextName, gvr, namespace, resourceVersion string) error {
-	namespace = s.sanitizeNamespace(gvr, namespace)
-	return s.watchMgr.StartWatch(contextName, gvr, namespace, resourceVersion)
-}
-
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
 // the dynamic client from hitting invalid namespaced API paths.
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
@@ -140,10 +124,6 @@ func (s *ResourceService) sanitizeNamespace(gvr, namespace string) string {
 		return ""
 	}
 	return namespace
-}
-
-func (s *ResourceService) StopWatch(contextName, gvr, namespace string) {
-	s.watchMgr.StopWatch(contextName, gvr, namespace)
 }
 
 func (s *ResourceService) ListAPIResources(contextName string) ([]cluster.APIResource, error) {
@@ -173,10 +153,6 @@ func (s *ResourceService) Engine() *resource.ResourceEngine {
 	return s.engine
 }
 
-func (s *ResourceService) WatchMgr() *watcher.WatchManager {
-	return s.watchMgr
-}
-
 //wails:ignore
 func (s *ResourceService) TemplateRegistry() *resource.TemplateRegistry {
 	return s.templateReg
@@ -196,33 +172,6 @@ func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, 
 
 func (s *ResourceService) ForceDeleteResource(contextName, gvr, namespace, name string) error {
 	return s.engine.ForceDelete(s.ctx, contextName, gvr, namespace, name)
-}
-
-func (s *ResourceService) GetEvents(contextName, namespace, uid string) ([]map[string]any, error) {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return nil, err
-	}
-
-	fieldSelector := fmt.Sprintf("involvedObject.uid=%s", uid)
-	list, err := conn.Clientset.CoreV1().Events(namespace).List(s.ctx, metav1.ListOptions{
-		FieldSelector: fieldSelector,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("listing events: %w", err)
-	}
-
-	result := make([]map[string]any, len(list.Items))
-	for i := range list.Items {
-		data, err := json.Marshal(list.Items[i])
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(data, &result[i]); err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
 }
 
 func (s *ResourceService) ScaleResource(contextName, gvr, namespace, name string, replicas int32) error {
