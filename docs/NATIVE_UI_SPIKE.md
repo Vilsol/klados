@@ -186,7 +186,7 @@ native equivalent; sizes are rough new Go code per toolkit.
 | Rich tooltips, popovers, context menus, command palette, toasts | 2–4k | 1–2k (it has menus, tooltips, command examples) |
 | Theming (Tailwind tokens, light/dark, plugin theming) | 1–2k | <1k |
 | Everything else: routes, sidebar, tabs, drawers, detail pages, forms, settings, port-forward, Helm, plugin management, pop-out windows | the bulk: 15–25k | 12–20k |
-| CEL column rendering in the frontend (cel-js) | moves to Go (cel-go already in the engine): a net simplification | same |
+| CEL column rendering | nothing to port: cells are computed in Go (cel-go in the realtime Projector) since the old list pipeline was removed | same |
 
 Also lost: the web deployment (`klados serve` serves the same SPA to a
 browser; a native UI needs either a second frontend for serve or dropping

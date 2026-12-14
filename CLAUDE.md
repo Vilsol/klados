@@ -57,7 +57,7 @@ mise run ci
 mise run --continue-on-error ci
 
 # Go — packages that don't need CGO (fast)
-go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/watcher/ -v
+go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
 
 # Go — all packages
 go test ./internal/... -v
@@ -82,23 +82,24 @@ cd frontend && npx vitest run src/lib/__tests__/Header.svelte.test.ts
 ```
 Kubernetes API → cluster.Manager (dynamic client)
                       ↓
-              resource.ResourceEngine  →  List/Get/Delete via dynamic.Interface
-              resource.EnricherRegistry →  per-GVR Enricher injects computed fields
+              realtime Sources         →  list-and-watch per kind and load-plan step
                       ↓
-              watcher.WatchManager    →  emits watch:{ctx}:{gvr}:{ns} into server.Hub
+              realtime Stores          →  one per (ctx, gvr, namespace), shared by
+                                          every view and client that it covers
                       ↓
-              server.Hub              →  coalesces bursts (~75ms), fans out to
-                                          Connect server-streams (EventService.Subscribe)
-              services.*              →  RPC layer, adapted by internal/server handlers
-                                          (ConnectRPC over HTTP/2 h2c)
+              realtime Projector       →  enrichers, then cel-go computes every
+                                          column, overview and action cell at ingest
                       ↓
-              frontend ResourceStore  →  subscribes via the @wailsio/runtime shim
-                                          (Vite alias → src/lib/transport/), owns items[]
+              realtime Views           →  scope, CEL filter, sort, facets, windows
                       ↓
-              ResourceList.svelte     →  TanStack Virtual, CEL column rendering
+              realtime Session         →  Connect bidi RPC over a WebSocket
+                                          (internal/realtime/transport)
+                      ↓
+              frontend lib/realtime/   →  view, object and topic stores;
+                                          ViewListPage, LiveResourceDetail
 ```
 
-That flow is the **old list engine**. The **new list engine** (`internal/realtime` behind a realtime Session over WebSocket, `ViewListPage` and the `lib/realtime/` stores) is the default in both the desktop app and `klados serve`. The old one stays as a fallback for the owner's trial, behind the config field `experimental.newListEngine` (Settings → General → New list engine): absent or `true` means new, `false` means old; turning it back on removes the field. The frontend mirrors it in localStorage (`klados:experiments:newListEngine`, `"0"`/`"1"`, missing means on) so the first paint and pop-outs know it before `GetConfig` answers; `GetConfig` always sends the resolved boolean. The list roots carry `data-list-engine="realtime"` or `"classic"` for tests and browser checks. Stage D of `docs/DEFAULT_ENGINE_PLAN.md` deletes the old engine and the setting.
+Lists, the drawer, detail pages, the events page and plugin `ctx.k8s.watch` all ride the Session; the browser evaluates no CEL. Unary RPCs (`services.*` adapted by `internal/server` handlers, ConnectRPC over HTTP/2 h2c) do reads for editors, mutations and the rest. The list root carries `data-list-engine="realtime"`, the readiness hook of the browser checks.
 
 Both deployment shapes run this same stack: `klados serve` binds it publicly
 (Kubernetes/remote, port-forwarding disabled via GetCapabilities), the desktop
@@ -129,14 +130,14 @@ API same-origin.
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
 | `cluster/` | `Manager`: kubeconfig loading, connect/disconnect, health monitor (15s), `DiscoverResources()` emits `discovery:{ctx}:resources` on connect |
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
-| `watcher/` | `WatchManager`: start/stop per `(ctx, gvr, namespace)` key; 30s grace period before actually stopping; emits `watch:{ctx}:{gvr}:{ns}` events with `{type, object}` payload (managedFields stripped) |
+| `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans); `api.go` is the contract |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
 | `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
 | `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames |
 | `portforward/` | `Manager`: port-forward lifecycle, emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |
-| `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` and `WatchManager` |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, enricher adapter, hot reload via fsnotify. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 
@@ -145,18 +146,18 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 ### Three-stage rendering pipeline
 
 1. **Go enricher** — injects computed fields into `unstructured.Unstructured` (e.g. `status.readyDisplay`, `status.restartCount`)
-2. **CEL extraction** — column `expr` strings evaluated at render time via `cel-js` `evalExpr(expr, obj)`
-3. **Frontend renderer** — `renderType`: `text` | `badge` | `age` | `progress`
+2. **CEL extraction** — the Projector evaluates column `expr` strings with cel-go once per object change, on the server
+3. **Frontend renderer** — renders each cell by `renderType` (`text`, `badge`, `age`, `progress`, ...)
 
 Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. Unknown GVRs get a fallback descriptor (Name, Namespace, Age).
 
 ### Events
 
-Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias resolves that to `src/lib/transport/wails-runtime.ts`, which backs `Events.On(topic)` with one Connect server-stream per subscription (auto-reconnect with backoff) and `Events.Emit` with `EventService.Publish`. Callbacks receive `{ name, data }` — always unwrap with `wailsEvent.data`. `Events.On()` returns an unsubscribe function.
+Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias resolves that to `src/lib/transport/wails-runtime.ts`, which backs `Events.On(topic)` with one Connect server-stream per subscription (auto-reconnect with backoff) and `Events.Emit` with `EventService.Publish`. Callbacks receive `{ name, data }` — always unwrap with `wailsEvent.data`. `Events.On()` returns an unsubscribe function. On the server these topics go through `server.Hub` (coalesces bursts, ~75ms); they are small UI events (`status:`, `cluster:`, `discovery:`, `portforward:`, `config:updated`, ...), never list data.
 
 ### Bindings facade
 
-`frontend/bindings/.../services/*.js` keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
+`frontend/src/api/.../services/*.js` (imported as `$api/...`) keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
 
 ### Connect handlers
 
@@ -164,23 +165,23 @@ Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias r
 
 ### Load plans (realtime engine)
 
-On the new list engine, `internal/realtime` loads each kind by a **load plan** (`docs/REALTIME_REDESIGN.md` section 22; the package comment of `internal/realtime/api.go` is the spec): steps that partition the kind by field selector, each a list-and-watch in full or as metadata only (`Accept: …;as=PartialObjectMetadataList`), all inside one Store, plus an optional metadata-only first sweep that retires once the steps have loaded. `engine.Plans` builds them from the descriptor's `loadPlan` (built-in Secrets: Helm release Secrets as metadata only, Keys a constant 1; Events opt out of metadata first) and the `realtime.loading` settings (`metadataFirst`, off by default; `fullSweep` `always` (default) / `onDemand` / `auto`), global with a per-cluster override in `ClusterPrefs.realtime.loading`. Metadata Records show detail cells as `PENDING`; on demand the full sweep starts on "Load details", a sort or CEL filter on a detail column, or an export, never on opening the drawer (that fetches the one object). A change of a warm Store's steps restarts it, which publishes deletes for live objects to every listener. End-to-end tests over the fake cluster's HTTP API: `internal/realtime/engine/loadplans_*_test.go`.
+`internal/realtime` loads each kind by a **load plan** (`docs/REALTIME_REDESIGN.md` section 22; the package comment of `internal/realtime/api.go` is the spec): steps that partition the kind by field selector, each a list-and-watch in full or as metadata only (`Accept: …;as=PartialObjectMetadataList`), all inside one Store, plus an optional metadata-only first sweep that retires once the steps have loaded. `engine.Plans` builds them from the descriptor's `loadPlan` (built-in Secrets: Helm release Secrets as metadata only, Keys a constant 1; Events opt out of metadata first) and the `realtime.loading` settings (`metadataFirst`, off by default; `fullSweep` `always` (default) / `onDemand` / `auto`), global with a per-cluster override in `ClusterPrefs.realtime.loading`. Metadata Records show detail cells as `PENDING`; on demand the full sweep starts on "Load details", a sort or CEL filter on a detail column, or an export, never on opening the drawer (that fetches the one object). A change of a warm Store's steps restarts it, which publishes deletes for live objects to every listener. End-to-end tests over the fake cluster's HTTP API: `internal/realtime/engine/loadplans_*_test.go`.
 
 ### Frontend (`frontend/src/`)
 
 | Path | Responsibility |
 |---|---|
 | `lib/stores/cluster.svelte.ts` | `clusterStore` singleton: contexts, `activeContext`, `selectedNamespaces[]` (empty = all namespaces), namespace list |
-| `lib/stores/resource.svelte.ts` | `ResourceStore` (created per page): owns watch lifecycle, holds `items[]` |
 | `lib/stores/session.svelte.ts` | Sidebar collapsed state, tab list |
 | `lib/stores/notification.svelte.ts` | Toast queue (5s auto-dismiss) |
-| `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback; `evalExpr()` for CEL |
+| `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |
-| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ResourceListPage`, `/c/:ctx/:gvr/:ns/:name → ResourceDetailPage` |
+| `lib/realtime/` | Session client, view/object/topic stores, `ViewListPage`, `ViewEventStreamPage`, `LiveResourceDetailPage` and the drawer |
+| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage` |
 
 ### Namespace selection
 
-`clusterStore.selectedNamespaces: string[]` — empty means all namespaces. `ResourceListPage` passes `watchNamespace = selectedNamespaces.length === 1 ? selectedNamespaces[0] : ''` to the watch (empty = all). Multi-select filters client-side in `ResourceList`.
+`clusterStore.selectedNamespaces: string[]` — empty means all namespaces. `ViewList` sends them as the view's `namespaces` (none for cluster-scoped kinds); the server's View filters, whatever the number selected.
 
 ## VCS
 
@@ -192,4 +193,4 @@ This repo uses plain git. At the end of every unit of work (bugfix, feature, sma
 - **Tailwind v4** custom tokens: `bg`, `fg`, `muted`, `border`, `accent`, `surface`, `surface-hover`, `destructive`. Dark mode via `.dark` on `<html>`.
 - **Logging**: `slox.Info/Warn/Error(ctx, msg, key, val...)` — context carries the logger. Structs store `ctx context.Context` (not `*slog.Logger`).
 - **Tests**: `testza` for Go assertions, `vitest` + `@testing-library/svelte` for frontend. Frontend tests mock `@wailsio/runtime` (in `setup.ts`) and must also mock any binding they import transitively.
-- **Wails bindings**: TypeScript files at `frontend/bindings/...` — import with `.js` extension (ESM pattern). Regenerate after any Go service change.
+- **Bindings facades**: JS files at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.

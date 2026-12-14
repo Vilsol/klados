@@ -40,7 +40,7 @@ identity that includes the source.
 | Cluster manager | connections, discovery, permissions, health, `KubeContext.Name` | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
 | Config (`config.json`) | `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go` |
 | Session (`session.json`) | `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go` |
-| Event topics | `status:{ctx}:connection`, `watch:{ctx}:…`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…` | `internal/cluster`, `internal/watcher`, `internal/portforward`, frontend stores |
+| Event topics | `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…` | `internal/cluster`, `internal/portforward`, frontend stores |
 | RPCs | every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/*_handler.go` |
 | Realtime engine | `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
 | Routes | `/c/:ctx/…` | `frontend/src/routes/routes.ts`, `frontend/src/lib/paths.ts` |
@@ -118,7 +118,7 @@ calls for one release.
 | 2 | Stable import file names; `supersedes` keeps the replaced import's file | `internal/services/cluster.go` | 1 |
 | 3 | Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files | `internal/config/`, `internal/session/` | 4 |
 | 4 | Service and handler layer: contexts passed as ids, cluster event payloads with `contextName`, helm getter from id to (source, name) | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
-| 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests) | `internal/realtime/`, `internal/server/realtime.go`, `internal/watcher/`, `internal/portforward/` | 3 |
+| 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests) | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
 | 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/paths.ts`, components | 6 |
 | 7 | Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `packages/` | 4 |
 | 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `e2e/` | 2 |
