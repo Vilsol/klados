@@ -237,3 +237,29 @@ func runeAt(s string, i int) int {
 	}
 	return i
 }
+
+func TestEachLine(t *testing.T) {
+	model := sample.Pods(50_000)
+	r := New(model)
+	r = r.Insert(1000, strings.Repeat("x", 5000)) // a line longer than a leaf
+	model = model[:1000] + strings.Repeat("x", 5000) + model[1000:]
+	lines := strings.Split(model, "\n")
+	for _, from := range []int{0, 7, len(lines) - 1} {
+		want := from
+		r.EachLine(from, func(l int, s string) bool {
+			if l != want || s != lines[l] {
+				t.Fatalf("line %d: %q, want line %d %q", l, s, want, lines[want])
+			}
+			want++
+			return true
+		})
+		if want != len(lines) {
+			t.Fatalf("from %d stopped at %d of %d", from, want, len(lines))
+		}
+	}
+	n := 0
+	r.EachLine(3, func(int, string) bool { n++; return n < 5 })
+	if n != 5 {
+		t.Fatal("stop early")
+	}
+}

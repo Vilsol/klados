@@ -8,11 +8,11 @@ func TestGraphemes(t *testing.T) {
 		stops []int // every cluster boundary after 0
 	}{
 		{"abc", []int{1, 2, 3}},
-		{"é", []int{2}},                    // precomposed, 2 bytes
-		{"éx", []int{3, 4}},          // e + combining acute is one cluster
-		{"👋🏽!", []int{8, 9}},               // emoji with skin tone modifier
-		{"👨‍👩‍👧", []int{18}},                 // ZWJ family is one cluster
-		{"🇱🇻🇩🇪", []int{8, 16}},             // two flags
+		{"é", []int{2}},        // precomposed, 2 bytes
+		{"éx", []int{3, 4}},   // e + combining acute is one cluster
+		{"👋🏽!", []int{8, 9}},   // emoji with skin tone modifier
+		{"👨‍👩‍👧", []int{18}},   // ZWJ family is one cluster
+		{"🇱🇻🇩🇪", []int{8, 16}}, // two flags
 		{"日本", []int{3, 6}},
 		{"a\tb", []int{1, 2, 3}},
 	}
@@ -47,8 +47,8 @@ func TestDisplayColumns(t *testing.T) {
 		{"\tx", 1, 4},
 		{"ab\tx", 3, 4},
 		{"ab\tx", 4, 5},
-		{"日本x", 6, 4},   // wide characters take two cells
-		{"👋🏽x", 8, 2},    // emoji: two cells
+		{"日本x", 6, 4}, // wide characters take two cells
+		{"👋🏽x", 8, 2}, // emoji: two cells
 		{"éx", 3, 1}, // combining mark adds no cell
 		{"é", 2, 1},
 	}

@@ -192,11 +192,11 @@ func normalize(sels []Selection, primary int) ([]Selection, int) {
 // edit is one replacement in a transaction, in old coordinates, with the
 // selection to leave behind, relative to from in the new text.
 type edit struct {
-	from, to   int
-	text       string
-	anchor     int // relative to from, in the new text
-	head       int
-	keepGoal   int
+	from, to int
+	text     string
+	anchor   int // relative to from, in the new text
+	head     int
+	keepGoal int
 }
 
 // transact applies non-overlapping edits (one per selection, in selection

@@ -394,3 +394,38 @@ func pack(kids []*node) *node {
 	h := len(kids) / 2
 	return newBranch([]*node{newBranch(kids[:h:h]), newBranch(kids[h:])})
 }
+
+// EachLine calls fn for lines from, from+1, ... with each line's text
+// (without its newline) until fn returns false or the text ends. Walking
+// lines this way costs O(bytes); calling Line for each costs a tree
+// descent and a leaf scan per line.
+func (r Rope) EachLine(from int, fn func(line int, s string) bool) {
+	line := max(0, from)
+	if line >= r.Lines() {
+		return
+	}
+	var pending []byte // a line split across chunks
+	cont := true
+	r.Chunks(r.LineStart(line), r.Len(), func(c string) bool {
+		for cont {
+			i := strings.IndexByte(c, '\n')
+			if i < 0 {
+				pending = append(pending, c...)
+				return true
+			}
+			if len(pending) > 0 {
+				pending = append(pending, c[:i]...)
+				cont = fn(line, string(pending))
+				pending = pending[:0]
+			} else {
+				cont = fn(line, c[:i])
+			}
+			line++
+			c = c[i+1:]
+		}
+		return false
+	})
+	if cont {
+		fn(line, string(pending))
+	}
+}

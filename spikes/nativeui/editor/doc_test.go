@@ -237,19 +237,19 @@ func TestAutoClose(t *testing.T) {
 
 func TestNewlineIndent(t *testing.T) {
 	cases := map[string]string{
-		"spec:|":                 "spec:\n  |",
-		"  replicas: 3|":         "  replicas: 3\n  |",
-		"  containers:|":         "  containers:\n    |",
-		"    - name: app|":       "    - name: app\n      |",
-		"    - env:|":            "    - env:\n        |",
-		"  script: >-|":          "  script: >-\n    |",
-		"  key: x   |":           "  key: x\n  |",
-		"  key: # comment|":      "  key: # comment\n    |",
-		"  a: 'b:'|":             "  a: 'b:'\n  |",
-		"  |":                    "  \n  |",
-		"spec:\n  a: 1|\nb: 2":   "spec:\n  a: 1\n  |\nb: 2",
-		"multi:|\nother:|":       "multi:\n  |\nother:\n  |",
-		"  - |":                  "  -\n    |",
+		"spec:|":               "spec:\n  |",
+		"  replicas: 3|":       "  replicas: 3\n  |",
+		"  containers:|":       "  containers:\n    |",
+		"    - name: app|":     "    - name: app\n      |",
+		"    - env:|":          "    - env:\n        |",
+		"  script: >-|":        "  script: >-\n    |",
+		"  key: x   |":         "  key: x\n  |",
+		"  key: # comment|":    "  key: # comment\n    |",
+		"  a: 'b:'|":           "  a: 'b:'\n  |",
+		"  |":                  "  \n  |",
+		"spec:\n  a: 1|\nb: 2": "spec:\n  a: 1\n  |\nb: 2",
+		"multi:|\nother:|":     "multi:\n  |\nother:\n  |",
+		"  - |":                "  -\n    |",
 	}
 	for in, want := range cases {
 		d := parse(t, in)
