@@ -1,19 +1,5 @@
-import {describe, expect, it, vi} from "vitest";
-import {parse} from "cel-js";
-
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  GetDescriptors: vi.fn().mockResolvedValue([]),
-}));
-vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({
-  GetPluginDescriptors: vi.fn().mockResolvedValue([]),
-}));
-vi.mock("../loaded.svelte", () => ({
-  setRegistryLoaded: vi.fn(),
-  registryLoaded: vi.fn().mockReturnValue(true),
-}));
-
+import {describe, expect, it} from "vitest";
 import {jsonPathToCEL, scaleReplicasPathToCEL} from "../jsonpath";
-import {evalExpr} from "../index";
 
 const READY =
   'has(status.conditions) && (status.conditions != null && status.conditions.exists(it0, has(it0.type) && (it0.type == "Ready" && has(it0.status)))) ' +
@@ -124,7 +110,7 @@ describe("jsonPathToCEL", () => {
     expect(jsonPathToCEL(path)).toBe("");
   });
 
-  it("emits only expressions cel-js parses", () => {
+  it("translates filters, negative indexes, wildcards and quoted keys", () => {
     const paths = [
       '.status.conditions[?(@.type=="Ready")].status',
       ".status.addresses[0].address",
@@ -137,76 +123,7 @@ describe("jsonPathToCEL", () => {
     for (const p of paths) {
       const expr = jsonPathToCEL(p);
       expect(expr, p).not.toBe("");
-      expect(parse(expr).isSuccess, expr).toBe(true);
     }
-  });
-});
-
-// What kubectl get prints for each path (the API server's table convertor
-// takes the first JSONPath result, client-go util/jsonpath): checked against
-// client-go by internal/resource/jsonpath's tests over the same cases in the
-// golden fixture.
-describe("generated expressions on the old list (cel-js)", () => {
-  const obj = {
-    metadata: {labels: {"app.kubernetes.io/name": "flat", app: {kubernetes: {"io/name": "nested"}}}},
-    spec: {
-      "x)||(true": "inj",
-      "it's\"": "quoted",
-      items: [{id: 1}, {name: "second"}, {name: "third"}],
-      ints: [5, -2, 3],
-      floats: [0.5, 2.5],
-      l: [{on: true, n: "a"}, {on: false}, {on: false, n: "c"}, {n: "d"}],
-      deep: [[{v: "inner"}]],
-    },
-    status: {
-      "last-seen": "yesterday",
-      conditions: [
-        {type: "Synced", status: "True"},
-        {status: "Unknown"},
-        {type: "Ready", status: "False"},
-        {type: "Ready", status: "True"},
-      ],
-      addresses: [{address: "10.0.0.1"}],
-      empty: [],
-      nil: null,
-    },
-    summary: {"pass-count": 3, list: ["a", "b"]},
-  };
-
-  it.each([
-    [".status.last-seen", "yesterday"],
-    [".metadata.labels.app\\.kubernetes\\.io/name", "flat"],
-    [".metadata.labels['app.kubernetes.io/name']", "nested"],
-    ['.status.conditions[?(@.type=="Ready")].status', "False"],
-    ['.status.conditions[?(@.type!="Ready")].status', "True"],
-    [".status.conditions[?(@.type)].status", "True"],
-    [".status.conditions[?(@)].status", "True"],
-    ['.status.conditions[?(@.type=="Missing")].status', ""],
-    [".status.conditions[-1].status", "True"],
-    [".status.conditions[-5].status", ""],
-    [".status.conditions[4].status", ""],
-    [".status.addresses[0].address", "10.0.0.1"],
-    [".status.empty[0]", ""],
-    [".status.empty[*]", ""],
-    [".status.nil[0]", ""],
-    [".status.nil[*].x", ""],
-    [".status.missing[0].x", ""],
-    [".spec.items[*].name", "second"],
-    [".spec.items[1].name", "second"],
-    [".spec.ints[?(@<0)]", -2],
-    [".spec.floats[?(@>=1.5)]", 2.5],
-    [".spec.l[?(@.on==false)].n", "c"],
-    [".spec.l[?(@.n)].n", "a"],
-    [".spec.deep[0][0].v", "inner"],
-    [".spec.deep[*][*].v", "inner"],
-    [".spec.x)||(true", "inj"],
-    ['.spec.it\'s"', "quoted"],
-    [".summary.pass-count", 3],
-    [".summary.list[1]", "b"],
-  ])("%s", (path, want) => {
-    const expr = jsonPathToCEL(path);
-    expect(expr, path).not.toBe("");
-    expect(evalExpr(expr, obj)).toEqual(want);
   });
 });
 

@@ -14,12 +14,10 @@
 // path over the limits below, has no translation (""), so its column is left
 // out: the input is never passed through as text.
 //
-// The CEL is evaluated by cel-go (the realtime Projector) and cel-js (the old
-// list) alike, so it uses only what both support: has() on identifier
-// selections only, `in` for other keys, size(), exists/filter, ternaries and
-// right-nested && (cel-js evaluates every operand of a flat && chain once the
-// first is true). It is total over missing fields, nulls and short lists:
-// the first match, or null.
+// The CEL is evaluated by cel-go (the realtime Projector). It keeps to has()
+// on identifier selections only, `in` for other keys, size(), exists/filter,
+// ternaries and right-nested &&, and is total over missing fields, nulls and
+// short lists: the first match, or null.
 
 const MAX_PATH = 512;
 const MAX_STEPS = 32;
@@ -194,7 +192,7 @@ function parseLiteral(s: string): string {
   fail();
 }
 
-/** A CEL string literal both cel-go and cel-js read as s (cel-js does not unescape). */
+/** A CEL string literal that reads as s with no escape sequences. */
 function lit(s: string): string {
   for (const c of s) {
     const cp = c.codePointAt(0)!;

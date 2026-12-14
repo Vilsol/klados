@@ -6,11 +6,9 @@ export const mockClusterService = {
   Disconnect: vi.fn().mockResolvedValue(undefined),
   ListNamespaces: vi.fn().mockResolvedValue([]),
   SwitchNamespace: vi.fn().mockResolvedValue(undefined),
-  GetStatus: vi.fn().mockResolvedValue(0),
 };
 
 export const mockConfigService = {
-  GetTheme: vi.fn().mockResolvedValue("system"),
   SetTheme: vi.fn().mockResolvedValue(undefined),
   GetConfig: vi.fn().mockResolvedValue(null),
   GetResolvedPrefs: vi.fn().mockResolvedValue({
@@ -33,9 +31,7 @@ export const mockConfigService = {
   SetKeybinding: vi.fn().mockResolvedValue(undefined),
   ResetKeybindings: vi.fn().mockResolvedValue(undefined),
   GetClusterPrefs: vi.fn().mockResolvedValue(null),
-  SetClusterPrefs: vi.fn().mockResolvedValue(undefined),
   UpdateClusterSettings: vi.fn().mockResolvedValue(undefined),
-  DeleteClusterPrefs: vi.fn().mockResolvedValue(undefined),
   GetSavedFilters: vi.fn().mockResolvedValue([]),
   SetSavedFilters: vi.fn().mockResolvedValue(undefined),
   SetClusterSavedFilters: vi.fn().mockResolvedValue(undefined),

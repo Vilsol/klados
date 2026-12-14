@@ -22,10 +22,10 @@ vi.mock("$lib/realtime/live-detail", () => ({
 
 vi.mock("$lib/stores/notification.svelte", () => ({notificationStore: notify}));
 
-import SecretPanel from "$lib/components/panels/SecretPanel.svelte";
 import LiveSecretPanel from "$lib/realtime/components/detail/LiveSecretPanel.svelte";
 
 const BINARY_5 = /binary, 5 bytes/;
+const KEY_COUNT = /3 keys/;
 const BASE64 = /base64/;
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const text = "héllo ✓ 日本 🚀";
@@ -37,12 +37,42 @@ const secret = {metadata: {name: "s", namespace: "ns", uid: "u1", resourceVersio
 // The watched object the live panel gets has its values blanked.
 const watched = {...secret, data: {text: "", bin: "", empty: ""}};
 
-const panels = [
-  {name: "SecretPanel", component: SecretPanel, obj: secret},
-  {name: "LiveSecretPanel", component: LiveSecretPanel, obj: watched},
-] as const;
+const component = LiveSecretPanel;
+const obj = watched;
 
-describe.each(panels)("$name values", ({component, obj}) => {
+describe("LiveSecretPanel", () => {
+  beforeEach(() => {
+    getResource.mockReset();
+    getResource.mockResolvedValue(secret);
+  });
+
+  it("shows the type and the key names, with the values hidden", () => {
+    render(component, {props: {obj: {...watched, type: "kubernetes.io/tls"}}});
+    expect(screen.getByText("kubernetes.io/tls")).toBeTruthy();
+    expect(screen.getByText("text")).toBeTruthy();
+    expect(screen.getByText("bin")).toBeTruthy();
+    expect(screen.getByText(KEY_COUNT)).toBeTruthy();
+    expect(screen.getAllByText("••••••••")).toHaveLength(3);
+    expect(getResource).not.toHaveBeenCalled();
+  });
+
+  it("reads the values on reveal and hides them again", async () => {
+    render(component, {props: {obj}});
+    await fireEvent.click(screen.getByRole("button", {name: "Reveal value for text"}));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(getResource).toHaveBeenCalledWith("ctx", "core.v1.secrets", "ns", "s");
+
+    await fireEvent.click(screen.getByRole("button", {name: "Hide value for text"}));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it("says when there is no data", () => {
+    render(component, {props: {obj: {metadata: {}, type: "Opaque", data: {}}}});
+    expect(screen.getByText("No data")).toBeTruthy();
+  });
+});
+
+describe("LiveSecretPanel values", () => {
   beforeEach(() => {
     copyText.mockReset();
     copyText.mockResolvedValue(undefined);

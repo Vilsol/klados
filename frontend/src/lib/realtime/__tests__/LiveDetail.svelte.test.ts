@@ -107,7 +107,7 @@ describe("LiveResourceDetailPage", () => {
     expect(screen.getByText("Loading...")).toBeTruthy();
 
     const id = watchId(session);
-    // The cells say something evalExpr over the object never would: the page must show the server's values.
+    // The cells say something the object's fields never would: the page must show the server's values.
     sendObject(session, id, {object: pod("u1"), version: 1n, cells: [{v: {case: "s", value: "server-phase-1"}}, {v: {case: "b", value: false}}]});
     await tick();
     expect(container.textContent).toContain("server-phase-1");

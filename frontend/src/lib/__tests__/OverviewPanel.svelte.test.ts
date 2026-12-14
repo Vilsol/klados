@@ -2,6 +2,7 @@ import {describe, it, expect} from "vitest";
 import {render, screen} from "@testing-library/svelte";
 import OverviewPanel from "$lib/components/panels/OverviewPanel.svelte";
 import type {DescriptorDef} from "$lib/registry/index";
+import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
 
 const descriptor: DescriptorDef = {
   group: "apps",
@@ -25,29 +26,36 @@ const obj = {
   status: {},
 };
 
+// The values are the server's cells, not the object's fields.
+const served = {Namespace: "served-ns", Strategy: "served-strategy", Age: obj.metadata.creationTimestamp};
+
+function renderOverview(overview: Record<string, unknown> = served) {
+  return render(LiveDetailHarness, {props: {component: OverviewPanel, live: fakeLiveDetail(overview), childProps: {obj, descriptor}}});
+}
+
 describe("OverviewPanel", () => {
   it("renders all overview field labels", () => {
-    render(OverviewPanel, {props: {obj, descriptor}});
+    renderOverview();
     expect(screen.getByText("Namespace")).toBeTruthy();
     expect(screen.getByText("Strategy")).toBeTruthy();
     expect(screen.getByText("Age")).toBeTruthy();
   });
 
-  it("renders field values", () => {
-    render(OverviewPanel, {props: {obj, descriptor}});
-    expect(screen.getByText("production")).toBeTruthy();
-    expect(screen.getByText("RollingUpdate")).toBeTruthy();
+  it("renders the server's field values", () => {
+    renderOverview();
+    expect(screen.getByText("served-ns")).toBeTruthy();
+    expect(screen.getByText("served-strategy")).toBeTruthy();
+    expect(screen.queryByText("RollingUpdate")).toBeNull();
   });
 
   it("renders age as human-readable", () => {
-    render(OverviewPanel, {props: {obj, descriptor}});
+    renderOverview();
     expect(screen.getByText("1h")).toBeTruthy();
   });
 
-  it("renders empty fields as dash", () => {
-    const emptyObj = {metadata: {namespace: ""}, spec: {}, status: {}};
-    render(OverviewPanel, {props: {obj: emptyObj, descriptor}});
-    // Should not throw, should render labels
+  it("renders fields without a value as a dash", () => {
+    renderOverview({});
     expect(screen.getByText("Namespace")).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBe(3);
   });
 });

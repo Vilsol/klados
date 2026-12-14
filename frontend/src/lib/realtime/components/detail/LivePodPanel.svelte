@@ -55,5 +55,5 @@
 {#if panel === "logs"}
   <LogsPanel obj={current} {ctxName} {namespace} {name} {initialContainer} />
 {:else}
-  <TerminalPanel {tabId} {tabKind} {managedId} obj={current} {ctxName} {namespace} {name} {initialContainer} followed />
+  <TerminalPanel {tabId} {tabKind} {managedId} obj={current} {ctxName} {namespace} {name} {initialContainer} />
 {/if}
