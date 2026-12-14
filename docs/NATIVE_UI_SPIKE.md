@@ -991,3 +991,20 @@ the repositories at these revisions, and GitHub for activity:
 - cimgui-go https://github.com/AllenDang/cimgui-go v1.6.1; giu v0.15.0; Ebitengine v2.10.7 (`internal/glfw/x11_*_linbsd.go`); guigui v0.1.0; ebitenui v0.7.3; go-webgpu/webgpu v0.6.0; miqt v0.15.0; gotk4 v0.4.1; puregotk (codeberg.org/puregotk/puregotk); Viva https://github.com/vivaui/viva v0.7.0 (`docs/conformance.md`); charmbracelet/x/vt v0.1.2; go-text/typesetting v0.3.5 and issue #316; purego-cef v0.15.0; energye/energy v3.0.17; accesskit-c https://github.com/AccessKit/accesskit-c.
 - Owner's runs and follow-up: Gio `app/os_wayland.go` (`draw`, `gio_onFrameDone`), `app/egl_wayland.go:53` (`EnableVSync(false)`), `internal/egl/egl.go` (`eglSwapInterval`), `app/os_js.go`, `app/gl_js.go`, `text/lru.go` (cache of 1000); go-gui `gui/backend/gl/wayland_linux.go` (`resize`, `newWaylandBackend`, `applyConfigure`), `gui/window_event.go` (`handleResizedEvent`), `gui/view_virtual_list_build.go` (overscan, keys), `gui/backend/web/a11y.go`; NVIDIA frame-callback pacing report https://forums.developer.nvidia.com/t/vulkan-wayland-vkqueuepresentkhr-waits-for-gpu-to-finish/302203.
 - NVIDIA explicit sync: https://github.com/NVIDIA/egl-wayland/issues/179, https://bugs.webkit.org/show_bug.cgi?id=280210, and `docs/audit/ui-perf-investigation.md`.
+
+## Owner's results on the real machine, and where it leaves the choice (2026-12-15)
+
+Measured by the owner with `SPIKE_SCROLLTEST=40` at 3840×2160, scale 1, Wayland (Hyprland), NVIDIA, with the corrected readout in all three spikes (presented frames; build and submit timed separately):
+
+| | go-gui | Qt 6 Widgets (miqt) | Gio (EGL) |
+|---|---|---|---|
+| build, avg / p95 / max (ms) | 2.52 / 3.25 / 8.13 | 10.50 / 11.70 / 21.74 | 2.89 / 3.46 / 19.08 |
+| submit, avg (ms) | 3.23 | 5.61 | 12.13 |
+| frame interval, avg / p95 / max (ms) | 16.77 / 18.15 / 33.88 | 16.22 / 17.67 / 30.73 | 30.58 / 33.58 / 49.90 |
+| dropped frames of 4,999 | 9 | 5 | 4,173 |
+| allocated per frame (KB) | 2,955 | 1,956 | 6,907 |
+| View windows per second | 60 | 118 | 35 |
+
+Reading: go-gui and Qt both hold the 60 Hz refresh; Gio's EGL path misses every other one. go-gui spends about 5.8 ms of the 16.7 ms frame (build plus submit), Qt about 16.1 ms, because Qt Widgets paint the 4K window on the CPU (`widgets: raster`), so Qt has no headroom for richer rows. The Qt run with GPU compositing (`QT_WIDGETS_RHI=1`) and the Gio pacing experiments were not run; the owner saw no point after these results. By feel the owner ranks go-gui first ("super smooth", "basically instant" on long scrolls), Qt second, Gio third.
+
+The owner's conclusion: **go-gui is the toolkit to continue with** if the native direction is pursued. That is a choice of toolkit for further experiments, not a decision to migrate. What it does not settle, and what a next spike would have to show: a YAML editor with highlighting, completion and diff on go-gui; a terminal; the plugin UI story; and how to live with go-gui's project risk (one main author, an API that breaks about every third release, two toolkit bugs hit in one day of spike work, both patched locally), for which the plan is a pinned fork.
