@@ -23,8 +23,8 @@ cleanup() {
 trap cleanup EXIT
 
 base() { env -i PATH="$PATH" HOME="$sb" XDG_RUNTIME_DIR="$run" "$@"; }
-env -i PATH="$PATH" HOME="$sb" XDG_RUNTIME_DIR="$run" weston --backend=headless --renderer=pixman --width=1600 --height=1000 \
-	--socket=spike-wl --shell=kiosk --debug >"$sb/weston.log" 2>&1 &
+env -i PATH="$PATH" HOME="$sb" XDG_RUNTIME_DIR="$run" weston --backend=headless --renderer=pixman --width="${WESTON_W:-1600}" --height="${WESTON_H:-1000}" \
+	--scale="${WESTON_SCALE:-1}" --socket=spike-wl --shell=kiosk --debug >"$sb/weston.log" 2>&1 &
 weston=$!
 for _ in $(seq 50); do [ -e "$run/spike-wl" ] && break; sleep 0.1; done
 [ -e "$run/spike-wl" ] || { cat "$sb/weston.log"; exit 1; }
