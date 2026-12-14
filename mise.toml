@@ -211,3 +211,44 @@ description = "Production frontend build"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
 run = "pnpm build"
+
+# Native UI spikes (spikes/nativeui/README.md): nested Go modules that use the
+# realtime engine in process. Not part of the gate or the shipped binary.
+# SPIKE_FAKE_CLUSTER overrides the synthetic cluster spec.
+[tasks."spike:core:test"]
+description = "Test the spikes' toolkit-agnostic core (race detector, throwaway HOME)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/core"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)"
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+env -u KUBECONFIG HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_HOME="$sandbox/.local/state" \
+  XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" go test -race ./...
+'''
+
+[tasks."spike:gio:build"]
+description = "Build the Gio spike into bin/klados-spike-gio (SPIKE_GIO_TAGS=noopengl for Vulkan)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/gio"
+run = 'nix develop "path:$PWD/..#gio" -c go build -tags "${SPIKE_GIO_TAGS:-}" -o ../../../bin/klados-spike-gio .'
+
+[tasks."spike:gio"]
+description = "Run the Gio spike against the fake cluster"
+depends = ["spike:gio:build"]
+dir = "spikes/nativeui/gio"
+run = 'nix develop "path:$PWD/..#gio" -c ../../../bin/klados-spike-gio --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
+
+[tasks."spike:gogui:build"]
+description = "Build the go-gui spike into bin/klados-spike-gogui (no cgo)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/gogui"
+env = { CGO_ENABLED = "0" }
+run = "go build -o ../../../bin/klados-spike-gogui ."
+
+[tasks."spike:gogui"]
+description = "Run the go-gui spike against the fake cluster"
+depends = ["spike:gogui:build"]
+dir = "spikes/nativeui/gogui"
+run = 'nix develop "path:$PWD/..#gogui" -c ../../../bin/klados-spike-gogui --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
