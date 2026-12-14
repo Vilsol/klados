@@ -156,7 +156,7 @@ func decodeObject(t *testing.T, res *kladosv1.JsonResponse, err error) map[strin
 }
 
 // An edit read is the stored object, while GetResource keeps the enricher
-// fields the old engine's panels evaluate CEL against.
+// fields.
 func TestResourceHandlerRawReadHasNoInjectedFields(t *testing.T) {
 	ctx := context.Background()
 	c := resourceClient(t)

@@ -221,7 +221,7 @@ func TestReloadPlugin_KeepsPendingStorageWrites(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, svc.registry.Register(p, svc.resourceSvc.Registry()))
 	svc.pluginDirs["test-plugin"] = dir
-	svc.initPluginRuntime(p, svc.resourceSvc.EnricherRegistry())
+	svc.initPluginRuntime(p)
 
 	testza.AssertNoError(t, svc.SetPluginStorageKey("test-plugin", "k", "v"))
 	testza.AssertNoError(t, svc.ReloadPlugin("test-plugin"))

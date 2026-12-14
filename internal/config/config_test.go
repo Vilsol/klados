@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -504,74 +505,42 @@ func TestRealtimeDefaultsAndOmission(t *testing.T) {
 	rt := cfg.RealtimeSettings()
 	testza.AssertEqual(t, int64(1<<30), rt.CacheBudgetBytes)
 	testza.AssertEqual(t, 120, rt.GraceSeconds)
-	testza.AssertTrue(t, cfg.NewListEngine())
 }
 
-func TestNewListEngineIsOnUnlessTurnedOff(t *testing.T) {
-	for name, tc := range map[string]struct {
-		file string
-		on   bool
-	}{
-		"no file":       {"", true},
-		"field absent":  {`{"theme": "dark", "experimental": {}}`, true},
-		"explicit true": {`{"experimental": {"newListEngine": true}}`, true},
-		"explicit off":  {`{"experimental": {"newListEngine": false}}`, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+// The list engine setting is gone: a file that still has it, on or off,
+// loads, and the next save drops it with the rest of the file intact.
+func TestRetiredListEngineSettingIsDroppedOnSave(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprint(on), func(t *testing.T) {
 			withTempXDG(t)
-			if tc.file != "" {
-				p, err := configPath()
-				testza.AssertNoError(t, err)
-				testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-				testza.AssertNoError(t, os.WriteFile(p, []byte(tc.file), 0o644))
-			}
+			p, err := configPath()
+			testza.AssertNoError(t, err)
+			testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+			file := fmt.Sprintf(`{"theme": "dark", "experimental": {"newListEngine": %t}}`, on)
+			testza.AssertNoError(t, os.WriteFile(p, []byte(file), 0o644))
+
 			cfg, err := Load()
 			testza.AssertNoError(t, err)
-			testza.AssertEqual(t, tc.on, cfg.NewListEngine())
+			testza.AssertEqual(t, "dark", cfg.Theme)
+			_, err = os.Stat(p)
+			testza.AssertNoError(t, err, "the file was moved aside as corrupt")
 
-			snap, err := cfg.Snapshot()
+			testza.AssertNoError(t, cfg.Update(func(c *Config) { c.CompactRows = true }))
+			data, err := os.ReadFile(p)
 			testza.AssertNoError(t, err)
-			data, err := json.Marshal(snap)
-			testza.AssertNoError(t, err)
-			var wire struct {
-				Experimental struct {
-					NewListEngine *bool `json:"newListEngine"`
-				} `json:"experimental"`
-			}
-			testza.AssertNoError(t, json.Unmarshal(data, &wire))
-			testza.AssertEqual(t, new(tc.on), wire.Experimental.NewListEngine, "GetConfig always states the engine")
+			testza.AssertFalse(t, strings.Contains(string(data), "experimental"))
+			testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"))
+			testza.AssertTrue(t, strings.Contains(string(data), `"theme": "dark"`))
+			testza.AssertTrue(t, strings.Contains(string(data), `"compactRows": true`))
 		})
 	}
-}
-
-func TestNewListEngineOffSurvivesARestartAndOnClearsIt(t *testing.T) {
-	withTempXDG(t)
-	cfg, err := Load()
-	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, cfg.SetNewListEngine(false))
-	data, err := os.ReadFile(cfg.path)
-	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, strings.Contains(string(data), `"newListEngine": false`))
-
-	cfg, err = Load()
-	testza.AssertNoError(t, err)
-	testza.AssertFalse(t, cfg.NewListEngine())
-
-	testza.AssertNoError(t, cfg.SetNewListEngine(true))
-	data, err = os.ReadFile(cfg.path)
-	testza.AssertNoError(t, err)
-	testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"), "on is the default, so it is not stored")
-	cfg, err = Load()
-	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, cfg.NewListEngine())
 }
 
 func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
 	cfg := tempConfig(t)
 	testza.AssertNoError(t, os.WriteFile(cfg.path, []byte(`{
 		"realtime": {"cacheBudgetBytes": 1000, "graceSeconds": 5,
-			"userColumns": {"core.v1.pods": [{"name": "UID", "expr": "metadata.uid", "inputs": {"a": "spec.n"}}]}},
-		"experimental": {"newListEngine": true}
+			"userColumns": {"core.v1.pods": [{"name": "UID", "expr": "metadata.uid", "inputs": {"a": "spec.n"}}]}}
 	}`), 0o644))
 	data, err := os.ReadFile(cfg.path)
 	testza.AssertNoError(t, err)
@@ -581,14 +550,12 @@ func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
 	testza.AssertEqual(t, int64(1000), rt.CacheBudgetBytes)
 	testza.AssertEqual(t, 5, rt.GraceSeconds)
 	testza.AssertEqual(t, "metadata.uid", rt.UserColumns["core.v1.pods"][0].Expr)
-	testza.AssertTrue(t, cfg.NewListEngine())
 
 	rt.UserColumns["core.v1.pods"][0].Inputs["a"] = "changed"
 	testza.AssertEqual(t, "spec.n", cfg.RealtimeSettings().UserColumns["core.v1.pods"][0].Inputs["a"], "settings are a copy")
 
-	testza.AssertNoError(t, cfg.SetNewListEngine(true))
+	testza.AssertNoError(t, cfg.Save())
 	data, err = os.ReadFile(cfg.path)
 	testza.AssertNoError(t, err)
-	testza.AssertFalse(t, strings.Contains(string(data), "newListEngine"))
 	testza.AssertTrue(t, strings.Contains(string(data), `"cacheBudgetBytes": 1000`))
 }

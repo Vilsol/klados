@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -749,4 +751,63 @@ func (f *fanout[T]) Publish(v T) {
 			s.fn(v)
 		}
 	}
+}
+
+// PluginsField is the CEL variable that holds plugin enricher output, one
+// entry per plugin under its PluginKey: plugins.<key>.<field>.
+const PluginsField = "plugins"
+
+// PluginKey is a plugin's entry under PluginsField: its name in camelCase,
+// so "cert-manager" is plugins.certManager.
+func PluginKey(name string) string {
+	var b strings.Builder
+	upper := false
+	for _, r := range name {
+		if r == '-' {
+			upper = true
+			continue
+		}
+		if upper && r >= 'a' && r <= 'z' {
+			r -= 'a' - 'A'
+		}
+		upper = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// decodeOutput decodes a plugin's JSON output, keeping integers exact.
+func decodeOutput(out []byte) (any, error) {
+	if len(out) == 0 {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return normalizeNumbers(v), nil
+}
+
+// normalizeNumbers turns json.Number into int64 or float64, the types the
+// CEL bindings and unstructured helpers expect.
+func normalizeNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return i
+		}
+		f, _ := t.Float64()
+		return f
+	case map[string]any:
+		for k, item := range t {
+			t[k] = normalizeNumbers(item)
+		}
+	case []any:
+		for i, item := range t {
+			t[i] = normalizeNumbers(item)
+		}
+	}
+	return v
 }

@@ -334,16 +334,6 @@ func (r *WasmRuntime) Enrich(ctx context.Context, contextName, gvr string, objec
 	return <-result, nil
 }
 
-// EnqueueEnrich runs plugin_enrich for object as background work under key
-// (latest wins) and hands the result to then on the executor. It returns
-// false when the queue is full or the instance no longer runs.
-func (r *WasmRuntime) EnqueueEnrich(key, contextName, gvr string, object []byte, then func(out []byte, err error)) bool {
-	return r.Enqueue(key, func() {
-		out, err := r.callEnrich(contextName, gvr, object)
-		then(out, err)
-	})
-}
-
 // CallEnrich is Enrich with the default wait.
 func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, 2*r.limits.CallTimeout+50*time.Millisecond)

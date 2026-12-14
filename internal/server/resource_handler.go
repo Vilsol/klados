@@ -130,14 +130,11 @@ func (h *ResourceHandler) UpdateResourceRaw(ctx context.Context, req *kladosv1.M
 }
 
 func (h *ResourceHandler) StartWatch(ctx context.Context, req *kladosv1.StartWatchRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	return apiEmpty(h.svc.StartWatch(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetResourceVersion()))
+	return nil, connect.NewError(connect.CodeUnimplemented, "the old list engine's watches are gone; lists use the realtime Session")
 }
 
 func (h *ResourceHandler) StopWatch(ctx context.Context, req *kladosv1.StopWatchRequest) (*kladosv1.EmptyResponse, error) {
-	m := req
-	h.svc.StopWatch(m.GetContext(), m.GetGvr(), m.GetNamespace())
-	return emptyResponse(nil)
+	return nil, connect.NewError(connect.CodeUnimplemented, "the old list engine's watches are gone; lists use the realtime Session")
 }
 
 func (h *ResourceHandler) ListAPIResources(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
@@ -153,12 +150,7 @@ func (h *ResourceHandler) GetDescriptors(ctx context.Context, req *kladosv1.Empt
 }
 
 func (h *ResourceHandler) GetEvents(ctx context.Context, req *kladosv1.GetEventsRequest) (*kladosv1.JsonResponse, error) {
-	m := req
-	result, err := h.svc.GetEvents(m.GetContext(), m.GetNamespace(), m.GetUid())
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return jsonResponse(result)
+	return nil, connect.NewError(connect.CodeUnimplemented, "GetEvents is gone; an object's events are a realtime view")
 }
 
 func (h *ResourceHandler) ScaleResource(ctx context.Context, req *kladosv1.ScaleResourceRequest) (*kladosv1.EmptyResponse, error) {

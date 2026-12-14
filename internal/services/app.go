@@ -261,8 +261,8 @@ func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (clus
 }
 
 // reconnectChangedContexts refreshes live connections whose kubeconfig entry
-// changed on disk (cert rotation, server change). Disconnect fires the watch
-// teardown hooks; the frontend re-lists on the status events.
+// changed on disk (cert rotation, server change). Disconnect and Connect
+// signal the realtime Sources, which relist on the new connection.
 func (a *AppService) reconnectChangedContexts(names []string) {
 	for _, name := range names {
 		if _, err := a.clusterMgr.GetConnection(name); err != nil {

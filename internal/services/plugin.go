@@ -16,14 +16,12 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/watcher"
 )
 
 // PluginService owns the plugin lifecycle. Lifecycle operations (load,
@@ -190,12 +188,11 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 
 	// Disabled plugins never run any guest code (audit H2).
-	enricherReg := s.resourceSvc.EnricherRegistry()
 	for _, p := range registered {
 		if slices.Contains(disabled, p.Manifest.Name) {
 			continue
 		}
-		s.initPluginRuntime(p, enricherReg)
+		s.initPluginRuntime(p)
 	}
 	if err := plugin.PruneCompilationCache(); err != nil {
 		slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
@@ -222,7 +219,7 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 
 	for _, name := range disabled {
-		reg.Deactivate(name, enricherReg)
+		reg.Deactivate(name)
 		reg.SetStatus(name, plugin.StatusDisabled, "")
 	}
 
@@ -248,7 +245,7 @@ func allColumnGVRs(reg *plugin.Registry) []string {
 	return out
 }
 
-func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *resource.EnricherRegistry) {
+func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 	name := p.Manifest.Name
 	perms := plugin.NewPermissionSet(p.Manifest.Permissions)
 	s.mu.Lock()
@@ -309,31 +306,8 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin, enricherReg *r
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
 	})
 
-	refused := s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms)
-	for _, gvr := range ec.Gvrs {
-		if slices.Contains(refused, gvr) {
-			p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
-			continue
-		}
-		enricherReg.Register(gvr, &plugin.PluginEnricher{Runtime: rt, GVR: gvr, PluginName: name, Ctx: s.ctx, OnLate: s.pushLate(gvr)})
-	}
-}
-
-// pushLate fills in old-list cells whose plugin output arrived after the
-// object went out (plugin.OldPathBudget): the object, enriched again by the
-// whole chain (cached outputs, so cheap), goes out as a MODIFIED event on the
-// old watch topics it belongs to, the way the watcher sends it.
-func (s *PluginService) pushLate(gvr string) func(contextName string, obj *unstructured.Unstructured) {
-	return func(contextName string, obj *unstructured.Unstructured) {
-		for _, e := range s.resourceSvc.EnricherRegistry().GetAll(gvr) {
-			_ = e.Enrich(contextName, obj)
-		}
-		unstructured.RemoveNestedField(obj.Object, "metadata", "managedFields")
-		ev := watcher.WatchEvent{Type: "MODIFIED", Object: obj.Object}
-		s.appService.Emit(fmt.Sprintf("watch:%s:%s:", contextName, gvr), ev)
-		if ns := obj.GetNamespace(); ns != "" {
-			s.appService.Emit(fmt.Sprintf("watch:%s:%s:%s", contextName, gvr, ns), ev)
-		}
+	for _, gvr := range s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms) {
+		p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
 	}
 }
 
@@ -354,7 +328,7 @@ func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
 func (s *PluginService) failPlugin(name string, err error) {
 	dir, _ := s.dir(name)
 	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
-	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	s.registry.Deactivate(name)
 	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
 }
 
@@ -496,7 +470,7 @@ func (s *PluginService) reloadLocked(name string) error {
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
 		return err
 	}
-	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
+	s.initPluginRuntime(p)
 
 	if s.watcher != nil {
 		_ = s.watcher.Watch(p.Manifest.Name, dir)
@@ -539,7 +513,7 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 		tr.UnregisterPlugin(name)
 	}
 
-	s.registry.Deactivate(name, s.resourceSvc.EnricherRegistry())
+	s.registry.Deactivate(name)
 	if !keepEntry {
 		s.registry.Remove(name)
 		s.mu.Lock()
@@ -608,7 +582,7 @@ func (s *PluginService) EnablePlugin(name string) error {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
 	}
 
-	s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
+	s.initPluginRuntime(p)
 
 	if s.watcher != nil {
 		_ = s.watcher.Watch(p.Manifest.Name, dir)
@@ -925,7 +899,7 @@ func (s *PluginService) InstallPlugin(path string) error {
 		if err != nil {
 			return fmt.Errorf("loading plugin: %w", err)
 		}
-		s.initPluginRuntime(p, s.resourceSvc.EnricherRegistry())
+		s.initPluginRuntime(p)
 		if s.watcher != nil {
 			_ = s.watcher.Watch(p.Manifest.Name, destDir)
 		}
