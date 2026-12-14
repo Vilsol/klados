@@ -1,10 +1,12 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Not implemented yet. Scheduled after stage D of `docs/DEFAULT_ENGINE_PLAN.md`, because it changes the same routes, stores and settings that stage D removes old copies of.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 and 2 are built (2026-12-15); "Contract as built" below is what tasks 3 to 9 build against. Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
-Since the per-file loading fix (`internal/cluster/kubeconfig_sources.go`):
+This section describes the code before tasks 1 and 2; for what they changed,
+see "Contract as built". Since the per-file loading fix
+(`internal/cluster/kubeconfig_sources.go`):
 
 - Every kubeconfig file is resolved on its own. A context uses the cluster and
   user of the file that defines it, so two files can both say `admin` or
@@ -37,7 +39,7 @@ identity that includes the source.
 
 | Area | Keys | Files |
 |---|---|---|
-| Cluster manager | connections, discovery, permissions, health, `KubeContext.Name` | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
+| Cluster manager | **by id since task 1** (names still resolve, see "Contract as built"): connections, discovery, permissions, health | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
 | Config (`config.json`) | `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go` |
 | Session (`session.json`) | `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go` |
 | Event topics | `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…` | `internal/cluster`, `internal/portforward`, frontend stores |
@@ -47,7 +49,7 @@ identity that includes the source.
 | Frontend state | `clusterStore` maps, tabs, panels, command palette | `frontend/src/lib/stores/*`, `frontend/src/lib/realtime/*` |
 | Plugins | host API `context` argument and scope, cluster event payloads `{"context": …}`, watches | `internal/plugin/host_api.go`, `watch.go`, `internal/services/cluster.go`, `packages/` SDK types |
 | Helm | `--kube-context` plus the context's source file | `internal/services/helm.go` (`getterFor`) |
-| Fake cluster | context name written into its kubeconfig | `internal/realtime/synthetic/kubeconfig.go`, `e2e/` |
+| Fake cluster | context name written into its kubeconfig | `internal/realtime/synthetic/kubeconfig.go`, `cmd/fakecluster.go`, `e2e/` |
 
 ## Options
 
@@ -114,18 +116,340 @@ calls for one release.
 
 | # | Task | Files | Agent-hours |
 |---|---|---|---|
-| 1 | Context ids in the manager: ids on entries, lookup by id, shadowed contexts become normal entries, `KubeContext.id`, display label on collision, re-homing | `internal/cluster/kubeconfig_sources.go`, `manager.go`, `kubeconfig_watch.go`, `realtime.go` | 4 |
-| 2 | Stable import file names; `supersedes` keeps the replaced import's file | `internal/services/cluster.go` | 1 |
-| 3 | Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files | `internal/config/`, `internal/session/` | 4 |
-| 4 | Service and handler layer: contexts passed as ids, cluster event payloads with `contextName`, helm getter from id to (source, name) | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
-| 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests) | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
-| 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/paths.ts`, components | 6 |
-| 7 | Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `packages/` | 4 |
-| 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `e2e/` | 2 |
-| 9 | Remove the "hidden context" reporting (keep file and context errors) | `internal/cluster/`, `frontend/src/lib/components/KubeconfigIssues.svelte` | 1 |
-| | **Total** | | **28** |
+| 1 | **Done.** Context ids in the manager: ids on entries, lookup by id, shadowed contexts become normal entries, `KubeContext.id`, display label on collision, re-homing | `internal/cluster/context_id.go` (new), `kubeconfig_sources.go`, `manager.go`, `kubeconfig_watch.go`, `realtime.go`, `crd_watch.go` | 4 |
+| 2 | **Done.** Stable import file names; `supersedes` keeps the replaced import's file | `internal/services/cluster.go` | 1 |
+| 3 | Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files; persist the id memory (`knownContexts`); switch every config and session read to ids | `internal/config/`, `internal/session/`, the readers listed under task 3 below | 5 |
+| 4 | Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
+| 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
+| 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
+| 7 | Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `internal/services/plugin.go`, `packages/` | 4 |
+| 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
+| 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
+| | **Total** | | **30** |
 
-Tasks 1 to 3 come first; 4 to 8 can run in parallel after them; 9 last.
+Tasks 1 and 2 are done; 3 comes next (4 depends on its config keys, see
+below); 4 to 8 can run in parallel; 9 last. The list pipeline that stage D
+removed (`internal/watcher`, the frontend `ResourceStore`, client-side CEL)
+is gone and needs no work here; per-file resolution, the kubeconfig issues
+badge and split-kubeconfig borrowing are built and stay.
+
+## Contract as built
+
+Tasks 1 and 2 (2026-12-15). Code: `internal/cluster/context_id.go` (ids,
+re-homing, labels), `manager.go`, `kubeconfig_sources.go`,
+`kubeconfig_watch.go`, `realtime.go`; imports in
+`internal/services/cluster.go`. Tests: `internal/cluster/context_id_test.go`,
+`internal/services/kubeconfig_test.go`.
+
+### The id
+
+`cluster.ContextID` (a `string` type) is
+
+    "k" + hex(sha256(canonicalSource + "\x00" + contextName))[:10]
+
+for example `k3f2a91c04e`. It contains no `:`, is safe in URLs and topics, and
+says nothing about the cluster. `canonicalSource(path)`:
+
+- `filepath.Abs` against the process working directory (a relative path in
+  `$KUBECONFIG` or the config means what client-go opens), then cleaned;
+- symlinks resolved (`filepath.EvalSymlinks`); for a file that does not exist,
+  the symlinks of its directory;
+- `~` is not expanded: the path is opened as written, as kubectl does, so a
+  `~` only reaches klados already expanded by a shell;
+- `$KUBECONFIG`: every list element is a source of its own; their order does
+  not matter to ids. A file reached by two paths (a symlink and its target,
+  `a.yaml` and `./x/../a.yaml`, `$KUBECONFIG` and an added path) loads once,
+  at its first position, with the path first listed as `sourcePath`;
+- `~/.kube/config` when `$KUBECONFIG` is unset: client-go's
+  `RecommendedHomeFile`;
+- imports: the canonical path of the file under
+  `$XDG_CONFIG_HOME/klados/kubeconfigs/`;
+- split kubeconfigs: the file that defines the context entry. A borrowed
+  cluster or user is not part of the id (decision 7).
+
+The in-cluster context's id is `in-cluster`, its name.
+
+Assignment, on every load (`assignContextIDs`), in this order:
+
+1. A remembered (source, context name) keeps its remembered id. Once a
+   context has an id it keeps it as long as it stays remembered, even if the
+   derivation would give another.
+2. Re-homing (below).
+3. Otherwise the derived id. A derived id already taken (by a context of this
+   load, a remembered context of a broken file, or a remembered context whose
+   file is gone) grows by 6 hex digits (16, 22, ... 64) until it is free; the
+   first context in load order keeps the short form. Real collisions of 40
+   bits among one user's contexts are not expected; the rule exists so that
+   the case is defined, and a lengthened id is remembered like any other.
+
+Renaming a context inside its file is a new id (the old name's entry is
+gone). A context name that happens to look like another context's id is
+resolved as the id.
+
+### Re-homing (decision 2)
+
+Evaluated on every load: the first `LoadKubeconfigs`, and every
+`ReloadKubeconfigs` (the kubeconfig watcher, `AddKubeconfigPath`,
+`RemoveKubeconfigPath`, `ImportKubeconfigContent`).
+
+- A source is **loaded** when it was read, **broken** when it is listed and
+  exists but cannot be read or parsed, and **gone** otherwise (no longer
+  listed, or the file does not exist). What is remembered of a broken source
+  is kept as it is and its ids stay reserved: a file in the middle of a
+  rewrite never loses its ids or gives them away.
+- An **orphan** is a remembered context whose source is gone. A **new**
+  context is a loaded (source, name) that is not remembered.
+- An orphan and a new context **match** when the context name, the API server
+  URL and the user are equal. The server is the one the context resolves to
+  (its own file's cluster, or the borrowed one), and must not be empty. The
+  user is the user entry's *name* (`contexts[].context.user`), not its
+  credentials: a rotated token or certificate still matches.
+- The new context takes the orphan's id only when they match one to one: the
+  orphan matches no other new context and the new context no other orphan.
+  On any ambiguity nobody is re-homed: the new contexts get derived ids and
+  the orphan stays remembered (and its id reserved).
+- A re-homed context reads its credentials from another file than its
+  connection was made with, so a connected one is disconnected by the reload
+  ("now defined by another file"); it reconnects on request. An import that
+  replaces other imports reconnects their connected contexts itself.
+- A context removed from a file that still loads is forgotten at once, so it
+  is never re-homed later (it was deleted, not moved). A path the user removes
+  (`RemoveKubeconfigPath`) is forgotten first (`Manager.ForgetSource`), so its
+  contexts are never re-homed either: removal already deletes their settings.
+- Orphans stay remembered until they are re-homed, forgotten, or their file
+  comes back.
+
+**Memory.** The Manager holds what it knows as `[]cluster.KnownContext`:
+
+```go
+type KnownContext struct {
+	ID     ContextID `json:"id"`
+	Source string    `json:"source"`           // canonical path
+	Name   string    `json:"name"`
+	Server string    `json:"server,omitempty"` // resolved API server URL
+	User   string    `json:"user,omitempty"`   // user entry name
+}
+
+type ContextMemory interface {
+	LoadKnownContexts() []KnownContext
+	SaveKnownContexts([]KnownContext) error
+}
+
+func (m *Manager) SetContextMemory(mem ContextMemory) // before the first LoadKubeconfigs
+func (m *Manager) ForgetSource(path string)
+```
+
+Every loaded context is remembered (not only re-homed ones: an orphan has to
+be known from the run before), plus the orphans and the entries of broken
+files. A load that changes the list calls `SaveKnownContexts`. Without a
+memory set, re-homing works within one process only, which is the state until
+task 3.
+
+It persists in **`config.json` as `knownContexts`**, an array of exactly the
+JSON above. Ids are only meaningful together with the settings keyed by them,
+which live in `config.json`; kept together, a copied or restored
+`config.json` re-homes onto the new machine's files by name, server and user.
+`internal/config` cannot import `internal/cluster` (the dependency runs the
+other way), so task 3 declares its own struct with the same JSON and an
+adapter implementing `cluster.ContextMemory` (`SaveKnownContexts` through
+`Config.Update`), set in `AppService.Startup` before `LoadKubeconfigs`.
+
+### Imports (task 2)
+
+- A re-import that supersedes earlier imports (`supersedes`: every context of
+  the earlier import is in the new one with the same name, server and user) is
+  written over the **first superseded file in config order**, atomically
+  (temporary file in the same directory, then rename). Its source path, and
+  so the ids of its contexts, stay. The other superseded files are removed
+  from the config and from disk; their contexts move into the kept file and
+  keep their ids by re-homing in the same reload.
+- A new import is named, as before, `<first 8 hex digits of sha256(content)>.yaml`.
+  The name is fixed at the first import; later re-imports keep it. A name
+  taken by a file with other content gets `-2`, `-3`, ...; another file is
+  never overwritten. A file with the same content is the same import.
+- No existing file is renamed: an import's name already stays until it is
+  replaced, and replacement now keeps it. Ids of already imported contexts are
+  derived from their current file paths like any other source, so the
+  migration needs no special mapping for them.
+
+### Lookup and name resolution
+
+Every Manager method that took a context name now takes a **context
+reference** (`contextRef string`): an id, or, transitionally, a name. A
+reference is resolved by `resolveLocked`: a loaded or connected id as it is;
+else the context the name resolves to; else the string as it is (so unknown
+contexts are reported missing, and test connections injected under any key
+keep working). A name resolves to the only loaded context of that name, or,
+when several files define it, to the first in load order, exactly the
+context the name meant before ids ("first wins"). This covers `Connect`,
+`Disconnect`, `Activate`, `Deactivate`, `IsActivated`, `GetConnection`,
+`ServerURL`, `ResolvedClient`, `Get/SetMetricsCapability`, `ListNamespaces`,
+`Create/DeleteNamespace`, `DiscoverResources`, `HasScaleSubresource`,
+`CheckAccess`, the `RealtimeInfo` methods and `RealtimeConnector.API` and
+`Changed`. `Connection` carries `ID` and `Name`.
+
+```go
+func (m *Manager) Resolve(ref string) (ContextID, bool)            // id or name -> id of a loaded or connected context
+func (m *Manager) ResolveName(name string) (ContextID, NameMatch)  // NameUnique, NameAmbiguous (first in load order), NameUnknown
+func (m *Manager) LookupContext(id ContextID) (KubeContext, bool)
+func (m *Manager) ListContexts() []KubeContext                     // every context, load order
+func (m *Manager) NameKeyedContexts() []KubeContext                // transitional: one per name, the one it resolves to
+```
+
+Load order: sources in precedence order (`$KUBECONFIG`'s list or
+`~/.kube/config`, then the added paths and imports in config order), each
+file's contexts by name; the in-cluster context last.
+
+**Migration (task 3).** After the first `LoadKubeconfigs` of the new
+version, for each name stored in `config.json` or `session.json`, call
+`ResolveName(name)`. `NameUnique` and `NameAmbiguous` both return the id of
+the context that owned the state before (the visible one under the old
+rule), so the state moves to that id. `NameUnknown` keeps the state as legacy
+state; on later loads it is attached only when `ResolveName` says
+`NameUnique` (decision 4), never on `NameAmbiguous`. There is no load hook
+yet: add `Manager.OnLoad(func())` in `internal/cluster` if the legacy
+attachment needs one (the watcher reload and the three ClusterService
+mutations all go through `ReloadKubeconfigs`).
+
+### What callers receive
+
+`KubeContext` (JSON, from `Manager.ListContexts`):
+
+| Field | |
+|---|---|
+| `id` | the `ContextID` |
+| `name` | the kubeconfig context name |
+| `displayName` | `name`, or `name · sourceLabel` when another loaded context has the same name (decision 3) |
+| `sourceLabel` | only on collision: the shortest trailing part of `sourcePath` that differs from the other files defining the name (`work.yaml`, `x/config`) |
+| `sourcePath` | the context's file, as listed (not canonical) |
+| `isDefault`, `cluster`, `user`, `namespace`, `status`, `serverVersion`, `provider`, `clusterSourcePath`, `userSourcePath` | as before |
+
+- **`ListContexts` RPC** (and the lists `AddKubeconfigPath`,
+  `RemoveKubeconfigPath`, `ImportKubeconfigContent` return): transitionally
+  `NameKeyedContexts`, one context per name, through
+  `ClusterService.listedContexts`. The frontend still keys contexts by name;
+  listing two `prod` entries that both lead to the first one would connect a
+  user to another cluster than the one they clicked. Task 6 switches
+  `listedContexts` to `ListContexts` when the frontend keys by id. No proto
+  changed: the list rides as JSON bytes.
+- **`kubeconfigs:updated`** (emitted by the watcher reload): the full
+  `Manager.ListContexts()`. The frontend uses it only as a trigger.
+- **`ListKubeconfigIssues`**: unchanged shape. `shadowed` now lists the
+  contexts whose name resolves to an earlier file's context (`hiddenBy`):
+  still true for the name-keyed frontend; removed by task 9. Errors are
+  unchanged.
+- **Event topics** the Manager emits (`status:{ctx}:connection`,
+  `metadata:{ctx}:cluster`, `metrics:{ctx}:capabilities`,
+  `discovery:{ctx}:resources`, `cluster:{ctx}:health`,
+  `cluster:{ctx}:permissions`): published under the **id**, and also under
+  the transitional key when it differs (`emitTopic`). A frontend can
+  subscribe by id now.
+- **Hooks** (`OnConnect`, `OnDisconnect`, `OnRecovery`, `OnInfoChange`):
+  receive the transitional key. `RealtimeInfo` and `RealtimeConnector` use
+  internal id hooks; `RealtimeInfo.OnChange` subscribers are called with the
+  id and with the key, so a realtime engine keyed either way is notified.
+- **`ReloadKubeconfigs`** and the watcher's `onChanged` return ids.
+
+The **transitional key** of a context (`contextKeyLocked`) is its name while
+the name resolves to it, else its id. It is fixed on the `Connection` when it
+connects. A connection whose name comes to resolve to another context (the
+load order changed) is disconnected by the reload, as before ids.
+
+### Transitional name-based entry points
+
+All in `internal/cluster` unless noted; the last task removes them:
+
+1. The name branch of `Manager.resolveLocked` (every `contextRef`
+   method above, `Resolve`).
+2. `keyHook`: public hooks pass the key; flip to `string(id)` (task 4).
+3. `contextKeyLocked`, `Connection.key` and the second publish in
+   `emitTopic` (name-keyed topic aliases); removed once the frontend
+   subscribes by id (after task 6).
+4. The reload check that disconnects a connection whose name moved to another
+   context (`reloadLocked`, `nameMoved`).
+5. `Manager.NameKeyedContexts` and `ClusterService.listedContexts`
+   (`internal/services/cluster.go`).
+6. `KubeconfigIssues.Shadowed`, `ShadowedContext`, and the "name also used by
+   an earlier file" log in `LoadKubeconfigs`.
+7. `Manager.Activate` reads the manual Prometheus URL as
+   `config.Metrics[key]` (task 3 makes it the id with the config keys).
+8. `ClusterService.RemoveKubeconfigPath` forgets settings by name, only for
+   the contexts the names resolve to (tasks 3 and 4 make it the ids of every
+   context from the path).
+
+### Starting points
+
+**Task 3, config and session migration.** Add the `knownContexts` field and
+its `ContextMemory` adapter; call `SetContextMemory` in
+`AppService.Startup` (`internal/services/app.go`) before `LoadKubeconfigs`,
+and the migration after it, before the startup reconnect reads
+`LastActiveContext`. Migrate `clusters`, `metrics`, `portForwards`,
+`startupCluster` (config) and `connectedClusters`, `lastActiveContext`,
+`activeNamespaces`, `openTabs[].clusterContext` (session) with
+`ResolveName`, `schemaVersion` and `*.bak` as designed. Moving the keys
+breaks every reader that looks them up by name, so switch them in the same
+change by resolving the incoming reference with `Manager.Resolve` where the
+key is used: `internal/services/{cluster,config,metrics,volumebrowser,bulk,app}.go`,
+`internal/portforward/manager.go` (`ConnectContext` and friends read
+`PortForwards`), `internal/server/app_handler.go`, item 7 above. Keep green:
+`internal/services/kubeconfig_test.go` (its `seedContextState` seeds names;
+seed ids), `internal/server/cluster_settings_test.go`, and the browser check
+that writes `clusters[CTX]` into `config.json` (coordinate with task 8).
+
+**Task 4, services and handlers.** Resolve every incoming `context` to an id
+at the handler boundary (`internal/server/*_handler.go`) with
+`Manager.Resolve`; an unknown reference is `CodeNotFound`. Services then work
+in ids only: session `connectedClusters`, `activeNamespaces`; volume browser
+and helm caches (`HelmService.getterFor` already works by id through
+`ResolvedClient`); `GetClusterInfo` via `LookupContext`; `forgetContexts` by
+the ids of every context of the removed path (`ListContexts` by
+`SourcePath`), no longer `listedContexts`. Flip `keyHook` to pass the id:
+after that `portforward` and `helm` hooks receive ids. Plugin cluster events:
+`{"context": id, "contextName": name}`. Keep green: handler tests, and the
+frontend, which still sends names until task 6 (`Resolve` takes both).
+
+**Task 5, realtime and topics.** Resolve `SourceKey.Context` to an id where
+a session opens a view (`internal/server/realtime.go`), so stores, sources
+and view keys are per id; `RealtimeInfo` and `RealtimeConnector` already
+take either and notify under both. `derived.Update` in
+`internal/server/realtime.go` then sees ids. Port-forwards
+(`internal/portforward/manager.go`): key by id, topics `portforward:{id}:…`.
+`deps.Drain.OnChange(contextName, node)`: ids. Keep green: the
+`internal/realtime` and `internal/server/realtime_*` tests.
+
+**Task 6, frontend.** Key `clusterStore` maps, tabs, panels, command palette
+and `lib/realtime` stores by `id`; show `displayName`; send ids in every RPC
+`context` field (accepted now); subscribe to `status:${id}:connection` and
+the other manager topics by id (already published). Routes `/c/<id>/…` and
+`/settings/clusters/<id>`; an old `/c/<name>/…` redirects when exactly one
+listed context has that name. Then switch `ClusterService.listedContexts` to
+`manager().ListContexts()` (one line, `internal/services/cluster.go`) so that
+same-named contexts appear. localStorage keys that embed a context name need
+the id too. Keep green: `pnpm check`, `pnpm test`, the browser checks (task 8
+updates them).
+
+**Task 7, plugins.** `internal/plugin/host_api.go` (`setScope`, every
+`contextName` argument) and `watch.go`: resolve with `Manager.Resolve`; when
+the reference is not an id (`ref != string(id)`), log a deprecation warning
+naming the plugin. Events carry `context` = id and `contextName`.
+`PluginService.activeContext` (`internal/services/plugin.go`) returns
+`c.Name` of the first connected context; return the id, since
+`ListContexts` can now hold two contexts of one name. SDK types in
+`packages/`, `docs/PLUGIN_ARCHITECTURE.md`.
+
+**Task 8, fake cluster and browser checks.** The fake cluster's context is
+`FAKE-synthetic-cluster`, written by `synthetic.WriteKubeconfig` from
+`cmd/fakecluster.go` into a temporary path, so its id differs per run.
+`e2e/browser.mjs` addresses it by name: `CTX`, `LIST = /c/${CTX}/…`, the
+settings route and `clusters[CTX]` in `config.json`. Look the id up once
+(the ListContexts RPC, by `name`) and use it in routes, config and topics
+once tasks 3 and 6 key by id. Today the checks pass on name resolution.
+
+**Task 9, cleanup.** Remove the eight transitional entry points above; the
+`shadowed` list of `ListKubeconfigIssues` and its frontend use
+(`KubeconfigIssues.svelte`, `ClusterSettings.svelte`, `cluster.svelte.ts`
+and their tests); keep file and context errors. Then names resolve nowhere:
+an unknown reference is an error.
 
 ## Decisions for the owner
 
