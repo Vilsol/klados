@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
 )
@@ -257,6 +259,109 @@ func TestImportKubeconfigContent_RejectsInvalid(t *testing.T) {
 	}
 	cfg.Read(func(c *config.Config) {
 		testza.AssertEqual(t, 0, countImportedPaths(c.KubeconfigPaths, importDir))
+	})
+}
+
+func importFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	testza.AssertNoError(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func contextID(t *testing.T, svc *ClusterService, name string) cluster.ContextID {
+	t.Helper()
+	id, match := svc.manager().ResolveName(name)
+	testza.AssertEqual(t, cluster.NameUnique, match, name)
+	return id
+}
+
+func TestImportKubeconfigContent_StableSource(t *testing.T) {
+	prod := importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "admin", "token-a")
+	dev := importableKubeconfigFor("dev", "default", "https://d.invalid:6443", "dev-user", "token-d")
+	both := `apiVersion: v1
+kind: Config
+clusters:
+- {name: a, cluster: {server: "https://a.invalid:6443"}}
+- {name: d, cluster: {server: "https://d.invalid:6443"}}
+users:
+- {name: admin, user: {token: token-a2}}
+- {name: dev-user, user: {token: token-d2}}
+contexts:
+- {name: prod, context: {cluster: a, user: admin}}
+- {name: dev, context: {cluster: d, user: dev-user}}
+`
+	t.Run("re-import keeps the file and the id", func(t *testing.T) {
+		svc, _, importDir := setupImports(t)
+		_, err := svc.ImportKubeconfigContent(prod)
+		testza.AssertNoError(t, err)
+		files := importFiles(t, importDir)
+		id := contextID(t, svc, "prod")
+
+		_, err = svc.ImportKubeconfigContent(importableKubeconfigFor("prod", "renamed", "https://a.invalid:6443", "admin", "token-rotated"))
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, files, importFiles(t, importDir))
+		testza.AssertEqual(t, id, contextID(t, svc, "prod"))
+		testza.AssertNoError(t, svc.manager().Connect(context.Background(), string(id)))
+		conn, err := svc.manager().GetConnection(string(id))
+		testza.AssertNoError(t, err)
+		testza.AssertTrue(t, conn.Config.BearerToken == "token-rotated", "the re-imported credentials are used")
+	})
+	t.Run("replacing two imports keeps the first file and both ids", func(t *testing.T) {
+		svc, cfg, importDir := setupImports(t)
+		_, err := svc.ImportKubeconfigContent(prod)
+		testza.AssertNoError(t, err)
+		first := importFiles(t, importDir)
+		_, err = svc.ImportKubeconfigContent(dev)
+		testza.AssertNoError(t, err)
+		prodID, devID := contextID(t, svc, "prod"), contextID(t, svc, "dev")
+		testza.AssertNoError(t, svc.manager().Connect(context.Background(), string(devID)))
+		devConn, err := svc.manager().GetConnection(string(devID))
+		testza.AssertNoError(t, err)
+
+		_, err = svc.ImportKubeconfigContent(both)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, first, importFiles(t, importDir))
+		cfg.Read(func(c *config.Config) { testza.AssertEqual(t, 1, countImportedPaths(c.KubeconfigPaths, importDir)) })
+		testza.AssertEqual(t, prodID, contextID(t, svc, "prod"))
+		testza.AssertEqual(t, devID, contextID(t, svc, "dev"), "dev's id moved with it into the kept file")
+		conn, err := svc.manager().GetConnection(string(devID))
+		testza.AssertNoError(t, err, "a connected context of a replaced import is reconnected")
+		testza.AssertTrue(t, conn != devConn)
+		testza.AssertTrue(t, conn.Config.BearerToken == "token-d2")
+	})
+	t.Run("a new import beside another gets its own file", func(t *testing.T) {
+		svc, _, importDir := setupImports(t)
+		_, err := svc.ImportKubeconfigContent(prod)
+		testza.AssertNoError(t, err)
+		_, err = svc.ImportKubeconfigContent(dev)
+		testza.AssertNoError(t, err)
+		testza.AssertLen(t, importFiles(t, importDir), 2)
+	})
+	t.Run("a new import's name taken by another file gets a suffix", func(t *testing.T) {
+		svc, _, importDir := setupImports(t)
+		testza.AssertNoError(t, os.MkdirAll(importDir, 0o700))
+		taken, err := newImportPath(importDir, []byte(prod))
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, os.WriteFile(taken, []byte("something else"), 0o600))
+
+		_, err = svc.ImportKubeconfigContent(prod)
+		testza.AssertNoError(t, err)
+		kcs := svc.manager().ListContexts()
+		var source string
+		for _, kc := range kcs {
+			if kc.Name == "prod" {
+				source = kc.SourcePath
+			}
+		}
+		testza.AssertEqual(t, strings.TrimSuffix(taken, ".yaml")+"-2.yaml", source)
+		data, err := os.ReadFile(taken)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, "something else", string(data), "another file is never overwritten")
 	})
 }
 

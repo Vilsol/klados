@@ -1,11 +1,13 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,6 +258,12 @@ func supersedes(newIDs, existing map[string]contextIdentity) bool {
 	return true
 }
 
+// ImportKubeconfigContent stores a kubeconfig under klados' imports
+// directory and adds it. An import that supersedes earlier ones is written
+// over the first of them, in config order, so the source path and with it the
+// ids of its contexts stay; the other superseded imports are removed, and
+// their contexts take over their ids in the kept file by re-homing. A new
+// import gets a new file (newImportPath).
 func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.KubeContext, error) {
 	parsed, err := clientcmd.Load([]byte(content))
 	if err != nil {
@@ -290,41 +298,39 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}
 	})
 
-	sum := sha256.Sum256([]byte(content))
-	path := filepath.Join(dir, fmt.Sprintf("%x", sum[:4])+".yaml")
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+	var path string
+	if len(stalePaths) > 0 {
+		path = stalePaths[0]
+	} else if path, err = newImportPath(dir, []byte(content)); err != nil {
 		return nil, err
 	}
 
-	if len(stalePaths) > 0 {
-		if err := cfg.Update(func(cfg *config.Config) {
-			kept := make([]string, 0, len(cfg.KubeconfigPaths))
-			for _, p := range cfg.KubeconfigPaths {
-				if !contains(stalePaths, p) {
-					kept = append(kept, p)
-				}
-			}
-			cfg.KubeconfigPaths = kept
-		}); err != nil {
-			return nil, err
+	// Connected contexts of the replaced imports (and whether they were
+	// activated) are reconnected with the new credentials.
+	reactivate := map[cluster.ContextID]bool{}
+	for _, kc := range c.manager().ListContexts() {
+		if !slices.Contains(stalePaths, kc.SourcePath) {
+			continue
 		}
-		for _, sp := range stalePaths {
-			if sp != path {
-				if err := os.Remove(sp); err != nil && !os.IsNotExist(err) {
-					slox.Warn(c.ctx, "import: removing superseded kubeconfig failed", "path", sp, "error", err)
-				}
-			}
+		if _, err := c.manager().GetConnection(string(kc.ID)); err == nil {
+			reactivate[kc.ID] = c.manager().IsActivated(string(kc.ID))
 		}
 	}
 
-	// Snapshot which imported contexts are currently connected (and whether they
-	// were activated) so we can reconnect them with the refreshed credentials.
-	reactivate := map[string]bool{}
-	var reconnect []string
-	for name := range newIDs {
-		if _, err := c.manager().GetConnection(name); err == nil {
-			reconnect = append(reconnect, name)
-			reactivate[name] = c.manager().IsActivated(name)
+	if err := writeFileAtomic(path, []byte(content)); err != nil {
+		return nil, err
+	}
+
+	if removed := stalePaths[min(1, len(stalePaths)):]; len(removed) > 0 {
+		if err := cfg.Update(func(cfg *config.Config) {
+			cfg.KubeconfigPaths = slices.DeleteFunc(slices.Clone(cfg.KubeconfigPaths), func(p string) bool { return slices.Contains(removed, p) })
+		}); err != nil {
+			return nil, err
+		}
+		for _, sp := range removed {
+			if err := os.Remove(sp); err != nil && !os.IsNotExist(err) {
+				slox.Warn(c.ctx, "import: removing superseded kubeconfig failed", "path", sp, "error", err)
+			}
 		}
 	}
 
@@ -333,41 +339,76 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		return nil, err
 	}
 
-	// A context hidden by another file keeps that file's connection.
-	fromImport := map[string]bool{}
-	for _, kc := range contexts {
-		fromImport[kc.Name] = kc.SourcePath == path
-	}
-	reconnect = slices.DeleteFunc(reconnect, func(name string) bool { return !fromImport[name] })
-	for _, name := range reconnect {
-		if err := c.manager().Disconnect(name); err != nil {
-			slox.Warn(c.ctx, "import: reconnect disconnect failed", "context", name, "error", err)
+	// The reload kept a connection whose entry changed in the kept file and
+	// dropped one whose id moved into it; both connect again. A context now
+	// defined elsewhere keeps that file's connection.
+	for id, activated := range reactivate {
+		if kc, ok := c.manager().LookupContext(id); !ok || kc.SourcePath != path {
+			delete(reactivate, id)
 			continue
 		}
-		if err := c.manager().Connect(c.ctx, name); err != nil {
-			slox.Warn(c.ctx, "import: reconnect connect failed", "context", name, "error", err)
+		ref := string(id)
+		if err := c.manager().Disconnect(ref); err != nil {
+			slox.Warn(c.ctx, "import: reconnect disconnect failed", "id", id, "error", err)
 			continue
 		}
-		if reactivate[name] {
-			if err := c.manager().Activate(c.ctx, name); err != nil {
-				slox.Warn(c.ctx, "import: reconnect activate failed", "context", name, "error", err)
+		if err := c.manager().Connect(c.ctx, ref); err != nil {
+			slox.Warn(c.ctx, "import: reconnect connect failed", "id", id, "error", err)
+			continue
+		}
+		if activated {
+			if err := c.manager().Activate(c.ctx, ref); err != nil {
+				slox.Warn(c.ctx, "import: reconnect activate failed", "id", id, "error", err)
 			}
 		}
 	}
-	if len(reconnect) > 0 {
+	if len(reactivate) > 0 {
 		contexts = c.listedContexts()
 	}
 
 	return contexts, nil
 }
 
-func contains(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
+// newImportPath names a new import after the first 8 hex digits of its
+// content's sha256; a name another file already has gets a suffix (-2, -3,
+// ...). A file with the same content is the same import.
+func newImportPath(dir string, content []byte) (string, error) {
+	sum := sha256.Sum256(content)
+	base := fmt.Sprintf("%x", sum[:4])
+	for n := 1; ; n++ {
+		name := base + ".yaml"
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d.yaml", base, n)
+		}
+		p := filepath.Join(dir, name)
+		existing, err := os.ReadFile(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return p, nil
+		case err != nil:
+			return "", err
+		case bytes.Equal(existing, content):
+			return p, nil
 		}
 	}
-	return false
+}
+
+// writeFileAtomic replaces path's content in one rename, so a reader (the
+// kubeconfig watcher) never sees a partial file.
+func writeFileAtomic(path string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".import-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContext, error) {
