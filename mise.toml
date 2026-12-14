@@ -240,3 +240,15 @@ depends = ["spike:gio:build"]
 dir = "spikes/nativeui/gio"
 run = 'nix develop "path:$PWD/..#gio" -c ../../../bin/klados-spike-gio --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
 
+[tasks."spike:gogui:build"]
+description = "Build the go-gui spike into bin/klados-spike-gogui (no cgo)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/gogui"
+env = { CGO_ENABLED = "0" }
+run = "go build -o ../../../bin/klados-spike-gogui ."
+
+[tasks."spike:gogui"]
+description = "Run the go-gui spike against the fake cluster"
+depends = ["spike:gogui:build"]
+dir = "spikes/nativeui/gogui"
+run = 'nix develop "path:$PWD/..#gogui" -c ../../../bin/klados-spike-gogui --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
