@@ -13,27 +13,23 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/watcher"
 )
 
 // HelmService exposes Helm verbs and lazy detail-tab fetches over Wails RPC.
 // It owns the Helm backend, actions wrapper, and per-release SAR-gated calls.
 type HelmService struct {
-	ctx      context.Context
-	cluster  *cluster.Manager
-	backend  *helm.Backend
-	actions  *helm.Actions
-	clients  *helm.ClientCache
-	descReg  *resource.Registry
-	engine   *resource.ResourceEngine
-	watchMgr *watcher.WatchManager
-	watchSrc *helm.WatchSource
+	ctx     context.Context
+	cluster *cluster.Manager
+	backend *helm.Backend
+	actions *helm.Actions
+	clients *helm.ClientCache
+	descReg *resource.Registry
+	engine  *resource.ResourceEngine
 
 	appService  *AppService
 	resourceSvc *ResourceService
@@ -43,7 +39,7 @@ type HelmService struct {
 }
 
 // NewHelmService constructs the service. Wiring of cluster manager / resource
-// registry / engine / watcher happens in ServiceStartup via the injected
+// registry / engine happens in ServiceStartup via the injected
 // AppService + ResourceService (their own ServiceStartup is guaranteed to
 // have populated those references by the time ours runs).
 func NewHelmService(appSvc *AppService, resSvc *ResourceService) *HelmService {
@@ -73,17 +69,12 @@ func (s *HelmService) Startup(ctx context.Context) error {
 	s.cluster.OnDisconnect(s.clients.Evict)
 	s.backend = helm.NewBackend(s.clients, lister)
 	s.actions = helm.NewActions(s.clients, s.getterFor, slog.Default().Handler(), lister)
-	s.watchSrc = helm.NewWatchSource(s.backend, lister)
 
 	s.descReg = s.resourceSvc.Registry()
 	s.engine = s.resourceSvc.Engine()
-	s.watchMgr = s.resourceSvc.WatchMgr()
 
 	if s.engine != nil {
 		s.engine.RegisterVirtual(helm.VirtualGVR, s.backend)
-	}
-	if s.watchMgr != nil {
-		s.watchMgr.RegisterVirtual(helm.VirtualGVR, s.watchSrc)
 	}
 	return nil
 }
@@ -94,11 +85,6 @@ func (s *HelmService) Shutdown() error { return nil }
 //
 //wails:ignore
 func (s *HelmService) Backend() *helm.Backend { return s.backend }
-
-// WatchSource returns the helm VirtualWatchSource. Exposed for wiring/tests.
-//
-//wails:ignore
-func (s *HelmService) WatchSource() *helm.WatchSource { return s.watchSrc }
 
 // OnClusterConnected is called by ClusterService after a successful connect.
 // It probes for the existence of any helm release Secret in the cluster and
@@ -378,8 +364,8 @@ func splitCSV(s string) []string {
 
 // ---- Adapters between helm package and cluster.Manager ----------------------
 
-// clusterSecretAdapter satisfies helm's secretLister, secretDeleter, and
-// secretWatcher interfaces on top of cluster.Manager.
+// clusterSecretAdapter satisfies helm's secretLister and secretDeleter
+// interfaces on top of cluster.Manager.
 type clusterSecretAdapter struct {
 	cluster *cluster.Manager
 }
@@ -405,14 +391,6 @@ func (a *clusterSecretAdapter) DeleteSecret(ctx context.Context, contextName, na
 		return err
 	}
 	return conn.Clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
-}
-
-func (a *clusterSecretAdapter) SecretsClient(contextName string) (kubernetes.Interface, error) {
-	conn, err := a.cluster.GetConnection(contextName)
-	if err != nil {
-		return nil, err
-	}
-	return conn.Clientset, nil
 }
 
 // engineResourceGetter implements helm.resourceGetter on top of the resource

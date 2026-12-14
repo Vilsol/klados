@@ -45,63 +45,6 @@ func TestAggregator_CollapseSnapshot(t *testing.T) {
 	testza.AssertEqual(t, int64(7), out[3]["spec"].(map[string]any)["revision"])
 }
 
-func TestAggregator_ApplyDelta_FirstRevisionAdded(t *testing.T) {
-	a := NewAggregator()
-	s := makeReleaseSecret(t, "app", "default", 1, common.StatusDeployed, nil, "")
-	ev, err := a.ApplyDelta("ADDED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, ev)
-	testza.AssertEqual(t, "ADDED", ev.Type)
-	testza.AssertEqual(t, "app", ev.Object["metadata"].(map[string]any)["name"])
-}
-
-func TestAggregator_ApplyDelta_NewRevisionModified(t *testing.T) {
-	a := NewAggregator()
-	s1 := makeReleaseSecret(t, "app", "default", 1, common.StatusDeployed, nil, "")
-	_, _ = a.ApplyDelta("ADDED", &s1)
-	s2 := makeReleaseSecret(t, "app", "default", 2, common.StatusDeployed, nil, "")
-	ev, err := a.ApplyDelta("ADDED", &s2)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "MODIFIED", ev.Type)
-	testza.AssertEqual(t, int64(2), ev.Object["spec"].(map[string]any)["revision"])
-}
-
-func TestAggregator_ApplyDelta_DeleteNonLatest(t *testing.T) {
-	a := NewAggregator()
-	for _, r := range []int{1, 2, 3} {
-		s := makeReleaseSecret(t, "app", "default", r, common.StatusDeployed, nil, "")
-		_, _ = a.ApplyDelta("ADDED", &s)
-	}
-	s := makeReleaseSecret(t, "app", "default", 1, common.StatusDeployed, nil, "")
-	ev, err := a.ApplyDelta("DELETED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertNil(t, ev)
-}
-
-func TestAggregator_ApplyDelta_DeleteLatestPromotes(t *testing.T) {
-	a := NewAggregator()
-	for _, r := range []int{1, 2, 3} {
-		s := makeReleaseSecret(t, "app", "default", r, common.StatusDeployed, nil, "")
-		_, _ = a.ApplyDelta("ADDED", &s)
-	}
-	s := makeReleaseSecret(t, "app", "default", 3, common.StatusDeployed, nil, "")
-	ev, err := a.ApplyDelta("DELETED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, ev)
-	testza.AssertEqual(t, "MODIFIED", ev.Type)
-	testza.AssertEqual(t, int64(2), ev.Object["spec"].(map[string]any)["revision"])
-}
-
-func TestAggregator_ApplyDelta_DeleteLastRevision(t *testing.T) {
-	a := NewAggregator()
-	s := makeReleaseSecret(t, "app", "default", 1, common.StatusDeployed, nil, "")
-	_, _ = a.ApplyDelta("ADDED", &s)
-	ev, err := a.ApplyDelta("DELETED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "DELETED", ev.Type)
-	testza.AssertEqual(t, "app", ev.Object["metadata"].(map[string]any)["name"])
-}
-
 func TestAggregator_Tiebreak_DeployedAt(t *testing.T) {
 	// Same revision number, different deployed-at: later wins.
 	a := NewAggregator()
@@ -120,47 +63,6 @@ func TestAggregator_Tiebreak_DeployedAt(t *testing.T) {
 	out, err := a.CollapseSnapshot([]corev1.Secret{earlier, later})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, len(out))
-}
-
-func TestAggregator_Reset(t *testing.T) {
-	a := NewAggregator()
-	for _, r := range []int{1, 2} {
-		s := makeReleaseSecret(t, "app", "default", r, common.StatusDeployed, nil, "")
-		_, _ = a.ApplyDelta("ADDED", &s)
-	}
-	for _, r := range []int{1} {
-		s := makeReleaseSecret(t, "other", "ns2", r, common.StatusDeployed, nil, "")
-		_, _ = a.ApplyDelta("ADDED", &s)
-	}
-	a.Reset("default")
-	// snapshotLocked needs lock — call directly for inspection.
-	a.mu.Lock()
-	out := a.snapshotLocked()
-	a.mu.Unlock()
-	testza.AssertEqual(t, 1, len(out))
-	testza.AssertEqual(t, "other", out[0]["metadata"].(map[string]any)["name"])
-}
-
-func TestAggregator_ApplyDelta_DedupesNoOpModified(t *testing.T) {
-	a := NewAggregator()
-	s := makeReleaseSecret(t, "app", "default", 1, common.StatusDeployed, nil, "")
-	ev, err := a.ApplyDelta("ADDED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, ev)
-	testza.AssertEqual(t, "ADDED", ev.Type)
-
-	// Re-applying the same MODIFIED delta with no visible-state change must
-	// suppress the event.
-	ev2, err := a.ApplyDelta("MODIFIED", &s)
-	testza.AssertNoError(t, err)
-	testza.AssertNil(t, ev2)
-
-	// Now change the status — must emit MODIFIED.
-	s3 := makeReleaseSecret(t, "app", "default", 1, common.StatusFailed, nil, "")
-	ev3, err := a.ApplyDelta("MODIFIED", &s3)
-	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, ev3)
-	testza.AssertEqual(t, "MODIFIED", ev3.Type)
 }
 
 func TestAggregator_Stress_10kSecrets(t *testing.T) {

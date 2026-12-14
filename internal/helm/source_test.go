@@ -196,6 +196,36 @@ func TestReleaseSinkKeepsOneRelease(t *testing.T) {
 	testza.AssertNotNil(t, rec.objs[syntheticUID("ns", "a")])
 }
 
+// Deletes of release Secrets from the watch: a non-latest revision changes
+// nothing, the latest one brings back the previous, the last one removes the
+// release.
+func TestReleaseSinkFollowsRevisionDeletes(t *testing.T) {
+	rec := &recordingSink{objs: map[string]*unstructured.Unstructured{}}
+	s := newReleaseSink(context.Background(), rec, "")
+	f := &fakeSecrets{secrets: map[string]corev1.Secret{}}
+	var revs []corev1.Secret
+	for r := 1; r <= 3; r++ {
+		sec := f.put(makeReleaseSecret(t, "a", "ns", r, common.StatusDeployed, nil, ""))
+		revs = append(revs, sec)
+		s.Upsert(f.unstructured(sec))
+	}
+	revision := func() any {
+		o := rec.objs[syntheticUID("ns", "a")]
+		if o == nil {
+			return nil
+		}
+		v, _, _ := unstructured.NestedFieldNoCopy(o.Object, "spec", "revision")
+		return v
+	}
+	testza.AssertEqual(t, int64(3), revision())
+	s.Delete(string(revs[0].UID), "")
+	testza.AssertEqual(t, int64(3), revision())
+	s.Delete(string(revs[2].UID), "")
+	testza.AssertEqual(t, int64(2), revision())
+	s.Delete(string(revs[1].UID), "")
+	testza.AssertNil(t, revision())
+}
+
 type recordingSink struct {
 	objs map[string]*unstructured.Unstructured
 }

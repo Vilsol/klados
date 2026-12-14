@@ -16,7 +16,7 @@ type secretLister interface {
 }
 
 // Backend implements the virtual-backend shape that Task 3 will wire into the
-// resource engine: List/Get/Watch over a synthetic GVR.
+// resource engine: List/Get over a synthetic GVR.
 type Backend struct {
 	cache        *ClientCache
 	aggregator   *Aggregator
@@ -30,12 +30,6 @@ func NewBackend(cache *ClientCache, lister secretLister) *Backend {
 		aggregator:   NewAggregator(),
 		secretLister: lister,
 	}
-}
-
-// Aggregator exposes the underlying aggregator so callers can apply deltas
-// from the wired watch loop (Task 3).
-func (b *Backend) Aggregator() *Aggregator {
-	return b.aggregator
 }
 
 // List returns the latest-revision virtual object for every release visible
