@@ -1,7 +1,5 @@
-import {Events} from "@wailsio/runtime";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {ErrorCode, ObjectEvent_Type, ObjectFidelity, SubKind} from "../../../gen/klados/v1/realtime_pb";
-import {ListResourcesWithVersion} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {
   realtimeObjectStream,
   sessionObjectStream,
@@ -12,20 +10,12 @@ import {
 import {RealtimeClient} from "$lib/realtime/client";
 import {FakeScheduler, FakeServer, type FakeSession, tick} from "$lib/realtime/__tests__/fake";
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  ListResourcesWithVersion: vi.fn(() => new Promise(() => {})),
-  StartWatch: vi.fn(),
-  StopWatch: vi.fn(),
-}));
-
 const clients: RealtimeClient[] = [];
 afterEach(() => {
   for (const c of clients.splice(0)) {
     c.close();
   }
   setObjectStreamTransport(null);
-  vi.mocked(ListResourcesWithVersion).mockClear();
-  vi.mocked(Events.On).mockClear();
 });
 
 async function connected(features = ["object_stream"]) {
@@ -256,16 +246,16 @@ describe("plugin watch transport choice", () => {
     await tick();
     await tick();
     expect(trace(events)).toEqual(["SNAPSHOT_BEGIN", "ADDED:a", "SNAPSHOT_END"]);
-    expect(ListResourcesWithVersion).not.toHaveBeenCalled();
-    expect(vi.mocked(Events.On).mock.calls.filter((c) => String(c[0]).startsWith("watch:"))).toEqual([]);
   });
 
-  it("falls back to the list-and-watch stream when the Session does not offer it", async () => {
+  it("tells the plugin when a Session without object streams refuses the watch", async () => {
     const {client, session} = await connected([]);
-    sessionObjectStream(() => client).watch(params(), vi.fn(), vi.fn());
+    const onError = vi.fn();
+    sessionObjectStream(() => client).watch(params(), vi.fn(), onError);
+    await session.waitFor("watchObjects");
+    streamError(session, session.of("watchObjects")[0]?.streamId ?? 0, ErrorCode.UNIMPLEMENTED, "object streams are not available");
     await tick();
-    expect(session.of("watchObjects")).toEqual([]);
-    expect(ListResourcesWithVersion).toHaveBeenCalledWith("kind", "core.v1.secrets", "");
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({message: "object streams are not available"}));
   });
 
   it("does not open a stream for a watch stopped before the first Welcome", async () => {
