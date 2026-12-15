@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); "Contract as built" below is what tasks 6, 8 and 9 build against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); "Contract as built" below is what task 9 builds against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -45,11 +45,11 @@ identity that includes the source.
 | Event topics | **published under the id since tasks 1, 4 and 5**, and under the name while it resolves to the context (aliases until task 9): `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…`, `drain:{ctx}:…`, `metrics:{ctx}:capabilities`, `volumebrowser:orphans:{ctx}` | `internal/cluster`, `internal/services`, `internal/portforward`, frontend stores |
 | RPCs | **resolved to ids at the handler boundary since task 4** (names still accepted until task 9): every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/contextref.go`, `internal/server/*_handler.go` |
 | Realtime engine | **by id since task 5**: `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
-| Routes | `/c/:ctx/…` | `frontend/src/routes/routes.ts`, `frontend/src/lib/paths.ts` |
-| Frontend state | `clusterStore` maps, tabs, panels, command palette | `frontend/src/lib/stores/*`, `frontend/src/lib/realtime/*` |
+| Routes | **by id since task 6**: `/c/<id>/…`, `/settings/clusters/<id>`; an old name URL redirects while one listed context has the name | `frontend/src/lib/components/ContextGate.svelte`, `frontend/src/lib/stores/context-refs.ts` |
+| Frontend state | **by id since task 6**: `clusterStore` maps, tabs, panels, command palette, topics, plugin hosts | `frontend/src/lib/stores/*`, `frontend/src/lib/realtime/*`, `frontend/src/lib/plugins/*` |
 | Plugins | **by id since task 7** (names accepted for one release): host API `context` argument and scope, cluster event payloads `{"context": id, "contextName": …}`, watches | `internal/plugin/host_api.go`, `contexts.go`, `watch.go`, `internal/services/plugin.go`, SDK types |
 | Helm | `--kube-context` plus the context's source file | `internal/services/helm.go` (`getterFor`) |
-| Fake cluster | context name written into its kubeconfig | `internal/realtime/synthetic/kubeconfig.go`, `cmd/fakecluster.go`, `e2e/` |
+| Fake cluster | context name written into its kubeconfig; **the browser checks look the id up since task 8** | `internal/realtime/synthetic/kubeconfig.go`, `cmd/fakecluster.go`, `e2e/` |
 
 ## Options
 
@@ -121,13 +121,13 @@ calls for one release.
 | 3 | **Done.** Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files; persist the id memory (`knownContexts`); switch every config and session read to ids | `internal/config/`, `internal/session/`, `internal/statefile/`, the readers listed under task 3 below | 5 |
 | 4 | **Done.** Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
 | 5 | **Done.** Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
-| 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
+| 6 | **Done.** Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
 | 7 | **Done.** Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md`; with it, read-only mode refuses plugin writes | `internal/plugin/`, `internal/services/plugin.go`, `sdk/`, `schemas/` | 4 |
-| 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
+| 8 | **Done.** Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
 | 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
 | | **Total** | | **30** |
 
-Tasks 1 to 5 are done; 6 to 8 can run in parallel; 9 last. The list pipeline that stage D
+Tasks 1 to 8 are done; 9 is last. The list pipeline that stage D
 removed (`internal/watcher`, the frontend `ResourceStore`, client-side CEL)
 is gone and needs no work here; per-file resolution, the kubeconfig issues
 badge and split-kubeconfig borrowing are built and stay.
@@ -386,18 +386,16 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
 | `isDefault`, `cluster`, `user`, `namespace`, `status`, `serverVersion`, `provider`, `clusterSourcePath`, `userSourcePath` | as before |
 
 - **`ListContexts` RPC** (and the lists `AddKubeconfigPath`,
-  `RemoveKubeconfigPath`, `ImportKubeconfigContent` return): transitionally
-  `NameKeyedContexts`, one context per name, through
-  `ClusterService.listedContexts`. The frontend still keys contexts by name;
-  listing two `prod` entries that both lead to the first one would connect a
-  user to another cluster than the one they clicked. Task 6 switches
-  `listedContexts` to `ListContexts` when the frontend keys by id. No proto
-  changed: the list rides as JSON bytes.
+  `RemoveKubeconfigPath`, `ImportKubeconfigContent` return): every context,
+  `Manager.ListContexts`, in load order, through
+  `ClusterService.listedContexts` (task 6; before, `NameKeyedContexts`, one
+  per name). No proto changed: the list rides as JSON bytes.
 - **`kubeconfigs:updated`** (emitted by the watcher reload): the full
   `Manager.ListContexts()`. The frontend uses it only as a trigger.
-- **`ListKubeconfigIssues`**: unchanged shape. `shadowed` now lists the
-  contexts whose name resolves to an earlier file's context (`hiddenBy`):
-  still true for the name-keyed frontend; removed by task 9. Errors are
+- **`ListKubeconfigIssues`**: unchanged shape. `shadowed` lists the
+  contexts whose name resolves to an earlier file's context (`hiddenBy`).
+  Since task 6 lists every context none is hidden, and the frontend no
+  longer shows `shadowed`; task 9 removes it. Errors are
   unchanged, except that a listed file that did not load says so while it
   holds context state back ("Holds in the issues report").
 - **Event topics** the Manager emits (`status:{ctx}:connection`,
@@ -730,9 +728,11 @@ keeps per context. The OpenAPI schema cache is keyed by server URL,
 (`plugin-data/`, `plugins/<name>/`) is the plugin's own (task 7 documents that
 plugins get ids). The frontend's localStorage is task 6.
 
-**The name-keyed frontend.** Until task 6 the frontend sends and expects
-context names. Rather than a second format on disk, the files hold ids and the
-backend translates at one seam, using the Manager's transitional key:
+**The seam between references and stored keys.** Until task 6 the frontend
+sent and expected context names; since task 6 it sends ids (and, for a held
+name's context, still the id: `StateKey` maps it to the name). The files
+hold ids, and the backend translates at one seam, using the Manager's
+transitional key:
 
 - in, reads: `Manager.StateKey(ref)` (the id `Resolve` finds, or the name
   while that name is held and resolves to the context, else `ref` as it
@@ -758,17 +758,14 @@ backend translates at one seam, using the Manager's transitional key:
   (review N4): the settings page saves its free-text startup cluster on
   every keystroke, so a value that names no loaded context is stored as
   typed, never refused; a loaded context's name is stored as its key.
+  Since task 6 the page is a picker of listed contexts that sends ids.
   Nothing acts on the startup cluster today; a future consumer must resolve
   a value that is not a key by name, and only when one context has it;
-- out: `AppService.contextKey`, `Manager.ContextKey(id)` (the name while it
-  resolves to that context, else the id) when that name leads back to the
-  id (`StateKey(name) == id`), else the key as it is, in `keyedConfig` and
-  `keyedSession`, which rekey the `GetConfig` and `GetSession` snapshots. A
-  held name goes out as itself, and an entry under that context's id keeps
-  the id, so it never shadows the held one. When an id and an entry stored
-  under a plain string (a name written before writes were refused) still
-  come out under one key, the id's entry wins, so the snapshots never depend
-  on map order;
+- out: since task 6, `GetConfig` and `GetSession` go out as stored
+  (`keyedConfig`, `keyedSession` and `contextKey` are gone): per-context
+  entries under ids, a held name's under the name, and `heldContextNames`
+  in `GetConfig` says which keys are held names. The frontend reads a
+  context's entry under its `stateKey` ("Frontend (task 6)");
 - the port-forward manager (by id since task 5) stores saved forwards under
   `StateKey(id)` and maps a stored key back to the id with `Resolve` (an
   optional `stateKeys` interface of its `ConnectionProvider`);
@@ -779,7 +776,7 @@ backend translates at one seam, using the Manager's transitional key:
   (`Manager.OnLoad`), since a load can change which context a held name
   means.
 
-Where the name-keyed frontend can meet `CodeNotFound`: when it writes for
+Where the frontend can meet `CodeNotFound`: when it writes for
 a context that is not loaded at that moment, i.e. during a kubeconfig
 rewrite, after the context's file went away, or from a stale tab or settings
 page; since task 4 also when any other call names such a context (see
@@ -942,6 +939,127 @@ resolves to, so `Manager.OnLoad` still refreshes the plans. Drain changes
 (`DrainService.OnChange`) reproject nodes by id, and the derived (discovery)
 descriptors update once per change, on the id's announcement.
 
+### Frontend (task 6)
+
+Code: `frontend/src/lib/stores/context-refs.ts` (pure: reference matching,
+state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts`,
+`frontend/src/lib/components/ContextGate.svelte`. Tests:
+`frontend/src/lib/__tests__/context-refs.test.ts`, `ContextGate.svelte.test.ts`,
+`cluster.svelte.test.ts`, `session.svelte.test.ts`,
+`routes/settings/__tests__/GeneralSettings.svelte.test.ts` and
+`ClusterSettings.svelte.test.ts`.
+
+- **Keys.** Every value the frontend holds for a context is its id:
+  `clusterStore.activeContext`, `connectionStatus`, `namespaces`,
+  `selectedNamespaces`, `permissions`, the port-forward store, bottom panel
+  and pop-out tabs, session tabs, view and object queries, bulk bodies,
+  every RPC `context` argument, and every topic it subscribes to
+  (`status:<id>:connection`, `metadata:<id>:cluster`,
+  `cluster:<id>:permissions`, `discovery:<id>:resources`,
+  `portforward:<id>:…`, `drain:<id>:…`, `volumebrowser:orphans:<id>`).
+  `KubeContext` in `frontend/src/api/…/cluster/models.js` carries `id`,
+  `displayName` and `sourceLabel`.
+- **Names for people.** `clusterStore.label(id)` is the context's
+  `displayName` (`prod · work.yaml` on a collision, else the name), or
+  "Unlisted cluster" for an id the list does not have: the header, the
+  cluster list and its settings list, the command palette, the cluster and
+  cluster-settings pages, saved-filter settings, the event stream, delete
+  and bulk-delete confirmations and the orphan toast use it. An id appears
+  only in URLs (and in `data-context-id` / `data-active-context`
+  attributes for tests).
+- **Routes.** `/c/<id>/…` and `/settings/clusters/<id>` (`paths.ts` is
+  unchanged: it takes whatever it is given, now the id). `ContextGate`
+  wraps the router and decides before any page mounts, once the first
+  `ListContexts` answered (`clusterStore.contextsLoaded`): a listed id
+  renders the page; a reference that is no listed id but the name of exactly
+  one listed context `replace`s the URL with the id (history keeps no name
+  URL); a name several contexts have shows "Several clusters are called
+  …" with one button per context (display name and file) and never picks
+  one; anything else shows "This cluster is not listed" and a button to the
+  cluster list. An id wins over a context whose name looks like it.
+- **A context that leaves the list** (its file changed or went away; the
+  list reloads on `kubeconfigs:updated`): the gate replaces its open page by
+  the not-listed state at once, `loadContexts` sets `activeContext` to null
+  (its `Deactivate` answers `CodeNotFound`, logged) and drops its status.
+  Calls already in flight answer `CodeNotFound`; their callers catch it.
+- **Held names.** `clusterStore.heldNames` is `GetConfig().heldContextNames`,
+  read with the list. `stateKey(id)` is the key a context's entry has in
+  `GetConfig` and `GetSession`: the name while it is held and the context is
+  the first listed one of that name (the context the backend applies held
+  state to), else the id. `contextOfStateKey(key)` is the reverse. Nothing
+  in the frontend reads per-context maps of the snapshots today except
+  through these (the settings pages read prefs by RPC, which the backend
+  maps the same way); the model check reads the snapshots exactly so
+  (`clientKey` in `internal/services/contextstate_model_test.go`).
+- **Stored references.** At startup the session's tabs go through
+  `migrateRef`: an id stays, a held name becomes the first listed context of
+  the name, a name one listed context has becomes its id, anything else
+  stays as it is (the tab bar of `@klados/ui` does not show these tabs
+  today). The startup cluster is a picker of the listed contexts
+  (`GeneralSettings.svelte`) that stores ids; a stored held name or unique
+  name shows as its context, anything else as "A cluster that is not
+  listed now".
+- **Plugins.** `HostServices.contextId` (was `clusterName`) is the id
+  (`slots.svelte.ts`, `ResourceDetail.svelte`); `ctx.cluster` is the listed
+  context with that id (`{id, name}`), both `""` while it is not listed;
+  `ObjectRef.context` and plugin object streams carry the id.
+- **Kubeconfig issues.** File and context errors and the hold notes show as
+  before; `shadowed` is not shown (every context is listed, none hidden).
+- **`CodeNotFound`.** Every caller of an RPC that takes a context handles a
+  rejection: user actions toast, background loads and polls log and fall
+  back to an empty state (the header's drain badge, the drain tab, the
+  port-forward store, saved filters, settings pages). `serverMessage`
+  (`frontend/src/lib/utils/errors.ts`) turns the boundary's `context "<id>"
+  is not loaded` into "This cluster is no longer in your kubeconfig files",
+  so no toast shows an id. Other backend messages still name a context by
+  its kubeconfig name (`Manager.NameOf`), so two contexts of one name read
+  the same there.
+- **Settings pages** remount per context (`{#key}` in `SettingsPage.svelte`):
+  moving from one context's settings to another's used to keep the first's
+  loaded fields on screen.
+
+### Fake cluster and browser checks (task 8)
+
+- `synthetic.ParseSpec` takes `twin_kubeconfig=true`: `cmd/fakecluster.go`
+  then also writes `<dir>/work.yaml`, which defines the fake context again
+  and `FAKE-second-cluster` (`synthetic.TwinContext`), all on the same fake
+  API server, and lists it after `<dir>/kubeconfig` in `KUBECONFIG`. klados
+  lists two contexts called `FAKE-synthetic-cluster` (`· kubeconfig`,
+  `· work.yaml`) and one unique name. Tests: `TestParseSpecTwinKubeconfig`,
+  `TestFakeClusterTwinKubeconfig`.
+- `e2e/browser.mjs` asks every server it starts for its contexts
+  (`ListContexts` over Connect's JSON protocol); `server.ctx` is the fake
+  context's id while one context has the name. Pages open a context by
+  clicking its `data-context-id` row and every route uses the id
+  (`openList`, the settings route); no check addresses a context by name
+  except the ones that test name URLs.
+- The `identity` group (`--group identity`, against `twin_kubeconfig=true`):
+  two same-named contexts listed with different ids and labels and no id
+  on the page; each opens its own URL and the header names the one picked;
+  a favourite namespace and read-only set on one land under its id in
+  `config.json` and show on neither the other's settings page nor under the
+  name; `/c/FAKE-second-cluster/…` and `/settings/clusters/FAKE-second-cluster`
+  redirect to the id; `/c/FAKE-synthetic-cluster/…` offers both and opens
+  nothing until one is picked; rewriting `work.yaml` without
+  `FAKE-second-cluster` while its list is open shows "This cluster is not
+  listed".
+- The deferred sort check ("a sort by Status during the full sweep …")
+  raced the full sweep and failed by timing. Its server now adds
+  `hold_full=pods` (`Config.HoldFull`): full lists and watches of pods wait
+  until `POST /klados-fake/release-full` (`Cluster.ReleaseFull`), or until
+  their client goes away, while metadata and single-object requests are
+  answered at once. The check sorts, scrolls and hovers while the sweep is
+  held, then releases it and asserts as before. Test:
+  `internal/realtime/synthetic/holdfull_test.go`. The other metadata-first
+  checks still run on `PLAN_SPEC` timing.
+- The `e2e:browser` and `e2e:migration` tasks create their work directory
+  under `$TMPDIR` (default `/tmp`). Chromium's singleton socket must fit in
+  108 bytes, so `$TMPDIR` must be a short path.
+- **Client-side storage.** The frontend keeps nothing per context in
+  `localStorage`, `sessionStorage` or IndexedDB (searched: none is used);
+  all per-context state is in `config.json` and `session.json`, which task 3
+  migrated. Nothing to migrate.
+
 ### Transitional name-based entry points
 
 All in `internal/cluster` unless noted; the last task removes them:
@@ -954,14 +1072,15 @@ All in `internal/cluster` unless noted; the last task removes them:
 3. `contextKeyLocked`, `Connection.key` and the second publish in
    `emitTopic` (name-keyed topic aliases), the second key of
    `Manager.TopicKeys` (the services' topics) and of the port-forward
-   manager's `topicKeys` (with `ContextKey` in its `stateKeys`); removed
-   once the frontend subscribes by id (after task 6). The second
+   manager's `topicKeys` (with `ContextKey` in its `stateKeys`). Since task
+   6 the frontend subscribes by id only: nothing listens to the aliases. The second
    `RealtimeInfo.OnChange` notification (under the key) goes with them once
    nothing keys Stores by name (task 7).
 4. The reload check that disconnects a connection whose name moved to another
    context (the second loop that fills `dropped` in `Manager.load`).
 5. `Manager.NameKeyedContexts` and `ClusterService.listedContexts`
-   (`internal/services/cluster.go`).
+   (`internal/services/cluster.go`). Task 6 switched `listedContexts` to
+   `ListContexts`; `NameKeyedContexts` has no caller outside tests now.
 6. `KubeconfigIssues.Shadowed`, `ShadowedContext`, and the "name also used by
    an earlier file" log in `LoadKubeconfigs`.
 7. Done in task 3: `Manager.Activate` reads `config.Metrics[id]`.
@@ -969,12 +1088,13 @@ All in `internal/cluster` unless noted; the last task removes them:
    every context from the path, by id (`Manager.SourceContexts`, by
    canonical source, unless the file is still listed another way).
 9. `Manager.StateKey` and `Manager.ContextKey`, and their users:
-   `AppService.stateKey`, `writeKey`, `contextKey`, `keyedConfig` and
-   `keyedSession` (`internal/services/contextkeys.go`) and every `stateKey`
-   and `writeKey` call in `internal/services` (once handlers pass ids,
-   `StateKey(id)` is `id`; drop the calls and the outbound rekeying with task
-   6). Task 4 moved the refusal to the handler boundary
-   (`StateContextID`); `writeKey` still refuses behind it.
+   `AppService.stateKey` and `writeKey` (`internal/services/contextkeys.go`)
+   and every `stateKey` and `writeKey` call in `internal/services`. Task 6
+   removed the outbound rekeying (`contextKey`, `keyedConfig`,
+   `keyedSession`): the snapshots go out as stored. Handlers pass ids, so
+   `StateKey(id)` is the id except for a held name's context, where it is
+   the name: that branch stays (below). Task 4 moved the refusal to the
+   handler boundary (`StateContextID`); `writeKey` still refuses behind it.
 10. Task 5 keys the port-forward package by id; `contextName` is gone
     (`contextID` maps a stored key back with `Resolve`). `configKey`
     (`StateKey`) stays as long as names can be held: a held name's saved
@@ -997,86 +1117,59 @@ All in `internal/cluster` unless noted; the last task removes them:
 **Tasks 4 and 5, services, handlers and realtime.** Done; see "Services,
 handlers and realtime (tasks 4 and 5)".
 
-**Task 6, frontend.** Key `clusterStore` maps, tabs, panels, command palette
-and `lib/realtime` stores by `id`; show `displayName`; send ids in every RPC
-`context` field, the volume browser's spawn request, bulk bodies, log
-downloads and view queries (all accepted and resolved now); subscribe to
-`status:${id}:connection`, the other manager topics and the services'
-(`portforward:${id}:…`, `drain:${id}:…`, `metrics:${id}:capabilities`,
-`volumebrowser:orphans:${id}`) by id (all published under the id already).
-Every RPC with a `context` answers `CodeNotFound` for a reference no loaded
-context has (reads such as `GetStatus`, `Disconnect`, `IsActive`,
-`ListForwards` included; the state RPCs listed in `stateProcedures` also
-take a remembered id or a held name): a stale tab or route must expect it.
-`ForwardSpec.contextName` and the volume browser DTOs' `contextName` are
-ids now. Error texts name the kubeconfig name (`Manager.NameOf`); to tell two
-same-named contexts apart there, use `displayName`. Routes `/c/<id>/…` and
-`/settings/clusters/<id>`; an old `/c/<name>/…` redirects when exactly one
-listed context has that name. Then switch `ClusterService.listedContexts` to
-`manager().ListContexts()` (one line, `internal/services/cluster.go`) so that
-same-named contexts appear. Read `GetConfig` (`clusters`, `metrics`,
-`portForwards`, `startupCluster`) and `GetSession` (`connectedClusters`,
-`lastActiveContext`, `activeNamespaces`, `openTabs[].clusterContext`) by id
-and send ids in `SaveUIState`, `SetStartupBehavior` and the per-cluster
-config RPCs, then remove `keyedConfig`/`keyedSession` (item 9) in the same
-change: the files are already by id. localStorage keys that embed a context
-name need the id too. Per-cluster writes answer `CodeNotFound` for a
-context that is not loaded; every caller catches it now. A held name comes
-out of `GetConfig`/`GetSession` as the name itself (not an id): map it to
-the context the name resolves to (`ListContexts`, first in load order), or
-show held state as the backend applies it. Replace the startup-cluster text
-field with a context picker.
-`GetConfig` no longer carries `knownContexts`; ids come from `ListContexts`. Keep green: `pnpm check`, `pnpm test`, the browser
-checks (task 8 updates them).
+**Task 6, frontend.** Done; see "Frontend (task 6)".
 
-**Task 7, plugins.** Done; see "Plugins (task 7)" above. Left for task 6
-(frontend): the plugin UI context finds `ctx.cluster.id` by matching the
-app's reference (`HostServices.clusterName`) against the listed contexts by
-id, then by name (`clusterIdentity` in `frontend/src/lib/plugins/context.ts`),
-so it keeps working when the app passes ids; `ctx.cluster.name` is then the
-name, not the reference. Once the app keys by id, pass the id as
-`clusterName` in `slots.svelte.ts` and `ResourceDetail.svelte` (and rename
-the field), and fill `ObjectRef.context` with the id; the backend already
-resolves either (`PluginService.OpenObjectStream`, the host API). Task 4 emits `{"context": id, "contextName": name}` from
-`ClusterService.eventPayload`; the plugin side accepts both shapes
-(`TestEmitClusterEvent_CarriesIDAndName`). To check at integration:
-Stores the plugin service acquires itself from `eng.Stores` must be acquired
-by id, or they duplicate the views' Stores under the name (correct, but twice
-the memory and watches). Not done, outside the plugin
-files: the app's own exec service (`ExecService.OpenExecSession`, used by
-the terminal and by a UI plugin's `ctx.exec.open`) does not check read-only
-on the server; the UI only hides the terminal.
+**Task 7, plugins.** Done; see "Plugins (task 7)". Task 6 finished its
+frontend part: `HostServices.contextId`, `ctx.cluster` by id,
+`ObjectRef.context` the id. Not done, outside the plugin files: the app's
+own exec service (`ExecService.OpenExecSession`, used by the terminal and
+by a UI plugin's `ctx.exec.open`) does not check read-only on the server;
+the UI only hides the terminal.
 
-**Task 8, fake cluster and browser checks.** The fake cluster's context is
-`FAKE-synthetic-cluster`, written by `synthetic.WriteKubeconfig` from
-`cmd/fakecluster.go` into a temporary path, so its id differs per run.
-With `--fake-cluster-state` the kubeconfig is `<state>/kubeconfig`, so the id
-is stable per state directory. `e2e/browser.mjs` addresses it by name: `CTX`,
-`LIST = /c/${CTX}/…` and the settings route; look the id up once (the
-ListContexts RPC, by `name`) and use it in routes and topics once task 6
-keys by id. The check that writes `clusters[CTX]` into `config.json` already
-follows task 3: it writes the old format on purpose (so it exercises the
-migration and the backup) and reads the override back under the id it finds
-in `knownContexts` of the file on disk (`GetConfig` does not return it). The
-fake cluster's kubeconfig is the only listed source, so the migration
-resolves names; a check that lists a missing file would hold them back (see
-"Config and session"). Today the other checks pass on name resolution,
-which every boundary accepts until task 9; a check that names a context no
-kubeconfig loads gets `CodeNotFound` (RPCs) or 404 (bulk, log downloads).
+**Task 8, fake cluster and browser checks.** Done; see "Fake cluster and
+browser checks (task 8)".
 
-**Task 9, cleanup.** Remove the transitional entry points above (the
-boundary then refuses names: `contextInterceptor` and `contextIDs` need no
-change, `Resolve` stops accepting them; `stateProcedures` and
-`StateContextID` stay for remembered ids and held names); the
-`shadowed` list of `ListKubeconfigIssues` and its frontend use
-(`KubeconfigIssues.svelte`, `ClusterSettings.svelte`, `cluster.svelte.ts`
-and their tests); keep file and context errors and the holds in the issues
-report. Held names are not transitional in the same sense: they exist only
-as long as a user's listed file fails, possibly forever, and are the one
-place where state stays keyed by name; the name branch of `StateKey` for a
-held name (`Manager.SetHeldNames`) must stay, or held state must be moved
-by an explicit user action first (owner's call). Apart from that, names
-resolve nowhere: an unknown reference is an error.
+**Task 9, cleanup.** Since task 6 no client sends a name except an old URL
+(which the frontend resolves itself) and nothing subscribes to a name
+topic. Remove:
+
+- Backend: the name branch of `Manager.resolveLocked` (then `Resolve`,
+  `contextInterceptor`, `contextIDs` and the realtime wrappers refuse names
+  with no change of their own; `stateProcedures` and `StateContextID` stay
+  for remembered ids and held names); the topic aliases
+  (`contextKeyLocked`, `Connection.key`, the second publish of `emitTopic`,
+  the second key of `Manager.TopicKeys` and of the port-forward manager's
+  `topicKeys`, and `ContextKey` with them); the second
+  `RealtimeInfo.OnChange` notification; the reload check that drops a
+  connection whose name moved (item 4); `Manager.NameKeyedContexts` (no
+  caller outside tests) and the `ClusterService.listedContexts` wrapper;
+  `KubeconfigIssues.Shadowed`, `ShadowedContext` and the "name also used by
+  an earlier file" log; the plugin host's name branch once its release has
+  passed (item 12). Tests that pass names to Manager or service methods
+  (`internal/cluster`, `internal/services`, `internal/server`) switch to ids.
+- `StateKey` and `writeKey`: keep the held-name branch (see below); the
+  rest is the id. `Manager.StateKey(ref)` for a name that is not held can
+  go with the name branch of `resolveLocked`.
+- Frontend: `KubeconfigIssues.shadowed` in `cluster.svelte.ts` (the type,
+  the default value) and the tests that feed it to show it is ignored
+  (`KubeconfigIssues.svelte.test.ts`, `ClusterSettings.svelte.test.ts`,
+  `cluster.svelte.test.ts`). Keep: `ContextGate`'s redirect of a unique
+  name (decision 6: old links keep working while the name is unique) and
+  `migrateRef`'s name branch (a stored tab or startup cluster of a held
+  name).
+- Keep the file and context errors and the holds in the issues report.
+  Held names are not transitional in the same sense: they exist only as
+  long as a user's listed file fails, possibly forever, and are the one
+  place where state stays keyed by name; the name branch of `StateKey` for
+  a held name (`Manager.SetHeldNames`), `heldContextNames` in `GetConfig`
+  and the frontend's `stateKey`/`contextOfStateKey` must stay, or held
+  state must be moved by an explicit user action first (owner's call).
+  Apart from that, names resolve nowhere: an unknown reference is an
+  error.
+- Open, for the owner: backend error texts name a context by its
+  kubeconfig name (`Manager.NameOf`), so two contexts of one name read the
+  same in toasts (`not connected to "prod"`); `displayName` would tell
+  them apart.
 
 ## Decisions for the owner
 
