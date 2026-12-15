@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,10 @@ type Container struct {
 	// Truncate declares a longer body than it sends, so the client's read
 	// fails after the last chunk instead of reaching EOF.
 	Truncate bool
+	// Endless follows the chunks with lines until the client goes away.
+	Endless bool
+	// Open, if set, counts the container's log requests still being served.
+	Open *atomic.Int32
 }
 
 type Provider struct {
@@ -82,6 +87,10 @@ func Connection(t *testing.T, containers map[string]Container) *cluster.Connecti
 			})
 			return
 		}
+		if c.Open != nil {
+			c.Open.Add(1)
+			defer c.Open.Add(-1)
+		}
 		w.Header().Set("Content-Type", "text/plain")
 		if c.Truncate {
 			total := 1
@@ -94,6 +103,10 @@ func Connection(t *testing.T, containers map[string]Container) *cluster.Connecti
 			_, _ = w.Write(chunk)
 			w.(http.Flusher).Flush()
 			time.Sleep(20 * time.Millisecond)
+		}
+		for c.Endless && r.Context().Err() == nil {
+			_, _ = w.Write([]byte("line\n"))
+			w.(http.Flusher).Flush()
 		}
 	})
 
