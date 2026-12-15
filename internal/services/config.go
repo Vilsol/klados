@@ -168,9 +168,7 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	default:
 		return fmt.Errorf("invalid startup behavior: %q", behavior)
 	}
-	if cluster != "" {
-		cluster = c.appSvc.stateKey(cluster)
-	}
+	cluster = c.appSvc.stateKey(cluster)
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.StartupBehavior = behavior
 		cfg.StartupCluster = cluster

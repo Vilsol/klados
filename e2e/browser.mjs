@@ -1926,14 +1926,20 @@ async function clusterLoadingSettingChecks(browser) {
         location.hash = hash;
       }, `/settings/clusters/${CTX}`);
       await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
+      // config.json keeps cluster settings by context id: the file written
+      // above in the old format (by name) was moved to the id and backed up.
       const saved = await until("the override in the config file", () => {
         try {
-          const c = JSON.parse(readFileSync(configFile, "utf8")).clusters?.[CTX];
+          const file = JSON.parse(readFileSync(configFile, "utf8"));
+          const id = file.knownContexts?.find((k) => k.name === CTX)?.id;
+          const c = id && file.clusters?.[id];
           return c?.realtime?.loading?.metadataFirst === true && c;
         } catch {
           return false;
         }
       }, 10_000);
+      assert(JSON.parse(readFileSync(configFile, "utf8")).clusters?.[CTX] === undefined, "the settings are still under the context name");
+      assert(readFileSync(`${configFile}.bak`, "utf8") === JSON.stringify({clusters: {[CTX]: kept}}), "the old config was not backed up as it was");
       assert(saved.realtime.loading.fullSweep === undefined, `fullSweep saved as ${saved.realtime.loading.fullSweep}`);
       assert(isDeepStrictEqual(saved.columnPrefs, kept.columnPrefs), `column preferences now ${JSON.stringify(saved.columnPrefs)}`);
       assert(isDeepStrictEqual(saved.savedFilters, kept.savedFilters), `saved filters now ${JSON.stringify(saved.savedFilters)}`);
