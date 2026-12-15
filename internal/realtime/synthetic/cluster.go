@@ -129,6 +129,11 @@ type Config struct {
 	// context name again and TwinContext, all on this API server, so klados
 	// lists two contexts of one name (WriteTwinKubeconfig).
 	TwinKubeconfig bool
+	// HoldFull names a resource whose full lists and watches over HTTP wait
+	// until ReleaseFull, while its metadata requests and single-object
+	// requests are answered at once: a metadata-first list's details stay
+	// loading for as long as a test needs.
+	HoldFull string
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
@@ -136,7 +141,8 @@ type Config struct {
 // TLS), helm_secrets (Helm release Secrets, in addition to secrets),
 // helm_payload_kb (size of a release value, default 70), partial (false:
 // ignore metadata requests), fail_full (a resource whose full lists and
-// watches fail), twin_kubeconfig (true: a second kubeconfig, see
+// watches fail), hold_full (a resource whose full lists and watches wait for
+// ReleaseFull), twin_kubeconfig (true: a second kubeconfig, see
 // TwinKubeconfig), churn, history, ttfb_ms, bytes_per_s,
 // link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
@@ -167,11 +173,15 @@ func ParseSpec(spec string) (Config, error) {
 			cfg.TwinKubeconfig = twin
 			continue
 		}
-		if key == "fail_full" {
+		if key == "fail_full" || key == "hold_full" {
 			if !ok || !slices.ContainsFunc(kinds, func(k kindInfo) bool { return k.resource == val }) {
-				return Config{}, fmt.Errorf("fake cluster spec %q: want fail_full=<resource>", part)
+				return Config{}, fmt.Errorf("fake cluster spec %q: want %s=<resource>", part, key)
 			}
-			cfg.FailFull = val
+			if key == "fail_full" {
+				cfg.FailFull = val
+			} else {
+				cfg.HoldFull = val
+			}
 			continue
 		}
 		n, err := strconv.Atoi(strings.ReplaceAll(val, "_", ""))
@@ -247,6 +257,9 @@ func (c Config) String() string {
 	if c.TwinKubeconfig {
 		parts = append(parts, "twin_kubeconfig=true")
 	}
+	if c.HoldFull != "" {
+		parts = append(parts, "hold_full="+c.HoldFull)
+	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {
 		parts = append(parts, fmt.Sprintf("ttfb_ms=%d", c.TTFB.Milliseconds()))
@@ -314,6 +327,9 @@ type Cluster struct {
 	stats sync.Map
 	// Bodies written with PUT, by kind and index (replace).
 	replaced map[[2]int]replacedObject
+	// Closed by ReleaseFull: the end of Config.HoldFull.
+	released    chan struct{}
+	releaseOnce sync.Once
 }
 
 type replacedObject struct {
@@ -339,6 +355,7 @@ func New(cfg Config) *Cluster {
 		wake:       make(chan struct{}),
 		forbidden:  map[int]bool{},
 		replaced:   map[[2]int]replacedObject{},
+		released:   make(chan struct{}),
 	}
 	c.rv = 1000
 	for k := range kinds {
@@ -354,6 +371,10 @@ func New(cfg Config) *Cluster {
 }
 
 func (c *Cluster) Config() Config { return c.cfg }
+
+// ReleaseFull lets the requests Config.HoldFull holds, and every later one,
+// through.
+func (c *Cluster) ReleaseFull() { c.releaseOnce.Do(func() { close(c.released) }) }
 
 // Changes counts the changes made so far.
 func (c *Cluster) Changes() int64 { return c.changes.Load() }

@@ -1793,19 +1793,32 @@ async function metadataFirstChecks(browser) {
   }
 }
 
-/** Metadata first, then a sort by a detail column while the full sweep runs. */
+/** Lets the fake cluster's full lists through (hold_full). */
+async function releaseFull(server) {
+  const res = await fetch(`${server.api}/klados-fake/release-full`, {method: "POST"});
+  assert(res.status === 204, `release-full: ${res.status} ${await res.text()}`);
+}
+
+/**
+ * Metadata first, then a sort by a detail column while the full sweep runs.
+ * The fake cluster holds full pods lists (hold_full) until the check has
+ * sorted, scrolled and hovered, so the details cannot complete before then.
+ */
 async function deferredSortChecks(browser) {
-  const server = await plansServer("deferred-sort", {metadataFirst: true});
+  const state = join(root, "state-deferred-sort");
+  writeConfig(state, {realtime: {loading: {metadataFirst: true}}});
+  const server = await startServer({spec: `${PLAN_SPEC},hold_full=pods`, state, env: {KLADOS_LOG_LEVEL: "debug"}});
   const page = await newPage(browser, server);
   try {
     await page.evaluate(recordFrames);
     await openPods(page);
     await check("a sort by Status during the full sweep stays in load order and applies once when the details are complete, with the hovered row staying put", async () => {
       const live = await untilFrame(page, "rows live, details loading", (f) => f.phase === "live", 120_000);
-      assert(live.details === "loading", "the details were complete when the rows went live; slow the fake cluster down");
+      assert(live.details === "loading", `the details were not loading when the rows went live: ${JSON.stringify(live.details)}`);
       await sortBy(page, "Status", false);
-      const marked = await untilFrame(page, "in load order", (f) => f.provisional || !f.details, 10_000);
-      assert(marked.provisional, "the details were complete before the sort showed load order; slow the fake cluster down");
+      // Not the empty syncing frame the sort shows for a moment, which has no details chip either.
+      const marked = await untilFrame(page, "in load order", (f) => f.provisional || (f.phase === "live" && !f.details), 10_000);
+      assert(marked.provisional, `the sort did not show load order while the details were held: ${JSON.stringify(marked.details)}`);
       // Into the middle, so the anchor can keep the row in place wherever the sort puts it.
       await page.evaluate(() => {
         const el = document.querySelector("[role=grid]");
@@ -1813,10 +1826,12 @@ async function deferredSortChecks(browser) {
         el.dispatchEvent(new Event("scroll"));
       });
       const mid = await untilFrame(page, "rows after scrolling", (f) => f.scroll >= 299 * 36 && f.rows.length > 5);
-      const from = (await allFrames(page)).length;
+      // From the frame on screen when the row is hovered: nothing changes until the release.
+      const from = (await allFrames(page)).length - 1;
       const hovered = await hoverRow(page, mid.rows[4][0]);
       const now = await untilFrame(page, "the last frame", () => true);
-      assert(now.details === "loading" && now.provisional, "the details were complete before a row was hovered; slow the fake cluster down");
+      assert(now.details === "loading" && now.provisional, `not loading in load order when a row was hovered: ${JSON.stringify({details: now.details, provisional: now.provisional})}`);
+      await releaseFull(server);
       // A sort shows an empty syncing frame for a moment; only a live frame counts as settled.
       await untilFrame(page, "details complete and sorted", (f) => f.phase === "live" && !f.details && !f.provisional, 120_000);
       // The sort cue and any last window land within a moment.

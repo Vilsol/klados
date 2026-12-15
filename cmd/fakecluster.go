@@ -34,6 +34,7 @@ const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs,
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
 	`twin_kubeconfig=true also lists work.yaml, which defines the same context again and ` + synthetic.TwinContext + `; ` +
+	`hold_full=<resource> holds its full lists and watches until POST /klados-fake/release-full; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
@@ -115,14 +116,19 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 
 // fakeClusterHandler is the fake API server plus POST
 // /klados-fake/{update,delete,delete-unseen,create}?gvr=&index=, which change the
-// synthetic objects at the source for tests, and GET /klados-fake/stats,
-// what the server served by request kind (synthetic.RequestStats).
+// synthetic objects at the source for tests, POST /klados-fake/release-full,
+// which ends hold_full, and GET /klados-fake/stats, what the server served by
+// request kind (synthetic.RequestStats).
 func fakeClusterHandler(c *synthetic.Cluster) http.Handler {
 	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /klados-fake/stats", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(c.Stats())
+	})
+	mux.HandleFunc("POST /klados-fake/release-full", func(w http.ResponseWriter, _ *http.Request) {
+		c.ReleaseFull()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /klados-fake/{op}", func(w http.ResponseWriter, r *http.Request) {
 		op, ok := ops[r.PathValue("op")]
