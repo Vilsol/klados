@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  config.yaml: |
+    server:
+      port: 8080 # not a comment token: block text
+      tls: true
+    features: [a, b]
+
+  script.sh: >-
+    echo one
+    echo two
+  plain: value with spaces
+  quoted: "multi
+    line string"
+  after: ok
+binaryData:
+  blob: aGVsbG8=

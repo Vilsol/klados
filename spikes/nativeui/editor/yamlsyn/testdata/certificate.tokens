@@ -1,0 +1,38 @@
+apiVersion: cert-manager.io/v1
+  key:"apiVersion"  punct:":"  plain:"cert-manager.io/v1"
+kind: Certificate
+  key:"kind"  punct:":"  plain:"Certificate"
+metadata:
+  key:"metadata"  punct:":"
+  name: web-tls
+  key:"name"  punct:":"  plain:"web-tls"
+  namespace: shop
+  key:"namespace"  punct:":"  plain:"shop"
+spec:
+  key:"spec"  punct:":"
+  secretName: web-tls
+  key:"secretName"  punct:":"  plain:"web-tls"
+  duration: 2160h
+  key:"duration"  punct:":"  plain:"2160h"
+  renewBefore: 360h
+  key:"renewBefore"  punct:":"  plain:"360h"
+  dnsNames:
+  key:"dnsNames"  punct:":"
+    - shop.example.com
+  punct:"-"  plain:"shop.example.com"
+    - www.shop.example.com
+  punct:"-"  plain:"www.shop.example.com"
+  issuerRef:
+  key:"issuerRef"  punct:":"
+    name: letsencrypt
+  key:"name"  punct:":"  plain:"letsencrypt"
+    kind: ClusterIssuer
+  key:"kind"  punct:":"  plain:"ClusterIssuer"
+  privateKey:
+  key:"privateKey"  punct:":"
+    algorithm: ECDSA
+  key:"algorithm"  punct:":"  plain:"ECDSA"
+    size: 256
+  key:"size"  punct:":"  number:"256"
+
+

@@ -1,0 +1,12 @@
+3 metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer labels:map[string]string managedFields:[]ManagedFieldsEntry ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+6 spec:
+  keys: commonName:string isCA usages:[]string
+10   dnsNames:
+  keys: 
+13   issuerRef:
+  keys: group:string
+16   privateKey:
+  keys: encoding:string rotationPolicy:string
+17     algorithm: ECDSA
+  values: ECDSA Ed25519 RSA

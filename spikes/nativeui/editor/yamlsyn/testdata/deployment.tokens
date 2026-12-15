@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+  key:"apiVersion"  punct:":"  plain:"apps/v1"
+kind: Deployment
+  key:"kind"  punct:":"  plain:"Deployment"
+metadata:
+  key:"metadata"  punct:":"
+  name: web
+  key:"name"  punct:":"  plain:"web"
+  namespace: shop
+  key:"namespace"  punct:":"  plain:"shop"
+  labels:
+  key:"labels"  punct:":"
+    app: web
+  key:"app"  punct:":"  plain:"web"
+    tier: "frontend"
+  key:"tier"  punct:":"  string:"\"frontend\""
+  annotations:
+  key:"annotations"  punct:":"
+    deployment.kubernetes.io/revision: "3"
+  key:"deployment.kubernetes.io/revision"  punct:":"  string:"\"3\""
+spec:
+  key:"spec"  punct:":"
+  replicas: 3
+  key:"replicas"  punct:":"  number:"3"
+  revisionHistoryLimit: 10
+  key:"revisionHistoryLimit"  punct:":"  number:"10"
+  selector:
+  key:"selector"  punct:":"
+    matchLabels:
+  key:"matchLabels"  punct:":"
+      app: web
+  key:"app"  punct:":"  plain:"web"
+  strategy:
+  key:"strategy"  punct:":"
+    type: RollingUpdate
+  key:"type"  punct:":"  plain:"RollingUpdate"
+    rollingUpdate:
+  key:"rollingUpdate"  punct:":"
+      maxSurge: 25%
+  key:"maxSurge"  punct:":"  plain:"25%"
+      maxUnavailable: 0
+  key:"maxUnavailable"  punct:":"  number:"0"
+  template:
+  key:"template"  punct:":"
+    metadata:
+  key:"metadata"  punct:":"
+      labels:
+  key:"labels"  punct:":"
+        app: web
+  key:"app"  punct:":"  plain:"web"
+    spec:
+  key:"spec"  punct:":"
+      containers:
+  key:"containers"  punct:":"
+        - name: app
+  punct:"-"  key:"name"  punct:":"  plain:"app"
+          image: registry.example.com/web:1.4.2
+  key:"image"  punct:":"  plain:"registry.example.com/web:1.4.2"
+          imagePullPolicy: IfNotPresent
+  key:"imagePullPolicy"  punct:":"  plain:"IfNotPresent"
+          ports:
+  key:"ports"  punct:":"
+            - containerPort: 8080
+  punct:"-"  key:"containerPort"  punct:":"  number:"8080"
+              name: http
+  key:"name"  punct:":"  plain:"http"
+          env:
+  key:"env"  punct:":"
+            - name: LOG_LEVEL
+  punct:"-"  key:"name"  punct:":"  plain:"LOG_LEVEL"
+              value: debug # verbose for now
+  key:"value"  punct:":"  plain:"debug"  comment:"# verbose for now"
+          resources:
+  key:"resources"  punct:":"
+            requests: {cpu: 100m, memory: 128Mi}
+  key:"requests"  punct:":"  punct:"{"  key:"cpu"  punct:":"  plain:"100m"  punct:","  key:"memory"  punct:":"  plain:"128Mi"  punct:"}"
+          readinessProbe:
+  key:"readinessProbe"  punct:":"
+            httpGet: {path: /healthz, port: 8080}
+  key:"httpGet"  punct:":"  punct:"{"  key:"path"  punct:":"  plain:"/healthz"  punct:","  key:"port"  punct:":"  number:"8080"  punct:"}"
+            initialDelaySeconds: 5
+  key:"initialDelaySeconds"  punct:":"  number:"5"
+      terminationGracePeriodSeconds: 30
+  key:"terminationGracePeriodSeconds"  punct:":"  number:"30"
+
+

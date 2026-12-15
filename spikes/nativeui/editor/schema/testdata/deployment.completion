@@ -1,0 +1,34 @@
+3 metadata:
+  keys: creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer managedFields:[]ManagedFieldsEntry ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+6   labels:
+  keys: 
+9   annotations:
+  keys: 
+11 spec:
+  keys: minReadySeconds:integer paused progressDeadlineSeconds:integer
+14   selector:
+  keys: matchExpressions:[]LabelSelectorRequirement
+15     matchLabels:
+  keys: 
+17   strategy:
+  keys: 
+19     rollingUpdate:
+  keys: 
+22   template:
+  keys: 
+23     metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer managedFields:[]ManagedFieldsEntry name:string namespace:string ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+24       labels:
+  keys: 
+26     spec:
+  keys: activeDeadlineSeconds:integer affinity:Affinity automountServiceAccountToken dnsConfig:PodDNSConfig dnsPolicy:string enableServiceLinks ephemeralContainers:[]EphemeralContainer hostAliases:[]HostAlias hostIPC hostNetwork hostPID hostUsers hostname:string imagePullSecrets:[]LocalObjectReference initContainers:[]Container nodeName:string nodeSelector:map[string]string os:PodOS overhead:map[string]Quantity preemptionPolicy:string priority:integer priorityClassName:string readinessGates:[]PodReadinessGate resourceClaims:[]PodResourceClaim restartPolicy:string runtimeClassName:string schedulerName:string schedulingGates:[]PodSchedulingGate securityContext:PodSecurityContext serviceAccount:string serviceAccountName:string setHostnameAsFQDN shareProcessNamespace subdomain:string tolerations:[]Toleration topologySpreadConstraints:[]TopologySpreadConstraint volumes:[]Volume
+27       containers:
+  keys: 
+31           ports:
+  keys: 
+34           env:
+  keys: 
+37           resources:
+  keys: claims:[]ResourceClaim limits:map[string]Quantity
+39           readinessProbe:
+  keys: exec:ExecAction failureThreshold:integer grpc:GRPCAction periodSeconds:integer successThreshold:integer tcpSocket:TCPSocketAction terminationGracePeriodSeconds:integer timeoutSeconds:integer
