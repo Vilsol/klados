@@ -412,7 +412,8 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
 
 A load that changes which context a name means (the load order changed)
 leaves connections alone: they are keyed by id, and nothing addresses them
-by name.
+by name. The exception is a context whose held state moves away ("Held
+names", review X1): it is disconnected.
 
 **Reloads and connections.** A load takes every connection it drops out of
 the Manager in the same critical section that puts the new contexts in
@@ -568,6 +569,17 @@ defines).
   legacy state. Its name leaves `heldContextNames` (once: a released name is
   never moved again). Each name ends on its own, when its own blockers
   clear.
+- A connection never outlives the held state it ran under (review X1).
+  After every load the services record, per held name, the context its
+  state is in effect for (`AppService.heldOwners`); a connected context
+  whose held state now means another context (the name resolves elsewhere,
+  or a release moved the state to another context or to legacy state) is
+  disconnected, as the old build disconnected a context whose name moved to
+  another file. Without that, a context connected under a held read-only
+  guard stayed connected and writable once the hold ended in favour of the
+  context the name meant before ids. A release to the context itself keeps
+  its connection. It reconnects on request, under its own state. Test:
+  `TestHold_ConnectedContextLosingTheHeldStateDisconnects`.
 - Removing a file in the app (`RemoveKubeconfigPath`) deletes, besides its
   contexts' state by id, the held state of a name that means one of its
   contexts (`StateKey(id)` is the name), from both files and the list, as

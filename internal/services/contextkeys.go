@@ -259,52 +259,25 @@ func (a *AppService) isStateKey(key string) bool {
 // frontend saves its own tabs.
 func (a *AppService) settleContextState(withTabs bool) {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
+	var lost []cluster.ContextID
 	mgr.ChangeHeldState(func() {
-		// Beside a config.json of a newer version nothing can be held
-		// (HoldNames records nothing there): the strays are left alone.
-		var strays []string
-		if cfg.CanHold() {
-			for _, k := range slices.Concat(cfg.ContextKeys(), sess.ContextKeys()) {
-				if !a.isHeld(k) && !a.isStateKey(k) && !slices.Contains(strays, k) {
-					strays = append(strays, k)
-				}
-			}
-		}
-		if len(strays) > 0 {
-			slox.Warn(a.ctx, "context state stored under names no list holds: holding it until its context is known", "contexts", strays)
-			if err := cfg.HoldNames(strays); err != nil {
-				slox.Warn(a.ctx, "config: recording held context names failed", "error", err)
-			}
-			a.refreshHeld()
-		}
-
-		release := map[string]string{}
-		var toLegacy []string
-		for _, name := range a.heldNames() {
-			if len(mgr.Blockers(name)) > 0 {
-				continue
-			}
-			if id, match := mgr.ResolveName(name); match != cluster.NameUnknown {
-				release[name] = string(id)
-			} else {
-				toLegacy = append(toLegacy, name)
-			}
-		}
-		if len(release) == 0 && len(toLegacy) == 0 {
-			return
-		}
-		// Both files move and the held set changes with no state write in
-		// between: a write keyed by the name before, or by the id after.
-		if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
-			slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
-		} else if err := sess.ReleaseHeld(release, toLegacy); err != nil {
-			slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
-		}
-		if a.afterRelease != nil {
-			a.afterRelease()
-		}
-		a.refreshHeld()
+		release := a.releaseHeld()
+		lost = a.moveHeldOwners(release)
 	})
+	// A context that ran under a held name's state while that state now
+	// means another context (or none) loses the guard it was used under:
+	// disconnected, as the old build disconnected a context whose name moved
+	// to another file (review X1). Outside the state lock: disconnect hooks
+	// write state.
+	for _, id := range lost {
+		if _, err := mgr.GetConnection(string(id)); err != nil {
+			continue
+		}
+		slox.Warn(a.ctx, "disconnecting context: the settings it ran under, held by name, now belong to another context", "context", mgr.DisplayName(string(id)), "id", id)
+		if err := mgr.Disconnect(string(id)); err != nil {
+			slox.Warn(a.ctx, "disconnecting context failed", "id", id, "error", err)
+		}
+	}
 
 	names := map[string]bool{}
 	for _, n := range slices.Concat(cfg.LegacyNames(), sess.LegacyNames()) {
@@ -325,4 +298,81 @@ func (a *AppService) settleContextState(withTabs bool) {
 	if err := sess.AttachLegacy(ids, withTabs); err != nil {
 		slox.Warn(a.ctx, "session: attaching legacy context state failed", "error", err)
 	}
+}
+
+// moveHeldOwners records, per held name, the context its state is in effect
+// for now, and returns the contexts it was in effect for after the last load
+// that it no longer is: the name means another context, or its state moved
+// by release to another context or to legacy state. Inside ChangeHeldState.
+func (a *AppService) moveHeldOwners(release map[string]string) []cluster.ContextID {
+	owners := map[string]cluster.ContextID{}
+	for _, name := range a.heldNames() {
+		if id, ok := a.clusterMgr.ContextOfStateKey(name); ok {
+			owners[name] = id
+		}
+	}
+	var lost []cluster.ContextID
+	for name, prev := range a.heldOwners {
+		now, ok := owners[name]
+		if to, released := release[name]; released {
+			now, ok = cluster.ContextID(to), true
+		}
+		if !ok || now != prev {
+			lost = append(lost, prev)
+		}
+	}
+	a.heldOwners = owners
+	return lost
+}
+
+// releaseHeld is the first part of settleContextState, inside
+// ChangeHeldState: strays become held, held names nothing blocks any more
+// are released. It returns the released names and the ids they moved to.
+func (a *AppService) releaseHeld() map[string]string {
+	mgr, cfg, sess := a.clusterMgr, a.config, a.session
+	// Beside a config.json of a newer version nothing can be held
+	// (HoldNames records nothing there): the strays are left alone.
+	var strays []string
+	if cfg.CanHold() {
+		for _, k := range slices.Concat(cfg.ContextKeys(), sess.ContextKeys()) {
+			if !a.isHeld(k) && !a.isStateKey(k) && !slices.Contains(strays, k) {
+				strays = append(strays, k)
+			}
+		}
+	}
+	if len(strays) > 0 {
+		slox.Warn(a.ctx, "context state stored under names no list holds: holding it until its context is known", "contexts", strays)
+		if err := cfg.HoldNames(strays); err != nil {
+			slox.Warn(a.ctx, "config: recording held context names failed", "error", err)
+		}
+		a.refreshHeld()
+	}
+
+	release := map[string]string{}
+	var toLegacy []string
+	for _, name := range a.heldNames() {
+		if len(mgr.Blockers(name)) > 0 {
+			continue
+		}
+		if id, match := mgr.ResolveName(name); match != cluster.NameUnknown {
+			release[name] = string(id)
+		} else {
+			toLegacy = append(toLegacy, name)
+		}
+	}
+	if len(release) == 0 && len(toLegacy) == 0 {
+		return release
+	}
+	// Both files move and the held set changes with no state write in
+	// between: a write keyed by the name before, or by the id after.
+	if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
+		slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
+	} else if err := sess.ReleaseHeld(release, toLegacy); err != nil {
+		slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
+	}
+	if a.afterRelease != nil {
+		a.afterRelease()
+	}
+	a.refreshHeld()
+	return release
 }

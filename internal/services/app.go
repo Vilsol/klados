@@ -43,6 +43,9 @@ type AppService struct {
 	// held is the set of context names whose state is still keyed by name
 	// (refreshHeld).
 	held atomic.Pointer[map[string]bool]
+	// heldOwners is, per held name, the context its state was in effect for
+	// at the end of the last load. Only inside ChangeHeldState.
+	heldOwners map[string]cluster.ContextID
 	// afterRelease, when set (tests), runs inside ChangeHeldState between
 	// the release of held state and the refresh of the held set.
 	afterRelease func()

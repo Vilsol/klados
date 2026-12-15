@@ -392,6 +392,43 @@ func TestHold_FailedSourceBeforeTheDefiner(t *testing.T) {
 	testza.AssertEqual(t, "", noteFor(svc, a))
 }
 
+// A connected context that ran under a held name's state (read-only here)
+// is disconnected when that state comes to mean another context, as the
+// old build disconnected a name that moved to another file: it never stays
+// connected without the guard it was used under (review X1). When the state
+// stays its own, its connection stays.
+func TestHold_ConnectedContextLosingTheHeldStateDisconnects(t *testing.T) {
+	for _, definesProd := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the returning file defines prod: %v", definesProd), func(t *testing.T) {
+			dir := heldState(t, "a.yaml", "b.yaml")
+			a := filepath.Join(dir, "a.yaml")
+			b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+			app, _ := startApp(t)
+			bID := idFrom(t, app.clusterMgr, "prod", b)
+			testza.AssertNoError(t, app.clusterMgr.Connect(context.Background(), bID))
+			testza.AssertTrue(t, app.config.ResolveForCluster(app.stateKey(bID)).ReadOnly)
+
+			if definesProd {
+				prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+			} else {
+				writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+			}
+			app.clusterMgr.ReloadKubeconfigs([]string{a, b})
+			testza.AssertLen(t, app.heldNames(), 0, "released")
+
+			_, err := app.clusterMgr.GetConnection(bID)
+			readOnly := app.config.ResolveForCluster(app.stateKey(bID)).ReadOnly
+			if definesProd {
+				testza.AssertNotNil(t, err, "b lost the read-only state it ran under: disconnected")
+				testza.AssertFalse(t, readOnly)
+			} else {
+				testza.AssertNoError(t, err, "b keeps the state it ran under: still connected")
+				testza.AssertTrue(t, readOnly)
+			}
+		})
+	}
+}
+
 // Each held name ends its hold when nothing before its own definer fails.
 func TestHold_TwoNamesEndAtDifferentTimes(t *testing.T) {
 	dir := t.TempDir()
