@@ -30,6 +30,10 @@ type Session struct {
 	// LegacyContexts is per-context state stored under a context name that no
 	// loaded context had when the file was migrated, by that name.
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
+	// HeldContextNames are context names connectedClusters,
+	// lastActiveContext, activeNamespaces and tabs still key state under, as
+	// before context ids (config.Config.HeldContextNames).
+	HeldContextNames []string `json:"heldContextNames,omitempty"`
 
 	mu deadlock.Mutex
 	// path is set only by Load; a Session built any other way lives in memory

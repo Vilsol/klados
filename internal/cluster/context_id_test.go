@@ -814,28 +814,34 @@ func TestContextID_DuplicateMemoryLoadsOnce(t *testing.T) {
 	testza.AssertNotEqual(t, ContextID("kaaaaaaaaaa"), onlyID(t, m, "dev"))
 }
 
-// Which listed files did not load: a missing ~/.kube/config while $KUBECONFIG
-// is unset is normal and not among them.
-func TestFailedSources(t *testing.T) {
+// A failed source blocks a name when it comes before the first loaded file
+// that defines it: missing, broken or empty files and $KUBECONFIG entries
+// count; a missing ~/.kube/config while $KUBECONFIG is unset does not.
+func TestBlockers(t *testing.T) {
 	dir := t.TempDir()
-	ok := writeKubeconfigFile(t, dir, "ok.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
+	prod := writeKubeconfigFile(t, dir, "prod.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
 	broken := writeKubeconfigFile(t, dir, "broken.yaml", "apiVersion: v1\nclusters: [::: oops\n")
+	empty := writeKubeconfigFile(t, dir, "empty.yaml", "")
+	users := writeKubeconfigFile(t, dir, "users.yaml", "apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user: {token: t}\n")
 	missing := filepath.Join(dir, "missing.yaml")
 	sep := string(os.PathListSeparator)
 	cases := []struct {
 		name       string
 		kubeconfig string
 		extras     []string
-		want       []string
+		prod       []FailedSource
+		unknown    []FailedSource
 	}{
-		{"every file loads, no ~/.kube/config", "", []string{ok}, nil},
-		{"missing and broken added paths", "", []string{missing, ok, broken}, []string{missing, broken}},
-		{"missing $KUBECONFIG entry", ok + sep + missing, nil, []string{missing}},
+		{"every file loads, no ~/.kube/config", "", []string{users, prod}, nil, nil},
+		{"failed after the definer", "", []string{prod, missing, broken}, nil, []FailedSource{{Path: missing, Missing: true}, {Path: broken}}},
+		{"failed before the definer", "", []string{missing, empty, prod}, []FailedSource{{Path: missing, Missing: true}, {Path: empty, Empty: true}}, []FailedSource{{Path: missing, Missing: true}, {Path: empty, Empty: true}}},
+		{"missing $KUBECONFIG entry", missing + sep + prod, nil, []FailedSource{{Path: missing, Default: true, Missing: true}}, []FailedSource{{Path: missing, Default: true, Missing: true}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newIDManager(t, nil, tc.kubeconfig, tc.extras...)
-			testza.AssertEqual(t, tc.want, m.FailedSources())
+			testza.AssertEqual(t, tc.prod, m.Blockers("prod"))
+			testza.AssertEqual(t, tc.unknown, m.Blockers("nowhere"))
 		})
 	}
 }
@@ -916,4 +922,43 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 	conn, err := m.GetConnection("shared")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, fromB, conn.ID)
+}
+
+// A file the user empties and then deletes held deleted contexts, not moved
+// ones: they are retired, and a matching context in another file later is a
+// new context (review N5).
+func TestContextID_EmptiedThenDeletedIsNotRehomed(t *testing.T) {
+	dir := t.TempDir()
+	mem := &memMemory{}
+	w := writeKubeconfigFile(t, dir, "w.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token"))
+	m := newIDManager(t, mem, "", w)
+	old := onlyID(t, m, "prod")
+	mem.store(old)
+	testza.AssertNoError(t, os.WriteFile(w, nil, 0o600))
+	m.ReloadKubeconfigs([]string{w})
+	testza.AssertNoError(t, os.Remove(w))
+	m.ReloadKubeconfigs([]string{w})
+	n := writeKubeconfigFile(t, dir, "n.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token2"))
+	m.ReloadKubeconfigs([]string{w, n})
+	testza.AssertNotEqual(t, old, onlyID(t, m, "prod"))
+}
+
+// A reload while dialling that changes the context's credentials in its
+// file makes the connection again, with the new credentials.
+func TestContextID_ConnectDuringCredentialChange(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://a.invalid", "u", "token-1"))
+	m := newIDManager(t, nil, "", a)
+	reloaded := false
+	m.afterDial = func() {
+		if !reloaded {
+			reloaded = true
+			writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://a.invalid", "u", "token-2"))
+			m.ReloadKubeconfigs([]string{a})
+		}
+	}
+	testza.AssertNoError(t, m.Connect(context.Background(), "prod"))
+	conn, err := m.GetConnection("prod")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "token-2", conn.Config.BearerToken)
 }

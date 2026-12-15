@@ -78,7 +78,7 @@ func TestMigrateContextKeys_Fixture(t *testing.T) {
 	testza.AssertEqual(t, 0, cfg.SchemaVersion)
 	testza.AssertEqual(t, []string{"admin@kind-kind", eksName, "gone-context", "in-cluster", "my cluster", "shared", "team/dev", "生产-クラスター"}, cfg.PendingContextKeys())
 
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p+".bak")), "the backup is the file as it was")
 	old, got := members(t, fixture), members(t, fileBytes(t, p))
@@ -133,17 +133,17 @@ func TestMigrateContextKeys_Fixture(t *testing.T) {
 
 func TestMigrateContextKeys_IsDoneOnce(t *testing.T) {
 	cfg, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	migrated := fileBytes(t, p)
 
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, nil))
 	testza.AssertEqual(t, string(migrated), string(fileBytes(t, p)))
 
 	// The next start: nothing pending, nothing rewritten, no second backup.
 	again, err := Load()
 	testza.AssertNoError(t, err)
 	testza.AssertNil(t, again.PendingContextKeys())
-	testza.AssertNoError(t, again.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, again.MigrateContextKeys(fixtureIDs, nil))
 	testza.AssertEqual(t, string(migrated), string(fileBytes(t, p)))
 	testza.AssertNoError(t, again.Update(func(c *Config) { c.FontSize = 15 }))
 	entries, err := os.ReadDir(filepath.Dir(p))
@@ -173,7 +173,7 @@ func TestMigrateContextKeys_AfterCrashReusesBackup(t *testing.T) {
 	fixture := readFixture(t)
 	cfg, p := loadFile(t, fixture)
 	testza.AssertNoError(t, os.WriteFile(p+".bak", fixture, 0o600))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	entries, err := os.ReadDir(filepath.Dir(p))
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"config.json", "config.json.bak"}, dirNames(entries))
@@ -185,7 +185,7 @@ func TestMigrateContextKeys_AfterCrashReusesBackup(t *testing.T) {
 func TestMigrateContextKeys_KeepsEarlierBackup(t *testing.T) {
 	cfg, p := loadFile(t, readFixture(t))
 	testza.AssertNoError(t, os.WriteFile(p+".bak", []byte(`{"theme":"from an earlier run"}`), 0o600))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	testza.AssertEqual(t, `{"theme":"from an earlier run"}`, string(fileBytes(t, p+".bak")))
 	testza.AssertEqual(t, string(readFixture(t)), string(fileBytes(t, p+".bak.2")))
 }
@@ -198,7 +198,7 @@ func TestSave_BacksUpAnOldFileBeforeItsFirstRewrite(t *testing.T) {
 	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.KnownContexts = []KnownContext{{ID: eksID, Source: "/k", Name: eksName}} }))
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p+".bak")))
 	testza.AssertEqual(t, 0, cfg.SchemaVersion, "saving is not migrating")
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p+".bak")))
 	_, err := os.Stat(p + ".bak.2")
 	testza.AssertTrue(t, os.IsNotExist(err))
@@ -212,7 +212,7 @@ func TestMigrateContextKeys_BackupFails(t *testing.T) {
 	testza.AssertNoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	testza.AssertNotNil(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNotNil(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p)), "the file is untouched")
 	entries, err := os.ReadDir(dir)
 	testza.AssertNoError(t, err)
@@ -231,7 +231,7 @@ func TestMigrateContextKeys_ConflictKeepsBoth(t *testing.T) {
 	// A file an older version wrote after a downgrade: the id key from the
 	// first upgrade and the name key the older version added.
 	cfg, p := loadFile(t, []byte(`{"clusters": {"prod": {"displayName": "by name"}, "k1": {"displayName": "by id"}}, "metrics": {"prod": {"prometheusUrl": "http://p"}}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"prod": "k1", "k1": "k1"}, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"prod": "k1", "k1": "k1"}, nil))
 	got := members(t, fileBytes(t, p))
 	sameJSON(t, json.RawMessage(`{"k1": {"displayName": "by id"}}`), got["clusters"])
 	sameJSON(t, json.RawMessage(`{"k1": {"prometheusUrl": "http://p"}}`), got["metrics"])
@@ -242,7 +242,7 @@ func TestMigrateContextKeys_NewerFileIsNeverWritten(t *testing.T) {
 	file := []byte(`{"schemaVersion": 2, "theme": "dark", "clusters": {"prod": {"readOnly": true}}, "fromTheFuture": 1}`)
 	cfg, p := loadFile(t, file)
 	testza.AssertNil(t, cfg.PendingContextKeys())
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"prod": "k1"}, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"prod": "k1"}, nil))
 	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"prod": "k1"}))
 	err := cfg.Update(func(c *Config) { c.Theme = "light" })
 	testza.AssertNotNil(t, err)
@@ -259,7 +259,7 @@ func TestMigrateContextKeys_NoUsableFile(t *testing.T) {
 			cfg, p := loadFile(t, data)
 			testza.AssertEqual(t, CurrentSchemaVersion, cfg.SchemaVersion)
 			testza.AssertNil(t, cfg.PendingContextKeys())
-			testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+			testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 			entries, err := os.ReadDir(filepath.Dir(p))
 			testza.AssertNoError(t, err)
 			if data == nil {
@@ -277,7 +277,7 @@ func TestMigrateContextKeys_NoUsableFile(t *testing.T) {
 
 func TestAttachLegacy(t *testing.T) {
 	cfg, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	before := members(t, members(t, fileBytes(t, p))["legacyContexts"])
 
 	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"gone-context": "k0000000007", "unrelated": "k9"}))
@@ -298,7 +298,7 @@ func TestAttachLegacy(t *testing.T) {
 func TestAttachLegacy_ForwardsAttachDisabled(t *testing.T) {
 	fwd := `"id": "pf", "namespace": "db", "resource": "pods", "targetKind": "pod", "targetName": "pg-0", "localPort": 5432, "remotePort": 5432, "future": 1`
 	cfg, p := loadFile(t, []byte(`{"portForwards": {"prod": [{`+fwd+`, "enabled": true}]}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, nil))
 	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"prod": "k1"}))
 	sameJSON(t, json.RawMessage(`[{`+fwd+`, "enabled": false}]`), members(t, members(t, fileBytes(t, p))["portForwards"])["k1"])
 	testza.AssertFalse(t, cfg.PortForwards["k1"][0].Enabled)
@@ -319,20 +319,9 @@ func TestAttachLegacy_OnlyCurrentVersion(t *testing.T) {
 	}
 }
 
-// State the migration held back is marked so; settling drops the marks only.
-func TestMigrateContextKeys_PendingAndSettle(t *testing.T) {
-	cfg, p := loadFile(t, []byte(`{"clusters": {"prod": {"displayName": "P"}, "k1": {"displayName": "id"}}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, true))
-	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}, "pendingMigration": true}}`), members(t, fileBytes(t, p))["legacyContexts"])
-	testza.AssertEqual(t, []string{"prod"}, cfg.PendingLegacyNames())
-	testza.AssertNoError(t, cfg.SettleLegacy())
-	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}}}`), members(t, fileBytes(t, p))["legacyContexts"])
-	testza.AssertLen(t, cfg.PendingLegacyNames(), 0)
-}
-
 func TestAttachLegacy_NeverOverwrites(t *testing.T) {
 	cfg, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, false))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	testza.AssertNoError(t, cfg.Update(func(c *Config) {
 		c.Clusters["k7"] = &ClusterPrefs{DisplayName: new("set since")}
 		c.StartupCluster = eksID
@@ -371,4 +360,53 @@ func TestSave_KeepsUnknownMembers(t *testing.T) {
 	sameJSON(t, json.RawMessage(`{"old": {"cluster": {"displayName": "o", "future": 3}, "future": 4}}`), got["legacyContexts"])
 	_, err := os.Stat(p + ".bak")
 	testza.AssertTrue(t, os.IsNotExist(err), "a current file needs no backup")
+}
+
+// A held name stays under the name, recorded as held, until it is released:
+// then it moves by the migration's rule (an entry the id has since stays,
+// the name's becomes legacy), or becomes legacy state, once.
+func TestHeldNames_MigrateAndRelease(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "gone": {"displayName": "G"}, "k1": {"displayName": "id"}}, "metrics": {"dev": {"prometheusUrl": "http://d"}}}`))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, []string{"prod", "dev", "absent"}))
+	got := members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`{"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "k1": {"displayName": "id"}}`), got["clusters"])
+	sameJSON(t, json.RawMessage(`"prod"`), got["startupCluster"])
+	sameJSON(t, json.RawMessage(`["dev", "prod"]`), got["heldContextNames"], "a held name the file has no state for is not recorded")
+	sameJSON(t, json.RawMessage(`{"gone": {"cluster": {"displayName": "G"}}}`), got["legacyContexts"])
+
+	// An edit during the hold goes to the held entry.
+	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["prod"].AccentColor = new("#ff0000") }))
+	// dev's id got an entry meanwhile (a write by id): it wins.
+	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["k-dev"] = &ClusterPrefs{DisplayName: new("since")} }))
+
+	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"prod": "k-prod"}, nil))
+	got = members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`{"displayName": "P", "accentColor": "#ff0000"}`), members(t, got["clusters"])["k-prod"])
+	sameJSON(t, json.RawMessage(`"k-prod"`), got["startupCluster"], "the startup cluster moves with the name")
+	sameJSON(t, json.RawMessage(`["dev"]`), got["heldContextNames"])
+	testza.AssertEqual(t, []string{"dev"}, cfg.HeldNames())
+
+	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"dev": "k-dev"}, nil))
+	got = members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`{"displayName": "since"}`), members(t, got["clusters"])["k-dev"])
+	sameJSON(t, json.RawMessage(`{"prometheusUrl": "http://d"}`), members(t, got["metrics"])["k-dev"])
+	sameJSON(t, json.RawMessage(`{"cluster": {"displayName": "D"}}`), members(t, got["legacyContexts"])["dev"])
+	_, still := got["heldContextNames"]
+	testza.AssertFalse(t, still, "the marks are cleared")
+	testza.AssertLen(t, cfg.HeldNames(), 0)
+
+	// Released names never move again.
+	before := fileBytes(t, p)
+	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"prod": "k-other", "dev": "k-other"}, []string{"prod"}))
+	testza.AssertEqual(t, string(before), string(fileBytes(t, p)))
+}
+
+// A held name released with no context to move to becomes legacy state.
+func TestHeldNames_ReleaseToLegacy(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}}}`))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, []string{"prod"}))
+	testza.AssertNoError(t, cfg.ReleaseHeld(nil, []string{"prod"}))
+	got := members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}, "startupCluster": true}}`), got["legacyContexts"])
+	testza.AssertLen(t, cfg.HeldNames(), 0)
 }

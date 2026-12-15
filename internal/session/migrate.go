@@ -24,14 +24,12 @@ const CurrentSchemaVersion = 1
 var sessionType = reflect.TypeFor[Session]()
 
 // LegacyContext is the state a migrated file kept under a context name no
-// loaded context had, values as they were stored. PendingMigration: as
-// config.LegacyContext.
+// loaded context had, values as they were stored.
 type LegacyContext struct {
-	Connected        bool              `json:"connected,omitempty"`
-	LastActive       bool              `json:"lastActive,omitempty"`
-	ActiveNamespace  json.RawMessage   `json:"activeNamespace,omitempty"`
-	OpenTabs         []json.RawMessage `json:"openTabs,omitempty"`
-	PendingMigration bool              `json:"pendingMigration,omitempty"`
+	Connected       bool              `json:"connected,omitempty"`
+	LastActive      bool              `json:"lastActive,omitempty"`
+	ActiveNamespace json.RawMessage   `json:"activeNamespace,omitempty"`
+	OpenTabs        []json.RawMessage `json:"openTabs,omitempty"`
 }
 
 func (s *Session) checkVersion(p string) {
@@ -119,32 +117,105 @@ func (s *Session) PendingContextKeys() []string {
 }
 
 // MigrateContextKeys moves the per-context state of a file from before
-// context ids from names to ids: a name in ids moves to ids[name]; state
-// under any other name is kept in LegacyContexts (marked PendingMigration
-// when pending), open tabs included (they leave openTabs; activeTab follows
-// the tab it pointed at, or its place). An
-// activeNamespaces entry already under the id stays, and the name's becomes
-// legacy. A migrated or newer file is left alone. The keys move in the JSON,
-// so nothing the struct does not declare is lost; the file is backed up
-// first and replaced in one rename. When the backup or the write fails the
-// session is migrated in memory only and the next start migrates the file
-// again.
-func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error {
+// context ids from names to ids: a name in ids moves to ids[name]; a name in
+// held stays under the name and is recorded in HeldContextNames (ReleaseHeld
+// moves it later); state under any other name is kept in LegacyContexts,
+// open tabs included (they leave openTabs; activeTab follows the tab it
+// pointed at, or its place). An activeNamespaces entry already under the id
+// stays, and the name's becomes legacy. A migrated or newer file is left
+// alone. The keys move in the JSON, so nothing the struct does not declare
+// is lost; the file is backed up first and replaced in one rename. When the
+// backup or the write fails the session is migrated in memory only and the
+// next start migrates the file again.
+func (s *Session) MigrateContextKeys(ids map[string]string, held []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.SchemaVersion >= CurrentSchemaVersion {
 		return nil
 	}
-	cur, err := s.currentLocked()
+	obj, err := s.objectLocked()
 	if err != nil {
 		return err
 	}
-	obj, err := statefile.ParseObject(cur)
+	keep := map[string]bool{}
+	for _, name := range held {
+		keep[name] = true
+	}
+	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return keep[k] })
+	if names := s.heldInLocked(held); len(names) > 0 {
+		setJSON(obj, "heldContextNames", names)
+	}
+	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
+	err = s.writeObjectLocked(obj)
+	slox.Info(context.Background(), "session migrated to context ids", "path", s.path, "moved", moved, "legacy", kept, "held", len(held), "saved", err == nil)
+	return err
+}
+
+// HeldNames lists the context names whose state is still keyed by name
+// (HeldContextNames).
+func (s *Session) HeldNames() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.HeldContextNames)
+}
+
+// ReleaseHeld ends the hold of names: a held name in ids moves to ids[name]
+// by the migration's rule (an activeNamespaces entry already under the id
+// stays, and the name's becomes legacy), one in legacy becomes legacy state.
+// Other names stay held.
+func (s *Session) ReleaseHeld(ids map[string]string, legacy []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.SchemaVersion != CurrentSchemaVersion {
+		return nil
+	}
+	release := map[string]bool{}
+	moves := map[string]string{}
+	for _, name := range s.HeldContextNames {
+		if id, ok := ids[name]; ok {
+			release[name] = true
+			moves[name] = id
+		} else if slices.Contains(legacy, name) {
+			release[name] = true
+		}
+	}
+	if len(release) == 0 {
+		return nil
+	}
+	obj, err := s.objectLocked()
 	if err != nil {
 		return err
 	}
+	moved, kept := moveContextKeys(obj, moves, func(k string) bool { return !release[k] })
+	remaining := slices.DeleteFunc(slices.Clone(s.HeldContextNames), func(n string) bool { return release[n] })
+	if len(remaining) == 0 {
+		obj.Delete("heldContextNames")
+	} else {
+		setJSON(obj, "heldContextNames", remaining)
+	}
+	err = s.writeObjectLocked(obj)
+	slox.Info(context.Background(), "session: held context state moved", "path", s.path, "contexts", slices.Sorted(maps.Keys(release)), "moved", moved, "legacy", kept, "saved", err == nil)
+	return err
+}
+
+// heldInLocked is the names of held that the session keeps state under.
+func (s *Session) heldInLocked(held []string) []string {
+	var out []string
+	for _, name := range slices.Sorted(slices.Values(held)) {
+		_, ns := s.ActiveNamespaces[name]
+		tab := slices.ContainsFunc(s.OpenTabs, func(t TabState) bool { return t.ClusterContext == name })
+		if ns || tab || slices.Contains(s.ConnectedClusters, name) || s.LastActiveContext == name {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// moveContextKeys moves the per-context members of obj: a name in ids to
+// ids[name]; a key keep says stays; any other name, and a name whose id
+// already has an activeNamespaces entry, to legacyContexts.
+func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool) (moved, kept int) {
 	legacy := subObject(obj, "legacyContexts")
-	var moved, kept int
 
 	if raw, ok := obj.Get("connectedClusters"); ok {
 		var list []json.RawMessage
@@ -158,6 +229,9 @@ func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error 
 					continue
 				}
 				id, ok := ids[name]
+				if !ok && keep(name) {
+					id, ok = name, true
+				}
 				if !ok {
 					setLegacy(legacy, name, "connected", json.RawMessage("true"))
 					kept++
@@ -183,7 +257,7 @@ func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error 
 					moved++
 				}
 				setJSON(obj, "lastActiveContext", id)
-			} else {
+			} else if !keep(name) {
 				obj.Delete("lastActiveContext")
 				setLegacy(legacy, name, "lastActive", json.RawMessage("true"))
 				kept++
@@ -195,14 +269,14 @@ func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error 
 		if entries, err := statefile.ParseObject(raw); err == nil {
 			taken := map[string]bool{}
 			for _, k := range entries.Keys() {
-				if ids[k] == k {
+				if id, ok := ids[k]; (ok && id == k) || (!ok && keep(k)) {
 					taken[k] = true
 				}
 			}
 			for _, k := range entries.Keys() {
 				id, ok := ids[k]
 				switch {
-				case ok && id == k:
+				case ok && id == k, !ok && keep(k):
 				case ok && !taken[id]:
 					entries.Rename(k, id)
 					taken[id] = true
@@ -235,7 +309,7 @@ func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error 
 						_ = json.Unmarshal(v, &name)
 					}
 				}
-				if name == "" {
+				if _, moving := ids[name]; name == "" || (!moving && keep(name)) {
 					out = append(out, raw)
 					continue
 				}
@@ -265,80 +339,23 @@ func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error 
 		}
 	}
 
-	if pending {
-		for _, name := range legacy.Keys() {
-			setLegacy(legacy, name, "pendingMigration", json.RawMessage("true"))
-		}
-	}
 	if legacy.Len() > 0 {
 		setJSON(obj, "legacyContexts", legacy)
 	}
-	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
-	out, err := obj.MarshalJSON()
-	if err != nil {
-		return err
-	}
-	if err := s.replaceLocked(out); err != nil {
-		return err
-	}
-	err = s.saveLocked()
-	slox.Info(context.Background(), "session migrated to context ids", "path", s.path, "moved", moved, "legacy", kept, "saved", err == nil)
-	return err
+	return moved, kept
 }
 
-// LegacyNames lists the context names that have legacy state.
-func (s *Session) LegacyNames() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Sorted(maps.Keys(s.LegacyContexts))
-}
-
-// PendingLegacyNames lists the names whose legacy state the migration held
-// back (LegacyContext.PendingMigration).
-func (s *Session) PendingLegacyNames() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []string
-	for name, l := range s.LegacyContexts {
-		if l != nil && l.PendingMigration {
-			out = append(out, name)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-// SettleLegacy drops every PendingMigration mark: what is still legacy from
-// now on attaches only by the rule for legacy state.
-func (s *Session) SettleLegacy() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.SchemaVersion != CurrentSchemaVersion || !slices.ContainsFunc(slices.Collect(maps.Values(s.LegacyContexts)), func(l *LegacyContext) bool { return l != nil && l.PendingMigration }) {
-		return nil
-	}
+// objectLocked is what a save would write, as an ordered JSON object.
+func (s *Session) objectLocked() (*statefile.Object, error) {
 	cur, err := s.currentLocked()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	obj, err := statefile.ParseObject(cur)
-	if err != nil {
-		return err
-	}
-	legacy := subObject(obj, "legacyContexts")
-	for _, name := range legacy.Keys() {
-		entry := subObject(legacy, name)
-		entry.Delete("pendingMigration")
-		if entry.Len() == 0 {
-			legacy.Delete(name)
-		} else {
-			setJSON(legacy, name, entry)
-		}
-	}
-	if legacy.Len() == 0 {
-		obj.Delete("legacyContexts")
-	} else {
-		setJSON(obj, "legacyContexts", legacy)
-	}
+	return statefile.ParseObject(cur)
+}
+
+// writeObjectLocked makes obj the session and saves it.
+func (s *Session) writeObjectLocked(obj *statefile.Object) error {
 	out, err := obj.MarshalJSON()
 	if err != nil {
 		return err
@@ -349,9 +366,16 @@ func (s *Session) SettleLegacy() error {
 	return s.saveLocked()
 }
 
+// LegacyNames lists the context names that have legacy state.
+func (s *Session) LegacyNames() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.LegacyContexts))
+}
+
 // AttachLegacy moves the legacy state of each name in ids to ids[name]
-// (callers pass only names exactly one loaded context has, decision 4, or
-// names the migration held back). An activeNamespaces entry the id already
+// (callers pass only names exactly one loaded context has, decision 4). An
+// activeNamespaces entry the id already
 // has stays and the legacy one is kept. Nothing attached connects on its
 // own: a legacy connected or lastActive is dropped. Tabs attach only when
 // withTabs: a connected frontend saves its own tab list over the file, so
@@ -384,7 +408,6 @@ func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 	for _, name := range names {
 		id := ids[name]
 		entry := subObject(legacy, name)
-		entry.Delete("pendingMigration")
 		for _, key := range []string{"connected", "lastActive"} {
 			if _, ok := entry.Get(key); ok {
 				removed++

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -39,6 +40,9 @@ type AppService struct {
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
+	// held is the set of context names whose state is still keyed by name
+	// (refreshHeld).
+	held atomic.Pointer[map[string]bool]
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -92,12 +96,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
-	a.clusterMgr.SetContextMemory(configMemory{cfg: a.config, sess: a.session})
-	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
-		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
-	}
-	migrateContextState(a.ctx, a.clusterMgr, a.config, a.session)
-	a.clusterMgr.OnLoad(func() { attachLegacyState(a.ctx, a.clusterMgr, a.config, a.session, false) })
+	a.wireContextState(extraPaths())
 
 	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {

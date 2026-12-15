@@ -290,6 +290,10 @@ type Config struct {
 	Realtime              RealtimeConfig                `json:"realtime,omitzero"`
 	// KnownContexts is the cluster Manager's id memory (cluster.KnownContext).
 	KnownContexts []KnownContext `json:"knownContexts,omitempty"`
+	// HeldContextNames are context names the per-context maps and
+	// startupCluster still key state under, as before context ids: the
+	// migration could not tell which context they meant (ReleaseHeld).
+	HeldContextNames []string `json:"heldContextNames,omitempty"`
 	// LegacyContexts is per-context state stored under a context name that no
 	// loaded context had when the file was migrated, by that name.
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -123,6 +124,39 @@ func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
 	t.Setenv("KUBECONFIG", files[1]+string(os.PathListSeparator)+files[0])
 	deps.App.ClusterManager().ReloadKubeconfigs(nil)
 	realtimetest.Eventually(t, "prod, now the second file's, has the global setting", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
+}
+
+// A held name's loading override (a listed file that did not load comes
+// before its context) is the one its views get, never shadowed by an entry
+// under the context's id.
+func TestRealtimePlansHeldNameOverride(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	xdg.Reload()
+	t.Cleanup(xdg.Reload)
+	dir := t.TempDir()
+	files := writeKubeconfigs(t, []string{"prod", "dev"}, "https://b.invalid:6443")
+	missing := filepath.Join(dir, "missing.yaml")
+	t.Setenv("KUBECONFIG", missing+string(os.PathListSeparator)+files[0])
+	cfgPath := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(cfgPath), 0o700))
+	testza.AssertNoError(t, os.WriteFile(cfgPath, []byte(`{"realtime":{"loading":{"metadataFirst":true}},"clusters":{"prod":{"realtime":{"loading":{"metadataFirst":false}}}}}`), 0o600))
+	_, cfg, deps := bootstrapDeps(t)
+	plans := deps.Realtime.Plans
+	id, ok := deps.App.ClusterManager().Resolve("prod")
+	testza.AssertTrue(t, ok)
+	realtimetest.Eventually(t, "the held override", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
+
+	devID, _ := deps.App.ClusterManager().Resolve("dev")
+	override := func(on bool) *config.ClusterPrefs {
+		return &config.ClusterPrefs{Realtime: &config.ClusterRealtimeConfig{Loading: &config.LoadingConfig{MetadataFirst: new(on)}}}
+	}
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.Clusters[string(id)] = override(true)
+		c.Clusters[string(devID)] = override(false)
+	}))
+	realtimetest.Eventually(t, "the plans refreshed", func() bool { return plans.Plan("dev", "core.v1.pods").First == nil })
+	testza.AssertNil(t, plans.Plan("prod", "core.v1.pods").First, "the id's override does not shadow the held one")
 }
 
 // A descriptor change reaches the plans on plugins:loaded, which is when the

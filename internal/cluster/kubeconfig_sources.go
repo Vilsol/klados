@@ -250,14 +250,33 @@ func (e *contextEntry) hash() string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
+// FailedSource is a listed kubeconfig that did not load, or loaded empty
+// (no contexts, clusters or users: a file read in the middle of a rewrite
+// looks like that): it may define any context name. A missing
+// ~/.kube/config while $KUBECONFIG is unset is not one. Default: it comes
+// from $KUBECONFIG (or is ~/.kube/config), so the user cannot remove it in
+// the app.
+type FailedSource struct {
+	Path    string `json:"path"`
+	Default bool   `json:"default"`
+	Missing bool   `json:"missing"`
+	Empty   bool   `json:"empty"`
+}
+
+// listedSource is one source of a load, in load order; failed is set when
+// it is a FailedSource.
+type listedSource struct {
+	canonical string
+	failed    *FailedSource
+}
+
 // sourceState says which canonical sources a load read (loaded) and which are
 // listed and present but could not be read (broken). Any other source is
-// gone: unlisted, or a file that does not exist. failed lists, as listed, the
-// sources that did not load, except a missing ~/.kube/config while
-// $KUBECONFIG is unset.
+// gone: unlisted, or a file that does not exist. order lists every source in
+// load order.
 type sourceState struct {
 	loaded, broken map[string]bool
-	failed         []string
+	order          []listedSource
 }
 
 // loadContextEntries reads every source and returns its contexts in load
@@ -275,9 +294,11 @@ func loadContextEntries(ctx context.Context, extraPaths []string) ([]*contextEnt
 			if !missing {
 				state.broken[src.canonical] = true
 			}
+			listed := listedSource{canonical: src.canonical}
 			if !missing || !src.optional {
-				state.failed = append(state.failed, src.path)
+				listed.failed = &FailedSource{Path: src.path, Default: src.isDefault, Missing: missing}
 			}
+			state.order = append(state.order, listed)
 			// Missing default files are normal (no ~/.kube/config yet).
 			if src.isDefault && missing {
 				continue
@@ -286,6 +307,11 @@ func loadContextEntries(ctx context.Context, extraPaths []string) ([]*contextEnt
 			continue
 		}
 		state.loaded[src.canonical] = true
+		listed := listedSource{canonical: src.canonical}
+		if len(cfg.Contexts) == 0 && len(cfg.Clusters) == 0 && len(cfg.AuthInfos) == 0 {
+			listed.failed = &FailedSource{Path: src.path, Default: src.isDefault, Empty: true}
+		}
+		state.order = append(state.order, listed)
 		files = append(files, loadedFile{kubeconfigSource: src, cfg: cfg})
 	}
 
