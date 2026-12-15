@@ -1,0 +1,53 @@
+# Recorded by compare/cmd/record; compare/cmd/golden -in sessions.in -out sessions.txt adds tmux's final screens.
+=== vim
+size 100x30
+file sessions/vim.bin
+
+=== vim-wide
+size 80x24
+file sessions/vim-wide.bin
+
+=== less
+size 100x30
+file sessions/less.bin
+
+=== htop
+size 120x35
+file sessions/htop.bin
+
+=== tmux-nested
+size 100x30
+file sessions/tmux-nested.bin
+
+=== shell-colors
+size 100x30
+file sessions/shell-colors.bin
+
+=== vttest-1-cursor
+size 80x24
+file sessions/vttest-1-cursor.bin
+
+=== vttest-1-cursor-2
+size 80x24
+file sessions/vttest-1-cursor-2.bin
+
+=== vttest-2-screen
+size 80x24
+file sessions/vttest-2-screen.bin
+
+=== vttest-2-screen-2
+size 80x24
+file sessions/vttest-2-screen-2.bin
+
+=== vttest-2-screen-4
+size 80x24
+file sessions/vttest-2-screen-4.bin
+
+=== vttest-8-vt102
+size 80x24
+file sessions/vttest-8-vt102.bin
+
+=== vttest-8-vt102-2
+size 80x24
+file sessions/vttest-8-vt102-2.bin
+
