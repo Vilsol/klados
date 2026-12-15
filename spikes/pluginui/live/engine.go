@@ -176,10 +176,16 @@ func Start(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	e.Deps = deps
 	e.stop = append(e.stop, deps.Shutdown)
-	if err := deps.Cluster.Connect(FakeContext); err != nil {
+	// Contexts are addressed by id; the kubeconfig name is for display.
+	for _, kc := range deps.Cluster.ListContexts() {
+		if kc.Name == FakeContext {
+			e.Context = string(kc.ID)
+		}
+	}
+	if err := deps.Cluster.Connect(e.Context); err != nil {
 		return fail(fmt.Errorf("connecting to the fake cluster: %w", err))
 	}
-	if err := deps.Cluster.Activate(FakeContext); err != nil {
+	if err := deps.Cluster.Activate(e.Context); err != nil {
 		return fail(fmt.Errorf("activating the fake cluster: %w", err))
 	}
 	e.Views = deps.Realtime.Views
