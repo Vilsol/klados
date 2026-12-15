@@ -500,3 +500,18 @@ func TestRandomStreamsKeepInvariants(t *testing.T) {
 		checkInvariants(t, term)
 	}
 }
+
+func TestClear(t *testing.T) {
+	term := newT(10, 3)
+	for i := range 20 {
+		fmt.Fprintf(term, "%d\r\n", i)
+	}
+	term.Clear()
+	if term.ScrollbackLines() != 0 || strings.Join(allRows(term), "") != "" || term.Cursor().X != 0 || term.Cursor().Y != 0 {
+		t.Fatalf("not cleared: %q", allRows(term))
+	}
+	term.WriteString("x")
+	if allRows(term)[0] != "x" {
+		t.Fatal("writing after clear")
+	}
+}

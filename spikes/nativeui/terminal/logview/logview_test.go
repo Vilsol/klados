@@ -260,3 +260,33 @@ func TestConcurrentAppendAndRead(t *testing.T) {
 	wg.Wait()
 	v.Sync()
 }
+
+func TestLevelColours(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		from int
+		col  terminal.Color
+	}{
+		{"level=error msg=x", 6, terminal.Indexed(9)},
+		{`{"level":"warn","msg":"terror"}`, 10, terminal.Indexed(11)},
+		{"2026 INFO started", 5, terminal.Indexed(10)},
+		{"interrupted errors", -1, 0},
+	} {
+		runs := levelRuns(c.text)
+		if c.from < 0 {
+			if runs != nil {
+				t.Fatalf("%q coloured: %+v", c.text, runs)
+			}
+			continue
+		}
+		found := false
+		for _, r := range runs {
+			if int(r.Off) == c.from && r.Fg == c.col {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%q: %+v", c.text, runs)
+		}
+	}
+}

@@ -28,7 +28,10 @@ type Options struct {
 	// BandRows is how many rows share one canvas (default 8): a change
 	// redraws only the bands it touches.
 	BandRows int
-	Colors   *Colors
+	// CursorBlink is the user's preference (today's terminal blinks); a
+	// program's DECSCUSR overrides it.
+	CursorBlink bool
+	Colors      *Colors
 }
 
 // Terminal is the terminal widget. Create it once per session and call
@@ -67,6 +70,9 @@ type Terminal struct {
 
 	focused   bool
 	hoverLink uint16
+	blinkOff  bool // the blinking cursor is in its hidden phase
+	blinking  bool // a blink timer is scheduled
+	blinkGen  int
 	lastSync  bool
 
 	// mouse
@@ -160,6 +166,7 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 		w.markAll()
 	}
 	w.refresh()
+	w.scheduleBlink()
 
 	rows := len(w.snap)
 	nb := (rows + w.opt.BandRows - 1) / w.opt.BandRows
@@ -227,6 +234,78 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 		AmendLayout:      w.amendLayout,
 		Content:          content,
 	})
+}
+
+// SetFontSize changes the font size (today's −/+ buttons); the grid
+// re-measures and the terminal resizes to the cells that now fit.
+func (w *Terminal) SetFontSize(px float32) {
+	w.opt.FontSize = min(max(px, 8), 24)
+	w.p.style.Size = 0
+	w.width, w.height = 0, 0
+	w.markAll()
+	w.Wake()
+}
+
+// FontSize is the current font size.
+func (w *Terminal) FontSize() float32 { return w.opt.FontSize }
+
+func (w *Terminal) wantsBlink() bool {
+	if !w.focused || !w.cursor.Visible {
+		return false
+	}
+	if w.cursor.Set {
+		return w.cursor.Blink
+	}
+	return w.opt.CursorBlink
+}
+
+// scheduleBlink toggles the cursor's phase every 530 ms while it blinks;
+// each toggle redraws one band.
+func (w *Terminal) scheduleBlink() {
+	if !w.wantsBlink() {
+		if w.blinkOff {
+			w.blinkOff = false
+			w.markCursorBand()
+		}
+		return
+	}
+	if w.blinking {
+		return
+	}
+	w.blinking = true
+	gen := w.blinkGen
+	time.AfterFunc(530*time.Millisecond, func() {
+		win := w.window
+		if win == nil {
+			return
+		}
+		win.QueueCommand(func(win *gui.Window) {
+			w.blinking = false
+			if gen != w.blinkGen {
+				return
+			}
+			w.blinkOff = !w.blinkOff
+			w.markCursorBand()
+			win.UpdateWindow()
+		})
+	})
+}
+
+// resetBlink shows the cursor again after input or output moved it.
+func (w *Terminal) resetBlink() {
+	w.blinkGen++
+	w.blinking = false
+	if w.blinkOff {
+		w.blinkOff = false
+		w.markCursorBand()
+	}
+}
+
+func (w *Terminal) markCursorBand() {
+	row := int(w.screenTop + int64(w.cursor.Y) - w.snapTop)
+	if b := row / w.opt.BandRows; row >= 0 && b < len(w.bandVer) {
+		w.bandVer[b]++
+	}
 }
 
 // amendLayout learns the grid area's size and resizes the terminal to fit
@@ -320,6 +399,9 @@ func (w *Terminal) refresh() {
 		w.markScreenRow(damage, w.cursor.Y)
 		w.markScreenRow(damage, cur.Y)
 		w.cursor = cur
+		w.blinkGen++
+		w.blinking = false
+		w.blinkOff = false
 	}
 	w.modes = t.Modes()
 	w.p.reverse = w.modes.ReverseVideo
@@ -404,7 +486,7 @@ func (w *Terminal) drawBand(dc *gui.DrawContext, b int) {
 		if sel := w.selRows[i]; sel[1] > sel[0] {
 			d.selFrom, d.selTo = sel[0], sel[1]
 		}
-		if i == curRow && w.cursor.Visible && w.follow {
+		if i == curRow && w.cursor.Visible && w.follow && !(w.blinkOff && w.focused) {
 			d.cursor, d.cursorStyle, d.cursorHollow = w.cursor.X, w.cursor.Style, !w.focused
 		}
 		w.p.drawRow(dc, float32(i-from)*w.p.cellH, &w.snap[i], d)

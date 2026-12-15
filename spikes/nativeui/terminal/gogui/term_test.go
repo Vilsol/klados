@@ -233,3 +233,16 @@ func TestFullScreenRedrawCost(t *testing.T) {
 		t.Fatalf("grid %dx%d is not 4K-sized", cols, rows)
 	}
 }
+
+func TestFontSizeResizesTheGrid(t *testing.T) {
+	win, tw, _, size := newTestTerminal(t, 800, 500)
+	cols, rows := tw.T.Size()
+	tw.SetFontSize(20)
+	win.TestRender(nil)
+	win.TestRender(nil)
+	win.TestRender(nil)
+	c2, r2 := tw.T.Size()
+	if c2 >= cols || r2 >= rows || size[0] != c2 || size[1] != r2 {
+		t.Fatalf("13 px %dx%d, 20 px %dx%d, told %v", cols, rows, c2, r2, *size)
+	}
+}

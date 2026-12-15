@@ -159,8 +159,9 @@ func (a *App) openTerminal(w *gui.Window) {
 		}
 	}})
 	a.tw = gogui.New(a.term, gogui.Options{
-		ID:    termID,
-		Input: func(b []byte) { a.exec.Write(b) },
+		ID:          termID,
+		CursorBlink: true,
+		Input:       func(b []byte) { a.exec.Write(b) },
 		OnResize: func(cols, rows int) {
 			if a.exec != nil {
 				a.exec.Resize(cols, rows)
@@ -305,6 +306,24 @@ func (a *App) toolbar() gui.View {
 			ctx.Consume()
 		}}))
 	}
+	// Today's panel: −/+ font size shared by terminal and logs, Clear.
+	button := func(id, label string, fn func()) gui.View {
+		return gui.Button(gui.ButtonCfg{ID: id, Label: label, Variant: gui.ButtonGhost, OnClick: func(ctx gui.EventCtx) {
+			fn()
+			ctx.Consume()
+		}})
+	}
+	font := func(d float32) func() {
+		return func() {
+			size := min(max(a.tw.FontSize()+d, 8), 24)
+			a.tw.SetFontSize(size)
+			a.lv.SetFontSize(size)
+		}
+	}
+	tabs = append(tabs, button("font-down", "A−", font(-1)), button("font-up", "A+", font(1)))
+	if a.tab == 0 {
+		tabs = append(tabs, button("clear", "Clear", func() { a.term.Clear(); a.tw.Wake() }))
+	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:  gui.FillFit,
 		Padding: gui.PadAll(8),
@@ -346,7 +365,16 @@ func (a *App) statusBar() gui.View {
 		}
 		parts = append(parts, "Ctrl+Shift+C/V copy/paste · Ctrl+Shift+F find · Shift+PgUp/PgDn scroll · Ctrl+PgUp/PgDn tabs")
 	} else {
-		parts = append(parts, "logs via internal/logs (follow, timestamps)", "Ctrl+F search · Ctrl+L filter · End follow · Ctrl+PgUp/PgDn tabs")
+		parts = append(parts, "logs via internal/logs (follow, timestamps)")
+		if a.logs != nil && a.logs.EOF.Load() {
+			parts = append(parts, "end of stream")
+		}
+		if a.logs != nil {
+			if e, ok := a.logs.Err.Load().(string); ok {
+				parts = append(parts, "error: "+e)
+			}
+		}
+		parts = append(parts, "Ctrl+F search · Ctrl+L filter · End follow · W wrap · T time · H levels · Ctrl+PgUp/PgDn tabs")
 	}
 	if a.msg != "" {
 		parts = append(parts, a.msg)

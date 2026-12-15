@@ -128,6 +128,7 @@ func (e *emu) CSI(p *vtparse.Params, inter []byte, final byte) {
 	if len(inter) > 0 {
 		switch {
 		case inter[0] == ' ' && final == 'q': // DECSCUSR
+			t.cursorSet = true
 			switch v := p.At(0, 0); v {
 			case 0, 1:
 				t.cursorStyle, t.cursorBlink = CursorBlock, true

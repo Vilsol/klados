@@ -105,6 +105,7 @@ type View struct {
 
 	Wrap       bool
 	Timestamps bool // show the split-off timestamps
+	Levels     bool // colour level words (error, warn, info, debug) in uncoloured lines
 	Follow     bool
 	Cols       int // width in cells (set by the widget)
 
@@ -125,7 +126,7 @@ type View struct {
 
 // NewView shows a store, following its end.
 func NewView(s *Store) *View {
-	return &View{S: s, Follow: true, Timestamps: true, cur: -1, decoded: map[int64]*decLine{}}
+	return &View{S: s, Follow: true, Timestamps: true, Levels: true, cur: -1, decoded: map[int64]*decLine{}}
 }
 
 // --- filter ---
@@ -331,6 +332,7 @@ type decLine struct {
 	prefix   int   // cells of the timestamp prefix
 	stamp    bool
 	wrap     bool
+	levels   bool
 }
 
 // tsPrefixCols is the width of a shown timestamp: "2006-01-02 15:04:05.000 ".
@@ -343,11 +345,14 @@ func (v *View) decode(n int64) *decLine {
 		v.decoded = map[int64]*decLine{}
 		v.decCols = v.Cols
 	}
-	if d, ok := v.decoded[n]; ok && d.stamp == v.Timestamps && d.wrap == v.Wrap {
+	if d, ok := v.decoded[n]; ok && d.stamp == v.Timestamps && d.wrap == v.Wrap && d.levels == v.Levels {
 		return d
 	}
 	l, ok := v.S.Line(n)
-	d := &decLine{clusters: map[int]string{}, stamp: v.Timestamps, wrap: v.Wrap}
+	d := &decLine{clusters: map[int]string{}, stamp: v.Timestamps, wrap: v.Wrap, levels: v.Levels}
+	if ok && l.Runs == nil && v.Levels {
+		l.Runs = levelRuns(l.Text)
+	}
 	if ok {
 		if v.Timestamps && !l.TS.IsZero() {
 			for _, r := range l.TS.Format("2006-01-02 15:04:05.000 ") {
@@ -387,6 +392,59 @@ func (v *View) decode(n int64) *decLine {
 	}
 	v.decoded[n] = d
 	return d
+}
+
+var levelColors = []struct {
+	words []string
+	color terminal.Color
+	attr  terminal.Attr
+}{
+	{[]string{"panic", "fatal", "error", "err"}, terminal.Indexed(9), terminal.AttrBold},
+	{[]string{"warning", "warn"}, terminal.Indexed(11), 0},
+	{[]string{"info"}, terminal.Indexed(10), 0},
+	{[]string{"debug", "trace"}, terminal.Indexed(14), 0},
+}
+
+// levelRuns colours the first level word in the first 160 bytes of a line
+// (as today's panel's level highlighting does): "level=error", "ERROR",
+// `"level":"warn"`.
+func levelRuns(text string) []terminal.Run {
+	head := text[:min(len(text), 160)]
+	lower := lowerASCII(head)
+	best, bestEnd := -1, 0
+	var col terminal.Color
+	var attr terminal.Attr
+	for _, lc := range levelColors {
+		for _, w := range lc.words {
+			for i := 0; ; {
+				j := strings.Index(lower[i:], w)
+				if j < 0 {
+					break
+				}
+				a, b := i+j, i+j+len(w)
+				if (a == 0 || !isWordByte(lower[a-1])) && (b == len(lower) || !isWordByte(lower[b])) {
+					if best < 0 || a < best {
+						best, bestEnd, col, attr = a, b, lc.color, lc.attr
+					}
+					break
+				}
+				i = b
+			}
+		}
+	}
+	if best < 0 {
+		return nil
+	}
+	runs := []terminal.Run{{Off: 0}}
+	if best == 0 {
+		runs = runs[:0]
+	}
+	runs = append(runs, terminal.Run{Off: uint32(best), Fg: col, Attr: attr}, terminal.Run{Off: uint32(bestEnd)})
+	return runs
+}
+
+func isWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_'
 }
 
 // rowsOf is how many rows visible line k takes.

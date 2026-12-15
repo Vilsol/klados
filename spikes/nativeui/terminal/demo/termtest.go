@@ -78,7 +78,7 @@ func (c *counter) Write(p []byte) (int, error) { c.n += int64(len(p)); return le
 
 func (t *termTest) begin(a *App, name string) {
 	fmt.Fprintf(os.Stderr, "TERMTEST %s: start\n", name)
-	t.n, t.dur, t.start = 0, t.dur[:0], time.Now()
+	t.dur, t.start, t.want = t.dur[:0], time.Now(), 0
 	t.done.Store(false)
 	t.bytes.Store(0)
 	a.meter.Record(true)
@@ -145,10 +145,10 @@ func (t *termTest) step(a *App, w *gui.Window) {
 
 	case 2: // throughput through klados' exec path
 		if t.n == 1 {
+			t.begin(a, "throughput-exec")
 			var c counter
 			_ = podstreams.StreamColored(&c, int64(t.mb)<<20)
 			t.want = c.n
-			t.begin(a, "throughput-exec")
 			ex, err := kconn.OpenExec(a.deps, a.eng.Context, a.ns, a.pod, "app", fmt.Sprintf("klados-stream %d", t.mb), func(b []byte) {
 				a.term.Write(b)
 				t.bytes.Add(int64(len(b)))

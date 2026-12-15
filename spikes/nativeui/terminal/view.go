@@ -142,11 +142,12 @@ type CursorInfo struct {
 	Visible bool
 	Style   CursorStyle
 	Blink   bool
+	Set     bool // chosen by the program (DECSCUSR); otherwise the user's preference applies
 }
 
 // Cursor returns the cursor.
 func (t *Terminal) Cursor() CursorInfo {
-	return CursorInfo{X: t.cur.x, Y: t.cur.y, Visible: t.cursorVisible, Style: t.cursorStyle, Blink: t.cursorBlink}
+	return CursorInfo{X: t.cur.x, Y: t.cur.y, Visible: t.cursorVisible, Style: t.cursorStyle, Blink: t.cursorBlink, Set: t.cursorSet}
 }
 
 // Modes are the input-related modes a program set.

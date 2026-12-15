@@ -113,6 +113,7 @@ type Terminal struct {
 	mouseEnc                   MouseEncoding
 	cursorStyle                CursorStyle
 	cursorBlink                bool
+	cursorSet                  bool // a program chose the cursor (DECSCUSR)
 	syncUntil                  time.Time
 
 	title   string
@@ -182,7 +183,7 @@ func (t *Terminal) reset(cols, rows int) {
 	t.insert, t.lnm, t.appCursor, t.appKeypad = false, false, false, false
 	t.bracketedPaste, t.focusEvent, t.reverseVideo, t.altScroll = false, false, false, false
 	t.mouse, t.mouseEnc = MouseOff, MouseEncX10
-	t.cursorStyle, t.cursorBlink = CursorBlock, false
+	t.cursorStyle, t.cursorBlink, t.cursorSet = CursorBlock, false, false
 	t.syncUntil = time.Time{}
 	t.palette = DefaultPalette
 	t.resetTabs()
@@ -649,6 +650,19 @@ func (t *Terminal) eraseLine(mode int) {
 		l.Wrapped = false
 	}
 	t.markDirty(t.cur.y)
+}
+
+// Clear empties the screen and the scrollback and homes the cursor, as
+// the panel's Clear button does today (xterm.js clear()). Programs keep
+// their modes.
+func (t *Terminal) Clear() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.eraseDisplay(3)
+	t.eraseDisplay(2)
+	t.cur.x, t.cur.y, t.cur.wrapPending = 0, 0, false
+	t.allDirty = true
+	t.version++
 }
 
 func (t *Terminal) eraseDisplay(mode int) {

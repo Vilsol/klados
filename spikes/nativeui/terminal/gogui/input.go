@@ -173,6 +173,7 @@ func (w *Terminal) onChar(ctx gui.EventCtx) {
 
 // typed sends input and returns to the live screen, as terminals do.
 func (w *Terminal) typed(b []byte) {
+	w.resetBlink()
 	if !w.follow {
 		w.ScrollRows(1 << 30)
 	}

@@ -15,7 +15,7 @@ import (
 // Keys: Ctrl+F search, Ctrl+Shift+F (or Ctrl+L) filter, Enter/Shift+Enter
 // next/previous match, Ctrl+C copy, Ctrl+A select all, PageUp/PageDown,
 // Home/End (End follows again), arrows scroll; W wrap, T timestamps, F
-// follow (as toggles in less).
+// follow, H level colours (as toggles in less).
 type LogView struct {
 	V   *logview.View
 	id  string
@@ -56,6 +56,14 @@ func NewLogView(v *logview.View, id string, fontSize float32) *LogView {
 	lv.p.palette = &lv.c.Palette
 	lv.p.style.Size = fontSize
 	return lv
+}
+
+// SetFontSize changes the font size (8 to 24).
+func (l *LogView) SetFontSize(px float32) {
+	l.p.style.Size = min(max(px, 8), 24)
+	l.p.cellW = 0
+	l.lastState = ""
+	l.Wake()
 }
 
 // Wake asks for a frame (new lines, a finished scan); any goroutine.
@@ -103,7 +111,7 @@ func (l *LogView) View(win *gui.Window) gui.View {
 	l.rows = v.Rows(l.rows, page)
 	// Redraw when what is shown changed.
 	top, total := v.Position()
-	state := fmt.Sprint(top, total, v.Cols, page, v.Wrap, v.Timestamps, v.ScrollX, l.V.S.Version(), v.HasSelection())
+	state := fmt.Sprint(top, total, v.Cols, page, v.Wrap, v.Timestamps, v.Levels, v.ScrollX, l.V.S.Version(), v.HasSelection(), l.p.style.Size)
 	ms, _, cur, _, _ := v.SearchState()
 	state += fmt.Sprint(" ", len(ms), cur)
 	if state != l.lastState {
@@ -209,6 +217,7 @@ func (l *LogView) toolbar() gui.View {
 			}),
 			l.toggle("Wrap", v.Wrap, func() { v.Wrap = !v.Wrap; v.ScrollX = 0 }),
 			l.toggle("Time", v.Timestamps, func() { v.Timestamps = !v.Timestamps }),
+			l.toggle("HL", v.Levels, func() { v.Levels = !v.Levels }),
 			gui.Input(gui.InputCfg{
 				ID: l.sid("filter"), Text: l.filterText, Placeholder: "Filter lines", Width: 220,
 				OnTextChanged: func(t string, _ gui.EventCtx) {
@@ -342,6 +351,8 @@ func (l *LogView) onKeyDown(ctx gui.EventCtx) {
 		v.Timestamps = !v.Timestamps
 	case !ctrl && ev.KeyCode == gui.KeyF:
 		v.Follow = !v.Follow
+	case !ctrl && ev.KeyCode == gui.KeyH:
+		v.Levels = !v.Levels
 	default:
 		return
 	}
