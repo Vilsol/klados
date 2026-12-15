@@ -35,6 +35,9 @@ type Engine struct {
 	Context string
 	Views   realtime.Views
 	Objects realtime.Objects
+	// Cluster is the synthetic API server's state (the editor demo changes
+	// objects at the source with it to provoke conflicts).
+	Cluster *synthetic.Cluster
 	ctx     context.Context
 	deps    server.Deps
 	reg     *resource.Registry
@@ -77,7 +80,8 @@ func Start(ctx context.Context, spec string) (*Engine, error) {
 		return fail(err)
 	}
 	c := synthetic.New(cfgSpec)
-	srv := &http.Server{Handler: c.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	e.Cluster = c
+	srv := &http.Server{Handler: withOpenAPI(c.Handler()), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)
@@ -121,6 +125,13 @@ func Start(ctx context.Context, spec string) (*Engine, error) {
 	e.reg = deps.Resource.Registry()
 	return e, nil
 }
+
+// Deps is klados' service graph, for calling services in process (the
+// editor demo reads and saves objects and fetches schemas through it).
+func (e *Engine) Deps() server.Deps { return e.deps }
+
+// Ctx is the engine's context.
+func (e *Engine) Ctx() context.Context { return e.ctx }
 
 // Close stops klados and the fake cluster, in reverse start order.
 func (e *Engine) Close() {

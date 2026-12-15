@@ -1008,3 +1008,264 @@ Measured by the owner with `SPIKE_SCROLLTEST=40` at 3840×2160, scale 1, Wayland
 Reading: go-gui and Qt both hold the 60 Hz refresh; Gio's EGL path misses every other one. go-gui spends about 5.8 ms of the 16.7 ms frame (build plus submit), Qt about 16.1 ms, because Qt Widgets paint the 4K window on the CPU (`widgets: raster`), so Qt has no headroom for richer rows. The Qt run with GPU compositing (`QT_WIDGETS_RHI=1`) and the Gio pacing experiments were not run; the owner saw no point after these results. By feel the owner ranks go-gui first ("super smooth", "basically instant" on long scrolls), Qt second, Gio third.
 
 The owner's conclusion: **go-gui is the toolkit to continue with** if the native direction is pursued. That is a choice of toolkit for further experiments, not a decision to migrate. What it does not settle, and what a next spike would have to show: a YAML editor with highlighting, completion and diff on go-gui; a terminal; the plugin UI story; and how to live with go-gui's project risk (one main author, an API that breaks about every third release, two toolkit bugs hit in one day of spike work, both patched locally), for which the plan is a pinned fork.
+
+## The editor on go-gui
+
+Built 15 December 2026 on branch `worktree-agent-aea94127e9e3d8a10`. Code,
+run commands, every measured number and the full list of limits are in
+`spikes/nativeui/editor/README.md`. This section covers the design and the
+verdict.
+
+### What exists
+
+There is a YAML editor for klados built on go-gui. You pick an object from the
+fake cluster (Pods, Deployments, ConfigMaps, Secrets). It is read through the
+real raw path (`ResourceService.GetResourceRaw`, in process). You edit it with
+highlighting, schema completion, diagnostics and hover, and save it through
+the real raw replace (`UpdateResourceRaw`). The conflict flow is the
+product's:
+
+- Save loses to a change at the source.
+- The banner shows both resourceVersions and the changed fields.
+- Refresh keeps your text, moves only its `metadata.resourceVersion`, and
+  opens the side-by-side diff.
+- Apply saves against the new version.
+
+A Secret's values come from the API server, never from the realtime cache
+(a test checks that the cache's copy is blanked while the editor's is not).
+Nothing logs object contents. With `--big 20` the same editor opens a 20 MB
+YAML file.
+
+All six milestones are working. Two parts are partial:
+
+- IME: implemented against go-gui's API but never exercised. Nothing here runs
+  an input method.
+- The editing helpers: auto-indent, Tab and Shift+Tab, comments, auto-close,
+  move line, multiple cursors and search/replace are done. Folding and word
+  wrap are not.
+
+Verified without the owner's screen:
+
+- Unit, property, golden and fuzz tests, with `-race`.
+- go-gui's test window: real key, char and clipboard events through the widget.
+- A scripted Xvfb session with 14 screenshots: open, type, auto-indent, undo,
+  selection, search, conflict, Refresh into the diff, Apply, key and value
+  completion, a diagnostic and its hover, field hover
+  (`spikes/nativeui/screenshots/editor-*.png`).
+- The 20 MB scroll and typing test under Xvfb.
+- A native Wayland client of a headless Weston (`editor-wayland.png`).
+
+### Design, and why
+
+| Layer | Module | Lines (code / tests) | Depends on |
+|---|---|---|---|
+| Core: document, selections, undo, commands, YAML helpers, search, viewport math, completion popup model, session, background lint | `editor` | 1,439 / 695 | uniseg |
+| Text: persistent rope, line index, graphemes, display columns, words | `editor/text` | 586 / 524 | uniseg |
+| Tokeniser and structure (key path, siblings, documents) | `editor/yamlsyn` | 742 / 350 | — |
+| Schema completion, hover, validation | `editor/schema` | 531 / 247 | yaml.v3 |
+| Line and intra-line diff | `editor/diff` | 241 / 129 | — |
+| go-gui widget: canvases, input, popups, search bar, diff view | `editor/gogui` | 1,625 / 192 | go-gui |
+| klados integration (`objedit`) and the demo window | `editor/demo` | 1,047 / 215 | klados, spike core |
+
+That is about 3,500 lines of toolkit-agnostic core, 1,600 of go-gui code and
+1,000 of klados wiring, plus 2,300 lines of tests. Line counts are non-blank,
+non-comment Go. The spike core gained 70 lines: OpenAPI serving and
+accessors.
+
+**Buffer: a persistent B-tree rope.** Leaves hold up to 2 KB and never split
+a UTF-8 sequence. Nodes carry byte and newline counts. An edit copies
+O(log n) nodes and leaves the old version intact. It was measured against a
+gap buffer with a newline index on a 20 MB file:
+
+| | rope | gap buffer |
+|---|---|---|
+| One keystroke in the middle | 0.7–2.6 µs | 113–396 µs |
+| An edit anywhere | 4–11 µs | 0.8–1.8 ms |
+| A version kept for undo or a background reader | 4–8 µs, 6 KB | 3–6 ms, 20 MB |
+| A frame's 80 lines | 38–58 µs | 5–22 µs |
+| Open | 0.6–2.2 ms (leaves share the file's string) | 14–23 ms |
+
+The deciding row is the snapshot. Undo keeps whole versions (no inverse
+operations to get wrong). Search counting and validation run on goroutines
+over an immutable version while typing continues; with a gap buffer each of
+those is a 20 MB copy. A piece table would give cheap snapshots too, but it
+needs a tree of pieces for the same line-index performance, which is the rope
+again with an extra indirection. Positions are byte offsets. Grapheme
+clusters (uniseg) drive motion and deletion. Display columns count tabs and
+wide characters, and drawing measures non-ASCII lines through the font, so
+emoji, combining marks and CJK keep the caret aligned. Multiple cursors cost
+nothing extra: every command is a transaction over a sorted selection list,
+so the model supports them, and the widget exposes Alt+click and Ctrl+D.
+
+**Tokeniser: hand-written, incremental, line-based.** The only state between
+lines fits in a uint32: inside a block scalar with its parent's column,
+inside a quoted string, flow depth. After an edit the highlighter re-lexes
+from the edited line and stops when a line's start state equals the one
+stored before the edit. Typing inside a line re-lexes about one line. Work is
+on demand up to the last visible line, within 3 ms per frame, so an edit that
+changes every following line (an opening quote) re-lexes only the screen.
+
+- It runs at 280–300 MB/s (a whole 20 MB file in 70 ms, spread over frames).
+- chroma's YAML lexer, which go-edit uses, runs at 1–4 MB/s (5–21 s) with no
+  incremental mode.
+- tree-sitter was not used: the Go bindings are cgo (smacker/go-tree-sitter),
+  and go-gui's main appeal is building without cgo. A pure-Go tree-sitter
+  runtime would also need tree-sitter-yaml's external scanner, which is C.
+  None was evaluated.
+
+The same lexer answers the structural questions completion needs (the key
+path at the cursor, sibling keys, indentless sequences, document boundaries)
+from the lines themselves. A real parse (yaml.v3) runs only in the
+background validator.
+
+**Completion and validation use klados' own schema.** The demo calls
+`SchemaService.GetSchema`, the function behind the GetSchema RPC, in process:
+
+- It fetches `/openapi/v3/api/v1` or `/openapi/v3/apis/<group>/<version>`, extracts
+  the kind by `x-kubernetes-group-version-kind`, bundles the referenced
+  definitions and rewrites `$ref`s.
+- The fake cluster had no OpenAPI. The spike core now serves the real
+  documents of a Kubernetes release embedded in client-go
+  (`k8s.io/client-go/openapi/openapitest`) in front of it, so the backend
+  code path is unchanged.
+- The core's tests use that same output: `demo/objedit/fixtures_test.go`
+  regenerates `editor/schema/testdata/*.schema.json` from the service and
+  fails if they drift.
+
+From the schema the core offers:
+
+- Keys valid at the cursor that the mapping does not have yet, required ones
+  first, with type (`[]Container`, `map[string]string`, `int-or-string`) and
+  description.
+- Enum values and booleans in a value position.
+- The field's path, type and description on hover.
+- Diagnostics with ranges: YAML syntax errors, wrong types (int-or-string
+  and Quantity's `oneOf` understood), enum violations, missing required
+  fields, duplicate keys, and unknown fields as warnings.
+
+Validation runs on a goroutine after each edit, and a result is applied only
+if the text has not changed since (0.2 ms for a Pod).
+
+### What go-gui provided and what was built
+
+go-gui provided:
+
+- The window and its Wayland and X11 backends.
+- A `DrawCanvas` with cached tessellation, text drawing through its glyph
+  atlas, and a text measurer.
+- Focus and key and char events with modifiers.
+- IME plumbing: `AcceptsTextInput`, preedit state, the candidate rectangle,
+  commit through `OnChar`.
+- Clipboard, mouse lock for drags, cursor shapes.
+- `Input` and `Button` for the search bar, `VirtualList` for the object list.
+- A test window that injects real events, and a CPU renderer for screenshots.
+
+Built on top: everything an editor is. That is text layout on the canvas,
+gutter, selection and caret drawing, scrolling and scrollbars, hit testing,
+click counting, completion popup, tooltip and the diff view.
+
+No new go-gui patch was needed; the demo uses the two the list spike carries.
+The one design surprise: a canvas draws all of its text after all of its
+shapes, whatever the call order. Nothing can cover text within one canvas. So
+the gutter is a second canvas, and popups and the IME preedit are a third,
+stacked above the text. Text scrolled under the left edge is clipped by hand.
+The other workarounds and the complete list of go-gui APIs the widget touches
+are in the README ("go-gui: version, surface, patches"). go-edit (the same
+organisation's editor) was read for how go-gui's IME and mouse-lock APIs are
+meant to be used, but it is pinned to go-gui v0.88.1. Its buffer and chroma
+highlighter would not have met the 20 MB targets.
+
+### Against the current CodeMirror editor, feature by feature
+
+| Feature | Today (CodeMirror 6) | Native now | Effort to finish |
+|---|---|---|---|
+| Syntax highlighting | lang-yaml, One Dark | Done (incremental, One Dark colours) | — |
+| Line numbers, active line | Yes | Done | — |
+| Undo/redo with grouping | history() | Done (pause and adjacency grouping; whole-version snapshots) | — |
+| Cursor motion, selection, double/triple click, drag | Yes | Done (grapheme-aware, goal column, smart Home) | Autoscroll while the pointer rests outside: 0.5 d |
+| Multiple cursors | Ctrl+D, Alt+click | Done | — |
+| Clipboard | Yes, plus primary selection on Linux | Ctrl+C/X/V done (line copy with no selection); no middle-click primary paste | 1–2 d, needs go-gui primary-selection support (not checked) |
+| Auto-close brackets and quotes | closeBrackets | Done | — |
+| Tab / Shift+Tab (indentMore/indentLess) | Yes | Done | — |
+| Auto-indent on Enter | lang-yaml | Done (key:, block scalars, `- ` items) | — |
+| Toggle comment, delete line, move line | Yes | Done | — |
+| Search panel: case, regexp, whole word, replace, replace all, select all matches | search() | Done; counting in the background | Highlight-as-you-type tuning: 0.5 d |
+| Schema key completion with descriptions | codemirror-yaml-completion (+ fuzzy) | Done (prefix, substring, subsequence) | — |
+| Enum and boolean value completion | codemirror-json-schema | Done | — |
+| Schema hover | yamlSchemaHover | Done | Links in descriptions: 1 d |
+| Lint: YAML errors and schema violations | yamlSchemaLinter | Done; only the first YAML syntax error, YAML 1.1 parser | Error recovery for several syntax errors: 1 w |
+| Folding | foldGutter | Missing | 3–5 d (indent-based, from yamlsyn's structure) |
+| Word wrap toggle | Yes | Missing | 1–2 w (the viewport assumes one row per line) |
+| Rainbow indent guides | Yes | Missing | 1 d |
+| Hide managedFields | Yes | Done (demo) | — |
+| Edit / Save / Cancel, Format | Yes | Done (Format loses comments, as today's does) | — |
+| Review changes: split / unified | DiffView.svelte | Split done (intra-line spans, change navigation); unified missing | Unified: 1–2 d |
+| Conflict banner, Refresh, Apply | Yes | Done; Refresh edits only the resourceVersion line instead of re-serialising the document | — |
+| Copy all / Export buttons | Yes | Missing (Ctrl+C after Ctrl+A works) | 1 d (export needs go-gui's zenity/kdialog dialog) |
+| Unsaved-edit guard | trackUnsavedEdits | Partial (dirty state; the demo refuses to switch objects) | 1 d with the app's navigation |
+| IME | Browser | Wired to go-gui's text-input-v3 / IBus path; **not exercised**; no surrounding text | 2–3 d once tested on Hyprland with fcitx5 |
+| Accessibility (screen readers read the text) | contenteditable | Role and label only | 2–4 w, and depends on go-gui exposing an AT-SPI text interface (not checked) |
+| Context menu | Browser's | Missing | 1–2 d |
+| Bidi / RTL text | Yes | Missing | Large; go-text's bidi is itself incomplete (#316) |
+| Large files | CodeMirror is fine to a few MB | 20 MB opens in about 1 ms and types at µs per key; validation off above 4 MB | — |
+
+Summary: about 20 features done, 4 partial (clipboard, lint, unsaved guard,
+IME), 8 missing (folding, wrap, indent guides, unified diff,
+copy/export buttons, context menu, accessibility, bidi).
+
+### Revised estimate
+
+The earlier guess was 6–10k new lines for a production editor on go-gui.
+About 5,700 lines (plus 2,300 of tests) now do most of what the current
+editor does, and do it on 20 MB files. To production quality:
+
+- Folding, wrap, unified diff, indent guides, buttons, context menu, links,
+  autoscroll and caret blink: 3–4 weeks.
+- Syntax-error recovery: about 1 week.
+- IME validation and fixes on the owner's machine: about 1 week.
+- Hardening, and moving the core and widget into the app behind a setting:
+  2–3 weeks.
+
+Total: **6–10 weeks for one person**, giving roughly 8–10k lines.
+Accessibility is open-ended on top of that, because it depends on what
+go-gui's accessibility backends can carry (text content, caret, selection).
+
+### Does the editor make a native klados realistic?
+
+Yes: the editor is no longer the long pole it was assumed to be.
+
+- **The design held up.** The hard parts of an editor (buffer, undo,
+  incremental highlighting, completion, validation, diff) live in a core with
+  no toolkit in it, and none of them was hard to fit to go-gui. The go-gui
+  layer is about 1,600 lines that draw and map events. If go-gui went away,
+  that is what would be rewritten for another toolkit.
+- **Performance is not a concern on the CPU side.** A frame's build stays
+  around 1 ms under software rendering while scrolling 20 MB with all-new
+  text every frame. Keystrokes cost tens of microseconds.
+- **go-gui needed no patch for this,** but it imposed one structural
+  workaround (text always on top within a canvas).
+
+What would change the answer:
+
+- **IME on Hyprland.** go-gui's Wayland path has no surrounding text, and
+  nobody has typed CJK into this yet.
+- **Accessibility.** There is no answer yet for exposing the editor's text to
+  a screen reader.
+- **go-gui's API churn.** The widget surface listed in the README is what a
+  breaking release would hit.
+
+What I would want to know next, in order:
+
+1. The owner's numbers: `SPIKE_EDITOR_TEST=1 SPIKE_EDITOR_ARGS="--big 20"
+   mise run spike:editor` at 4K on the RTX 2080 Ti, plus an afternoon of real
+   editing in `mise run spike:editor`.
+2. An IME check with fcitx5 under Hyprland.
+3. **The terminal**, the other large unknown. The same pattern should carry:
+   charmbracelet/x/vt as a toolkit-agnostic core (damage tracking,
+   scrollback) drawn on a go-gui `DrawCanvas`, with the canvas text cost
+   measured on a full 4K screen of changing cells. go-gui's own go-term
+   should be read first, as go-edit was here. Its value is the grid renderer
+   (`TextStyle.CellWidth`/`CellHeight` and the built-in box-drawing glyphs
+   exist for it), not necessarily its core.
+4. Whether go-gui's AT-SPI backend can expose a custom text widget's
+   contents. That decides whether accessibility is a fork patch or a rewrite.

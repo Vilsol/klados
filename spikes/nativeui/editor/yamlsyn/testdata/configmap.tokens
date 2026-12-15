@@ -1,0 +1,42 @@
+apiVersion: v1
+  key:"apiVersion"  punct:":"  plain:"v1"
+kind: ConfigMap
+  key:"kind"  punct:":"  plain:"ConfigMap"
+metadata:
+  key:"metadata"  punct:":"
+  name: app-config
+  key:"name"  punct:":"  plain:"app-config"
+data:
+  key:"data"  punct:":"
+  config.yaml: |
+  key:"config.yaml"  punct:":"  punct:"|"  [state block>2]
+    server:
+  block:"server:"  [state block>2]
+      port: 8080 # not a comment token: block text
+  block:"port: 8080 # not a comment token: block text"  [state block>2]
+      tls: true
+  block:"tls: true"  [state block>2]
+    features: [a, b]
+  block:"features: [a, b]"  [state block>2]
+
+  [state block>2]
+  script.sh: >-
+  key:"script.sh"  punct:":"  punct:">-"  [state block>2]
+    echo one
+  block:"echo one"  [state block>2]
+    echo two
+  block:"echo two"  [state block>2]
+  plain: value with spaces
+  key:"plain"  punct:":"  plain:"value with spaces"
+  quoted: "multi
+  key:"quoted"  punct:":"  string:"\"multi"  [state quoted " depth 0]
+    line string"
+  string:"    line string\""
+  after: ok
+  key:"after"  punct:":"  plain:"ok"
+binaryData:
+  key:"binaryData"  punct:":"
+  blob: aGVsbG8=
+  key:"blob"  punct:":"  plain:"aGVsbG8="
+
+
