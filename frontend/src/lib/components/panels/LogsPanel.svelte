@@ -11,6 +11,7 @@
   import {getLogger} from "$lib/logger";
   import {resolveLogContainer} from "$lib/kubernetes/containers";
   import type {KubernetesResource} from "$lib/types";
+  import {serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("logs");
 
@@ -196,7 +197,7 @@
         notificationStore.success(`Saved logs to ${path}`);
       }
     } catch (e) {
-      notificationStore.error("Failed to save logs", e instanceof Error ? e.message : String(e));
+      notificationStore.error("Failed to save logs", serverMessage(e));
     } finally {
       downloading = false;
     }

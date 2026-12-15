@@ -4,6 +4,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {getLogger} from "$lib/logger";
   import type {KubernetesResource} from "$lib/types";
+  import {serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("drain");
 
@@ -92,7 +93,7 @@
       await CancelDrain(ctxName, name);
       terminalState = "cancelled";
     } catch (e: unknown) {
-      notificationStore.push(e instanceof Error ? e.message : "Cancel failed", "error");
+      notificationStore.push(e instanceof Error ? serverMessage(e) : "Cancel failed", "error");
     }
   }
 </script>

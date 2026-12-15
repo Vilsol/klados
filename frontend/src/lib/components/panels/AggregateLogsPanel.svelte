@@ -9,6 +9,7 @@
   import {createVirtualizer} from "@tanstack/svelte-virtual";
   import type {SvelteVirtualizer} from "@tanstack/svelte-virtual";
   import type {KubernetesResource} from "$lib/types";
+  import {serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
@@ -149,7 +150,7 @@
         ws.onerror = () => store.markEnded(podName);
       }
     } catch (e: unknown) {
-      error = e instanceof Error ? e.message : String(e);
+      error = serverMessage(e);
     } finally {
       loading = false;
     }

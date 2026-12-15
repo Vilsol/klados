@@ -6,6 +6,7 @@ vi.mock("codemirror-yaml-completion", () => ({yamlSchemaCompletion: () => []}));
 vi.mock("$lib/stores/capabilities.svelte", () => ({capabilitiesStore: {nativeDialogs: true}}));
 
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
 import {exportView} from "../download";
 
 describe("exportView on desktop", () => {
@@ -42,5 +43,18 @@ describe("exportView on desktop", () => {
     saved = {path: "/tmp/pods.json", skipped: 0, partial: 0, redacted: 0};
     await exportView("{}", "json");
     expect(success).toHaveBeenCalledWith("Saved to /tmp/pods.json");
+  });
+});
+
+describe("exportView failures", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("never shows the id of a context that is no longer loaded", async () => {
+    const error = vi.spyOn(notificationStore, "error");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('context "k3f2a91c04e" is not loaded\n', {status: 404})));
+    await exportView(JSON.stringify({context: "k3f2a91c04e", gvr: "core.v1.pods"}), "yaml");
+    expect(error).toHaveBeenCalledWith("Export failed", CONTEXT_GONE_MESSAGE);
   });
 });

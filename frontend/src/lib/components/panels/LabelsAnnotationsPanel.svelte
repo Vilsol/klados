@@ -3,6 +3,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {SectionHeader, KeyValueBadge, EmptyState, KeyValuePairEditor} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
@@ -49,7 +50,7 @@
       editing = false;
       notificationStore.push("Labels and annotations saved.", "success");
     } catch (e: unknown) {
-      notificationStore.push(e instanceof Error ? e.message : "Save failed", "error");
+      notificationStore.push(e instanceof Error ? serverMessage(e) : "Save failed", "error");
     } finally {
       saving = false;
     }

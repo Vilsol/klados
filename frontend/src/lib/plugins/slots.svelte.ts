@@ -33,6 +33,7 @@ import {createPluginContext} from "$lib/plugins/context.js";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import type {PluginContext} from "$lib/plugins/types/context.js";
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {serverMessage} from "$lib/utils/errors";
 
 export type {PermsSummary};
 
@@ -220,7 +221,7 @@ class SlotRegistry {
         action: c.component
           ? () => {
               invokeComponentCommand(c.pluginName ?? "", c.component as string, c.perms ?? {}, getBasePluginURL()).catch((e) =>
-                notificationStore.error(`Plugin "${c.pluginName}" failed`, String(e)),
+                notificationStore.error(`Plugin "${c.pluginName}" failed`, serverMessage(e)),
               );
             }
           : () => {
@@ -231,7 +232,7 @@ class SlotRegistry {
                 .then(() => log.info("InvokeCommand resolved ok"))
                 .catch((e) => {
                   log.error("InvokeCommand rejected", {error: String(e)});
-                  notificationStore.error(`Plugin "${pluginName}" failed`, String(e));
+                  notificationStore.error(`Plugin "${pluginName}" failed`, serverMessage(e));
                 });
             },
       }));

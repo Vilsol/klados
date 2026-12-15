@@ -10,6 +10,7 @@
   import type {OrphanPodDTO} from "$api/github.com/Vilsol/klados/internal/services/models.js";
   import {ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
   import {getLogger} from "$lib/logger";
+  import {serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("volumebrowser.orphans");
 
@@ -53,7 +54,7 @@
             onClick: () => {
               CleanupOrphans(ctxName).catch((err: unknown) => {
                 log.error("CleanupOrphans failed", err);
-                notificationStore.error(`Failed to clean up orphans on ${clusterStore.label(ctxName)}`, String(err));
+                notificationStore.error(`Failed to clean up orphans on ${clusterStore.label(ctxName)}`, serverMessage(err));
               });
             },
           },
