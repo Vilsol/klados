@@ -6,6 +6,8 @@
 package terminal
 
 import (
+	"sync"
+
 	"github.com/rivo/uniseg"
 )
 
@@ -169,10 +171,16 @@ func (l *Line) clear(a, b int, bg Color) {
 	if b > len(l.Cells) {
 		b = len(l.Cells)
 	}
-	for x := a; x < b; x++ {
-		if l.clusters != nil {
+	if l.clusters != nil {
+		for x := a; x < b; x++ {
 			delete(l.clusters, x)
 		}
+	}
+	if bg == ColorDefault {
+		clear(l.Cells[a:b])
+		return
+	}
+	for x := a; x < b; x++ {
 		l.Cells[x] = Cell{Bg: bg}
 	}
 }
@@ -235,9 +243,32 @@ func runeWidth(r rune) int {
 		}
 		return 1
 	}
+	if r < 0x10000 {
+		bmpOnce.Do(fillBMP)
+		return int(bmpWidth[r])
+	}
 	var b [4]byte
 	n := encodeRune(b[:], r)
 	return uniseg.StringWidth(string(b[:n]))
+}
+
+// bmpWidth holds runeWidth for the Basic Multilingual Plane, computed once
+// on first use (about 10 ms) so printing CJK text does not ask uniseg per
+// character.
+var (
+	bmpWidth [0x10000]uint8
+	bmpOnce  sync.Once
+)
+
+func fillBMP() {
+	var b [4]byte
+	for r := rune(0x300); r < 0x10000; r++ {
+		if r >= 0xD800 && r < 0xE000 {
+			continue
+		}
+		n := encodeRune(b[:], r)
+		bmpWidth[r] = uint8(uniseg.StringWidth(string(b[:n])))
+	}
 }
 
 // clusterWidth is the width of a grapheme cluster as uniseg sees it.

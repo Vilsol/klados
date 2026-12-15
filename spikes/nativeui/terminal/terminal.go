@@ -130,6 +130,7 @@ type Terminal struct {
 	// last printed cell, for combining characters
 	lastX, lastY int
 	lastOK       bool
+	lastZWJ      bool
 
 	sel      selection
 	decCache map[int64]*decoded
@@ -473,10 +474,12 @@ func (t *Terminal) printASCII(b []byte) {
 // cell when it continues a grapheme cluster (combining marks, ZWJ
 // sequences, variation selectors, flags, skin tones).
 func (t *Terminal) printRune(r rune) {
-	if r >= 0x80 && t.lastOK && t.combine(r) {
+	w := runeWidth(r)
+	if t.lastOK && (t.lastZWJ || mayJoin(r, w)) && t.combine(r) {
+		t.lastZWJ = r == 0x200D
 		return
 	}
-	w := runeWidth(r)
+	t.lastZWJ = false
 	if w == 0 {
 		return // a zero-width character with nothing to join
 	}
@@ -525,6 +528,14 @@ func (t *Terminal) printRune(r rune) {
 	} else {
 		t.cur.x = x + w
 	}
+}
+
+// mayJoin is a cheap test for characters that can continue a grapheme
+// cluster: zero-width ones (combining marks, ZWJ, variation selectors),
+// regional indicators (flags) and emoji modifiers. Anything after a ZWJ
+// is tried too (lastZWJ).
+func mayJoin(r rune, w int) bool {
+	return w == 0 || (r >= 0x1F1E6 && r <= 0x1F1FF) || (r >= 0x1F3FB && r <= 0x1F3FF)
 }
 
 // combine joins r to the last printed cell when the two form one grapheme

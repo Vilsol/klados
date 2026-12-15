@@ -65,7 +65,7 @@ func (s *scrollback) pushRow(l *Line, cols int) {
 	if s.open {
 		last := s.at(s.n - 1)
 		s.bytes -= last.bytes
-		s.openB.addCells(l, len(l.Cells))
+		s.openB.addCells(l, usedCells(l))
 		last.pushRows++
 		last.rows = last.pushRows
 		if !l.Wrapped {
@@ -84,7 +84,7 @@ func (s *scrollback) pushRow(l *Line, cols int) {
 	}
 	b := &s.openB
 	b.reset()
-	b.addCells(l, len(l.Cells))
+	b.addCells(l, usedCells(l))
 	if !l.Wrapped {
 		b.trim()
 	}
@@ -93,6 +93,19 @@ func (s *scrollback) pushRow(l *Line, cols int) {
 	if !s.open {
 		b.reset()
 	}
+}
+
+// usedCells is the row's length without trailing blanks, or all of it for
+// a soft-wrapped row (its blanks are part of the logical line).
+func usedCells(l *Line) int {
+	n := len(l.Cells)
+	if l.Wrapped {
+		return n
+	}
+	for n > 0 && l.Cells[n-1].Blank() {
+		n--
+	}
+	return n
 }
 
 // append adds a whole logical line.
