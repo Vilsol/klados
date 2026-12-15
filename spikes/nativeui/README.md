@@ -18,6 +18,12 @@ import path, so they import `internal/realtime`, `internal/server` and the
 rest directly. The main `go.mod`, the gate (`mise run ci`) and the shipped
 binary do not see them.
 
+The YAML editor on go-gui is `editor/`: a core module with no toolkit
+dependency, a go-gui widget module, and a demo wired to klados in process
+(`mise run spike:editor`). It has its own README (`editor/README.md`) with
+run commands, the scripted test, measured numbers, the go-gui surface and
+the known limits.
+
 ## Run on NixOS
 
 From the repository root, after `buf generate` (the tasks run it):
@@ -237,6 +243,14 @@ Mesa's llvmpipe/lavapipe forced, and kills what it started.
   spikes' widgets over synthetic rows, with klados' realtime types and
   protobuf messages) for `GOOS=js GOARCH=wasm` and prints raw, gzip and
   brotli sizes (`nix shell nixpkgs#brotli` for the last).
+- `verify/editor-xvfb.sh <editor-demo-binary> <name>`: the editor demo under
+  Xvfb with xdotool: open a Deployment, edit (typing, auto-indent, undo,
+  selection), search, save, a conflict provoked at the source, Refresh into
+  the diff, Apply, then schema completion, diagnostics and hover on a Pod;
+  screenshots `editor-1-…png` to `editor-14-…png`.
+- `verify/editor-bigfile.sh <editor-demo-binary> [MB]`: the editor's scripted
+  scroll and typing test on a generated 20 MB file under Xvfb, with profiles;
+  prints the `EDITOR` and `EDITORTEST` lines and saves `editor-big-20mb.png`.
 - `verify/offscreen.sh <gio-binary> <gogui-binary>`: each spike's
   `--screenshot` mode with no display at all (Gio's `gpu/headless` on
   llvmpipe, go-gui's CPU renderer).
