@@ -297,6 +297,7 @@ describe("stronger delete confirmations", () => {
     expect(confirm.disabled).toBe(true);
     const dialogText = document.querySelector("[data-bulk-dialog=delete]")?.textContent ?? "";
     expect(dialogText).toContain("in cluster kind · work.yaml");
+    expect(dialogText).toContain("Delete resources in kind · work.yaml");
     const typed = screen.getByLabelText("Type 12 to confirm");
     await fireEvent.input(typed, {target: {value: "11"}});
     expect(confirm.disabled).toBe(true);

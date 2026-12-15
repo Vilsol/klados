@@ -232,7 +232,7 @@
     {#if column.name === "Status"}
       <span class="px-1.5 py-0.5 text-xs rounded border {statusBadgeClass(value)}">{value}</span>
     {:else if column.name === "Name"}
-      <span title={ctx.sourcePath} data-context-id={ctx.id}>{value}</span>
+      <span title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
     {:else}
       <span>{value}</span>
     {/if}
