@@ -96,6 +96,13 @@ func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string,
 	if stores == nil {
 		return nil, realtime.Errorf(realtime.CodeUnimplemented, "object streams require the realtime list engine")
 	}
+	// The context comes from the app's frontend, not from the plugin, so a
+	// name is resolved without a deprecation warning.
+	id, ok := s.contexts().Resolve(key.Context)
+	if !ok {
+		return nil, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", key.Context)
+	}
+	key.Context = id
 	return plugin.OpenObjectStream(ctx, stores, key, plugin.ObjectStreamLimit, notify)
 }
 
@@ -289,6 +296,7 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
 		Stores:           stores,
 		GetActiveContext: s.activeContext,
+		Contexts:         s.contexts(),
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
 	if err != nil {
@@ -377,12 +385,16 @@ func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
 }
 
 // activeContext is the cluster for Wasm calls that name none: commands and
-// events. InvokeCommand carries no context yet (audit H7), so this is the
-// first connected cluster.
+// events. InvokeCommand carries no context yet (audit H7), so this is the id
+// of the first connected cluster (two loaded contexts may share a name).
 func (s *PluginService) activeContext() string {
-	for _, c := range s.appService.ClusterManager().ListContexts() {
+	mgr := s.appService.ClusterManager()
+	if mgr == nil {
+		return ""
+	}
+	for _, c := range mgr.ListContexts() {
 		if c.Status == cluster.StatusConnected {
-			return c.Name
+			return string(c.ID)
 		}
 	}
 	return ""
@@ -391,16 +403,56 @@ func (s *PluginService) activeContext() string {
 // InvokeCommand dispatches a plugin command asynchronously.
 // Returns immediately; failures are logged and may degrade the plugin.
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
-	contextName := s.activeContext()
-	if s.appService.Config().ResolveForCluster(s.appService.stateKey(contextName)).ReadOnly {
+	id := s.activeContext()
+	if s.appService.Config().ResolveForCluster(s.appService.stateKey(id)).ReadOnly {
 		return ErrReadOnly
 	}
 	rt, ok := s.runtime(pluginName)
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(contextName, commandID)
+	return rt.Command(id, commandID)
 }
+
+// contexts is the plugin host's view of the kubeconfig contexts.
+func (s *PluginService) contexts() pluginContexts { return pluginContexts{app: s.appService} }
+
+// pluginContexts implements plugin.Contexts over the cluster manager.
+type pluginContexts struct{ app *AppService }
+
+func (c pluginContexts) Resolve(ref string) (string, bool) {
+	mgr := c.app.ClusterManager()
+	if mgr == nil || ref == "" {
+		return ref, false
+	}
+	id, ok := mgr.Resolve(ref)
+	return string(id), ok
+}
+
+func (c pluginContexts) Ambiguous(name string) bool {
+	mgr := c.app.ClusterManager()
+	if mgr == nil {
+		return false
+	}
+	_, match := mgr.ResolveName(name)
+	return match == cluster.NameAmbiguous
+}
+
+func (c pluginContexts) Name(id string) string {
+	mgr := c.app.ClusterManager()
+	if mgr == nil {
+		return ""
+	}
+	if kc, ok := mgr.LookupContext(cluster.ContextID(id)); ok {
+		return kc.Name
+	}
+	// Connected, but its kubeconfig entry is gone.
+	if conn, err := mgr.GetConnection(id); err == nil {
+		return conn.Name
+	}
+	return ""
+}
+
 
 func (s *PluginService) Shutdown() error {
 	s.lc.Lock()
@@ -631,6 +683,7 @@ func (s *PluginService) EmitClusterEvent(eventName string, payload []byte) {
 	if s.registry == nil {
 		return
 	}
+	payload = plugin.NormalizeEventPayload(s.contexts(), payload)
 
 	// Notify frontend plugin components.
 	var decoded interface{}

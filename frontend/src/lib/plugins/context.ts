@@ -10,11 +10,14 @@ import {
   DeletePluginStorageKey,
 } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import {type ObjectStreamEvent, watchObjects} from "./object-stream.js";
 
 const log = getLogger("plugins");
 
 export interface HostServices {
+  // The app's reference to the cluster: a context name until the app keys
+  // contexts by id, the id after.
   clusterName: string;
   clusterVersion: string;
   namespace: string;
@@ -22,9 +25,18 @@ export interface HostServices {
   getResource(gvr: string, ns: string, name: string): Promise<unknown>;
 }
 
+// clusterIdentity finds the listed context the app's reference means: by id,
+// else by name. id is "" while the context is not listed.
+function clusterIdentity(ref: string): {id: string; name: string} {
+  const contexts = clusterStore.contexts as Array<{id?: string; name: string}>;
+  const match = contexts.find((c) => c.id === ref) ?? contexts.find((c) => c.name === ref);
+  return match ? {id: match.id ?? "", name: match.name} : {id: "", name: ref};
+}
+
 export function createPluginContext(manifest: PluginManifest, host: HostServices): Readonly<PluginContext> {
+  const {id, name} = clusterIdentity(host.clusterName);
   const ctx: Record<string, unknown> = {
-    cluster: Object.freeze({name: host.clusterName, version: host.clusterVersion}),
+    cluster: Object.freeze({id, name, version: host.clusterVersion}),
     namespace: host.namespace,
   };
 

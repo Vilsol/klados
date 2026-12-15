@@ -8,10 +8,11 @@
   "properties": {
     "cluster": {
       "type": "object",
-      "required": ["name", "version"],
+      "required": ["id", "name", "version"],
       "additionalProperties": false,
       "properties": {
-        "name": { "type": "string" },
+        "id": { "type": "string", "description": "Context id: the stable key of the cluster; empty while the context is not listed" },
+        "name": { "type": "string", "description": "Kubeconfig context name, for display; two contexts may share one" },
         "version": { "type": "string" }
       }
     },
@@ -93,7 +94,7 @@
       "required": ["subscribe"],
       "properties": {
         "subscribe": {
-          "description": "Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed), returns unsubscribe function"
+          "description": "Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function"
         }
       }
     },

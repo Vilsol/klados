@@ -3,9 +3,11 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/tetratelabs/wazero"
@@ -38,9 +40,12 @@ type HostAPIDeps struct {
 	// Stores serve k8s.watch. Nil when the realtime engine is not running;
 	// k8s.watch then fails.
 	Stores realtime.Stores
-	// GetActiveContext names the cluster for calls made outside an enricher
+	// GetActiveContext gives the cluster for calls made outside an enricher
 	// (commands, events) that do not name one.
 	GetActiveContext func() string
+	// Contexts resolves context references. Without it references pass as
+	// they are.
+	Contexts Contexts
 }
 
 // lifecycleEvents are the only events plugins may subscribe to (audit H8:
@@ -68,19 +73,21 @@ type hostAPI struct {
 	scope       string
 	pendingResp []byte
 
-	mu      sync.Mutex
-	watches map[int64]*pluginWatch
-	nextID  int64
-	closed  bool
+	mu          sync.Mutex
+	watches     map[int64]*pluginWatch
+	nextID      int64
+	closed      bool
+	namesWarned map[string]time.Time
 }
 
 func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps) *hostAPI {
-	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}}
+	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}, namesWarned: map[string]time.Time{}}
 	h.methods = h.buildMethods()
 	return h
 }
 
-func (h *hostAPI) setScope(contextName string) { h.scope = contextName }
+// setScope sets the context id of the enricher or command call in progress.
+func (h *hostAPI) setScope(id string) { h.scope = id }
 
 // Close ends every watch. Idempotent.
 func (h *hostAPI) Close() {
@@ -229,7 +236,7 @@ func (h *hostAPI) buildMethods() map[string]method {
 			}
 		}
 	}
-	k8s := func(name, verb string, fn func(ctx context.Context, contextName string, req request) any) {
+	k8s := func(name, verb string, fn func(ctx context.Context, id string, req request) any) {
 		if !verbs[verb] {
 			return
 		}
@@ -238,11 +245,11 @@ func (h *hostAPI) buildMethods() map[string]method {
 				slox.Warn(h.ctx, "plugin k8s call denied", "plugin", h.rt.name, "method", name, "gvr", req.GVR)
 				return errResp(fmt.Errorf("permission denied: %s on %s", verb, req.GVR))
 			}
-			contextName := h.contextFor(req)
-			if contextName == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			id, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
 			}
-			return fn(ctx, contextName, req)
+			return fn(ctx, id, req)
 		}
 	}
 	if h.deps.K8s != nil {
@@ -307,9 +314,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 	}
 	if h.perms.AllowsLogs() && h.deps.LogStreamer != nil {
 		m["logs.stream"] = func(_ context.Context, req request) any {
-			c := h.contextFor(req)
-			if c == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			c, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
 			}
 			id, err := h.deps.LogStreamer.StartStream(c, req.Namespace, req.Pod, logs.LogOptions{
 				Container: req.Container, Follow: req.Follow, Previous: req.Previous, TailLines: req.TailLines,
@@ -322,9 +329,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 	}
 	if h.perms.AllowsExec() && h.deps.ExecManager != nil {
 		m["exec.open"] = func(_ context.Context, req request) any {
-			c := h.contextFor(req)
-			if c == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			c, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
 			}
 			shell := ""
 			if len(req.Command) > 0 {
@@ -383,19 +390,21 @@ func (h *hostAPI) buildMethods() map[string]method {
 	return m
 }
 
-// contextFor is the cluster a call acts on: the one it names, else the one
-// of the enricher or command in progress, else the active cluster.
-func (h *hostAPI) contextFor(req request) string {
+// contextFor is the id of the cluster a call acts on: the one it names, else
+// the one of the enricher or command in progress, else the active cluster.
+func (h *hostAPI) contextFor(req request) (string, error) {
 	if req.Context != "" {
-		return req.Context
+		return h.pluginContext(req.Context)
 	}
 	if h.scope != "" {
-		return h.scope
+		return h.scope, nil
 	}
 	if h.deps.GetActiveContext != nil {
-		return h.deps.GetActiveContext()
+		if c := h.deps.GetActiveContext(); c != "" {
+			return h.hostContext(c), nil
+		}
 	}
-	return ""
+	return "", errors.New("no cluster context")
 }
 
 func errResp(err error) map[string]string {

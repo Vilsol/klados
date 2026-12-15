@@ -5,6 +5,7 @@ export type {
   ExecContext,
   StorageContext,
   EventsContext,
+  ClusterEvent,
   KubernetesObject,
   ObjectMeta,
   WatchEvent,

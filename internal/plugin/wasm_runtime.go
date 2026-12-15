@@ -342,8 +342,10 @@ func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 }
 
 // Command runs plugin_command on the executor and returns without waiting
-// for it; failures are logged and may open the breaker.
-func (r *WasmRuntime) Command(contextName, id string) error {
+// for it; failures are logged and may open the breaker. contextRef is the
+// cluster it acts on (an id, or transitionally a name); the plugin gets its
+// id and name.
+func (r *WasmRuntime) Command(contextRef, id string) error {
 	if r.command == nil {
 		return fmt.Errorf("plugin %s does not export plugin_command", r.name)
 	}
@@ -354,8 +356,9 @@ func (r *WasmRuntime) Command(contextName, id string) error {
 		ctx, cancel := context.WithTimeout(r.ctx, r.limits.CommandTimeout+r.limits.CallTimeout)
 		defer cancel()
 		err := r.do(ctx, func() error {
-			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextName})
-			r.hapi.setScope(contextName)
+			cid := r.hapi.hostContext(contextRef)
+			payload, _ := json.Marshal(map[string]string{"id": id, "context": cid, "contextName": r.hapi.contextName(cid)})
+			r.hapi.setScope(cid)
 			defer r.hapi.setScope("")
 			_, err := r.invoke(r.limits.CommandTimeout, "plugin_command", r.command, payload, false)
 			return err
@@ -554,8 +557,9 @@ func (r *WasmRuntime) callEnrich(contextName, gvr string, object []byte) ([]byte
 	if len(object) == 0 {
 		return nil, nil
 	}
-	req := enrichRequest(contextName, gvr, object)
-	r.hapi.setScope(contextName)
+	id := r.hapi.hostContext(contextName)
+	req := enrichRequest(id, gvr, object)
+	r.hapi.setScope(id)
 	defer r.hapi.setScope("")
 	out, err := r.invoke(r.limits.CallTimeout, "plugin_enrich", r.enrich, req, true)
 	if err != nil {
@@ -569,8 +573,8 @@ func (r *WasmRuntime) callEnrich(contextName, gvr string, object []byte) ([]byte
 
 // enrichRequest builds {"context":..,"gvr":..,"object":<object>} around the
 // stored object bytes without decoding them.
-func enrichRequest(contextName, gvr string, object []byte) []byte {
-	c, _ := json.Marshal(contextName)
+func enrichRequest(contextID, gvr string, object []byte) []byte {
+	c, _ := json.Marshal(contextID)
 	g, _ := json.Marshal(gvr)
 	buf := make([]byte, 0, len(object)+len(c)+len(g)+32)
 	buf = append(buf, `{"context":`...)

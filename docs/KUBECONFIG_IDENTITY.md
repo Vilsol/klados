@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; "Contract as built" below is what tasks 4 to 9 build against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 and 7 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; "Contract as built" below is what tasks 4 to 9 build against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -47,7 +47,7 @@ identity that includes the source.
 | Realtime engine | `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
 | Routes | `/c/:ctx/…` | `frontend/src/routes/routes.ts`, `frontend/src/lib/paths.ts` |
 | Frontend state | `clusterStore` maps, tabs, panels, command palette | `frontend/src/lib/stores/*`, `frontend/src/lib/realtime/*` |
-| Plugins | host API `context` argument and scope, cluster event payloads `{"context": …}`, watches | `internal/plugin/host_api.go`, `watch.go`, `internal/services/cluster.go`, `packages/` SDK types |
+| Plugins | **by id since task 7** (names accepted for one release): host API `context` argument and scope, cluster event payloads `{"context": id, "contextName": …}`, watches | `internal/plugin/host_api.go`, `contexts.go`, `watch.go`, `internal/services/plugin.go`, SDK types |
 | Helm | `--kube-context` plus the context's source file | `internal/services/helm.go` (`getterFor`) |
 | Fake cluster | context name written into its kubeconfig | `internal/realtime/synthetic/kubeconfig.go`, `cmd/fakecluster.go`, `e2e/` |
 
@@ -122,7 +122,7 @@ calls for one release.
 | 4 | Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
 | 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
 | 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
-| 7 | Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `internal/services/plugin.go`, `packages/` | 4 |
+| 7 | **Done.** Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `internal/services/plugin.go`, `sdk/`, `schemas/` | 4 |
 | 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
 | 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
 | | **Total** | | **30** |
@@ -790,6 +790,39 @@ save for one tab would lose the others); a list holds no colliding keys. No
 proto changed. The frontend's tabs of a legacy name are not shown until they
 attach.
 
+### Plugins (task 7)
+
+Code: `internal/plugin/contexts.go` (the `plugin.Contexts` directory, name
+policy, `NormalizeEventPayload`), `host_api.go`,
+`wasm_runtime.go`; the directory over the Manager is `pluginContexts` in
+`internal/services/plugin.go`. Tests: `internal/plugin/host_api_context_test.go`,
+`readonly_test.go` (commands and enrichers), `internal/services/plugin_contexts_test.go`.
+
+- **What plugins receive.** Every `context` the host hands a plugin is an
+  id: `plugin_enrich` (the engine's reference resolved with `Resolve`, so a
+  name-keyed realtime engine still gives ids), `plugin_command` (plus
+  `contextName`), lifecycle events (`{"context": id, "contextName": name}`,
+  plus `namespace` for `namespace:changed`). `PluginService.activeContext`
+  is the id of the first connected context. Events are normalised in
+  `PluginService.EmitClusterEvent` from whatever the service layer emits (a
+  name today, id and name after task 4), for Wasm and UI plugins alike; a
+  reference that no longer resolves stays as sent and fills a missing
+  `contextName`.
+- **What plugins may pass.** An id; or, for one release, a name that
+  exactly one loaded context has (`Resolve` gives an id other than the
+  reference, `ResolveName` is not `NameAmbiguous`), logged at WARN with the
+  plugin, the name and the id at most once per plugin and name per 10
+  minutes. An ambiguous name and an unknown reference are errors the plugin
+  sees; nothing is called. The host's own references (the scope of an
+  enricher or command, the active cluster, the context of a UI plugin's
+  object stream, which comes from the app) are resolved without a warning.
+  Wasm `k8s.watch` and UI object streams acquire the Store under the id;
+  until task 5 keys views by id, a plugin watch and a list view of the same
+  kind and cluster hold two Stores (two list-watches).
+- **ABI.** Unchanged (2): the payloads are the same JSON documents with a
+  different string in `context` and an added `contextName`; installed
+  modules load and run as before.
+
 ### Transitional name-based entry points
 
 All in `internal/cluster` unless noted; the last task removes them:
@@ -820,6 +853,13 @@ All in `internal/cluster` unless noted; the last task removes them:
     interface), until the package keys by id (task 5).
 11. The second key of each loading override in `internal/server/realtime.go`
     (`loading`), until views key by id (task 5).
+12. Plugins (task 7): the name branch of `hostAPI.pluginContext`
+    (`internal/plugin/contexts.go`), which accepts an unambiguous name with a
+    deprecation warning, for one release after task 7 (decision 5); then a
+    name is an unknown reference. The name input of
+    `plugin.NormalizeEventPayload` (a payload whose `context` is a name) can
+    go once task 4 emits ids; resolving an id and filling `contextName`
+    stays.
 
 ### Starting points
 
@@ -887,14 +927,18 @@ field with a context picker.
 `GetConfig` no longer carries `knownContexts`; ids come from `ListContexts`. Keep green: `pnpm check`, `pnpm test`, the browser
 checks (task 8 updates them).
 
-**Task 7, plugins.** `internal/plugin/host_api.go` (`setScope`, every
-`contextName` argument) and `watch.go`: resolve with `Manager.Resolve`; when
-the reference is not an id (`ref != string(id)`), log a deprecation warning
-naming the plugin. Events carry `context` = id and `contextName`.
-`PluginService.activeContext` (`internal/services/plugin.go`) returns
-`c.Name` of the first connected context; return the id, since
-`ListContexts` can now hold two contexts of one name. SDK types in
-`packages/`, `docs/PLUGIN_ARCHITECTURE.md`.
+**Task 7, plugins.** Done; see "Plugins (task 7)" above. Left for task 6
+(frontend): the plugin UI context finds `ctx.cluster.id` by matching the
+app's reference (`HostServices.clusterName`) against the listed contexts by
+id, then by name (`clusterIdentity` in `frontend/src/lib/plugins/context.ts`),
+so it keeps working when the app passes ids; `ctx.cluster.name` is then the
+name, not the reference. Once the app keys by id, pass the id as
+`clusterName` in `slots.svelte.ts` and `ResourceDetail.svelte` (and rename
+the field), and fill `ObjectRef.context` with the id; the backend already
+resolves either (`PluginService.OpenObjectStream`, the host API). Left for
+task 4: emit `{"context": id, "contextName": name}` from
+`ClusterService`; the plugin side accepts both shapes now
+(`TestEmitClusterEvent_CarriesIDAndName`).
 
 **Task 8, fake cluster and browser checks.** The fake cluster's context is
 `FAKE-synthetic-cluster`, written by `synthetic.WriteKubeconfig` from

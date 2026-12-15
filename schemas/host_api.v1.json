@@ -11,7 +11,7 @@
       "required": ["gvr"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" }
       }
@@ -32,7 +32,7 @@
       "required": ["gvr", "namespace", "name"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "name": { "type": "string" }
@@ -60,6 +60,7 @@
       "required": ["gvr", "object"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "object": { "type": "object" }
@@ -70,6 +71,7 @@
       "required": ["gvr", "object"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "object": { "type": "object" }
@@ -80,6 +82,7 @@
       "required": ["gvr", "namespace", "name"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "name": { "type": "string" }
@@ -130,6 +133,7 @@
       "required": ["pod", "namespace", "container"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
         "pod": { "type": "string" },
         "namespace": { "type": "string" },
         "container": { "type": "string" },
@@ -151,6 +155,7 @@
       "required": ["pod", "namespace", "container"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
         "pod": { "type": "string" },
         "namespace": { "type": "string" },
         "container": { "type": "string" },
@@ -181,7 +186,7 @@
       "required": ["gvr"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Cluster context; defaults to the object being enriched or the command's context" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string", "description": "Empty for all namespaces" }
       }
@@ -222,7 +227,7 @@
       "required": ["context", "gvr", "object"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string" },
+        "context": { "type": "string", "description": "Context id of the object" },
         "gvr": { "type": "string" },
         "object": { "type": "object" }
       }
@@ -244,7 +249,18 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string" },
-        "context": { "type": "string" }
+        "context": { "type": "string", "description": "Context id the command acts on; empty when no cluster is connected" },
+        "contextName": { "type": "string", "description": "Its kubeconfig context name, for display" }
+      }
+    },
+    "ClusterEvent": {
+      "type": "object",
+      "description": "The payload of the lifecycle events (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed)",
+      "required": ["context", "contextName"],
+      "properties": {
+        "context": { "type": "string", "description": "Context id" },
+        "contextName": { "type": "string", "description": "Its kubeconfig context name, for display" },
+        "namespace": { "type": "string", "description": "namespace:changed only" }
       }
     },
     "ErrorResponse": {

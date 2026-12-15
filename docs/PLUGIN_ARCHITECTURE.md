@@ -239,9 +239,9 @@ Memory ownership: for every export call the host allocates the input with `plugi
 
 | Export | Input JSON |
 |---|---|
-| `plugin_enrich` | `{"context": "<cluster>", "gvr": "core.v1.pods", "object": {...}}`, the stripped object (no `managedFields`, no last-applied annotation, no Secret values) |
+| `plugin_enrich` | `{"context": "<context id>", "gvr": "core.v1.pods", "object": {...}}`, the stripped object (no `managedFields`, no last-applied annotation, no Secret values) |
 | `plugin_on_event` | `{"event": "<name>", "payload": <json>}` |
-| `plugin_command` | `{"id": "<command id>", "context": "<cluster>"}` |
+| `plugin_command` | `{"id": "<command id>", "context": "<context id>", "contextName": "<kubeconfig context name>"}` |
 
 Modules must be **WASI reactors**: `_initialize` is called once, `main` never. Build standard Go plugins with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared`. A TinyGo command module (exporting `_start`) is run once with `proc_exit(0)` ignored.
 
@@ -253,18 +253,21 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 |---|---|---|
 | `k8s.list` | `{context?, gvr, namespace?}` → `{items}` | some resource permission has `list` |
 | `k8s.get` | `{context?, gvr, namespace, name}` → `{object}` | some resource permission has `get` |
-| `k8s.create` / `k8s.update` | `{gvr, namespace, object}` → `{object}` | `create` / `update` |
-| `k8s.delete` | `{gvr, namespace, name}` | `delete` |
+| `k8s.create` / `k8s.update` | `{context?, gvr, namespace, object}` → `{object}` | `create` / `update` |
+| `k8s.delete` | `{context?, gvr, namespace, name}` | `delete` |
 | `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` |
 | `k8s.unwatch` | `{watchId}` | `watch` |
 | `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
 | `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
 | `settings.get` / `settings.set` | `{value?}` | `permissions.storage` |
-| `logs.stream` | `{pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
-| `exec.open` | `{pod, namespace, container, command}` → `{sessionId}` | `permissions.exec` |
+| `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
+| `exec.open` | `{context?, pod, namespace, container, command}` → `{sessionId}` | `permissions.exec` |
 | `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
 
-**Cluster context.** `k8s.*` calls act on the cluster named in the request, else the cluster of the object being enriched or the command being run, else the first connected cluster. The frontend does not pass a context to `InvokeCommand` yet, so commands act on the first connected cluster (audit H7, open).
+**Cluster context.** A cluster is addressed by its **context id** (docs/KUBECONFIG_IDENTITY.md): an opaque string such as `k3f2a91c04e`, stable per kubeconfig file and context, which tells apart two contexts with the same name in different files. Every `context` the host hands a plugin is an id (`plugin_enrich`, `plugin_command`, the lifecycle events), with the kubeconfig name next to it as `contextName` where a plugin may want to show it. `k8s.*`, `logs.stream` and `exec.open` act on the context in the request, else the one of the object being enriched or the command being run, else the first connected cluster. The frontend does not pass a context to `InvokeCommand` yet, so commands act on the first connected cluster (audit H7, open).
+
+- **Names, for one release.** A request may still pass a context name instead of an id, as before ids. It is accepted only when exactly one loaded context has that name, and each use is logged at WARN as `plugin passed a cluster context name` with `plugin`, `contextName` and `contextId`, at most once per plugin and name every 10 minutes. A later release accepts ids only.
+- **Errors the plugin sees.** A reference no loaded or connected context has is `unknown cluster context "<ref>"`; a name that several kubeconfig files define is `cluster context name "<name>" is ambiguous: several kubeconfig files define it; pass the context id`. Nothing is called in either case.
 
 **No re-entry.** Host functions run on the plugin's executor while the guest call is in progress, so they never wait for the executor and never run an enricher: `k8s.get` and `k8s.list` read without enriching. A plugin calling `k8s.get` on a kind it enriches gets the plain object back instead of deadlocking the host.
 
@@ -366,7 +369,9 @@ Plugin UI components receive a **`PluginContext`** as the `ctx` prop. It is cons
 
 ```typescript
 interface PluginContext {
-    cluster: { name: string; version: string };
+    // id: the context id (empty while the context is not listed);
+    // name: the kubeconfig context name, for display only
+    cluster: { id: string; name: string; version: string };
     namespace: string;
 
     // permissions.resources declared; each call also checks the verb on the GVR
@@ -482,13 +487,21 @@ Plugins with `permissions.events: true` receive these events through `plugin_on_
 
 | Event | Payload |
 |---|---|
-| `cluster:connected` | `{ name, ... }` |
-| `cluster:disconnected` | `{ name, ... }` |
-| `cluster:activated` | `{ name, ... }` |
-| `cluster:deactivated` | `{ name, ... }` |
-| `namespace:changed` | `{ namespace }` |
+| `cluster:connected` | `{ context, contextName }` |
+| `cluster:disconnected` | `{ context, contextName }` |
+| `cluster:activated` | `{ context, contextName }` |
+| `cluster:deactivated` | `{ context, contextName }` |
+| `namespace:changed` | `{ context, contextName, namespace }` |
 
-Events are queued on the plugin's executor (at most 256; the oldest is dropped).
+`context` is the context id, `contextName` the kubeconfig name (`ClusterEvent` in both SDKs). The host fills both whatever the service layer emits (`plugin.NormalizeEventPayload`). A context that no longer resolves when the event is sent (a `cluster:disconnected` for a kubeconfig file that was just removed) keeps the reference it was emitted with, which then also fills a missing `contextName`. Events are queued on the plugin's executor (at most 256; the oldest is dropped).
+
+### Migrating a plugin to context ids
+
+Context ids need no rebuild: the boundary is still ABI 2, and a module built before them keeps loading. What changed is the value of `context`:
+
+1. Treat `context` (enrich requests, commands, events, `ObjectRef.context` once the app keys by id) as an opaque id. Pass it back unchanged in `context` (Go: `sdk.Ref{Context: req.Context}`) and it addresses exactly that cluster.
+2. Show `contextName` (commands, events) or `ctx.cluster.name` to users, never the id; key anything you store per cluster by the id, since two clusters can share a name.
+3. Replace any context name your plugin passes on its own (hard-coded, from settings) by an id. Names work for one more release when unambiguous, with a warning in the log.
 
 ---
 

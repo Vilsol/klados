@@ -2,6 +2,10 @@
 // exists only when the manifest declares the permission it needs.
 export interface PluginContext {
   cluster: {
+    // Context id: the stable key of the cluster; empty while the context is
+    // not listed.
+    id: string
+    // Kubeconfig context name, for display; two contexts may share one.
     name: string
     version: string
   }
@@ -45,8 +49,19 @@ export interface StorageContext {
 
 export interface EventsContext {
   // Lifecycle events only: cluster:connected, cluster:disconnected,
-  // cluster:activated, cluster:deactivated, namespace:changed.
+  // cluster:activated, cluster:deactivated, namespace:changed. The payload
+  // is a ClusterEvent.
   subscribe(eventName: string, cb: (payload: unknown) => void): () => void
+}
+
+// ClusterEvent is the payload of the lifecycle events.
+export interface ClusterEvent {
+  // Context id.
+  context: string
+  // Kubeconfig context name, for display.
+  contextName: string
+  // The selected namespace; namespace:changed only.
+  namespace?: string
 }
 
 // KubernetesObject is an unstructured Kubernetes object. It never carries

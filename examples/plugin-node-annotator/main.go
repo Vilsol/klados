@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 
 	sdk "github.com/Vilsol/klados-plugin-sdk"
@@ -12,8 +13,13 @@ func init() {
 	_ = sdk.Storage.Set("annotation-prefix", "klados.io")
 
 	sdk.OnEvent("cluster:connected", func(payload []byte) {
+		var ev sdk.ClusterEvent
+		if err := json.Unmarshal(payload, &ev); err != nil {
+			sdk.Log.Error("cluster connected: decoding: " + err.Error())
+			return
+		}
 		prefix, _, _ := sdk.Storage.Get("annotation-prefix")
-		sdk.Log.Info("cluster connected (" + string(payload) + "), using annotation prefix: " + prefix)
+		sdk.Log.Info("cluster " + ev.ContextName + " (" + ev.Context + ") connected, using annotation prefix: " + prefix)
 	})
 
 	// Taint report: aggregate taint keys across all nodes of the cluster the

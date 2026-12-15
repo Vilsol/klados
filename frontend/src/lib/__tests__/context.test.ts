@@ -1,5 +1,6 @@
-import {describe, it, expect, vi} from "vitest";
+import {afterEach, describe, it, expect, vi} from "vitest";
 import {createPluginContext} from "$lib/plugins/context.js";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import type {HostServices} from "$lib/plugins/context.js";
 
@@ -35,6 +36,33 @@ describe("createPluginContext", () => {
     const ctx = createPluginContext(manifestNoPermissions, makeHost());
     expect(ctx.cluster.name).toBe("test-cluster");
     expect(ctx.namespace).toBe("default");
+  });
+
+  describe("cluster identity", () => {
+    afterEach(() => {
+      clusterStore.contexts = [];
+    });
+
+    const listed = (...entries: Array<{id: string; name: string}>) => {
+      clusterStore.contexts = entries as unknown as KubeContext[];
+    };
+
+    it("gives the id of the listed context the app names", () => {
+      listed({id: "kaaaaaaaaaa", name: "other"}, {id: "k3f2a91c04e", name: "test-cluster"});
+      const ctx = createPluginContext(manifestNoPermissions, makeHost());
+      expect(ctx.cluster).toEqual({id: "k3f2a91c04e", name: "test-cluster", version: "1.29.0"});
+    });
+
+    it("accepts the app's reference as an id and gives the name", () => {
+      listed({id: "kbbbbbbbbbb", name: "prod"}, {id: "kcccccccccc", name: "prod"});
+      const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), clusterName: "kcccccccccc"});
+      expect(ctx.cluster).toEqual({id: "kcccccccccc", name: "prod", version: "1.29.0"});
+    });
+
+    it("leaves the id empty for a context that is not listed", () => {
+      const ctx = createPluginContext(manifestNoPermissions, makeHost());
+      expect(ctx.cluster).toEqual({id: "", name: "test-cluster", version: "1.29.0"});
+    });
   });
 
   it("attaches k8s when resources declared", () => {
