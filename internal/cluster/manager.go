@@ -138,9 +138,11 @@ type Manager struct {
 	memory ContextMemory
 	saveMu deadlock.Mutex
 	issues KubeconfigIssues
-	// failed lists the sources the last load listed and could not read
-	// (sourceState.failed).
-	failed []string
+	// order is every source of the last load, in load order.
+	order []listedSource
+	// held says which context names still key their state by name
+	// (SetHeldNames).
+	held func(name string) bool
 	// afterDial, when set (tests), runs between a dial and its check.
 	afterDial           func()
 	emitEvent           func(string, any)
@@ -233,13 +235,40 @@ func KubeconfigListed(path string, extraPaths []string) bool {
 	return slices.ContainsFunc(kubeconfigSources(extraPaths), func(s kubeconfigSource) bool { return s.canonical == src })
 }
 
-// FailedSources lists, as listed, the kubeconfig files the last load could
-// not read: missing or broken, except ~/.kube/config while $KUBECONFIG is
-// unset. Such a file may define any context name.
-func (m *Manager) FailedSources() []string {
+// Blockers lists the failed sources (FailedSource) that come before the
+// first loaded file defining name in load order: any of them may define the
+// name too, and so may be the context the name meant before context ids. For
+// a name no loaded file defines, every failed source. A failed source after
+// the first definer cannot have owned the name: before ids, a name meant the
+// first context of that name in load order.
+func (m *Manager) Blockers(name string) []FailedSource {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return slices.Clone(m.failed)
+	if m.isInClusterLocked(ContextID(name)) {
+		return nil
+	}
+	var out []FailedSource
+	first := m.byName[name]
+	for _, s := range m.order {
+		if first != nil && s.canonical == first.canonical {
+			break
+		}
+		if s.failed != nil {
+			out = append(out, *s.failed)
+		}
+	}
+	return out
+}
+
+// SetHeldNames tells the Manager which context names still key their stored
+// state by name, as before context ids (a migration that could not tell
+// which context a name meant): StateKey gives the name, not the id, for the
+// context such a name resolves to. held must not take locks; call before the
+// first LoadKubeconfigs.
+func (m *Manager) SetHeldNames(held func(name string) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.held = held
 }
 
 // Remembers reports whether id is one the Manager remembers, loaded or not.
@@ -292,12 +321,18 @@ func (m *Manager) contextKeyLocked(id ContextID) string {
 }
 
 // StateKey is the key a context's stored state (config.json, session.json)
-// is under: the id ref resolves to, else ref as it is. Transitional, for
-// callers that still receive names (identity task 4 resolves at the handler).
+// is under: the id ref resolves to, or the context's name while that name is
+// held (SetHeldNames) and resolves to it; else ref as it is. Transitional,
+// for callers that still receive names (identity task 4 resolves at the
+// handler).
 func (m *Manager) StateKey(ref string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return string(m.resolveLocked(ref))
+	id := m.resolveLocked(ref)
+	if key := m.contextKeyLocked(id); key != string(id) && m.held != nil && m.held(key) {
+		return key
+	}
+	return string(id)
 }
 
 // ContextKey is the transitional key (contextKeyLocked) of the context with
@@ -475,7 +510,7 @@ func (m *Manager) load(extraPaths []string) []string {
 	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, hasState, deriveContextID)
 	knownChanged := !sameKnown(known, m.known)
 	m.known = known
-	m.failed = state.failed
+	m.order = state.order
 
 	old := m.entries
 	m.entries = entries
@@ -909,8 +944,9 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 
 		var manualURL string
 		if m.config != nil {
+			stateKey := m.StateKey(string(id))
 			m.config.Read(func(c *config.Config) {
-				if mc, ok := c.Metrics[string(id)]; ok && mc != nil {
+				if mc, ok := c.Metrics[stateKey]; ok && mc != nil {
 					manualURL = mc.PrometheusURL
 				}
 			})

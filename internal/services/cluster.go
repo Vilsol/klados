@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -223,32 +225,77 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
 // used, and contexts hidden by an earlier file that defines the same name.
-// While settings stored by context name wait for a context, each listed file
-// that did not load says that it holds them back (attachLegacyState).
+// A listed file that did not load (or loaded empty) and so holds context
+// state back also names those contexts and says what ends the hold; a
+// missing $KUBECONFIG entry, which kubectl ignores, is listed only then.
 func (c *ClusterService) ListKubeconfigIssues() cluster.KubeconfigIssues {
-	issues := c.manager().Issues()
-	failed := c.manager().FailedSources()
-	if len(failed) == 0 || !c.legacyStateWaits() {
-		return issues
+	mgr := c.manager()
+	issues := mgr.Issues()
+	held := map[string][]string{}
+	waiting := map[string][]string{}
+	sources := map[string]cluster.FailedSource{}
+	for _, name := range c.appService.heldNames() {
+		for _, f := range mgr.Blockers(name) {
+			held[f.Path] = append(held[f.Path], name)
+			sources[f.Path] = f
+		}
 	}
-	for _, p := range failed {
-		i := slices.IndexFunc(issues.Errors, func(e cluster.SourceError) bool { return e.Path == p && e.Context == "" })
+	for _, name := range c.legacyNames() {
+		if _, match := mgr.ResolveName(name); match != cluster.NameUnique {
+			continue
+		}
+		for _, f := range mgr.Blockers(name) {
+			waiting[f.Path] = append(waiting[f.Path], name)
+			sources[f.Path] = f
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(sources)) {
+		f := sources[path]
+		i := slices.IndexFunc(issues.Errors, func(e cluster.SourceError) bool { return e.Path == path && e.Context == "" })
 		if i < 0 {
-			issues.Errors = append(issues.Errors, cluster.SourceError{Path: p, Error: "file not found"})
+			text := "file not found"
+			if f.Empty {
+				text = "the file is empty"
+			}
+			issues.Errors = append(issues.Errors, cluster.SourceError{Path: path, Error: text})
 			i = len(issues.Errors) - 1
 		}
-		issues.Errors[i].Error += ". " + heldSettingsNote
+		issues.Errors[i].Error += ". " + holdNote(f, held[path], waiting[path])
 	}
 	return issues
 }
 
-const heldSettingsNote = "Settings saved for contexts not matched to a kubeconfig yet are held until this file loads or is no longer listed, since it may define them"
-
-func (c *ClusterService) legacyStateWaits() bool {
-	if cfg := c.appService.Config(); cfg != nil && len(cfg.LegacyNames()) > 0 {
-		return true
+// holdNote says what a failed source holds back and what ends it.
+func holdNote(f cluster.FailedSource, held, waiting []string) string {
+	var parts []string
+	if len(held) > 0 {
+		parts = append(parts, "It may define "+strings.Join(held, ", ")+", so their settings stay keyed by name, as before context ids, and apply to the context each name means now")
 	}
-	return c.session != nil && len(c.session.LegacyNames()) > 0
+	if len(waiting) > 0 {
+		parts = append(parts, "Settings saved for "+strings.Join(waiting, ", ")+" are not attached to a context until then")
+	}
+	var end string
+	switch {
+	case f.Default && os.Getenv(clientcmd.RecommendedConfigPathEnvVar) != "":
+		end = "To end this, let the file load, or remove it from $KUBECONFIG and restart klados"
+	case f.Default:
+		end = "To end this, let the file load"
+	default:
+		end = "To end this, let the file load, or remove it from the kubeconfig list"
+	}
+	return strings.Join(append(parts, end), ". ")
+}
+
+func (c *ClusterService) legacyNames() []string {
+	var names []string
+	if cfg := c.appService.Config(); cfg != nil {
+		names = cfg.LegacyNames()
+	}
+	if c.session != nil {
+		names = append(names, c.session.LegacyNames()...)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // contextIdentity is what makes a context in a new import the same as one in
@@ -489,7 +536,7 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 		if _, err := c.manager().GetConnection(string(id)); err != nil {
 			continue
 		}
-		key := c.appService.contextKey(string(id))
+		key := c.manager().ContextKey(string(id))
 		if err := c.Disconnect(key); err != nil {
 			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "context", key, "error", err)
 		}

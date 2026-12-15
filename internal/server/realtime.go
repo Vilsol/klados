@@ -55,14 +55,14 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	settings := cfg.RealtimeSettings()
 	// config.json keeps per-cluster loading settings by context id; views
 	// still name contexts by their transitional key, so each override is
-	// under both until views key by id (identity task 5). A key that is not a
-	// loaded context's id stays as it is and never shadows an id's override.
-	// Which context a name means changes with kubeconfig loads, so every load
-	// refreshes the plans (below).
+	// under both until views key by id (identity task 5), when that key leads
+	// back to the id's state (StateKey): a held name keys its own override,
+	// which an id's never shadows. Which context a name means changes with
+	// kubeconfig loads, so every load refreshes the plans (below).
 	loading := func() config.LoadingSettings {
 		s := cfg.LoadingSettings()
 		for id, l := range maps.Clone(s.Clusters) {
-			if key := mgr.ContextKey(id); key != id {
+			if key := mgr.ContextKey(id); key != id && mgr.StateKey(key) == id {
 				s.Clusters[key] = l
 			}
 		}

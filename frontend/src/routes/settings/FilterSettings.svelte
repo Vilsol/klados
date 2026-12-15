@@ -8,6 +8,8 @@
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {SavedFilter} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {serverMessage} from "$lib/utils/errors";
 
   type FilterScope = "global" | "cluster";
 
@@ -127,7 +129,9 @@
         existing.push(filter);
       }
       clusterFiltersByGVR = {...clusterFiltersByGVR, [gvr]: existing};
-      await SetClusterSavedFilters(activeContext, gvr, existing);
+      if (!(await saveClusterFilters(activeContext, gvr, existing))) {
+        return;
+      }
     } else {
       const existing = [...(filtersByGVR[gvr] ?? [])];
       if (editingIndex >= 0) {
@@ -141,6 +145,18 @@
     closeModal();
   }
 
+  /** Saves a cluster's filters; on failure says so and shows what is stored. */
+  async function saveClusterFilters(context: string, gvr: string, filters: SavedFilter[]): Promise<boolean> {
+    try {
+      await SetClusterSavedFilters(context, gvr, filters);
+      return true;
+    } catch (e) {
+      notificationStore.error("Failed to save the cluster's filters", serverMessage(e));
+      await loadClusterFilters();
+      return false;
+    }
+  }
+
   async function deleteFilter(gvr: string, index: number, scope: FilterScope = "global") {
     if (scope === "cluster" && activeContext) {
       const existing = [...(clusterFiltersByGVR[gvr] ?? [])];
@@ -151,7 +167,7 @@
       } else {
         clusterFiltersByGVR = {...clusterFiltersByGVR, [gvr]: existing};
       }
-      await SetClusterSavedFilters(activeContext, gvr, existing);
+      await saveClusterFilters(activeContext, gvr, existing);
     } else {
       const existing = [...(filtersByGVR[gvr] ?? [])];
       existing.splice(index, 1);

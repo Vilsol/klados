@@ -50,7 +50,10 @@ func canonicalSource(p string) string {
 // API server URL the context resolved to, User the name of its user entry
 // (not its credentials). Retired marks a context removed from a file that
 // still loads, or from a path the user removed: never re-homed, remembered
-// only to keep its id reserved while state is stored under it.
+// only to keep its id reserved while state is stored under it. Emptied marks
+// a context kept while its file loads without any of its remembered
+// contexts: if the file then goes away, the context was deleted, not moved,
+// and is retired.
 type KnownContext struct {
 	ID      ContextID `json:"id"`
 	Source  string    `json:"source"`
@@ -58,6 +61,7 @@ type KnownContext struct {
 	Server  string    `json:"server,omitempty"`
 	User    string    `json:"user,omitempty"`
 	Retired bool      `json:"retired,omitempty"`
+	Emptied bool      `json:"emptied,omitempty"`
 }
 
 // ContextMemory persists KnownContexts between runs. StoredIDs lists the ids
@@ -161,9 +165,12 @@ func assignContextIDs(in []idInput, loaded, broken map[string]bool, known []Know
 		switch {
 		case claimed[sourceName{k.Source, k.Name}] || taken[k.ID]:
 		case held[k.Source]:
+			if loaded[k.Source] {
+				k.Emptied = true
+			}
 			kept = append(kept, k)
 			taken[k.ID] = true
-		case k.Retired || loaded[k.Source]:
+		case k.Retired || k.Emptied || loaded[k.Source]:
 			if hasState(k.ID) {
 				k.Retired = true
 				kept = append(kept, k)

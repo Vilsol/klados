@@ -91,10 +91,8 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	testza.AssertNoError(t, err)
 	sess := sessiontest.Load(t)
 	mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
-	mgr.SetContextMemory(configMemory{cfg: cfg, sess: sess})
-	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{other}))
-	migrateContextState(ctx, mgr, cfg, sess)
-	mgr.OnLoad(func() { attachLegacyState(ctx, mgr, cfg, sess, false) })
+	app := &AppService{clusterMgr: mgr, config: cfg, session: sess, ctx: ctx}
+	app.wireContextState([]string{other})
 
 	for p, data := range map[string][]byte{cfgPath: cfgData, sessPath: sessData} {
 		bak, err := os.ReadFile(p + ".bak")
@@ -125,7 +123,6 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	})
 
 	// The frontend still knows contexts by name.
-	app := &AppService{clusterMgr: mgr, config: cfg, session: sess}
 	configSvc := NewConfigService(ctx, cfg)
 	configSvc.SetAppService(app)
 	snap, err := configSvc.GetConfig()
@@ -211,10 +208,8 @@ func TestMigrateContextState_SecondStartIsNoOp(t *testing.T) {
 		testza.AssertNoError(t, err)
 		sess, err := session.Load()
 		testza.AssertNoError(t, err)
-		mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
-		mgr.SetContextMemory(configMemory{cfg: cfg, sess: sess})
-		testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
-		migrateContextState(ctx, mgr, cfg, sess)
+		app := &AppService{clusterMgr: cluster.NewManager(func(string, any) {}, cfg, ctx), config: cfg, session: sess, ctx: ctx}
+		app.wireContextState(nil)
 	}
 	start()
 	first := map[string][]byte{}
@@ -258,116 +253,258 @@ func startApp(t *testing.T) (*AppService, *ClusterService) {
 	sess := sessiontest.Load(t)
 	mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
 	t.Cleanup(func() { _ = mgr.DisconnectAll() })
-	mgr.SetContextMemory(configMemory{cfg: cfg, sess: sess})
 	var paths []string
 	cfg.Read(func(c *config.Config) { paths = slices.Clone(c.KubeconfigPaths) })
-	testza.AssertNoError(t, mgr.LoadKubeconfigs(paths))
-	migrateContextState(ctx, mgr, cfg, sess)
-	mgr.OnLoad(func() { attachLegacyState(ctx, mgr, cfg, sess, false) })
 	app := &AppService{clusterMgr: mgr, config: cfg, session: sess, ctx: ctx}
+	app.wireContextState(paths)
 	return app, &ClusterService{appService: app, session: sess, ctx: ctx}
 }
 
-// The state of the B1 review finding: two listed files define prod, the
-// first (a.yaml, whose prod the state belonged to) is missing at the first
-// start of this version.
-func heldMigrationState(t *testing.T) (a, b string) {
+// heldState writes the state of the B1 review finding: an old config and
+// session that keep prod's state by name, and kubeconfigPaths in the order
+// given ("missing" is a listed file that does not exist yet). It returns the
+// directory the files are in.
+func heldState(t *testing.T, paths ...string) string {
 	t.Helper()
 	dir := t.TempDir()
-	unrelated := writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated"))
-	t.Setenv("KUBECONFIG", unrelated)
-	a = filepath.Join(dir, "a.yaml")
-	b = writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
-	writeStateFiles(t,
-		`{"kubeconfigPaths":["`+a+`","`+b+`"],"startupBehavior":"specific","startupCluster":"prod","clusters":{"prod":{"displayName":"A cluster","readOnly":true}},"portForwards":{"prod":[{"id":"pf-a","namespace":"db","resource":"svc","targetKind":"Service","targetName":"postgres","localPort":5432,"remotePort":5432,"enabled":true}]}}`,
-		`{"connectedClusters":["prod"],"lastActiveContext":"prod","activeNamespaces":{"prod":"payments"}}`)
-	return a, b
-}
-
-// While a listed file did not load, nothing stored by name is given to a
-// context: the issues report says why, and nothing connects.
-func assertHeld(t *testing.T, app *AppService, svc *ClusterService, missing string) {
-	t.Helper()
-	app.config.Read(func(c *config.Config) {
-		testza.AssertLen(t, c.Clusters, 0)
-		testza.AssertLen(t, c.PortForwards, 0)
-		testza.AssertEqual(t, "", c.StartupCluster)
-	})
-	app.session.Read(func(s *session.Session) {
-		testza.AssertLen(t, s.ConnectedClusters, 0)
-		testza.AssertEqual(t, "", s.LastActiveContext, "nothing to reconnect at start")
-	})
-	testza.AssertEqual(t, []string{"prod"}, app.config.PendingLegacyNames())
-	issues := svc.ListKubeconfigIssues()
-	i := slices.IndexFunc(issues.Errors, func(e cluster.SourceError) bool { return e.Path == missing })
-	testza.AssertTrue(t, i >= 0, issues)
-	testza.AssertContains(t, issues.Errors[i].Error, heldSettingsNote)
-}
-
-// The file comes back: the state moves to its prod, the context the name
-// meant before ids, as the migration would have moved it, and nothing of it
-// connects or forwards on its own.
-func TestMigrateContextState_ListedFileMissingAtFirstStart(t *testing.T) {
-	a, b := heldMigrationState(t)
-	app, svc := startApp(t)
-	mgr := app.clusterMgr
-	assertHeld(t, app, svc, a)
-
-	writeFile(t, filepath.Dir(a), "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "prod"))
-	mgr.ReloadKubeconfigs([]string{a, b})
-	aID, bID := idFrom(t, mgr, "prod", a), idFrom(t, mgr, "prod", b)
-	app.config.Read(func(c *config.Config) {
-		testza.AssertNil(t, c.Clusters[bID], "A's settings must not stick to B's cluster")
-		testza.AssertNil(t, c.PortForwards[bID], "A's port-forward must not be restored against B")
-		testza.AssertEqual(t, "A cluster", *c.Clusters[aID].DisplayName)
-		testza.AssertTrue(t, c.Clusters[aID].ReadOnly != nil && *c.Clusters[aID].ReadOnly)
-		testza.AssertEqual(t, "pf-a", c.PortForwards[aID][0].ID)
-		testza.AssertFalse(t, c.PortForwards[aID][0].Enabled, "attached forwards are disabled")
-		testza.AssertEqual(t, "", c.StartupCluster, "a held startup cluster never attaches")
-	})
-	app.session.Read(func(s *session.Session) {
-		testza.AssertEqual(t, "payments", s.ActiveNamespaces[aID])
-		testza.AssertLen(t, s.ConnectedClusters, 0)
-		testza.AssertEqual(t, "", s.LastActiveContext)
-	})
-	testza.AssertLen(t, app.config.LegacyNames(), 0)
-	testza.AssertLen(t, app.session.LegacyNames(), 0)
-	for _, e := range svc.ListKubeconfigIssues().Errors {
-		testza.AssertFalse(t, strings.Contains(e.Error, heldSettingsNote))
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	var listed []string
+	for _, p := range paths {
+		listed = append(listed, `"`+filepath.Join(dir, p)+`"`)
 	}
+	writeStateFiles(t,
+		`{"kubeconfigPaths":[`+strings.Join(listed, ",")+`],"startupBehavior":"specific","startupCluster":"prod","clusters":{"prod":{"displayName":"A cluster","readOnly":true}},"portForwards":{"prod":[{"id":"pf-a","namespace":"db","resource":"svc","targetKind":"Service","targetName":"postgres","localPort":5432,"remotePort":5432,"enabled":true}]}}`,
+		`{"connectedClusters":["prod"],"lastActiveContext":"prod","activeNamespaces":{"prod":"payments"}}`)
+	return dir
 }
 
-// The user removes the stale path instead: the name now means the only
-// context left, and the state attaches to it, as the version before ids
-// showed it while the file was missing.
-func TestMigrateContextState_StalePathRemoved(t *testing.T) {
-	a, b := heldMigrationState(t)
-	app, svc := startApp(t)
-	assertHeld(t, app, svc, a)
+func prodFile(t *testing.T, dir, name, server string) string {
+	t.Helper()
+	return writeFile(t, dir, name, multiContextKubeconfig(server, "prod"))
+}
 
-	_, err := svc.RemoveKubeconfigPath(a)
+// assertInEffectByName checks that prod's state, held by name, is what every
+// reader sees for the context prod resolves to: the backend's read-only
+// guard (bulk, plugins and the volume browser read it through stateKey),
+// the port-forward key, and what the frontend reads.
+func assertInEffectByName(t *testing.T, app *AppService, svc *ClusterService) {
+	t.Helper()
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
+	id, _ := app.clusterMgr.Resolve("prod")
+	testza.AssertEqual(t, "prod", app.clusterMgr.StateKey(string(id)), "by id too")
+	testza.AssertTrue(t, app.config.ResolveForCluster(app.stateKey("prod")).ReadOnly, "the read-only guard holds during the hold")
+	configSvc := NewConfigService(app.ctx, app.config)
+	configSvc.SetAppService(app)
+	testza.AssertTrue(t, configSvc.GetResolvedPrefs("prod").ReadOnly)
+	snap, err := configSvc.GetConfig()
 	testza.AssertNoError(t, err)
-	bID := idFrom(t, app.clusterMgr, "prod", b)
+	testza.AssertTrue(t, *snap.Clusters["prod"].ReadOnly, "the frontend sees it")
+	testza.AssertEqual(t, "prod", snap.StartupCluster)
+	testza.AssertEqual(t, "pf-a", snap.PortForwards["prod"][0].ID)
+	sessSnap, err := app.GetSession()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "prod", sessSnap.LastActiveContext)
+	testza.AssertEqual(t, []string{"prod"}, sessSnap.ConnectedClusters)
+	testza.AssertEqual(t, "payments", svc.GetActiveNamespace("prod"))
+}
+
+// assertMoved checks that prod's state moved to id by the migration's rule:
+// the startup cluster, connection and last active context included.
+func assertMoved(t *testing.T, app *AppService, id string) {
+	t.Helper()
+	testza.AssertLen(t, app.heldNames(), 0)
+	testza.AssertLen(t, app.config.HeldNames(), 0)
+	testza.AssertLen(t, app.session.HeldNames(), 0)
 	app.config.Read(func(c *config.Config) {
-		testza.AssertEqual(t, "A cluster", *c.Clusters[bID].DisplayName)
-		testza.AssertFalse(t, c.PortForwards[bID][0].Enabled)
+		testza.AssertEqual(t, "A cluster", *c.Clusters[id].DisplayName)
+		testza.AssertTrue(t, *c.Clusters[id].ReadOnly)
+		testza.AssertTrue(t, c.PortForwards[id][0].Enabled, "moved, not attached: as the migration moves it")
+		testza.AssertEqual(t, id, c.StartupCluster)
+		testza.AssertNil(t, c.Clusters["prod"])
 	})
-	testza.AssertLen(t, app.config.LegacyNames(), 0)
+	app.session.Read(func(s *session.Session) {
+		testza.AssertEqual(t, id, s.LastActiveContext)
+		testza.AssertEqual(t, []string{id}, s.ConnectedClusters)
+		testza.AssertEqual(t, "payments", s.ActiveNamespaces[id])
+	})
+}
+
+func noteFor(svc *ClusterService, path string) string {
+	for _, e := range svc.ListKubeconfigIssues().Errors {
+		if e.Path == path && e.Context == "" {
+			return e.Error
+		}
+	}
+	return ""
+}
+
+// A listed file that did not load after the first file defining a name
+// cannot have owned it: the name migrates at once.
+func TestHold_FailedSourceAfterTheDefiner(t *testing.T) {
+	dir := heldState(t, "b.yaml", "a.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", b))
+	testza.AssertFalse(t, strings.Contains(noteFor(svc, filepath.Join(dir, "a.yaml")), "may define"))
+}
+
+// One before it may have: prod's state stays under the name, in effect for
+// the context prod means now, until a.yaml loads; an edit made meanwhile is
+// part of what moves.
+func TestHold_FailedSourceBeforeTheDefiner(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	a := filepath.Join(dir, "a.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	assertInEffectByName(t, app, svc)
+	note := noteFor(svc, a)
+	testza.AssertContains(t, note, "It may define prod")
+	testza.AssertContains(t, note, "remove it from the kubeconfig list")
+
+	configSvc := NewConfigService(app.ctx, app.config)
+	configSvc.SetAppService(app)
+	// An entry under the context's id (written by id) never shadows the
+	// held one for the frontend.
+	bID := idFrom(t, app.clusterMgr, "prod", b)
+	testza.AssertNoError(t, app.config.Update(func(c *config.Config) { c.Clusters[bID] = &config.ClusterPrefs{DisplayName: new("by id")} }))
+	snap, err := configSvc.GetConfig()
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, *snap.Clusters["prod"].ReadOnly)
+	testza.AssertNoError(t, app.config.Update(func(c *config.Config) { delete(c.Clusters, bID) }))
+	accent := "#ff0000"
+	testza.AssertNoError(t, configSvc.UpdateClusterSettings("prod", config.ClusterSettingsPatch{AccentColor: config.Optional[string]{Set: true, Value: &accent}}))
+	testza.AssertNoError(t, svc.SwitchNamespace("prod", "orders"))
+
+	prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
+	aID := idFrom(t, app.clusterMgr, "prod", a)
+	app.session.Update(func(s *session.Session) { s.ActiveNamespaces[aID] = "payments" })
+	assertMoved(t, app, aID)
+	app.config.Read(func(c *config.Config) {
+		testza.AssertEqual(t, accent, *c.Clusters[aID].AccentColor, "the edit made during the hold moved with it")
+		testza.AssertNil(t, c.Clusters[idFrom(t, app.clusterMgr, "prod", b)])
+	})
+	testza.AssertEqual(t, "", noteFor(svc, a))
+}
+
+// Each held name ends its hold when nothing before its own definer fails.
+func TestHold_TwoNamesEndAtDifferentTimes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	x, y := filepath.Join(dir, "x.yaml"), filepath.Join(dir, "y.yaml")
+	b := writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
+	c := writeFile(t, dir, "c.yaml", multiContextKubeconfig("https://c.invalid:6443", "dev"))
+	paths := []string{x, b, y, c}
+	writeStateFiles(t, `{"kubeconfigPaths":["`+strings.Join(paths, `","`)+`"],"clusters":{"prod":{"displayName":"P"},"dev":{"displayName":"D"}}}`, `{}`)
+	app, _ := startApp(t)
+	testza.AssertEqual(t, []string{"dev", "prod"}, app.heldNames())
+
+	writeFile(t, dir, "x.yaml", multiContextKubeconfig("https://x.invalid:6443", "other"))
+	app.clusterMgr.ReloadKubeconfigs(paths)
+	testza.AssertEqual(t, []string{"dev"}, app.heldNames())
+	app.config.Read(func(cf *config.Config) {
+		testza.AssertEqual(t, "P", *cf.Clusters[idFrom(t, app.clusterMgr, "prod", b)].DisplayName)
+	})
+
+	writeFile(t, dir, "y.yaml", multiContextKubeconfig("https://y.invalid:6443", "another"))
+	app.clusterMgr.ReloadKubeconfigs(paths)
+	testza.AssertLen(t, app.heldNames(), 0)
+	app.config.Read(func(cf *config.Config) {
+		testza.AssertEqual(t, "D", *cf.Clusters[idFrom(t, app.clusterMgr, "dev", c)].DisplayName)
+	})
+}
+
+// A hold that outlives restarts stays in effect, is never migrated twice,
+// and keeps what was edited during it.
+func TestHold_PermanentAcrossRestarts(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	testza.AssertNoError(t, svc.SwitchNamespace("prod", "orders"))
+	testza.AssertNoError(t, app.session.Close())
+
+	app, svc = startApp(t)
+	testza.AssertLen(t, app.config.PendingContextKeys(), 0)
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
+	testza.AssertTrue(t, app.config.ResolveForCluster(app.stateKey("prod")).ReadOnly)
+	testza.AssertEqual(t, "orders", svc.GetActiveNamespace("prod"))
+	_, err := os.Stat(filepath.Join(xdg.ConfigHome, "klados", "config.json.bak.2"))
+	testza.AssertTrue(t, os.IsNotExist(err), "nothing was migrated again")
+}
+
+// Removing the path that held the name ends the hold.
+func TestHold_EndedByPathRemoval(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	_, err := svc.RemoveKubeconfigPath(filepath.Join(dir, "a.yaml"))
+	testza.AssertNoError(t, err)
+	assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", b))
 	testza.AssertLen(t, svc.ListKubeconfigIssues().Errors, 0)
 }
 
-// A missing $KUBECONFIG entry holds state back like a missing added path,
-// and the issues report lists it although kubectl ignores it.
-func TestMigrateContextState_MissingKubeconfigEnvEntry(t *testing.T) {
-	dir := t.TempDir()
-	b := writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
-	missing := filepath.Join(dir, "missing.yaml")
-	t.Setenv("KUBECONFIG", missing+string(os.PathListSeparator)+b)
-	writeStateFiles(t, `{"clusters":{"prod":{"displayName":"P"}}}`, `{}`)
+// A listed file that loads empty (read in the middle of a rewrite) holds
+// like a missing one (review N1).
+func TestHold_EmptyFirstFile(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	a := writeFile(t, dir, "a.yaml", "")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 	app, svc := startApp(t)
-	testza.AssertEqual(t, []string{"prod"}, app.config.LegacyNames())
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
+	testza.AssertContains(t, noteFor(svc, a), "the file is empty")
+
+	prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
+	assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+}
+
+// A missing $KUBECONFIG entry, which kubectl ignores, is reported only while
+// it holds something back, with how to end it.
+func TestHold_MissingKubeconfigEnvEntry(t *testing.T) {
+	dir := t.TempDir()
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	missing := filepath.Join(dir, "missing.yaml")
+	writeStateFiles(t, `{"clusters":{"prod":{"displayName":"P"}}}`, `{}`)
+	t.Setenv("KUBECONFIG", b+string(os.PathListSeparator)+missing)
+	_, svc := startApp(t)
+	testza.AssertLen(t, svc.ListKubeconfigIssues().Errors, 0, "it comes after prod: nothing held, nothing reported")
+
+	writeStateFiles(t, `{"clusters":{"prod":{"displayName":"P"}}}`, `{}`)
+	t.Setenv("KUBECONFIG", missing+string(os.PathListSeparator)+b)
+	app, svc := startApp(t)
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
 	issues := svc.ListKubeconfigIssues()
-	testza.AssertEqual(t, []cluster.SourceError{{Path: missing, Error: "file not found. " + heldSettingsNote}}, issues.Errors)
+	testza.AssertLen(t, issues.Errors, 1)
+	testza.AssertEqual(t, missing, issues.Errors[0].Path)
+	testza.AssertContains(t, issues.Errors[0].Error, "file not found. It may define prod")
+	testza.AssertContains(t, issues.Errors[0].Error, "remove it from $KUBECONFIG and restart klados")
+}
+
+// A held name that no file defines when its hold ends becomes legacy state,
+// which then follows decision 4: never attached on ambiguity (review N3).
+func TestHold_EndsUnknownThenFollowsDecision4(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	a := filepath.Join(dir, "a.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "other"))
+	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames(), "a.yaml may still define it")
+	testza.AssertNoError(t, svc.SwitchNamespace("prod", "kept"), "a held name takes writes while no context has it")
+
+	_, err := svc.RemoveKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, app.heldNames(), 0)
+	testza.AssertEqual(t, []string{"prod"}, app.config.LegacyNames())
+
+	c := prodFile(t, dir, "c.yaml", "https://c.invalid:6443")
+	d := prodFile(t, dir, "d.yaml", "https://d.invalid:6443")
+	app.clusterMgr.ReloadKubeconfigs([]string{b, c, d})
+	testza.AssertEqual(t, []string{"prod"}, app.config.LegacyNames(), "two contexts named prod: nothing attaches")
+	app.config.Read(func(cf *config.Config) {
+		testza.AssertNil(t, cf.Clusters[idFrom(t, app.clusterMgr, "prod", c)])
+		testza.AssertEqual(t, "", cf.StartupCluster)
+	})
 }
 
 // A downgrade to a build from before ids, edits there, then this build again:
@@ -450,7 +587,6 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 		"SetClusterPrefs":        func(ref string) error { return configSvc.SetClusterPrefs(ref, &config.ClusterPrefs{}) },
 		"UpdateClusterSettings":  func(ref string) error { return configSvc.UpdateClusterSettings(ref, config.ClusterSettingsPatch{}) },
 		"SetClusterSavedFilters": func(ref string) error { return configSvc.SetClusterSavedFilters(ref, "core.v1.pods", nil) },
-		"SetStartupBehavior":     func(ref string) error { return configSvc.SetStartupBehavior("specific", ref) },
 		"SetPrometheusEndpoint":  func(ref string) error { return metricsSvc.SetPrometheusEndpoint(ref, "http://p.invalid") },
 	}
 	for name, write := range writes {
@@ -460,7 +596,6 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 	app.config.Read(func(c *config.Config) {
 		testza.AssertNil(t, c.Clusters["not-loaded"])
 		testza.AssertNil(t, c.Metrics["not-loaded"])
-		testza.AssertEqual(t, "", c.StartupCluster)
 	})
 	app.session.Read(func(s *session.Session) {
 		_, ok := s.ActiveNamespaces["not-loaded"]
@@ -503,4 +638,58 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 	testza.AssertEqual(t, "https://b.invalid:6443", conn.Config.Host)
 	_, err = app.clusterMgr.GetConnection(idFrom(t, app.clusterMgr, "prod", a))
 	testza.AssertNotNil(t, err, "a.yaml's prod, which the name now means, was never connected")
+}
+
+// The startup cluster is a free-text field the settings page saves on every
+// keystroke: a value that names no loaded context is stored as typed, never
+// refused; a loaded context's name is stored as its key and read back as
+// the name (review N4).
+func TestSetStartupBehavior_FreeText(t *testing.T) {
+	dir := t.TempDir()
+	work := writeFile(t, dir, "work.yaml", multiContextKubeconfig("https://work.invalid:6443", "prod"))
+	t.Setenv("KUBECONFIG", work)
+	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1}`)
+	app, _ := startApp(t)
+	configSvc := NewConfigService(app.ctx, app.config)
+	configSvc.SetAppService(app)
+
+	for _, typed := range []string{"p", "pr", "pro"} {
+		testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", typed))
+		snap, err := configSvc.GetConfig()
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, typed, snap.StartupCluster)
+	}
+	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", "prod"))
+	app.config.Read(func(c *config.Config) {
+		testza.AssertEqual(t, idFrom(t, app.clusterMgr, "prod", work), c.StartupCluster)
+	})
+	snap, err := configSvc.GetConfig()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "prod", snap.StartupCluster)
+	testza.AssertNoError(t, configSvc.SetStartupBehavior("chooser", ""))
+	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "", c.StartupCluster) })
+}
+
+// Legacy state waits while a failed file comes before the one context of its
+// name: that file may define the name too.
+func TestLegacyAttach_WaitsForAnEarlierFailedFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	a := filepath.Join(dir, "a.yaml")
+	writeStateFiles(t, `{"kubeconfigPaths":["`+a+`"],"clusters":{"gone":{"displayName":"G"}}}`, `{}`)
+	app, svc := startApp(t)
+	testza.AssertEqual(t, []string{"gone"}, app.config.LegacyNames())
+
+	c := writeFile(t, dir, "c.yaml", multiContextKubeconfig("https://c.invalid:6443", "gone"))
+	_, err := svc.AddKubeconfigPath(c)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"gone"}, app.config.LegacyNames(), "a.yaml comes before c.yaml")
+	testza.AssertContains(t, noteFor(svc, a), "Settings saved for gone are not attached")
+
+	_, err = svc.RemoveKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, app.config.LegacyNames(), 0)
+	app.config.Read(func(cf *config.Config) {
+		testza.AssertEqual(t, "G", *cf.Clusters[idFrom(t, app.clusterMgr, "gone", c)].DisplayName)
+	})
 }
