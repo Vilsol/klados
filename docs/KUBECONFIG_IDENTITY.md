@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 and 2 are built (2026-12-15); "Contract as built" below is what tasks 3 to 9 build against. Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15); "Contract as built" below is what tasks 4 to 9 build against. Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -40,8 +40,8 @@ identity that includes the source.
 | Area | Keys | Files |
 |---|---|---|
 | Cluster manager | **by id since task 1** (names still resolve, see "Contract as built"): connections, discovery, permissions, health | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
-| Config (`config.json`) | `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go` |
-| Session (`session.json`) | `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go` |
+| Config (`config.json`) | **by id since task 3** (the frontend still reads and writes by name through a translation, see "Config and session (task 3)"): `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go`, `migrate.go` |
+| Session (`session.json`) | **by id since task 3**, as config: `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go`, `migrate.go` |
 | Event topics | `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…` | `internal/cluster`, `internal/portforward`, frontend stores |
 | RPCs | every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/*_handler.go` |
 | Realtime engine | `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
@@ -118,7 +118,7 @@ calls for one release.
 |---|---|---|---|
 | 1 | **Done.** Context ids in the manager: ids on entries, lookup by id, shadowed contexts become normal entries, `KubeContext.id`, display label on collision, re-homing | `internal/cluster/context_id.go` (new), `kubeconfig_sources.go`, `manager.go`, `kubeconfig_watch.go`, `realtime.go`, `crd_watch.go` | 4 |
 | 2 | **Done.** Stable import file names; `supersedes` keeps the replaced import's file | `internal/services/cluster.go` | 1 |
-| 3 | Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files; persist the id memory (`knownContexts`); switch every config and session read to ids | `internal/config/`, `internal/session/`, the readers listed under task 3 below | 5 |
+| 3 | **Done.** Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files; persist the id memory (`knownContexts`); switch every config and session read to ids | `internal/config/`, `internal/session/`, `internal/statefile/`, the readers listed under task 3 below | 5 |
 | 4 | Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
 | 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
 | 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
@@ -127,8 +127,7 @@ calls for one release.
 | 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
 | | **Total** | | **30** |
 
-Tasks 1 and 2 are done; 3 comes next (4 depends on its config keys, see
-below); 4 to 8 can run in parallel; 9 last. The list pipeline that stage D
+Tasks 1 to 3 are done; 4 to 8 can run in parallel; 9 last. The list pipeline that stage D
 removed (`internal/watcher`, the frontend `ResourceStore`, client-side CEL)
 is gone and needs no work here; per-file resolution, the kubeconfig issues
 badge and split-kubeconfig borrowing are built and stay.
@@ -242,17 +241,17 @@ func (m *Manager) ForgetSource(path string)
 Every loaded context is remembered (not only re-homed ones: an orphan has to
 be known from the run before), plus the orphans and the entries of broken
 files. A load that changes the list calls `SaveKnownContexts`. Without a
-memory set, re-homing works within one process only, which is the state until
-task 3.
+memory set (tests), re-homing works within one process only.
 
 It persists in **`config.json` as `knownContexts`**, an array of exactly the
 JSON above. Ids are only meaningful together with the settings keyed by them,
 which live in `config.json`; kept together, a copied or restored
 `config.json` re-homes onto the new machine's files by name, server and user.
 `internal/config` cannot import `internal/cluster` (the dependency runs the
-other way), so task 3 declares its own struct with the same JSON and an
-adapter implementing `cluster.ContextMemory` (`SaveKnownContexts` through
-`Config.Update`), set in `AppService.Startup` before `LoadKubeconfigs`.
+other way), so it declares `config.KnownContext` with the same JSON;
+`services.configMemory` (`internal/services/contextkeys.go`) adapts it to
+`cluster.ContextMemory` (`SaveKnownContexts` through `Config.Update`), set in
+`AppService.Startup` before `LoadKubeconfigs` (task 3).
 
 ### Imports (task 2)
 
@@ -306,10 +305,10 @@ version, for each name stored in `config.json` or `session.json`, call
 the context that owned the state before (the visible one under the old
 rule), so the state moves to that id. `NameUnknown` keeps the state as legacy
 state; on later loads it is attached only when `ResolveName` says
-`NameUnique` (decision 4), never on `NameAmbiguous`. There is no load hook
-yet: add `Manager.OnLoad(func())` in `internal/cluster` if the legacy
-attachment needs one (the watcher reload and the three ClusterService
-mutations all go through `ReloadKubeconfigs`).
+`NameUnique` (decision 4), never on `NameAmbiguous`. Built as described in
+"Config and session (task 3)"; later loads reach it through
+`Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs` (the
+first, the watcher reload and the three ClusterService mutations).
 
 ### What callers receive
 
@@ -355,6 +354,155 @@ the name resolves to it, else its id. It is fixed on the `Connection` when it
 connects. A connection whose name comes to resolve to another context (the
 load order changed) is disconnected by the reload, as before ids.
 
+### Config and session (task 3)
+
+Code: `internal/config/migrate.go`, `internal/session/migrate.go`,
+`internal/statefile/` (ordered JSON objects, `KeepUnknown`, `Backup`),
+`internal/services/contextkeys.go` (migration wiring and the transitional
+translation). Tests: `internal/config/migrate_test.go` and
+`internal/session/migrate_test.go` over the old-format fixtures in their
+`testdata/`, `internal/services/contextkeys_test.go` (a real Manager over
+fixture kubeconfigs), `internal/statefile/statefile_test.go`, and
+`e2e/migration_test.go`, a `klados serve --fake-cluster` binary over old files
+(`mise run e2e:migration`, not in ci).
+
+**Formats.** Both files carry `schemaVersion` (`config.CurrentSchemaVersion`,
+`session.CurrentSchemaVersion`, both 1); a file without one is version 0, the
+format of `pre-one-pipeline` and `main`. Version 1 keys `clusters`,
+`metrics`, `portForwards`, `startupCluster` (config) and
+`connectedClusters`, `lastActiveContext`, `activeNamespaces`,
+`openTabs[].clusterContext` (session) by context id. `config.json` also holds
+`knownContexts` (the id memory, JSON as above). State kept under a name no
+loaded context had is in `legacyContexts`, by that name, each value exactly as
+it was stored:
+
+```json
+"legacyContexts": {"old-name": {"cluster": {...}, "metrics": {...}, "portForwards": [...], "startupCluster": true}}   // config.json
+"legacyContexts": {"old-name": {"connected": true, "lastActive": true, "activeNamespace": "ns", "openTabs": [{...}]}}  // session.json
+```
+
+**When.** `AppService.Startup`: `SetContextMemory(configMemory)`, the first
+`LoadKubeconfigs`, then `migrateContextState`, then `Manager.OnLoad` registers
+the legacy attachment for later loads; the startup reconnect reads
+`lastActiveContext` after the migration (an id; it connects by the id's
+transitional key, as the frontend would). Each file migrates on its own:
+`PendingContextKeys` lists the names a version-0 file stores; every one is
+resolved before either file changes (outside their locks):
+
+- a key that is already the id of a loaded context stays (a file an older
+  version wrote after a downgrade has both);
+- `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load order) move
+  to the returned id; `NameUnknown` becomes legacy state. The in-cluster
+  context resolves only where it is available; elsewhere its state is legacy.
+- When the id already has an entry in the same map (the downgrade case), that
+  entry stays and the name's becomes legacy: nothing is overwritten.
+- An open tab of a legacy name leaves `openTabs` for
+  `legacyContexts.<name>.openTabs`; `activeTab` follows the tab it pointed at,
+  or keeps its place (clamped) when that tab left. Tabs without a context stay.
+- The keys move in the JSON itself (`statefile.Object`, members keep their
+  order), so the migration never drops a member the structs do not know.
+
+**Legacy attachment** (decision 4), at startup after the migration and after
+every later load: a legacy name attaches only while `ResolveName` says
+`NameUnique`. Map entries (`clusters`, `metrics`, `portForwards`,
+`activeNamespaces`) attach only where the id has no entry, else they stay
+legacy; `connected` appends the id; `startupCluster` and `lastActive` attach
+only while the target is empty, else they are dropped as superseded (the user
+chose another since). Tabs attach only at startup: a running frontend saves
+its own tab list over the session, so on a reload they wait for the next
+start. A pass that attaches nothing writes nothing.
+
+**Backups and failures.**
+
+- Before this process first rewrites a version-0 file, by the migration or by
+  any earlier save (the id memory is saved by the first load, before the
+  migration), the file as it is on disk is copied to `<file>.bak`, mode 0600.
+  An existing backup is never overwritten: one with the same content is
+  reused (a crash after the backup), one with other content (an earlier
+  upgrade) leaves the copy to `<file>.bak.2`, `.3`, ...
+- If the backup cannot be written (read-only directory, full disk), nothing
+  is written to that file for the rest of the run: the process runs on the
+  migrated state in memory, every config save returns an error naming the
+  backup failure to its caller (an RPC error), session saves are skipped (the
+  failure is logged once), and the next start tries again. The file is
+  untouched.
+- Writes are atomic (`statefile.Write`: temporary file in the same directory,
+  sync, rename). A crash before the rename leaves the old file, which the next
+  start migrates again; a crash between the two files leaves config at 1 and
+  session at 0, and the next start migrates only the session. A second start
+  over migrated files changes nothing.
+- A file with a `schemaVersion` newer than this binary knows is loaded as far
+  as this version understands it, never migrated, never attached to, never
+  written: config saves return an error ("newer than this klados reads"),
+  session saves are skipped (a warning at load says why), the id memory is
+  not saved. Downgrading is
+  therefore safe for the newer file; this version just cannot keep settings
+  changes.
+- Corrupt JSON and an empty file: set aside as `<file>.corrupt-<time>`, as
+  before, and the run starts from defaults at the current version. A missing
+  file: defaults at the current version, written at the first save. Neither
+  needs a backup.
+- Every save keeps the members of the file this version does not declare
+  (`statefile.KeepUnknown`, at any depth of objects and maps; an array element
+  keeps them while what this version knows of it is unchanged, since a
+  reordered array may hold another element at that index). Map keys this
+  version deleted stay deleted. The retired settings `experimental` and
+  `contextualAutocomplete` are still dropped on save, on purpose
+  (`config.retiredFields`).
+- Logs: one info line per migrated file (`config migrated to context ids`,
+  `session migrated to context ids`, with `moved`, `legacy` counts and
+  whether it was saved), one per backup, one per attachment with the names
+  attached. Nothing else of the files is logged.
+
+**Downgrade.** A build from before task 3 reading migrated files: it does not
+know `schemaVersion`, `knownContexts` or `legacyContexts` and looks state up by
+name, so per-cluster settings, saved port-forwards, Prometheus URLs, the
+startup cluster, active namespaces and open tabs appear missing until it is
+upgraded again (a build from before task 1 also fails its startup reconnect,
+since the stored last context is an id; tasks 1 and 2 resolve the id and
+reconnect). Its first save drops `schemaVersion`, `knownContexts` and
+`legacyContexts` (in the downgraded run, not in `.bak`) and keeps the id-keyed
+entries. Upgrading again migrates that file again: id keys stay, names the
+older build wrote move to their ids unless the id has an entry (then they
+become legacy), and its backup goes to `.bak.2`; legacy state from the first
+upgrade is lost unless restored from `.bak`, and ids are derived again from
+paths (the same unless an id had been lengthened or re-homed). To go back for
+good, copy `config.json.bak` and `session.json.bak` over the files.
+
+**Other stored state.** Searched for anything else that embeds a context
+name: `internal/config` and `internal/session` are the only state the backend
+keeps per context. The OpenAPI schema cache is keyed by server URL,
+`webkit-renderer.json` and plugin installs hold no context, and plugin storage
+(`plugin-data/`, `plugins/<name>/`) is the plugin's own (task 7 documents that
+plugins get ids). The frontend's localStorage is task 6.
+
+**The name-keyed frontend.** Until task 6 the frontend sends and expects
+context names. Rather than a second format on disk, the files hold ids and the
+backend translates at one seam, using the Manager's transitional key:
+
+- in: `Manager.StateKey(ref)` (the id `Resolve` finds, else `ref` as it is),
+  through `AppService.stateKey`, at every service method that takes a
+  context and touches config or session state (`ConfigService`
+  per-cluster methods and `SetStartupBehavior`; `AppService.SaveUIState` tab
+  contexts and `SetLastActiveContext`; `ClusterService` `Connect`,
+  `Disconnect`, `SwitchNamespace`, `GetActiveNamespace`, `GetClusterInfo`;
+  `MetricsService`; `VolumeBrowserService`; `Bulk`; `PluginService.InvokeCommand`);
+- out: `Manager.ContextKey(id)` (the name while it resolves to that context,
+  else the id) in `keyedConfig` and `keyedSession`, which rekey the
+  `GetConfig` and `GetSession` snapshots;
+- the port-forward manager, which hooks and the frontend still drive by name,
+  stores and finds saved forwards through the same two methods (an optional
+  `stateKeys` interface of its `ConnectionProvider`);
+- `internal/server/realtime.go` gives the load plans each per-cluster loading
+  override under the id and the transitional key, since views still name
+  their context.
+
+A reference that resolves to no context passes through unchanged, as the
+Manager's own lookups do: a write for it is stored under that string (the
+frontend only offers loaded contexts; task 4 makes it `CodeNotFound`). No
+proto, handler or frontend file changed. The frontend's tabs of a legacy name
+are not shown until they attach.
+
 ### Transitional name-based entry points
 
 All in `internal/cluster` unless noted; the last task removes them:
@@ -371,49 +519,49 @@ All in `internal/cluster` unless noted; the last task removes them:
    (`internal/services/cluster.go`).
 6. `KubeconfigIssues.Shadowed`, `ShadowedContext`, and the "name also used by
    an earlier file" log in `LoadKubeconfigs`.
-7. `Manager.Activate` reads the manual Prometheus URL as
-   `config.Metrics[key]` (task 3 makes it the id with the config keys).
-8. `ClusterService.RemoveKubeconfigPath` forgets settings by name, only for
-   the contexts the names resolve to (tasks 3 and 4 make it the ids of every
-   context from the path).
+7. Done in task 3: `Manager.Activate` reads `config.Metrics[id]`.
+8. Done in task 3: `ClusterService.RemoveKubeconfigPath` forgets the state of
+   every context from the path, by id (`ListContexts` by `SourcePath`).
+9. `Manager.StateKey` and `Manager.ContextKey`, and their users:
+   `AppService.stateKey`, `contextKey`, `keyedConfig` and `keyedSession`
+   (`internal/services/contextkeys.go`) and every `stateKey` call in
+   `internal/services` (once handlers pass ids, `StateKey(id)` is `id`; drop
+   the calls and the outbound rekeying with task 6).
+10. `portforward.Manager.configKey` and `contextName` (the `stateKeys`
+    interface), until the package keys by id (task 5).
+11. The second key of each loading override in `internal/server/realtime.go`
+    (`loading`), until views key by id (task 5).
 
 ### Starting points
 
-**Task 3, config and session migration.** Add the `knownContexts` field and
-its `ContextMemory` adapter; call `SetContextMemory` in
-`AppService.Startup` (`internal/services/app.go`) before `LoadKubeconfigs`,
-and the migration after it, before the startup reconnect reads
-`LastActiveContext`. Migrate `clusters`, `metrics`, `portForwards`,
-`startupCluster` (config) and `connectedClusters`, `lastActiveContext`,
-`activeNamespaces`, `openTabs[].clusterContext` (session) with
-`ResolveName`, `schemaVersion` and `*.bak` as designed. Moving the keys
-breaks every reader that looks them up by name, so switch them in the same
-change by resolving the incoming reference with `Manager.Resolve` where the
-key is used: `internal/services/{cluster,config,metrics,volumebrowser,bulk,app}.go`,
-`internal/portforward/manager.go` (`ConnectContext` and friends read
-`PortForwards`), `internal/server/app_handler.go`, item 7 above. Keep green:
-`internal/services/kubeconfig_test.go` (its `seedContextState` seeds names;
-seed ids), `internal/server/cluster_settings_test.go`, and the browser check
-that writes `clusters[CTX]` into `config.json` (coordinate with task 8).
+**Task 3, config and session migration.** Done; see "Config and session
+(task 3)".
 
 **Task 4, services and handlers.** Resolve every incoming `context` to an id
 at the handler boundary (`internal/server/*_handler.go`) with
-`Manager.Resolve`; an unknown reference is `CodeNotFound`. Services then work
-in ids only: session `connectedClusters`, `activeNamespaces`; volume browser
-and helm caches (`HelmService.getterFor` already works by id through
-`ResolvedClient`); `GetClusterInfo` via `LookupContext`; `forgetContexts` by
-the ids of every context of the removed path (`ListContexts` by
-`SourcePath`), no longer `listedContexts`. Flip `keyHook` to pass the id:
-after that `portforward` and `helm` hooks receive ids. Plugin cluster events:
-`{"context": id, "contextName": name}`. Keep green: handler tests, and the
-frontend, which still sends names until task 6 (`Resolve` takes both).
+`Manager.Resolve`; an unknown reference is `CodeNotFound`. Config and session
+state is already by id (task 3): with ids coming in, the `stateKey` calls in
+`internal/services` become identity and can go (item 9), but `GetConfig` and
+`GetSession` must keep their outbound rekeying until task 6. Services then
+work in ids only: volume browser and helm caches (`HelmService.getterFor`
+already works by id through `ResolvedClient`); `GetClusterInfo` via
+`LookupContext` (it still matches by name). `forgetContexts` already forgets
+by id. Flip `keyHook` to pass the id: after that `portforward` and `helm`
+hooks receive ids, and `AppService.Startup`'s reconnect, which passes
+`ContextKey(last)`, can pass the id. Plugin cluster events:
+`{"context": id, "contextName": name}` (`ClusterService.forgetContexts`
+disconnects by the key so that today's payload stays a name). Keep green:
+handler tests, `internal/services/contextkeys_test.go`, and the frontend,
+which still sends names until task 6 (`Resolve` takes both).
 
 **Task 5, realtime and topics.** Resolve `SourceKey.Context` to an id where
 a session opens a view (`internal/server/realtime.go`), so stores, sources
 and view keys are per id; `RealtimeInfo` and `RealtimeConnector` already
 take either and notify under both. `derived.Update` in
 `internal/server/realtime.go` then sees ids. Port-forwards
-(`internal/portforward/manager.go`): key by id, topics `portforward:{id}:…`.
+(`internal/portforward/manager.go`): key by id, topics `portforward:{id}:…`;
+saved forwards are already stored by id, so drop `configKey`/`contextName`
+(item 10). Load plans: drop the transitional key in `loading` (item 11).
 `deps.Drain.OnChange(contextName, node)`: ids. Keep green: the
 `internal/realtime` and `internal/server/realtime_*` tests.
 
@@ -424,9 +572,14 @@ the other manager topics by id (already published). Routes `/c/<id>/…` and
 `/settings/clusters/<id>`; an old `/c/<name>/…` redirects when exactly one
 listed context has that name. Then switch `ClusterService.listedContexts` to
 `manager().ListContexts()` (one line, `internal/services/cluster.go`) so that
-same-named contexts appear. localStorage keys that embed a context name need
-the id too. Keep green: `pnpm check`, `pnpm test`, the browser checks (task 8
-updates them).
+same-named contexts appear. Read `GetConfig` (`clusters`, `metrics`,
+`portForwards`, `startupCluster`) and `GetSession` (`connectedClusters`,
+`lastActiveContext`, `activeNamespaces`, `openTabs[].clusterContext`) by id
+and send ids in `SaveUIState`, `SetStartupBehavior` and the per-cluster
+config RPCs, then remove `keyedConfig`/`keyedSession` (item 9) in the same
+change: the files are already by id. localStorage keys that embed a context
+name need the id too. Keep green: `pnpm check`, `pnpm test`, the browser
+checks (task 8 updates them).
 
 **Task 7, plugins.** `internal/plugin/host_api.go` (`setScope`, every
 `contextName` argument) and `watch.go`: resolve with `Manager.Resolve`; when
@@ -440,12 +593,16 @@ naming the plugin. Events carry `context` = id and `contextName`.
 **Task 8, fake cluster and browser checks.** The fake cluster's context is
 `FAKE-synthetic-cluster`, written by `synthetic.WriteKubeconfig` from
 `cmd/fakecluster.go` into a temporary path, so its id differs per run.
-`e2e/browser.mjs` addresses it by name: `CTX`, `LIST = /c/${CTX}/…`, the
-settings route and `clusters[CTX]` in `config.json`. Look the id up once
-(the ListContexts RPC, by `name`) and use it in routes, config and topics
-once tasks 3 and 6 key by id. Today the checks pass on name resolution.
+With `--fake-cluster-state` the kubeconfig is `<state>/kubeconfig`, so the id
+is stable per state directory. `e2e/browser.mjs` addresses it by name: `CTX`,
+`LIST = /c/${CTX}/…` and the settings route; look the id up once (the
+ListContexts RPC, by `name`) and use it in routes and topics once task 6
+keys by id. The check that writes `clusters[CTX]` into `config.json` already
+follows task 3: it writes the old format on purpose (so it exercises the
+migration and the backup) and reads the override back under the id it finds
+in `knownContexts`. Today the other checks pass on name resolution.
 
-**Task 9, cleanup.** Remove the eight transitional entry points above; the
+**Task 9, cleanup.** Remove the transitional entry points above; the
 `shadowed` list of `ListKubeconfigIssues` and its frontend use
 (`KubeconfigIssues.svelte`, `ClusterSettings.svelte`, `cluster.svelte.ts`
 and their tests); keep file and context errors. Then names resolve nowhere:
