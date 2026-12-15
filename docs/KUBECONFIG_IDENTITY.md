@@ -995,9 +995,12 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   `displayName` (`prod · work.yaml` on a collision, else the name), or
   "Unlisted cluster" for an id the list does not have: the header, the
   cluster list and its settings list, the command palette, the cluster and
-  cluster-settings pages, saved-filter settings, the event stream, delete
-  and bulk-delete confirmations and the orphan toast use it. An id appears
-  only in URLs (and in `data-context-id` / `data-active-context`
+  cluster-settings pages, saved-filter settings, the event stream, the
+  detail page's breadcrumb, delete and bulk-delete confirmations (the bulk
+  dialog's title), the mutating dialogs, bottom-panel tabs and pop-outs, the
+  port-forward toast and dialog, and the orphan toast use it. An id appears
+  only in URLs (and in `data-context-id`, `data-active-context`,
+  `data-dialog-context`, `data-panel-context`, `data-breadcrumb-context`
   attributes for tests).
 - **Routes.** `/c/<id>/…` and `/settings/clusters/<id>` (`paths.ts` is
   unchanged: it takes whatever it is given, now the id). `ContextGate`
@@ -1008,12 +1011,37 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   URL); a name several contexts have shows "Several clusters are called
   …" with one button per context (display name and file) and never picks
   one; anything else shows "This cluster is not listed" and a button to the
-  cluster list. An id wins over a context whose name looks like it.
+  cluster list. An id wins over a context whose name looks like it. If the
+  first `ListContexts` fails the gate says so with a Retry
+  (`clusterStore.contextsError`). The context pages remount when their
+  context changes (`routes/ContextKeyed.svelte`).
 - **A context that leaves the list** (its file changed or went away; the
   list reloads on `kubeconfigs:updated`): the gate replaces its open page by
   the not-listed state at once, `loadContexts` sets `activeContext` to null
   (its `Deactivate` answers `CodeNotFound`, logged) and drops its status.
-  Calls already in flight answer `CodeNotFound`; their callers catch it.
+  The app then makes no other context active by itself, not a connected
+  same-named twin, not on a connection event: only a context the user opens
+  does (`autoRestore`, which otherwise lets the startup reconnect pick the
+  connected context). Calls already in flight answer `CodeNotFound`; their
+  callers catch it. Overlapping switches leave only the last context
+  activated (`activeGen`); answers read for one context (saved namespace,
+  sidebar discovery, drain badge, resolved prefs) never land on another.
+- **Mutating flows are pinned.** Apply Manifest, Create Resource, the
+  volume browser and the port-forward dialog take their context when they
+  open (`applyManifestStore.openDialog({context})`,
+  `createResourceStore.openDialog({context})`), name it in their title, and
+  refuse to submit once it is no longer listed ("This cluster is no longer
+  listed"). Cluster saved filters save for the context they were loaded
+  for. Bulk actions, drawers, detail toolbars and the YAML editor take the
+  route's or the panel's context. Bottom-panel tabs and pop-outs (logs,
+  shells, YAML) carry their own context, show its label in the tooltip and
+  pop-out title (and in the tab when more than one cluster is connected or
+  the name is shared), and once their context is not listed say so and do
+  not stream, open a shell or save.
+- **Read-only before prefs.** `preferencesStore` drops a `GetResolvedPrefs`
+  answer that a newer load superseded and records `forContext`;
+  `canMutate()` is false while the viewed context's own prefs have not
+  arrived, so the previous context's read-only flag never applies to it.
 - **Held names.** `clusterStore.heldNames` is `GetConfig().heldContextNames`,
   read with the list. `stateKey(id)` is the key a context's entry has in
   `GetConfig` and `GetSession`: the name while it is held and the context is
@@ -1029,11 +1057,12 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   stays as it is (the tab bar of `@klados/ui` does not show these tabs
   today). The startup cluster is a picker of the listed contexts
   (`GeneralSettings.svelte`) that stores ids; a stored held name or unique
-  name shows as its context, anything else as "A cluster that is not
-  listed now".
+  name shows as its context, a name several listed contexts have as
+  "Several clusters are called “…”: pick one", anything else as "A cluster
+  that is not listed now".
 - **Plugins.** `HostServices.contextId` (was `clusterName`) is the id
   (`slots.svelte.ts`, `ResourceDetail.svelte`); `ctx.cluster` is the listed
-  context with that id (`{id, name}`), both `""` while it is not listed;
+  context with that id (`{id, name, displayName}`), all `""` while it is not listed;
   `ObjectRef.context` and plugin object streams carry the id.
 - **Kubeconfig issues.** File and context errors and the hold notes show as
   before; the backend no longer sends `shadowed` (every context is listed,
@@ -1055,10 +1084,11 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
 
 - `synthetic.ParseSpec` takes `twin_kubeconfig=true`: `cmd/fakecluster.go`
   then also writes `<dir>/work.yaml`, which defines the fake context again
-  and `FAKE-second-cluster` (`synthetic.TwinContext`), all on the same fake
-  API server, and lists it after `<dir>/kubeconfig` in `KUBECONFIG`. klados
+  and `FAKE-second-cluster` (`synthetic.TwinContext`), both on a second
+  fake API server of `Config.Twin()` (one pod more), and lists it after
+  `<dir>/kubeconfig` in `KUBECONFIG`; the log line gives `twin_api`. klados
   lists two contexts called `FAKE-synthetic-cluster` (`· kubeconfig`,
-  `· work.yaml`) and one unique name. Tests: `TestParseSpecTwinKubeconfig`,
+  `· work.yaml`) that serve different clusters, and one unique name. Tests: `TestParseSpecTwinKubeconfig`,
   `TestFakeClusterTwinKubeconfig`.
 - `e2e/browser.mjs` asks every server it starts for its contexts
   (`ListContexts` over Connect's JSON protocol); `server.ctx` is the fake
@@ -1066,16 +1096,24 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   clicking its `data-context-id` row and every route uses the id
   (`openList`, the settings route); no check addresses a context by name
   except the ones that test name URLs.
-- The `identity` group (`--group identity`, against `twin_kubeconfig=true`):
-  two same-named contexts listed with different ids and labels and no id
-  on the page; each opens its own URL and the header names the one picked;
-  a favourite namespace and read-only set on one land under its id in
-  `config.json` and show on neither the other's settings page nor under the
-  name; `/c/FAKE-second-cluster/…` and `/settings/clusters/FAKE-second-cluster`
-  redirect to the id; `/c/FAKE-synthetic-cluster/…` offers both and opens
-  nothing until one is picked; rewriting `work.yaml` without
-  `FAKE-second-cluster` while its list is open shows "This cluster is not
-  listed".
+- The `identity` group (`--group identity`, against `twin_kubeconfig=true`,
+  12 checks): two same-named contexts listed with different ids and labels;
+  the command palette connects the twin picked by display name and not the
+  other; each twin opens from the cluster list on its own URL and lists its
+  own cluster (60 against 61 pods); the twin-only pod opens in that twin's
+  drawer and detail page (breadcrumb by display name) and is missing under
+  the other; a bulk delete from one twin's list removes the pod on that
+  cluster only; a bottom-panel YAML tab names its twin and shows that
+  cluster's object; no id on the list, drawer, detail, events and settings
+  pages; a favourite namespace and read-only set on one land under its id
+  in `config.json` and show on neither the other's settings page (asserted
+  once `data-settings-loaded`) nor under the name; `/c/FAKE-second-cluster/…`
+  and `/settings/clusters/FAKE-second-cluster` redirect to the id;
+  `/c/FAKE-synthetic-cluster/…` offers both and opens nothing until one is
+  picked; an Apply Manifest dialog open on a twin that leaves the files
+  refuses, the app switches to no other cluster and the twin's YAML tab says
+  it is gone; rewriting `work.yaml` without `FAKE-second-cluster` while its
+  list is open shows "This cluster is not listed".
 - The deferred sort check ("a sort by Status during the full sweep …")
   raced the full sweep and failed by timing. Its server now adds
   `hold_full=pods` (`Config.HoldFull`): full lists and watches of pods wait
