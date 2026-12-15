@@ -2188,17 +2188,14 @@ async function identityChecks(browser) {
       const after = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
       assert(after.metadata.resourceVersion === before.metadata.resourceVersion && after.metadata.name === name, "the twin's pod changed");
       await tab.getByRole("button", {name: "Cancel", exact: true}).click();
-      await setReadOnly(page, b.id, false);
+      // The twin had no settings of its own: none again.
+      await clusterRPC(page, "ConfigService/DeleteClusterPrefs", {context: b.id});
     });
 
     await check("a plugin command from the palette acts on the twin on screen, not the first connected cluster, and names it", async () => {
-      const rpc = (path, body) => page.evaluate(async ([p, b]) => {
-        const res = await fetch(`/klados.v1.${p}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)});
-        return {status: res.status, body: await res.json()};
-      }, [path, body]);
-      // The first twin comes first in load order: the old guess.
-      assert((await rpc("ClusterService/Connect", {context: a.id})).status === 200, "connecting the first twin");
-      await until(`${a.displayName} connected`, async () => (await statusOf(a)) === "connected", 30_000);
+      // Both twins connected; the first comes first in load order: the old guess.
+      await clusterRPC(page, "ClusterService/Connect", {context: a.id});
+      await clusterRPC(page, "ClusterService/Connect", {context: b.id});
       await go(`/c/${b.id}/${PODS}`);
       await page.waitForSelector(ENGINE, {timeout: 60_000});
       await until("viewing the second twin", async () => (await page.locator("[data-active-context]").getAttribute("data-active-context")) === b.id);
@@ -2214,8 +2211,8 @@ async function identityChecks(browser) {
       assert((await option.innerText()).includes(b.displayName), `the command's row: ${await option.innerText()}`);
       await option.click();
       const got = await until("the command's report", async () => {
-        const {status, body} = await rpc("PluginService/GetPluginStorageKey", {pluginName: "guest-cmd", key: "write"});
-        return status === 200 && body.value && JSON.parse(body.value);
+        const {value} = await clusterRPC(page, "PluginService/GetPluginStorageKey", {pluginName: "guest-cmd", key: "write"});
+        return value && JSON.parse(value);
       }, 20_000);
       assert(got.context === b.id && got.contextName === CTX, `the command ran on ${JSON.stringify(got)}, not ${b.id}`);
       assert(got.create && got.create !== "", `the command could write: ${JSON.stringify(got)}`);
@@ -2341,17 +2338,19 @@ async function identityChecks(browser) {
   }
 }
 
+/** Calls an app RPC from the page (same origin, its auth) and returns the JSON answer; fails unless it succeeds. */
+async function clusterRPC(page, path, body) {
+  const {status, json} = await page.evaluate(async ([p, b]) => {
+    const res = await fetch(`/klados.v1.${p}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)});
+    return {status: res.status, json: await res.json()};
+  }, [path, body]);
+  assert(status === 200, `${path}: ${status} ${JSON.stringify(json)}`);
+  return json;
+}
+
 /** Sets a context's own read-only setting through the app's RPC, as the settings page does. */
 async function setReadOnly(page, id, readOnly) {
-  const status = await page.evaluate(async ([ctx, on]) => {
-    const res = await fetch("/klados.v1.ConfigService/UpdateClusterSettings", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({context: ctx, patchJson: btoa(JSON.stringify({readOnly: on}))}),
-    });
-    return res.status;
-  }, [id, readOnly]);
-  assert(status === 200, `UpdateClusterSettings: ${status}`);
+  await clusterRPC(page, "ConfigService/UpdateClusterSettings", {context: id, patchJson: btoa(JSON.stringify({readOnly}))});
 }
 
 /** Waits until the cluster list in the page lists (or no longer lists) the context. */
