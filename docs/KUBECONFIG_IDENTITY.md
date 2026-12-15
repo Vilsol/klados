@@ -450,12 +450,13 @@ format of `pre-one-pipeline` and `main`. Version 1 keys `clusters`,
 `knownContexts` (the id memory, JSON as above). State kept under a name no
 loaded context had is in `legacyContexts`, by that name, each value exactly
 as it was stored; a held name keeps its state under the name in the maps
-themselves and is listed in `heldContextNames` (both files):
+themselves, and `config.json` lists the held names, for both files, in
+`heldContextNames`:
 
 ```json
 "legacyContexts": {"old-name": {"cluster": {...}, "metrics": {...}, "portForwards": [...], "startupCluster": true}}   // config.json
 "legacyContexts": {"old-name": {"connected": true, "lastActive": true, "activeNamespace": "ns", "openTabs": [{...}]}}  // session.json
-"heldContextNames": ["prod"]                                                                                           // both
+"heldContextNames": ["prod"]                                                                                           // config.json
 ```
 
 **When.** `AppService.Startup`: `SetContextMemory(configMemory)`, the first
@@ -470,7 +471,7 @@ changes (outside their locks):
   version wrote after a downgrade has both);
 - `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load order) move
   to the returned id, unless the name is blocked (`Manager.Blockers`: a
-  listed file that did not load, or loaded empty, comes before the name's
+  listed file that did not load, or loaded empty mid-rewrite, comes before the name's
   first definer); a blocked name is held (below) and a warning names it.
   `NameUnknown` becomes legacy state. The in-cluster context resolves only
   where it is available; elsewhere its state is legacy.
@@ -486,11 +487,14 @@ changes (outside their locks):
 `settleContextState`; review finding S1). A **failed source**
 (`cluster.FailedSource`) is a listed kubeconfig (an added path, an import, a
 `$KUBECONFIG` entry, a broken `~/.kube/config`) that is missing, cannot be
-read, or loads **empty** (no contexts, clusters or users: what a file read
-in the middle of a truncate-and-write looks like; review N1). A missing
-`~/.kube/config` while `$KUBECONFIG` is unset is not one. An empty file
-counts for as long as it stays empty, not only at the first start: a hold it
-caused must not end on the next load just because the file is still empty.
+read, or loads **empty** (no contexts, clusters or users) in the middle of a
+rewrite: while contexts of it are remembered (the id memory keeps them as
+`emptied`), or right after a load found it missing or broken (a file
+created by truncating and writing; review N1, R3). A missing
+`~/.kube/config` while `$KUBECONFIG` is unset is not one, and neither is a
+file that is simply empty (a touched `~/.kube/config`): it holds nothing and
+is no kubeconfig problem. That makes an empty file at the very first start a
+limit, like an unlisted one below: nothing is remembered of it yet.
 `Manager.Blockers(name)` lists the failed sources before the name's first
 loaded definer in load order (every failed source for a name no file
 defines).
@@ -498,8 +502,12 @@ defines).
 - What a held name keeps: everything keyed by it stays under the name in
   both files, unmoved and uncopied (`clusters`, `metrics`, `portForwards`,
   `startupCluster`; `connectedClusters`, `lastActiveContext`,
-  `activeNamespaces`, tab contexts), and the files list the held names in
-  `heldContextNames`.
+  `activeNamespaces`, tab contexts). Held-ness is one fact: `config.json`
+  lists every held name in `heldContextNames` (`config.HoldNames`, at the
+  migration, for the names either file stores state under), the services
+  keep it as the lock-free set `StateKey` consults, and both files release
+  by it (review R1: a list per file let a write land in a file that never
+  listed the name, and stay there).
 - In effect by name: `Manager.StateKey` (given the held set through
   `Manager.SetHeldNames`, a lock-free set the services keep) returns the
   name, not the id, for the context the name resolves to, however it is
@@ -513,16 +521,33 @@ defines).
   connects by name as before). No setting is less protective during a hold
   than in the old build. Every write for that context goes to the held
   entry (`writeKey` returns the name), so an edit made during the hold is
-  part of what moves when it ends. An entry under the context's id, if one
-  exists, goes out under the id and never shadows the held one.
+  part of what moves when it ends, in whichever file it lands. An entry
+  under the context's id, if one exists, goes out under the id and never
+  shadows the held one.
+- Serialised: every state write computes its key and writes under it inside
+  `Manager.WriteState` (the services' `writeState` and `inState`, the
+  port-forward manager's saved forwards), and the end of a hold (both files
+  and the held set) and the forgetting of a removed file's state run inside
+  `Manager.ChangeHeldState`; so no write lands under a name between the
+  move and the held set's change (review R4). Lock order: the state lock,
+  then a file's lock; never the reverse.
 - When it ends: after every load, a held name that nothing blocks any more
   (its earlier failed files load, or the user removes the path) moves by the
   migration's full rule (`ReleaseHeld`): to the first context of the name
   in load order, startup cluster, connection, last active context, tabs and
-  enabled forwards included; an entry the id has meanwhile stays and the
-  name's becomes legacy; a name no file defines becomes legacy state. Its
-  name leaves `heldContextNames` (once: a released name is never moved
-  again). Each name ends on its own, when its own blockers clear.
+  enabled forwards included. The held entry was the one in effect during
+  the hold, so it wins over an entry the id has meanwhile (from an older
+  build's run, say), which is kept as legacy state under the name: nothing
+  protective is lost (review S-c; the migration of a file from before ids
+  still keeps the id's entry, see above). A name no file defines becomes
+  legacy state. Its name leaves `heldContextNames` (once: a released name is
+  never moved again). Each name ends on its own, when its own blockers
+  clear.
+- Removing a file in the app (`RemoveKubeconfigPath`) deletes, besides its
+  contexts' state by id, the held state of a name that means one of its
+  contexts (`StateKey(id)` is the name), from both files and the list, as
+  the old build deleted the name's settings: it never passes to the next
+  context of that name (review R2).
 - A hold can last forever (a stale `$KUBECONFIG` entry or added path ahead
   of the name). That is harmless: the state is in effect by name, as in the
   old build. The issues report explains it (below).
@@ -530,8 +555,18 @@ defines).
   all** in this launch (`$KUBECONFIG` set in a shell, klados started from
   the desktop launcher) cannot be detected at the first start: there is no
   memory of it yet. Its names migrate to the first context that loads, as
-  if it never existed. `config.json.bak` and `session.json.bak` hold the
-  state as it was.
+  if it never existed. The same holds for a first file that is empty at the
+  very first start (above). `config.json.bak` and `session.json.bak` hold
+  the state as it was.
+- Checked by a model: `internal/services/contextstate_model_test.go` drives
+  the real services through seeded random sequences (files appearing,
+  disappearing, emptied, broken, reordered, gaining and losing names;
+  restarts; writes by name and by id; removal in the app; older-build runs
+  that write by name) and compares, after every step, the stored state, the
+  legacy state, the held list and the startup cluster with a reference, and
+  each held name's effective state with what the old build showed for the
+  name; ids stay unique and stable. 300 sequences in every test run,
+  `-model.runs=N` for more; failing seeds stay as regression cases.
 
 **Legacy attachment** (decision 4), at startup after the migration and after
 every later load: a legacy name attaches only while `ResolveName` says
