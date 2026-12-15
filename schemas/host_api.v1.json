@@ -11,7 +11,7 @@
       "required": ["gvr"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched, the command or the lifecycle event being handled; a call outside those that names none fails. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" }
       }
@@ -32,7 +32,7 @@
       "required": ["gvr", "namespace", "name"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched, the command or the lifecycle event being handled; a call outside those that names none fails. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string" },
         "name": { "type": "string" }
@@ -186,7 +186,7 @@
       "required": ["gvr"],
       "additionalProperties": false,
       "properties": {
-        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched or the command, else the first connected cluster. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
+        "context": { "type": "string", "description": "Context id; defaults to the context of the object being enriched, the command or the lifecycle event being handled; a call outside those that names none fails. For one release a context name is accepted when exactly one loaded context has it (logged as deprecated); an unknown or ambiguous reference is an error" },
         "gvr": { "type": "string" },
         "namespace": { "type": "string", "description": "Empty for all namespaces" }
       }

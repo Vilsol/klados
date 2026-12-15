@@ -530,3 +530,20 @@ func multiContext(server string, names ...string) string {
 	}
 	return out
 }
+
+// A plugin command names the cluster it acts on: without one it is refused,
+// never run on a guessed cluster; an unknown one is NotFound.
+func TestContextRefs_PluginCommandNeedsItsContext(t *testing.T) {
+	p := newTwoProds(t)
+	ctx := context.Background()
+	_, err := p.c.plugin.InvokeCommand(ctx, &kladosv1.PluginInvokeCommandRequest{PluginName: "p", CommandId: "c"})
+	cerr, ok := errors.AsType[*connect.Error](err)
+	testza.AssertTrue(t, ok, "a connect error: %v", err)
+	if ok {
+		testza.AssertEqual(t, connect.CodeInvalidArgument, cerr.Code())
+	}
+	_, err = p.c.plugin.InvokeCommand(ctx, &kladosv1.PluginInvokeCommandRequest{Context: "prod", PluginName: "p", CommandId: "c"})
+	assertNotFound(t, err, "prod")
+	_, err = p.c.plugin.InvokeCommand(ctx, &kladosv1.PluginInvokeCommandRequest{Context: p.second, PluginName: "p", CommandId: "c"})
+	testza.AssertContains(t, err.Error(), `no runtime for plugin "p"`, "by id it reaches the plugin service")
+}

@@ -40,9 +40,6 @@ type HostAPIDeps struct {
 	// Stores serve k8s.watch. Nil when the realtime engine is not running;
 	// k8s.watch then fails.
 	Stores realtime.Stores
-	// GetActiveContext gives the cluster for calls made outside an enricher
-	// (commands, events) that do not name one.
-	GetActiveContext func() string
 	// Contexts resolves context references and holds the read-only setting.
 	// Without it references pass as they are and every write is refused.
 	Contexts Contexts
@@ -404,7 +401,8 @@ func (h *hostAPI) buildMethods() map[string]method {
 var writeVerbs = map[string]bool{"create": true, "update": true, "delete": true}
 
 // contextFor is the id of the cluster a call acts on: the one it names, else
-// the one of the enricher or command in progress, else the active cluster.
+// the one of the enricher, command or event in progress. Outside those
+// (plugin_init, a watch callback after its command) there is none to guess.
 func (h *hostAPI) contextFor(req request) (string, error) {
 	if req.Context != "" {
 		return h.pluginContext(req.Context)
@@ -412,12 +410,7 @@ func (h *hostAPI) contextFor(req request) (string, error) {
 	if h.scope != "" {
 		return h.scope, nil
 	}
-	if h.deps.GetActiveContext != nil {
-		if c := h.deps.GetActiveContext(); c != "" {
-			return c, nil
-		}
-	}
-	return "", errors.New("no cluster context")
+	return "", errors.New(`no cluster context: pass "context"`)
 }
 
 func errResp(err error) map[string]string {

@@ -292,7 +292,6 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
 		Stores:           stores,
-		GetActiveContext: s.activeContext,
 		Contexts:         s.contexts(),
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
@@ -381,32 +380,25 @@ func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
 	return p, nil
 }
 
-// activeContext is the cluster for Wasm calls that name none: commands and
-// events. InvokeCommand carries no context yet (audit H7), so this is the id
-// of the first connected cluster (two loaded contexts may share a name).
-func (s *PluginService) activeContext() string {
-	mgr := s.appService.ClusterManager()
-	if mgr == nil {
-		return ""
-	}
-	for _, c := range mgr.ListContexts() {
-		if c.Status == cluster.StatusConnected {
-			return string(c.ID)
-		}
-	}
-	return ""
-}
+// ErrNoCommandContext refuses a command without a target cluster: the
+// caller names it (the frontend pins the cluster on screen), the host never
+// guesses one.
+var ErrNoCommandContext = errors.New("a plugin command needs the cluster it acts on")
 
-// InvokeCommand dispatches a plugin command asynchronously.
-// Returns immediately; failures are logged and may degrade the plugin.
-// A command runs on a read-only cluster too: the host API refuses each of
-// its writes there (docs/PLUGIN_ARCHITECTURE.md, "Read-only clusters").
-func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
+// InvokeCommand dispatches a plugin command on the cluster contextID
+// asynchronously. Returns immediately; failures are logged and may degrade
+// the plugin. A command runs on a read-only cluster too: the host API
+// refuses each of its writes there (docs/PLUGIN_ARCHITECTURE.md, "Read-only
+// clusters").
+func (s *PluginService) InvokeCommand(contextID, pluginName, commandID string) error {
+	if contextID == "" {
+		return ErrNoCommandContext
+	}
 	rt, ok := s.runtime(pluginName)
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(s.activeContext(), commandID)
+	return rt.Command(contextID, commandID)
 }
 
 // contexts is the plugin host's view of the kubeconfig contexts.

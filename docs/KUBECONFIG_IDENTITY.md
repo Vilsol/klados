@@ -843,8 +843,13 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
 - **What plugins receive.** Every `context` the host hands a plugin is an
   id: `plugin_enrich` (the engine's context, an id), `plugin_command` (plus
   `contextName`), lifecycle events (`{"context": id, "contextName": name}`,
-  plus `namespace` for `namespace:changed`). `PluginService.activeContext`
-  is the id of the first connected context. Events are normalised in
+  plus `namespace` for `namespace:changed`). A command runs on the context
+  id its caller sends with `InvokeCommand` (the cluster on screen when the
+  command palette opened; required, `invalid_argument` without one); a host
+  call without a context acts on the enricher's, command's or event's
+  cluster, and fails outside those: there is no "first connected" guess any
+  more (`PluginService.activeContext` and `HostAPIDeps.GetActiveContext` are
+  gone). Events are normalised in
   `PluginService.EmitClusterEvent` (`NormalizeEventPayload` fills
   `contextName` from the id), for Wasm and UI plugins alike; an id that is
   no longer loaded fills a missing `contextName` itself.
@@ -855,14 +860,13 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
   only, so the host looks a name up itself (`plugin.Contexts.ByName`, the
   ids of the listed contexts with that name). An ambiguous name and an
   unknown reference are errors the plugin sees; nothing is called. The
-  host's own references (the scope of an enricher or command, the active
-  cluster, the context of a UI plugin's object stream, which comes from the
-  app) are ids, used without a warning; a UI plugin's object stream of a
+  host's own references (the scope of an enricher, command or event, the
+  context of a UI plugin's object stream, which comes from the app) are ids, used without a warning; a UI plugin's object stream of a
   name or of an unknown id is `CodeNotFound`. Wasm `k8s.watch` and UI
   object streams acquire the Store under the id, and share it with list
   views of the same kind and cluster.
-- **Read-only.** `pluginContexts.ReadOnly(id)` is
-  `Config().ResolveForCluster(stateKey(id)).ReadOnly`, so a held name's
+- **Read-only.** `pluginContexts.ReadOnly(id)` is `AppService.ReadOnly(id)`
+  (`Config().ResolveForCluster(stateKey(id)).ReadOnly`), so a held name's
   entry is in effect. The host refuses `k8s.create`, `k8s.update`,
   `k8s.delete` and `exec.open` on a read-only target, per call;
   `InvokeCommand` no longer refuses commands (it refused all of them, reads
@@ -871,7 +875,12 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
   every write is refused.
 - **ABI.** Unchanged (2): the payloads are the same JSON documents with a
   different string in `context` and an added `contextName`; installed
-  modules load and run as before.
+  modules load and run as before. The command target is a compatible addition on
+  the app's side (`PluginInvokeCommandRequest.context`): `plugin_command`
+  already carried `context`, which now names the cluster on screen instead
+  of the first connected one. Installed plugins need no rebuild; one that
+  made host calls from `plugin_init` without a context gets `no cluster
+  context` instead of the first connected cluster.
 
 ### Services, handlers and realtime (tasks 4 and 5)
 

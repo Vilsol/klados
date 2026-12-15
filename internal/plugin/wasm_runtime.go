@@ -542,6 +542,13 @@ func (r *WasmRuntime) deliverEvent(ev eventPayload) {
 		data = []byte("null")
 	}
 	payload, _ := json.Marshal(map[string]any{"event": ev.Name, "payload": json.RawMessage(data)})
+	// A call the handler makes without naming a cluster acts on the event's.
+	var about struct {
+		Context string `json:"context"`
+	}
+	_ = json.Unmarshal(data, &about)
+	r.hapi.setScope(about.Context)
+	defer r.hapi.setScope("")
 	if _, err := r.invoke(r.limits.CallTimeout, "plugin_on_event", r.onEvent, payload, false); err != nil {
 		slox.Warn(r.ctx, "plugin event delivery failed", "plugin", r.name, "event", ev.Name, "error", err)
 	}

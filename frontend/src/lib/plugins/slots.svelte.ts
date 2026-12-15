@@ -60,7 +60,8 @@ export interface RegisteredCommand {
   icon?: string;
   component?: string;
   perms: PermsSummary;
-  action: () => void;
+  /** Runs the command on the context given: the caller pins it when its UI opens. */
+  action: (context: string) => void;
 }
 
 export interface RegisteredOverviewField {
@@ -219,16 +220,16 @@ class SlotRegistry {
         component: c.component ?? undefined,
         perms: c.perms ?? {},
         action: c.component
-          ? () => {
-              invokeComponentCommand(c.pluginName ?? "", c.component as string, c.perms ?? {}, getBasePluginURL()).catch((e) =>
+          ? (context: string) => {
+              invokeComponentCommand(c.pluginName ?? "", c.component as string, c.perms ?? {}, getBasePluginURL(), context).catch((e) =>
                 notificationStore.error(`Plugin "${c.pluginName}" failed`, serverMessage(e)),
               );
             }
-          : () => {
+          : (context: string) => {
               const pluginName = c.pluginName ?? "";
               const id = c.id ?? "";
-              log.info("Calling InvokeCommand", {pluginName, id});
-              InvokeCommand(pluginName, id)
+              log.info("Calling InvokeCommand", {pluginName, id, context});
+              InvokeCommand(context, pluginName, id)
                 .then(() => log.info("InvokeCommand resolved ok"))
                 .catch((e) => {
                   log.error("InvokeCommand rejected", {error: String(e)});
@@ -285,7 +286,7 @@ function getBasePluginURL(): string | null {
   return streamingStore.config ? streamingStore.pluginsBaseUrl() : null;
 }
 
-async function invokeComponentCommand(pluginName: string, component: string, perms: PermsSummary, basePluginURL: string | null) {
+async function invokeComponentCommand(pluginName: string, component: string, perms: PermsSummary, basePluginURL: string | null, context: string) {
   if (!basePluginURL) {
     return;
   }
@@ -294,13 +295,8 @@ async function invokeComponentCommand(pluginName: string, component: string, per
   if (!mod?.default) {
     return;
   }
-  const ctx = buildCommandContext(pluginName, perms);
+  const ctx = buildPluginContext(pluginName, perms, context, clusterStore.getSelectedNamespaces(context)[0] ?? "");
   mount(mod.default, {target: document.body, props: {ctx}});
-}
-
-function buildCommandContext(pluginName: string, perms: PermsSummary) {
-  const ctx = clusterStore.activeContext ?? "";
-  return buildPluginContext(pluginName, perms, ctx, clusterStore.getSelectedNamespaces(ctx)[0] ?? "");
 }
 
 function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string, namespace: string) {

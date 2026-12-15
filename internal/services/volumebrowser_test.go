@@ -392,8 +392,14 @@ func TestVolumeBrowserService_ReadOnlyCluster(t *testing.T) {
 	}})
 
 	for _, call := range []func() error{
-		func() error { _, err := svc.Spawn(SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"}); return err },
-		func() error { _, err := svc.Replace("old-id", SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"}); return err },
+		func() error {
+			_, err := svc.Spawn(SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"})
+			return err
+		},
+		func() error {
+			_, err := svc.Replace("old-id", SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"})
+			return err
+		},
 	} {
 		err := call()
 		_, ok := errors.AsType[*ReadOnlyError](err)

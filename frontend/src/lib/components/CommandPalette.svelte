@@ -11,10 +11,14 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
+  import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+  import {untrack} from "svelte";
 
   let {open = $bindable(false)}: {open: boolean} = $props();
 
   let query = $state("");
+  // The cluster plugin commands act on: the one viewed when the palette opened.
+  let pinned = $state<string | null>(null);
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
 
@@ -144,17 +148,26 @@
       }
     }
 
-    for (const cmd of slotRegistry.getCommands()) {
-      items.push({
-        id: `plugin:${cmd.pluginName}:${cmd.id}`,
-        label: cmd.label,
-        subtitle: cmd.pluginName,
-        category: "Plugins",
-        action: () => {
-          open = false;
-          cmd.action();
-        },
-      });
+    // A plugin command acts on the cluster viewed when the palette opened,
+    // named on its row; none is offered without one.
+    const target = pinned;
+    if (target) {
+      for (const cmd of slotRegistry.getCommands()) {
+        items.push({
+          id: `plugin:${cmd.pluginName}:${cmd.id}`,
+          label: cmd.label,
+          subtitle: `${cmd.pluginName} · ${clusterStore.label(target)}`,
+          category: "Plugins",
+          action: () => {
+            open = false;
+            if (!clusterStore.byId(target)) {
+              notificationStore.error(`Plugin "${cmd.pluginName}" did not run`, CONTEXT_GONE_MESSAGE);
+              return;
+            }
+            cmd.action(target);
+          },
+        });
+      }
     }
 
     return items;
@@ -171,6 +184,7 @@
 
   $effect(() => {
     if (open) {
+      pinned = untrack(() => clusterStore.activeContext);
       query = "";
       selectedIndex = 0;
       // Focus input after dialog opens

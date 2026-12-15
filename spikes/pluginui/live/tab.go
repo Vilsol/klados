@@ -243,5 +243,5 @@ func (t *Tab) Force(a tmpl.VAction) error {
 	if err := t.eng.Deps.Plugin.SetPluginStorageKey(t.T.Plugin, "renew:target", string(target)); err != nil {
 		return err
 	}
-	return t.eng.Deps.Plugin.InvokeCommand(t.T.Plugin, a.Command)
+	return t.eng.Deps.Plugin.InvokeCommand(t.ref.Context, t.T.Plugin, a.Command)
 }

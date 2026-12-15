@@ -2,13 +2,16 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -126,22 +129,56 @@ func TestPluginContexts_HeldNameReadOnlyIsHonoured(t *testing.T) {
 	testza.AssertTrue(t, c.ReadOnly(dev))
 }
 
-// Commands run on a read-only cluster (the host API refuses their writes,
-// see internal/plugin/readonly_test.go) and act on the context id.
-func TestInvokeCommand_RunsOnAReadOnlyCluster(t *testing.T) {
+// startGuest installs the test guest as name, with storage, and starts the
+// plugin service.
+func startGuest(t *testing.T, svc *PluginService, name string) {
+	t.Helper()
+	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
+	t.Cleanup(func() { _ = os.RemoveAll(pluginsDir) })
+	wasm := filepath.Join(t.TempDir(), "guest.wasm")
+	buildGuest(t, "guest", wasm)
+	data, err := os.ReadFile(wasm)
+	testza.AssertNoError(t, err)
+	dir := filepath.Join(pluginsDir, name)
+	writePlugin(t, dir, baseManifest(name, map[string]any{
+		"permissions": map[string]any{"resources": podGet["resources"], "storage": true},
+		"extensions":  map[string]any{"enrichers": map[string]any{"wasm": "plugin.wasm", "gvrs": []any{"core.v1.pods"}}},
+	}))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "plugin.wasm"), data, 0o644))
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+}
+
+// A command runs on the context its caller names, never on a guessed one:
+// with both prods connected, the second's id reaches the plugin as its
+// context, with its name; a read-only cluster runs it too (the host API
+// refuses its writes, see internal/plugin/readonly_test.go). A command
+// without a context is refused and does not run.
+func TestInvokeCommand_RunsOnTheContextGiven(t *testing.T) {
 	svc, cfg, mgr := pluginServiceWithContexts(t)
 	prods := contextIDs(t, mgr, "prod")
-	mgr.SetConnectionForTest(prods[1], &cluster.Connection{KubeContext: cluster.KubeContext{Name: "prod", Status: cluster.StatusConnected}})
+	for _, id := range prods {
+		mgr.SetConnectionForTest(id, &cluster.Connection{KubeContext: cluster.KubeContext{Name: "prod", Status: cluster.StatusConnected}})
+	}
 	on := true
 	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
-		cf.ReadOnly = true
 		cf.Clusters = map[string]*config.ClusterPrefs{prods[1]: {ReadOnly: &on}}
 	}))
+	startGuest(t, svc, "guest-cmd")
 
-	testza.AssertEqual(t, prods[1], svc.activeContext())
-	err := svc.InvokeCommand("test-plugin", "go")
-	testza.AssertFalse(t, errors.Is(err, ErrReadOnly), err)
-	testza.AssertEqual(t, `no runtime for plugin "test-plugin"`, err.Error())
+	err := svc.InvokeCommand("", "guest-cmd", "write")
+	testza.AssertTrue(t, errors.Is(err, ErrNoCommandContext), err)
+	testza.AssertNoError(t, svc.InvokeCommand(prods[1], "guest-cmd", "write"))
+	var got map[string]string
+	deadline := time.Now().Add(10 * time.Second)
+	for got == nil && time.Now().Before(deadline) {
+		if raw, err := svc.GetPluginStorageKey("guest-cmd", "write"); err == nil && raw != "" {
+			testza.AssertNoError(t, json.Unmarshal([]byte(raw), &got))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	testza.AssertEqual(t, prods[1], got["context"], "the context given, not the first connected")
+	testza.AssertEqual(t, "prod", got["contextName"])
 }
 
 func TestEmitClusterEvent_CarriesIDAndName(t *testing.T) {

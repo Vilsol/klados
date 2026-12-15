@@ -173,12 +173,11 @@ func newHostFixture(t *testing.T) *hostFixture {
 	perms := NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{gvr}, Exec: &yes, Logs: &yes})
 	conns := connections{f.contexts}
 	f.h = newHostAPI(ctx, &WasmRuntime{name: "test-plugin"}, perms, nil, HostAPIDeps{
-		K8s:              f.k8s,
-		ExecManager:      exec.NewManager(conns, ctx),
-		LogStreamer:      logs.NewStreamer(conns, ctx),
-		Stores:           f.stores,
-		Contexts:         f.contexts,
-		GetActiveContext: func() string { return "kdev0000001" },
+		K8s:         f.k8s,
+		ExecManager: exec.NewManager(conns, ctx),
+		LogStreamer: logs.NewStreamer(conns, ctx),
+		Stores:      f.stores,
+		Contexts:    f.contexts,
 	})
 	return f
 }
@@ -256,16 +255,20 @@ func TestAnAmbiguousOrUnknownReferenceIsAnError(t *testing.T) {
 	testza.AssertEqual(t, 0, len(f.stores.keys))
 }
 
-// The scope (enricher or command) and the active cluster are the host's own
-// references, ids: used without a warning.
+// The scope (enricher, command or event) is the host's own reference, an id:
+// used without a warning. Without one, a call that names no cluster fails:
+// there is no cluster to guess.
 func TestHostReferencesResolveSilently(t *testing.T) {
 	f := newHostFixture(t)
 	f.h.setScope("kdev0000001")
 	f.call(t, "k8s.get", k8sReq(""))
-	f.h.setScope("")
-	f.call(t, "k8s.get", k8sReq(""))
-	testza.AssertEqual(t, []string{"get@kdev0000001", "get@kdev0000001"}, f.k8s.take())
+	testza.AssertEqual(t, []string{"get@kdev0000001"}, f.k8s.take())
 	testza.AssertEqual(t, 0, f.deprecationWarnings())
+	f.h.setScope("")
+	for _, m := range k8sMethods {
+		testza.AssertEqual(t, `no cluster context: pass "context"`, f.call(t, m, k8sReq(""))["error"], m)
+	}
+	testza.AssertEqual(t, 0, len(f.k8s.take()))
 }
 
 func TestWritesToAReadOnlyClusterAreRefused(t *testing.T) {

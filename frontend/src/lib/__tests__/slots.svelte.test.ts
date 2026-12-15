@@ -8,9 +8,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () =
   GetPluginContextMenuItems: vi.fn().mockResolvedValue([]),
   GetPluginHeaderWidgets: vi.fn().mockResolvedValue([]),
   GetPluginStatusBarWidgets: vi.fn().mockResolvedValue([]),
+  InvokeCommand: vi.fn().mockResolvedValue(undefined),
 }));
 
-import {GetPluginDetailTabs, GetPluginCommands} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {GetPluginDetailTabs, GetPluginCommands, InvokeCommand} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import type {PermsSummary} from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
 import {slotRegistry} from "$lib/plugins/slots.svelte.js";
 
@@ -70,6 +71,15 @@ describe("SlotRegistry", () => {
     expect(cmds).toHaveLength(1);
     expect(cmds[0].label).toBe("Rotate Certificate");
     expect(cmds[0].pluginName).toBe("my-plugin");
+  });
+
+  // A command acts on the cluster its caller pinned, sent with it; the
+  // server never guesses one.
+  it("a Wasm command runs on the context it is given", async () => {
+    vi.mocked(GetPluginCommands).mockResolvedValue([{pluginName: "my-plugin", id: "rotate", label: "Rotate Certificate"}] as never);
+    await slotRegistry.initFromBackend();
+    slotRegistry.getCommands()[0].action("kb");
+    expect(InvokeCommand).toHaveBeenCalledWith("kb", "my-plugin", "rotate");
   });
 
   it("initFromBackend replaces existing state on reload", async () => {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,11 @@ func NewPluginHandler(svc *services.PluginService) *PluginHandler {
 }
 
 func (h *PluginHandler) InvokeCommand(ctx context.Context, req *kladosv1.PluginInvokeCommandRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.InvokeCommand(req.GetPluginName(), req.GetCommandId()))
+	err := h.svc.InvokeCommand(req.GetContext(), req.GetPluginName(), req.GetCommandId())
+	if errors.Is(err, services.ErrNoCommandContext) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	return emptyResponse(err)
 }
 
 func (h *PluginHandler) ReloadPluginManual(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {

@@ -73,6 +73,12 @@ func init() {
 	})
 	sdk.OnEvent("cluster:connected", func(payload []byte) {
 		_ = sdk.Storage.Set("event", string(payload))
+		// A call that names no cluster acts on the event's.
+		list := "ok"
+		if _, err := sdk.K8s.List("core.v1.configmaps", "default"); err != nil {
+			list = err.Error()
+		}
+		_ = sdk.Storage.Set("event-list", list)
 	})
 }
 
