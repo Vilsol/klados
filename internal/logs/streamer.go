@@ -346,8 +346,13 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 		_ = conn.WriteMessage(textMessage, []byte(`{"type":"error","message":"stream not found"}`))
 		return
 	}
+	// Whatever ends the connection ends the stream; its readers would
+	// otherwise wait on a full buffer forever, holding their log requests.
+	defer s.StopStream(streamID)
 
 	go func() {
+		// A client gone while the log is quiet ends the stream too.
+		defer stream.cancel()
 		for {
 			_, msg, err := conn.ReadMessage()
 			if err != nil {
@@ -386,9 +391,6 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 	_ = conn.WriteMessage(textMessage, []byte(`{"type":"eof"}`))
 
 	slox.Debug(s.ctx, "log stream closed", "id", streamID)
-	s.mu.Lock()
-	delete(s.streams, streamID)
-	s.mu.Unlock()
 }
 
 func (s *Streamer) fetchHistory(stream *logStream, count, alreadyHave int) ([]string, bool, error) {

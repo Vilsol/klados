@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -340,4 +341,108 @@ func TestOpenLogs_TruncatedUpstreamIsAnError(t *testing.T) {
 
 	_, err := readAllLogs(t, s, LogOptions{Container: "app"})
 	testza.AssertNotNil(t, err)
+}
+
+// failingConn accepts writes until failAfter of them, then fails every one;
+// it reads nothing until closed, or fails at once with readErr set.
+type failingConn struct {
+	failAfter int
+	readErr   bool
+	writes    atomic.Int32
+	closed    chan struct{}
+}
+
+func newFailingConn(t *testing.T, failAfter int, readErr bool) *failingConn {
+	c := &failingConn{failAfter: failAfter, readErr: readErr, closed: make(chan struct{})}
+	t.Cleanup(func() { close(c.closed) })
+	return c
+}
+
+func (c *failingConn) ReadMessage() (int, []byte, error) {
+	if !c.readErr {
+		<-c.closed
+	}
+	return 0, nil, io.EOF
+}
+
+func (c *failingConn) WriteMessage(int, []byte) error {
+	if int(c.writes.Add(1)) > c.failAfter {
+		return io.ErrClosedPipe
+	}
+	return nil
+}
+
+// assertStreamReleased waits until the stream's log requests are closed, its
+// readers have closed its buffer and it is gone from the streamer.
+func assertStreamReleased(t *testing.T, s *Streamer, id string, stream *logStream, open *atomic.Int32) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for open.Load() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d log request(s) still open", open.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The readers have returned, so draining cannot be what unblocks them.
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case _, ok := <-stream.buf:
+			if ok {
+				continue
+			}
+		case <-timeout:
+			t.Fatal("stream buffer never closed")
+		}
+		break
+	}
+	s.mu.Lock()
+	_, exists := s.streams[id]
+	s.mu.Unlock()
+	testza.AssertFalse(t, exists, "stream still registered")
+}
+
+func startEndless(t *testing.T, container string) (*Streamer, string, *logStream, *atomic.Int32) {
+	t.Helper()
+	open := &atomic.Int32{}
+	endless := logstest.Container{Chunks: [][]byte{[]byte("start\n")}, Endless: true, Open: open}
+	conn := logstest.Connection(t, map[string]logstest.Container{"app": endless, "sidecar": endless})
+	s := newTestStreamer(logstest.Provider{Conn: conn})
+	// Runs before the log server closes, which waits for its requests.
+	t.Cleanup(s.StopAll)
+	id, err := s.StartStream("ctx", logstest.Namespace, logstest.Pod, LogOptions{Follow: true, Container: container})
+	testza.AssertNoError(t, err)
+	s.mu.Lock()
+	stream := s.streams[id]
+	s.mu.Unlock()
+	return s, id, stream, open
+}
+
+func TestHandleConn_WriteFailureReleasesStream(t *testing.T) {
+	for name, container := range map[string]string{"one container": "app", "all containers": ""} {
+		t.Run(name, func(t *testing.T) {
+			s, id, stream, open := startEndless(t, container)
+
+			s.HandleConn(id, newFailingConn(t, 3, false))
+
+			assertStreamReleased(t, s, id, stream, open)
+		})
+	}
+}
+
+func TestHandleConn_ClientGoneReleasesStream(t *testing.T) {
+	s, id, stream, open := startEndless(t, "app")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.HandleConn(id, newFailingConn(t, math.MaxInt, true))
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("HandleConn kept streaming to a client that went away")
+	}
+
+	assertStreamReleased(t, s, id, stream, open)
 }
