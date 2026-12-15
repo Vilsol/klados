@@ -25,7 +25,7 @@ blocks:
           value: {text: "status.?revision.orValue(0)"}
   - when: "status.?conditions.orValue([]).exists(c, c.type == 'Issuing' && c.status == 'True')"
     text: >-
-      Issuing: ${status.conditions.filter(c, c.type == 'Issuing')[0].?message.orValue('a new certificate is being issued')}
+      Issuing: ${status.?conditions.orValue([]).filter(c, c.type == 'Issuing').map(c, c.?message.orValue('a new certificate is being issued')).join('')}
     tone: "'info'"
   - section:
       title: Validity
