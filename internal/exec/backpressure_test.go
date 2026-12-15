@@ -354,3 +354,82 @@ func TestHandleConn_BlockedSessionDoesNotStallOthers(t *testing.T) {
 	waitClosed(t, blockedExe.finished, "blocked stream")
 	h.waitHandled(blockedID)
 }
+
+// pump hands the client's binary messages to a channel, closed on read error.
+func pump(client *websocket.Conn) <-chan []byte {
+	msgs := make(chan []byte, 64)
+	go func() {
+		defer close(msgs)
+		for {
+			mt, msg, err := client.ReadMessage()
+			if err != nil {
+				return
+			}
+			if mt == websocket.BinaryMessage {
+				msgs <- msg
+			}
+		}
+	}()
+	return msgs
+}
+
+// startOnStdin waits for one stdin read before running next, so a control
+// message the client sent first has been applied when output starts.
+func startOnStdin(next func(ctx context.Context, opts remotecommand.StreamOptions) error) func(ctx context.Context, opts remotecommand.StreamOptions) error {
+	return func(ctx context.Context, opts remotecommand.StreamOptions) error {
+		if _, err := opts.Stdin.Read(make([]byte, 16)); err != nil {
+			return err
+		}
+		return next(ctx, opts)
+	}
+}
+
+func TestHandleConn_PauseHoldsOutputUntilResume(t *testing.T) {
+	h := newExecHarness(t, context.Background(), 0)
+	payload := testPayload(16 << 20)
+	id, client, exe := h.open(startOnStdin(func(_ context.Context, opts remotecommand.StreamOptions) error {
+		return writeAll(opts.Stdout, payload, 32<<10)
+	}))
+	msgs := pump(client)
+
+	testza.AssertNoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"pause"}`)))
+	testza.AssertNoError(t, client.WriteMessage(websocket.BinaryMessage, []byte("go")))
+	select {
+	case msg := <-msgs:
+		t.Fatalf("%d bytes arrived while paused", len(msg))
+	case <-time.After(500 * time.Millisecond):
+	}
+
+	testza.AssertNoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"resume"}`)))
+	var got []byte
+	timeout := time.After(30 * time.Second)
+	for len(got) < len(payload) {
+		select {
+		case msg, ok := <-msgs:
+			if !ok {
+				t.Fatalf("connection closed after %d of %d bytes", len(got), len(payload))
+			}
+			got = append(got, msg...)
+		case <-timeout:
+			t.Fatalf("only %d of %d bytes arrived after resume", len(got), len(payload))
+		}
+	}
+	testza.AssertTrue(t, bytes.Equal(payload, got), "output arrived corrupted or out of order")
+	waitClosed(t, exe.finished, "stream")
+	h.waitHandled(id)
+}
+
+func TestHandleConn_SessionCloseWhilePaused(t *testing.T) {
+	h := newExecHarness(t, context.Background(), 0)
+	f := &flood{}
+	id, client, exe := h.open(startOnStdin(f.run))
+
+	testza.AssertNoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"pause"}`)))
+	testza.AssertNoError(t, client.WriteMessage(websocket.BinaryMessage, []byte("go")))
+	f.waitBlocked(t)
+
+	h.m.CloseSession(id)
+
+	waitClosed(t, exe.finished, "stream")
+	h.waitHandled(id)
+}

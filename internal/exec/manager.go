@@ -54,7 +54,9 @@ type execSession struct {
 	cancel    context.CancelFunc
 }
 
-type resizeMsg struct {
+// controlMsg is a text frame from the client: a resize, or pause and resume
+// of output for the terminal's flow control.
+type controlMsg struct {
 	Type string `json:"type"`
 	Cols uint16 `json:"cols"`
 	Rows uint16 `json:"rows"`
@@ -251,7 +253,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 
 	out := newWSWriter(ctx, cancel, conn, m.writeTimeout)
 
-	// Read WS messages: binary = stdin, text = resize. A client that goes
+	// Read WS messages: binary = stdin, text = control. A client that goes
 	// away ends the session; nothing would read its output.
 	go func() {
 		defer cancel()
@@ -265,9 +267,17 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 			case binaryMessage:
 				stdin.Write(msg)
 			case textMessage:
-				var rm resizeMsg
-				if json.Unmarshal(msg, &rm) == nil && rm.Type == "resize" {
-					sq.push(remotecommand.TerminalSize{Width: rm.Cols, Height: rm.Rows})
+				var cm controlMsg
+				if json.Unmarshal(msg, &cm) != nil {
+					continue
+				}
+				switch cm.Type {
+				case "resize":
+					sq.push(remotecommand.TerminalSize{Width: cm.Cols, Height: cm.Rows})
+				case "pause":
+					out.pause()
+				case "resume":
+					out.resume()
 				}
 			}
 		}
@@ -323,6 +333,10 @@ const (
 // (the reader cancels), manager shutdown, or a failed or timed-out websocket
 // write (drain cancels). The websocket is written only by drain, whose writes
 // are bounded by timeout and also fail once the route closes the conn.
+//
+// The client pauses drain while its terminal catches up. A paused session
+// holds its output, like a terminal stopped with XOFF, until resume, close or
+// disconnect; drain is then not inside a write, so no deadline runs.
 type wsWriter struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -330,6 +344,26 @@ type wsWriter struct {
 	timeout time.Duration
 	ch      chan []byte
 	done    chan struct{}
+
+	mu      sync.Mutex
+	resumed chan struct{} // non-nil while paused, closed on resume
+}
+
+func (w *wsWriter) pause() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.resumed == nil {
+		w.resumed = make(chan struct{})
+	}
+}
+
+func (w *wsWriter) resume() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.resumed != nil {
+		close(w.resumed)
+		w.resumed = nil
+	}
 }
 
 func newWSWriter(ctx context.Context, cancel context.CancelFunc, conn Conn, timeout time.Duration) *wsWriter {
@@ -362,7 +396,7 @@ func (w *wsWriter) drain() {
 	for {
 		select {
 		case chunk := <-w.ch:
-			if chunk == nil {
+			if chunk == nil || !w.waitResumed() {
 				return
 			}
 			_ = w.conn.SetWriteDeadline(time.Now().Add(w.timeout))
@@ -374,6 +408,22 @@ func (w *wsWriter) drain() {
 		case <-w.ctx.Done():
 			return
 		}
+	}
+}
+
+// waitResumed returns once output is not paused, false if ctx ends first.
+func (w *wsWriter) waitResumed() bool {
+	w.mu.Lock()
+	resumed := w.resumed
+	w.mu.Unlock()
+	if resumed == nil {
+		return true
+	}
+	select {
+	case <-resumed:
+		return true
+	case <-w.ctx.Done():
+		return false
 	}
 }
 
