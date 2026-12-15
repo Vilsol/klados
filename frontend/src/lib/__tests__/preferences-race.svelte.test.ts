@@ -42,4 +42,45 @@ describe("resolved prefs of the viewed context", () => {
     expect(clusterStore.canMutate()).toBe(true);
     clusterStore.activeContext = null;
   });
+
+  // A failed load leaves writes off, says why, and retries until it answers.
+  it("retries a failed load, with writes off and the reason known meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      const {GetResolvedPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+      vi.mocked(GetResolvedPrefs).mockRejectedValueOnce(new Error("connection reset"));
+      clusterStore.activeContext = "kc";
+      await preferencesStore.load("kc");
+      expect(clusterStore.canMutate()).toBe(false);
+      expect(preferencesStore.loadError).toBe("connection reset");
+
+      await vi.advanceTimersByTimeAsync(1000);
+      answers.get("kc")?.({readOnly: false});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(preferencesStore.forContext).toBe("kc");
+      expect(preferencesStore.loadError).toBeNull();
+      expect(clusterStore.canMutate()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      clusterStore.activeContext = null;
+    }
+  });
+
+  it("drops a pending retry once another context is loaded", async () => {
+    vi.useFakeTimers();
+    try {
+      const {GetResolvedPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+      vi.mocked(GetResolvedPrefs).mockRejectedValueOnce(new Error("down"));
+      await preferencesStore.load("kx");
+      const other = preferencesStore.load("ky");
+      answers.get("ky")?.({readOnly: true});
+      await other;
+      vi.mocked(GetResolvedPrefs).mockClear();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(GetResolvedPrefs).not.toHaveBeenCalledWith("kx");
+      expect(preferencesStore.forContext).toBe("ky");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

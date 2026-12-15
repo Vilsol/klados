@@ -17,9 +17,8 @@
   import PanelWindow from "$lib/components/PanelWindow.svelte";
   import ContextGate from "$lib/components/ContextGate.svelte";
   import StackTrace from "stacktrace-js";
-  import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
-  import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
+  import GlobalDialogs from "$lib/components/GlobalDialogs.svelte";
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ShortcutHelpDialog from "$lib/components/ShortcutHelpDialog.svelte";
@@ -101,8 +100,13 @@
     const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
 
     (async () => {
+      // A pop-out shows one panel: it never restores or records the main
+      // window's session (tabs, the viewed and last active cluster).
+      if (panelId) {
+        clusterStore.enterPopout();
+      }
       try {
-        const sess = await GetSession();
+        const sess = panelId ? null : await GetSession();
         if (sess) {
           const tabs = (sess.openTabs ?? []).map((t: TabState) => ({
             clusterContext: t.clusterContext ?? "",
@@ -342,6 +346,9 @@
   // Debounced so high-frequency changes (sidebar resize drag) don't flood Wails IPC.
   let saveUITimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
+    if (panelId) {
+      return;
+    }
     const tabs = sessionStore.tabs;
     const activeTab = sessionStore.activeTabIndex;
     const sidebarCollapsed = sessionStore.sidebarCollapsed;
@@ -378,13 +385,7 @@
     <ContextGate><Router {routes} /></ContextGate>
   </Layout>
   <CommandPalette bind:open={paletteOpen} />
-  <CreateResourceDialog
-    bind:open={createResourceStore.open}
-    ctxName={createResourceStore.context}
-    gvr={createResourceStore.gvr}
-    onsuccess={createResourceStore.onsuccess}
-  />
-  <ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={applyManifestStore.context} />
+  <GlobalDialogs />
   <ShortcutHelpDialog bind:open={shortcutsHelpOpen} />
   {#if volumeBrowserStore.dialog}
     {@const d = volumeBrowserStore.dialog}

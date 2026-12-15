@@ -146,6 +146,11 @@ describe("CommandPalette", () => {
   });
 
   it("opens Apply Manifest and Create Resource pinned to the cluster viewed when the palette opened", async () => {
+    // A twin of the same name: the pin is the id, never the name.
+    clusterStore.contexts = [
+      {id: "test-cluster", name: "prod", displayName: "prod · a.yaml", status: 0},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml", status: 0},
+    ] as unknown as KubeContext[];
     render(CommandPalette, {props: {open: true}});
     await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Apply Manifest"}});
     await fireEvent.click((await screen.findByText("Apply Manifest")).closest("button") as HTMLButtonElement);

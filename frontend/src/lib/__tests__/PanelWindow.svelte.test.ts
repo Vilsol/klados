@@ -82,6 +82,18 @@ describe("PanelWindow", () => {
     expect(liveProps.current?.clusterGone).toBe(false);
   });
 
+  // A browser pop-out (the window.open fallback) loads index.html, whose
+  // title replaces the one its opener set: the panel names its cluster itself.
+  it("names the tab's cluster in the window title", async () => {
+    clusterStore.contexts = [
+      {id: "ctx", name: "prod", displayName: "prod · a.yaml"},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml"},
+    ] as unknown as KubeContext[];
+    clusterStore.contextsLoaded = true;
+    await openLogsPopout({ctxLabel: "prod · a.yaml"});
+    expect(document.title).toBe("Pod: mypod on prod · a.yaml");
+  });
+
   it("says so when the tab's context is no longer listed, and the panel refuses to act", async () => {
     clusterStore.contexts = [{id: "kb", name: "prod", displayName: "prod · b.yaml"}] as unknown as KubeContext[];
     clusterStore.contextsLoaded = true;

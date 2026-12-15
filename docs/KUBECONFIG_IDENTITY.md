@@ -1101,11 +1101,28 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   shells, YAML) carry their own context, show its label in the tooltip and
   pop-out title (and in the tab when more than one cluster is connected or
   the name is shared), and once their context is not listed say so and do
-  not stream, open a shell or save.
+  not stream, open a shell or save. The pop-out names its cluster in its own
+  window title too (the `window.open` fallback loads `index.html`, whose
+  title replaced the opener's). The app-wide Apply Manifest and Create
+  Resource dialogs are rendered by `GlobalDialogs.svelte` from their stores'
+  pinned context (`GlobalDialogs.svelte.test.ts`).
+- **Pop-outs keep out of the session.** A pop-out window
+  (`?panel=`) calls `clusterStore.enterPopout()`: it lists contexts for its
+  labels but never views, activates or records one as last active, and it
+  neither restores nor saves the UI session; so popping out a tab never
+  makes the first connected twin the one the next start reconnects.
 - **Read-only before prefs.** `preferencesStore` drops a `GetResolvedPrefs`
   answer that a newer load superseded and records `forContext`;
   `canMutate()` is false while the viewed context's own prefs have not
-  arrived, so the previous context's read-only flag never applies to it.
+  arrived, so the previous context's read-only flag never applies to it. A
+  failed load is retried (1 s, doubling to 30 s, dropped once another load
+  starts) and keeps writes off meanwhile; the header says "Settings not
+  loaded: changes are off" with the reason (`preferencesStore.loadError`).
+- **Settled marker.** `clusterStore.settled` counts finished
+  `loadContexts` calls (their tail included) and `clusterStore.loading` the
+  running ones; the layout shows them as `data-contexts-settled` and
+  `data-contexts-loading`, which the browser checks wait on before asserting
+  that nothing switched clusters by itself.
 - **Held names.** `clusterStore.heldNames` is `GetConfig().heldContextNames`,
   read with the list. `stateKey(id)` is the key a context's entry has in
   `GetConfig` and `GetSession`: the name while it is held and the context is

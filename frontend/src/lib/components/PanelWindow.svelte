@@ -29,6 +29,14 @@
 
   const clusterGone = $derived(panelData ? panelClusterGone(panelData.ctxName) : false);
 
+  // The window's own title names the cluster: a browser pop-out loads
+  // index.html, whose title replaces the one its opener set.
+  $effect(() => {
+    if (panelData) {
+      document.title = `${panelData.resourceKind}: ${panelData.resourceName} on ${panelClusterLabel(panelData.ctxName, panelData.ctxLabel)}`;
+    }
+  });
+
   onMount(() => {
     const unsub = Events.On(`panel:init:${panelId}`, (event: {data: PanelData}) => {
       panelData = event.data;

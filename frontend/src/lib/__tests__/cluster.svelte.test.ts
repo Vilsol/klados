@@ -92,6 +92,7 @@ describe("clusterStore", () => {
     clusterStore.connectionStatus = {};
     clusterStore.heldNames = [];
     (clusterStore as unknown as {autoRestore: boolean}).autoRestore = true;
+    (clusterStore as unknown as {popout: boolean}).popout = false;
   });
 
   it("loadContexts populates contexts and status, keyed by id", async () => {
@@ -152,6 +153,36 @@ describe("clusterStore", () => {
     // Until the user picks one.
     await clusterStore.setActiveContext("k2");
     expect(clusterStore.activeContext).toBe("k2");
+  });
+
+  // A pop-out window loads the contexts for its own labels; it never makes
+  // one the viewed context, activates it or records it as last active, so
+  // the next start reconnects what the main window viewed.
+  it("a pop-out never makes a context the viewed one or records it", async () => {
+    clusterStore.enterPopout();
+    mockedListContexts.mockResolvedValue([
+      {id: "k1", name: "prod", displayName: "prod · a.yaml", status: ConnectionStatus.StatusConnected},
+      {id: "k2", name: "prod", displayName: "prod · b.yaml", status: ConnectionStatus.StatusDisconnected},
+    ] as never);
+    await clusterStore.loadContexts();
+    invokeStatusHandler("k2", "connected");
+    await Promise.resolve();
+    expect(clusterStore.activeContext).toBeNull();
+    expect(mockedActivate).not.toHaveBeenCalled();
+    expect(mockedSetLastActive).not.toHaveBeenCalled();
+  });
+
+  it("counts every finished load, so a caller can wait for the state to settle", async () => {
+    mockedListContexts.mockResolvedValue([] as never);
+    const before = clusterStore.settled;
+    const load = clusterStore.loadContexts();
+    expect(clusterStore.loading).toBe(1);
+    await load;
+    expect(clusterStore.loading).toBe(0);
+    expect(clusterStore.settled).toBe(before + 1);
+    mockedListContexts.mockRejectedValue(new Error("down"));
+    await clusterStore.loadContexts();
+    expect(clusterStore.settled).toBe(before + 2);
   });
 
   it("puts a saved namespace on the context it was read for, not the one switched to meanwhile", async () => {

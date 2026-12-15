@@ -1,8 +1,12 @@
 import {Events} from "@wailsio/runtime";
 import {GetResolvedPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
+import {serverMessage} from "$lib/utils/errors";
 
 const log = getLogger("preferences");
+
+const RETRY_FIRST_MS = 1000;
+const RETRY_MAX_MS = 30_000;
 
 export interface ResourceReqs {
   requests?: Record<string, string>;
@@ -74,10 +78,15 @@ class PreferencesStore {
   // answered. A guard that needs the current context's prefs (read-only)
   // must not act on another's while a load is in flight.
   forContext = $state<string | null>(null);
+  // Why the last load failed, while it is retried; null once one answered.
+  loadError = $state<string | null>(null);
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryDelay = RETRY_FIRST_MS;
 
   async load(ctxName: string) {
     this.activeContext = ctxName;
     const seq = ++this.loadSeq;
+    clearTimeout(this.retryTimer);
     try {
       const resolved = await GetResolvedPrefs(ctxName);
       // A later load (another context, or config:updated) owns prefs now.
@@ -88,8 +97,23 @@ class PreferencesStore {
         this.prefs = resolved as ResolvedPrefs;
         this.forContext = ctxName;
       }
+      this.loadError = null;
+      this.retryDelay = RETRY_FIRST_MS;
     } catch (e) {
       log.error("Failed to load preferences", {error: String(e)});
+      if (seq !== this.loadSeq) {
+        return;
+      }
+      // Writes stay off until the context's own settings are known (its
+      // read-only flag among them): try again, backing off.
+      this.loadError = serverMessage(e);
+      const delay = this.retryDelay;
+      this.retryDelay = Math.min(delay * 2, RETRY_MAX_MS);
+      this.retryTimer = setTimeout(() => {
+        if (seq === this.loadSeq) {
+          void this.load(ctxName);
+        }
+      }, delay);
     }
   }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import {Lock, LockOpen} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
   import {Combobox} from "@klados/ui";
   import {push} from "svelte-spa-router";
@@ -108,6 +109,13 @@
   {/if}
 
   <div class="ml-auto flex items-center gap-2">
+    {#if ctx && preferencesStore.loadError && preferencesStore.forContext !== ctx}
+      <span
+        class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive"
+        title={`The cluster's settings (its read-only mode among them) did not load: ${preferencesStore.loadError}. Retrying.`}
+        data-prefs-unloaded
+      >Settings not loaded: changes are off</span>
+    {/if}
     <button
       type="button"
       onclick={() => clusterStore.setReadOnly(!clusterStore.isReadOnly)}

@@ -2293,7 +2293,9 @@ async function identityChecks(browser) {
     };
 
     await check("an Apply Manifest dialog open on a twin that leaves the files refuses, and the app does not switch to the other twin", async () => {
-      // Both twins connected; the second one viewed.
+      // Both twins connected here, whatever earlier checks did; the second one viewed.
+      await clusterRPC(page, "ClusterService/Connect", {context: a.id});
+      await clusterRPC(page, "ClusterService/Connect", {context: b.id});
       await go(`/c/${a.id}/${PODS}`);
       await page.waitForSelector(ENGINE, {timeout: 60_000});
       await go(`/c/${b.id}/${PODS}`);
@@ -2304,12 +2306,21 @@ async function identityChecks(browser) {
       await title.waitFor({timeout: 10_000});
       assert((await title.innerText()).includes(`Apply Manifest to ${b.displayName}`), `dialog title: ${await title.innerText()}`);
 
+      const settled = () => page.locator("[data-contexts-settled]").getAttribute("data-contexts-settled").then(Number);
+      const before = await settled();
       rewriteTwin([SECOND]);
       await page.locator("[data-dialog-context-gone]").waitFor({timeout: 30_000});
       const apply = page.getByRole("dialog").getByRole("button", {name: /^Apply/});
       assert(await apply.isDisabled(), "Apply is still enabled");
-      // Nothing became the viewed cluster by itself, the other twin least of all.
+      // Nothing became the viewed cluster by itself, the other twin least of all:
+      // asserted once the context store has finished the load that dropped
+      // the twin, its tail (where a restore would happen) included, and the
+      // first twin is still connected.
       await sleepUntilListed(page, b.id, false);
+      await until("the context store settled after the reload", async () =>
+        (await settled()) > before && (await page.locator("[data-contexts-loading]").getAttribute("data-contexts-loading")) === "0", 30_000);
+      const status = await clusterRPC(page, "ClusterService/GetStatus", {context: a.id});
+      assert(status.status === 2, `the first twin is not connected: ${JSON.stringify(status)}`);
       const active = page.locator("[data-active-context]");
       if ((await active.count()) > 0) {
         throw new Error(`the app switched to ${await active.getAttribute("data-active-context")}`);

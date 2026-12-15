@@ -9,6 +9,7 @@
   import BottomPanel from "./BottomPanel.svelte";
   import BottomPanelResizeHandle from "./BottomPanelResizeHandle.svelte";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
 
   let {children}: {children: Snippet} = $props();
 
@@ -21,7 +22,7 @@
 >
   Skip to main content
 </a>
-<div class="flex flex-col h-full">
+<div class="flex flex-col h-full" data-contexts-settled={clusterStore.settled} data-contexts-loading={clusterStore.loading}>
   <Header />
   <div class="flex flex-1 overflow-hidden relative">
     <Sidebar />

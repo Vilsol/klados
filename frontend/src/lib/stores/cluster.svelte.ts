@@ -84,6 +84,14 @@ class ClusterStore {
   // app then never moves to another cluster, a same-named twin perhaps, on
   // its own; the user picks.
   private autoRestore = true;
+  // A pop-out window: it lists contexts for its labels but never views,
+  // activates or records one (that is the main window's session).
+  private popout = false;
+  // Bumped when a loadContexts call has finished, its tail included, and the
+  // calls still running: a settled marker for checks that wait for the store
+  // to stop moving.
+  settled = $state(0);
+  loading = $state(0);
   // Bumped by every setActiveContext; a call that is superseded while it
   // awaits stops, so a quick A -> B -> C leaves only C activated.
   private activeGen = 0;
@@ -168,7 +176,7 @@ class ClusterStore {
     this.activeContext = ctxName;
     if (ctxName) {
       // A context picked (by a route) ends the hold after a removal.
-      this.autoRestore = true;
+      this.autoRestore = !this.popout;
     }
     if (prev) {
       try {
@@ -221,7 +229,23 @@ class ClusterStore {
     }
   }
 
+  /** Makes this window a pop-out: no context ever becomes the viewed one by itself. */
+  enterPopout() {
+    this.popout = true;
+    this.autoRestore = false;
+  }
+
   async loadContexts() {
+    this.loading++;
+    try {
+      await this.loadContextsOnce();
+    } finally {
+      this.loading--;
+      this.settled++;
+    }
+  }
+
+  private async loadContextsOnce() {
     if (!this.kubeconfigsUnsub) {
       this.kubeconfigsUnsub = Events.On("kubeconfigs:updated", () => {
         this.loadContexts();

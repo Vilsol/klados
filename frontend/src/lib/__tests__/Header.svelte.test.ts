@@ -5,6 +5,7 @@ import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 import {Events} from "@wailsio/runtime";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+import {preferencesStore} from "$lib/stores/preferences.svelte";
 
 // Mock the bindings used transitively
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => ({
@@ -45,6 +46,18 @@ describe("Header", () => {
     expect(screen.getByText("my-cluster · work.yaml")).toBeTruthy();
     expect(screen.queryByText("kmy")).toBeNull();
     clusterStore.contexts = [];
+  });
+
+  // Writes stay off while the viewed cluster's settings are unknown; the
+  // header says why instead of leaving the actions silently disabled.
+  it("says why changes are off while the cluster's settings did not load", () => {
+    clusterStore.activeContext = "kc";
+    preferencesStore.forContext = null;
+    preferencesStore.loadError = "connection reset";
+    render(Header);
+    const note = screen.getByText("Settings not loaded: changes are off");
+    expect(note.closest("[data-prefs-unloaded]")?.getAttribute("title")).toContain("connection reset");
+    preferencesStore.loadError = null;
   });
 
   it("shows namespace combobox when connected with namespaces", () => {
