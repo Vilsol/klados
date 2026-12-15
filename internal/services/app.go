@@ -223,17 +223,19 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
-	for i := range openTabs {
-		if ref := openTabs[i].ClusterContext; ref != "" {
-			openTabs[i].ClusterContext = a.stateKey(ref)
+	a.inState(func() {
+		for i := range openTabs {
+			if ref := openTabs[i].ClusterContext; ref != "" {
+				openTabs[i].ClusterContext = a.stateKey(ref)
+			}
 		}
-	}
-	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
-		s.SidebarCollapsed = sidebarCollapsed
-		s.TerminalFontSize = terminalFontSize
-		s.SidebarWidth = sidebarWidth
+		a.session.Update(func(s *session.Session) {
+			s.OpenTabs = openTabs
+			s.ActiveTab = activeTab
+			s.SidebarCollapsed = sidebarCollapsed
+			s.TerminalFontSize = terminalFontSize
+			s.SidebarWidth = sidebarWidth
+		})
 	})
 }
 
@@ -270,15 +272,14 @@ func (a *AppService) SetLastActiveContext(name string) error {
 	if a.session == nil {
 		return nil
 	}
-	key := name
-	if name != "" {
-		var err error
-		if key, err = a.writeKey(name); err != nil {
-			return err
-		}
+	if name == "" {
+		a.session.Update(func(s *session.Session) { s.LastActiveContext = "" })
+		return nil
 	}
-	a.session.Update(func(s *session.Session) { s.LastActiveContext = key })
-	return nil
+	return a.writeState(name, func(key string) error {
+		a.session.Update(func(s *session.Session) { s.LastActiveContext = key })
+		return nil
+	})
 }
 
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {

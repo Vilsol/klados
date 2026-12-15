@@ -143,6 +143,8 @@ type Manager struct {
 	// held says which context names still key their state by name
 	// (SetHeldNames).
 	held func(name string) bool
+	// stateMu: WriteState and ChangeHeldState.
+	stateMu deadlock.RWMutex
 	// afterDial, when set (tests), runs between a dial and its check.
 	afterDial           func()
 	emitEvent           func(string, any)
@@ -233,6 +235,39 @@ func (m *Manager) SourceContexts(path string) []ContextID {
 func KubeconfigListed(path string, extraPaths []string) bool {
 	src := canonicalSource(path)
 	return slices.ContainsFunc(kubeconfigSources(extraPaths), func(s kubeconfigSource) bool { return s.canonical == src })
+}
+
+// prometheusURL is the Prometheus URL configured for the context, read
+// under its state key (a held name's while it is held).
+func (m *Manager) prometheusURL(id ContextID) string {
+	if m.config == nil {
+		return ""
+	}
+	key := m.StateKey(string(id))
+	var url string
+	m.config.Read(func(c *config.Config) {
+		if mc, ok := c.Metrics[key]; ok && mc != nil {
+			url = mc.PrometheusURL
+		}
+	})
+	return url
+}
+
+// WriteState runs write, a write of per-context state keyed by StateKey,
+// so that it never interleaves with a change of what is held
+// (ChangeHeldState): the key it computes is still the key when it writes.
+func (m *Manager) WriteState(write func() error) error {
+	m.stateMu.RLock()
+	defer m.stateMu.RUnlock()
+	return write()
+}
+
+// ChangeHeldState runs change, which moves held state and changes what
+// SetHeldNames reports, with no WriteState in between.
+func (m *Manager) ChangeHeldState(change func()) {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	change()
 }
 
 // Blockers lists the failed sources (FailedSource) that come before the
@@ -510,6 +545,22 @@ func (m *Manager) load(extraPaths []string) []string {
 	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, hasState, deriveContextID)
 	knownChanged := !sameKnown(known, m.known)
 	m.known = known
+	// An empty file is failed only as a rewrite in progress: while contexts
+	// of it are remembered (kept as emptied, assignContextIDs), or when the
+	// last load found it missing or broken (a file created by truncating and
+	// writing). A file that is just empty, like a touched ~/.kube/config, is
+	// not.
+	wasFailed := map[string]bool{}
+	for _, s := range m.order {
+		if s.failed != nil && !s.failed.Empty {
+			wasFailed[s.canonical] = true
+		}
+	}
+	for i, s := range state.order {
+		if s.empty != nil && (wasFailed[s.canonical] || slices.ContainsFunc(m.known, func(k KnownContext) bool { return k.Source == s.canonical && !k.Retired })) {
+			state.order[i].failed = s.empty
+		}
+	}
 	m.order = state.order
 
 	old := m.entries
@@ -942,15 +993,7 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 		}
 		slox.Debug(m.ctx, "metrics-server detection result", "context", conn.Name, "id", id, "available", cap.HasMetricsServer)
 
-		var manualURL string
-		if m.config != nil {
-			stateKey := m.StateKey(string(id))
-			m.config.Read(func(c *config.Config) {
-				if mc, ok := c.Metrics[stateKey]; ok && mc != nil {
-					manualURL = mc.PrometheusURL
-				}
-			})
-		}
+		manualURL := m.prometheusURL(id)
 		if promURL, found := metrics.DetectPrometheus(m.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, manualURL); found {
 			cap.HasPrometheus = true
 			cap.PrometheusURL = promURL

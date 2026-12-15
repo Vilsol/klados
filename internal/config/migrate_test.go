@@ -362,35 +362,37 @@ func TestSave_KeepsUnknownMembers(t *testing.T) {
 	testza.AssertTrue(t, os.IsNotExist(err), "a current file needs no backup")
 }
 
-// A held name stays under the name, recorded as held, until it is released:
-// then it moves by the migration's rule (an entry the id has since stays,
-// the name's becomes legacy), or becomes legacy state, once.
+// A held name stays under the name, recorded as held (one list, for both
+// files), until it is released: then it moves to the id, the held entry
+// winning over one the id has meanwhile (that one becomes legacy), or
+// becomes legacy state, once.
 func TestHeldNames_MigrateAndRelease(t *testing.T) {
 	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "gone": {"displayName": "G"}, "k1": {"displayName": "id"}}, "metrics": {"dev": {"prometheusUrl": "http://d"}}}`))
 	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, []string{"prod", "dev", "absent"}))
+	testza.AssertNoError(t, cfg.HoldNames([]string{"prod", "dev", "absent"}))
 	got := members(t, fileBytes(t, p))
 	sameJSON(t, json.RawMessage(`{"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "k1": {"displayName": "id"}}`), got["clusters"])
 	sameJSON(t, json.RawMessage(`"prod"`), got["startupCluster"])
-	sameJSON(t, json.RawMessage(`["dev", "prod"]`), got["heldContextNames"], "a held name the file has no state for is not recorded")
+	sameJSON(t, json.RawMessage(`["absent", "dev", "prod"]`), got["heldContextNames"], "every held name: the session may store under it")
 	sameJSON(t, json.RawMessage(`{"gone": {"cluster": {"displayName": "G"}}}`), got["legacyContexts"])
 
 	// An edit during the hold goes to the held entry.
 	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["prod"].AccentColor = new("#ff0000") }))
-	// dev's id got an entry meanwhile (a write by id): it wins.
+	// dev's id got an entry meanwhile (a write by id): the held one wins.
 	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["k-dev"] = &ClusterPrefs{DisplayName: new("since")} }))
 
 	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"prod": "k-prod"}, nil))
 	got = members(t, fileBytes(t, p))
 	sameJSON(t, json.RawMessage(`{"displayName": "P", "accentColor": "#ff0000"}`), members(t, got["clusters"])["k-prod"])
 	sameJSON(t, json.RawMessage(`"k-prod"`), got["startupCluster"], "the startup cluster moves with the name")
-	sameJSON(t, json.RawMessage(`["dev"]`), got["heldContextNames"])
-	testza.AssertEqual(t, []string{"dev"}, cfg.HeldNames())
+	sameJSON(t, json.RawMessage(`["absent", "dev"]`), got["heldContextNames"])
+	testza.AssertEqual(t, []string{"absent", "dev"}, cfg.HeldNames())
 
-	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"dev": "k-dev"}, nil))
+	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"dev": "k-dev"}, []string{"absent"}))
 	got = members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"displayName": "since"}`), members(t, got["clusters"])["k-dev"])
+	sameJSON(t, json.RawMessage(`{"displayName": "D"}`), members(t, got["clusters"])["k-dev"], "the entry in effect during the hold wins")
 	sameJSON(t, json.RawMessage(`{"prometheusUrl": "http://d"}`), members(t, got["metrics"])["k-dev"])
-	sameJSON(t, json.RawMessage(`{"cluster": {"displayName": "D"}}`), members(t, got["legacyContexts"])["dev"])
+	sameJSON(t, json.RawMessage(`{"cluster": {"displayName": "since"}}`), members(t, got["legacyContexts"])["dev"], "the other is kept as legacy state")
 	_, still := got["heldContextNames"]
 	testza.AssertFalse(t, still, "the marks are cleared")
 	testza.AssertLen(t, cfg.HeldNames(), 0)
@@ -405,6 +407,7 @@ func TestHeldNames_MigrateAndRelease(t *testing.T) {
 func TestHeldNames_ReleaseToLegacy(t *testing.T) {
 	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}}}`))
 	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, []string{"prod"}))
+	testza.AssertNoError(t, cfg.HoldNames([]string{"prod"}))
 	testza.AssertNoError(t, cfg.ReleaseHeld(nil, []string{"prod"}))
 	got := members(t, fileBytes(t, p))
 	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}, "startupCluster": true}}`), got["legacyContexts"])

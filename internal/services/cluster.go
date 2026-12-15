@@ -79,9 +79,11 @@ func (c *ClusterService) Connect(contextName string) error {
 		return err
 	}
 
-	key := c.appService.stateKey(contextName)
-	c.session.Update(func(s *session.Session) {
-		s.ConnectedClusters = appendUnique(s.ConnectedClusters, key)
+	c.appService.inState(func() {
+		key := c.appService.stateKey(contextName)
+		c.session.Update(func(s *session.Session) {
+			s.ConnectedClusters = appendUnique(s.ConnectedClusters, key)
+		})
 	})
 
 	if ps := c.appService.PluginService(); ps != nil {
@@ -100,13 +102,15 @@ func (c *ClusterService) Connect(contextName string) error {
 }
 
 func (c *ClusterService) Disconnect(contextName string) error {
-	key := c.appService.stateKey(contextName)
 	if err := c.manager().Disconnect(contextName); err != nil {
 		return err
 	}
 
-	c.session.Update(func(s *session.Session) {
-		s.ConnectedClusters = removeString(s.ConnectedClusters, key)
+	c.appService.inState(func() {
+		key := c.appService.stateKey(contextName)
+		c.session.Update(func(s *session.Session) {
+			s.ConnectedClusters = removeString(s.ConnectedClusters, key)
+		})
 	})
 
 	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
@@ -144,16 +148,17 @@ func (c *ClusterService) ListNamespaces(contextName string) ([]string, error) {
 }
 
 func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
-	key, err := c.appService.writeKey(contextName)
-	if err != nil {
+	if err := c.appService.writeState(contextName, func(key string) error {
+		c.session.Update(func(s *session.Session) {
+			if s.ActiveNamespaces == nil {
+				s.ActiveNamespaces = make(map[string]string)
+			}
+			s.ActiveNamespaces[key] = namespace
+		})
+		return nil
+	}); err != nil {
 		return err
 	}
-	c.session.Update(func(s *session.Session) {
-		if s.ActiveNamespaces == nil {
-			s.ActiveNamespaces = make(map[string]string)
-		}
-		s.ActiveNamespaces[key] = namespace
-	})
 
 	if ps := c.appService.PluginService(); ps != nil {
 		payload, _ := json.Marshal(map[string]string{"context": contextName, "namespace": namespace})
@@ -525,8 +530,11 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 
 // forgetContexts drops what klados keeps about the contexts of a removed
 // kubeconfig, by id: their connection, settings (cluster preferences,
-// metrics, saved port-forwards, startup cluster) and session state. Open
-// tabs are the frontend's and stay; a tab of a gone context shows an error.
+// metrics, saved port-forwards, startup cluster) and session state. A held
+// name that means one of them loses its held state too, as removing the file
+// deleted the name's settings before context ids: it must not pass to the
+// next context of that name. Open tabs are the frontend's and stay; a tab of
+// a gone context shows an error.
 func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 	if len(ids) == 0 {
 		return
@@ -541,26 +549,43 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "context", key, "error", err)
 		}
 	}
-	if err := c.appService.Config().Update(func(cfg *config.Config) {
+	c.manager().ChangeHeldState(func() {
+		var held []string
 		for _, id := range ids {
-			delete(cfg.Clusters, string(id))
-			delete(cfg.Metrics, string(id))
-			delete(cfg.PortForwards, string(id))
-			if cfg.StartupCluster == string(id) {
-				cfg.StartupCluster = ""
+			if key := c.manager().StateKey(string(id)); key != string(id) {
+				held = append(held, key)
 			}
 		}
-	}); err != nil {
-		slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
-	}
-	c.session.Update(func(s *session.Session) {
-		for _, id := range ids {
-			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
-			delete(s.ActiveNamespaces, string(id))
-			if s.LastActiveContext == string(id) {
-				s.LastActiveContext = ""
+		if err := c.appService.Config().Update(func(cfg *config.Config) {
+			for _, id := range ids {
+				delete(cfg.Clusters, string(id))
+				delete(cfg.Metrics, string(id))
+				delete(cfg.PortForwards, string(id))
+				if cfg.StartupCluster == string(id) {
+					cfg.StartupCluster = ""
+				}
 			}
+		}); err != nil {
+			slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
 		}
+		c.session.Update(func(s *session.Session) {
+			for _, id := range ids {
+				s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
+				delete(s.ActiveNamespaces, string(id))
+				if s.LastActiveContext == string(id) {
+					s.LastActiveContext = ""
+				}
+			}
+		})
+		if len(held) == 0 {
+			return
+		}
+		slox.Info(c.ctx, "forgetting held context state of removed kubeconfig", "path", path, "contexts", held)
+		if err := c.appService.Config().ForgetHeld(held); err != nil {
+			slox.Warn(c.ctx, "forgetting held settings of removed kubeconfig failed", "path", path, "error", err)
+		}
+		c.session.ForgetHeld(held)
+		c.appService.refreshHeld()
 	})
 }
 

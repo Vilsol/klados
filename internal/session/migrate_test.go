@@ -262,9 +262,10 @@ func TestMigrateContextKeys_ActiveNamespaceConflict(t *testing.T) {
 	testza.AssertNoError(t, s.Close())
 }
 
-// A held name stays under the name everywhere, recorded as held, until it is
-// released; then it moves by the migration's rule, connection and last
-// active context included.
+// A held name stays under the name everywhere until it is released (by the
+// names config.json lists); then it moves by the migration's rule,
+// connection and last active context included, its namespace winning over
+// one the id has meanwhile.
 func TestHeldNames_MigrateAndRelease(t *testing.T) {
 	s, p := loadFile(t, []byte(`{"connectedClusters": ["prod", "gone"], "lastActiveContext": "prod", "activeNamespaces": {"prod": "ns"}, "openTabs": [{"clusterContext": "prod", "gvr": "core.v1.pods"}], "activeTab": 0}`))
 	testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{}, []string{"prod"}))
@@ -272,16 +273,18 @@ func TestHeldNames_MigrateAndRelease(t *testing.T) {
 	sameJSON(t, `["prod"]`, got["connectedClusters"])
 	sameJSON(t, `"prod"`, got["lastActiveContext"])
 	sameJSON(t, `{"prod": "ns"}`, got["activeNamespaces"])
-	sameJSON(t, `["prod"]`, got["heldContextNames"])
 	testza.AssertEqual(t, "prod", s.OpenTabs[0].ClusterContext)
+	s.Update(func(s *Session) { s.ActiveNamespaces["k1"] = "by id" })
 
 	testza.AssertNoError(t, s.ReleaseHeld(map[string]string{"prod": "k1"}, nil))
 	got = members(t, fileBytes(t, p))
 	sameJSON(t, `["k1"]`, got["connectedClusters"])
 	sameJSON(t, `"k1"`, got["lastActiveContext"])
 	sameJSON(t, `{"k1": "ns"}`, got["activeNamespaces"])
+	sameJSON(t, `{"activeNamespace": "by id"}`, members(t, got["legacyContexts"])["prod"])
 	testza.AssertEqual(t, "k1", s.OpenTabs[0].ClusterContext)
-	_, still := got["heldContextNames"]
-	testza.AssertFalse(t, still)
+	before := fileBytes(t, p)
+	testza.AssertNoError(t, s.ReleaseHeld(map[string]string{"prod": "k2"}, nil))
+	testza.AssertEqual(t, string(before), string(fileBytes(t, p)), "nothing is left under the name to move again")
 	testza.AssertNoError(t, s.Close())
 }

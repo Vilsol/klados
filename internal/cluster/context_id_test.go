@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/config"
 )
 
 // memMemory is a ContextMemory kept in a slice, standing in for config.json.
@@ -834,7 +836,7 @@ func TestBlockers(t *testing.T) {
 	}{
 		{"every file loads, no ~/.kube/config", "", []string{users, prod}, nil, nil},
 		{"failed after the definer", "", []string{prod, missing, broken}, nil, []FailedSource{{Path: missing, Missing: true}, {Path: broken}}},
-		{"failed before the definer", "", []string{missing, empty, prod}, []FailedSource{{Path: missing, Missing: true}, {Path: empty, Empty: true}}, []FailedSource{{Path: missing, Missing: true}, {Path: empty, Empty: true}}},
+		{"failed before the definer; an empty file is not failed", "", []string{missing, empty, prod}, []FailedSource{{Path: missing, Missing: true}}, []FailedSource{{Path: missing, Missing: true}}},
 		{"missing $KUBECONFIG entry", missing + sep + prod, nil, []FailedSource{{Path: missing, Default: true, Missing: true}}, []FailedSource{{Path: missing, Default: true, Missing: true}}},
 	}
 	for _, tc := range cases {
@@ -844,6 +846,33 @@ func TestBlockers(t *testing.T) {
 			testza.AssertEqual(t, tc.unknown, m.Blockers("nowhere"))
 		})
 	}
+}
+
+// An empty file is failed only as a rewrite in progress: while contexts of
+// it are remembered, or right after a load found it missing (review R3).
+func TestBlockers_EmptyFile(t *testing.T) {
+	dir := t.TempDir()
+	prod := writeKubeconfigFile(t, dir, "prod.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
+	a := filepath.Join(dir, "a.yaml")
+	empty := []FailedSource{{Path: a, Empty: true}}
+
+	m := newIDManager(t, &memMemory{}, "", a, prod)
+	testza.AssertEqual(t, []FailedSource{{Path: a, Missing: true}}, m.Blockers("prod"))
+	writeKubeconfigFile(t, dir, "a.yaml", "")
+	m.ReloadKubeconfigs([]string{a, prod})
+	testza.AssertEqual(t, empty, m.Blockers("prod"), "missing, then empty: being written")
+	m.ReloadKubeconfigs([]string{a, prod})
+	testza.AssertLen(t, m.Blockers("prod"), 0, "empty for a second load: just empty")
+
+	writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("other", "c", "https://o.invalid", "u", "t"))
+	m.ReloadKubeconfigs([]string{a, prod})
+	writeKubeconfigFile(t, dir, "a.yaml", "")
+	m.ReloadKubeconfigs([]string{a, prod})
+	m.ReloadKubeconfigs([]string{a, prod})
+	testza.AssertEqual(t, empty, m.Blockers("prod"), "its contexts are remembered: a rewrite in progress")
+
+	fresh := newIDManager(t, &memMemory{}, "", a, prod)
+	testza.AssertLen(t, fresh.Blockers("prod"), 0, "a file empty when first seen holds nothing")
 }
 
 // A reload takes the connections it drops out before anything else can look
@@ -961,4 +990,24 @@ func TestContextID_ConnectDuringCredentialChange(t *testing.T) {
 	conn, err := m.GetConnection("prod")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "token-2", conn.Config.BearerToken)
+}
+
+// The Prometheus URL a connection's metrics detection starts from is read
+// under the context's state key: a held name's while it is held.
+func TestPrometheusURL_HeldName(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
+	t.Setenv("KUBECONFIG", "")
+	testza.AssertNoError(t, os.Unsetenv("KUBECONFIG"))
+	cfg := config.DefaultConfig()
+	cfg.Metrics = map[string]*config.MetricsConfig{"prod": {PrometheusURL: "http://held.invalid"}}
+	m := NewManager(func(string, any) {}, cfg, noopLogger())
+	held := true
+	m.SetHeldNames(func(name string) bool { return held && name == "prod" })
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
+	id := onlyID(t, m, "prod")
+	testza.AssertEqual(t, "http://held.invalid", m.prometheusURL(id))
+	cfg.Metrics[string(id)] = &config.MetricsConfig{PrometheusURL: "http://id.invalid"}
+	held = false
+	testza.AssertEqual(t, "http://id.invalid", m.prometheusURL(id))
 }

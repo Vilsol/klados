@@ -436,6 +436,8 @@ func (*keyedProvider) ContextKey(id string) string {
 	return id
 }
 
+func (*keyedProvider) WriteState(write func() error) error { return write() }
+
 // Saved forwards live under the context id in config.json; callers still
 // name the context.
 func TestSavedForwards_StoredByContextID(t *testing.T) {

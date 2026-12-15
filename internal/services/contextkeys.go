@@ -57,6 +57,35 @@ func (a *AppService) writeKey(ref string) (string, error) {
 	return "", &UnknownContextError{Ref: ref}
 }
 
+// writeState runs write with ref's writeKey, with no change of what is held
+// in between (cluster.Manager.WriteState): the key is still the key when
+// write stores under it.
+func (a *AppService) writeState(ref string, write func(key string) error) error {
+	if a == nil || a.clusterMgr == nil {
+		return write(ref)
+	}
+	return a.clusterMgr.WriteState(func() error {
+		key, err := a.writeKey(ref)
+		if err != nil {
+			return err
+		}
+		return write(key)
+	})
+}
+
+// inState runs fn, which computes state keys (stateKey) and writes under
+// them, with no change of what is held in between.
+func (a *AppService) inState(fn func()) {
+	if a == nil || a.clusterMgr == nil {
+		fn()
+		return
+	}
+	_ = a.clusterMgr.WriteState(func() error {
+		fn()
+		return nil
+	})
+}
+
 // contextKey is the transitional key of a stored key (cluster.Manager.ContextKey):
 // a context's name while it resolves to the context, else the key as it is.
 // While the name is held its state is under the name itself, so an entry
@@ -186,11 +215,11 @@ func (a *AppService) wireContextState(extraPaths []string) {
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
 }
 
-// refreshHeld reads the held names of both files into the lock-free set
-// the Manager's StateKey consults.
+// refreshHeld reads the held names (config.json lists them for both files)
+// into the lock-free set the Manager's StateKey consults.
 func (a *AppService) refreshHeld() {
 	set := map[string]bool{}
-	for _, n := range slices.Concat(a.config.HeldNames(), a.session.HeldNames()) {
+	for _, n := range a.config.HeldNames() {
 		set[n] = true
 	}
 	a.held.Store(&set)
@@ -248,6 +277,9 @@ func (a *AppService) migrateContextState() {
 	if err := sess.MigrateContextKeys(ids, held); err != nil {
 		slox.Error(a.ctx, "session: moving state to context ids failed; using it in memory, the file is unchanged", "error", err)
 	}
+	if err := cfg.HoldNames(held); err != nil {
+		slox.Error(a.ctx, "config: recording held context names failed", "error", err)
+	}
 	a.refreshHeld()
 	a.settleContextState(true)
 }
@@ -273,13 +305,17 @@ func (a *AppService) settleContextState(withTabs bool) {
 		}
 	}
 	if len(release) > 0 || len(toLegacy) > 0 {
-		if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
-			slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
-		}
-		if err := sess.ReleaseHeld(release, toLegacy); err != nil {
-			slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
-		}
-		a.refreshHeld()
+		// Both files move and the held set changes with no state write in
+		// between: a write keyed by the name before, or by the id after.
+		mgr.ChangeHeldState(func() {
+			if err := sess.ReleaseHeld(release, toLegacy); err != nil {
+				slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
+			}
+			if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
+				slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
+			}
+			a.refreshHeld()
+		})
 	}
 
 	names := map[string]bool{}

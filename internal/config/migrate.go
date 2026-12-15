@@ -140,10 +140,10 @@ func (c *Config) PendingContextKeys() []string {
 
 // MigrateContextKeys moves the per-context state of a file from before
 // context ids from names to ids: a key in ids moves to ids[key]; a name in
-// held stays under the name and is recorded in HeldContextNames (ReleaseHeld
-// moves it later); any other key is kept in LegacyContexts under its name.
-// An entry already under the id stays, and the name's entry becomes legacy.
-// A migrated or newer file is left alone. The keys move in the JSON, so
+// held stays under the name (HoldNames records it, ReleaseHeld moves it
+// later); any other key is kept in LegacyContexts under its name. An entry
+// already under the id stays, and the name's entry becomes legacy. A
+// migrated or newer file is left alone. The keys move in the JSON, so
 // nothing the struct does not declare is lost; the file is backed up first
 // and replaced in one rename. When the backup or the write fails the config
 // is migrated in memory only and the next start migrates the file again.
@@ -157,32 +157,52 @@ func (c *Config) MigrateContextKeys(ids map[string]string, held []string) error 
 	if err != nil {
 		return err
 	}
-	keep := map[string]bool{}
-	for _, name := range held {
-		keep[name] = true
-	}
-	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return keep[k] })
-	if names := heldIn(obj, held); len(names) > 0 {
-		setJSON(obj, "heldContextNames", names)
-	}
+	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return slices.Contains(held, k) }, false)
 	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
 	err = c.writeObjectLocked(obj)
 	slox.Info(context.Background(), "config migrated to context ids", "path", c.path, "moved", moved, "legacy", kept, "held", len(held), "saved", err == nil)
 	return err
 }
 
-// HeldNames lists the context names whose state is still keyed by name
-// (HeldContextNames).
+// HeldNames lists the held context names (HeldContextNames): the one list
+// of them, for config.json and session.json alike.
 func (c *Config) HeldNames() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.HeldContextNames)
 }
 
-// ReleaseHeld ends the hold of names: a held name in ids moves to ids[name]
-// by the migration's rule (an entry already under the id stays, and the
-// name's becomes legacy), one in legacy becomes legacy state. Other names
-// stay held.
+// HoldNames adds names to HeldContextNames.
+func (c *Config) HoldNames(names []string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SchemaVersion != CurrentSchemaVersion {
+		return nil
+	}
+	held := slices.Clone(c.HeldContextNames)
+	for _, n := range names {
+		if !slices.Contains(held, n) {
+			held = append(held, n)
+		}
+	}
+	if len(held) == len(c.HeldContextNames) {
+		return nil
+	}
+	slices.Sort(held)
+	obj, err := c.objectLocked()
+	if err != nil {
+		return err
+	}
+	setJSON(obj, "heldContextNames", held)
+	return c.writeObjectLocked(obj)
+}
+
+// ReleaseHeld ends the hold of names (session.Session.ReleaseHeld does the
+// same for the session): a held name in ids moves to ids[name], one in
+// legacy becomes legacy state; either leaves HeldContextNames. The held
+// entry was in effect during the hold, so it wins: an entry the id has
+// meanwhile goes to legacy state under the name instead. Other names stay
+// held.
 func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,9 +210,12 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 		return nil
 	}
 	release := map[string]bool{}
+	moves := map[string]string{}
 	for _, name := range c.HeldContextNames {
-		_, move := ids[name]
-		if move || slices.Contains(legacy, name) {
+		if id, ok := ids[name]; ok {
+			release[name] = true
+			moves[name] = id
+		} else if slices.Contains(legacy, name) {
 			release[name] = true
 		}
 	}
@@ -203,13 +226,7 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	if err != nil {
 		return err
 	}
-	moves := map[string]string{}
-	for name := range release {
-		if id, ok := ids[name]; ok {
-			moves[name] = id
-		}
-	}
-	moved, kept := moveContextKeys(obj, moves, func(k string) bool { return !release[k] })
+	moved, kept := moveContextKeys(obj, moves, func(k string) bool { return !release[k] }, true)
 	remaining := slices.DeleteFunc(slices.Clone(c.HeldContextNames), func(n string) bool { return release[n] })
 	if len(remaining) == 0 {
 		obj.Delete("heldContextNames")
@@ -221,10 +238,31 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	return err
 }
 
+// ForgetHeld deletes the state of held names and drops them from
+// HeldContextNames, as removing their file deleted a name's settings before
+// context ids.
+func (c *Config) ForgetHeld(names []string) error {
+	return c.Update(func(c *Config) {
+		for _, n := range names {
+			delete(c.Clusters, n)
+			delete(c.Metrics, n)
+			delete(c.PortForwards, n)
+			if c.StartupCluster == n {
+				c.StartupCluster = ""
+			}
+		}
+		c.HeldContextNames = slices.DeleteFunc(c.HeldContextNames, func(n string) bool { return slices.Contains(names, n) })
+		if len(c.HeldContextNames) == 0 {
+			c.HeldContextNames = nil
+		}
+	})
+}
+
 // moveContextKeys moves the context-keyed members of obj: a key in ids to
-// ids[key] unless the id already has an entry; a key keep says stays; any
-// other key, and a name whose id is taken, to legacyContexts.
-func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool) (moved, kept int) {
+// ids[key]; a key keep says stays; any other key to legacyContexts. When the
+// id already has an entry, nameWins says which of the two moves on and which
+// goes to legacyContexts under the name.
+func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool, nameWins bool) (moved, kept int) {
 	legacy := subObject(obj, "legacyContexts")
 	for _, m := range contextMaps {
 		raw, ok := obj.Get(m.field)
@@ -245,6 +283,13 @@ func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(str
 			id, ok := ids[k]
 			switch {
 			case ok && id == k, !ok && keep(k):
+			case ok && taken[id] && nameWins:
+				v, _ := entries.Get(id)
+				entries.Delete(id)
+				entries.Rename(k, id)
+				setLegacy(legacy, k, m.legacy, v)
+				moved++
+				kept++
 			case ok && !taken[id]:
 				entries.Rename(k, id)
 				taken[id] = true
@@ -275,28 +320,6 @@ func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(str
 		setJSON(obj, "legacyContexts", legacy)
 	}
 	return moved, kept
-}
-
-// heldIn is the names of held that obj still keeps state under.
-func heldIn(obj *statefile.Object, held []string) []string {
-	var out []string
-	for _, name := range slices.Sorted(slices.Values(held)) {
-		has := false
-		for _, m := range contextMaps {
-			if entries := subObject(obj, m.field); entries != nil {
-				if _, ok := entries.Get(name); ok {
-					has = true
-				}
-			}
-		}
-		if raw, ok := obj.Get("startupCluster"); ok && string(raw) == string(mustJSON(name)) {
-			has = true
-		}
-		if has {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 // objectLocked is what a save would write, as an ordered JSON object.

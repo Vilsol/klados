@@ -77,6 +77,7 @@ type ConnectionProvider interface {
 type stateKeys interface {
 	StateKey(ref string) string
 	ContextKey(id string) string
+	WriteState(write func() error) error
 }
 
 // configKey is the config.json key of ctxName's saved forwards.
@@ -258,8 +259,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 		fwd.ID = id
 	}
 	defer m.lockID(fwd.ID)()
-	key := m.configKey(ctxName)
-	err := m.writeSaved(ctxName, fwd.ID, func(c *config.Config) {
+	err := m.writeSaved(ctxName, fwd.ID, func(c *config.Config, key string) {
 		if c.PortForwards == nil {
 			c.PortForwards = make(map[string][]config.SavedPortForward)
 		}
@@ -283,8 +283,7 @@ func (m *Manager) SaveForward(ctxName string, fwd config.SavedPortForward) error
 
 func (m *Manager) RemoveSavedForward(ctxName, id string) error {
 	defer m.lockID(id)()
-	key := m.configKey(ctxName)
-	err := m.writeSaved(ctxName, id, func(c *config.Config) {
+	err := m.writeSaved(ctxName, id, func(c *config.Config, key string) {
 		forwards := slices.DeleteFunc(c.PortForwards[key], func(f config.SavedPortForward) bool { return f.ID == id })
 		setForwards(c, key, forwards)
 	})
@@ -814,8 +813,7 @@ func (m *Manager) contextOf(id string) (string, bool) {
 }
 
 func (m *Manager) updateSaved(ctxName, id string, fn func(*config.SavedPortForward)) error {
-	key := m.configKey(ctxName)
-	return m.writeSaved(ctxName, id, func(c *config.Config) {
+	return m.writeSaved(ctxName, id, func(c *config.Config, key string) {
 		for i := range c.PortForwards[key] {
 			if c.PortForwards[key][i].ID == id {
 				fn(&c.PortForwards[key][i])
@@ -825,31 +823,39 @@ func (m *Manager) updateSaved(ctxName, id string, fn func(*config.SavedPortForwa
 	})
 }
 
-// writeSaved applies fn to the config and saves it. config.Update mutates
-// before it saves, so on a failed save the forward's entry is put back as it
-// was: memory never holds a change the file does not.
-func (m *Manager) writeSaved(ctxName, id string, fn func(*config.Config)) error {
-	var prev config.SavedPortForward
-	idx := -1
-	key := m.configKey(ctxName)
-	err := m.cfg.Update(func(c *config.Config) {
-		idx = slices.IndexFunc(c.PortForwards[key], func(f config.SavedPortForward) bool { return f.ID == id })
-		if idx >= 0 {
-			prev = c.PortForwards[key][idx]
+// writeSaved applies fn to the config under ctxName's config key and saves
+// it. config.Update mutates before it saves, so on a failed save the
+// forward's entry is put back as it was: memory never holds a change the
+// file does not. The key is computed and used with no change of held
+// context state in between (cluster.Manager.WriteState).
+func (m *Manager) writeSaved(ctxName, id string, fn func(c *config.Config, key string)) error {
+	write := func() error {
+		var prev config.SavedPortForward
+		idx := -1
+		key := m.configKey(ctxName)
+		err := m.cfg.Update(func(c *config.Config) {
+			idx = slices.IndexFunc(c.PortForwards[key], func(f config.SavedPortForward) bool { return f.ID == id })
+			if idx >= 0 {
+				prev = c.PortForwards[key][idx]
+			}
+			fn(c, key)
+		})
+		if err == nil {
+			return nil
 		}
-		fn(c)
-	})
-	if err == nil {
-		return nil
+		_ = m.cfg.Update(func(c *config.Config) {
+			forwards := slices.DeleteFunc(c.PortForwards[key], func(f config.SavedPortForward) bool { return f.ID == id })
+			if idx >= 0 {
+				forwards = slices.Insert(forwards, min(idx, len(forwards)), prev)
+			}
+			setForwards(c, key, forwards)
+		})
+		return err
 	}
-	_ = m.cfg.Update(func(c *config.Config) {
-		forwards := slices.DeleteFunc(c.PortForwards[key], func(f config.SavedPortForward) bool { return f.ID == id })
-		if idx >= 0 {
-			forwards = slices.Insert(forwards, min(idx, len(forwards)), prev)
-		}
-		setForwards(c, key, forwards)
-	})
-	return err
+	if k, ok := m.connMgr.(stateKeys); ok {
+		return k.WriteState(write)
+	}
+	return write()
 }
 
 func setForwards(c *config.Config, key string, forwards []config.SavedPortForward) {

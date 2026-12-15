@@ -251,9 +251,10 @@ func (e *contextEntry) hash() string {
 }
 
 // FailedSource is a listed kubeconfig that did not load, or loaded empty
-// (no contexts, clusters or users: a file read in the middle of a rewrite
-// looks like that): it may define any context name. A missing
-// ~/.kube/config while $KUBECONFIG is unset is not one. Default: it comes
+// (no contexts, clusters or users) in the middle of a rewrite: while
+// contexts of it are remembered, or right after a load found it missing or
+// broken. It may define any context name. A missing ~/.kube/config while
+// $KUBECONFIG is unset is not one, nor is a file that is simply empty. Default: it comes
 // from $KUBECONFIG (or is ~/.kube/config), so the user cannot remove it in
 // the app.
 type FailedSource struct {
@@ -264,10 +265,12 @@ type FailedSource struct {
 }
 
 // listedSource is one source of a load, in load order; failed is set when
-// it is a FailedSource.
+// it did not load, empty when it loaded empty (a FailedSource only while
+// contexts of it are remembered).
 type listedSource struct {
 	canonical string
 	failed    *FailedSource
+	empty     *FailedSource
 }
 
 // sourceState says which canonical sources a load read (loaded) and which are
@@ -309,7 +312,7 @@ func loadContextEntries(ctx context.Context, extraPaths []string) ([]*contextEnt
 		state.loaded[src.canonical] = true
 		listed := listedSource{canonical: src.canonical}
 		if len(cfg.Contexts) == 0 && len(cfg.Clusters) == 0 && len(cfg.AuthInfos) == 0 {
-			listed.failed = &FailedSource{Path: src.path, Default: src.isDefault, Empty: true}
+			listed.empty = &FailedSource{Path: src.path, Default: src.isDefault, Empty: true}
 		}
 		state.order = append(state.order, listed)
 		files = append(files, loadedFile{kubeconfigSource: src, cfg: cfg})

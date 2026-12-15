@@ -177,15 +177,19 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	// stored as typed. Nothing acts on the startup cluster today; whatever
 	// does must resolve such a value by name, and only when one context has
 	// it.
-	if cluster != "" {
-		if key, err := c.appSvc.writeKey(cluster); err == nil {
-			cluster = key
+	var err error
+	c.appSvc.inState(func() {
+		if cluster != "" {
+			if key, kerr := c.appSvc.writeKey(cluster); kerr == nil {
+				cluster = key
+			}
 		}
-	}
-	return c.config.Update(func(cfg *config.Config) {
-		cfg.StartupBehavior = behavior
-		cfg.StartupCluster = cluster
+		err = c.config.Update(func(cfg *config.Config) {
+			cfg.StartupBehavior = behavior
+			cfg.StartupCluster = cluster
+		})
 	})
+	return err
 }
 
 func (c *ConfigService) SetKeybinding(actionID string, keys string) error {
@@ -219,31 +223,31 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 }
 
 func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
-	ctxName, err := c.appSvc.writeKey(ctxName)
-	if err != nil {
-		return err
-	}
-	return c.config.Update(func(cfg *config.Config) {
-		if cfg.Clusters == nil {
-			cfg.Clusters = make(map[string]*config.ClusterPrefs)
-		}
-		cfg.Clusters[ctxName] = prefs
+	return c.appSvc.writeState(ctxName, func(ctxName string) error {
+		return c.config.Update(func(cfg *config.Config) {
+			if cfg.Clusters == nil {
+				cfg.Clusters = make(map[string]*config.ClusterPrefs)
+			}
+			cfg.Clusters[ctxName] = prefs
+		})
 	})
 }
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
-	key, err := c.appSvc.writeKey(ctxName)
-	if err != nil {
-		return err
-	}
-	return c.config.UpdateClusterSettings(key, patch)
+	return c.appSvc.writeState(ctxName, func(key string) error {
+		return c.config.UpdateClusterSettings(key, patch)
+	})
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
-	ctxName = c.appSvc.stateKey(ctxName)
-	return c.config.Update(func(cfg *config.Config) {
-		delete(cfg.Clusters, ctxName)
+	var err error
+	c.appSvc.inState(func() {
+		key := c.appSvc.stateKey(ctxName)
+		err = c.config.Update(func(cfg *config.Config) {
+			delete(cfg.Clusters, key)
+		})
 	})
+	return err
 }
 
 func (c *ConfigService) GetSavedFilters(gvr string) []config.SavedFilter {
@@ -280,26 +284,24 @@ func (c *ConfigService) SetVolumeBrowser(vb *config.VolumeBrowserConfig) error {
 }
 
 func (c *ConfigService) SetClusterSavedFilters(ctxName string, gvr string, filters []config.SavedFilter) error {
-	ctxName, err := c.appSvc.writeKey(ctxName)
-	if err != nil {
-		return err
-	}
-	return c.config.Update(func(cfg *config.Config) {
-		if cfg.Clusters == nil {
-			cfg.Clusters = make(map[string]*config.ClusterPrefs)
-		}
-		cp := cfg.Clusters[ctxName]
-		if cp == nil {
-			cp = &config.ClusterPrefs{}
-			cfg.Clusters[ctxName] = cp
-		}
-		if cp.SavedFilters == nil {
-			cp.SavedFilters = make(map[string][]config.SavedFilter)
-		}
-		if len(filters) == 0 {
-			delete(cp.SavedFilters, gvr)
-		} else {
-			cp.SavedFilters[gvr] = filters
-		}
+	return c.appSvc.writeState(ctxName, func(ctxName string) error {
+		return c.config.Update(func(cfg *config.Config) {
+			if cfg.Clusters == nil {
+				cfg.Clusters = make(map[string]*config.ClusterPrefs)
+			}
+			cp := cfg.Clusters[ctxName]
+			if cp == nil {
+				cp = &config.ClusterPrefs{}
+				cfg.Clusters[ctxName] = cp
+			}
+			if cp.SavedFilters == nil {
+				cp.SavedFilters = make(map[string][]config.SavedFilter)
+			}
+			if len(filters) == 0 {
+				delete(cp.SavedFilters, gvr)
+			} else {
+				cp.SavedFilters[gvr] = filters
+			}
+		})
 	})
 }
