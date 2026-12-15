@@ -324,3 +324,75 @@ if [ "$rc" -ne 0 ]; then
 fi
 exit "$rc"
 '''
+
+# The native terminal and log view on go-gui (spikes/nativeui/terminal,
+# README there): a toolkit-agnostic core module (emulator, log view), the
+# go-gui widget module, a comparison module (cvt, go-term) and a demo that
+# wires them to klados' exec and log paths in process. Not part of the gate.
+[tasks."spike:terminal:test"]
+description = "Test the native terminal: core, comparison, widget (CPU renderer, fonts from the gogui shell) and klados exec/log integration (race detector, sandboxed, half the cores); TERMINAL_MODULES picks modules, TESTFLAGS adds go test flags"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/terminal"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+sb="$PWD/sandbox.sh"
+for m in ${TERMINAL_MODULES:-. compare gogui demo}; do
+  [ -f "$m/go.mod" ] || continue
+  echo "== $m"
+  flags=(-race -p 6 -timeout 600s ${TESTFLAGS:-})
+  case "$m" in
+  gogui)
+    # The draw test needs a font: the gogui shell puts DejaVu on XDG_DATA_DIRS.
+    (cd gogui && nix develop "path:$PWD/../..#gogui" -c env CGO_ENABLED=1 "$sb" go test "${flags[@]}" ./...) ;;
+  demo)
+    (cd demo && ./build.sh --modfile-only && "$sb" go test -modfile "$(./build.sh --print-modfile)" "${flags[@]}" ./...) ;;
+  *)
+    (cd "$m" && "$sb" go test "${flags[@]}" ./...) ;;
+  esac
+done
+'''
+
+[tasks."spike:terminal:bench"]
+description = "Benchmarks of the native terminal: parser, emulator throughput against cvt and go-term, scrollback memory, the million-line log view (BENCH, BENCHTIME narrow them)"
+dir = "spikes/nativeui/terminal"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./sandbox.sh go test -run '^$' -bench "${BENCH:-.}" -benchmem -benchtime "${BENCHTIME:-3x}" -count 1 ./vtparse/
+./sandbox.sh go test -run 'TestMillionLines' -v -count 1 ./logview/ | grep -E 'lines:|^ok'
+(cd compare && ../sandbox.sh go test -run 'TestCompare|TestScrollbackMemory' -v -count 1 . | grep -E 'corpus|tmux-only|sessions|heap|^ok')
+(cd compare && ../sandbox.sh go test -run '^$' -bench "${BENCH:-Throughput}" -benchtime "${BENCHTIME:-3x}" -count 1 .)
+'''
+
+[tasks."spike:terminal:build"]
+description = "Build the native terminal demo into bin/klados-terminal-demo (no cgo, gogui/patches applied)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/terminal/demo"
+run = "./build.sh"
+
+[tasks."spike:terminal"]
+description = "Run the native terminal demo: a shell in a fake pod through klados' exec path and the pod's logs (SPIKE_TERM_ARGS='--shell zsh', '--tab logs'; SPIKE_TERM_TEST=1 for the scripted TERMTEST measurements)"
+depends = ["spike:terminal:build"]
+dir = "spikes/nativeui/terminal/demo"
+run = '''
+#!/usr/bin/env bash
+nix develop "path:$PWD/../..#gogui" -c ../../../../bin/klados-terminal-demo ${SPIKE_TERM_ARGS:-}
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "klados-terminal-demo exited with status $rc. If it printed a Wayland protocol error (Error 71, wp_linux_drm_syncobj), run it again with __NV_DISABLE_EXPLICIT_SYNC=1; GOGUI_WAYLAND=0 takes Wayland out of the picture." >&2
+fi
+exit "$rc"
+'''
+
+[tasks."spike:terminal:verify"]
+description = "Screenshots of the terminal demo under Xvfb with software rendering (never the session's display) into spikes/nativeui/screenshots/terminal-*.png"
+depends = ["spike:terminal:build"]
+dir = "spikes/nativeui"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+fonts=$(nix build --no-link --print-out-paths --inputs-from "path:$PWD" nixpkgs#noto-fonts-cjk-sans nixpkgs#noto-fonts-color-emoji | sed 's|$|/share|' | paste -sd:)
+SPIKE_EXTRA_FONTS="$fonts" nix shell --inputs-from "path:$PWD" nixpkgs#vim nixpkgs#htop nixpkgs#less nixpkgs#coreutils nixpkgs#gnused \
+  -c nix develop "path:$PWD#verify" -c ./verify/terminal-xvfb.sh "$(realpath ../../bin/klados-terminal-demo)" terminal
+'''
