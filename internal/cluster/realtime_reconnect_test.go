@@ -244,3 +244,37 @@ func TestRealtimeSourceRelistsWhenTheConnectionIsReplaced(t *testing.T) {
 	after, _ := api.counts("second")
 	testza.AssertTrue(t, after > before, "a recovery did not list again")
 }
+
+// A reconnect leaves the connector holding REST clients of the new
+// connection only: the old connection's cached clients go with it.
+func TestRealtimeConnectorDropsTheOldConnectionsClients(t *testing.T) {
+	api := newEndpoints(t)
+	a := writeKubeconfigFile(t, t.TempDir(), "a.yaml", tokenKubeconfig("kind", "default", api.serve("first"), "admin", "token-1"))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
+	kind := onlyID(t, m, "kind")
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	c := m.RealtimeConnector()
+	key := realtime.SourceKey{Context: string(kind), GVR: synthetic.GVRPods}
+	cached := func() []*Connection {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		var conns []*Connection
+		for conn := range c.apis {
+			conns = append(conns, conn)
+		}
+		return conns
+	}
+
+	for range 3 {
+		testza.AssertNoError(t, m.Connect(context.Background(), string(kind)))
+		conn, err := m.GetConnection(string(kind))
+		testza.AssertNoError(t, err)
+		_, err = c.API(key)
+		testza.AssertNoError(t, err)
+		got := cached()
+		testza.AssertTrue(t, len(got) == 1 && got[0] == conn, "only the live connection's clients: %d cached", len(got))
+		testza.AssertNoError(t, m.Disconnect(string(kind)))
+		testza.AssertTrue(t, len(cached()) == 0, "a disconnect drops its clients")
+	}
+}
