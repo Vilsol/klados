@@ -1,0 +1,13 @@
+[2m4:24AM[0m [92mINF[0m config not found, using defaults [2mpath=[0m/tmp/nix-shell.MulIEX/tmp.aKlB63S7oM/klados-pluginui-4169015086/config/klados/config.json
+[2m4:24AM[0m [92mINF[0m session not found, using defaults [2mpath=[0m/tmp/nix-shell.MulIEX/tmp.aKlB63S7oM/klados-pluginui-4169015086/state/klados/session.json
+[2m4:24AM[0m [92mINF[0m loaded kubeconfigs [2mcontexts=[0m1
+[2m4:24AM[0m [92mINF[0m plugin registered [2mplugin=[0mcert-manager-ui
+[2m4:24AM[0m [92mINF[0m cluster status changed [2mcontext=[0mFAKE-synthetic-cluster [2mstatus=[0mconnecting
+[2m4:24AM[0m [92mINF[0m cluster status changed [2mcontext=[0mFAKE-synthetic-cluster [2mstatus=[0mconnected
+[2m4:24AM[0m [92mINF[0m cluster monitoring activated [2mcontext=[0mFAKE-synthetic-cluster
+XGB: conn.go:69: Could not get authority info: open /tmp/nix-shell.MulIEX/tmp.aKlB63S7oM/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+XGB: conn.go:69: Could not get authority info: open /tmp/nix-shell.MulIEX/tmp.aKlB63S7oM/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+XGB: xgb.go:511: A read error is unrecoverable: EOF
+XGB: xgb.go:511: A read error is unrecoverable: EOF
