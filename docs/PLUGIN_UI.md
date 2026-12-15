@@ -1,0 +1,3241 @@
+# Plugin UI as data
+
+Status: **proposed, 2026-12-15. Not approved.** Nothing here is built. The
+decisions for the owner are at the end (section 15).
+
+This document specifies how plugins describe their UI: as templates the host
+evaluates and each frontend draws. It is written for two readers. Implementers
+should read sections 3, 5, 6, 7 and 14. Plugin authors should read sections 3,
+4, 5, 10 and 13.
+
+Markers:
+
+- **[code]**: read in this repository; the path is given.
+- **[spike]**: measured or run in `spikes/pluginui` (its README holds the method).
+- **[review]**: measured or found in `docs/audit/plugin-ui-idea-review.md`.
+- **[source]**: read in a current external page this session; the link is in section 17.
+- **[proposed]**: this document's design. It is not built and not measured.
+- **[inferred]**: reasoning that nobody has checked.
+
+A sentence with no marker is part of the proposal.
+
+---
+
+## Contents
+
+1. Where things stand
+2. Goals, non-goals and principles
+3. The model
+4. The vocabulary
+5. The expression language
+6. Data functions, commands and operations
+7. Security and trust
+8. The escape hatch
+9. Versioning and compatibility
+10. Authoring
+11. Theming, density, i18n and accessibility
+12. Proof that the vocabulary is large enough
+13. A complete plugin, end to end
+14. Implementation plan
+15. Decisions for the owner
+16. Where this disagrees with the review, the experiment and the brief
+17. Sources
+
+---
+
+## 1. Where things stand
+
+### 1.1 Plugin UI today [code]
+
+- **Eight UI slots** (`docs/PLUGIN_ARCHITECTURE.md`, "UI Slots"): sidebar
+  entry, detail tab, overview field, command action, status bar widget,
+  header widget, list column and context menu item. Every slot except the
+  sidebar entry takes a Svelte component (`component: ui/X.js`).
+- **The components run in the app's own origin.** The app loads them with
+  `import()` from `/plugins/<name>/…`. They can call every RPC
+  (`docs/audit/plugin-system.md`, C1). The `PluginContext` is an API, not a
+  boundary.
+- **Some plugin UI is already data.** Descriptors hold columns and overview
+  fields as `{label, expr, renderType}`; the render types are `text`,
+  `badge`, `age`, `progress`, `containers` and `controlledBy`
+  (`internal/resource/descriptor.go`). Cells are computed on the server by
+  cel-go, with a cost limit of 1,000 (`internal/realtime/projection/compile.go`).
+  `extensions.metrics` holds PromQL queries the host draws as charts.
+  `extensions.settings.schema` is a JSON Schema the host draws as a form.
+- **A plugin's enricher output reaches the UI only as cells.** An
+  expression reads it as `plugins.<key>`. No object handed to a component
+  carries it, so a detail tab cannot show its own plugin's output
+  (`PLUGIN_ARCHITECTURE.md`, "Where the output is visible").
+- **Read-only mode is enforced per write** since kubeconfig task 7
+  (`docs/KUBECONFIG_IDENTITY.md`, "Plugins (task 7)"). The host refuses
+  `k8s.create`, `k8s.update`, `k8s.delete` and `exec.open` on a read-only
+  cluster. Commands always run.
+- **Commands have no target and no result.** `plugin_command` receives
+  `{id, context, contextName}` and returns nothing
+  (`internal/plugin/wasm_runtime.go:347`). `InvokeCommand` acts on the first
+  connected cluster (`internal/services/plugin.go:404-410`). A command whose
+  write is refused still returns success to the UI [spike].
+- **The loopback server now requires a per-launch token** (`cmd/desktop.go`,
+  `internal/server/server.go`, `requireToken`). The token is a cookie with
+  `SameSite=Lax`. The review assumed this was still open.
+
+### 1.2 What the review and the experiment established
+
+- **Templates, not Wasm-built trees** [review]. Building a block tree in Wasm
+  costs 0.18 ms for a small tab and 6.4 ms for a 200-row table, per render.
+  The same tab as host-evaluated CEL costs 7 µs and 0.09 ms.
+- **All 10 UIs fit host-evaluated templates** [spike]. The 10 are the 8
+  example components, a cert-manager Certificate tab and a Flux
+  Kustomization tab. They needed six attribute additions to the starting
+  vocabulary and no new block type.
+- **Measured costs** [spike]:
+
+  | What | Cost |
+  |---|---|
+  | One tab, evaluated | 16 to 32 µs |
+  | A 200-row `rows` table | 1.27 ms |
+  | Object change → tab shows it | 0.38 ms p50 |
+  | Object change → tab shows the plugin's new output | 52 ms |
+  | Renew clicked → "Issuing" shown, through Wasm | 62 ms |
+
+- **What did not fit well** [spike]:
+  - `rows` tables are capped at 200 rows; Flux inventories reach thousands.
+  - A value computed from `host.now` goes stale until the object changes.
+  - In cells mode an expression guarded by `when` is evaluated anyway, so
+    it fails and logs a warning.
+  - Each object change blanks plugin values for about 50 ms (two updates:
+    the object first, the output second).
+  - Dense CEL appears where helpers are missing: the "lifetime used" bar is
+    three lines.
+  - `ViewCell` could not be reused without pulling in RPC code.
+  - go-gui lacked a dimming backdrop for dialogs.
+- **Renderer sizes** [spike]: Svelte 390 lines, go-gui 947 lines for the
+  spike vocabulary. The owner ran both: they "look great and smooth"
+  (`docs/NATIVE_UI_SPIKE.md`, last section).
+
+### 1.3 What the app itself draws [code]
+
+The vocabulary must be able to express the app's own pages. This was read in
+`frontend/src/lib/components/panels/`, `frontend/src/lib/realtime/components/`,
+`frontend/src/routes/ClusterOverview.svelte` and `internal/resource/builtin.go`.
+
+- **Detail pages** are tabs of panels. Every kind found by discovery, every
+  CRD instance included, gets overview, yaml, events, conditions, metadata,
+  related and drift (`internal/resource/discovery_descriptor.go:20`).
+- **Primitives in use:**
+  - label and value grids with a copy button;
+  - badges whose colour is guessed from the text (`ViewCell.svelte`
+    `badgeClass`, `StatusBadge.svelte`);
+  - chips for labels, selectors and finalizers;
+  - an owner chain shown as a breadcrumb;
+  - conditions tables;
+  - container cards with Logs and Shell buttons;
+  - stat tiles;
+  - progress bars with thresholds (ResourceQuota);
+  - a replica gauge with a marker (HPA);
+  - tables with row actions (Service ports → port-forward);
+  - one card per item (Ingress hosts, TLS);
+  - an external "Open" link;
+  - code blocks (CodeMirror) and a diff view (`@codemirror/merge`);
+  - masked Secret values with reveal and copy;
+  - uPlot line charts with threshold lines and a shared zoom;
+  - a virtualised log viewer and an xterm terminal;
+  - a related panel, which is a grouped list, not a graph;
+  - confirmation dialogs (typed confirmation for risky deletes);
+  - small forms: scale (a number), PVC expand (a size, checked against the
+    StorageClass), the bulk dialog (checkbox, number, text, key/value) and
+    the port-forward dialog (radio, combobox, number, checkbox).
+- **Inconsistencies a vocabulary removes.** `progress` is a render type with
+  no renderer branch, so it draws as text (`ViewCell.svelte`). `formatAge`
+  clamps future times to "0s" (`frontend/src/lib/utils/age.ts`).
+  `parseQuantity` exists only inside `ResourceQuotaPanel.svelte`. There are
+  four separate badge colour heuristics.
+
+### 1.4 What the native frontend can draw [code]
+
+go-gui v0.101.0, the toolkit the owner chose for further experiments, ships
+widgets for most of the vocabulary. File names in `gui/` of the module:
+
+- `view_badge`, `view_progress_bar`, `view_tooltip`, `view_button`;
+- `view_dialog`, `view_toast`;
+- `view_table`, `datagrid`, `view_virtual_list`, `view_tree`, `view_tab_control`;
+- `view_select`, `view_combobox`, `view_input`, `view_input_numeric`,
+  `view_switch`, `view_toggle`, `view_radio`, `view_date_picker`;
+- `view_markdown`, `view_image`, `view_svg`, `view_draw_canvas`,
+  `view_expand_panel`, `view_breadcrumb`, `view_stack`;
+- `a11y_tree`, an accessibility tree.
+
+The editor, terminal and log view exist as spikes on `DrawCanvas`
+(`NATIVE_UI_SPIKE.md`). go-gui has no chart widget; charts and graphs would
+be drawn on `DrawCanvas`. go-gui's markdown renders mermaid diagrams by
+fetching them from a remote service by default (`gui/markdown_mermaid.go`).
+klados must switch that off.
+
+---
+
+## 2. Goals, non-goals and principles
+
+### 2.1 Goals
+
+1. **Almost no custom UI code.** A plugin describes its UI in templates.
+   Custom UI code is for the extreme cases of section 8 only. The target is
+   that every UI in section 12 needs none.
+2. **One description, every frontend.** The same template draws in the
+   Svelte webview, in `klados serve` in a browser, and in a native go-gui
+   frontend if one is built.
+3. **Safe for untrusted plugins.** A template cannot show or change more
+   than the permission summary says.
+4. **Live and cheap.** Values update within the realtime engine's normal
+   latency. Updates cost microseconds on the server and need no plugin code.
+5. **Useful now.** The design pays off with the webview alone. It must not
+   assume a native frontend will be built.
+6. **Writable by authors.** Errors are found at load and name the file, line
+   and rule. Templates preview without a cluster.
+
+### 2.2 Non-goals
+
+- Pixel control: colours, fonts, sizes, positions, custom CSS.
+- Plugin code that runs per frame, per keystroke or per update to draw.
+- Plugin JavaScript in the app's origin (except the migration switch,
+  section 8).
+- A general application framework: there is no client-side state beyond
+  form values, selection and what a renderer keeps for itself (scroll,
+  expanded rows).
+- Network access for plugins. A UI that needs data outside the cluster (the
+  Argo CD API server, for example) is out of reach for reasons that have
+  nothing to do with UI.
+
+### 2.3 Principles
+
+1. **Data, not code.** Templates are static data. Wasm returns data, never
+   layout.
+2. **The host evaluates; renderers draw.** Every expression runs on the
+   server. Renderers keep only three pieces of logic, all covered by the
+   conformance suite (section 14.5):
+   - formatting relative time from a timestamp;
+   - the fraction of a time range that has passed;
+   - checking declarative input constraints (required, min, max, pattern)
+     before submit.
+3. **Declared inputs.** A template declares everything it reads: the object,
+   Views, lookups, data functions, metrics, logs. The host knows what to
+   watch, and the permission summary is computed from the declarations.
+4. **Declared effects.** Every action names what it does: a host patch, a
+   create, a delete, or a Wasm command with `mutates`. The host confirms,
+   checks read-only, audits and reports the result truthfully.
+5. **Semantic, not visual.** A template says `tone: error`, never `red`. It
+   says `conditions`, not "a five-column table". Host-owned semantic blocks
+   get behaviour, state and accessibility right once, for every plugin.
+6. **Total, visible failure.** Every value and block has pending, error,
+   empty and unavailable states drawn by the host. One failing expression
+   never blanks a tab.
+
+### 2.4 The membership rule
+
+An element (value type, block, input, action or slot) belongs in the
+vocabulary when all four hold:
+
+1. **Needed.** A UI in section 12 needs it, or an app page does.
+2. **Data.** It can be described as data. Its behaviour is the host's. No
+   plugin code runs to draw it or to react to a keystroke.
+3. **Drawable twice.** Both the web renderer and go-gui can draw it with the
+   platform's own widgets, accessibly. The go-gui widget it maps to is named
+   in section 4.
+4. **Safe.** It cannot reach data or effects beyond the plugin's permission
+   summary.
+
+An element stays out when:
+
+- it is styling;
+- an existing element with one more attribute covers it;
+- it needs plugin code at render time.
+
+**Large on purpose.** When a pattern is common across Kubernetes UIs (a
+conditions table, an events list, a logs view), the vocabulary has a
+semantic block for it rather than asking authors to compose it from
+smaller parts. Composition stays possible. The semantic block is what makes
+the result consistent and accessible.
+
+### 2.5 The parity rule
+
+> An element belongs to a released vocabulary version only when
+> (a) the host resolves it,
+> (b) the web renderer draws it,
+> (c) its accessibility projection passes the conformance suite, and
+> (d) its go-gui mapping is written down and checked against a go-gui
+> widget that exists.
+> A renderer may lag behind. It then advertises which elements it lacks,
+> and the host substitutes each element's `fallback` (section 9).
+
+This is weaker than "both renderers implement it" (see section 16). It
+keeps the webview from paying for a frontend that may never be built.
+Decision 2 lets the owner choose the stricter rule. Once a native renderer
+exists, (d) becomes "the native renderer passes the same conformance
+suite".
+
+---
+
+## 3. The model
+
+### 3.1 Where templates live
+
+```
+plugins/flux-ui/
+├── manifest.json            extensions.ui: ["ui/"]
+├── ui/
+│   ├── kustomization-tab.yaml    one file = one contribution to one slot
+│   ├── kustomization-ready.yaml
+│   ├── overview-page.yaml
+│   └── fragments/
+│       └── source-ref.yaml       reusable block trees (section 3.9)
+├── strings/                       optional translations (section 11.3)
+│   └── de.json
+├── assets/                        optional images (PNG, SVG), at most 2 MiB in all
+└── plugin.wasm                    optional: enrichers, data functions, commands
+```
+
+- `extensions.ui` is a list of files or directories. Every `*.yaml` in a
+  listed directory is a template, except those under `fragments/`.
+- The manifest keeps every other extension key. A template replaces the
+  `component` of today's slot entries (section 9.4).
+- Templates load with the plugin, before any Wasm runs, and hot-reload with
+  it (`internal/plugin/watcher.go`).
+
+### 3.2 A template file
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `schema` | `"ui/1"` or `"ui/1.N"` | required | Vocabulary version the file needs (section 9) |
+| `slot` | slot name (section 4.11) | required | Where the contribution goes |
+| `id` | `^[a-z0-9][a-z0-9-]{0,62}$` | required | Unique per plugin and slot |
+| `label` | text | per slot | Tab title, column header, menu label, page title |
+| `icon` | icon name (section 4.3.14) | none | Where the slot shows icons |
+| `gvr` | GVR | required for per-object slots | The kind it attaches to. `*` means every kind, which needs decision 5 |
+| `when` | CEL | `true` | Whether the contribution appears at all, for this object or page |
+| `order` | int | 100 | Position among contributions to the slot; built-ins use multiples of 100 |
+| `let` | map of name → CEL | none | Named values, evaluated once per update, readable everywhere below |
+| `data` | map of name → data source (section 3.4) | none | Inputs from Wasm, lookups, metrics |
+| `views` | map of name → view (section 4.6.1) | none | Live lists of other objects |
+| `tick` | duration ≥ `5s` | none | Re-evaluate this often while visible, for templates that read `host.now` |
+| `blocks` / `value` / `action` / `entry` | per slot | required | The content. Which one a slot takes is in section 4.11 |
+| `dialogs` | map of id → dialog (section 4.9) | none | Dialogs and flows actions can open |
+| `x-*` | any | ignored | Author notes and tool data |
+
+Text fields such as `label` are prose with `${expr}` interpolation (section
+5.1). Fields documented as CEL hold one expression.
+
+### 3.3 What an expression can read
+
+| Name | Type | Bound in | Meaning |
+|---|---|---|---|
+| `self` | map | per-object slots | The object, stripped as the cache stores it (`REALTIME_REDESIGN.md` 5.3) |
+| `metadata`, `spec`, `status`, any top-level field | dyn | per-object slots | Shorthands for `self.<field>`, as descriptors use them today |
+| `plugins.<ownKey>` | map | per-object slots, view rows | This plugin's enricher output for the object. Other plugins' keys are refused at load |
+| `let.<name>` | dyn | the template | Named values from `let` |
+| `data.<name>` | dyn | the template | A data source's result (section 3.4) |
+| `views.<name>` | map | the template | `{count, facets, sums, state}` of a declared view (section 4.6.1) |
+| `host` | map | everywhere except view rows | See below |
+| `input.<id>` | dyn | inside forms and dialogs, and blocks next to a live form | The current form values (section 4.8) |
+| `params.<name>` | dyn | pages, dialogs, fragments | Values passed in by a route, an action or an include |
+| `row` | dyn | table columns, row actions | The row: an object (view tables) or a list item (`rows` tables) |
+| `item`, `index` | dyn, int | chips, lists, `repeat`, tree nodes | The current element and its position |
+| `total` | int | table and list titles, footers | Rows in the source |
+| `result` | map | `onSuccess` of an action | The action's result (section 6.3) |
+
+`host` holds:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `host.cluster.id`, `.name` | string | The context id and its display name |
+| `host.cluster.readOnly` | bool | Read-only mode for this cluster |
+| `host.cluster.version` | string | The server's version, `v1.31.2` |
+| `host.cluster.capabilities` | list of string | `prometheus`, `metricsServer`, `portForward`, `exec` |
+| `host.cluster.health` | map | `{livez, readyz}`: the API server checks the cluster overview shows |
+| `host.gvr` | string | The kind of the list or create dialog, in `listBanner` and `createForm` |
+| `host.namespaces` | list of string | The selected namespaces; empty means all |
+| `host.now` | timestamp | Evaluation time. Reading it requires `tick` (section 3.7) |
+| `host.plugin.name`, `.version` | string | This plugin |
+| `host.settings` | map | This plugin's settings values (`extensions.settings`) |
+| `host.locale` | string | BCP 47, for `plural` and number formatting on the host |
+
+**Scopes are checked at load** [spike: this works]. A list column and a view
+table's columns read only the row object and `plugins.<ownKey>`, because
+they are cells computed at ingest for every object of the kind. Global slots
+have no `self`. Using a name outside its scope is a load error that names
+the rule.
+
+**Free identifiers.** For compatibility with descriptors, an unknown
+top-level name is a field of the object. The spike found the trap: a
+misspelt `stauts.phase` is silently empty. Two mitigations:
+
+- `klados plugin check --crd <file>` type-checks every path against the
+  CRD's OpenAPI schema;
+- at run time, the host warns once per template and path when a path that
+  is not in the kind's schema is read (the schema comes from discovery).
+
+### 3.4 Data sources
+
+A template's `data` map names the inputs that are not the object itself.
+
+| Kind | Example | Result | Live | Needs |
+|---|---|---|---|---|
+| `fn` | `{fn: clusterHealth, args: {ns: "${metadata.namespace}"}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
+| `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
+| `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
+| `metric` | `{metric: {query: "ALERTS{alertname='${spec.alert}'}", type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
+| `const` | `{const: {...}}` | The literal | n/a | nothing |
+
+Rules:
+
+- **At most 16 data sources per template**, and 32 lookups in all (lookups
+  inside `repeat` count each time).
+- **Lookups are refused in list columns and view-table columns.** A cell
+  computed at ingest must depend only on its own object.
+- **A failed source** sets the block that reads it to its error state. The
+  rest of the template still draws.
+- **`when` on a source.** A source may have a `when` (CEL over the object
+  and `host`). When it is false the source is not fetched, and `data.<name>`
+  is `null`.
+
+### 3.5 Who evaluates what, and where
+
+Everything runs in the klados server process. On the desktop that is the
+backend of the app. In `klados serve` it is the server, remote from the
+browser. The same code runs in both places.
+
+| Expression | Evaluated by | When | Path to the renderer |
+|---|---|---|---|
+| List column, view-table column, view filter and sort | Projector, as cells (`cel:` ids, or `<plugin>/<id>` column ids) | At ingest, per object change; backfill for a new expression | Existing `WindowState` rows |
+| Per-object panel expression that reads only the object and `plugins.<ownKey>` | Projector, as `cel:` cells of the object watch | At ingest | Into the panel model, then `PanelState` |
+| Every other panel expression (reads `host`, `data`, `views`, `input`, `let`, `row` of a `rows` table) | Panel evaluator (new, `internal/plugin/ui`) | On a change to any input, coalesced | `PanelState` |
+| Action `when` and `disabledWhen` | Panel evaluator, **and again by `RunAction`** | On update; on every invocation | Resolved flags; the server never trusts the client's copy |
+
+A **panel** is one open instance of a template: a tab, a page, a dialog, a
+widget. The spike measured both modes. Cells mode costs 55 µs per update,
+plus nothing for unchanged objects. Evaluate mode costs 140 µs [spike]. The
+product uses cells mode for the object expressions it can, and evaluate
+mode for the rest.
+
+### 3.6 The panel protocol [proposed]
+
+Panels ride the realtime Session, like views and object watches.
+
+```proto
+// Client → server
+message OpenPanel {
+  uint32 panel_id = 1;
+  string plugin = 2;
+  string template_id = 3;          // slot and id, "detailTab/kustomization-status"
+  string context = 4;              // context id
+  ObjectRef target = 5;            // per-object slots
+  bytes params_json = 6;           // pages, dialogs
+  RendererCaps caps = 7;           // vocabulary version and missing elements (section 9.2)
+}
+message UpdatePanelInput { uint32 panel_id = 1; uint32 input_rev = 2; bytes input_json = 3; }
+message SetPanelWindow   { uint32 panel_id = 1; string table_key = 2; Window window = 3; Sort sort = 4; string search = 5; }
+message ClosePanel       { uint32 panel_id = 1; }
+
+// Server → client, latest wins
+message PanelState {
+  uint32 panel_id = 1;
+  uint64 version = 2;
+  uint32 input_rev = 3;            // the input this model was computed from
+  bytes model_json = 4;            // the resolved view model (section 3.8)
+  PanelStatus status = 5;          // OK, LOADING, ERROR, UNAVAILABLE
+  string message = 6;
+}
+```
+
+- **Views inside a panel** are ordinary realtime Views. The model carries
+  each table's `ViewQuery`, with the template's column expressions as
+  `cel:` column ids. The renderer opens it with `OpenView`, as the list does.
+  Virtualisation, sort, search, selection and facets therefore come from the
+  existing engine.
+- **Paged rows** (section 4.6.1) use `SetPanelWindow`. The host keeps the
+  evaluated list and returns windows of it.
+- **Actions** are a unary RPC:
+
+  ```
+  PluginService.RunAction{plugin, template_id, action_id, context, target,
+                          input_json, panel_version, invocation_id}
+    → ActionResult{status, message, field_errors, data_json, operation}
+  ```
+
+  The server re-resolves the action against the current state. It refuses
+  the action if it is hidden or disabled now, or if it mutates and the
+  target cluster is read-only.
+- **Feature flag.** `Welcome.features` gains `"panels"`. A client without it
+  shows a "this plugin needs a newer klados" notice where the panel would be.
+
+### 3.7 The live update path
+
+```
+object change ─► Store ─► Projector (cells incl. cel: ids of open panels)
+                     └─► enricher queue ─► plugin_enrich ─► OnReproject ─► cells
+                                       (previous output kept meanwhile, 3.10)
+panel inputs:  object cells │ views (count, facets, sums) │ lookups (object watches)
+               data functions (cache, section 6.1) │ metrics (timer) │ input (form)
+               │ host (read-only toggle, namespaces, settings) │ tick
+            ─► Panel evaluator: coalesce for 50 ms, evaluate, diff against the last model
+            ─► PanelState (only when the model changed)
+```
+
+- **Coalescing.** A panel re-evaluates at most every 50 ms. The first
+  change after a quiet period evaluates at once.
+- **Sharing.** Panels with the same (plugin, template, context, target,
+  params, input) share one evaluation across windows and serve clients.
+  Data function results are shared by key (section 6.1).
+- **Time.** Relative times (`time`, `duration` with `since` or `until`) and
+  time-range progress are drawn by the renderer from its own clock, so they
+  stay current with no server work. A template that reads `host.now`
+  declares `tick` (minimum 5 s) and is re-evaluated at that period while it
+  is visible. This fixes the spike's stale "lifetime used" bar twice over:
+  `progress.timeRange` needs no tick at all.
+
+### 3.8 The resolved view model
+
+The renderer receives a tree of nodes. It evaluates nothing.
+
+```json
+{"t": "fields", "k": "b0", "items": [
+  {"label": "State", "value": {"t": "badge", "text": "Ready", "tone": "ok",
+                                "tooltip": "Certificate is up to date"}},
+  {"label": "Expires", "value": {"t": "time", "at": "2027-03-01T10:00:00Z",
+                                  "format": "relative"}}
+]}
+```
+
+- Every node has `t` (its type) and `k`, a key that stays the same across
+  updates. Renderers use the key to keep focus, scroll and expanded state.
+- A value that could not be computed carries `state` (`pending`, `error`,
+  `unavailable`, `stale`) and, for errors, `error` with the first line of
+  the message.
+- Elements whose `when` is false are absent.
+- Actions carry `id`, `label`, `kind`, `intent`, `disabled`,
+  `disabledReason`, `confirm` (resolved text) and `mutates`. They never
+  carry the patch or the command arguments: those stay on the server.
+- The model's JSON Schema is `schemas/ui-model.v1.json`. It generates the Go
+  types (`internal/plugin/ui/model`) and the TypeScript types
+  (`frontend/src/lib/plugins/ui/model.d.ts`), so both renderers code
+  against one definition.
+
+### 3.9 Fragments
+
+A fragment is a named block tree in `ui/fragments/<name>.yaml` with
+declared `params`. A template uses it as a block:
+`{include: source-ref, params: {ref: spec.sourceRef}}`.
+
+- Includes expand at load time. The host checks each fragment once against
+  its parameter types.
+- Expansion depth is at most 4, cycles are an error, and an expanded
+  template is still subject to the limits in 5.6.
+- Fragments are the reuse mechanism. There are no plugin-defined
+  components.
+
+### 3.10 Fixes the experiment asked for
+
+| Problem [spike] | Fix |
+|---|---|
+| Plugin values blank for about 50 ms on every change | `internal/plugin/enrichment.go` keeps the last output per UID, not per `uid@resourceVersion`, and serves it until the new output arrives. When the kept output is older than 2 s, the panel model marks values that read it `stale`. Renderers then show a small "updating" marker; before 2 s they show nothing. List cells get no marker: a list is not where a reader looks for freshness. |
+| A detail tab cannot read its plugin's output | It is bound as `plugins.<ownKey>` (3.3). Nothing else is needed |
+| Guarded expressions fail in cells mode | The loader folds guards into expressions: inside a `when: G` block, an expression `E` compiles as `G ? E : null`. Nested guards are combined. An expression that still errors is drawn in its error state and logged once per template and expression |
+| A `rows` table caps at 200 | `rows` tables take `paged: true` (section 4.6.1): up to 10,000 rows, kept on the server, windowed, sorted and searched there |
+| Values from `host.now` go stale | `progress.timeRange`, relative `time` and `duration` run on the renderer's clock; templates that read `host.now` declare `tick` |
+| Dense expressions | Helper functions (section 5.3) and `let` |
+| Commands have no target or result, and a refused write reports success | Section 6.2 |
+| `ViewCell` drags RPC code into any importer | The renderer's value components become leaf modules with no imports from `plugins/` or `realtime/`. `ViewCell` uses them, not the reverse (task T21) |
+
+---
+
+## 4. The vocabulary
+
+This section is normative. Sizes:
+
+| Kind | Count | Members |
+|---|---|---|
+| Value types | 17 | text, badge, time, duration, number, quantity, bool, progress, meter, ref, link, chips, labels, icon, image, secret, sparkline |
+| Blocks | 32 | display 9, containers 7, collections 6, host features 8, interactive 2 |
+| Inputs | 15 | text, textarea, number, quantity, duration, datetime, select, multiSelect, toggle, resourcePicker, namespacePicker, keyValue, stringList, code, file |
+| Actions | 12 | open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete |
+| Slots | 14 | 8 existing (one renamed) and 6 new (section 4.11) |
+
+Versions: everything in this section is `ui/1.0` unless it is marked
+**(1.1)**. Section 14 explains the two waves.
+
+### 4.1 Conventions
+
+- **Field types.**
+  - `CEL<T>`: one expression whose result is a `T`.
+  - `text`: prose with `${expr}` interpolation.
+  - `ref`: a map `{gvr | group+kind | apiVersion+kind, namespace?, name, text?}`.
+    The host resolves `group+kind` through discovery [spike: this works].
+  - `action`: section 4.10.
+  - `value`: any value type of 4.3.
+- **Bare enum words.** A field that takes a tone, an intent, a format or
+  another enumerated word accepts the bare word as a constant: `tone: warn`.
+  Anything that is not one of the enum's words is compiled as CEL:
+  `tone: "x > 0 ? 'error' : 'ok'"`. This removes the spike's
+  double-quoting trap (`tone: "'neutral'"`).
+- **Tones**: `neutral`, `ok`, `warn`, `error`, `info`. When no tone is
+  given, the element is drawn in the default colour, which is different
+  from `neutral` (muted) [spike]. `ok` is green, not the accent colour,
+  because the accent colour is blue like `info` [spike].
+- **Intents** (actions only): `default`, `primary`, `danger`.
+- **Sizes** are words (`xs` to `xl`), never pixels. The host maps them.
+- A value shorthand is allowed where a value is expected: a bare string is
+  `{text: <that string as CEL>}`.
+- **How a block is written.** A block is a map with exactly one type key,
+  plus the shared keys `when`, `let`, `key` and `fallback`.
+  - **Sibling form.** For `text`, `markdown`, `code`, `diff`, `picture`,
+    `repeat`, `steps`, `conditions`, `tabs`, `columns` and `actions`, the
+    type key holds the main field and the other fields sit next to it:
+    `{text: "…", tone: info}`.
+  - **Object form.** Every other block holds all its fields inside the type
+    key: `{table: {rows: …, columns: …}}`. An empty object takes every
+    default: `{events: {}}`.
+
+  The spike used the same two shapes.
+
+### 4.2 Fields and states every element shares
+
+**On every value:**
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `when` | `CEL<bool>` | `true` | Hide the value, and its field row in `fields` |
+| `tone` | tone | none (`toneOf(value)` on `badge`) | Semantic colour |
+| `tooltip` | `CEL<string>` | none | Extra description, reachable by hover and keyboard focus |
+| `empty` | text | `—` | Shown when the value is `null`, `""` or an empty list |
+| `copy` | `bool` or `CEL<string>` | `true` inside `fields`, `false` elsewhere | A copy button; `true` copies the displayed text |
+| `onClick` | action | none | Only `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`; makes the value a link |
+
+**On every block:** `when`, `let` (scoped to the block), `key` (`CEL`, for
+blocks inside `repeat`), and `fallback` (a block used by a renderer that
+lacks this one; section 9.2).
+
+**States.** The host sets them, and every renderer must draw them as shown:
+
+| State | Cause | Value draws | Block draws | Accessibility |
+|---|---|---|---|---|
+| pending | A cell or data source has no result yet | A short shimmer bar | A skeleton of its own shape, after 150 ms (no flash for fast loads) | `aria-busy="true"`; accessible name "Loading" |
+| error | An expression failed (cost, type, missing key) or a source failed | `!` in the error tone; tooltip with the first line of the error | A callout in the error tone: what failed, the plugin's name, and Retry when a data source failed | The error text is the accessible description |
+| unavailable | Plugin degraded, disabled or unloaded; kind not on this cluster | `—` muted; tooltip says why | A muted line saying why | As text |
+| empty | `null`, `""` or an empty list | The `empty` text, muted | The block's `empty` (text or `emptyState`) | As text |
+| stale | Plugin output older than 2 s while a newer object is shown (3.10) | The value plus a small "updating" dot | n/a | Description "updating" |
+| read-only | The target cluster is in read-only mode | n/a | A mutating action is disabled with "Read-only mode is on for <cluster>". This is checked before the template's own `disabledWhen` [spike]. A form whose submit mutates shows a callout at the top and disables its inputs | The reason is the disabled control's description |
+
+**Accessibility, for every element:**
+
+- Every interactive element is reachable with Tab, in source order, and
+  has a visible focus ring.
+- Every name comes from a `label` or the visible text.
+- A tone is never the only signal. The text carries the meaning, and
+  icons need a `label`.
+- Tooltips are descriptions (`aria-describedby`) and appear on keyboard
+  focus as well as on hover.
+
+**Renderers.** "Web" names the Svelte component. "go-gui" names the widget
+in `gui/` of go-gui v0.101.0 that the element maps to. Where an element
+names no renderer, both draw it as text in the surrounding layout (`span`
+on the web, `Text` in a `Row` or `Column` in go-gui).
+
+### 4.3 Value types
+
+Value types appear in `fields`, table cells, `stats`, chips, overview
+fields, list columns, the status bar and the header.
+
+#### 4.3.1 `text`
+
+Plain text. Non-strings are formatted: numbers by locale, lists joined with
+", ", maps as compact JSON.
+
+| Field | Type | Default |
+|---|---|---|
+| `text` | `CEL<any>` | required |
+| `mono` | `bool` | `false`. For machine identifiers: images, IPs, hashes |
+| `maxLines` | `int` | `1`: truncate with an ellipsis and show the full text in the tooltip. `0` wraps |
+
+```yaml
+- label: Image
+  value: {text: "spec.containers[0].image", mono: true}
+```
+
+- **Accessibility:** a truncated text keeps the full text as its accessible name.
+- **Web:** `<span>`. **go-gui:** `Text`.
+
+#### 4.3.2 `badge`
+
+A short status word.
+
+| Field | Type | Default |
+|---|---|---|
+| `badge` | `CEL<string>` | required |
+| `variant` | `pill`, `dot` | `pill`. `dot` draws the list's health dot followed by the text |
+| `tone` | tone | `toneOf(badge)` (5.3), the one mapping that replaces the app's four heuristics |
+
+```yaml
+- value: {badge: status.phase}                      # tone from toneOf: Running → ok
+- value: {badge: plugins.certManagerUi.state, tone: "{'Issuing': 'info'}[?plugins.certManagerUi.state].orValue(toneOf(plugins.certManagerUi.state))"}
+```
+
+- **Accessibility:** the text is the content; the colour is not announced.
+- **Web:** `Badge`. **go-gui:** `Badge`.
+
+#### 4.3.3 `time`
+
+A point in time, past or future.
+
+| Field | Type | Default |
+|---|---|---|
+| `time` | `CEL<timestamp or RFC 3339 string>` | required |
+| `format` | `relative`, `absolute`, `date`, `both` | `relative` |
+
+- **Relative:** a past time reads "3d" in tables and "3d ago" elsewhere; a
+  future time reads "in 3d" [spike: the future is needed]. The tooltip
+  holds the absolute time in the user's time zone.
+- **Updates:** the renderer redraws relative times every second under a
+  minute, every 30 s under an hour, and every 60 s beyond that.
+
+```yaml
+value: {time: status.notAfter}     # "in 29d"
+```
+
+- **Accessibility:** a `time` element with `datetime`; the accessible name
+  uses full words ("in 29 days").
+- **Web:** `formatAge`, extended to the future (task T21). **go-gui:** `Text`.
+
+#### 4.3.4 `duration`
+
+A span of time.
+
+| Field | Type | Default |
+|---|---|---|
+| `duration` | `CEL<duration, int seconds or Go duration string>` | one of `duration`, `since`, `until` |
+| `since` / `until` | `CEL<timestamp>` | live: the renderer counts from its clock |
+| `precision` | 1 to 3 units | 2 (`2h30m`) |
+
+```yaml
+- value: {duration: spec.interval}                     # "10m"
+- value: {since: "status.?startTimestamp.orValue(null)"}   # "4m12s", counting
+```
+
+- **Web, go-gui:** text, as for `time`.
+
+#### 4.3.5 `number`
+
+| Field | Type | Default |
+|---|---|---|
+| `number` | `CEL<int or double>` | required |
+| `format` | `integer`, `decimal`, `percent` (0.42 → 42%), `compact` (1.2k) | `integer` for ints, `decimal` for doubles |
+| `precision` | 0 to 6 | 0 for integer, 2 otherwise |
+| `unit` | text | none; appended with a thin space |
+
+Numbers align to the end in tables by default.
+
+#### 4.3.6 `quantity`
+
+A Kubernetes quantity.
+
+| Field | Type | Default |
+|---|---|---|
+| `quantity` | `CEL<string or quantity>` | required |
+| `unit` | `cpu`, `bytes`, `count`, `auto` | `auto`, from the suffix (`m` → cpu, `Ki`/`M`/… → bytes) |
+| `base` | `binary`, `decimal` | `binary` for bytes |
+| `of` | `CEL<string or quantity>` | none; draws "1.5 / 4 GiB" |
+
+- **Format:** CPU below 1 core reads `250m`, above reads `1.5 cores`.
+  Bytes read `1.5 GiB`. The tooltip shows the raw quantity. This replaces
+  the local `parseQuantity` of `ResourceQuotaPanel.svelte` with one host
+  implementation.
+
+```yaml
+value: {quantity: status.allocatable.memory}     # "62.7 GiB"
+```
+
+#### 4.3.7 `bool`
+
+| Field | Type | Default |
+|---|---|---|
+| `bool` | `CEL<bool>` | required |
+| `labels` | `[text, text]` | `[Yes, No]` |
+
+- **Draws:** a check or cross icon plus the label. A `null` value draws
+  `empty`.
+- **go-gui:** `Text` with an icon.
+
+#### 4.3.8 `progress`
+
+Completion of a task, or the part of a time range that has passed.
+
+| Field | Type | Default |
+|---|---|---|
+| `progress` | `CEL<double>`, 0 to 1 | one of `progress`, `value`+`max`, `timeRange` |
+| `value`, `max` | `CEL<number>` | |
+| `timeRange` | `{start: CEL<timestamp>, end: CEL<timestamp>}` | The renderer computes the fraction from its clock, so the bar stays current with no tick |
+| `label` | text | none; drawn next to the bar |
+| `indeterminate` | `CEL<bool>` | `false` |
+
+```yaml
+- label: Lifetime used
+  value:
+    timeRange: {start: status.notBefore, end: status.notAfter}
+    tone: "timestamp(status.renewalTime) < host.now ? 'warn' : 'ok'"   # needs tick: 1m
+```
+
+This is the spike's three-line expression, reduced to one line.
+
+- **Accessibility:** `role="progressbar"` with `aria-valuenow`, `-min`,
+  `-max`; `aria-valuetext` is the label.
+- **Web:** `Progress` (new; today's `progress` render type has no branch in
+  `ViewCell`). **go-gui:** `ProgressBar`.
+
+#### 4.3.9 `meter`
+
+A level against a capacity, with thresholds and markers: quota used against
+hard, NodePool usage against limits, HPA replicas.
+
+| Field | Type | Default |
+|---|---|---|
+| `meter` | `{value: CEL, max: CEL, min?: CEL}`; numbers or quantities | required |
+| `thresholds` | list of `{at: fraction, tone}` | `[{at: 0.7, tone: warn}, {at: 0.9, tone: error}]`, as `ResourceQuotaPanel` |
+| `markers` | list of `{at: CEL value, label: text}` | none; for requests, desired replicas |
+| `label` | text | `"<value> / <max>"` formatted by `unit` |
+| `unit` | as `quantity.unit` | `auto` |
+
+```yaml
+value:
+  meter: {value: status.currentReplicas, min: spec.minReplicas, max: spec.maxReplicas}
+  markers: [{at: status.desiredReplicas, label: desired}]
+```
+
+- **Accessibility:** `role="meter"`; markers listed in the description.
+- **Web:** `Meter` (new). **go-gui:** `ProgressBar` plus marker ticks on a
+  `DrawCanvas`.
+
+#### 4.3.10 `ref`
+
+A link to a Kubernetes object.
+
+| Field | Type | Default |
+|---|---|---|
+| `ref` | `CEL<ref>` | required |
+| `showKind` | `bool` | `false`; prefix with the kind |
+
+- **Click:** opens the drawer. Opening the detail page follows the app's
+  convention.
+- **Unknown kind:** a kind that is not on the cluster draws plain text with
+  the tooltip "Kind X is not served by this cluster".
+- **Permissions:** none. A ref only links; the app shows the object with the
+  user's own credentials, as for any object.
+
+```yaml
+value: {ref: "{'group': 'source.toolkit.fluxcd.io', 'kind': spec.sourceRef.kind, 'namespace': spec.sourceRef.?namespace.orValue(metadata.namespace), 'name': spec.sourceRef.name}", showKind: true}
+```
+
+- **Accessibility:** a link whose name is the text and whose description is
+  the kind.
+- **Web:** `ResourceLink` (new leaf). **go-gui:** `Button` styled as a link.
+
+#### 4.3.11 `link`
+
+An external URL.
+
+| Field | Type | Default |
+|---|---|---|
+| `link` | `CEL<string>` | required |
+| `text` | text | the URL's host and path |
+
+- **Schemes:** only `https:` and `http:`. Any other scheme (`javascript:`,
+  `file:`, a custom scheme) draws as plain text, and the error is logged
+  once.
+- **Opening:** the desktop opens the URL in the system browser through the
+  host. `klados serve` uses `window.open` with `noopener,noreferrer`.
+  Nothing opens without a click.
+- **Draws:** an external-link icon; the tooltip is the full URL.
+
+#### 4.3.12 `chips`
+
+A list of short items.
+
+| Field | Type | Default |
+|---|---|---|
+| `chips` | `CEL<list>` | required |
+| `item` | `{text: CEL, tone?, tooltip?, ref?}` with `item` bound | `{text: item}` |
+| `max` | int | 20; then a "+N more" button expands the list |
+| `variant` | `chip`, `square` | `chip`. `square` draws small coloured squares, the container-state marks of the pod list; it requires `item.tooltip` |
+
+```yaml
+value: {chips: spec.taints, item: {text: "item.key + ':' + item.effect", tone: "item.effect == 'NoExecute' ? 'error' : 'warn'"}}
+```
+
+- **Accessibility:** a list with list items; a square chip's accessible name
+  is its tooltip.
+- **Web:** `Chip`. **go-gui:** `Row` of `Badge`.
+
+#### 4.3.13 `labels`
+
+A label or annotation map.
+
+| Field | Type | Default |
+|---|---|---|
+| `labels` | `CEL<map<string,string>>` | required |
+| `max` | int | 20 |
+| `filterLink` | bool | `true`: a click opens the list of this kind filtered by `key=value` |
+
+- **Draws:** `key=value` chips (`KeyValueBadge`), each with copy.
+
+#### 4.3.14 `icon`
+
+| Field | Type | Default |
+|---|---|---|
+| `icon` | name from the host's icon set | required |
+| `label` | text | required: the accessible name |
+
+- **Icon set:** a curated set of about 120 lucide names, listed as an enum
+  in the schema. An unknown name is a load error. go-gui draws the same
+  SVGs (lucide is ISC licensed).
+
+#### 4.3.15 `image`
+
+| Field | Type | Default |
+|---|---|---|
+| `image` | path under `assets/` (PNG, WebP or SVG) | required |
+| `alt` | text | required |
+| `size` | `s`, `m`, `l` | `m` |
+
+- **Sources:** no remote URLs. A remote image tells a third party that the
+  user opened this object, and it can change after review.
+- **SVG** is sanitised at load: scripts, `foreignObject`, event attributes
+  and external references are stripped. Each file is at most 512 KiB.
+- **Web:** `<img>` from `/plugins/<name>/assets/…` (same origin, behind
+  the token). **go-gui:** `Image`, `Svg`.
+
+#### 4.3.16 `secret`
+
+A Secret value, masked until the user reveals it.
+
+| Field | Type | Default |
+|---|---|---|
+| `secret` | `{key: CEL<string>, name?: CEL<string>, namespace?: CEL<string>}`; name and namespace default to the panel's object when it is a Secret | required |
+| `decode` | `text`, `hex`, `auto` | `auto`: text if valid UTF-8, else a hex preview, as `SecretValue.svelte` |
+
+- **Reveal:** the value draws as `••••••` with Reveal and Copy. Reveal
+  fetches the value through `GetResource`, because the cache blanks
+  Secret data (`REALTIME_REDESIGN.md` 5.3).
+- **Never in CEL.** The value is never bound to an expression and never in
+  the model before the reveal. It hides again after 60 s or when the panel
+  closes.
+- **Audit:** each reveal is logged at INFO with the plugin, the Secret and
+  the key.
+- **Permission:** `get` on `core.v1.secrets`.
+- **Accessibility:** buttons named "Reveal value of tls.crt" and "Copy
+  value of tls.crt".
+
+#### 4.3.17 `sparkline`
+
+| Field | Type | Default |
+|---|---|---|
+| `sparkline` | `{metric: <data source name>}`, `{usage: cpu or memory}` (metrics-server, per object) or `{series: CEL<list<number>>}` | required |
+| `unit` | as `quantity.unit` | `auto` |
+
+- **In view-table columns** only `usage` is allowed, which is the list's
+  existing CPU and memory sparkline.
+- **Accessibility:** `role="img"`; the accessible name summarises it
+  ("CPU, last 120m, min 80m, max 240m").
+- **Web:** `Sparkline` (uPlot). **go-gui:** `DrawCanvas`.
+
+### 4.4 Display blocks (9)
+
+#### 4.4.1 `text`
+
+```yaml
+- text: "Issuing: ${condition(self, 'Issuing').?message.orValue('a new certificate is being issued')}"
+  tone: info
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `text` | text | required |
+| `tone` | tone | none |
+
+- **Accessibility:** a paragraph.
+
+#### 4.4.2 `markdown`
+
+Rich text for descriptions, help, alert annotations and CRD field docs.
+
+| Field | Type | Default |
+|---|---|---|
+| `markdown` | text, or `CEL<string>` with `expr: true` | required |
+| `maxLength` | int | 32 KiB; longer input is cut with a notice |
+
+- **Parsed on the host.** CommonMark plus GFM tables is turned into a
+  rich-text model: paragraphs, headings (demoted to level 4 and below),
+  lists, code, emphasis, strong, inline code, links and tables. Renderers
+  draw that model, so two Markdown parsers can never disagree.
+- **Restrictions:** raw HTML is escaped; links follow the `link` rules;
+  images must come from `assets/`.
+- **Parser:** this needs a Go Markdown parser. None is a direct dependency
+  today (`blackfriday/v2` is indirect); goldmark is the proposed choice.
+- **Web:** `RichText` (new, about 120 lines [inferred]). **go-gui:**
+  `RichText`/`Text` spans. go-gui's own `Markdown` widget is not used,
+  because it parses for itself and fetches mermaid diagrams remotely.
+
+#### 4.4.3 `callout`
+
+A banner, like the pod diagnosis banner.
+
+| Field | Type | Default |
+|---|---|---|
+| `callout` | `{title: text, body: text or {markdown}, tone, icon?, actions?: [action]}` | required |
+| `live` | `bool` | `false`; `true` announces it politely when it appears after the panel opened |
+
+```yaml
+- when: "conditionStatus(self, 'Ready') == 'False'"
+  callout: {title: "Not ready", body: "${condition(self, 'Ready').message}", tone: error,
+            actions: [{label: Events, navigate: {to: tab, tab: events}}]}
+```
+
+- **Accessibility:** `role="note"`, or `role="status"` when `live`.
+- **go-gui:** `Column` with a tone border.
+
+#### 4.4.4 `emptyState`
+
+| Field | Type | Default |
+|---|---|---|
+| `emptyState` | `{icon?, title: text, body?: text, action?: action}` | required |
+
+It is used on its own, and as the `empty` of tables, lists and trees.
+
+#### 4.4.5 `fields`
+
+Label and value pairs, like the overview panel.
+
+| Field | Type | Default |
+|---|---|---|
+| `items` | list of `{label: text, value: value, when?, help?: text}`, at most 40 | required |
+| `layout` | `grid`, `stack`, `inline` | `grid`: 1 to 3 columns by width, as `OverviewPanel`. `inline` is a stat row |
+
+```yaml
+- fields:
+    layout: inline
+    items:
+      - {label: Ready, value: {badge: "conditionStatus(self, 'Ready')"}}
+      - {label: Revision, value: {text: "status.?lastAppliedRevision.orValue('')", mono: true}}
+      - {label: Interval, value: {duration: spec.interval}}
+```
+
+- **Accessibility:** a description list (`dl`/`dt`/`dd`); `help` is the
+  description of the label.
+- **go-gui:** a `Row` or `Column` of `Text` pairs.
+
+#### 4.4.6 `stats`
+
+Stat tiles, like the deployment panel and the cluster overview.
+
+| Field | Type | Default |
+|---|---|---|
+| `items` | list of `{label: text, value: value, sub?: text, tone?, sparkline?, onClick?}`, at most 8 | required |
+
+```yaml
+- stats:
+    items:
+      - {label: Ready, value: {number: "views.nodes.facets.ready[?'True'].orValue(0)"}, sub: "of ${views.nodes.count}"}
+      - {label: Cordoned, value: {number: "views.nodes.facets.cordoned[?'true'].orValue(0)"}, tone: warn}
+```
+
+- **Accessibility:** a group; each tile's name is "label: value, sub".
+- **go-gui:** `Row` of `Column`.
+
+#### 4.4.7 `code`
+
+Read-only code or YAML.
+
+| Field | Type | Default |
+|---|---|---|
+| `code` | `CEL<string or any>`; non-strings are serialised as YAML with stable key order | one of `code`, `source` |
+| `source` | `{ref: CEL<ref>, path?: CEL<string>}`: another object, live | |
+| `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log` | `yaml` for objects, else `text` |
+| `maxLines` | int | 30, then "Show all" |
+| `wrap` | bool | `false` |
+
+- **Limits:** at most 1 MiB; a longer text is truncated with a notice. A
+  `source` needs `get` on that kind.
+- **Web:** `CodeBlock` (CodeMirror, read-only). **go-gui:** the editor
+  spike in read-only mode.
+
+#### 4.4.8 `diff`
+
+| Field | Type | Default |
+|---|---|---|
+| `diff` | `{left: CEL, right: CEL}`; objects are serialised as YAML | required |
+| `leftLabel`, `rightLabel` | text | `Before`, `After` |
+| `mode` | `split`, `unified` | `split`; renderers switch to unified when narrow |
+| `language` | as `code` | `yaml` |
+
+```yaml
+- diff: {left: "fromJson(metadata.annotations['kubectl.kubernetes.io/last-applied-configuration'])", right: "{'spec': spec}"}
+  leftLabel: Last applied
+  rightLabel: Live
+```
+
+- **Web:** `DiffView`. **go-gui:** the editor spike's diff.
+
+#### 4.4.9 `picture` **(1.1)**
+
+A static image computed by the plugin, with optional clickable regions.
+This is the vocabulary's escape valve for custom visualisations (section 8.3).
+
+| Field | Type | Default |
+|---|---|---|
+| `picture` | name of an `fn` data source whose result is `{svg, alt, regions?: [{x, y, w, h, label, action}]}` | required |
+| `size` | `m`, `l`, `full` | `l` |
+
+### 4.5 Containers (7)
+
+#### 4.5.1 `section`
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | text | none |
+| `description` | text | none |
+| `collapsible` | bool | `false` |
+| `collapsed` | `CEL<bool>` | `false`; the initial state only. The user's choice is kept per template and kind for the session |
+| `actions` | list of action | none; drawn in the header |
+| `blocks` | blocks | required |
+
+- **Accessibility:** a region with a heading, whose level follows nesting.
+  The collapse control is a button with `aria-expanded`.
+- **go-gui:** `ExpandPanel` / `Column`.
+
+#### 4.5.2 `group`
+
+`{group: {blocks}}`. No visual. It exists to put one `when` or `let` on
+several blocks.
+
+#### 4.5.3 `tabs`
+
+| Field | Type | Default |
+|---|---|---|
+| `tabs` | list of `{id, label: text, badge?: value, when?, blocks}`, at most 12 | required |
+
+- **Nesting:** one level of tabs inside a slot that is itself a tab. Deeper
+  nesting is a load error, because tab soup is unusable.
+- **Selection** is kept per template and object for the session.
+- **Accessibility:** `tablist`, `tab` and `tabpanel`; arrow keys move
+  between tabs.
+- **go-gui:** `TabControl`.
+
+#### 4.5.4 `columns`
+
+| Field | Type | Default |
+|---|---|---|
+| `columns` | 2 to 4 entries of `{width: 1..4, blocks}` | required |
+
+- **Layout:** columns stack when the renderer's width is under 640 logical
+  pixels. Reading order is source order.
+- **go-gui:** `Row`.
+
+#### 4.5.5 `grid`
+
+| Field | Type | Default |
+|---|---|---|
+| `grid` | `{minWidth: s, m or l, blocks}`; usually cards, often inside `repeat` | required |
+
+It auto-fills cards in rows. **go-gui:** `Row` with wrap.
+
+#### 4.5.6 `card`
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | text | required |
+| `subtitle` | text | none |
+| `icon` | icon name | none |
+| `badge` | value | none; drawn in the header |
+| `onClick` | non-mutating action | none; makes the title a link (the card body is not one big link) |
+| `actions` | list of action | none; drawn in the footer |
+| `blocks` | blocks | none |
+
+```yaml
+- grid:
+    minWidth: m
+    blocks:
+      - repeat: spec.rules
+        as: rule
+        blocks:
+          - card:
+              title: "${rule.?host.orValue('*')}"
+              actions: [{label: Open, external: "'https://' + rule.host", when: has(rule.host)}]
+              blocks:
+                - table:
+                    rows: rule.http.paths
+                    columns:
+                      - {label: Path, value: {text: row.path, mono: true}}
+                      - {label: Backend, value: {ref: "{'gvr': 'core.v1.services', 'namespace': metadata.namespace, 'name': row.backend.service.name}"}}
+```
+
+- **Accessibility:** an `article` with a heading.
+- **go-gui:** `Column` with a border.
+
+#### 4.5.7 `repeat`
+
+| Field | Type | Default |
+|---|---|---|
+| `repeat` | `CEL<list>` | required |
+| `as` | identifier | `item`; `index` is bound too |
+| `key` | `CEL` | `index`; give one when items reorder |
+| `max` | int, at most 200 | 50; then "Show N more" |
+| `blocks` | blocks | required |
+| `empty` | text or `emptyState` | none |
+
+- **Nesting:** depth 2 at most. Every expanded node counts against the
+  limits in 5.6.
+- **Why it is in:** the spike avoided `each`, but the app's own pages need
+  it: one card per container, per Ingress host, per TLS entry, per Gateway
+  listener.
+
+### 4.6 Collections (6)
+
+#### 4.6.1 `table`
+
+A table has exactly one source:
+
+- **`view`**: a host realtime View. It is live, virtualised and unbounded.
+  Its columns are cells.
+- **`rows`**: a list expression. It holds at most 200 rows, drawn as
+  given. Each row's cells carry a typed sort key, so the renderer sorts
+  small tables itself.
+- **`rows` with `paged: true`**: at most 10,000 rows. The host keeps the
+  evaluated list and serves windows of it, with sort and search on the
+  server (`SetPanelWindow`). This is for Flux inventories and PolicyReport
+  results.
+
+| Field | Type | Default |
+|---|---|---|
+| `view` | the name of a declared view, or an inline view (below) | one source |
+| `rows` | `CEL<list>`; `row` bound in columns | one source |
+| `paged` | bool | `false` |
+| `columns` | list of column, at most 16 | required |
+| `title` | text; `total` bound | none |
+| `footer` | text; `total` bound | none |
+| `empty` | text or `emptyState` | "Nothing to show" |
+| `defaultSort` | `{column: id, desc: bool}` | the first column |
+| `search` | bool | `true` for view and paged sources |
+| `select` | `none`, `single`, `multi` | `none` |
+| `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
+| `onRowClick` | non-mutating action, `row` bound | views: `open` the row object. Others: none |
+| `rowActions` | list of action, `row` bound, at most 6 | none; two inline, the rest in a menu |
+| `bulkActions` | list of action, run once per selected row | none; requires `select: multi` |
+| `expand` | `{blocks}` with `row` bound | none; `rows` and paged sources only, evaluated when a row opens |
+
+A column:
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | identifier | the label, slugged |
+| `label` | text | required |
+| `value` | value, `row` bound | required |
+| `align` | `start`, `end`, `center` | `end` for number, quantity, duration and time; else `start` |
+| `width` | `xs` … `xl`, `auto` | `auto` [spike: renderers guessed widths from text length] |
+| `sortBy` | `CEL` | the value |
+| `hidden` | bool | `false`; the user can show it |
+
+A view:
+
+| Field | Type | Default |
+|---|---|---|
+| `gvr` | GVR | required |
+| `namespaces` | `CEL<list<string>>` | `host.namespaces` |
+| `labelSelector` | `CEL<string or map>` | none |
+| `ownerUid` | `CEL<string>` | none |
+| `names` | `CEL<list<string>>` | none |
+| `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |
+| `filter` | `CEL<bool>` over the row only, the same for every panel | none |
+| `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50) |
+| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>` **(1.1)** |
+
+How a view maps onto the engine:
+
+- `namespaces`, `labelSelector`, `ownerUid` and `names` may read the
+  panel's object. The host evaluates them to constants and sends them as
+  structured filter terms: `FilterTerm.FIELD_LABEL`, `FIELD_OWNER_UID` and
+  `FIELD_NAME` already exist in `realtime.proto`. So no expression is
+  compiled per object.
+- `filter`, `facets` and `sums` read only the row. They are cells.
+- Facets on a cell need a new `FacetRequest.KIND_CELL`. Sums need a new
+  aggregate. Both are tasks T13 and T45.
+
+```yaml
+views:
+  nodes:
+    gvr: core.v1.nodes
+    facets: {ready: "conditionStatus(self, 'Ready')", cordoned: "string(spec.?unschedulable.orValue(false))"}
+blocks:
+  - table:
+      view: nodes
+      title: "Nodes (${total})"
+      select: multi
+      columns:
+        - {label: Name, value: {text: metadata.name}}
+        - {label: Ready, value: {badge: "conditionStatus(self, 'Ready')"}}
+        - {label: Taints, value: {number: "size(spec.?taints.orValue([]))"}}
+      bulkActions:
+        - {label: Cordon, patch: {body: "{'spec': {'unschedulable': true}}"}, confirm: "Cordon ${total} nodes?"}
+```
+
+- **Accessibility:** `role="grid"` with row and column headers. Arrow keys
+  move between cells. Enter runs `onRowClick`; Space toggles selection.
+  Sortable headers are buttons with `aria-sort`.
+- **Web:** the realtime `ViewTable` for view and paged sources; a small
+  `Table` for rows.
+- **go-gui:** the spike's `VirtualList` table, or `Table`.
+
+#### 4.6.2 `list`
+
+A compact list of items, for narrow places: status popovers, cards, the
+drawer. The item shape follows Raycast's list item [source].
+
+| Field | Type | Default |
+|---|---|---|
+| `items` | `CEL<list>` or `view: <name>` | required |
+| `item` | `{title: text, subtitle?: text, icon?, accessories?: [value], ref?: CEL<ref>, onClick?, actions?}`, with `item` bound | required |
+| `max` | int | 50 |
+| `empty` | text or `emptyState` | none |
+
+- **Accessibility:** a list; arrow keys move; Enter activates.
+- **go-gui:** `Listbox` / `Column`.
+
+#### 4.6.3 `tree`
+
+| Field | Type | Default |
+|---|---|---|
+| `roots` | `CEL<list>` | one of `roots`, `source` |
+| `children` | `CEL<list>` with `item` bound | none |
+| `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth ≤ 4}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>> over each node's object, depth ≤ 5}}` **(1.1)** | |
+| `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required |
+| `expandDepth` | int | 1 |
+| `maxNodes` | int, at most 2,000 | 500 |
+
+- **Host sources.** `ownership` walks `ownerReferences` downwards through the
+  declared kinds, with Views filtered by `ownerUid`: Argo Rollouts
+  revisions, Deployments → ReplicaSets → Pods. `references` follows refs
+  an expression returns, node by node, with lookups: Crossplane
+  `resource trace` over `spec.resourceRefs`. Both need `list` and `watch`
+  (or `get`) on each kind.
+- **Accessibility:** `tree` and `treeitem` with `aria-expanded`; arrow keys
+  as in a file tree.
+- **go-gui:** `Tree`.
+
+#### 4.6.4 `conditions`
+
+Kubernetes conditions with the right tone for each type.
+
+| Field | Type | Default |
+|---|---|---|
+| `conditions` | `CEL<list>` | `status.?conditions.orValue([])` |
+| `polarity` | map of type → `positive`, `negative`, `neutral` | the host's maps (`internal/realtime/projection/health.go`) plus `Ready`, `Synced`, `Healthy` positive and `Stalled`, `Drifted` negative |
+| `show` | `all`, `problems` | `all` |
+| `columns` | subset of `type, status, reason, message, lastTransitionTime, lastUpdateTime, observedGeneration` | the first five |
+
+- **Tones:** a positive condition that is True is ok, False is error. A
+  negative condition that is True is warn or error. Unknown is neutral.
+  `lastTransitionTime` is drawn as a relative time; the app's own
+  `ConditionsPanel` shows a raw timestamp.
+- **Draws as** a `table`, with the same accessibility.
+
+#### 4.6.5 `timeline`
+
+Ordered history: Helm and Argo CD history, HelmRelease history, operation
+results.
+
+| Field | Type | Default |
+|---|---|---|
+| `items` | `CEL<list>` | required |
+| `item` | `{time: CEL<timestamp>, title: text, body?: text, tone?, icon?, ref?}` | required |
+| `order` | `desc`, `asc` | `desc` |
+| `max` | int | 50 |
+
+- **Accessibility:** an ordered list of entries, each with a `time` element.
+- **go-gui:** `Column` with a drawn rail.
+
+#### 4.6.6 `steps`
+
+Progress through known steps: Argo Rollouts canary steps, Velero phases,
+wizard progress.
+
+| Field | Type | Default |
+|---|---|---|
+| `steps` | `CEL<list>` | required |
+| `item` | `{label: text, detail?: text, state?: CEL}`; `state` is one of `done`, `current`, `pending`, `failed`, `skipped` | `label` from `item` |
+| `current` | `CEL<int>` | none; sets the states when `item.state` is absent |
+| `failed` | `CEL<bool>` | `false`; marks the current step failed |
+| `orientation` | `horizontal`, `vertical` | `horizontal`; renderers switch when narrow |
+
+```yaml
+- steps: spec.strategy.canary.steps
+  current: "status.?currentStepIndex.orValue(0)"
+  failed: "status.?abort.orValue(false)"
+  item: {label: "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'"}
+```
+
+- **Accessibility:** a list; the current step has `aria-current="step"`.
+
+### 4.7 Host features (8)
+
+These blocks embed something the app already has. The plugin passes
+references; the host streams the data.
+
+**Permission rule.** A host block scoped to the panel's own object (its
+events, related objects, metadata or YAML) needs no permission. It shows
+what the app already shows on that object's page. Any other target needs
+the permission for the data shown.
+
+#### 4.7.1 `events`
+
+| Field | Type | Default |
+|---|---|---|
+| `events` | `{for: CEL<ref>}` | `self` |
+| `types` | `Normal`, `Warning` | both |
+| `limit` | int | none (virtualised); with `compact`, 5 |
+| `compact` | bool | `false`; a short list for banners |
+
+- **Source:** a View of `core.v1.events` with the allow-listed field
+  selector `involvedObject.uid=…` [code].
+- **Permission:** another object's events need `list` and `watch` on
+  `core.v1.events`.
+- **Web:** `LiveEventsPanel`. **go-gui:** the list table.
+
+#### 4.7.2 `logs`
+
+| Field | Type | Default |
+|---|---|---|
+| `logs` | `{pod: CEL<ref>}` or `{selector: {namespace: CEL, labels: CEL<map>}}` | required |
+| `container` | `CEL<string>` | the first container; the user can switch |
+| `follow`, `previous`, `timestamps` | bool | `true`, `false`, `false` |
+| `tail` | int | 500 |
+
+- **Permission:** `permissions.logs`, always. Logs are sensitive.
+- **Features:** the host's log viewer, with search, wrap, download and
+  pop-out to the bottom panel.
+- **Accessibility:** `role="log"`. New lines are not announced; announcing
+  every line is unusable.
+- **Web:** `LogViewer`. **go-gui:** the log view spike.
+
+#### 4.7.3 `chart`
+
+| Field | Type | Default |
+|---|---|---|
+| `series` | list of `{label: text, query?: PromQL template, usage?: cpu or memory, data?: CEL<list<{t, v}>>, unit?}`, at most 8 | required |
+| `kind` | `line`, `area`, `stackedArea`, `bar` | `line` |
+| `unit` | as `quantity.unit`, or `ratio` | `auto` |
+| `range` | `15m`, `1h`, `6h`, `24h`, `7d` | `1h`; the user can change it when Prometheus is present |
+| `markers` | list of `{value: CEL, label: text, tone?}` | none; request and limit lines |
+| `min` | `zero`, `auto` | `zero` |
+| `height` | `s`, `m`, `l` | `m` |
+
+- **PromQL interpolation.** `${…}` may appear only inside a double-quoted
+  label value. The host escapes `\` and `"` in the result. The loader
+  rejects any other placement, so a template cannot inject PromQL.
+- **Permission:** `permissions.metrics: true` (new). The summary says
+  "Queries the cluster's Prometheus". `usage` needs nothing beyond what the
+  app shows.
+- **Accessibility:** `role="img"` with a summary, plus a host-provided
+  "Show as table" toggle.
+- **Web:** `MetricsChart` (uPlot). **go-gui:** a line chart on `DrawCanvas`,
+  to be written: about 400 lines [inferred].
+
+#### 4.7.4 `terminal`
+
+| Field | Type | Default |
+|---|---|---|
+| `terminal` | `{pod: CEL<ref>, container?: CEL<string>, command?: list}` | required |
+
+- **Start:** only on a click on "Connect". Never automatic.
+- **Read-only:** a read-only cluster refuses the shell on the server
+  (`exec.open` and the app's exec service), and the block shows that
+  message.
+- **Permission:** `permissions.exec`.
+- **Web:** `Terminal` (xterm). **go-gui:** the terminal spike.
+
+#### 4.7.5 `graph` **(1.1)**
+
+A relationship graph: Gateway → routes → Services, Argo CD managed
+resources, Crossplane composition.
+
+| Field | Type | Default |
+|---|---|---|
+| `nodes` | `CEL<list>` | one of `nodes`, `source` |
+| `node` | `{id: CEL, label: text, ref?, tone?, badge?: value, group?: text}` | required |
+| `edges` | `CEL<list<{from, to, label?}>>` | none |
+| `source` | as `tree.source` | |
+| `layout` | `layered-lr`, `layered-tb` | `layered-lr` |
+| `maxNodes` | int, at most 300 | 150 |
+
+- **Layout on the host.** The host lays the graph out (layered, in Go) and
+  sends positions and edge paths. Renderers draw boxes, text and lines, so
+  they cannot disagree about the layout.
+- **Accessibility:** nodes are focusable in layer order, and Enter opens a
+  node's ref. A host toggle shows the graph as an outline list (each node
+  with its edges).
+- **Web:** SVG. **go-gui:** `DrawCanvas`.
+
+#### 4.7.6 `related`
+
+`{related: {for: self}}`. The host's related panel: owners, owned objects
+and selected pods, grouped by kind. No fields beyond `for`. Only `self` is
+allowed.
+
+#### 4.7.7 `metadata`
+
+`{metadata: {for: self}}`. The host's metadata view: labels, annotations,
+the owner chain, finalizers. Only `self` is allowed.
+
+#### 4.7.8 `yaml`
+
+| Field | Type | Default |
+|---|---|---|
+| `yaml` | `{for: CEL<ref>}` | `self` |
+| `editable` | bool | `false` |
+
+- **Editing** goes through the host's editor, with schema completion, its
+  save flow and its conflict flow. It needs `update` on the kind. Read-only
+  mode disables editing.
+- **Another object** needs `get` on its kind.
+
+### 4.8 Inputs and forms
+
+#### 4.8.1 `form`
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | identifier | required |
+| `inputs` | list of input, at most 40 | required |
+| `submit` | action (`patch`, `apply`, `command` or `saveSettings`) | required unless `live` |
+| `submitLabel` | text | "Apply" |
+| `live` | bool | `false`. A live form has no submit; its values are bound as `input.<id>` for the other blocks of the panel. Use it for a "Warnings only" toggle or a version selector |
+| `layout` | `stack`, `grid` | `stack` |
+
+**How values flow:**
+
+1. **In the renderer.** It checks the declarative constraints (`required`,
+   `min`, `max`, `minLength`, `maxLength`, `pattern`, `format`) on every
+   change, with no round trip.
+2. **On the server.** On change, the renderer sends `UpdatePanelInput`:
+   after 300 ms for typing, at once for selects and toggles. The host
+   re-evaluates `when`, `options`, `disabledWhen` and `validate`, and
+   returns field errors in the model. No plugin code runs. Over a network
+   in `klados serve` this costs one round trip per pause in typing.
+3. **On submit.** The host validates everything again (it does not trust
+   the client) and runs the action. The action's `fieldErrors` map back to
+   the inputs.
+4. **Hidden inputs.** An input that becomes hidden is dropped from the
+   submitted values.
+
+**Fields on every input:**
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | identifier | required |
+| `label` | text | required |
+| `help` | text | none |
+| `placeholder` | text | none |
+| `default` | `CEL`, evaluated once when the form opens | type's zero |
+| `required` | `bool` or `CEL<bool>` | `false` |
+| `when` | `CEL<bool>` | `true` |
+| `disabledWhen`, `disabledReason` | `CEL<bool>`, text | none |
+| `validate` | list of `{rule: CEL<bool>, message: text}` reading `input` and `self` | none |
+| `sensitive` | bool | `false`; masked, and never logged or kept in session state |
+
+**Accessibility, for every input:** a visible label tied to the control,
+`help` as its description, and `aria-invalid` plus the error text when
+invalid. Errors are announced when they appear after submit, not while the
+user types.
+
+#### 4.8.2 Input types (15)
+
+| Type | Extra fields (defaults) | Value | Web | go-gui |
+|---|---|---|---|---|
+| `text` | `minLength`, `maxLength` (1,024), `pattern` (RE2), `format`: `dns1123Label`, `dns1123Subdomain`, `labelKey`, `labelValue`, `email`, `url` (the Kubernetes CEL format names [source]) | string | `Input` | `Input` |
+| `textarea` | `maxLength` (65,536), `rows` (4) | string | `Textarea` | `Input` multiline |
+| `number` | `min`, `max`, `step` (1), `integer` (`true`) | int or double | `NumberInput` | `InputNumeric` |
+| `quantity` | `unit`: `cpu`, `bytes`, `any`; `min`, `max` as quantities | string, `"512Mi"` | number plus a unit select | `InputNumeric` + `Select` |
+| `duration` | `min`, `max` | string, `"10m"` | `Input` with a parser | `Input` |
+| `datetime` | `min`, `max` (`CEL<timestamp>`), `dateOnly` (`false`) | RFC 3339 string | date and time inputs | `DatePicker` |
+| `select` | `options`: a list or `CEL<list<string or {value, label, description}>>`, at most 1,000; `style`: `dropdown`, `radio`, `segmented`; `allowCustom` (`false`) | string | `Combobox`, `RadioGroup` | `Select`, `Combobox`, `Radio` |
+| `multiSelect` | as `select`, plus `minItems`, `maxItems`; `style`: `dropdown`, `checkboxes` | list | `Combobox` multi, checkboxes | `Listbox` |
+| `toggle` | `style`: `switch`, `checkbox` | bool | `Switch`, `Checkbox` | `Switch`, `Toggle` |
+| `resourcePicker` | `gvr`, `namespaces`, `labelSelector`, `multi` (`false`); backed by a host View with search; needs `list` and `watch` | ref or list of refs | `ViewTable` in a popover | `VirtualList` in a popover |
+| `namespacePicker` | `multi` (`false`) | string or list | the namespace `Combobox` | `Combobox` |
+| `keyValue` | `keyFormat`: `labelKey`, `any`; `valueFormat`; `maxEntries` (64) | map | `KeyValuePairEditor` | rows of `Input` |
+| `stringList` | `itemFormat`, `maxItems` (64) | list | rows of `Input` | rows of `Input` |
+| `code` | `language`: `yaml`, `json`, `text`; `schema`: a GVR (its OpenAPI schema drives completion and validation) or an inline JSON Schema; `maxLength` (1 MiB) | string | `YAMLEditor` | editor spike |
+| `file` | `accept` (extensions), `maxSize` (1 MiB), `as`: `text`, `base64` | string | file input | native dialog |
+
+Notes:
+
+- A select's `options` may read `input`, which gives dependent selects
+  (cluster issuer → its solvers).
+- `resourcePicker` lists only kinds the plugin declared.
+
+#### 4.8.3 Example
+
+```yaml
+slot: createForm
+id: velero-backup
+gvr: velero.io.v1.backups
+blocks:
+  - form:
+      id: backup
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true,
+           default: "'manual-' + string(host.now).substring(0, 10)"}
+        - {id: scope, label: What to back up, type: select, style: radio,
+           options: [{value: all, label: Whole cluster}, {value: ns, label: Some namespaces}]}
+        - {id: namespaces, label: Namespaces, type: namespacePicker, multi: true, when: "input.scope == 'ns'", required: true}
+        - {id: ttl, label: Keep for, type: duration, default: "'720h'"}
+        - {id: snapshots, label: Snapshot volumes, type: toggle, default: "true"}
+      submit:
+        label: Create backup
+        apply:
+          object: >-
+            {'apiVersion': 'velero.io/v1', 'kind': 'Backup',
+             'metadata': {'name': input.name, 'namespace': 'velero'},
+             'spec': {'includedNamespaces': input.scope == 'ns' ? input.namespaces : ['*'],
+                      'ttl': input.ttl, 'snapshotVolumes': input.snapshots}}
+```
+
+### 4.9 Dialogs and flows
+
+`dialogs` in a template defines named dialogs that actions open.
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | text | required |
+| `size` | `s`, `m`, `l` | `m` |
+| `blocks` | blocks | none |
+| `form` | a form (4.8.1) | none |
+| `steps` | list of `{id, title: text, inputs, blocks?, when?, validate?}`, at most 8 | none; a multi-step flow |
+| `submit` | action | required with `form` or `steps` |
+| `submitLabel`, `cancelLabel` | text | "Apply", "Cancel" |
+
+- **Steps.** Values persist across steps. Next validates the current step
+  on the host. Back never loses values. Cancel discards everything, after a
+  "Discard changes?" prompt when the user has typed something.
+- **On success:** the dialog closes and a toast shows `onSuccess.toast`, or
+  `"<label>: done"`. With `onSuccess.stay: true` the dialog stays and shows
+  the result.
+- **Confirmations are not dialogs.** They are the `confirm` field of an
+  action (4.10).
+- **Accessibility:** `role="dialog"`, `aria-modal`, focus trapped, first
+  input focused, Escape cancels, `aria-current="step"` on the step
+  indicator.
+- **Web:** bits-ui `Dialog`. **go-gui:** `Dialog` over a `Stack` layer with
+  a translucent backdrop. The spike used `Float` and said go-gui has no
+  stacking layout, but v0.101.0 ships `gui.Stack` (`gui/view_stack.go`).
+  Whether a translucent layer dims the page is not checked.
+
+### 4.10 Actions
+
+#### 4.10.1 Fields on every action
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | identifier | the label, slugged |
+| `label` | text | required |
+| `icon` | icon name | none |
+| `intent` | `default`, `primary`, `danger` | `danger` for `delete`, else `default` |
+| `when` | `CEL<bool>` | `true`; hides the action |
+| `disabledWhen` + `disabledReason` | `CEL<bool>` + text; both or neither | none |
+| `confirm` | text, or `{title, body: text, confirmLabel, typeToConfirm: CEL<string>, preview: bool}` | none; `delete` always confirms |
+| `target` | `CEL<ref>` | the panel's object; `row` in row actions |
+| `mutates` | bool | derived: `true` for `patch`, `apply`, `delete`. **Required** on `command` |
+| `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound | a toast `"<label>: done"` |
+
+- **`preview: true`.** The confirm dialog shows what will change. A patch
+  shows a changed-paths diff, `spec.suspend: false → true`, computed by the
+  host against the current object. An apply shows the YAML.
+- **Bulk.** Bulk actions run once per selected row, at most 100 rows a run.
+  Progress reads "3 of 12". The run continues past failures and ends with a
+  summary of what succeeded and what failed, refusals included. Cancel
+  stops after the target in progress.
+
+#### 4.10.2 Action kinds (12)
+
+| Kind | Fields | Effect | Needs |
+|---|---|---|---|
+| `open` | `open: CEL<ref>`; `in`: `drawer`, `page` (`drawer`) | Opens an object | nothing |
+| `navigate` | `navigate: {to: list, page, overview, events or tab; gvr?, namespaces?, labelSelector?, search?, page?, params?, tab?}` | Moves within the app | nothing; `page` must be this plugin's |
+| `copy` | `copy: CEL<string>` | Copies to the clipboard; toast "Copied" | nothing |
+| `external` | `external: CEL<string>` | Opens an `http(s)` URL (rules of 4.3.11) | nothing |
+| `download` | `download: {content: CEL<string> or a data source name, filename: text, mime}`; at most 16 MiB | Desktop: the native save dialog through the host. Serve: a blob download | nothing. There is no download from a URL: the host does not fetch URLs for plugins |
+| `refresh` | `refresh: [data names]` or `true` | Runs the data sources again | nothing |
+| `dialog` | `dialog: <id>`, `params: map of CEL` | Opens a dialog of this template | nothing |
+| `openPanel` | `openPanel: logs, terminal, portForward, yaml or edit`; `container?` | Opens the host's own panel for the target | `logs` → `permissions.logs`; `terminal` → `permissions.exec`; `portForward` is desktop only (`GetCapabilities`) |
+| `command` | `command: <id>`, `args: map of CEL`, `mutates` (required) | Runs a Wasm command with a target and a result (6.2) | the module; writes need verbs |
+| `patch` | `patch: {body: CEL<map or list>, type: merge or json (merge), subresource: "", status or scale (""), ifUnchanged: bool (false), undo?: {body: CEL}}` | The host patches the target with field manager `klados-plugin-<name>` | `patch` verb (new) on the GVR; read-only refused |
+| `apply` | `apply: {object: CEL<map>, mode: create or serverSide (create)}` | The host creates or server-side-applies the object | `create` (and `patch` for serverSide) on its GVR |
+| `delete` | `delete: {propagation: background, foreground or orphan (background)}` | The host deletes the target | `delete` on the GVR |
+
+**Declarative mutations are the main addition.** Most ecosystem actions are
+an annotation or a field patch [source]:
+
+- Flux reconcile sets `reconcile.fluxcd.io/requestedAt`; suspend patches
+  `spec.suspend`.
+- Argo CD refresh sets `argocd.argoproj.io/refresh`; sync merge-patches
+  `operation`.
+- Argo Rollouts abort, retry and promote are status patches; restart
+  patches `spec.restartAt`.
+- KEDA pause is an annotation; External Secrets force-sync is an annotation;
+  Crossplane pause is `crossplane.io/paused`; Velero schedule pause patches
+  `spec.paused`.
+- `cmctl renew` adds an `Issuing` condition through the status
+  subresource. That is a JSON patch to `/status/conditions/-`.
+
+None of these needs Wasm. The host performs them, so it knows exactly what
+changes. It can preview the change, check read-only, refuse a stale write
+(`ifUnchanged` adds a `test` of `metadata.resourceVersion`), audit, and
+offer undo.
+
+```yaml
+- label: Suspend
+  patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': false}}"}}
+  when: "!spec.?suspend.orValue(false)"
+  confirm: {title: "Suspend ${metadata.name}?", body: "Flux stops applying changes until it is resumed.", preview: true}
+- label: Reconcile now
+  patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+  onSuccess: {toast: "Reconcile requested"}
+```
+
+#### 4.10.3 Results, progress, cancellation and undo
+
+- **Pending.** The control shows a spinner and blocks double submits.
+  Fifteen seconds after a click the host shows "still running" with the
+  invocation id.
+- **Result.** It comes from the host, never from the renderer's guess.
+
+  | Status | Shown as |
+  |---|---|
+  | `ok` | `onSuccess` |
+  | `error` | An error toast, or field errors on a form |
+  | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations") |
+  | `conflict` | "The object changed since you looked at it" with Reload |
+
+- **Progress and cancellation** exist only where they are honest:
+  - host patches, applies and deletes are one API call each: no progress,
+    no cancel;
+  - bulk runs show per-target progress and can stop between targets;
+  - Wasm commands that take long are operations (6.3), which report
+    progress and can be cancelled between steps. A single Wasm call is
+    never cancelled mid-call: stopping a guest closes its module and
+    degrades the plugin (`PLUGIN_ARCHITECTURE.md`, "Breaker").
+- **Undo** is offered only for a `patch` with a declared `undo`. The toast
+  shows Undo for 10 s. Undo is itself a mutating action: it checks
+  read-only again and uses `ifUnchanged` against the version the first
+  patch produced. If anything else changed the object since, undo is
+  refused with that reason. Delete and apply have no undo. A command has
+  undo only when it declares an `undo` command, which is subject to the
+  same rules.
+
+#### 4.10.4 The `actions` block
+
+A row of buttons.
+
+| Field | Type | Default |
+|---|---|---|
+| `actions` | list of action, at most 12 | required |
+| `align` | `start`, `end` | `start` |
+
+- **Draws:** the first three as buttons, the rest in a "More" menu. A
+  `primary` action comes first.
+- **Hidden and disabled.** Hidden actions are absent. A disabled action
+  stays visible and shows its reason as a tooltip and as its accessible
+  description.
+- **Web:** `Button` and `DropdownMenu`. **go-gui:** `Button` and `Menu`.
+
+### 4.11 Slots
+
+| Slot | Where | Content | Scope | Allowed | Today |
+|---|---|---|---|---|---|
+| `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view | global | values: number, badge | `sidebar` (declarative) |
+| `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
+| `overviewCard` **(new)** | Cluster overview page | `blocks` | global | text, callout, fields, stats, chart, list, table (view or rows; 10 rows then "Open"), actions (non-mutating and `dialog`) | none |
+| `detailTab` | Detail page and drawer tab bar | `blocks` | object | every block | `detailTabs` (component) |
+| `overviewField` | Overview panel of the kind | `value`, `label` | object | every value type | `overviewFields` (component) |
+| `listColumn` | Lists of the kind | `value`, `label`, `width`, `align`, `sortBy`, `hidden` | row (cells) | text, badge, time, duration, number, quantity, bool, progress, meter, ref, chips, labels, icon, sparkline (`usage` only) | `listColumns` |
+| `listBanner` **(new)** | Above the list of the kind | `blocks` | global with `host.gvr` | text, callout, actions | none |
+| `contextMenu` | Row menu of the kind | `action`, or `actions` as a submenu (at most 10); `group` | row | every action | `contextMenu` (component) |
+| `objectAction` **(new)** | Detail header and drawer toolbar | `action` | object | every action | descriptor `actions` (built-in only) |
+| `command` | Command palette | `action`; `keywords`; `target: picker` asks the user to pick an object of a GVR first | global | every action | `commands` (`component` = overlay) |
+| `statusBar` | Bottom status bar | `value`, optional `onClick` (non-mutating or `dialog`) | global | text, badge, number, icon, time | `statusBar` (component) |
+| `headerWidget` | Header bar | as `statusBar` | global | as `statusBar` | `headerWidgets` (component) |
+| `settings` **(new)** | The plugin's settings page | a `form` with submit `saveSettings` | global | inputs | `settings.schema` (SchemaForm stays for schema-only plugins) |
+| `createForm` **(new)** | The app's Create dialog for the kind, next to YAML ("Form / YAML") | a `form` or `steps` whose submit is `apply`. The YAML tab previews the object | global with `host.gvr` | inputs, text, callout, fields, `code` | none |
+
+Limits per plugin: 16 per-object slots per kind, 8 pages, 4 overview cards,
+2 status bar values, 1 header widget.
+
+### 4.12 Decided out
+
+| Out | Why | What to use instead |
+|---|---|---|
+| Colours, fonts, sizes in pixels, positions, CSS | Styling; breaks theming and native parity | Tones, intents, size words |
+| Raw HTML, iframes | Code in the app's origin | `markdown`; section 8 |
+| Remote images, video, audio | Tracking and change after review; no Kubernetes use | `assets/` images |
+| Drag and drop, reordering, free-form canvases | Needs per-event plugin logic | Forms; `picture` regions |
+| Maps, heatmaps, flame graphs, Gantt charts | Rare; each is a large widget per renderer | `picture` (4.4.9) |
+| `if`/`else`, loops beyond `repeat`, mutable variables | Templates are not programs | Two `when`s; `let`; data functions |
+| Plugin-pushed notifications | Spam; no user intent | Operation results; `callout` |
+| Plugin keyboard shortcuts | Conflicts with the app's own | `command` palette entries |
+| Colour picker, slider, rich-text editor inputs | Styling, or no Kubernetes use | `text`, `number`, `markdown` display |
+| Radial gauges | Styling of a level | `meter` |
+
+---
+
+## 5. The expression language
+
+### 5.1 CEL, and prose with `${}`
+
+- **Expressions are CEL**, evaluated by cel-go on the server, the same
+  engine the Projector uses (`internal/realtime/projection/compile.go`).
+- **Prose fields** are text. `${expr}` inserts an expression's value, and
+  `$${` writes a literal `${`.
+- **Formatting inside prose:** numbers, quantities and timestamps are
+  formatted as their value types would format them; a `null` becomes "".
+- **Cells.** An expression in a list column or a view-table column must also
+  compile in the Projector's environment. The template environment is
+  therefore the Projector's environment plus panel-only names. The spike
+  checked this with `projection.CheckExpr` for all its object expressions
+  [spike].
+
+### 5.2 Libraries
+
+| Library | Status | Gives |
+|---|---|---|
+| `ext.Strings`, `ext.Bindings`, `cel.OptionalTypes` | In the Projector today [code] | `split`, `join`, `format`, `replace`…; `cel.bind`; `?.`, `[?k]`, `orValue`, `optional.of` |
+| `ext.Lists` | Add | `slice`, `flatten`, `distinct`, `sort`, `sortBy`, `reverse`, `lists.range` [source] |
+| `ext.Math` | Add | `math.greatest`, `math.least`, `math.round`, `math.abs`… [source] |
+| `ext.Sets` | Add | `sets.contains`, `sets.intersects` [source] |
+| `ext.Encoders` | Add | `base64.decode`, `base64.encode` [source] |
+| `ext.TwoVarComprehensions` | Add | `all(k, v, …)`, `transformMap`, `transformList` [source] |
+| `ext.Regex` | Add | `regex.extract`, `regex.replace` [source] |
+| Kubernetes `quantity`, `url`, `format`, `semver` | Add, from `k8s.io/apiserver/pkg/cel/library` | `quantity('512Mi')`, `.isGreaterThan`, `.asApproximateFloat()`; `url(...)`; `format.dns1123Label()`; `semver(...)` [source] |
+| klados helpers | Add (5.3) | Time, quantities, conditions, tones, formatting, references |
+
+Notes:
+
+- **Versions.** The repo pins cel-go v0.27.0 (`go.mod`). Each `ext` library
+  and library version was introduced at a different cel-go release
+  [source]. Task T3 confirms each one exists at v0.27.0 before relying on
+  it; otherwise it upgrades cel-go.
+- **The module path moved.** cel-go now lives at `cel.dev/cel-go`
+  (v0.32.0 and later; latest v0.33.4) [source]. That upgrade is separate
+  work and not needed here.
+- **The Kubernetes libraries.** `k8s.io/apiserver` v0.36.1 is already an
+  indirect dependency (`go.mod`). Using its CEL library makes it a direct
+  one. Using the Kubernetes libraries means authors who know
+  ValidatingAdmissionPolicy CEL already know these functions.
+
+### 5.3 The klados helper library
+
+Every helper is pure and deterministic. None reads `host.now` implicitly.
+All of them are available in cells as well, because they need nothing but
+their arguments.
+
+**Time**
+
+| Signature | Example | Result |
+|---|---|---|
+| `toTime(dyn) -> optional<timestamp>` | `toTime(status.?notAfter.orValue(''))` | none for "", null or junk |
+| `fraction(start, end, at timestamp) -> double` | `fraction(t(status.notBefore), t(status.notAfter), host.now)` | 0 to 1, clamped; 0 when end ≤ start |
+| `formatDuration(duration, int precision = 2) -> string` | `formatDuration(duration('9000s'))` | `"2h30m"` |
+| `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions |
+
+**Quantities** (on top of the Kubernetes `quantity` library)
+
+| Signature | Example | Result |
+|---|---|---|
+| `cores(dyn) -> double` | `cores('250m')` | `0.25` |
+| `bytes(dyn) -> int` | `bytes('1Gi')` | `1073741824` |
+| `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
+| `percent(a, b) -> int` | `percent(3, 4)` | `75` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |
+
+**Conditions**
+
+| Signature | Example | Result |
+|---|---|---|
+| `condition(obj, string type) -> optional<map>` | `condition(self, 'Ready').?message.orValue('')` | |
+| `conditionStatus(obj, type) -> string` | `conditionStatus(self, 'Ready')` | `True`, `False`, `Unknown` or `""` when absent |
+| `isTrue(obj, type) -> bool` | `isTrue(self, 'Issuing')` | |
+| `readiness(obj) -> map` | `readiness(self).state` | `{state, tone, reason, message}`. `state` is `Ready`, `Reconciling`, `Failed`, `Suspended` or `Unknown`, from `Ready`, `Reconciling`, `Stalled`, `spec.suspend` and the host's polarity maps. It covers Flux, Argo, Crossplane, cert-manager and most controllers that follow the conditions convention |
+| `conditionTone(map cond, map polarity = {}) -> string` | `conditionTone(row)` | polarity-aware tone |
+| `health(status) -> map or null` | `health(status).level` | existing (`projection/health.go`) |
+
+**Tones and formatting**
+
+| Signature | Example | Result |
+|---|---|---|
+| `toneOf(dyn) -> string` | `toneOf('CrashLoopBackOff')` | `error`. The mapping table below; a `health()` map maps by level |
+| `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |
+| `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
+| `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
+
+`toneOf` (case-insensitive), the one table that replaces `badgeClass`,
+`StatusBadge` and the others:
+
+| Tone | Words |
+|---|---|
+| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
+| info | pending, progressing, reconciling, issuing, containercreating, updating, scaling, inprogress |
+| warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
+| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing |
+| neutral | anything else |
+
+**Kubernetes**
+
+| Signature | Example | Result |
+|---|---|---|
+| `ref(string gvr, string ns, string name) -> map` | `ref('core.v1.secrets', metadata.namespace, spec.secretName)` | a ref |
+| `refOf(map ownerRefOrTypedRef, string ns = '') -> map` | `refOf(spec.issuerRef, metadata.namespace)` | from `apiVersion`/`kind`/`name`, or `group`/`kind`/`name`; the host resolves the GVR |
+| `controllerRef(metadata) -> map or null` | existing | |
+| `selectorString(map) -> string` | `selectorString(spec.selector.matchLabels)` | `"app=web,tier=fe"` |
+| `matchesSelector(map labels, dyn selector) -> bool` | `matchesSelector(row.metadata.labels, spec.selector)` | supports `matchLabels` and `matchExpressions` |
+| `parseImage(string) -> map` | `parseImage(c.image).tag` | `{registry, repository, tag, digest}` |
+| `fromYaml(string) -> dyn`, `fromJson(string) -> dyn` | `fromYaml(data['status'])` | at most 256 KiB of input |
+| `toYaml(dyn) -> string`, `toJson(dyn) -> string` | | stable key order |
+| `dig(dyn, string path) -> optional<dyn>` | `dig(self, 'spec.template.spec.containers[0].image')` | for paths built from settings; use `?.` otherwise |
+
+**Lists** (macros, besides `ext.Lists`)
+
+| Signature | Example | Result |
+|---|---|---|
+| `list.countBy(x, key) -> map<string, int>` | `results.countBy(r, r.result)` | `{'pass': 40, 'fail': 2}` |
+| `list.groupBy(x, key) -> map<string, list>` | `taints.groupBy(t, t.key)` | |
+| `list.sumBy(x, number) -> double` | `items.sumBy(i, cores(i.cpu))` | |
+
+### 5.4 `let`
+
+`let` binds names once per scope: the template, a block, or a row.
+
+```yaml
+- table:
+    rows: "status.?inventory.entries.orValue([])"
+    paged: true
+    let: {p: "row.id.split('_')"}        # once per row, not once per column
+    columns:
+      - {label: Kind, value: {text: "let.p[3]"}}
+      - {label: Name, value: {ref: "{'group': let.p[2], 'kind': let.p[3], 'namespace': let.p[0], 'name': let.p[1]}"}}
+```
+
+This answers the spike's 1.27 ms for 200 rows, where each row split its
+inventory id four times, once per column [spike]. That the cost drops
+roughly in proportion is [inferred].
+
+### 5.5 Before and after
+
+| Spike expression | With this section |
+|---|---|
+| `cel.bind(r, status.?conditions.orValue([]).filter(c, c.type == 'Ready'), size(r) == 0 ? 'Unknown' : r[0].status == 'True' ? 'Ready' : r[0].?reason.orValue('') == 'Progressing' ? 'Reconciling' : 'Failed')` plus the same again for its tone | `badge: readiness(self).state`, `tone: readiness(self).tone` |
+| `cel.bind(nb, int(timestamp(status.notBefore)), (double(int(host.now)) - double(nb)) / double(int(timestamp(status.notAfter)) - nb))` | `timeRange: {start: status.notBefore, end: status.notAfter}` |
+| `{'gvr': spec.issuerRef.?kind.orValue('Issuer') == 'ClusterIssuer' ? 'cert-manager.io.v1.clusterissuers' : 'cert-manager.io.v1.issuers', 'namespace': …, 'name': …, 'text': …}` | `refOf(spec.issuerRef, metadata.namespace)` |
+| `status.?conditions.orValue([]).exists(c, c.type == 'Issuing' && c.status == 'True')` | `isTrue(self, 'Issuing')` |
+| `{'Ready': 'ok', 'Issuing': 'info', 'Failed': 'error'}[?x].orValue('neutral')` | `toneOf(x)` |
+
+### 5.6 Limits
+
+| Limit | Value | When it is hit |
+|---|---|---|
+| Cost of one expression that can be a cell | 1,000 (the Projector's `DefaultCostLimit`) | The value is in its error state |
+| Cost of a panel-only scalar expression | 10,000 | same |
+| Cost of an expression that builds a list (`rows`, `repeat`, `chips`, `options`, `nodes`) | 100,000 | The block is in its error state |
+| Cost of a paged `rows` expression | 1,000,000 | same |
+| Cost of one whole panel evaluation | 2,000,000, and 20 ms of wall time | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
+| Expression length | 4,096 characters | Load error |
+| Expressions per template (after fragments) | 1,000 | Load error |
+| Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
+| Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
+| Resolved model size | 512 KiB of JSON | same |
+| One string in the model | 64 KiB (`code` and `diff`: 1 MiB) | Truncated with a notice |
+| Template file | 256 KiB; 2 MiB of templates per plugin | Load error |
+
+- **Static estimates.** At load, `Env.EstimateCost` with a size estimator
+  (lists assumed at their caps) flags expressions whose worst case exceeds
+  their limit. This is a warning, not an error, because the estimates are
+  pessimistic [source].
+- **Cancellation.** `cel.InterruptCheckFrequency` stops runaway
+  comprehensions when the panel's 20 ms budget runs out [source].
+
+### 5.7 Errors at run time
+
+- A failing expression puts its own element in the error state (4.2) and
+  nothing else.
+- Each distinct failure is logged once per (template, expression, error
+  kind) at WARN, with the plugin, the template file and the line. The plugin
+  page lists it under "Problems", with a count.
+- Guarded expressions do not fail, because the loader folds guards (3.10).
+
+### 5.8 Validation at load
+
+The loader runs all five passes and reports every problem in one list. It
+continues past schema errors where a subtree is still well-formed, so a
+file is not fixed in two rounds as in the spike.
+
+1. **YAML** with positions. A YAML 1.1 surprise (`label: N` read as
+   `false`) is caught by the schema and reported with "quote it".
+2. **JSON Schema** (`schemas/ui.v1.json`): every error with a JSON pointer
+   and a line and column.
+3. **Expressions**: compiled in their scope; a name used outside its scope
+   names the rule.
+4. **References**: data, view, dialog, command and fragment names; icon
+   names; asset paths; `on*` action kinds allowed in that place.
+5. **Permissions**: every GVR a template reads or changes has the verb in
+   `permissions.resources`.
+
+Messages, as the plugin page and `klados plugin check` show them:
+
+```
+ui/kustomization-tab.yaml: 4 problems
+  12:9   /blocks/0/fields/items/1/value: needs exactly one of: badge, bool, chips, …, time
+  27:17  /blocks/2/table/columns/0/value/text: `input` is only bound inside a form or next to a live form
+  41:5   /blocks/4/actions/0/patch: patch needs the "patch" verb on kustomize.toolkit.fluxcd.io/v1 kustomizations; add it to permissions.resources
+  52:13  /views/sources/gvr: source.toolkit.fluxcd.io.v1.gitrepositories is not in permissions.resources (needs list and watch)
+```
+
+A template that fails to load is skipped. The rest of the plugin loads,
+and the plugin page shows the plugin as "loaded with problems".
+
+---
+
+## 6. Data functions, commands and operations
+
+The Wasm side computes data and performs commands. It never draws.
+
+### 6.1 Data functions
+
+**Declaration** in the manifest:
+
+```json
+"extensions": {
+  "data": [
+    {"name": "clusterHealth", "timeout": "250ms", "dependsOn": "none", "refresh": "30s"}
+  ]
+}
+```
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | identifier | required |
+| `timeout` | duration, at most 2 s | 250 ms, like enrich |
+| `dependsOn` | `none`, `object` | `none`. With `object`, a change to the target object makes the result stale |
+| `refresh` | duration ≥ 10 s | none |
+
+**ABI.** This adds one optional export, `plugin_data(ptr, len) -> u64`,
+packed like `plugin_enrich`. A module without it loads as before, so ABI
+stays 2.
+
+```
+request:  {"fn": "clusterHealth", "context": "<id>", "contextName": "prod",
+           "target": {"gvr": …, "namespace": …, "name": …, "uid": …, "resourceVersion": …},   // per-object slots
+           "args": {...}, "settings": {...}}
+response: {"data": <any JSON>}  or  {"error": "message"}
+```
+
+- **Result size:** at most 256 KiB. Larger results are a soft failure
+  (breaker rules as for enrich).
+- **Cache key:** (plugin, fn, context, target `uid@resourceVersion` when
+  `dependsOn: object`, canonical args). The result is shared by every
+  panel, window and serve client with that key.
+- **Computed only while a panel needs it.** Evaluation is lazy, and the
+  cache entry is dropped 60 s after the last panel using it closes.
+- **Invalidation:**
+  - the host method `ui.invalidate({fn?, args?})`, debounced 250 ms;
+  - target change (`dependsOn: object`);
+  - `refresh` while subscribed;
+  - a change to the plugin's settings;
+  - plugin reload; cluster disconnect.
+- **While recomputing**, the old result stays visible. It is marked stale
+  after 2 s.
+- **Scheduling:** on the plugin's executor, ahead of background enrichment
+  (as inline calls are today, `REALTIME_REDESIGN.md` 6.5 "As built"). One
+  call per key is in flight at a time.
+- **Failure:** the blocks that read it show their error state with the
+  message and the plugin's name. The last good result stays, marked stale.
+  Timeouts and traps degrade the plugin as today.
+- **Permissions:** a data function calls the host API under the plugin's
+  permissions, as enrichers do. Showing its result needs no permission.
+
+**Go SDK:**
+
+```go
+sdk.RegisterData("clusterHealth", func(req sdk.DataRequest) (any, error) {
+    nodes, err := sdk.K8s.List(req.Context, "core.v1.nodes", "")
+    if err != nil { return nil, err }
+    return summarise(nodes), nil       // {ready, total, taintKeys: [{key, effects, count}]}
+})
+// elsewhere, after a watch event:
+sdk.UI.Invalidate("clusterHealth")
+```
+
+### 6.2 Commands
+
+**ABI.** One more optional export, `plugin_action(ptr, len) -> u64`,
+returns a result. `plugin_command` stays for old modules.
+
+```
+request:  {"id": "renew", "invocationId": "a1b2…", "context": "<id>", "contextName": "prod",
+           "target": {"gvr", "namespace", "name", "uid", "resourceVersion"},
+           "args": {...}, "input": {...form values...}, "settings": {...},
+           "operation": {"id": "...", "step": 3, "cancel": false}}           // operations only, 6.3
+response: {"status": "ok" | "error" | "running",
+           "message": "...", "fieldErrors": {"inputId": "..."},
+           "data": <≤ 64 KiB, bound as `result` in onSuccess>,
+           "refresh": ["clusterHealth"],
+           "operation": {"id": "...", "message": "...", "fraction": 0.4, "next": "2s"}}
+```
+
+**Context and target.**
+
+- The command runs on the panel's cluster, by context id. This fixes "acts
+  on the first connected cluster" (`PLUGIN_ARCHITECTURE.md`, audit H7).
+- The host checks that the target exists before calling, and passes its
+  `uid` and `resourceVersion`.
+- A palette command with `target: picker` gets the picked object.
+
+**`mutates` is enforced, not just declared.**
+
+- **`mutates: false`.** Every write host call is refused for that
+  invocation, on any cluster ("command report is declared read-only"). So a
+  non-mutating command is provably safe. It runs on a read-only cluster
+  with no confirmation, and the UI's claim about it is true.
+- **`mutates: true`.** The command is disabled on a read-only cluster
+  before it is invoked (4.2). Each write is still checked on the server,
+  as today (`KUBECONFIG_IDENTITY.md` task 7).
+
+**A refused write is never shown as success.** The host records every write
+host call made during an invocation (`k8s.create`, `k8s.update`,
+`k8s.delete`, the new `k8s.patch`, `exec.open`) and its outcome. Then it
+sets the final status itself:
+
+| What happened during the call | Status the UI gets |
+|---|---|
+| Any write refused for read-only mode or a missing permission | `refused`, listing the refusals, **whatever the guest returned** |
+| Guest returned `error` | `error` with its message and field errors |
+| A write failed with an API error, and the guest returned `ok` | `ok`, plus a warning line "1 write failed: <error>". The guest may have handled it, for example by retrying a conflict |
+| Old module (`plugin_command` only) and no write refused | `ok` with the toast "<label>: sent", not "done", because the host cannot know |
+| Guest returned `ok`, no failures | `ok` |
+
+**Deadline:** 10 s per call, as today.
+
+**Audit.** Every invocation of a mutating action, host-performed or Wasm,
+is logged at INFO with:
+
+- plugin, action, target and context;
+- for patches, the changed paths;
+- the outcome.
+
+The plugin page keeps the last 100 entries as "Recent actions".
+
+**New host method `k8s.patch`** `{context?, gvr, namespace, name, type, body, subresource?}`.
+It needs the `patch` verb and is refused on a read-only cluster. Plugins
+can then do what `patch` actions do without a full update.
+
+### 6.3 Operations: long work without blocking the executor
+
+A plugin may need work that takes longer than one 10 s call: a drain, a
+batch of evictions, a wait for a controller. The executor must not be held,
+because enrichment shares it.
+
+1. The command returns `status: running` with `operation: {id, message,
+   fraction?, next}`.
+2. The host shows a progress toast with Cancel, and lists the operation on
+   the plugin page.
+3. After `next` (at least 1 s), the host calls `plugin_action` again with
+   `operation: {id, step}`. Each step is an ordinary call with its own
+   10 s deadline. Enrichment runs in between.
+4. The operation ends when a step returns `ok` or `error`. The host limits
+   an operation to 30 minutes and 1,000 steps.
+5. **Cancel:** the host makes one more call with `cancel: true` so the guest
+   can clean up, then stops. Cancel takes effect between steps, never in
+   the middle of one.
+6. **App quit:** running operations are abandoned and logged. State that
+   must survive belongs in the plugin's storage.
+
+Writes made in any step follow the rules of 6.2, and a refusal in any step
+ends the operation as `refused`.
+
+---
+
+## 7. Security and trust
+
+### 7.1 What a template can do
+
+- Show the panel's object, the plugin's own enricher output, the plugin's
+  data function results, and objects of kinds the plugin declared (views,
+  lookups, pickers, trees). All of it is read with the user's credentials
+  through the host's cache.
+- Show host features for the panel's own object (events, related,
+  metadata, YAML), and logs, terminals and charts when the plugin has the
+  matching permission.
+- Offer actions. The host performs patches, applies and deletes with
+  declared verbs. Wasm commands run under the existing sandbox.
+- Link to objects, to app routes and to `http(s)` URLs, on a click.
+
+### 7.2 What a template cannot do
+
+- Run code in the frontend. There is none to run.
+- Read another plugin's output, Secret values (except through a reveal the
+  user clicks), or kinds it did not declare.
+- Change anything without a declared verb. It cannot write to a read-only
+  cluster in any way. It cannot write through a command that declared
+  `mutates: false`.
+- Load anything from the network: no remote images, fonts or scripts. A
+  link opens only on a click.
+- Exceed the limits of 5.6 and 7.5, or take more than its share of the
+  executor.
+- Draw outside its slot or imitate the app's own dialogs. Confirmation
+  dialogs for plugin actions are drawn by the host and always name the
+  plugin: "cert-manager UI: Renew certificate web-tls?".
+
+### 7.3 Why this is safe for untrusted plugins
+
+- **No plugin code reaches the user's session.** Templates are data.
+- **Expressions are bounded.** They run in cel-go, which has no I/O, under
+  cost limits and interrupts, over inputs the host chose.
+- **Output is typed.** It becomes a model of known node types. Renderers
+  draw those types with the app's components and never interpret strings as
+  markup.
+- **Every effect is the host's** and is checked per call: verbs, read-only
+  mode, the `mutates` declaration, resource-version conflicts.
+- **Every GVR is a constant.** Views, lookups, pickers, tree sources,
+  `code.source` and `apply` objects (their `apiVersion` and `kind` must be
+  constant in the expression) are checked statically. So the permission
+  summary is complete before the plugin runs.
+- **The Wasm half is unchanged:** wazero, deadlines, memory limits, the
+  breaker, and the method table built from permissions.
+
+### 7.4 The permission summary
+
+The plugin page computes the summary from the manifest and the templates
+together:
+
+```
+Flux UI 0.3.0
+  Reads           Kustomizations, HelmReleases (list, watch) · GitRepositories, OCIRepositories (get)
+  Shows           Events of these objects · no logs · no shells · no Prometheus queries
+  Changes         Kustomizations, HelmReleases: patch
+                    metadata.annotations["reconcile.fluxcd.io/requestedAt"], spec.suspend
+  Creates/deletes nothing
+  Runs plugin code no (no Wasm module)
+  Opens links     only when you click them
+```
+
+- **Patch paths** come from the constant structure of each `patch.body`
+  map literal. A body built dynamically shows as "any field".
+- **The summary updates on hot reload.** A new version that adds a verb or
+  kind asks the user to approve the new permissions before its templates
+  load. The design of that prompt belongs to the install flow, not this
+  document.
+
+### 7.5 Resource limits against hostile templates
+
+On top of the expression limits in 5.6:
+
+| Resource | Limit |
+|---|---|
+| Open panels per window | 32 (the oldest hidden ones are closed first) |
+| Views opened by templates, per window | 16 |
+| Lookups per panel | 32 objects |
+| `lookupAll` items | 500 per source |
+| Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
+| Action invocations per plugin per window | 5 per second |
+| Bulk action targets | 100 per run |
+| Operations per plugin | 4 running |
+
+A plugin that keeps hitting limits is listed under "Problems" on its page.
+It is never silently throttled forever.
+
+### 7.6 Serve mode
+
+- Evaluation and every effect happen on the server, so a browser client
+  can do nothing a desktop window cannot. `RunAction` re-resolves the
+  action on the server: hidden and disabled actions cannot be invoked by a
+  crafted request.
+- `klados serve` acts with the server's own credentials for every client,
+  so shared caches cannot leak between identities. If serve ever gains
+  per-user credentials, the identity must join every cache key (data
+  functions, panel sharing) [inferred].
+
+---
+
+## 8. The escape hatch
+
+### 8.1 What "extreme" means
+
+**Must not need custom UI code.** Each of these is expressible with this
+vocabulary (section 12):
+
+- a status tab for any CRD;
+- conditions, history, inventories of thousands of rows;
+- the policy results of a namespace;
+- a canary rollout's steps;
+- a backup form;
+- a node shell;
+- a log tab;
+- a metrics chart;
+- a resource tree;
+- a route topology;
+- every built-in detail page of the app.
+
+**May need it:**
+
+- an interactive visual editor (drag rules in a network policy editor, lay
+  out a pipeline);
+- a playground that evaluates a DSL on every keystroke (Rego, CEL, jq)
+  with plugin logic;
+- a bespoke interactive visualisation: a zoomable flame graph, a geographic
+  map of clusters, a physics-laid service mesh;
+- embedding a third-party web application (Grafana, the Argo CD UI).
+
+### 8.2 Options
+
+| | Option | What it allows | Security | Desktop webview | `klados serve` | Native frontend | Cost to build and keep |
+|---|---|---|---|---|---|---|---|
+| **A** | **None.** Templates only. A gap becomes a vocabulary request | Everything in section 4 | Full | ✓ | ✓ | ✓ | none |
+| **B** | **Today's Svelte modules behind a per-plugin "trusted UI" switch** | Anything | **None.** The code runs in the app's origin and can call every RPC (C1) | ✓ | ✓ (in the user's browser, with that session) | ✗ | Low now; it ties the host's internals to plugin code forever |
+| **C** | **Sandboxed iframe** (`sandbox="allow-scripts"`, no `allow-same-origin`, `srcdoc` with the plugin's bundle inlined) with a `postMessage` bridge. The host page forwards bridge calls to the server, which applies the plugin's Wasm host-API permission table | Any web UI, with exactly the plugin's permissions | Strong if the bridge is right: an opaque origin fails every same-origin check [source]. Its fetches carry `Origin: null` [source], and the `SameSite=Lax` token cookie should not be sent from it [inferred], so it cannot call the API directly | Needs proof on WebKitGTK: sandbox and `srcdoc` support was not verified there. A Wails v2 bug let iframe scripts reach the IPC handler (CVE-2026-136628, fixed in 2.17.1; v3 not listed) [source] | ✓ | ✗: no webview in go-gui without bringing WebKitGTK back (`NATIVE_UI_SPIKE.md`). Shows the template's `fallback` | Medium: the bridge, CSP, theming via injected CSS variables, focus and keyboard across the frame, resizing |
+| **D** | **External application.** An `external` action opens the plugin's own web UI (Argo CD, Grafana) in the system browser | Anything the external app does | That app's own | ✓ | ✓ | ✓ | none: it is an action |
+| **E** | **Picture.** A data function returns an SVG. The host sanitises it (allow-listed elements and attributes only; no scripts, `foreignObject`, external references or CSS `url()`), and the renderer draws it as an image with `alt` text. Optional rectangular `regions` carry vocabulary actions (`open`, `navigate`, `dialog`, `command`) | Custom static visualisations with click-through: heatmaps, flame graphs, dependency diagrams, maps | Full: no code on the client; an SVG in an image context runs no script | ✓ | ✓ | ✓, through go-gui's `Svg`. The allow-list is the subset both draw, enforced by conformance | Low: a sanitiser (about 300 lines [inferred]) and a block |
+| F | Wasm draws through a command API | Pixels | Large API to secure | ✓ | ✗: every frame and input event crosses the network [review] | ✓ | High. **Rejected**, as in the review |
+
+### 8.3 Recommendation
+
+**A and D from wave 1, E in wave 2 (task T46). B only to migrate,
+time-boxed. C deferred.**
+
+- **A** is the default, and the vocabulary is sized so that A suffices
+  (section 12).
+- **D** costs nothing and is honest. A plugin that is really a separate
+  application should open it.
+- **E** covers the realistic part of "extreme": a visualisation the
+  vocabulary lacks. It keeps the sandbox, works in serve mode and on
+  native, and its click regions route through host actions.
+- **B** stays only so that installed plugins keep working through the
+  migration. It is off by default for new installs, shows a warning
+  ("this plugin's UI runs with full access to klados"), and is removed two
+  releases after `ui/1.0` (decision 3).
+- **C** is built only when a real plugin needs live interactivity that A, D
+  and E cannot give. It must then be web only, require a template
+  `fallback` for native, and pass a WebKitGTK sandbox test before it ships.
+  The bridge should reuse the Wasm host-API method table, so an iframe can
+  never do more than the plugin's Wasm could.
+
+---
+
+## 9. Versioning and compatibility
+
+### 9.1 Versions
+
+- **Vocabulary versions** are `ui/1.N`. A minor version only adds elements,
+  fields and enum words. A major version may remove or change them.
+- **Each element and field records `since`** in the schema.
+- **The host** supports every minor of the current major, and the previous
+  major for at least two releases after a new major ships. It upgrades an
+  old template in memory when loading it.
+- **The resolved model** has its own version, `model/1.N`, with the same
+  rules. It changes only when renderers must change.
+
+### 9.2 Negotiation
+
+**Plugin and host.**
+
+- A template states `schema: ui/1.4`.
+- A host that knows only `ui/1.3` loads it if every element and field the
+  file uses exists in 1.3, or has a `fallback` that does. Otherwise it
+  refuses that template with "ui/kustomization-tab.yaml needs klados
+  vocabulary 1.4 (graph); this klados has 1.3. Update klados", and loads
+  the rest of the plugin.
+- `minHostVersion` remains the coarse gate.
+
+**Host and renderer.**
+
+- A renderer declares `RendererCaps{model: "model/1.4", missing: ["graph", "chart.kind=stackedArea"]}`
+  in `OpenPanel`.
+- The host substitutes each missing element's `fallback`. Without one, it
+  substitutes a generic one: a block becomes a muted callout ("This part
+  needs a newer version of this klados window"); a value becomes its text.
+- So a lagging native renderer never receives a node it cannot draw.
+- A renderer that meets an unknown node anyway draws nothing for it and
+  logs it once.
+
+**Unknown fields** are load errors, except `x-*`. This catches typos, which
+matter more than forward tolerance because the version check covers the
+future.
+
+### 9.3 Deprecation
+
+- A deprecated element or field warns on the plugin page and in
+  `klados plugin check`, with its replacement.
+- It keeps working for at least two minor versions, and until the next
+  major.
+
+### 9.4 Migration from Svelte components
+
+| Step | When | What |
+|---|---|---|
+| 1 | Wave 1 ships | `extensions.ui` exists. A slot entry with both a template and a `component` uses the template. A plugin with only components keeps working through switch B, which is **on** for plugins installed before the upgrade (with the warning banner) and **off** for new installs |
+| 2 | Next release | Switch B defaults to off for everyone; the user can turn it on per plugin |
+| 3 | Two releases after `ui/1.0` (decision 3) | Components stop loading: `component` keys are ignored with a load warning, the `import()` path and `PluginMount` are deleted, and `/plugins/<name>/ui/*.js` is no longer served |
+
+**The examples:**
+
+| Example | Today | After |
+|---|---|---|
+| `examples/hello-plugin` | `HelloTab.svelte` (npm build) | `ui/hello-tab.yaml`: a view table of Deployments in the object's namespace. The npm build and `package.json` go away. Already written: `spikes/pluginui/plugins/hello-plugin` |
+| `examples/plugin-node-annotator` | 7 Svelte components | 7 templates (already written in the spike) plus the `clusterHealth` data function in `main.go`. The `ui/` npm project goes away |
+| `examples/plugin-cert-manager` | Descriptors only | Descriptors, plus the spike's Certificate tab, with Renew as a declarative status `patch` (no Wasm) |
+
+**Descriptors.** Descriptor columns and overview fields stay; they are
+the same mechanism. A descriptor field may give `value:` (any value type
+that is allowed in its place) instead of `renderType`. The render types map
+as follows:
+
+| `renderType` | Value type |
+|---|---|
+| `text` | `text` |
+| `badge` | `badge`, with tone `toneOf` |
+| `age` | `time`, relative |
+| `progress` | `progress` |
+| `containers` | `chips`, variant `square`, built by the pod enricher |
+| `controlledBy` | `ref` |
+
+**The JS SDK.** `sdk/js` keeps the component types until step 3, marked
+deprecated.
+
+---
+
+## 10. Authoring
+
+### 10.1 Files
+
+The layout is in 3.1. `klados plugin init --ui <dir>` writes:
+
+- a manifest with `extensions.ui`;
+- one detail tab template;
+- a fixture and a golden test (10.5);
+- `.vscode/settings.json` mapping `ui/**/*.yaml` to the schema.
+
+### 10.2 Schema and generated types
+
+| Schema | Generates |
+|---|---|
+| `schemas/ui.v1.json` (templates) | Go: `internal/plugin/ui/types` (go-jsonschema). TypeScript: `frontend/src/lib/plugins/ui/template.d.ts`, for editor tooling |
+| `schemas/ui-model.v1.json` (resolved model) | Go: `internal/plugin/ui/model`. TypeScript: `frontend/src/lib/plugins/ui/model.d.ts`. A native renderer uses the Go types directly |
+
+- **Codegen:** `mise run generate:plugin-types` builds both, as it does for
+  the manifest today (`PLUGIN_ARCHITECTURE.md`, "Schema & Codegen").
+- **Docs in the schema.** Each schema node carries `description`,
+  `examples` and `x-since`, which the docs and the gallery are generated
+  from.
+
+### 10.3 Editor support
+
+- **YAML structure.** Any editor with the YAML language server gets
+  completion for slots, block names, enum words and icon names, and inline
+  schema errors, from the schema (modeline
+  `# yaml-language-server: $schema=…/ui.v1.json`, or the `.vscode`
+  mapping).
+- **CEL inside strings.** Editors give no help there. The gap is closed by
+  `klados plugin check --watch <dir>`, which re-runs all five load passes
+  on save and prints `file:line:col` messages that editors turn into links.
+  A CEL language server is not planned.
+
+### 10.4 Preview and hot reload
+
+- **Print a model:**
+  `klados plugin preview <dir> --template detailTab/kustomization-status --object fixtures/ks.yaml [--data clusterHealth=fixtures/h.json] [--settings s.json] [--read-only]`
+  prints the resolved model and lists every expression that failed. This is
+  the spike's `cmd/preview`, which needs no cluster and no Wasm [spike].
+- **Draw it:** `--serve :5181` serves the real web renderer with the
+  fixtures as a switcher, and redraws on every save.
+- **In the app:** plugins already hot-reload on file changes
+  (`PLUGIN_ARCHITECTURE.md`, "Hot Reload"). Templates reload with them, so
+  an open tab redraws against the live object within the 200 ms debounce.
+  In developer mode the plugin page adds "Preview template…", which opens
+  any template against any object of its kind.
+
+### 10.5 Testing a template
+
+```
+ui/testdata/kustomization-status/
+├── failing/
+│   ├── object.yaml          the panel's object
+│   ├── host.json            optional: readOnly, namespaces, now, settings
+│   ├── data.json            optional: data source results by name
+│   └── model.golden.json    the expected resolved model
+└── suspended/ …
+```
+
+- `klados plugin test <dir>` evaluates every case and diffs it against its
+  golden; `-update` rewrites the goldens.
+- The Go SDK gets `uitest.Evaluate(t, dir, templateID, caseDir)` for
+  plugins that want this inside `go test`.
+- Data functions and commands are tested as today, with the stub host
+  (`examples/plugin-node-annotator`, `mise run test`).
+
+### 10.6 Where errors show
+
+| When | Where |
+|---|---|
+| Load | Plugin page ("loaded with problems", with the list from 5.8); `klados plugin check`; the log once at ERROR |
+| Evaluation | The element's error state; the plugin page "Problems" list with counts; the log once per expression and error kind |
+| Action | A toast; field errors on forms; "Recent actions" on the plugin page; the audit log |
+| Data function | The block's error state naming the plugin; the plugin page; breaker rules as today |
+
+### 10.7 Documentation and gallery
+
+- **Reference.** `docs/plugin-ui/` is generated from the schema. Each
+  element gets one page with its fields, defaults, the YAML example, the
+  resolved model, a screenshot from each renderer, and its accessibility
+  projection.
+- **Gallery.** The screenshots and models are the conformance fixtures
+  (14.5), so the gallery cannot drift from what renders.
+- **Recipes.** Each UI in section 12 becomes a recipe with its full
+  template. The ten spike UIs already exist as files.
+
+---
+
+## 11. Theming, density, i18n and accessibility
+
+These are the host's jobs. A template influences only what is listed in
+11.1.
+
+### 11.1 Theming
+
+- **Renderers map tones to theme tokens.** The web uses the Tailwind
+  tokens (`fg`, `muted`, `accent`, `destructive`, plus new `success`,
+  `warning` and `info` tokens). go-gui uses its theme colours.
+- **Light and dark** follow the app.
+- **Contrast.** Each tone meets WCAG AA (4.5:1 for text) against its badge
+  background in both themes. This is checked once per theme, not per
+  plugin.
+- **What a template may set:**
+  - `tone`, `intent`;
+  - size words (`s`, `m`, `l`);
+  - column `align` and `width` words;
+  - `mono`;
+  - `collapsed`;
+  - order (`order`, block order);
+  - icons from the host's set;
+  - `orientation` and `layout` choices where an element offers them.
+
+  Nothing else.
+
+### 11.2 Density
+
+The app's density setting (comfortable or compact) applies to plugin
+content as it does to the app's own pages. A template cannot set density.
+
+### 11.3 i18n
+
+- **Literal strings** are the default. Prose fields are plain strings in
+  the author's language.
+- **Optional string tables (1.1).** `strings/<locale>.json` maps keys to
+  messages. A prose field may be `$t:key` or contain `${t('key', arg)}`.
+- **Lookup order:** exact locale, then language, then the literal key.
+- **Formatting.** Renderers format times and numbers in the user's locale.
+  Host helpers (`plural`, `humanize`) use `host.locale`.
+- **Host strings are the app's.** State texts, confirmation chrome and
+  read-only reasons are translated with the app.
+- **Right-to-left** layout is the renderer's job; the vocabulary has no
+  left or right, only `start` and `end`.
+
+### 11.4 Accessibility
+
+The host guarantees, for every plugin:
+
+- roles, names and keyboard behaviour per element, as listed in section 4;
+- focus kept across updates: model keys are stable, so an update never
+  steals or drops focus;
+- after a dialog closes, focus returns to the control that opened it;
+- live regions only where useful: toasts and action results politely;
+  callouts only when `live`; never for logs or tables;
+- `prefers-reduced-motion` respected (no shimmer, no animated progress);
+- targets of at least 24 by 24 px.
+
+The conformance suite (14.5) checks the accessibility projection of every
+element in both renderers. go-gui exposes an accessibility tree
+(`gui/a11y_tree.go`) that is untested with a screen reader
+(`NATIVE_UI_SPIKE.md`). That is a risk for the native frontend generally,
+not for this design.
+
+---
+
+## 12. Proof that the vocabulary is large enough
+
+Verdicts:
+
+- **Fits**: expressible with `ui/1.0`.
+- **Fits (1.1: X)**: needs X, which is in the vocabulary but in the second
+  wave.
+- **Escape hatch**: needs section 8.
+
+The "Wasm" column says whether plugin logic (a data function or command)
+is needed. That is code, but not UI code.
+
+How sure each part is:
+
+- Rows 1 to 10 were ported and run in the spike against the spike's
+  smaller vocabulary [spike]. Their mapping onto this vocabulary is
+  [proposed].
+- Rows 11 to 24 were read in the app's code [code], and rows 25 to 38 in
+  current project docs and CRD sources [source]. Both mappings are
+  **paper mappings [proposed]**. Tasks T47 and T48 port them as
+  conformance fixtures, which turns each claim into a test.
+
+### 12.1 The experiment's ten
+
+| # | UI | Slot | Elements | Wasm | Verdict |
+|---|---|---|---|---|---|
+| 1 | HelloTab | detailTab | table (view of Deployments, `namespaces: [metadata.namespace]`), footer with `total`, badge tone | no | Fits |
+| 2 | NodeAnnotation | detailTab | fields (`plugins.nodeAnnotator.*`), chips, table (view of Nodes) | enricher (exists) | Fits |
+| 3 | ClusterHealthOverlay | command → dialog | fields, table (view), table (rows from `data.clusterHealth`) | data function, or none with view facets | Fits |
+| 4 | NodeTaintBadge | overviewField | badge with tone | no | Fits |
+| 5 | NodeTaintCell | listColumn | number with tone | no | Fits |
+| 6 | NodeContextItem | contextMenu | `copy` | no | Fits |
+| 7 | NodeHeaderWidget | headerWidget | text with tone and tooltip | no | Fits |
+| 8 | NodeStatusWidget | statusBar | text from `host.plugin.version` | no | Fits |
+| 9 | cert-manager Certificate + Renew | detailTab | fields, `time` (future), `progress.timeRange`, `ref`/`refOf`, conditions, `patch` on the status subresource | **no** (the spike used a Wasm command) | Fits |
+| 10 | Flux Kustomization | detailTab | `readiness()`, conditions, paged `rows` inventory (thousands), `ref` by group and kind, `patch` for reconcile, suspend and resume | **no** (the spike used Wasm commands) | Fits |
+
+### 12.2 The app's own pages
+
+| # | Page | Elements | Wasm | Verdict |
+|---|---|---|---|---|
+| 11 | Pod | fields; containers as `repeat` → `card` (fields, chips, `openPanel` logs, terminal and portForward); conditions; logs; terminal; events; chart (`usage` cpu and memory, `markers` for requests and limits); yaml; the diagnosis banner as `callout` plus `events` compact | no | Fits |
+| 12 | Deployment | stats; fields; labels (selector); conditions; logs by selector; events; chart; pause and resume (`patch`); restart (`patch` of the `restartedAt` annotation); scale (dialog with `number` → `patch` on `scale`); rollback (`lookupAll` ReplicaSets by `ownerUid`, newest older revision → `patch spec.template`) | no | Fits. Rollback's patch expression is long [inferred] |
+| 13 | Node | conditions; taints table; allocatable and capacity as `quantity` and `meter`; chart; events; cordon and uncordon (`patch`) | drain as an operation (6.3) | Fits |
+| 14 | Service | labels (selector); ports table with `rowActions` → `openPanel: portForward`; endpoints (view of EndpointSlices by `kubernetes.io/service-name`) | no | Fits |
+| 15 | Ingress | `grid` of `repeat` cards per host; `external` Open; paths table with `ref` backends; TLS cards with chips | no | Fits |
+| 16 | PVC | fields (capacity, storage class `ref`, access-mode chips, volume `ref`); expand dialog (`quantity` input, a `validate` rule over `lookup` of the StorageClass's `allowVolumeExpansion`, `patch`) | no | Fits. "Browse volume" stays a host feature |
+| 17 | Secret | type field; `repeat` over the data keys (the cache keeps the keys, `ObjectState.redacted_fields`); a `secret` value per key with reveal and copy | no | Fits |
+| 18 | Generic CRD instance | descriptor fields; conditions; events; related; metadata; yaml; drift as `diff` of last-applied against live | no | Fits |
+| 19 | CRD definition | fields; versions table with `bool`; a live form `select` of the version → `code` of that version's schema | no | Fits |
+| 20 | HPA | `ref` scale target; `meter` with a desired marker; metrics table; behaviour fields; conditions | no | Fits |
+| 21 | ResourceQuota | `repeat` over `status.hard` → `meter` (used against hard, thresholds 70 and 90) | no | Fits |
+| 22 | Cluster overview | stats from view facets (nodes ready, not ready, cordoned); table of ComponentStatuses; chart (Prometheus, namespaces CPU and memory); API server checks from `host.cluster.health` | no | Fits |
+| 23 | Events page | `events` (the host component, severity timeline and brush included) | no | Fits |
+| 24 | Helm release (as a plugin page) | history `timeline`; values as `code`; manifest `diff` between revisions | the release Secret is gzip and base64; decoding needs a data function | Fits |
+
+### 12.3 Ecosystem UIs
+
+| # | UI | Elements | Wasm | Verdict |
+|---|---|---|---|---|
+| 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits |
+| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
+| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `ownership`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
+| 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
+| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits (1.1: view `sums`) |
+| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`lookupAll` of routes filtered by `parentRefs` in a panel expression) | no | Fits (1.1: graph) |
+| 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
+| 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
+| 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins |
+| 34 | Karpenter NodePool and NodeClaim | `meter` per resource (used against limits); disruption budgets table; conditions; NodeClaims as a view by the `karpenter.sh/nodepool` label | no | Fits |
+| 35 | cluster-autoscaler status | `lookup` of the status ConfigMap; `fromYaml` of its payload → fields and a node group table | no | Fits. The payload's exact keys were not verified [source] |
+| 36 | Crossplane XR, claim, managed resource | conditions (Synced, Ready); `resourceRefs` as a table of refs; pause (`patch` of the `crossplane.io/paused` annotation); the `resource trace` tree | no | Fits (1.1: tree `references`) |
+| 37 | KEDA ScaledObject | triggers table; trigger health (a map → table via `transformList`); `ref` to the `keda-hpa-<name>` HPA; pause annotations (`patch`); conditions | no | Fits. Live external metric values are not in the cluster objects; a Prometheus `chart` can show them where KEDA exports metrics |
+| 38 | External Secrets ExternalSecret | conditions; `refreshTime`; force-sync (annotation `patch`); `ref` to the target Secret | no | Fits |
+
+### 12.4 Result
+
+- **38 of 38 UIs (100%) need no custom UI code.** 33 fit `ui/1.0`. 5 need
+  second-wave elements: graph (rows 27, 30), tree sources (28, 36) and
+  view sums (29).
+- **None needs the escape hatch.** That is no proof that no plugin ever
+  will: the "may need it" list in 8.1 names real cases.
+- **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
+  the cert-manager chain's x509 fields. Two more can use it optionally:
+  the Istio analysis and the cluster health overlay. The experiment needed Wasm commands for
+  rows 9 and 10; declarative `patch` removes them.
+- **Out of reach for reasons other than UI:** data that lives only behind
+  another service's API (Argo CD's tree and diff, KEDA's live metrics
+  where nothing exports them).
+- **Gaps that drove the vocabulary:**
+
+  | Addition | Driven by |
+  |---|---|
+  | `repeat` | 11, 15, 17, 21, 30, 32 |
+  | declarative `patch`/`apply` | 9, 10, 12, 13, 16, 26 to 28, 33, 36 to 38 |
+  | `meter` | 13, 20, 21, 28, 34 |
+  | `steps` | 27, 28, 33 |
+  | paged rows | 10, 26, 29 |
+  | `lookup`/`lookupAll` | 12, 16, 30, 33, 35 |
+  | `secret` | 17 |
+  | live forms | 19 |
+  | `metric` source | 32 |
+  | `timeline` | 24, 26, 27 |
+  | host blocks (logs, terminal, events, yaml, diff) | 11 to 18 |
+  | graph and tree sources | 27, 28, 30, 36 |
+  | sums | 29 |
+
+---
+
+## 13. A complete plugin, end to end
+
+A Flux plugin with no Wasm at all: a list column, a detail tab with live
+inventory and actions, and an overview page. Everything here follows
+sections 3 to 10.
+
+### 13.1 `manifest.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "flux-ui",
+  "version": "0.3.0",
+  "displayName": "Flux UI",
+  "description": "Status, inventory and actions for Flux Kustomizations.",
+  "minHostVersion": "0.9.0",
+  "permissions": {
+    "resources": [
+      {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]},
+      {"group": "source.toolkit.fluxcd.io", "version": "v1", "resource": "gitrepositories", "verbs": ["get"]}
+    ]
+  },
+  "extensions": {
+    "ui": ["ui/"],
+    "sidebar": [{"category": "GitOps", "label": "Kustomizations", "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations"}]
+  }
+}
+```
+
+### 13.2 `ui/ks-ready.yaml`: list column
+
+```yaml
+schema: ui/1.0
+slot: listColumn
+id: ready
+label: Ready
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+value: {badge: "readiness(self).state", tone: "readiness(self).tone", tooltip: "readiness(self).message"}
+sortBy: "readiness(self).state"
+width: s
+```
+
+It becomes the Projector column `flux-ui/ready`, computed at ingest like
+any descriptor column.
+
+### 13.3 `ui/ks-tab.yaml`: detail tab
+
+```yaml
+schema: ui/1.0
+slot: detailTab
+id: kustomization-status
+label: Flux
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+data:
+  source:
+    lookup:
+      gvr: source.toolkit.fluxcd.io.v1.gitrepositories
+      namespace: "spec.sourceRef.?namespace.orValue(metadata.namespace)"
+      name: spec.sourceRef.name
+    when: "spec.sourceRef.kind == 'GitRepository'"
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - {label: Ready, value: {badge: "readiness(self).state", tone: "readiness(self).tone"}}
+        - {label: Suspended, when: "spec.?suspend.orValue(false)", value: {badge: "'Suspended'", tone: warn}}
+        - {label: Applied, value: {text: "status.?lastAppliedRevision.orValue('')", mono: true}}
+        - label: Source has
+          when: "data.source != null"
+          value:
+            text: "data.source.?status.?artifact.?revision.orValue('')"
+            mono: true
+            tone: "data.source.?status.?artifact.?revision.orValue('') == status.?lastAppliedRevision.orValue('') ? 'ok' : 'warn'"
+            tooltip: "'Revision of the source artifact; warn when it is not applied yet'"
+        - {label: Source, value: {ref: "refOf(spec.sourceRef, metadata.namespace)", showKind: true}}
+        - {label: Interval, value: {duration: spec.interval}}
+  - when: "readiness(self).state == 'Failed'"
+    callout: {title: "Reconciliation failed", body: "${readiness(self).message}", tone: error}
+  - tabs:
+      - id: overview
+        label: Overview
+        blocks:
+          - fields:
+              items:
+                - {label: Path, value: {text: "spec.?path.orValue('./')", mono: true}}
+                - {label: Prune, value: {bool: "spec.?prune.orValue(false)"}}
+                - {label: Target namespace, when: "has(spec.targetNamespace)", value: {text: spec.targetNamespace}}
+                - label: Depends on
+                  when: "size(spec.?dependsOn.orValue([])) > 0"
+                  value: {chips: spec.dependsOn, item: {text: "item.?namespace.orValue(metadata.namespace) + '/' + item.name"}}
+          - conditions: "status.?conditions.orValue([])"
+      - id: inventory
+        label: Inventory
+        badge: {number: "size(status.?inventory.entries.orValue([]))"}
+        blocks:
+          - table:
+              title: "${plural(total, 'object')}"
+              rows: "status.?inventory.entries.orValue([])"
+              paged: true
+              let: {p: "row.id.split('_')"}
+              columns:
+                - {label: Kind, value: {text: "let.p[3]"}}
+                - {label: Name, value: {ref: "{'group': let.p[2], 'kind': let.p[3], 'namespace': let.p[0], 'name': let.p[1]}"}}
+                - {label: Namespace, value: {text: "let.p[0]", tone: neutral}}
+                - {label: API version, value: {text: "let.p[2] == '' ? row.v : let.p[2] + '/' + row.v", tone: neutral}}
+              empty: Nothing applied yet
+      - id: events
+        label: Events
+        blocks:
+          - events: {}
+  - actions:
+      - label: Reconcile now
+        intent: primary
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+        onSuccess: {toast: "Reconcile requested for ${metadata.name}"}
+      - label: Suspend
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': false}}"}}
+        confirm: {title: "Suspend ${metadata.name}?", body: "Flux stops applying changes from ${spec.sourceRef.kind}/${spec.sourceRef.name} until it is resumed.", preview: true}
+      - label: Resume
+        when: "spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': false}}"}
+      - {label: Open source, open: "refOf(spec.sourceRef, metadata.namespace)"}
+```
+
+`host.now` in an action body is read when the action runs, so it needs no
+`tick`.
+
+### 13.4 `ui/overview.yaml`: a page and its sidebar entry
+
+```yaml
+schema: ui/1.0
+slot: page
+id: overview
+label: Flux overview
+icon: git-branch
+views:
+  all:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    facets: {state: "readiness(self).state"}
+  failing:
+    gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+    filter: "readiness(self).state == 'Failed'"
+blocks:
+  - stats:
+      items:
+        - {label: Kustomizations, value: {number: "views.all.count"}}
+        - {label: Ready, value: {number: "views.all.facets.state[?'Ready'].orValue(0)"}, tone: ok}
+        - {label: Failed, value: {number: "views.all.facets.state[?'Failed'].orValue(0)"}, tone: "views.all.facets.state[?'Failed'].orValue(0) > 0 ? 'error' : 'neutral'"}
+        - {label: Suspended, value: {number: "views.all.facets.state[?'Suspended'].orValue(0)"}, tone: warn}
+  - section:
+      title: Failing
+      blocks:
+        - table:
+            view: failing
+            select: multi
+            columns:
+              - {label: Name, value: {text: metadata.name}}
+              - {label: Namespace, value: {text: metadata.namespace}}
+              - {label: Reason, value: {text: "readiness(self).reason"}}
+              - {label: Message, value: {text: "readiness(self).message", maxLines: 1}}
+              - {label: Since, value: {time: "condition(self, 'Ready').?lastTransitionTime.orValue('')"}}
+            bulkActions:
+              - label: Reconcile
+                patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+            empty: {emptyState: {icon: check, title: "Nothing is failing"}}
+```
+
+`ui/overview-entry.yaml` adds `slot: sidebarEntry` with
+`entry: {category: GitOps, label: Flux overview, to: {page: overview}}`.
+
+### 13.5 A test
+
+`ui/testdata/kustomization-status/failing/object.yaml` holds a
+Kustomization whose Ready condition is False. `host.json` holds
+`{"readOnly": true}`. The golden model shows:
+
+- the callout;
+- Reconcile, Suspend and Resume present but disabled, with
+  `disabledReason: "Read-only mode is on for test"`;
+- "Open source" enabled.
+
+`klados plugin test .` passes when the model matches.
+
+### 13.6 What happens at run time
+
+1. **Load.** The plugin loads with no Wasm. The loader validates three
+   templates (passes 1 to 5, section 5.8). It registers the column with the
+   Projector, the tab for the GVR, the page and the sidebar entry. The
+   permission summary reads as in 7.4.
+2. **Open the list.** The `Ready` column's cells are computed at ingest,
+   with a backfill if the Store was warm.
+3. **Open a Kustomization.** The tab sends `OpenPanel`. The host sends
+   `WatchObject` with the template's object expressions as `cel:` ids, and
+   a watch for the looked-up GitRepository. It evaluates the rest and sends
+   `PanelState`.
+4. **Flux reconciles.** The object changes, then cells, then a new
+   `PanelState` within the engine's latency: 0.4 ms in the spike's
+   in-process test [spike].
+5. **Click Suspend.** The host draws the confirmation with the preview
+   `spec.suspend: false → true`, naming "Flux UI". On confirm,
+   `RunAction` re-resolves the action: it is visible, not disabled, and
+   the cluster is writable. The host patches with field manager
+   `klados-plugin-flux-ui`, logs the audit entry, and the toast offers
+   Undo for 10 s.
+6. **On a read-only cluster** the button is disabled with its reason. A
+   crafted `RunAction` is refused on the server as `refused`.
+
+---
+
+## 14. Implementation plan
+
+### 14.1 Calibration
+
+- **Unit.** One task is what one agent finishes in 30 to 70 minutes on
+  this project, with its tests. That is the measured rate of recent work
+  here, for example the kubeconfig identity tasks.
+- **Totals.** The plan has **50 tasks**: 1 first task, 41 in wave 1 and
+  8 in wave 2. That is about **42 agent-hours** at 50 minutes a task.
+- **Overhead.** Add about a quarter for independent reviews and their
+  fixes, as every recent plan here needed: about **63 tasks, or 52
+  agent-hours**.
+- **A native renderer** is not included. Porting the spike's go-gui
+  renderer to the whole vocabulary is about 12 more tasks [inferred from
+  the spike's 947 lines for a sixth of it].
+
+### 14.2 Build first: T0, the tracer
+
+**The risk it retires.** The experiment retired "a template vocabulary
+cannot express real UI". The largest remaining risk is the product path
+the spike did not run:
+
+- templates as panels on the real Session, to the real frontend;
+- view tables whose template columns are `cel:` cells of real Views.
+
+Every new column expression triggers a backfill of its Store: about 7 s of
+CPU at 100,000 pods (`REALTIME_REDESIGN.md` 6.3). Many plugin tabs over
+large kinds could make opening a tab expensive. Nobody has measured that.
+If it fails, view tables need another design (a template-scoped column set
+with shared backfills, or evaluate-on-window). That would change T12 and
+T13 before anything is built on them.
+
+**T0:** port the spike's evaluator as-is behind a minimal `OpenPanel`, open
+the node-annotator tab over the fake cluster with 100,000 pods and a view
+table of pods with two template columns, then measure:
+
+- the time to first rows;
+- the backfill CPU;
+- the update latency under a 1,000 pods per second rollout;
+- what a second window costs.
+
+**Pass:** the tab's own fields show within 100 ms; view rows show within
+the list's normal first-load time; a second window adds no backfill. The
+output is a short report and the measurements. The code is thrown away.
+That is 1 to 2 tasks.
+
+### 14.3 Tasks
+
+Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
+
+| # | Task | Files | Depends on |
+|---|---|---|---|
+| T0 | Tracer (14.2) | scratch | none |
+| T1 | Template schema `ui.v1.json`, the whole 1.0 vocabulary, with `x-since` and examples | `schemas/ui.v1.json` | none |
+| T2 | Model schema; manifest additions (`extensions.ui`, `extensions.data`, verb `patch`, `permissions.metrics`); codegen | `schemas/`, `internal/plugin/schema/`, `internal/plugin/types/`, `frontend/src/lib/plugins/types/`, `mise.toml` | T1 |
+| T3 | Shared CEL environment: add the `ext` and Kubernetes libraries; confirm each exists at cel-go v0.27.0 or upgrade | new `internal/celenv/`, `internal/realtime/projection/compile.go` | none |
+| T4 | klados helpers and macros (5.3) with tests | `internal/celenv/` | T3 |
+| T5 | Loader passes 1 to 3: YAML positions, schema, expression scopes, fragments | new `internal/plugin/ui/load.go` (from `spikes/pluginui/tmpl/load.go`, `cel.go`) | T1, T4 |
+| T6 | Loader passes 4 and 5; problems on the plugin page; one-pass reporting | `internal/plugin/ui/`, `internal/plugin/loader.go`, `registry.go`, `frontend/src/routes/settings/` | T5 |
+| T7 | Evaluator core: values, blocks, `let`, guard folding (from `spikes/pluginui/tmpl/eval.go`) | `internal/plugin/ui/eval.go` | T2, T5 |
+| T8 | Evaluator limits and budgets; data sources `lookup`, `lookupAll`, `const` | `internal/plugin/ui/` | T7 |
+| T9 | Keep the last plugin output per UID; stale marking | `internal/plugin/enrichment.go` | none |
+| T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
+| T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
+| T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |
+| T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
+| T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
+| T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/plugin.go`, `frontend/src/api/…` | T8 |
+| T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions | `internal/plugin/ui/actions.go`, `internal/services/plugin.go` | T15 |
+| T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate` | `internal/plugin/wasm_runtime.go`, `host_api.go`, new `datafn.go` | T2 |
+| T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch` | `internal/plugin/wasm_runtime.go`, `host_api.go`, `contexts.go` | T2 |
+| T19 | Operations (6.3) | `internal/plugin/`, frontend toast | T18, T15 |
+| T20 | Go SDK and `host_api.v1.json` for T17 to T19 | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
+| T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
+| T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |
+| T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts | `frontend/src/lib/plugins/ui/` | T21, T12 |
+| T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff | `frontend/src/lib/plugins/ui/host/` | T22 |
+| T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
+| T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
+| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when` | `internal/plugin/ui/` | T11 |
+| T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
+| T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
+| T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction | `internal/plugin/columns.go`, `frontend/src/lib/plugins/slots…`, `ResourceDetail.svelte` | T11, T23 |
+| T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
+| T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
+| T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
+| T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
+| T35 | CLI: `klados plugin test`, `init --ui`; SDK `uitest` | `cmd/`, `sdk/go` | T34 |
+| T36 | Conformance harness (14.5): fixtures, model goldens, web accessibility projection, keyboard scripts | `testdata/ui-conformance/`, `frontend/src/lib/plugins/ui/__tests__/` | T23 |
+| T37 | Reference docs and gallery generated from the schema and fixtures | `docs/plugin-ui/`, a mise task | T36 |
+| T38 | Migration switch B, its warning and defaults; deprecation warnings | `internal/plugin/`, `frontend/src/lib/plugins/loader.ts`, plugin page | T30 |
+| T39 | Port the three examples (hello, node-annotator with `clusterHealth`, cert-manager) | `examples/` (from the spike's YAML) | T31, T20 |
+| T40 | Update `PLUGIN_ARCHITECTURE.md` and the plugin parts of `REALTIME_REDESIGN.md` | `docs/` | T39 |
+| T41 | Permission summary from templates, with patch path extraction | `internal/plugin/`, plugin page | T6, T16 |
+| T42 | Graph: layered layout on the host, model | `internal/plugin/ui/graph/` | T7 |
+| T43 | Graph: web renderer and outline alternative | frontend | T42, T22 |
+| T44 | Tree sources `ownership` and `references` | `internal/plugin/ui/` | T12, T8 |
+| T45 | View `sums` | `internal/realtime/view/`, proto | T13 |
+| T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
+| T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
+| T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |
+| T49 | i18n string tables and `t()` | `internal/plugin/ui/`, loader | T7 |
+
+### 14.4 What can run in parallel
+
+Groups chosen to touch mostly different files. About three agents per group, each in its own
+worktree. A group starts when its dependencies have merged.
+
+| Group | Tasks |
+|---|---|
+| 1 | T0, T1, T3, T9 |
+| 2 | T2, T4, T12 |
+| 3 | T5, T13, T17, T21 |
+| 4 | T6, T7, T18, T22 |
+| 5 | T8, T10, T20, T24, T28 |
+| 6 | T11, T15, T23, T26, T42 |
+| 7 | T14, T16, T25, T27, T36 |
+| 8 | T19, T29, T30, T33, T34, T43 |
+| 9 | T31, T32, T35, T37, T41, T44, T45 |
+| 10 | T38, T39, T46, T47, T48, T49 |
+| 11 | T40 |
+
+**The critical path:** T0 → T10 → T11 → T30 → T31 → T39 → T40, with T1 →
+T2 → T7 → T8 feeding T11.
+
+### 14.5 The conformance suite
+
+One suite checks the host and both renderers against the same fixtures.
+
+```
+testdata/ui-conformance/<element>/<case>/
+├── template.yaml           the smallest template that shows the case
+├── inputs/                 object.yaml, data.json, host.json, input.json
+├── model.golden.json       what the host must produce
+├── a11y.golden.json        what every renderer must expose
+└── keys.golden.txt         optional: a keyboard script and the focus it must reach
+```
+
+1. **Host.** Template plus inputs must give the model. Go test,
+   `internal/plugin/ui`.
+2. **Web renderer.** The model is rendered with vitest and
+   `@testing-library/svelte`. A small walker turns the DOM's roles, names,
+   values, states (`aria-expanded`, `-checked`, `-disabled`, `-current`,
+   `-invalid`, `-busy`) and child order into the projection, which must
+   match `a11y.golden.json`. Keyboard scripts (`Tab`, `ArrowDown`,
+   `Enter` …) must reach the named element.
+3. **Native renderer**, once one exists. The same model is drawn headless
+   in go-gui. The same projection comes from go-gui's accessibility tree
+   (`gui/a11y_tree.go`), and the same keyboard scripts run through its
+   event API.
+4. **Until then**, a Go test in the spike module compiles one call per
+   element to the go-gui widget section 4 names. That is criterion (d) of
+   the parity rule, and it costs seconds to run.
+5. **Screenshots** of both renderers (headless Chromium; go-gui offscreen,
+   as `spikes/pluginui/verify` already does) feed the gallery. They are
+   never compared pixel by pixel: two toolkits never match exactly, and
+   such tests only produce noise.
+
+An element enters a release only when all its cases pass (2.5).
+
+---
+
+## 15. Decisions for the owner
+
+1. **The escape hatch.**
+   - (a) A and D from wave 1 and E in wave 2; B only for migration; C
+     deferred (8.3).
+   - (b) As (a), and build C (the sandboxed iframe) now.
+   - (c) Keep B (trusted Svelte modules) permanently as the escape hatch.
+
+   **Recommended: (a).** (b) adds a web-only tier that native frontends can
+   never show, and it needs a WebKitGTK sandbox proof first. (c) keeps
+   audit C1 open for exactly the plugins that use it, and ties the app's
+   internals to third-party code.
+
+2. **The parity rule.**
+   - (a) Contract parity (2.5): web renderer, accessibility goldens and a
+     checked go-gui mapping; a native renderer joins the same suite when
+     one is built.
+   - (b) Strict: keep a go-gui renderer in the tree and implement every
+     element in both from the start.
+
+   **Recommended: (a).** (b) costs about 12 more tasks now and about 40%
+   more per element afterwards, for a frontend nobody has decided to build.
+   With (a), the native frontend inherits a finished conformance suite and
+   only has to pass it.
+
+3. **When do same-origin Svelte components stop loading?**
+   - (a) Two releases after `ui/1.0`.
+   - (b) At `ui/1.0`.
+   - (c) Never; keep the switch.
+
+   **Recommended: (a).** It gives authors time, with the switch on only
+   for plugins installed before the upgrade. (b) breaks installed plugins
+   at once. (c) is decision 1(c).
+
+4. **Declarative mutations.** Should the host perform `patch`, `apply` and
+   `delete` actions itself, with a new `patch` verb in the manifest?
+
+   **Recommended: yes.** It removes Wasm from most ecosystem actions, and
+   it lets the host preview, audit, undo and enforce read-only exactly. The
+   consequence: plugins can change objects with no code at all, so the
+   permission summary must show patch paths (7.4). The alternative,
+   commands only, keeps every action opaque to the host.
+
+5. **Limit template data to declared kinds,** including views, lookups,
+   pickers and tree sources, although the plugin's code never sees that
+   data?
+
+   **Recommended: yes.** The permission summary stays the complete answer
+   to "what can this plugin show me". The cost: a plugin that wants a
+   generic "all workloads" tab must list each kind. With no limit,
+   templates could show any kind with the user's credentials, and nobody
+   could audit that from the manifest. The same rule decides `gvr: "*"`
+   templates (a tab on every kind): allowed only with self-scoped content.
+
+6. **New slots.** Adopt `page`, `overviewCard`, `listBanner`,
+   `objectAction`, `settings` and `createForm`?
+
+   **Recommended: all six.** Each is a place to put blocks that already
+   exist, and section 12 uses each of them. The review argued against
+   plugin pages; a large vocabulary makes them safe and cheap. The
+   alternative, only `page` and `objectAction`, leaves the Velero and
+   cert-manager create forms and the cluster overview cards unexpressed.
+
+7. **Should the app's own panels become templates?**
+   - (a) No: templates are for plugins only.
+   - (b) Gradually: new panels, and the simple existing ones (Service,
+     Ingress, PVC, HPA, PDB, ResourceQuota, LimitRange, Rules, Binding),
+     become built-in templates. Logs, the terminal, the YAML editor and the
+     list stay components and are exposed as host blocks.
+   - (c) All panels.
+
+   **Recommended: (b).** Every built-in template is a page a native
+   frontend gets for free, and the app becomes the vocabulary's largest
+   user, which finds its gaps before plugin authors do. (c) forces host
+   features into templates for no gain. (a) leaves the native frontend
+   rewriting about 25 panels.
+
+---
+
+## 16. Where this disagrees with the review, the experiment and the brief
+
+| Source | It said | This spec | Why |
+|---|---|---|---|
+| Review 6.6 | No plugin pages or routes | `page` and `overviewCard` slots | The owner's direction is a large vocabulary. A page is only another place for blocks. Ecosystem UIs need overviews (Flux, Kyverno) |
+| Review 6.6 | No terminals in plugin UI | A `terminal` block that starts on a click and needs `permissions.exec` | The host widget exists in both frontends (xterm; the go-gui terminal spike), so parity costs nothing. "Node shell" is a common plugin. Read-only is enforced on the server |
+| Review 6.2 | Forms after v1 | Forms, dialogs and `createForm` in wave 1 | Most ecosystem actions take arguments, and create forms are among the most useful CRD UIs (section 12) |
+| Review 6.2 | Actions: `open`, `copy`, `command` | 12 kinds, with host-performed `patch`, `apply`, `delete` | Most ecosystem actions are annotations or patches. Declared effects are safer than opaque Wasm |
+| Review 6.4 | An iframe tier needs the loopback auth fix first | The token now exists (`cmd/desktop.go`). The blocker is unverified WebKitGTK sandbox support | Read in the code |
+| Spike | One data function, bound as `result` | Named sources, `data.<name>`, and kinds beyond Wasm (`lookup`, `metric`) | Real tabs combine several inputs |
+| Spike | go-gui has no stacking layout | go-gui v0.101.0 has `gui.Stack` (`gui/view_stack.go`) | Read in the module source. Whether a translucent layer dims the page is unchecked |
+| Spike | `rows` capped at 200 | Paged `rows` up to 10,000, windowed on the server | Inventories and policy results |
+| Spike | No `each` | `repeat` | The app's own pages need one card per container, host and listener |
+| Spike | A tick for `host.now` | Client-clock values first (`timeRange`, `since`); `tick` only when a template still reads `host.now` | No server work for the common case |
+| Spike | `extensions.templates`, `schema: ui.v1` | `extensions.ui`, `schema: ui/1.N` | Minor versions are needed for negotiation |
+| Brief | "A block exists only when both renderers implement it" | Contract parity until a native renderer exists (decision 2) | The webview should not pay now for a frontend that may never be built. The suite is ready when it is |
+
+---
+
+## 17. Sources
+
+Repository [code]:
+
+- `docs/PLUGIN_ARCHITECTURE.md`, `docs/KUBECONFIG_IDENTITY.md` ("Plugins
+  (task 7)"), `docs/REALTIME_REDESIGN.md` (6.1 to 6.7),
+  `docs/NATIVE_UI_SPIKE.md`;
+- `docs/audit/plugin-ui-idea-review.md`, `docs/audit/plugin-system.md`
+  (C1), `docs/audit/transport-security.md` (C2);
+- `spikes/pluginui/` (README, `tmpl/`, `plugins/`, `live/`, `web/`,
+  `gogui/`);
+- `internal/resource/descriptor.go`, `internal/resource/builtin.go`,
+  `internal/resource/discovery_descriptor.go`;
+- `internal/realtime/projection/{compile.go,health.go}`,
+  `proto/klados/v1/realtime.proto` (`ViewQuery`, `FilterTerm`, `Cell`,
+  `WatchObject`, `ObjectState`, `FacetRequest`);
+- `internal/plugin/wasm_runtime.go`, `internal/services/plugin.go`,
+  `internal/server/server.go` (`requireToken`), `cmd/desktop.go`;
+- `schemas/manifest.v1.json`, `examples/plugin-node-annotator/manifest.json`;
+- `frontend/src/lib/components/panels/*`,
+  `frontend/src/lib/realtime/components/ViewCell.svelte` and `detail/*`,
+  `frontend/src/routes/ClusterOverview.svelte`,
+  `frontend/src/lib/utils/age.ts`;
+- the go-gui v0.101.0 module source (`gui/view_*.go`, `gui/a11y_tree.go`,
+  `gui/markdown_mermaid.go`).
+
+External [source], read on 2026-12-15:
+
+- cel-go: https://github.com/cel-expr/cel-go/blob/v0.33.4/README.md ·
+  https://pkg.go.dev/github.com/google/cel-go/ext ·
+  https://github.com/cel-expr/cel-go/blob/v0.33.4/cel/options.go ·
+  https://github.com/cel-expr/cel-go/blob/v0.33.4/common/cost/estimator.go ·
+  https://github.com/cel-expr/cel-go/blob/v0.33.4/cel/library.go
+- Kubernetes CEL: https://kubernetes.io/docs/reference/using-api/cel/ ·
+  https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/cel/environment/base.go
+- Slack Block Kit: https://docs.slack.dev/reference/block-kit/blocks ·
+  https://docs.slack.dev/reference/block-kit/block-elements ·
+  https://docs.slack.dev/reference/block-kit/composition-objects/confirmation-dialog-object ·
+  https://docs.slack.dev/surfaces/modals ·
+  https://docs.slack.dev/reference/block-kit/blocks/table-block
+- Adaptive Cards: https://learn.microsoft.com/en-us/adaptive-cards/rendering-cards/implement-a-renderer ·
+  https://learn.microsoft.com/en-us/adaptive-cards/authoring-cards/input-validation ·
+  https://learn.microsoft.com/en-us/microsoftteams/platform/task-modules-and-cards/cards/cards-reference ·
+  https://github.com/microsoft/AdaptiveCards/tree/main/schemas
+- Raycast: https://developers.raycast.com/api-reference/user-interface ·
+  https://developers.raycast.com/api-reference/user-interface/form ·
+  https://developers.raycast.com/api-reference/user-interface/actions
+- VS Code: https://code.visualstudio.com/api/references/contribution-points ·
+  https://code.visualstudio.com/api/ux-guidelines/webviews ·
+  https://code.visualstudio.com/api/extension-guides/webview ·
+  https://github.com/microsoft/vscode-webview-ui-toolkit
+- JSON Forms: https://jsonforms.io/docs/uischema/layouts ·
+  https://jsonforms.io/docs/uischema/rules
+- Headlamp: https://headlamp.dev/docs/latest/development/plugins/functionality/ ·
+  https://github.com/kubernetes-sigs/headlamp/blob/main/frontend/src/plugin/runPlugin.ts
+- Freelens: https://github.com/freelensapp/freelens
+- k9s: https://k9scli.io/topics/plugins/
+- Backstage: https://backstage.io/docs/frontend-system/
+- Grafana: https://grafana.com/whats-next/2026-10-27-the-plugin-frontend-sandbox-is-now-deprecated-and-will-be-removed-in-grafana-v134/
+- Zed: https://zed.dev/docs/extensions/developing-extensions
+- Figma: https://developers.figma.com/docs/plugins/how-plugins-run/ ·
+  https://developers.figma.com/docs/plugins/creating-ui/
+- iframes: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe ·
+  https://html.spec.whatwg.org/multipage/browsers.html ·
+  https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/sandbox ·
+  https://www.mend.io/vulnerability-database/CVE-2026-136628/
+- cert-manager: https://cert-manager.io/docs/reference/api-docs/ ·
+  https://github.com/cert-manager/cmctl/blob/main/pkg/renew/renew.go
+- Flux: https://fluxcd.io/flux/components/kustomize/kustomizations/ ·
+  https://fluxcd.io/flux/components/helm/helmreleases/
+- Argo CD: https://github.com/argoproj/argo-cd/blob/master/pkg/apis/application/v1alpha1/types.go ·
+  https://argo-cd.readthedocs.io/en/stable/user-guide/sync-kubectl/ ·
+  https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/2.14-3.0/
+- Argo Rollouts: https://github.com/argoproj/argo-rollouts/blob/master/pkg/apis/rollouts/v1alpha1/types.go
+- Kyverno: https://github.com/kyverno/kyverno/blob/main/api/policyreport/v1alpha2/common.go ·
+  https://kyverno.io/docs/policy-reports/
+- Gateway API: https://github.com/kubernetes-sigs/gateway-api/blob/main/apis/v1/gateway_types.go
+- Istio: https://istio.io/latest/docs/ops/diagnostic-tools/istioctl-analyze/
+- Prometheus: https://prometheus-operator.dev/docs/developer/alerting/ ·
+  https://prometheus.io/docs/prometheus/latest/querying/api/
+- Velero: https://velero.io/docs/main/api-types/backup/ ·
+  https://github.com/vmware-tanzu/velero/blob/main/pkg/apis/velero/v1/download_request_types.go
+- Karpenter: https://karpenter.sh/docs/concepts/nodepools/ ·
+  https://karpenter.sh/docs/concepts/nodeclaims/
+- cluster-autoscaler: https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/FAQ.md
+- Crossplane: https://docs.crossplane.io/latest/composition/composite-resources/ ·
+  https://docs.crossplane.io/latest/cli/command-reference/
+- KEDA: https://keda.sh/docs/latest/reference/scaledobject-spec/
+- External Secrets: https://external-secrets.io/latest/api/externalsecret/
+
