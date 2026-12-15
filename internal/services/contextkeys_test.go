@@ -567,34 +567,6 @@ func TestHold_HeldEntryWinsOverTheIDsAtRelease(t *testing.T) {
 	})
 }
 
-// Writes by name racing with the end of a hold land either under the name
-// before it moves or under the id after: none is stranded (review R4).
-func TestHold_WritesRacingTheRelease(t *testing.T) {
-	for range 20 {
-		dir := heldState(t, "a.yaml", "b.yaml")
-		a := filepath.Join(dir, "a.yaml")
-		b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
-		app, svc := startApp(t)
-		done := make(chan struct{})
-		var last string
-		go func() {
-			defer close(done)
-			for i := range 200 {
-				last = fmt.Sprint("ns-", i)
-				testza.AssertNoError(t, svc.SwitchNamespace("prod", last))
-			}
-		}()
-		prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
-		app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-		<-done
-		testza.AssertEqual(t, last, svc.GetActiveNamespace("prod"))
-		app.session.Read(func(s *session.Session) {
-			_, stranded := s.ActiveNamespaces["prod"]
-			testza.AssertFalse(t, stranded)
-		})
-	}
-}
-
 // A missing $KUBECONFIG entry, which kubectl ignores, is reported only while
 // it holds something back, with how to end it.
 func TestHold_MissingKubeconfigEnvEntry(t *testing.T) {

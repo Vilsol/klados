@@ -66,12 +66,22 @@ func TestEmptyStateDefaults(t *testing.T) {
 
 func TestDebouncedSaveWritesOnce(t *testing.T) {
 	s := tempSession(t)
+	saves := make(chan struct{}, 10)
+	s.debounced = func() { saves <- struct{}{} }
 
 	for range 5 {
 		s.Update(func(s *Session) { s.ConnectedClusters = []string{"a"} })
 	}
 
-	time.Sleep(700 * time.Millisecond)
+	// However long the machine takes to fire the timer.
+	select {
+	case <-saves:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no debounced save")
+	}
+	s.mu.Lock()
+	testza.AssertLen(t, saves, 0, "five updates, one save")
+	s.mu.Unlock()
 
 	_, err := os.Stat(s.path)
 	testza.AssertNoError(t, err)
