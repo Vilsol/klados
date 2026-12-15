@@ -104,7 +104,7 @@ func (e *Editor) key(ev *gui.Event, w *gui.Window) (handled, reveal bool) {
 		return edit(d.DeleteWordForward)
 	case k == gui.KeyDelete:
 		return edit(d.DeleteForward)
-	case k == gui.KeyEnter || k == gui.KeyKPEnter:
+	case (k == gui.KeyEnter || k == gui.KeyKPEnter) && !ctrl:
 		return edit(d.Newline)
 	case k == gui.KeyTab && shift, k == gui.KeyLeftBracket && ctrl:
 		return edit(d.Dedent)
@@ -163,6 +163,9 @@ func (e *Editor) key(ev *gui.Event, w *gui.Window) (handled, reveal bool) {
 			return edit(d.DeleteLine)
 		}
 	case gui.KeyD:
+		if shift {
+			return false, false
+		}
 		d.SelectNextOccurrence()
 		return true, true
 	case gui.KeyL:

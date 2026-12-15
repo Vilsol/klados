@@ -99,3 +99,42 @@ func (s *Session) DiagsOnLine(line int) []Diagnostic {
 	}
 	return out
 }
+
+// SetScalar replaces the value of the key at path (as KeyPath prints it,
+// "metadata.resourceVersion") with value, as one undoable edit that leaves
+// the rest of the text exactly as typed; false when no line has that key
+// with a value on the same line. The conflict Refresh uses it to move the
+// user's text onto the latest resourceVersion.
+func (s *Session) SetScalar(path, value string) bool {
+	r := s.Doc.Text()
+	s.HL.Ensure(r.Lines()-1, 0)
+	found := false
+	r.EachLine(0, func(line int, lt string) bool {
+		toks := s.HL.TokensOf(line, lt, nil)
+		for i, t := range toks {
+			if t.Kind != yamlsyn.Key || i+1 >= len(toks) || lt[toks[i+1].Start:toks[i+1].End] != ":" {
+				continue
+			}
+			start := r.LineStart(line)
+			if s.HL.KeyPath(start+t.Start).String() != path {
+				break
+			}
+			from, to := start+toks[i+1].End, start+len(lt)
+			if i+2 < len(toks) {
+				from = start + toks[i+2].Start
+				to = start + toks[i+2].End
+				if toks[i+2].Kind == yamlsyn.Comment {
+					to = from
+					value += " "
+				}
+			} else {
+				value = " " + value
+			}
+			s.Doc.Replace(from, to, value, "set-value")
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}

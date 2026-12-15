@@ -53,7 +53,7 @@ type entry struct {
 // none.
 func (h *Highlighter) entries(line int, s string, buf []Token) ([]entry, []Token) {
 	st, _ := h.StateAt(line)
-	if st.mode() != modeNormal || st.depth() > 0 {
+	if !structural(st, s) {
 		return nil, buf
 	}
 	buf, _ = Lex(s, st, buf[:0])
@@ -71,6 +71,20 @@ func (h *Highlighter) entries(line int, s string, buf []Token) ([]entry, []Token
 		}
 	}
 	return out, buf
+}
+
+// structural reports whether a line that starts in state st holds block
+// structure: not inside a flow collection or a quoted string, and not the
+// content of a block scalar (a less indented line ends the scalar).
+func structural(st State, s string) bool {
+	switch {
+	case st.depth() > 0 || st.mode() == modeQuoted:
+		return false
+	case st.mode() == modeBlock:
+		ind := indentOf(s)
+		return ind < len(s) && ind <= st.blockParent()
+	}
+	return true
 }
 
 func unquote(k string) string {
@@ -336,7 +350,7 @@ func (h *Highlighter) KeyPath(off int) Path {
 func (h *Highlighter) Document(line int) (int, int) {
 	first := 0
 	for k := line; k >= 0; k-- {
-		if st, _ := h.StateAt(k); st.mode() == modeNormal && isDocStart(h.r.Line(k)) {
+		if st, _ := h.StateAt(k); isDocStart(h.r.Line(k)) && structural(st, h.r.Line(k)) {
 			first = k + 1
 			if k == line {
 				first = k
@@ -346,7 +360,7 @@ func (h *Highlighter) Document(line int) (int, int) {
 	}
 	end := h.r.Lines()
 	for k := line + 1; k < h.r.Lines(); k++ {
-		if st, _ := h.StateAt(k); st.mode() == modeNormal && isDocStart(h.r.Line(k)) {
+		if st, _ := h.StateAt(k); isDocStart(h.r.Line(k)) && structural(st, h.r.Line(k)) {
 			end = k
 			break
 		}

@@ -40,6 +40,7 @@ func TestPositionKeys(t *testing.T) {
 		{"a: 1\n---\nkind: Pod\nme§", "", "me", false, []string{"kind"}},
 		{"data:\n  x: |\n    some text§\n", "", "", false, nil},
 		{"a: b # comm§ent", "", "", false, nil},
+		{"data:\n  x: |\n    text\n  ver§", "data", "ver", false, []string{"x"}},
 	}
 	for _, c := range cases {
 		h, off := at(t, c.src)

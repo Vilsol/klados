@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -65,5 +66,26 @@ func TestViewport(t *testing.T) {
 	}
 	if v.PageLines() != 9 {
 		t.Fatal("page")
+	}
+}
+
+func TestSetScalar(t *testing.T) {
+	s := NewSession("apiVersion: v1\nmetadata:\n  name: web # keep\n  resourceVersion: \"41\"\nspec:\n  resourceVersion: 9\n")
+	if !s.SetScalar("metadata.resourceVersion", `"42"`) {
+		t.Fatal("not found")
+	}
+	if got := s.Doc.Text().String(); got != "apiVersion: v1\nmetadata:\n  name: web # keep\n  resourceVersion: \"42\"\nspec:\n  resourceVersion: 9\n" {
+		t.Fatalf("set: %q", got)
+	}
+	s.Doc.Undo()
+	if !strings.Contains(s.Doc.Text().String(), `"41"`) {
+		t.Fatal("undoable")
+	}
+	if s.SetScalar("metadata.uid", "x") {
+		t.Fatal("absent key")
+	}
+	s = NewSession("metadata:\n  resourceVersion:\n")
+	if !s.SetScalar("metadata.resourceVersion", `"7"`) || s.Doc.Text().String() != "metadata:\n  resourceVersion: \"7\"\n" {
+		t.Fatalf("empty value: %q", s.Doc.Text().String())
 	}
 }
