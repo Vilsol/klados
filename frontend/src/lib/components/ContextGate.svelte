@@ -5,18 +5,18 @@
   // pick from, and anything else (a context whose file went away, a wrong
   // link) says so.
   import type {Snippet} from "svelte";
-  import {location, replace, push} from "svelte-spa-router";
+  import {router, replace, push} from "svelte-spa-router";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {contextOfPath, withContext} from "$lib/stores/context-refs";
 
   let {children}: {children: Snippet} = $props();
 
-  const route = $derived(contextOfPath($location));
+  const route = $derived(contextOfPath(router.location));
   const match = $derived(route && clusterStore.contextsLoaded ? clusterStore.match(route.ref) : null);
 
   $effect(() => {
     if (match?.kind === "name") {
-      replace(withContext($location, match.context.id));
+      replace(withContext(router.location, match.context.id));
     }
   });
 </script>
@@ -35,7 +35,7 @@
           <button
             type="button"
             class="w-full text-left px-3 py-2 rounded border border-border hover:bg-surface-hover"
-            onclick={() => replace(withContext($location, c.id))}
+            onclick={() => replace(withContext(router.location, c.id))}
           >
             <span class="text-sm font-medium">{c.displayName || c.name}</span>
             <span class="block text-xs text-muted font-mono">{c.sourcePath}</span>

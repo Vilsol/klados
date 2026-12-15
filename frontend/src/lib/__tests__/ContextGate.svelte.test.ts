@@ -4,10 +4,11 @@ import {createRawSnippet, flushSync} from "svelte";
 
 const router = vi.hoisted(() => ({replace: vi.fn(), push: vi.fn(), set: (_path: string) => {}}));
 vi.mock("svelte-spa-router", async () => {
-  const {writable} = await import("svelte/store");
-  const location = writable("/");
-  router.set = (path: string) => location.set(path);
-  return {location, replace: router.replace, push: router.push};
+  const {routerState} = await import("./context-gate-router.svelte");
+  router.set = (path: string) => {
+    routerState.location = path;
+  };
+  return {router: routerState, replace: router.replace, push: router.push};
 });
 
 import ContextGate from "$lib/components/ContextGate.svelte";
