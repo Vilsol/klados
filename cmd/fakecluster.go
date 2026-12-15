@@ -33,6 +33,7 @@ const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs,
 	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history; ` +
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
+	`twin_kubeconfig=true also lists work.yaml, which defines the same context again and ` + synthetic.TwinContext + `; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
@@ -94,6 +95,14 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, "http://"+ln.Addr().String()); err != nil {
 		stop()
 		return nil, err
+	}
+	if spec.TwinKubeconfig {
+		twin := filepath.Join(dir, "work.yaml")
+		if err := synthetic.WriteTwinKubeconfig(twin, FakeContext, "http://"+ln.Addr().String()); err != nil {
+			stop()
+			return nil, err
+		}
+		kubeconfig += string(os.PathListSeparator) + twin
 	}
 	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
 		stop()

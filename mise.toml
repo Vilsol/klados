@@ -81,7 +81,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 (cd frontend && pnpm build)
-work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 (cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
@@ -103,7 +103,7 @@ depends = ["generate:proto", "ci:embed-placeholder"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-work="$(mktemp -d /tmp/klados-e2e-migration-XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-migration-XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS KLADOS_E2E_BIN="$work/klados" \

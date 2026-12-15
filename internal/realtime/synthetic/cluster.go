@@ -124,6 +124,11 @@ type Config struct {
 	// HTTP fail with 500, while its metadata requests and single-object
 	// requests work: a metadata-first list's details stay in trouble.
 	FailFull string
+	// TwinKubeconfig is for the launcher, not the API server: next to the
+	// fake cluster's kubeconfig it lists a second one that defines the same
+	// context name again and TwinContext, all on this API server, so klados
+	// lists two contexts of one name (WriteTwinKubeconfig).
+	TwinKubeconfig bool
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
@@ -131,7 +136,8 @@ type Config struct {
 // TLS), helm_secrets (Helm release Secrets, in addition to secrets),
 // helm_payload_kb (size of a release value, default 70), partial (false:
 // ignore metadata requests), fail_full (a resource whose full lists and
-// watches fail), churn, history, ttfb_ms, bytes_per_s,
+// watches fail), twin_kubeconfig (true: a second kubeconfig, see
+// TwinKubeconfig), churn, history, ttfb_ms, bytes_per_s,
 // link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
@@ -151,6 +157,14 @@ func ParseSpec(spec string) (Config, error) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want partial=true or partial=false", part)
 			}
 			cfg.IgnoreMetadata = !honour
+			continue
+		}
+		if key == "twin_kubeconfig" {
+			twin, err := strconv.ParseBool(val)
+			if !ok || err != nil {
+				return Config{}, fmt.Errorf("fake cluster spec %q: want twin_kubeconfig=true or twin_kubeconfig=false", part)
+			}
+			cfg.TwinKubeconfig = twin
 			continue
 		}
 		if key == "fail_full" {
@@ -229,6 +243,9 @@ func (c Config) String() string {
 	}
 	if c.FailFull != "" {
 		parts = append(parts, "fail_full="+c.FailFull)
+	}
+	if c.TwinKubeconfig {
+		parts = append(parts, "twin_kubeconfig=true")
 	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {

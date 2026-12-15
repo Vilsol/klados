@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -113,4 +115,34 @@ func TestFakeClusterStateDirIsKeptAndKeepsTheConfig(t *testing.T) {
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) { c.CompactRows = true }))
 	testza.AssertTrue(t, run())
 	testza.AssertFileExists(t, filepath.Join(dir, "kubeconfig"))
+}
+
+// twin_kubeconfig=true lists two kubeconfigs that both define the fake
+// context, the second also TwinContext: three contexts, two of one name.
+func TestFakeClusterTwinKubeconfig(t *testing.T) {
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "KUBECONFIG"} {
+		t.Setenv(k, os.Getenv(k))
+	}
+	t.Cleanup(xdg.Reload)
+	dir := t.TempDir()
+	spec, state := fakeClusterSpec, fakeClusterState
+	fakeClusterSpec, fakeClusterState = "pods=10,twin_kubeconfig=true", dir
+	t.Cleanup(func() { fakeClusterSpec, fakeClusterState = spec, state })
+
+	stop, err := startFakeCluster(t.Context())
+	testza.AssertNoError(t, err)
+	defer stop()
+	first, twin := filepath.Join(dir, "kubeconfig"), filepath.Join(dir, "work.yaml")
+	testza.AssertEqual(t, first+string(os.PathListSeparator)+twin, os.Getenv("KUBECONFIG"))
+	var contexts []string
+	for _, path := range []string{first, twin} {
+		cfg, err := clientcmd.LoadFromFile(path)
+		testza.AssertNoError(t, err)
+		for name, c := range cfg.Contexts {
+			testza.AssertEqual(t, cfg.Clusters[FakeContext].Server, cfg.Clusters[c.Cluster].Server, "every context is on the one fake API server")
+			contexts = append(contexts, name)
+		}
+	}
+	slices.Sort(contexts)
+	testza.AssertEqual(t, []string{synthetic.TwinContext, FakeContext, FakeContext}, contexts)
 }

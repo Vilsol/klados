@@ -389,3 +389,12 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestParseSpecTwinKubeconfig(t *testing.T) {
+	cfg, err := synthetic.ParseSpec("pods=10,twin_kubeconfig=true")
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, cfg.TwinKubeconfig)
+	testza.AssertContains(t, cfg.String(), "twin_kubeconfig=true")
+	_, err = synthetic.ParseSpec("pods=10,twin_kubeconfig=maybe")
+	testza.AssertNotNil(t, err)
+}

@@ -3,12 +3,12 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -26,9 +26,12 @@ if (!args.bin || !args.wasm) {
   throw new Error("--bin and --wasm are required");
 }
 
+// The fake cluster's context name. Routes, RPCs and topics address a
+// context by its id, which each server's ListContexts gives (server.ctx).
 const CTX = "FAKE-synthetic-cluster";
+// With twin_kubeconfig=true a second kubeconfig defines CTX again and this.
+const SECOND = "FAKE-second-cluster";
 const PODS = "core.v1.pods";
-const LIST = `/c/${CTX}/${PODS}`;
 // Declared up here: the checks run from top-level code above their functions.
 const SLOW_CHECKS = [
   "a slow load shows its first rows early and a click on one during the load opens it",
@@ -113,9 +116,14 @@ async function startServer({spec, state, port = 0, env = {}}) {
     setTimeout(() => fail(new Error(`server not ready after 60s:\n${log}`)), 60_000);
   });
   const {addr, api} = await ready;
+  const contexts = await listContexts(addr);
+  const named = contexts.filter((c) => c.name === CTX);
   return {
     addr,
     api,
+    contexts,
+    /** The id of the fake cluster's context while one context has its name. */
+    ctx: named.length === 1 ? named[0].id : undefined,
     /** Everything the server logged so far, without colours. */
     log: () => log,
     async stop() {
@@ -126,6 +134,20 @@ async function startServer({spec, state, port = 0, env = {}}) {
       started.delete(proc);
     },
   };
+}
+
+/** The contexts the server lists (ClusterService.ListContexts over Connect's JSON protocol). */
+async function listContexts(addr) {
+  const res = await fetch(`http://${addr}/klados.v1.ClusterService/ListContexts`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: "{}",
+  });
+  if (!res.ok) {
+    throw new Error(`ListContexts: ${res.status} ${await res.text()}`);
+  }
+  const {resultJson} = await res.json();
+  return JSON.parse(Buffer.from(resultJson ?? "", "base64").toString() || "[]");
 }
 
 async function source(server, op, index, gvr = PODS) {
@@ -265,22 +287,28 @@ async function cuttableProxy(addr) {
   };
 }
 
-async function newPage(browser, server, {addr} = {}) {
+// The context id each page works in.
+const pageContext = new WeakMap();
+
+/** Opens the cluster list and clicks the context (by default the fake cluster's) into its overview. */
+async function newPage(browser, server, {addr, ctx = server.ctx} = {}) {
+  if (!ctx) {
+    throw new Error("no context id to open: pass one when several contexts share the name");
+  }
   const context = await browser.newContext({viewport: {width: 1600, height: 1000}, acceptDownloads: true});
   const page = await context.newPage();
   currentPage = page;
+  pageContext.set(page, ctx);
   page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
   await page.goto(`http://${addr ?? server.addr}/#/`);
-  await page.getByText(CTX, {exact: true}).first().click();
-  await until("cluster connected", () => page.evaluate(() => location.hash.startsWith("#/c/")));
+  await page.locator(`[data-context-id="${ctx}"]`).click();
+  await until("cluster connected", () => page.evaluate((id) => location.hash === `#/c/${id}`, ctx));
   await page.waitForSelector("text=Pods", {timeout: 30_000});
   return page;
 }
 
 async function openPods(page) {
-  await page.evaluate((hash) => {
-    location.hash = hash;
-  }, LIST);
+  await openList(page, PODS);
 }
 
 const totalText = (page) => page.locator("[data-total]").textContent();
@@ -424,7 +452,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -756,8 +784,9 @@ async function configChecks(browser) {
         });
       };
       try {
+        pageContext.set(page, server.ctx);
         await page.goto(`http://${server.addr}/#/`);
-        await page.getByText(CTX, {exact: true}).first().click();
+        await page.locator(`[data-context-id="${server.ctx}"]`).click();
         await openPods(page);
         await focus();
         const out = {};
@@ -1236,7 +1265,7 @@ async function scrolledLoadChecks(browser) {
 async function openList(page, gvr) {
   await page.evaluate((hash) => {
     location.hash = hash;
-  }, `/c/${CTX}/${gvr}`);
+  }, `/c/${pageContext.get(page)}/${gvr}`);
 }
 
 /** What the fake API server served so far, by request kind ("secrets list metadata"). */
@@ -1924,7 +1953,7 @@ async function clusterLoadingSettingChecks(browser) {
     await check("metadata first turned on in a cluster's settings loads its next list metadata first and keeps its saved filters and column preferences", async () => {
       await page.evaluate((hash) => {
         location.hash = hash;
-      }, `/settings/clusters/${CTX}`);
+      }, `/settings/clusters/${server.ctx}`);
       await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
       // config.json keeps cluster settings by context id: the file written
       // above in the old format (by name) was moved to the id and backed up.
@@ -1932,7 +1961,7 @@ async function clusterLoadingSettingChecks(browser) {
         try {
           const file = JSON.parse(readFileSync(configFile, "utf8"));
           const id = file.knownContexts?.find((k) => k.name === CTX)?.id;
-          const c = id && file.clusters?.[id];
+          const c = id === server.ctx && file.clusters?.[id];
           return c?.realtime?.loading?.metadataFirst === true && c;
         } catch {
           return false;
@@ -1952,6 +1981,132 @@ async function clusterLoadingSettingChecks(browser) {
     });
   } finally {
     await page.context().close();
+    await server.stop();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Context identity (docs/KUBECONFIG_IDENTITY.md): twin_kubeconfig=true lists
+// a second kubeconfig, work.yaml in the state directory, that defines CTX
+// again and SECOND, all on the same fake API server. Two list entries named
+// CTX, with their own ids, are what matters.
+
+async function identityChecks(browser) {
+  const state = join(root, "state-identity");
+  const server = await startServer({spec: "pods=60,churn=0,twin_kubeconfig=true", state});
+  const twins = server.contexts.filter((c) => c.name === CTX);
+  const second = server.contexts.find((c) => c.name === SECOND);
+  const [a, b] = twins;
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const page = await context.newPage();
+  currentPage = page;
+  page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+  const go = (hash) => page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+  const hashIs = (want) => until(`location #${want}`, () => page.evaluate((w) => location.hash === `#${w}`, want));
+  try {
+    await page.goto(`http://${server.addr}/#/`);
+
+    await check("two kubeconfig files that define the same context name list both, told apart by their file, never by id", async () => {
+      assert(twins.length === 2 && a.id !== b.id && second, `want two ${CTX} contexts with their own ids and ${SECOND}: ${JSON.stringify(server.contexts)}`);
+      assert(a.displayName !== b.displayName && [a, b].every((c) => c.displayName.startsWith(`${CTX} · `)), `display names ${a.displayName} and ${b.displayName}`);
+      for (const c of [a, b, second]) {
+        const text = await until(`the row of ${c.displayName}`, () => page.locator(`[data-context-id="${c.id}"]`).innerText());
+        assert(text.trim() === c.displayName, `the row of ${c.id} says ${text}`);
+      }
+      const body = await page.locator("body").innerText();
+      const shown = [a, b, second].find((c) => body.includes(c.id));
+      assert(!shown, `the cluster list shows the id ${shown?.id}`);
+    });
+
+    await check("each of two same-named contexts opens its own URL, and the header names the one picked", async () => {
+      for (const c of [b, a]) {
+        await go("/");
+        await page.locator(`[data-context-id="${c.id}"]`).click();
+        await hashIs(`/c/${c.id}`);
+        const header = page.locator("[data-active-context]");
+        await until(`the header on ${c.displayName}`, async () => (await header.getAttribute("data-active-context")) === c.id && (await header.innerText()).trim() === c.displayName);
+      }
+      pageContext.set(page, b.id);
+      await openPods(page);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await waitTotal(page, 60, 60_000);
+      await hashIs(`/c/${b.id}/${PODS}`);
+      assert((await page.locator("[data-active-context]").getAttribute("data-active-context")) === b.id, "the header left the context picked");
+    });
+
+    await check("a favourite namespace and read-only set on one of two same-named contexts stay off the other", async () => {
+      const configFile = join(state, "config", "klados", "config.json");
+      await go(`/settings/clusters/${a.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${a.displayName}`}).waitFor({timeout: 20_000});
+      await page.getByPlaceholder("Namespace name").fill("ns-007");
+      await page.getByRole("button", {name: "Add", exact: true}).click();
+      await page.getByLabel("Override global default").first().check();
+      await page.getByLabel("Enable read-only mode for this cluster").check();
+      const file = await until("the settings of the first in config.json", () => {
+        const f = JSON.parse(readFileSync(configFile, "utf8"));
+        const c = f.clusters?.[a.id];
+        return c?.readOnly === true && c.favoriteNamespaces?.includes("ns-007") && f;
+      }, 10_000);
+      assert(file.clusters?.[b.id] === undefined && file.clusters?.[CTX] === undefined, `settings stored elsewhere too: ${JSON.stringify(Object.keys(file.clusters))}`);
+      await go(`/settings/clusters/${b.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${b.displayName}`}).waitFor({timeout: 20_000});
+      await page.getByText("No favorite namespaces configured.").waitFor({timeout: 10_000});
+      assert((await page.getByLabel("Enable read-only mode for this cluster").count()) === 0, "the second shows a read-only override");
+      await go(`/settings/clusters/${a.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${a.displayName}`}).waitFor({timeout: 20_000});
+      await page.locator("span", {hasText: /^ns-007\s*×$/}).waitFor({timeout: 10_000});
+      assert(await page.getByLabel("Enable read-only mode for this cluster").isChecked(), "the first lost its read-only mode");
+    });
+
+    await check("an old name URL redirects to the id when one listed context has that name", async () => {
+      await go(`/c/${SECOND}/${PODS}`);
+      await hashIs(`/c/${second.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await go(`/settings/clusters/${SECOND}`);
+      await hashIs(`/settings/clusters/${second.id}`);
+    });
+
+    await check("an old name URL that two contexts share offers both and opens neither until one is picked", async () => {
+      await go(`/c/${CTX}/${PODS}`);
+      const gate = page.locator('[data-context-gate="ambiguous"]');
+      await gate.waitFor({timeout: 20_000});
+      await sleep(1500);
+      assert((await page.evaluate(() => location.hash)) === `#/c/${CTX}/${PODS}`, "the URL changed by itself");
+      assert((await page.locator(ENGINE).count()) === 0, "a list opened without a pick");
+      for (const c of [a, b]) {
+        assert((await gate.locator("button", {hasText: c.displayName}).count()) === 1, `no choice for ${c.displayName}`);
+      }
+      await gate.locator("button", {hasText: b.displayName}).click();
+      await hashIs(`/c/${b.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+    });
+
+    await check("a context whose kubeconfig file drops it while its list is open says it is not listed", async () => {
+      pageContext.set(page, second.id);
+      await openPods(page);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      const work = join(state, "work.yaml");
+      const tmp = `${work}.tmp`;
+      writeFileSync(tmp, JSON.stringify({
+        apiVersion: "v1",
+        kind: "Config",
+        clusters: [{name: CTX, cluster: {server: server.api}}],
+        users: [{name: CTX, user: {}}],
+        contexts: [{name: CTX, context: {cluster: CTX, user: CTX, namespace: "ns-000"}}],
+        "current-context": CTX,
+      }));
+      renameSync(tmp, work);
+      await page.locator('[data-context-gate="unknown"]').waitFor({timeout: 30_000});
+      assert((await page.locator(ENGINE).count()) === 0, "the list is still open");
+      await page.getByRole("button", {name: "Go to the cluster list"}).click();
+      await hashIs("/clusters");
+      await until("the twins still listed, the dropped context gone", async () =>
+        (await page.locator(`[data-context-id="${second.id}"]`).count()) === 0 && (await page.locator(`[data-context-id="${a.id}"]`).count()) === 1 && (await page.locator(`[data-context-id="${b.id}"]`).count()) === 1);
+    });
+  } finally {
+    await context.close();
     await server.stop();
   }
 }
