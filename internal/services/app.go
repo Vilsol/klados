@@ -147,9 +147,7 @@ func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
 		slox.Warn(a.ctx, "failed to activate cluster on startup", "id", id, "error", err)
 	}
 	if a.volumeBrowserSvc != nil {
-		// Transitional: the volume browser still keys by the name-keyed
-		// frontend's key.
-		a.volumeBrowserSvc.OnClusterConnected(a.clusterMgr.ContextKey(id))
+		a.volumeBrowserSvc.OnClusterConnected(id)
 	}
 }
 
@@ -288,7 +286,7 @@ func (a *AppService) SetLastActiveContext(name string) error {
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {
 	conn, err := a.clusterMgr.GetConnection(connCtx)
 	if err != nil {
-		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", connCtx)
+		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", a.clusterMgr.NameOf(connCtx))
 	}
 	return cluster.CheckHealth(ctx, conn), nil
 }

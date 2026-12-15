@@ -68,8 +68,14 @@ func sessionKey(contextName, nodeName string) string {
 	return contextName + ":" + nodeName
 }
 
-func (s *DrainService) emit(name string, data any) {
-	s.appService.Emit(name, data)
+// emit publishes drain:{ctx}{suffix} under the context's id and, while the
+// frontend keys contexts by name, its transitional key.
+func (s *DrainService) emit(contextName, suffix string, data any) {
+	s.appService.emitContext(contextName, "drain:", suffix, data)
+}
+
+func (s *DrainService) updated(contextName string) {
+	s.emit(contextName, ":updated", nil)
 }
 
 func (s *DrainService) StartDrain(contextName, nodeName string) error {
@@ -88,34 +94,34 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 	s.mu.Unlock()
 
 	s.changed(contextName, nodeName)
-	s.emit(fmt.Sprintf("drain:%s:updated", contextName), nil)
+	s.updated(contextName)
 
 	go func() {
-		eventName := fmt.Sprintf("drain:%s:%s", contextName, nodeName)
+		emit := func(data map[string]string) { s.emit(contextName, ":"+nodeName, data) }
 		defer func() {
 			s.mu.Lock()
 			delete(s.sessions, key)
 			s.mu.Unlock()
 			s.changed(contextName, nodeName)
-			s.emit(fmt.Sprintf("drain:%s:updated", contextName), nil)
+			s.updated(contextName)
 		}()
 
 		conn, err := s.appService.ClusterManager().GetConnection(contextName)
 		if err != nil {
-			s.emit(eventName, map[string]string{"type": "error", "message": err.Error()})
-			s.emit(eventName, map[string]string{"type": "complete"})
+			emit(map[string]string{"type": "error", "message": err.Error()})
+			emit(map[string]string{"type": "complete"})
 			return
 		}
 
 		node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
 		if err != nil {
-			s.emit(eventName, map[string]string{"type": "error", "message": err.Error()})
-			s.emit(eventName, map[string]string{"type": "complete"})
+			emit(map[string]string{"type": "error", "message": err.Error()})
+			emit(map[string]string{"type": "complete"})
 			return
 		}
 
 		writer := &drainWriter{emit: func(msg string) {
-			s.emit(eventName, map[string]string{"type": "log", "message": msg})
+			emit(map[string]string{"type": "log", "message": msg})
 		}}
 
 		helper := &drain.Helper{
@@ -131,23 +137,23 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 
 		if err := drain.RunCordonOrUncordon(helper, node, true); err != nil {
 			if ctx.Err() != nil {
-				s.emit(eventName, map[string]string{"type": "cancelled"})
+				emit(map[string]string{"type": "cancelled"})
 				return
 			}
-			s.emit(eventName, map[string]string{"type": "error", "message": err.Error()})
-			s.emit(eventName, map[string]string{"type": "complete"})
+			emit(map[string]string{"type": "error", "message": err.Error()})
+			emit(map[string]string{"type": "complete"})
 			return
 		}
 
 		if err := drain.RunNodeDrain(helper, nodeName); err != nil {
 			if ctx.Err() != nil {
-				s.emit(eventName, map[string]string{"type": "cancelled"})
+				emit(map[string]string{"type": "cancelled"})
 				return
 			}
-			s.emit(eventName, map[string]string{"type": "error", "message": err.Error()})
+			emit(map[string]string{"type": "error", "message": err.Error()})
 		}
 
-		s.emit(eventName, map[string]string{"type": "complete"})
+		emit(map[string]string{"type": "complete"})
 	}()
 
 	return nil

@@ -87,7 +87,7 @@ func (c *ClusterService) Connect(contextName string) error {
 	})
 
 	if ps := c.appService.PluginService(); ps != nil {
-		ps.EmitClusterEvent("cluster:connected", clusterEventPayload(contextName))
+		ps.EmitClusterEvent("cluster:connected", c.eventPayload(contextName, nil))
 	}
 
 	if c.volumeBrowserSvc != nil {
@@ -120,7 +120,7 @@ func (c *ClusterService) Disconnect(contextName string) error {
 	}
 
 	if ps := c.appService.PluginService(); ps != nil {
-		ps.EmitClusterEvent("cluster:disconnected", clusterEventPayload(contextName))
+		ps.EmitClusterEvent("cluster:disconnected", c.eventPayload(contextName, nil))
 	}
 	return nil
 }
@@ -130,7 +130,7 @@ func (c *ClusterService) Activate(contextName string) error {
 		return err
 	}
 	if ps := c.appService.PluginService(); ps != nil {
-		ps.EmitClusterEvent("cluster:activated", clusterEventPayload(contextName))
+		ps.EmitClusterEvent("cluster:activated", c.eventPayload(contextName, nil))
 	}
 	return nil
 }
@@ -138,7 +138,7 @@ func (c *ClusterService) Activate(contextName string) error {
 func (c *ClusterService) Deactivate(contextName string) error {
 	c.manager().Deactivate(contextName)
 	if ps := c.appService.PluginService(); ps != nil {
-		ps.EmitClusterEvent("cluster:deactivated", clusterEventPayload(contextName))
+		ps.EmitClusterEvent("cluster:deactivated", c.eventPayload(contextName, nil))
 	}
 	return nil
 }
@@ -161,8 +161,7 @@ func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
 	}
 
 	if ps := c.appService.PluginService(); ps != nil {
-		payload, _ := json.Marshal(map[string]string{"context": contextName, "namespace": namespace})
-		ps.EmitClusterEvent("namespace:changed", payload)
+		ps.EmitClusterEvent("namespace:changed", c.eventPayload(contextName, map[string]string{"namespace": namespace}))
 	}
 	return nil
 }
@@ -544,9 +543,8 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 		if _, err := c.manager().GetConnection(string(id)); err != nil {
 			continue
 		}
-		key := c.manager().ContextKey(string(id))
-		if err := c.Disconnect(key); err != nil {
-			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "context", key, "error", err)
+		if err := c.Disconnect(string(id)); err != nil {
+			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "id", id, "error", err)
 		}
 	}
 	c.manager().ChangeHeldState(func() {
@@ -608,18 +606,12 @@ type ClusterInfo struct {
 func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	info := ClusterInfo{MetricsServer: CapabilityUnknown}
 
-	var found *cluster.KubeContext
-	for _, kc := range c.manager().ListContexts() {
-		if kc.Name == ctxName {
-			kcCopy := kc
-			found = &kcCopy
-			break
-		}
-	}
-	if found == nil {
+	id, _ := c.manager().Resolve(ctxName)
+	found, ok := c.manager().LookupContext(id)
+	if !ok {
 		return info, fmt.Errorf("context not found: %s", ctxName)
 	}
-	info.Context = *found
+	info.Context = found
 
 	info.ServerURL = c.manager().ServerURL(ctxName)
 
@@ -647,8 +639,15 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	return info, nil
 }
 
-func clusterEventPayload(contextName string) []byte {
-	b, _ := json.Marshal(map[string]string{"context": contextName})
+// eventPayload is a plugin cluster event's payload: the context's id, its
+// kubeconfig name, and extra.
+func (c *ClusterService) eventPayload(ref string, extra map[string]string) []byte {
+	m := map[string]string{"context": ref, "contextName": c.manager().NameOf(ref)}
+	if id, ok := c.manager().Resolve(ref); ok {
+		m["context"] = string(id)
+	}
+	maps.Copy(m, extra)
+	b, _ := json.Marshal(m)
 	return b
 }
 

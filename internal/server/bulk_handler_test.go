@@ -27,7 +27,7 @@ func bulkMux(t *testing.T, readOnly bool, connErr error, objs ...runtime.Object)
 	dyn := dynfake.NewSimpleDynamicClient(runtime.NewScheme(), objs...)
 	bulk := services.NewBulk(testLogCtx, func(string) (dynamic.Interface, error) { return dyn, connErr }, func(string) bool { return readOnly })
 	mux := http.NewServeMux()
-	mux.Handle("POST /bulk/{op}", NewBulkHandler(bulk))
+	mux.Handle("POST /bulk/{op}", NewBulkHandler(bulk, nil))
 	return mux, dyn
 }
 

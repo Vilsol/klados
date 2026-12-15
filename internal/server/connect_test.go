@@ -31,6 +31,7 @@ type rpcClients struct {
 	config        kladosv1connect.ConfigServiceClient
 	drain         kladosv1connect.DrainServiceClient
 	events        kladosv1connect.EventServiceClient
+	exec          kladosv1connect.ExecServiceClient
 	helm          kladosv1connect.HelmServiceClient
 	log           kladosv1connect.LogServiceClient
 	metrics       kladosv1connect.MetricsServiceClient
@@ -49,6 +50,7 @@ func newRPCClients(c *connect.Client) rpcClients {
 		config:        kladosv1connect.NewConfigServiceClient(c),
 		drain:         kladosv1connect.NewDrainServiceClient(c),
 		events:        kladosv1connect.NewEventServiceClient(c),
+		exec:          kladosv1connect.NewExecServiceClient(c),
 		helm:          kladosv1connect.NewHelmServiceClient(c),
 		log:           kladosv1connect.NewLogServiceClient(c),
 		metrics:       kladosv1connect.NewMetricsServiceClient(c),
@@ -129,6 +131,9 @@ func forEachTransport(t *testing.T, srv *Server, fn func(t *testing.T, c rpcClie
 
 func TestConnectUnaryPerHandler(t *testing.T) {
 	ctx := context.Background()
+	// A loaded context that is not connected: every cluster-bound call
+	// answers without a network.
+	writeKubeconfigs(t, []string{"c1"}, "https://c1.invalid:6443")
 	jsonResult := func(want string) func(t *testing.T, res proto.Message) {
 		return func(t *testing.T, res proto.Message) {
 			testza.AssertEqual(t, want, string(res.(*kladosv1.JsonResponse).GetResultJson()))
@@ -146,14 +151,16 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 		}},
 		{"cluster", func(c rpcClients) (proto.Message, error) {
 			return c.cluster.ListContexts(ctx, &kladosv1.EmptyRequest{})
-		}, jsonResult("[]")},
+		}, func(t *testing.T, res proto.Message) {
+			testza.AssertContains(t, string(res.(*kladosv1.JsonResponse).GetResultJson()), `"name":"c1"`)
+		}},
 		{"config", func(c rpcClients) (proto.Message, error) {
 			return c.config.GetTheme(ctx, &kladosv1.EmptyRequest{})
 		}, func(t *testing.T, res proto.Message) {
 			testza.AssertEqual(t, "system", res.(*kladosv1.ConfigStringResponse).GetValue())
 		}},
 		{"drain", func(c rpcClients) (proto.Message, error) {
-			return c.drain.IsActive(ctx, &kladosv1.DrainNodeRequest{Context: "nope", NodeName: "n"})
+			return c.drain.IsActive(ctx, &kladosv1.DrainNodeRequest{Context: "c1", NodeName: "n"})
 		}, func(t *testing.T, res proto.Message) {
 			testza.AssertFalse(t, res.(*kladosv1.DrainIsActiveResponse).GetActive())
 		}},
@@ -161,19 +168,19 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 			return c.events.Publish(ctx, &kladosv1.PublishRequest{Event: &kladosv1.Event{Name: "probe:unary"}})
 		}, func(*testing.T, proto.Message) {}},
 		{"helm", func(c rpcClients) (proto.Message, error) {
-			return c.helm.GetReleasePermissions(ctx, &kladosv1.HelmReleaseRequest{Context: "nope"})
+			return c.helm.GetReleasePermissions(ctx, &kladosv1.HelmReleaseRequest{Context: "c1"})
 		}, jsonResult(`{"canRollback":false,"canUninstall":false,"canTest":false,"canForceDelete":false}`)},
 		{"metrics", func(c rpcClients) (proto.Message, error) {
-			return c.metrics.GetCapabilities(ctx, &kladosv1.ContextRequest{Context: "nope"})
+			return c.metrics.GetCapabilities(ctx, &kladosv1.ContextRequest{Context: "c1"})
 		}, jsonResult(`{"hasMetricsServer":false,"hasPrometheus":false,"hasKsm":false}`)},
 		{"plugin", func(c rpcClients) (proto.Message, error) {
 			return c.plugin.ListPlugins(ctx, &kladosv1.EmptyRequest{})
 		}, jsonResult("[]")},
 		{"portforward", func(c rpcClients) (proto.Message, error) {
-			return c.portForward.ListForwards(ctx, &kladosv1.ContextRequest{Context: "nope"})
+			return c.portForward.ListForwards(ctx, &kladosv1.ContextRequest{Context: "c1"})
 		}, jsonResult("[]")},
 		{"resource", func(c rpcClients) (proto.Message, error) {
-			return c.resource.GetAllTemplateGVRs(ctx, &kladosv1.ContextRequest{Context: "nope"})
+			return c.resource.GetAllTemplateGVRs(ctx, &kladosv1.ContextRequest{Context: "c1"})
 		}, func(t *testing.T, res proto.Message) {
 			testza.AssertTrue(t, slices.Contains(res.(*kladosv1.StringListResponse).GetValues(), "apps.v1.deployments"))
 		}},
@@ -181,7 +188,7 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 			return c.log.StopLogStream(ctx, &kladosv1.StopLogStreamRequest{StreamId: "missing"})
 		}, func(*testing.T, proto.Message) {}},
 		{"volumebrowser", func(c rpcClients) (proto.Message, error) {
-			return c.volumeBrowser.ListManaged(ctx, &kladosv1.ContextRequest{Context: "nope"})
+			return c.volumeBrowser.ListManaged(ctx, &kladosv1.ContextRequest{Context: "c1"})
 		}, jsonResult("[]")},
 	}
 
@@ -204,28 +211,33 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 	var badJSON any
 	jsonErr := json.Unmarshal([]byte("not json"), &badJSON).Error()
 
+	writeKubeconfigs(t, []string{"c1"}, "https://c1.invalid:6443")
 	cases := []struct {
 		name    string
 		call    func(c rpcClients) error
 		code    connect.Code
 		message string
 	}{
-		{"service error", func(c rpcClients) error {
+		{"unknown context", func(c rpcClients) error {
 			_, err := c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: "nope"})
 			return err
-		}, connect.CodeUnknown, `context "nope" not found`},
+		}, connect.CodeNotFound, `context "nope" is not loaded`},
+		{"service error", func(c rpcClients) error {
+			_, err := c.cluster.Activate(ctx, &kladosv1.ContextRequest{Context: "c1"})
+			return err
+		}, connect.CodeUnknown, `not connected to "c1"`},
 		{"service error via emptyResponse", func(c rpcClients) error {
 			_, err := c.config.SetTheme(ctx, &kladosv1.ConfigSetThemeRequest{Theme: "plaid"})
 			return err
 		}, connect.CodeUnknown, `invalid theme: "plaid"`},
 		{"wrapped service error", func(c rpcClients) error {
-			_, err := c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "nope"})
+			_, err := c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "c1"})
 			return err
-		}, connect.CodeUnknown, `helm history: not connected to "nope"`},
+		}, connect.CodeUnknown, `helm history: not connected to "c1"`},
 		{"schema", func(c rpcClients) error {
-			_, err := c.schema.GetSchema(ctx, &kladosv1.SchemaGetSchemaRequest{Context: "nope"})
+			_, err := c.schema.GetSchema(ctx, &kladosv1.SchemaGetSchemaRequest{Context: "c1"})
 			return err
-		}, connect.CodeUnknown, `not connected to "nope"`},
+		}, connect.CodeUnknown, `not connected to "c1"`},
 		{"invalid json payload", func(c rpcClients) error {
 			_, err := c.app.SaveUIState(ctx, &kladosv1.SaveUIStateRequest{OpenTabsJson: []byte("not json")})
 			return err

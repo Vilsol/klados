@@ -510,7 +510,39 @@ func TestContextID_EventsUnderIDAndName(t *testing.T) {
 		}
 	}
 	testza.AssertEqual(t, 2, n, "the name topic carries only the context the name resolves to (connecting, connected)")
-	testza.AssertEqual(t, []string{"shared", string(fromB)}, hooked)
+	testza.AssertEqual(t, []string{string(fromA), string(fromB)}, hooked, "hooks receive ids")
+}
+
+// A per-context event a service publishes goes out like the Manager's own:
+// under the id, and under the name only for the context the name resolves
+// to. Errors a user reads name the context, not its id.
+func TestContextID_TopicKeysAndNames(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	t.Setenv("KUBECONFIG", "")
+	testza.AssertNoError(t, os.Unsetenv("KUBECONFIG"))
+	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a, b}))
+	var fromA, fromB ContextID
+	for _, kc := range contextsNamed(m, "shared") {
+		if kc.SourcePath == a {
+			fromA = kc.ID
+		} else {
+			fromB = kc.ID
+		}
+	}
+
+	testza.AssertEqual(t, []string{string(fromA), "shared"}, m.TopicKeys("shared"))
+	testza.AssertEqual(t, []string{string(fromA), "shared"}, m.TopicKeys(string(fromA)))
+	testza.AssertEqual(t, []string{string(fromB)}, m.TopicKeys(string(fromB)))
+	testza.AssertEqual(t, []string{"gone"}, m.TopicKeys("gone"))
+
+	testza.AssertEqual(t, "shared", m.NameOf(string(fromB)))
+	testza.AssertEqual(t, "gone", m.NameOf("gone"))
+	_, err := m.GetConnection(string(fromB))
+	testza.AssertEqual(t, `not connected to "shared"`, err.Error())
+	testza.AssertEqual(t, `not connected to "shared"`, m.Activate(context.Background(), string(fromA)).Error())
 }
 
 func TestAssignContextIDs_HashCollision(t *testing.T) {
@@ -906,9 +938,10 @@ contexts:
 	}
 	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
 	testza.AssertNoError(t, m.Connect(context.Background(), "other"))
+	otherID, _ := m.Resolve("other")
 	var reached []ContextID
-	m.OnDisconnect(func(key string) {
-		if key == "other" {
+	m.OnDisconnect(func(id string) {
+		if id == string(otherID) {
 			if conn, err := m.GetConnection("shared"); err == nil {
 				reached = append(reached, conn.ID)
 			}
@@ -935,8 +968,8 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 			fromB = kc.ID
 		}
 	}
-	var keys []string
-	m.OnConnect(func(key string) { keys = append(keys, key) })
+	var ids []string
+	m.OnConnect(func(id string) { ids = append(ids, id) })
 	reloaded := false
 	m.afterDial = func() {
 		if !reloaded {
@@ -947,7 +980,7 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 	}
 
 	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
-	testza.AssertEqual(t, []string{"shared"}, keys)
+	testza.AssertEqual(t, []string{string(fromB)}, ids)
 	conn, err := m.GetConnection("shared")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, fromB, conn.ID)

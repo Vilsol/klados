@@ -199,7 +199,11 @@ func (s *Server) registerConnect(mux *http.ServeMux) {
 }
 
 func (s *Server) connectServer() *connect.Server {
-	server := connect.NewServer()
+	var interceptors []connect.ServerInterceptor
+	if s.deps.App != nil {
+		interceptors = append(interceptors, contextInterceptor(s.deps.App))
+	}
+	server := connect.NewServer(interceptors...)
 	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
 	kladosv1connect.RegisterAppServiceHandler(server, NewAppHandler(s.deps.App, s.opts.Capabilities, s.opts.Desktop))
 	kladosv1connect.RegisterWindowServiceHandler(server, NewWindowHandler(s.opts.Desktop))
@@ -210,7 +214,7 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterLogServiceHandler(server, NewLogHandler(s.deps.Log))
 	kladosv1connect.RegisterExecServiceHandler(server, NewExecHandler(s.deps.Exec))
 	kladosv1connect.RegisterPortForwardServiceHandler(server, NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding))
-	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser))
+	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser, s.contextIDs()))
 	kladosv1connect.RegisterDrainServiceHandler(server, NewDrainHandler(s.deps.Drain))
 	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
 	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))
@@ -219,11 +223,20 @@ func (s *Server) connectServer() *connect.Server {
 	if s.deps.Realtime != nil {
 		backend = s.deps.Realtime.Backend(backend.Topics)
 		if s.deps.Plugin != nil {
-			backend.ObjectStreams = pluginStreams{s.deps.Plugin}
+			backend.ObjectStreams = pluginStreams{svc: s.deps.Plugin, contextID: s.deps.Realtime.contextID}
 		}
 	}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, backend, session.DefaultConfig()))
 	return server
+}
+
+// contextIDs resolves context references for the paths that carry one
+// outside a request's context field.
+func (s *Server) contextIDs() contextIDs {
+	if s.deps.App == nil {
+		return nil
+	}
+	return s.deps.App.ContextID
 }
 
 func (s *Server) registerStreams(mux *http.ServeMux) {
@@ -265,12 +278,12 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 
 	var views realtime.Views
 	if s.deps.Realtime != nil {
-		views = s.deps.Realtime.Views
+		views = s.deps.Realtime.ContextViews()
 	}
 	export := NewViewExport(s.ctx, views, s.opts.Desktop)
 	mux.HandleFunc("GET /download/view", export.Download)
 	mux.HandleFunc("POST /save/view", export.Save)
-	mux.Handle("POST /bulk/{op}", NewBulkHandler(services.NewBulkForApp(s.deps.App)))
+	mux.Handle("POST /bulk/{op}", NewBulkHandler(services.NewBulkForApp(s.deps.App), s.contextIDs()))
 
 	mux.HandleFunc("GET /ws/exec/{sessionID}", func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)

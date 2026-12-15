@@ -346,8 +346,8 @@ func (m *Manager) isInClusterLocked(id ContextID) bool {
 }
 
 // contextKey is the transitional string name-keyed callers know a context
-// by: its name while the name resolves to it, else its id. Hooks and the
-// name-keyed event topics carry it. The last identity task makes it the id.
+// by: its name while the name resolves to it, else its id. The name-keyed
+// event topic aliases carry it. The last identity task makes it the id.
 func (m *Manager) contextKeyLocked(id ContextID) string {
 	if e := m.byID[id]; e != nil && m.byName[e.name] == e {
 		return e.name
@@ -446,10 +446,9 @@ func (m *Manager) SetRateLimits(qps float32, burst int) {
 }
 
 // OnInfoChange registers fn to run after a context's discovery result or
-// permissions change, and after it disconnects. fn receives the context's
-// transitional key (contextKey).
-func (m *Manager) OnInfoChange(fn func(contextKey string)) {
-	m.addHook(&m.onInfoChange, keyHook(fn))
+// permissions change, and after it disconnects. fn receives the context's id.
+func (m *Manager) OnInfoChange(fn func(id string)) {
+	m.addHook(&m.onInfoChange, idHook(fn))
 }
 
 func (m *Manager) infoChanged(id ContextID, key string) {
@@ -459,8 +458,8 @@ func (m *Manager) infoChanged(id ContextID, key string) {
 	m.runHooks(hooks, id, key)
 }
 
-func keyHook(fn func(string)) contextHook {
-	return func(_ ContextID, key string) { fn(key) }
+func idHook(fn func(string)) contextHook {
+	return func(id ContextID, _ string) { fn(string(id)) }
 }
 
 func (m *Manager) addHook(hooks *[]contextHook, fn contextHook) {
@@ -476,21 +475,21 @@ type connectCall struct {
 
 // OnConnect registers fn to run synchronously after Connect creates a new
 // connection. It does not run when Connect finds the context already connected.
-// Like every public hook, fn receives the transitional key (contextKey).
-func (m *Manager) OnConnect(fn func(contextKey string)) {
-	m.addHook(&m.onConnect, keyHook(fn))
+// Like every public hook, fn receives the context's id.
+func (m *Manager) OnConnect(fn func(id string)) {
+	m.addHook(&m.onConnect, idHook(fn))
 }
 
 // OnDisconnect registers fn to run synchronously whenever a context is
 // disconnected (explicit disconnect, re-import replacement).
-func (m *Manager) OnDisconnect(fn func(contextKey string)) {
-	m.addHook(&m.onDisconnect, keyHook(fn))
+func (m *Manager) OnDisconnect(fn func(id string)) {
+	m.addHook(&m.onDisconnect, idHook(fn))
 }
 
 // OnRecovery registers fn to run whenever a connection transitions from error
 // back to connected.
-func (m *Manager) OnRecovery(fn func(contextKey string)) {
-	m.addHook(&m.onRecovery, keyHook(fn))
+func (m *Manager) OnRecovery(fn func(id string)) {
+	m.addHook(&m.onRecovery, idHook(fn))
 }
 
 func (m *Manager) runHooks(hooks []contextHook, id ContextID, key string) {
@@ -944,8 +943,9 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
 	if !ok {
+		name := m.nameOfLocked(contextRef)
 		m.mu.Unlock()
-		return fmt.Errorf("not connected to %q", contextRef)
+		return fmt.Errorf("not connected to %q", name)
 	}
 	if conn.activated {
 		m.mu.Unlock()
@@ -1170,7 +1170,7 @@ func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 		if e := m.byID[id]; e != nil && e.invalid != "" {
 			return nil, e.unusable()
 		}
-		return nil, fmt.Errorf("not connected to %q", contextRef)
+		return nil, fmt.Errorf("not connected to %q", m.nameOfLocked(contextRef))
 	}
 	return conn, nil
 }
@@ -1526,6 +1526,34 @@ func (m *Manager) emitTopic(id ContextID, key, topic string, payload any) {
 	if key != "" && key != string(id) {
 		m.emitEvent(fmt.Sprintf(topic, key), payload)
 	}
+}
+
+// TopicKeys are the strings a per-context event about the context ref
+// resolves to goes out under, as the Manager's own (emitTopic): its id and,
+// while it differs, its transitional key. ref itself for an unknown context.
+func (m *Manager) TopicKeys(ref string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	id := m.resolveLocked(ref)
+	if key := m.contextKeyLocked(id); key != string(id) {
+		return []string{string(id), key}
+	}
+	return []string{string(id)}
+}
+
+// NameOf is the kubeconfig name of the context ref resolves to, for messages
+// a user reads; ref itself when no loaded context has it.
+func (m *Manager) NameOf(ref string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.nameOfLocked(ref)
+}
+
+func (m *Manager) nameOfLocked(ref string) string {
+	if e := m.byID[m.resolveLocked(ref)]; e != nil {
+		return e.name
+	}
+	return ref
 }
 
 func (m *Manager) startHealthPoller(ctx context.Context, conn *Connection) {
