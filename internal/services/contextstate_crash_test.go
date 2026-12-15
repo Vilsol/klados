@@ -140,6 +140,40 @@ func TestCrash_NameKeyedStateWithoutAList(t *testing.T) {
 	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
 }
 
+// The same with the name in config.json alone (the state a crash of the F1
+// build left, review G1): it is held while a failed file comes before the
+// name's context, and moves to that context once nothing does; the guard
+// applies throughout.
+func TestCrash_NameKeyedStateInTheConfigAlone(t *testing.T) {
+	for _, blocked := range []bool{true, false} {
+		t.Run(fmt.Sprint("blocked: ", blocked), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+			b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+			paths := `"` + b + `"`
+			if blocked {
+				paths = `"` + filepath.Join(dir, "missing.yaml") + `",` + paths
+			}
+			writeStateFiles(t, `{"schemaVersion":1,"kubeconfigPaths":[`+paths+`],"clusters":{"prod":{"readOnly":true}}}`, `{"schemaVersion":1}`)
+			app, _ := startApp(t)
+			id := idFrom(t, app.clusterMgr, "prod", b)
+			cs := NewConfigService(app.ctx, app.config)
+			cs.SetAppService(app)
+			testza.AssertTrue(t, cs.GetResolvedPrefs(id).ReadOnly, "the guard")
+			snap, err := cs.GetConfig()
+			testza.AssertNoError(t, err)
+			if blocked {
+				testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+				testza.AssertTrue(t, *snap.Clusters["prod"].ReadOnly, "what the frontend shows")
+				return
+			}
+			testza.AssertLen(t, app.config.HeldNames(), 0)
+			testza.AssertNil(t, snap.Clusters["prod"])
+			testza.AssertTrue(t, *snap.Clusters[id].ReadOnly, "moved to the context")
+		})
+	}
+}
+
 // config.json that cannot be written at the first start, beside a writable
 // session.json: the session waits for the config, and nothing is stranded
 // (review F2).

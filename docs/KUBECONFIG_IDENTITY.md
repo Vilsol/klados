@@ -514,10 +514,14 @@ defines).
   remembered) nor a held name (`config.ContextKeys`, `session.ContextKeys`:
   the per-context maps, `connectedClusters`, `lastActiveContext`; not the
   free-text startup cluster or the frontend's tabs; a key of an id's form
-  counts as an id) is added to the held list, and the normal rule then holds or releases it. An interrupted first
-  start, a failed write, or a `config.json` restored from `.bak` or replaced
-  by an older copy can leave such state; it is never ignored, so the guards
-  and the settings page always read the same entry.
+  counts as an id) is added to the held list, and the normal rule then
+  holds or releases it. An interrupted first start, a failed write, or a
+  `config.json` restored from `.bak` or replaced by an older copy can leave
+  such state; it is never ignored, so the guards and the settings page
+  always read the same entry. Tested with the name in both files
+  (`TestCrash_NameKeyedStateWithoutAList`) and in `config.json` alone
+  (`TestCrash_NameKeyedStateInTheConfigAlone`, review G1, which kills
+  mutant R04: reconciling the session's keys only).
 - The session never runs ahead of the list: `session.json` migrates only
   once `config.json` has durably recorded the migration (`Config.Writable`;
   else it stays at version 0 and migrates at a later start), and a release
