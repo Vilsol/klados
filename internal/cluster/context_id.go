@@ -26,6 +26,22 @@ func deriveContextID(source, name string, hexLen int) ContextID {
 	return ContextID("k" + hex.EncodeToString(sum[:])[:min(hexLen, 2*sha256.Size)])
 }
 
+// LooksLikeID reports whether s has the form of a derived context id: "k"
+// and 10, 16, ... or 64 lowercase hex digits. Stored state under such a key
+// is an id's, never a context name's, even when no context has the id now.
+func LooksLikeID(s string) bool {
+	n := len(s) - 1
+	if n < 10 || n > 2*sha256.Size || (n-10)%6 != 0 || s[0] != 'k' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // canonicalSource is the path a context id is derived from: the kubeconfig
 // path made absolute against the working directory, cleaned, with symlinks
 // resolved. For a file that does not exist, the symlinks of its directory are

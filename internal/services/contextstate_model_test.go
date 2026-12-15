@@ -17,6 +17,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/portforward"
 	"github.com/Vilsol/klados/internal/session"
@@ -500,9 +501,9 @@ func (m *model) checkIDs() {
 func (m *model) trace() string { return strings.Join(m.log, " | ") }
 
 // isStateKey is what the services take for a context id: a loaded or
-// remembered context's.
+// remembered context's, or any key of an id's form.
 func (m *model) isStateKey(k string) bool {
-	return slices.ContainsFunc(m.known, func(e mKnown) bool { return e.id == k })
+	return cluster.LooksLikeID(k) || slices.ContainsFunc(m.known, func(e mKnown) bool { return e.id == k })
 }
 
 // start is a start of the real services over the files, in step with the
@@ -549,6 +550,10 @@ func (m *model) migrate(stored map[string]mEntry) {
 			}
 			fd := m.firstDefiner(k)
 			switch {
+			case fd == "" && cluster.LooksLikeID(k):
+				// An id no context has now (an older build dropped the
+				// memory): it stays (review D1).
+				set(m.byKey, k, field, v)
 			case fd == "":
 				set(m.legacy, k, field, v)
 				m.mark(k, field, diffLegacy)
@@ -568,6 +573,7 @@ func (m *model) migrate(stored map[string]mEntry) {
 	}
 	if s := m.startup; s != "" && !loadedID[s] {
 		switch fd := m.firstDefiner(s); {
+		case fd == "" && cluster.LooksLikeID(s):
 		case fd == "":
 			m.legacyS[s] = true
 			m.startup = ""

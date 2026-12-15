@@ -527,6 +527,15 @@ func TestContextID_NamesInMessages(t *testing.T) {
 	testza.AssertEqual(t, `not connected to "shared"`, m.Activate(context.Background(), string(fromA)).Error())
 }
 
+func TestLooksLikeID(t *testing.T) {
+	for n := 10; n <= 64; n += 6 {
+		testza.AssertTrue(t, LooksLikeID(string(deriveContextID("/a", "x", n))), n)
+	}
+	for _, s := range []string{"prod", "k012345678", "k0123456789a", "K0123456789", "k012345678g", "kABCDEF0123", "in-cluster", "k" + strings.Repeat("0", 70)} {
+		testza.AssertFalse(t, LooksLikeID(s), s)
+	}
+}
+
 func TestAssignContextIDs_HashCollision(t *testing.T) {
 	// Every pair hashes to the same short id.
 	derive := func(source, name string, n int) ContextID {

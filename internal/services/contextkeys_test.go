@@ -653,6 +653,49 @@ func TestMigrateContextState_DowngradeThenUpgrade(t *testing.T) {
 	})
 }
 
+// An older build drops the id memory; the next start of this one, while a
+// context's file is missing, finds state under an id it can place nowhere.
+// It stays under the id, so the context gets it back, read-only guard
+// included, when its file returns (review finding D1).
+func TestMigrateContextState_DowngradeThenUpgradeWithFileMissing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	a := prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+	writeStateFiles(t, `{"kubeconfigPaths":["`+a+`"],"startupBehavior":"specific","startupCluster":"prod","clusters":{"prod":{"readOnly":true}}}`, `{"activeNamespaces":{"prod":"payments"}}`)
+	app, _ := startApp(t)
+	id := idFrom(t, app.clusterMgr, "prod", a)
+	testza.AssertNoError(t, app.session.Close())
+
+	// An older build's run: what it does not know is gone.
+	for _, p := range stateFiles() {
+		data, err := os.ReadFile(p)
+		testza.AssertNoError(t, err)
+		var doc map[string]any
+		testza.AssertNoError(t, json.Unmarshal(data, &doc))
+		for _, k := range []string{"schemaVersion", "knownContexts", "legacyContexts", "heldContextNames"} {
+			delete(doc, k)
+		}
+		out, err := json.Marshal(doc)
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, os.WriteFile(p, out, 0o600))
+	}
+
+	testza.AssertNoError(t, os.Remove(a))
+	app, svc := startApp(t)
+	testza.AssertLen(t, app.config.LegacyNames(), 0, "an id is no legacy name")
+	testza.AssertLen(t, app.session.LegacyNames(), 0)
+	testza.AssertLen(t, app.heldNames(), 0, "nor a held one")
+
+	prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+	app.clusterMgr.ReloadKubeconfigs([]string{a})
+	testza.AssertEqual(t, id, idFrom(t, app.clusterMgr, "prod", a), "the same derived id")
+	cs := NewConfigService(app.ctx, app.config)
+	cs.SetAppService(app)
+	testza.AssertTrue(t, cs.GetResolvedPrefs(id).ReadOnly, "the read-only guard is back")
+	testza.AssertEqual(t, "payments", svc.GetActiveNamespace(id))
+	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, id, c.StartupCluster) })
+}
+
 // A per-cluster write for a reference that is neither a loaded context nor a
 // remembered id is refused; a remembered id that is not loaded right now
 // (state the frontend read from GetConfig) is written under the id.

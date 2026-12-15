@@ -200,6 +200,11 @@ func (a *AppService) migrateContextState() {
 		}
 		id, match := mgr.ResolveName(key)
 		switch {
+		case match == cluster.NameUnknown && cluster.LooksLikeID(key):
+			// An id no context has now: an older build ran in between and
+			// dropped the id memory, and the context's file is missing.
+			// It stays, inert until the context is back (review D1).
+			ids[key] = key
 		case match == cluster.NameUnknown:
 		case len(mgr.Blockers(key)) > 0:
 			held = append(held, key)
@@ -231,9 +236,10 @@ func (a *AppService) migrateContextState() {
 }
 
 // isStateKey reports whether key is a context id state can be stored under:
-// a loaded or remembered context's, or the in-cluster context's.
+// a loaded or remembered context's, the in-cluster context's, or any key of
+// an id's form (an id the memory lost, review D1).
 func (a *AppService) isStateKey(key string) bool {
-	if key == cluster.InClusterContextName || a.clusterMgr.Remembers(cluster.ContextID(key)) {
+	if key == cluster.InClusterContextName || cluster.LooksLikeID(key) || a.clusterMgr.Remembers(cluster.ContextID(key)) {
 		return true
 	}
 	id, ok := a.clusterMgr.Resolve(key)

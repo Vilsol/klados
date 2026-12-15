@@ -465,7 +465,11 @@ names a version-0 file stores; every one is resolved before either file
 changes (outside their locks):
 
 - a key that is already the id of a loaded context stays (a file an older
-  version wrote after a downgrade has both);
+  version wrote after a downgrade has both); so does a key of an id's form
+  (`cluster.LooksLikeID`: `k` and 10, 16, ... 64 hex digits) that no loaded
+  context has as its id or name: an id whose context's file is missing at
+  that start, after an older build dropped the id memory (review D1). It is
+  inert until a context has that id again;
 - `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load order) move
   to the returned id, unless the name is blocked (`Manager.Blockers`: a
   listed file that did not load, or loaded empty mid-rewrite, comes before the name's
@@ -509,8 +513,8 @@ defines).
   migrated file keeps under a key that is neither a context id (loaded or
   remembered) nor a held name (`config.ContextKeys`, `session.ContextKeys`:
   the per-context maps, `connectedClusters`, `lastActiveContext`; not the
-  free-text startup cluster or the frontend's tabs) is added to the held
-  list, and the normal rule then holds or releases it. An interrupted first
+  free-text startup cluster or the frontend's tabs; a key of an id's form
+  counts as an id) is added to the held list, and the normal rule then holds or releases it. An interrupted first
   start, a failed write, or a `config.json` restored from `.bak` or replaced
   by an older copy can leave such state; it is never ignored, so the guards
   and the settings page always read the same entry.
@@ -698,8 +702,14 @@ entries. Upgrading again migrates that file again: id keys stay, names the
 older build wrote move to their ids unless the id has an entry (then they
 become legacy), and its backup goes to `.bak.2`; legacy state from the first
 upgrade is lost unless restored from `.bak`, and ids are derived again from
-paths (the same unless an id had been lengthened or re-homed). The model
-check found what that means for a re-homed context: the old build drops the
+paths (the same unless an id had been lengthened or re-homed). State under
+an id whose context's file is missing at that upgrade stays under the id
+(it has an id's form, so it is never taken for a name), and the context
+gets it back, read-only guard included, when its file returns
+(`TestMigrateContextState_DowngradeThenUpgradeWithFileMissing`, review D1;
+before the fix it became legacy state under the id string and was lost to
+the context). The model check found what the lost memory means for a
+re-homed context: the old build drops the
 id memory, so after the next upgrade the context gets the id its current
 path derives, and a context now at its old path gets its old id, and with
 it its state (one cluster's state can land on another after a downgrade, a
