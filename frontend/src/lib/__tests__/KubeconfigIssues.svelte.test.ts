@@ -2,9 +2,7 @@ import {describe, it, expect} from "vitest";
 import {render, screen, fireEvent} from "@testing-library/svelte";
 import KubeconfigIssues from "$lib/components/KubeconfigIssues.svelte";
 
-const BUTTON = /3 kubeconfig problems/;
-const HIDDEN = /Context "prod" in/;
-const LOADED_FIRST = /is loaded first/;
+const BUTTON = /2 kubeconfig problems/;
 
 describe("KubeconfigIssues", () => {
   it("renders nothing without problems", () => {
@@ -12,7 +10,9 @@ describe("KubeconfigIssues", () => {
     expect(container.textContent?.trim()).toBe("");
   });
 
-  it("lists unreadable files and hidden contexts", async () => {
+  // Every context is listed since contexts have ids: one with the name of an
+  // earlier file's context is not hidden, and is not reported as hidden.
+  it("lists unreadable files and context errors, and no context as hidden", async () => {
     render(KubeconfigIssues, {
       issues: {
         errors: [
@@ -27,7 +27,13 @@ describe("KubeconfigIssues", () => {
 
     expect(screen.getByText("/kube/bad.yaml")).toBeTruthy();
     expect(screen.getByText('Context "dev": user "admin" is not defined in this file')).toBeTruthy();
-    expect(screen.getByText(HIDDEN).textContent).toContain("/kube/b.yaml");
-    expect(screen.getByText(LOADED_FIRST).textContent).toContain("/kube/a.yaml");
+    expect(screen.queryByText(/hidden/)).toBeNull();
+  });
+
+  it("renders nothing when the only entries are same-named contexts", () => {
+    const {container} = render(KubeconfigIssues, {
+      issues: {errors: [], shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}]},
+    });
+    expect(container.textContent?.trim()).toBe("");
   });
 });

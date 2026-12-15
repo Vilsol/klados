@@ -29,6 +29,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () =
 }));
 
 import {slotRegistry} from "$lib/plugins/slots.svelte.js";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
 describe("SlotRegistry list columns and plugin contexts", () => {
   it("keeps the new list column fields and builds one context per plugin and cluster from its permissions", async () => {
@@ -49,11 +50,13 @@ describe("SlotRegistry list columns and plugin contexts", () => {
         width: 90,
       },
     ]);
-    const ctx = slotRegistry.pluginContext("certs", "kind");
-    expect(ctx.cluster.name).toBe("kind");
+    clusterStore.contexts = [{id: "kkind", name: "kind"}] as unknown as KubeContext[];
+    const ctx = slotRegistry.pluginContext("certs", "kkind");
+    expect(ctx.cluster).toMatchObject({id: "kkind", name: "kind"});
     expect(ctx.k8s).toBeDefined();
-    expect(slotRegistry.pluginContext("certs", "kind")).toBe(ctx);
+    expect(slotRegistry.pluginContext("certs", "kkind")).toBe(ctx);
     expect(slotRegistry.pluginContext("certs", "other")).not.toBe(ctx);
-    expect(slotRegistry.pluginContext("unknown", "kind").k8s).toBeUndefined();
+    expect(slotRegistry.pluginContext("unknown", "kkind").k8s).toBeUndefined();
+    clusterStore.contexts = [];
   });
 });

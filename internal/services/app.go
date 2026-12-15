@@ -220,7 +220,7 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.keyedSession(snap), nil
+	return snap, nil
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {

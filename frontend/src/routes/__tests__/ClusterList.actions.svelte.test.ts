@@ -6,10 +6,10 @@ vi.mock("svelte-spa-router", () => ({push: vi.fn(), default: vi.fn()}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     contexts: [
-      {name: "connected-cluster", cluster: "a", user: "admin", namespace: "default"},
-      {name: "idle-cluster", cluster: "b", user: "admin", namespace: "default"},
+      {id: "kconnected", name: "connected-cluster", displayName: "connected-cluster", cluster: "a", user: "admin", namespace: "default"},
+      {id: "kidle", name: "idle-cluster", displayName: "idle-cluster", cluster: "b", user: "admin", namespace: "default"},
     ],
-    connectionStatus: {"connected-cluster": "connected"},
+    connectionStatus: {kconnected: "connected"},
     kubeconfigIssues: {errors: [], shadowed: []},
     loadContexts: vi.fn(),
     connect: vi.fn(),

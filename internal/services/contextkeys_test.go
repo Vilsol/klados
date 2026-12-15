@@ -123,23 +123,24 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 		testza.AssertEqual(t, id("my cluster"), s.OpenTabs[s.ActiveTab].ClusterContext)
 	})
 
-	// The frontend still knows contexts by name.
+	// GetConfig and GetSession go out as stored: by id.
 	configSvc := NewConfigService(ctx, cfg)
 	configSvc.SetAppService(app)
 	snap, err := configSvc.GetConfig()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "Shared, first file", *snap.Clusters["shared"].DisplayName)
-	testza.AssertEqual(t, "Prod (EKS)", *snap.Clusters[eksName].DisplayName)
-	testza.AssertEqual(t, "pf-web", snap.PortForwards["admin@kind-kind"][0].ID)
-	testza.AssertTrue(t, configSvc.GetResolvedPrefs(eksName).ReadOnly)
-	testza.AssertEqual(t, "Mine", *configSvc.GetClusterPrefs("my cluster").DisplayName)
+	testza.AssertEqual(t, "Shared, first file", *snap.Clusters[sharedFirst].DisplayName)
+	testza.AssertNil(t, snap.Clusters["shared"])
+	testza.AssertEqual(t, "Prod (EKS)", *snap.Clusters[id(eksName)].DisplayName)
+	testza.AssertEqual(t, "pf-web", snap.PortForwards[id("admin@kind-kind")][0].ID)
+	testza.AssertTrue(t, configSvc.GetResolvedPrefs(id(eksName)).ReadOnly)
+	testza.AssertEqual(t, "Mine", *configSvc.GetClusterPrefs(id("my cluster")).DisplayName)
 	testza.AssertNil(t, snap.KnownContexts, "the id memory holds paths and server URLs: it stays in the backend")
 	testza.AssertNil(t, snap.LegacyContexts)
 	got, err := app.GetSession()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, []string{eksName, "team/dev", "shared"}, got.ConnectedClusters)
-	testza.AssertEqual(t, "payments", got.ActiveNamespaces[eksName])
-	testza.AssertEqual(t, []string{eksName, "my cluster", "admin@kind-kind"}, []string{got.OpenTabs[0].ClusterContext, got.OpenTabs[1].ClusterContext, got.OpenTabs[2].ClusterContext})
+	testza.AssertEqual(t, []string{id(eksName), id("team/dev"), sharedFirst}, got.ConnectedClusters)
+	testza.AssertEqual(t, "payments", got.ActiveNamespaces[id(eksName)])
+	testza.AssertEqual(t, []string{id(eksName), id("my cluster"), id("admin@kind-kind")}, []string{got.OpenTabs[0].ClusterContext, got.OpenTabs[1].ClusterContext, got.OpenTabs[2].ClusterContext})
 
 	// What it sends by name is stored by id.
 	app.SaveUIState([]session.TabState{{ClusterContext: "team/dev", GVR: "core.v1.pods"}, {ClusterContext: "not-loaded", GVR: "core.v1.pods"}}, 1, false, 0, 0)
@@ -155,7 +156,7 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	})
 	snap, err = configSvc.GetConfig()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "team/dev", snap.StartupCluster, "the startup cluster goes out under the key the frontend knows")
+	testza.AssertEqual(t, id("team/dev"), snap.StartupCluster, "the startup cluster goes out as stored, by id")
 
 	// Two contexts named gone-context: nothing attaches (decision 4).
 	gone1 := writeFile(t, dir, "gone1.yaml", multiContextKubeconfig("https://gone1.invalid:6443", "gone-context"))
@@ -300,6 +301,7 @@ func assertInEffectByName(t *testing.T, app *AppService, svc *ClusterService) {
 	snap, err := configSvc.GetConfig()
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, *snap.Clusters["prod"].ReadOnly, "the frontend sees it")
+	testza.AssertEqual(t, []string{"prod"}, snap.HeldContextNames, "and learns that the name is held")
 	testza.AssertEqual(t, "prod", snap.StartupCluster)
 	testza.AssertEqual(t, "pf-a", snap.PortForwards["prod"][0].ID)
 	sessSnap, err := app.GetSession()
@@ -363,8 +365,9 @@ func TestHold_FailedSourceBeforeTheDefiner(t *testing.T) {
 
 	configSvc := NewConfigService(app.ctx, app.config)
 	configSvc.SetAppService(app)
-	// An entry under the context's id (written by id) never shadows the
-	// held one for the frontend.
+	// An entry under the context's id (written by id) goes out under the id
+	// and never replaces the held one, which the frontend applies by
+	// heldContextNames.
 	bID := idFrom(t, app.clusterMgr, "prod", b)
 	testza.AssertNoError(t, app.config.Update(func(c *config.Config) { c.Clusters[bID] = &config.ClusterPrefs{DisplayName: new("by id")} }))
 	snap, err := configSvc.GetConfig()
@@ -648,34 +651,6 @@ func TestMigrateContextState_DowngradeThenUpgrade(t *testing.T) {
 	})
 }
 
-// A per-cluster write for a name no loaded context has never makes the
-// snapshots the name-keyed frontend reads depend on map order.
-func TestKeyedSession_PassThroughWriteDoesNotShadowTheID(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	unrelated := writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated"))
-	t.Setenv("KUBECONFIG", unrelated)
-	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1,"activeNamespaces":{"prod":"old-ns"}}`)
-	cfg, err := config.Load()
-	testza.AssertNoError(t, err)
-	sess := sessiontest.Load(t)
-	mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
-	mgr.SetContextMemory(configMemory{cfg: cfg, sess: sess})
-	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
-	app := &AppService{clusterMgr: mgr, config: cfg, session: sess}
-
-	p := writeFile(t, dir, "p.yaml", multiContextKubeconfig("https://p.invalid:6443", "prod"))
-	mgr.ReloadKubeconfigs([]string{p})
-	key := app.stateKey("prod")
-	sess.Update(func(s *session.Session) { s.ActiveNamespaces[key] = "new-ns" })
-
-	for range 200 {
-		snap, err := app.GetSession()
-		testza.AssertNoError(t, err)
-		testza.AssertEqual(t, "new-ns", snap.ActiveNamespaces["prod"])
-	}
-}
-
 // A per-cluster write for a reference that is neither a loaded context nor a
 // remembered id is refused; a remembered id that is not loaded right now
 // (state the frontend read from GetConfig) is written under the id.
@@ -751,8 +726,8 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 
 // The startup cluster is a free-text field the settings page saves on every
 // keystroke: a value that names no loaded context is stored as typed, never
-// refused; a loaded context's name is stored as its key and read back as
-// the name (review N4).
+// refused; a loaded context's name is stored as its key, and read back as
+// stored (review N4).
 func TestSetStartupBehavior_FreeText(t *testing.T) {
 	dir := t.TempDir()
 	work := writeFile(t, dir, "work.yaml", multiContextKubeconfig("https://work.invalid:6443", "prod"))
@@ -774,7 +749,7 @@ func TestSetStartupBehavior_FreeText(t *testing.T) {
 	})
 	snap, err := configSvc.GetConfig()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "prod", snap.StartupCluster)
+	testza.AssertEqual(t, idFrom(t, app.clusterMgr, "prod", work), snap.StartupCluster)
 	testza.AssertNoError(t, configSvc.SetStartupBehavior("chooser", ""))
 	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "", c.StartupCluster) })
 }

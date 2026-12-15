@@ -6,7 +6,7 @@ vi.mock("svelte-spa-router", () => ({ push: vi.fn(), default: vi.fn() }));
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
-    contexts: [{ name: "my-cluster", cluster: "my-cluster", user: "admin", namespace: "default" }],
+    contexts: [{ id: "kmy", name: "my-cluster", displayName: "my-cluster", cluster: "my-cluster", user: "admin", namespace: "default" }],
     connectionStatus: {},
     activeContext: null,
     selectedNamespaces: [],
@@ -45,18 +45,19 @@ describe("ClusterList gear button", () => {
   it("rowSuffix contains a Settings gear button with correct aria-label", async () => {
     const src = await import("../ClusterList.svelte?raw");
     const source: string = (src as { default: string }).default;
-    expect(source).toContain('aria-label="Settings for {ctx.name}"');
+    expect(source).toContain('aria-label="Settings for {ctx.displayName || ctx.name}"');
     expect(source).toContain("Settings size={13}");
-    expect(source).toContain("paths.clusterSettings(ctx.name)");
+    expect(source).toContain("paths.clusterSettings(ctx.id)");
   });
 
   it("gear button uses e.stopPropagation", async () => {
     const src = await import("../ClusterList.svelte?raw");
     const source: string = (src as { default: string }).default;
-    const gearButtonMatch = source.match(/aria-label="Settings for \{ctx\.name\}"[\s\S]{0,500}?<\/button>/);
+    const gearButtonMatch = source.match(/aria-label="Settings for \{ctx\.displayName \|\| ctx\.name\}"[\s\S]{0,500}?<\/button>/);
     expect(gearButtonMatch).toBeTruthy();
     // The onclick before the gear button should stopPropagation
-    const gearSection = source.slice(source.indexOf('aria-label="Settings for {ctx.name}"') - 300, source.indexOf('aria-label="Settings for {ctx.name}"') + 50);
+    const label = 'aria-label="Settings for {ctx.displayName || ctx.name}"';
+    const gearSection = source.slice(source.indexOf(label) - 300, source.indexOf(label) + 50);
     expect(gearSection).toContain("stopPropagation");
   });
 });

@@ -23,6 +23,7 @@ const log = getLogger("cluster");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
 import {type KubeContext, ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
 import {buildKindGVRMap, resolveGVR} from "$lib/utils/relationships";
+import {contextLabel, contextOfStateKey, matchContextRef, migrateContextRef, stateKeyOf, type ContextRefMatch} from "./context-refs";
 import {descriptorRegistry} from "$lib/registry";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 
@@ -52,7 +53,13 @@ const statusToString: Record<number, ConnectionStatusType> = {
 
 class ClusterStore {
   contexts = $state<KubeContext[]>([]);
-  // activeContext = the cluster currently being viewed (set by routing components)
+  // False until the first ListContexts answered: a route cannot tell an id
+  // from a stale reference before.
+  contextsLoaded = $state(false);
+  // Context names whose state GetConfig and GetSession keep under the name
+  // (config heldContextNames).
+  heldNames = $state<string[]>([]);
+  // activeContext = the id of the cluster currently being viewed (set by routing components)
   activeContext = $state<string | null>(null);
   // Per-cluster namespace selection and list
   selectedNamespaces = $state<Record<string, string[]>>({});
@@ -70,6 +77,36 @@ class ClusterStore {
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
+
+  /** The listed context with this id. */
+  byId(id: string | null | undefined): KubeContext | undefined {
+    return id ? this.contexts.find((c) => c.id === id) : undefined;
+  }
+
+  /** How the UI names a context: its display name, never its id. */
+  label(id: string | null | undefined): string {
+    return contextLabel(this.byId(id));
+  }
+
+  /** What a context reference from a URL or stored state means. */
+  match(ref: string): ContextRefMatch<KubeContext> {
+    return matchContextRef(this.contexts, ref);
+  }
+
+  /** The key GetConfig and GetSession keep this context's state under. */
+  stateKey(id: string): string {
+    return stateKeyOf(this.contexts, this.heldNames, id);
+  }
+
+  /** The listed context a GetConfig or GetSession key belongs to. */
+  contextOfStateKey(key: string): KubeContext | undefined {
+    return contextOfStateKey(this.contexts, this.heldNames, key);
+  }
+
+  /** The id a reference stored before ids means now, else the reference. */
+  migrateRef(ref: string): string {
+    return migrateContextRef(this.contexts, this.heldNames, ref);
+  }
 
   /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
   canMutate(): boolean {
@@ -165,6 +202,7 @@ class ClusterStore {
     try {
       const result = await ListContexts();
       this.contexts = result ?? [];
+      this.contextsLoaded = true;
 
       for (const u of this.statusUnsubs) {
         u();
@@ -183,40 +221,54 @@ class ClusterStore {
       try {
         const cfg = await GetConfig();
         this.isReadOnly = cfg?.readOnly ?? false;
+        this.heldNames = cfg?.heldContextNames ?? [];
       } catch (e) {
         log.warn("Failed to load persisted config", {error: String(e)});
       }
 
       for (const ctx of this.contexts) {
-        this.connectionStatus[ctx.name] = statusToString[ctx.status] ?? "disconnected";
-        const unsub = Events.On(`status:${ctx.name}:connection`, (wailsEvent: unknown) => {
+        const id = ctx.id;
+        this.connectionStatus[id] = statusToString[ctx.status] ?? "disconnected";
+        const unsub = Events.On(`status:${id}:connection`, (wailsEvent: unknown) => {
           const status = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as string;
-          const prev = this.connectionStatus[ctx.name];
-          this.connectionStatus[ctx.name] = (status as ConnectionStatusType) ?? "disconnected";
+          const prev = this.connectionStatus[id];
+          this.connectionStatus[id] = (status as ConnectionStatusType) ?? "disconnected";
           if (status !== "connected") return;
           if (!this.activeContext) {
-            this.restoreContext(ctx.name);
-          } else if (this.activeContext === ctx.name && prev !== "connected") {
+            this.restoreContext(id);
+          } else if (this.activeContext === id && prev !== "connected") {
             // Recovered or replaced connection: namespaces may have changed and
             // the old watch is gone — restart it unconditionally.
-            this.startNamespaceWatch(ctx.name, true);
+            this.startNamespaceWatch(id, true);
           }
         });
         this.statusUnsubs.push(unsub);
-        const metaUnsub = Events.On(`metadata:${ctx.name}:cluster`, () => {
+        const metaUnsub = Events.On(`metadata:${id}:cluster`, () => {
           this.loadContexts();
         });
         this.metaUnsubs.push(metaUnsub);
-        const permUnsub = Events.On(`cluster:${ctx.name}:permissions`, (wailsEvent: unknown) => {
+        const permUnsub = Events.On(`cluster:${id}:permissions`, (wailsEvent: unknown) => {
           const perms = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as PermissionSet;
-          this.permissions[ctx.name] = perms;
+          this.permissions[id] = perms;
         });
         this.permUnsubs.push(permUnsub);
       }
 
+      for (const id of Object.keys(this.connectionStatus)) {
+        if (!this.byId(id)) {
+          delete this.connectionStatus[id];
+        }
+      }
+
+      // A context that left the list (its file changed or went away) is no
+      // longer the one being viewed; its route shows that it is gone.
+      if (this.activeContext && !this.byId(this.activeContext)) {
+        await this.setActiveContext(null);
+      }
+
       const connected = this.contexts.find((c) => (statusToString[c.status] ?? "disconnected") === "connected");
       if (connected && !this.activeContext) {
-        await this.restoreContext(connected.name);
+        await this.restoreContext(connected.id);
       } else if (this.activeContext) {
         // activeContext already set by routing (e.g. page refresh) — still load namespaces
         try {

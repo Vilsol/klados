@@ -43,7 +43,7 @@
     const details = orphans.map((o) => `${o.namespace}/${o.podName} (pvc ${o.pvcName})`).join("\n");
     let toastId = "";
     toastId = notificationStore.push(
-      `Found ${orphans.length} leftover volume browser pod${orphans.length === 1 ? "" : "s"} on ${ctxName}`,
+      `Found ${orphans.length} leftover volume browser pod${orphans.length === 1 ? "" : "s"} on ${clusterStore.label(ctxName)}`,
       "info",
       {
         details,
@@ -53,7 +53,7 @@
             onClick: () => {
               CleanupOrphans(ctxName).catch((err: unknown) => {
                 log.error("CleanupOrphans failed", err);
-                notificationStore.error(`Failed to clean up orphans on ${ctxName}`, String(err));
+                notificationStore.error(`Failed to clean up orphans on ${clusterStore.label(ctxName)}`, String(err));
               });
             },
           },
@@ -83,12 +83,12 @@
     for (const ctx of clusterStore.contexts) {
       if (ctx.status !== ConnectionStatus.StatusConnected) continue;
       try {
-        const orphans = (await TriggerOrphanScan(ctx.name)) as OrphanPodDTO[];
+        const orphans = (await TriggerOrphanScan(ctx.id)) as OrphanPodDTO[];
         if (orphans && orphans.length > 0) {
-          showOrphanToast(ctx.name, orphans);
+          showOrphanToast(ctx.id, orphans);
         }
       } catch (err) {
-        log.error("TriggerOrphanScan failed", {ctxName: ctx.name, err: String(err)});
+        log.error("TriggerOrphanScan failed", {ctxName: ctx.id, err: String(err)});
       }
     }
   }
@@ -107,7 +107,7 @@
 
   $effect(() => {
     for (const ctx of clusterStore.contexts) {
-      subscribe(ctx.name);
+      subscribe(ctx.id);
     }
   });
 </script>

@@ -29,13 +29,14 @@
   function buildItems(): PaletteItem[] {
     const items: PaletteItem[] = [];
     const ctx = clusterStore.activeContext;
+    const ctxLabel = clusterStore.label(ctx);
 
     if (ctx) {
       for (const desc of descriptorRegistry.list()) {
         items.push({
           id: `nav:${ctx}:${desc.gvr}`,
           label: desc.kind || desc.resource,
-          subtitle: `${ctx} · ${desc.gvr}`,
+          subtitle: `${ctxLabel} · ${desc.gvr}`,
           category: "Navigate",
           action: () => {
             push(paths.list(ctx, desc.gvr));
@@ -52,7 +53,7 @@
         items.push({
           id: `nav-crd:${ctx}:${r.gvr}`,
           label: r.kind || parts.at(-1) || r.gvr,
-          subtitle: `${ctx} · ${groupLabel}/${version}`,
+          subtitle: `${ctxLabel} · ${groupLabel}/${version}`,
           category: "Custom Resources",
           action: () => {
             push(paths.list(ctx, r.gvr));
@@ -64,7 +65,7 @@
       items.push({
         id: `cluster:overview:${ctx}`,
         label: "Cluster Overview",
-        subtitle: ctx,
+        subtitle: ctxLabel,
         category: "Navigate",
         action: () => {
           push(paths.cluster(ctx));
@@ -75,7 +76,7 @@
       items.push({
         id: `events:${ctx}`,
         label: "Event Stream",
-        subtitle: ctx,
+        subtitle: ctxLabel,
         category: "Navigate",
         action: () => {
           push(paths.events(ctx));
@@ -129,15 +130,15 @@
     }
 
     for (const c of clusterStore.contexts) {
-      const status = clusterStore.connectionStatus[c.name] ?? "disconnected";
+      const status = clusterStore.connectionStatus[c.id] ?? "disconnected";
       if (status !== "connected") {
         items.push({
-          id: `connect:${c.name}`,
-          label: `Connect to ${c.name}`,
+          id: `connect:${c.id}`,
+          label: `Connect to ${c.displayName || c.name}`,
           category: "Clusters",
           action: async () => {
             open = false;
-            await clusterStore.connect(c.name);
+            await clusterStore.connect(c.id);
           },
         });
       }

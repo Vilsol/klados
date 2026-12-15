@@ -16,25 +16,23 @@ import {type ObjectStreamEvent, watchObjects} from "./object-stream.js";
 const log = getLogger("plugins");
 
 export interface HostServices {
-  // The app's reference to the cluster: a context name until the app keys
-  // contexts by id, the id after.
-  clusterName: string;
+  // The id of the cluster's context.
+  contextId: string;
   clusterVersion: string;
   namespace: string;
   listResources(gvr: string, ns?: string): Promise<unknown[]>;
   getResource(gvr: string, ns: string, name: string): Promise<unknown>;
 }
 
-// clusterIdentity finds the listed context the app's reference means: by id,
-// else by name. id is "" while the context is not listed.
-function clusterIdentity(ref: string): {id: string; name: string} {
-  const contexts = clusterStore.contexts as Array<{id?: string; name: string}>;
-  const match = contexts.find((c) => c.id === ref) ?? contexts.find((c) => c.name === ref);
-  return match ? {id: match.id ?? "", name: match.name} : {id: "", name: ref};
+// clusterIdentity is the listed context with this id; both fields are ""
+// while the context is not listed.
+function clusterIdentity(id: string): {id: string; name: string} {
+  const match = clusterStore.contexts.find((c) => c.id === id);
+  return match ? {id: match.id, name: match.name} : {id: "", name: ""};
 }
 
 export function createPluginContext(manifest: PluginManifest, host: HostServices): Readonly<PluginContext> {
-  const {id, name} = clusterIdentity(host.clusterName);
+  const {id, name} = clusterIdentity(host.contextId);
   const ctx: Record<string, unknown> = {
     cluster: Object.freeze({id, name, version: host.clusterVersion}),
     namespace: host.namespace,
@@ -53,7 +51,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
       watch: (gvr: string, ns: string, callback: (event: ObjectStreamEvent) => void, onError?: (err: Error) => void) => {
         assertGVRPermission(manifest, gvr, "watch");
         return watchObjects(
-          {context: host.clusterName, gvr, namespace: ns ?? "", plugin: manifest.name},
+          {context: host.contextId, gvr, namespace: ns ?? "", plugin: manifest.name},
           callback,
           onError ?? ((err) => log.warn("Plugin watch failed", {plugin: manifest.name, gvr, error: err.message})),
         );
@@ -76,7 +74,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
   if (manifest.permissions?.logs) {
     ctx.logs = Object.freeze({
       stream: (pod: string, ns: string, container: string, opts?: {follow?: boolean; previous?: boolean; tailLines?: number}) =>
-        StartLogStream(host.clusterName, ns, pod, {
+        StartLogStream(host.contextId, ns, pod, {
           container,
           follow: opts?.follow ?? false,
           previous: opts?.previous ?? false,
@@ -90,7 +88,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
   if (manifest.permissions?.exec) {
     ctx.exec = Object.freeze({
       open: (pod: string, ns: string, container: string, shell?: string) =>
-        OpenExecSession(host.clusterName, ns, pod, container, shell ?? "/bin/sh"),
+        OpenExecSession(host.contextId, ns, pod, container, shell ?? "/bin/sh"),
       close: (sessionID: string) => CloseExecSession(sessionID),
     });
   }

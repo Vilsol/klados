@@ -232,7 +232,7 @@
       },
     };
     return createPluginContext(manifest as unknown as PluginManifest, {
-      clusterName: ctxName,
+      contextId: ctxName,
       clusterVersion: "",
       namespace: ns,
       listResources: (g, n) => ListResources(ctxName, g, n ?? ""),

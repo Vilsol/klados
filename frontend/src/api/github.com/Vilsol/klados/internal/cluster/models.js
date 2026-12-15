@@ -341,12 +341,37 @@ export class KubeContext {
      * @param {Partial<KubeContext>} [$$source = {}] - The source object to create the KubeContext.
      */
     constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * The context id: what every RPC, route and topic addresses.
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
         if (!("name" in $$source)) {
             /**
+             * The kubeconfig context name.
              * @member
              * @type {string}
              */
             this["name"] = "";
+        }
+        if (!("displayName" in $$source)) {
+            /**
+             * What the UI shows: the name, plus " · " and sourceLabel when another context has the same name.
+             * @member
+             * @type {string}
+             */
+            this["displayName"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Set only when another context has the same name: the end of sourcePath that tells them apart.
+             * @member
+             * @type {string | undefined}
+             */
+            this["sourceLabel"] = undefined;
         }
         if (!("cluster" in $$source)) {
             /**

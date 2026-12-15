@@ -113,7 +113,7 @@ func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 	// state is not the frontend's: neither leaves the backend.
 	snap.KnownContexts = nil
 	snap.LegacyContexts = nil
-	return c.appSvc.keyedConfig(snap), nil
+	return snap, nil
 }
 
 func (c *ConfigService) Startup(_ context.Context) error {

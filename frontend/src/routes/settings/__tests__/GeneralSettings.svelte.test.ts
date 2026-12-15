@@ -1,4 +1,4 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
+import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 vi.mock("codemirror-json-schema", () => ({
@@ -16,12 +16,13 @@ vi.mock("codemirror-yaml-completion", () => ({
 
 let config: Record<string, unknown> = {};
 const SetRealtimeLoading = vi.fn().mockResolvedValue(undefined);
+const SetStartupBehavior = vi.hoisted(() => vi.fn());
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetConfig: async () => config,
   SetTheme: vi.fn(),
   SetFontSize: vi.fn(),
-  SetStartupBehavior: vi.fn(),
+  SetStartupBehavior,
   SetTerminalWebGL: vi.fn(),
   SetVolumeBrowser: vi.fn(),
   SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
@@ -30,6 +31,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 import {Code, ConnectError} from "@connectrpc/connect";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import GeneralSettings from "../GeneralSettings.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
 describe("GeneralSettings list loading", () => {
   beforeEach(() => {
@@ -68,5 +70,52 @@ describe("GeneralSettings list loading", () => {
     await waitFor(() => expect((screen.getByRole("radio", {name: "Always"}) as HTMLInputElement).checked).toBe(true));
     expect((screen.getByRole("radio", {name: "Auto"}) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("GeneralSettings startup cluster", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clusterStore.contexts = [
+      {id: "ka", name: "prod", displayName: "prod · a.yaml"},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml"},
+      {id: "kd", name: "dev", displayName: "dev"},
+    ] as unknown as KubeContext[];
+    clusterStore.heldNames = [];
+  });
+
+  afterEach(() => {
+    clusterStore.contexts = [];
+    clusterStore.heldNames = [];
+  });
+
+  it("picks a listed context and stores its id", async () => {
+    config = {startupBehavior: "specific", startupCluster: "kd"};
+    render(GeneralSettings);
+    expect(await screen.findByText("dev")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("combobox"));
+    const option = await screen.findByRole("option", {name: "prod · b.yaml"});
+    await fireEvent.pointerDown(option);
+    await fireEvent.pointerUp(option);
+    expect(SetStartupBehavior).toHaveBeenLastCalledWith("specific", "kb");
+  });
+
+  it("shows a held name as the context it applies to", async () => {
+    clusterStore.heldNames = ["prod"];
+    config = {startupBehavior: "specific", startupCluster: "prod"};
+    render(GeneralSettings);
+    expect(await screen.findByText("prod · a.yaml")).toBeTruthy();
+  });
+
+  it("shows a name typed before ids as its context when one has it, and never shows an id", async () => {
+    config = {startupBehavior: "specific", startupCluster: "dev"};
+    const {unmount} = render(GeneralSettings);
+    expect(await screen.findByText("dev")).toBeTruthy();
+    unmount();
+
+    config = {startupBehavior: "specific", startupCluster: "kgone"};
+    const view = render(GeneralSettings);
+    expect(await screen.findByText("A cluster that is not listed now")).toBeTruthy();
+    expect(view.container.textContent).not.toContain("kgone");
   });
 });

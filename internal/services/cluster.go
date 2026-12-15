@@ -66,12 +66,9 @@ func (c *ClusterService) ListContexts() []cluster.KubeContext {
 	return c.listedContexts()
 }
 
-// listedContexts is what the RPCs list: one context per name while the
-// frontend keys contexts by name, so that a name it shows always leads to
-// the context it connects to. Transitional: the frontend task lists
-// manager().ListContexts().
+// listedContexts is what the RPCs list: every context, in load order.
 func (c *ClusterService) listedContexts() []cluster.KubeContext {
-	return c.manager().NameKeyedContexts()
+	return c.manager().ListContexts()
 }
 
 func (c *ClusterService) Connect(contextName string) error {

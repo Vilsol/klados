@@ -75,6 +75,14 @@ class SessionStore {
     this.tabs[tabIndex] = {...this.tabs[tabIndex], scrollPosition: position};
   }
 
+  /** Rewrites each tab's context reference with to; leaves the tabs alone when none changes. */
+  migrateTabContexts(to: (ref: string) => string) {
+    const next = this.tabs.map((t) => (t.clusterContext ? {...t, clusterContext: to(t.clusterContext)} : t));
+    if (next.some((t, i) => t.clusterContext !== this.tabs[i].clusterContext)) {
+      this.tabs = next;
+    }
+  }
+
   toggleSidebar() {
     this.sidebarCollapsed = !this.sidebarCollapsed;
   }

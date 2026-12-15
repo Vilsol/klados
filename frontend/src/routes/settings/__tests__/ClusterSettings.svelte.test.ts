@@ -30,15 +30,24 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   GetClusterInfo: vi.fn().mockRejectedValue(new Error("not connected")),
   RemoveKubeconfigPath: vi.fn(),
 }));
-vi.mock("$lib/stores/cluster.svelte.js", () => ({
-  clusterStore: {
-    loadContexts: vi.fn(),
-    kubeconfigIssues: {
-      errors: [],
-      shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
+vi.mock("$lib/stores/cluster.svelte.js", () => {
+  const contexts = [
+    {id: "kprod", name: "prod", displayName: "prod · a.yaml"},
+    {id: "kprod2", name: "prod", displayName: "prod · b.yaml"},
+  ];
+  const byId = (id: string) => contexts.find((c) => c.id === id);
+  return {
+    clusterStore: {
+      loadContexts: vi.fn(),
+      byId,
+      label: (id: string) => byId(id)?.displayName ?? "Unlisted cluster",
+      kubeconfigIssues: {
+        errors: [{path: "/kube/a.yaml", context: "prod", error: 'user "u" is not defined in this file'}],
+        shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
+      },
     },
-  },
-}));
+  };
+});
 
 import {Code, ConnectError} from "@connectrpc/connect";
 import {GetClusterInfo} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
@@ -75,16 +84,28 @@ describe("ClusterSettings", () => {
     vi.useRealTimers();
   });
 
-  it("says when a context of the same name in another kubeconfig is hidden", async () => {
+  it("names the cluster by its display name and shows its file's errors, and no context as hidden", async () => {
     vi.mocked(GetClusterInfo).mockResolvedValueOnce({
-      context: {name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false},
+      context: {id: "kprod", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false},
       serverUrl: "https://prod.invalid",
       metricsServer: "unknown",
       prometheusUrl: "",
       prometheusSource: "",
     });
-    render(ClusterSettings, {ctxName: "prod"});
-    expect(await screen.findByText("A context with the same name in /kube/b.yaml is hidden by this file.")).toBeTruthy();
+    render(ClusterSettings, {ctxName: "kprod"});
+    expect(await screen.findByText('user "u" is not defined in this file')).toBeTruthy();
+    expect(screen.getByRole("heading", {name: "Cluster: prod · a.yaml"})).toBeTruthy();
+    expect(screen.queryByText(/is hidden/)).toBeNull();
+    expect(document.body.textContent).not.toContain("kprod");
+    expect(GetClusterInfo).toHaveBeenCalledWith("kprod");
+  });
+
+  it("shows a failed load of a context that left the list instead of a blank page", async () => {
+    GetClusterPrefs.mockRejectedValueOnce(new ConnectError('context "kgone" is not loaded', Code.NotFound));
+    const error = vi.spyOn(notificationStore, "error");
+    render(ClusterSettings, {ctxName: "kgone"});
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to load cluster settings", 'context "kgone" is not loaded'));
+    expect(screen.getByRole("heading", {name: "Cluster: Unlisted cluster"})).toBeTruthy();
   });
 
   it("shows a user taken from another kubeconfig file", async () => {

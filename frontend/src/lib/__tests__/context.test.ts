@@ -5,7 +5,7 @@ import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import type {HostServices} from "$lib/plugins/context.js";
 
 const makeHost = (): HostServices => ({
-  clusterName: "test-cluster",
+  contextId: "k3f2a91c04e",
   clusterVersion: "1.29.0",
   namespace: "default",
   listResources: vi.fn().mockResolvedValue([]),
@@ -33,7 +33,9 @@ const manifestNoPermissions: PluginManifest = {
 
 describe("createPluginContext", () => {
   it("always includes cluster and namespace", () => {
+    clusterStore.contexts = [{id: "k3f2a91c04e", name: "test-cluster"}] as unknown as KubeContext[];
     const ctx = createPluginContext(manifestNoPermissions, makeHost());
+    clusterStore.contexts = [];
     expect(ctx.cluster.name).toBe("test-cluster");
     expect(ctx.namespace).toBe("default");
   });
@@ -47,21 +49,27 @@ describe("createPluginContext", () => {
       clusterStore.contexts = entries as unknown as KubeContext[];
     };
 
-    it("gives the id of the listed context the app names", () => {
+    it("gives the id and name of the listed context the app passes", () => {
       listed({id: "kaaaaaaaaaa", name: "other"}, {id: "k3f2a91c04e", name: "test-cluster"});
       const ctx = createPluginContext(manifestNoPermissions, makeHost());
       expect(ctx.cluster).toEqual({id: "k3f2a91c04e", name: "test-cluster", version: "1.29.0"});
     });
 
-    it("accepts the app's reference as an id and gives the name", () => {
+    it("tells two contexts of one name apart by id", () => {
       listed({id: "kbbbbbbbbbb", name: "prod"}, {id: "kcccccccccc", name: "prod"});
-      const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), clusterName: "kcccccccccc"});
+      const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), contextId: "kcccccccccc"});
       expect(ctx.cluster).toEqual({id: "kcccccccccc", name: "prod", version: "1.29.0"});
     });
 
-    it("leaves the id empty for a context that is not listed", () => {
+    it("leaves id and name empty for a context that is not listed", () => {
       const ctx = createPluginContext(manifestNoPermissions, makeHost());
-      expect(ctx.cluster).toEqual({id: "", name: "test-cluster", version: "1.29.0"});
+      expect(ctx.cluster).toEqual({id: "", name: "", version: "1.29.0"});
+    });
+
+    it("never treats a name as the context", () => {
+      listed({id: "k3f2a91c04e", name: "test-cluster"});
+      const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), contextId: "test-cluster"});
+      expect(ctx.cluster).toEqual({id: "", name: "", version: "1.29.0"});
     });
   });
 

@@ -32,9 +32,11 @@ import (
 //
 // The oracle is the old name-keyed build: plain maps by context name, where
 // a name means the first context of that name in load order. After every
-// step, what a name-keyed client observes for each name's visible context
-// (GetConfig and GetSession rekeyed, and the effective read-only, Prometheus
-// URL, forward and namespace the backend acts on) must equal what the old
+// step, what the frontend observes for each name's visible context (the
+// first listed context of the name, addressed by its id; GetConfig and
+// GetSession read under the key the frontend reads, the held name or the
+// id; and the effective read-only, Prometheus URL, forward and namespace the
+// backend acts on) must equal what the old
 // build shows, except where one of the deliberate differences below applies;
 // any other divergence fails. Besides, the stored state is compared exactly
 // with a reference of the design, ids with their derivation (re-homing and
@@ -681,27 +683,60 @@ func (m *model) mark(n, field, why string) {
 
 func (m *model) unmark(n, field string) { delete(m.div[n], field) }
 
-// observe is what a name-keyed client and the backend's guards see for a
-// name's visible context.
+// clientKey is the id of name n's visible context, the first listed context
+// of that name (the one a name-keyed client meant), and the key the
+// frontend reads that context's state under in GetConfig and GetSession
+// (stateKey in frontend/src/lib/stores/cluster.svelte.ts): the name while
+// heldContextNames lists it, else the id.
+func (m *model) clientKey(snap *config.Snapshot, n string) (id, key string) {
+	for _, kc := range m.svc.ListContexts() {
+		if kc.Name != n {
+			continue
+		}
+		if slices.Contains(snap.HeldContextNames, n) {
+			return string(kc.ID), n
+		}
+		return string(kc.ID), string(kc.ID)
+	}
+	return "", ""
+}
+
+// clientName is the name the frontend shows for a stored context key: the
+// name of the listed context with that id, else the key as it is (a held
+// name, free text).
+func (m *model) clientName(key string) string {
+	for _, kc := range m.svc.ListContexts() {
+		if string(kc.ID) == key {
+			return kc.Name
+		}
+	}
+	return key
+}
+
+// observe is what the frontend, picking name n's visible context from the
+// list (the first of that name, the one a name-keyed client meant), and the
+// backend's guards see for that context. The frontend reads the snapshots
+// by clientKey and addresses the context by its id.
 func (m *model) observe(n string) (view, effective mEntry) {
 	view, effective = mEntry{}, mEntry{}
 	snap, err := m.cfg.GetConfig()
 	testza.AssertNoError(m.t, err)
-	if p := snap.Clusters[n]; p != nil && p.ReadOnly != nil {
+	id, key := m.clientKey(snap, n)
+	if p := snap.Clusters[key]; p != nil && p.ReadOnly != nil {
 		view["ro"] = *p.ReadOnly
 	}
-	if mc := snap.Metrics[n]; mc != nil && mc.PrometheusURL != "" {
+	if mc := snap.Metrics[key]; mc != nil && mc.PrometheusURL != "" {
 		view["prom"] = mc.PrometheusURL
 	}
-	if f := snap.PortForwards[n]; len(f) > 0 {
+	if f := snap.PortForwards[key]; len(f) > 0 {
 		view["fwd"] = f[0].Enabled
 	}
 	sess, err := m.app.GetSession()
 	testza.AssertNoError(m.t, err)
-	if ns, ok := sess.ActiveNamespaces[n]; ok {
+	if ns, ok := sess.ActiveNamespaces[key]; ok {
 		view["ns"] = ns
 	}
-	resolved := m.cfg.GetResolvedPrefs(n)
+	resolved := m.cfg.GetResolvedPrefs(id)
 	if resolved.ReadOnly {
 		effective["ro"] = true
 	} else if _, ok := view["ro"]; ok {
@@ -710,17 +745,17 @@ func (m *model) observe(n string) (view, effective mEntry) {
 	if resolved.Metrics != nil && resolved.Metrics.PrometheusURL != "" {
 		effective["prom"] = resolved.Metrics.PrometheusURL
 	}
-	if saved := m.pf.ListSavedForwards(n); len(saved) > 0 {
+	if saved := m.pf.ListSavedForwards(id); len(saved) > 0 {
 		effective["fwd"] = saved[0].Enabled
 	}
-	if ns := m.svc.GetActiveNamespace(n); ns != "" {
+	if ns := m.svc.GetActiveNamespace(id); ns != "" {
 		effective["ns"] = ns
 	}
 	return view, effective
 }
 
 // check compares the real services with the design's reference and, through
-// what a name-keyed client observes, with the old build.
+// what the frontend observes, with the old build.
 func (m *model) check() {
 	m.t.Helper()
 	m.checkStored()
@@ -778,8 +813,8 @@ func (m *model) check() {
 	snap, err := m.cfg.GetConfig()
 	testza.AssertNoError(m.t, err)
 	if m.divStartup == "" {
-		if want := m.oldStartup; snap.StartupCluster != want {
-			m.t.Fatalf("%s\nstartup cluster: the old build shows %q, this one %q", m.trace(), want, snap.StartupCluster)
+		if want, got := m.oldStartup, m.clientName(snap.StartupCluster); got != want {
+			m.t.Fatalf("%s\nstartup cluster: the old build shows %q, this one %q", m.trace(), want, got)
 		}
 	}
 }

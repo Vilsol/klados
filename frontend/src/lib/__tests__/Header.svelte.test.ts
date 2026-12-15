@@ -1,7 +1,7 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
 import {render, screen} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
-import {clusterStore} from "$lib/stores/cluster.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
 // Mock the bindings used transitively
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => ({
@@ -30,12 +30,18 @@ describe("Header", () => {
     expect(screen.getByText("No cluster selected")).toBeTruthy();
   });
 
-  it("shows cluster name when active", () => {
-    clusterStore.activeContext = "my-cluster";
-    clusterStore.connectionStatus["my-cluster"] = "connected";
+  it("shows the active cluster's display name, not its id", () => {
+    clusterStore.contexts = [
+      {id: "kmy", name: "my-cluster", displayName: "my-cluster · work.yaml"},
+      {id: "kother", name: "my-cluster", displayName: "my-cluster · home.yaml"},
+    ] as unknown as KubeContext[];
+    clusterStore.activeContext = "kmy";
+    clusterStore.connectionStatus.kmy = "connected";
 
     render(Header);
-    expect(screen.getByText("my-cluster")).toBeTruthy();
+    expect(screen.getByText("my-cluster · work.yaml")).toBeTruthy();
+    expect(screen.queryByText("kmy")).toBeNull();
+    clusterStore.contexts = [];
   });
 
   it("shows namespace combobox when connected with namespaces", () => {

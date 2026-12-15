@@ -26,7 +26,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
 const access = vi.hoisted(() => ({mutate: true}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind"},
+  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: () => "kind"},
 }));
 
 beforeAll(() => {

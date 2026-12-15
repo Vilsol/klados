@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import {untrack} from "svelte";
   import {Dialog} from "bits-ui";
   import {KeyValuePairEditor} from "@klados/ui";
@@ -178,7 +179,7 @@
 
         {#if typedDelete && !finished}
           <p class="text-sm text-destructive font-medium" data-bulk-delete-warning>
-            {bulkDeleteConsequence(gvr, keys?.length ?? 0, contextName)}
+            {bulkDeleteConsequence(gvr, keys?.length ?? 0, clusterStore.label(contextName))}
           </p>
           <TypedConfirm expected={String(keys?.length)} bind:value={typedCount} disabled={running} />
         {/if}

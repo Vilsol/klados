@@ -389,15 +389,19 @@ func TestSameNameInTwoFiles_ServiceLayer(t *testing.T) {
 	contexts, err := svc.AddKubeconfigPath(b)
 	testza.AssertNoError(t, err)
 
-	n := 0
+	var shared []cluster.KubeContext
 	for _, kc := range contexts {
 		if kc.Name == "shared" {
-			n++
-			testza.AssertEqual(t, a, kc.SourcePath)
+			shared = append(shared, kc)
 		}
 	}
-	testza.AssertEqual(t, 1, n)
-	testza.AssertLen(t, svc.manager().ListContexts(), 3)
+	testza.AssertLen(t, shared, 2, "the RPC lists every context, in load order")
+	testza.AssertEqual(t, a, shared[0].SourcePath)
+	testza.AssertEqual(t, b, shared[1].SourcePath)
+	testza.AssertNotEqual(t, shared[0].ID, shared[1].ID)
+	testza.AssertEqual(t, "shared · a.yaml", shared[0].DisplayName)
+	testza.AssertEqual(t, "shared · b.yaml", shared[1].DisplayName)
+	testza.AssertLen(t, contexts, 3)
 
 	keys := seedContextState(t, svc, cfg, "shared")
 	_, err = svc.RemoveKubeconfigPath(b)

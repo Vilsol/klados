@@ -31,15 +31,19 @@
       return;
     }
 
-    ListActive(currentCtx).then((nodes: string[]) => {
-      activeDrains = nodes ?? [];
-    });
+    const load = () =>
+      ListActive(currentCtx).then(
+        (nodes: string[]) => {
+          activeDrains = nodes ?? [];
+        },
+        () => {
+          // The context left the list; its route says so.
+          activeDrains = [];
+        },
+      );
+    load();
 
-    const unsub = Events.On(`drain:${currentCtx}:updated`, () => {
-      ListActive(currentCtx).then((nodes: string[]) => {
-        activeDrains = nodes ?? [];
-      });
-    });
+    const unsub = Events.On(`drain:${currentCtx}:updated`, load);
     return unsub;
   });
 
@@ -59,8 +63,8 @@
 
   <div class="flex items-center gap-2 ml-4">
     {#if ctx}
-      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={ctx} />
-      <button type="button" onclick={() => push('/clusters')} class="text-sm font-medium hover:underline">{ctx}</button>
+      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={clusterStore.label(ctx)} />
+      <button type="button" onclick={() => push('/clusters')} class="text-sm font-medium hover:underline" data-active-context={ctx}>{clusterStore.label(ctx)}</button>
     {:else}
       <button type="button" onclick={() => push('/clusters')} class="text-sm text-muted hover:underline">No cluster selected</button>
     {/if}

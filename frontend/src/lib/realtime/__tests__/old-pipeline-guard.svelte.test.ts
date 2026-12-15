@@ -201,7 +201,7 @@ describe("no consumer reaches the old pipeline", () => {
       minHostVersion: "",
       permissions: {resources: [{group: "", version: "v1", resource: "pods", verbs: ["watch"]}]},
     } as unknown as PluginManifest;
-    const ctx = createPluginContext(manifest, {clusterName: "kind", clusterVersion: "", namespace: "", listResources: vi.fn(), getResource: vi.fn()});
+    const ctx = createPluginContext(manifest, {contextId: "kind", clusterVersion: "", namespace: "", listResources: vi.fn(), getResource: vi.fn()});
     const streams = session.of("watchObjects").length;
     const stop = ctx.k8s?.watch("core.v1.pods", "default", vi.fn());
     await session.waitFor("watchObjects", streams + 1);

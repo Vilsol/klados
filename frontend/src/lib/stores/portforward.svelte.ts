@@ -9,7 +9,7 @@ export type {ForwardSpec} from "$lib/utils/portforward";
 const log = getLogger("portforward-store");
 
 class PortForwardStore {
-  // Live state of every enabled forward, keyed by context name.
+  // Live state of every enabled forward, keyed by context id.
   byContext = $state<Record<string, ForwardSpec[]>>({});
 
   private subscriptions = new Map<string, () => void>();

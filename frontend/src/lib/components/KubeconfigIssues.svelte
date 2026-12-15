@@ -4,9 +4,13 @@
 
   let {issues}: {issues: KubeconfigIssues} = $props();
 
+  // Every context is listed since contexts have ids, so a context of the same
+  // name as an earlier file's is not hidden: issues.shadowed is not shown
+  // (task 9 of docs/KUBECONFIG_IDENTITY.md removes it).
+
   let open = $state(false);
   let root = $state<HTMLElement>();
-  const count = $derived(issues.errors.length + issues.shadowed.length);
+  const count = $derived(issues.errors.length);
 
   $effect(() => {
     if (!open) {
@@ -39,12 +43,6 @@
           <div>
             <div class="font-medium text-destructive break-all">{e.path}</div>
             <div class="text-muted">{e.context ? `Context "${e.context}": ` : ""}{e.error}</div>
-          </div>
-        {/each}
-        {#each issues.shadowed as s (`${s.sourcePath}\0${s.name}`)}
-          <div>
-            <div class="font-medium text-fg">Context "{s.name}" in <span class="break-all">{s.sourcePath}</span> is hidden</div>
-            <div class="text-muted break-all">{s.hiddenBy} is loaded first and defines a context with the same name. Rename one of them to see both.</div>
           </div>
         {/each}
       </div>

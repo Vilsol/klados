@@ -15,6 +15,7 @@
   import {LogFrontend, GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import type {TabState} from "$api/github.com/Vilsol/klados/internal/session/models.js";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
+  import ContextGate from "$lib/components/ContextGate.svelte";
   import StackTrace from "stacktrace-js";
   import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
@@ -117,6 +118,8 @@
       }
 
       await clusterStore.loadContexts();
+      // Tabs stored before context ids, or under a held name, carry a name.
+      sessionStore.migrateTabContexts((ref) => clusterStore.migrateRef(ref));
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
       await descriptorRegistry.load();
@@ -361,7 +364,9 @@
 {#if panelId}
   <PanelWindow {panelId} />
 {:else}
-  <Layout> <Router {routes} /> </Layout>
+  <Layout>
+    <ContextGate><Router {routes} /></ContextGate>
+  </Layout>
   <CommandPalette bind:open={paletteOpen} />
   <CreateResourceDialog
     bind:open={createResourceStore.open}

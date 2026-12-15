@@ -12,13 +12,11 @@ import (
 	"github.com/Vilsol/klados/internal/session"
 )
 
-// config.json and session.json key per-context state by context id; the
-// frontend still knows contexts by the Manager's transitional key (the name
-// while it resolves to the context, else the id). Until it keys by id
-// (identity task 6), every reference it sends goes through stateKey (reads)
-// or writeKey (writes) before it touches stored state, and the state it
-// reads (GetConfig, GetSession) goes out through contextKey. Transitional:
-// tasks 6 and 9 remove them.
+// config.json and session.json key per-context state by context id, or by
+// the name while the name is held. Every reference a caller sends goes
+// through stateKey (reads) or writeKey (writes) before it touches stored
+// state; GetConfig and GetSession go out as stored. Transitional: task 9
+// removes them, except for held names.
 
 // stateKey is the stored-state key for a context reference from a name-keyed
 // caller (cluster.Manager.StateKey); without a Manager, ref itself.
@@ -84,67 +82,6 @@ func (a *AppService) inState(fn func()) {
 		fn()
 		return nil
 	})
-}
-
-// contextKey is the transitional key of a stored key (cluster.Manager.ContextKey):
-// a context's name while it resolves to the context, else the key as it is.
-// While the name is held its state is under the name itself, so an entry
-// under the id keeps the id and never shadows the held one.
-func (a *AppService) contextKey(id string) string {
-	if a == nil || a.clusterMgr == nil {
-		return id
-	}
-	if key := a.clusterMgr.ContextKey(id); key != id && a.clusterMgr.StateKey(key) == id {
-		return key
-	}
-	return id
-}
-
-// rekey is m under key(k) for each k. A key that passes through unchanged
-// never shadows an id translated to the same key: the id's entry wins.
-func rekey[V any](m map[string]V, key func(string) string) map[string]V {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]V, len(m))
-	for k, v := range m {
-		to := key(k)
-		if _, set := out[to]; set && to == k {
-			continue
-		}
-		out[to] = v
-	}
-	return out
-}
-
-// keyedConfig is snap, a copy, with its per-context state under the keys the
-// frontend knows.
-func (a *AppService) keyedConfig(snap *config.Snapshot) *config.Snapshot {
-	snap.Clusters = rekey(snap.Clusters, a.contextKey)
-	snap.Metrics = rekey(snap.Metrics, a.contextKey)
-	snap.PortForwards = rekey(snap.PortForwards, a.contextKey)
-	if snap.StartupCluster != "" {
-		snap.StartupCluster = a.contextKey(snap.StartupCluster)
-	}
-	return snap
-}
-
-// keyedSession is snap, a copy, with its per-context state under the keys
-// the frontend knows.
-func (a *AppService) keyedSession(snap *session.Snapshot) *session.Snapshot {
-	for i, id := range snap.ConnectedClusters {
-		snap.ConnectedClusters[i] = a.contextKey(id)
-	}
-	if snap.LastActiveContext != "" {
-		snap.LastActiveContext = a.contextKey(snap.LastActiveContext)
-	}
-	snap.ActiveNamespaces = rekey(snap.ActiveNamespaces, a.contextKey)
-	for i := range snap.OpenTabs {
-		if id := snap.OpenTabs[i].ClusterContext; id != "" {
-			snap.OpenTabs[i].ClusterContext = a.contextKey(id)
-		}
-	}
-	return snap
 }
 
 // configMemory keeps the cluster Manager's id memory in config.json; the ids

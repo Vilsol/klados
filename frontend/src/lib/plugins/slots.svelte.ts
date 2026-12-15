@@ -318,7 +318,7 @@ function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string
     },
   };
   return createPluginContext(manifest as unknown as PluginManifest, {
-    clusterName: ctx,
+    contextId: ctx,
     clusterVersion: "",
     namespace,
     listResources: (g, n) => ListResources(ctx, g, n ?? ""),

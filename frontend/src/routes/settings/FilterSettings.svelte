@@ -45,7 +45,13 @@
     if (!activeContext) {
       return;
     }
-    const prefs = await GetClusterPrefs(activeContext);
+    let prefs;
+    try {
+      prefs = await GetClusterPrefs(activeContext);
+    } catch (e) {
+      notificationStore.error("Failed to load the cluster's saved filters", serverMessage(e));
+      return;
+    }
     if (prefs?.savedFilters) {
       clusterFiltersByGVR = prefs.savedFilters as Record<string, SavedFilter[]>;
     } else {
@@ -317,7 +323,7 @@
   <div class="border-t border-border pt-6">
     <h2 class="text-base font-medium text-fg">Cluster-Local Saved Filters</h2>
     {#if activeContext}
-      <p class="text-sm text-muted">Filters scoped to cluster <span class="font-mono">{activeContext}</span>.</p>
+      <p class="text-sm text-muted">Filters scoped to cluster <span class="font-mono">{clusterStore.label(activeContext)}</span>.</p>
 
       {#each clusterGvrKeys as gvr}
         <div class="border border-border rounded mt-4">

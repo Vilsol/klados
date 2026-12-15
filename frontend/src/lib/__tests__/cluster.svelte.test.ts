@@ -59,6 +59,7 @@ import {
   ListKubeconfigIssues,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice";
 import {SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice";
+import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {Events} from "@wailsio/runtime";
 
 const mockedListContexts = vi.mocked(ListContexts);
@@ -88,19 +89,59 @@ describe("clusterStore", () => {
     clusterStore.selectedNamespaces = {};
     clusterStore.namespaces = {};
     clusterStore.connectionStatus = {};
+    clusterStore.heldNames = [];
   });
 
-  it("loadContexts populates contexts and status", async () => {
+  it("loadContexts populates contexts and status, keyed by id", async () => {
     mockedListContexts.mockResolvedValue([
-      {name: "ctx1", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
-      {name: "ctx2", cluster: "c2", user: "u2", namespace: "ns2", status: ConnectionStatus.StatusDisconnected},
+      {id: "k1", name: "prod", displayName: "prod · a.yaml", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
+      {id: "k2", name: "prod", displayName: "prod · b.yaml", cluster: "c2", user: "u2", namespace: "ns2", status: ConnectionStatus.StatusDisconnected},
     ] as never);
 
     await clusterStore.loadContexts();
 
     expect(clusterStore.contexts).toHaveLength(2);
-    expect(clusterStore.connectionStatus.ctx1).toBe("connected");
-    expect(clusterStore.connectionStatus.ctx2).toBe("disconnected");
+    expect(clusterStore.connectionStatus).toEqual({k1: "connected", k2: "disconnected"});
+    const topics = mockedEventsOn.mock.calls.map((c) => c[0]);
+    for (const t of ["status:k1:connection", "status:k2:connection", "metadata:k2:cluster", "cluster:k2:permissions"]) {
+      expect(topics).toContain(t);
+    }
+    expect(topics).not.toContain("status:prod:connection");
+    expect(clusterStore.label("k2")).toBe("prod · b.yaml");
+    expect(clusterStore.label("gone")).not.toContain("gone");
+  });
+
+  it("a context that leaves the list stops being the active one", async () => {
+    mockedListContexts.mockResolvedValue([
+      {id: "k1", name: "prod", displayName: "prod", status: ConnectionStatus.StatusConnected},
+    ] as never);
+    await clusterStore.loadContexts();
+    expect(clusterStore.activeContext).toBe("k1");
+
+    mockedListContexts.mockResolvedValue([] as never);
+    await clusterStore.loadContexts();
+
+    expect(clusterStore.activeContext).toBeNull();
+    expect(clusterStore.connectionStatus).toEqual({});
+    expect(mockedDeactivate).toHaveBeenCalledWith("k1");
+  });
+
+  it("reads held names from the config and keys their state by name", async () => {
+    vi.mocked(GetConfig).mockResolvedValueOnce({readOnly: false, heldContextNames: ["prod"]} as never);
+    mockedListContexts.mockResolvedValue([
+      {id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected},
+      {id: "k2", name: "prod", status: ConnectionStatus.StatusDisconnected},
+      {id: "k3", name: "dev", status: ConnectionStatus.StatusDisconnected},
+    ] as never);
+    await clusterStore.loadContexts();
+
+    expect(clusterStore.heldNames).toEqual(["prod"]);
+    expect(clusterStore.stateKey("k1")).toBe("prod");
+    expect(clusterStore.stateKey("k2")).toBe("k2");
+    expect(clusterStore.stateKey("k3")).toBe("k3");
+    expect(clusterStore.contextOfStateKey("prod")?.id).toBe("k1");
+    expect(clusterStore.migrateRef("prod")).toBe("k1");
+    expect(clusterStore.migrateRef("dev")).toBe("k3");
   });
 
   it("loadContexts fetches kubeconfig problems", async () => {
@@ -229,7 +270,7 @@ describe("clusterStore", () => {
 
   it("reconnect of the active context reopens the namespace view", async () => {
     mockedListContexts.mockResolvedValue([
-      {name: "ctx1", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
+      {id: "ctx1", name: "ctx1", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
     ] as never);
     await clusterStore.loadContexts(); // registers status handler + auto-restores ctx1
     const before = liveNs.opened.length;
