@@ -24,6 +24,15 @@ dependency, a go-gui widget module, and a demo wired to klados in process
 run commands, the scripted test, measured numbers, the go-gui surface and
 the known limits.
 
+The terminal and log view on go-gui are `terminal/`: a core module (VT
+emulator, scrollback with reflow, selection, search, damage; the
+million-line log view), a go-gui widget module, a comparison module that
+runs the conformance corpus against charm.land/cvt and go-term, and a demo
+wired to klados' exec and log paths in process (`mise run spike:terminal`).
+`core/podstreams` adds pod exec and logs to the fake cluster for it. Its
+README (`terminal/README.md`) has the run commands, the `TERMTEST` lines,
+the numbers and the limits.
+
 ## Run on NixOS
 
 From the repository root, after `buf generate` (the tasks run it):
@@ -251,6 +260,13 @@ Mesa's llvmpipe/lavapipe forced, and kills what it started.
 - `verify/editor-bigfile.sh <editor-demo-binary> [MB]`: the editor's scripted
   scroll and typing test on a generated 20 MB file under Xvfb, with profiles;
   prints the `EDITOR` and `EDITORTEST` lines and saves `editor-big-20mb.png`.
+- `verify/terminal-xvfb.sh <terminal-demo-binary> <name>`: the terminal demo
+  under Xvfb with xdotool (`mise run spike:terminal:verify`): colours and
+  Unicode, vim, htop, less, scrollback, selection and paste, search,
+  resize, then the logs tab (follow, filter, search, wrap); screenshots
+  `terminal-1-…png` to `terminal-14-…png`.
+- `verify/terminal-termtest.sh <terminal-demo-binary> [WxH]`: the terminal's
+  scripted `TERMTEST` measurements under Xvfb; prints the `TERMTEST` lines.
 - `verify/offscreen.sh <gio-binary> <gogui-binary>`: each spike's
   `--screenshot` mode with no display at all (Gio's `gpu/headless` on
   llvmpipe, go-gui's CPU renderer).

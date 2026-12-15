@@ -1213,6 +1213,20 @@ Summary: about 20 features done, 4 partial (clipboard, lint, unsaved guard,
 IME), 8 missing (folding, wrap, indent guides, unified diff,
 copy/export buttons, context menu, accessibility, bidi).
 
+### Owner's run on the real machine (2026-12-15, 4K, 20 MB file)
+
+`SPIKE_EDITOR_TEST=1 SPIKE_EDITOR_ARGS="--big 20" mise run spike:editor`:
+
+| | Result |
+|---|---|
+| Open | 20,972,544 bytes and 572,628 lines in 1.7 ms, 2.7 MB heap |
+| Vertical scroll | 2,004 frames; build avg 1.64, p95 2.20, max 3.75 ms; submit avg 2.71, max 5.28 ms; interval avg 16.67 ms; 0 dropped |
+| Horizontal scroll | 42 frames; build avg 1.03, max 2.23 ms; submit avg 1.58, max 3.84 ms; 0 dropped |
+| Typing | 300 frames; build avg 0.76, max 1.22 ms; submit avg 2.67, max 4.37 ms; 0 dropped |
+| Keystroke | avg 0.02, p95 0.03, max 0.33 ms over 300 keystrokes in a 572,638-line document |
+
+The owner's comment: "It is insanely smooth." IME remains untested.
+
 ### Revised estimate
 
 The earlier guess was 6–10k new lines for a production editor on go-gui.
@@ -1269,3 +1283,305 @@ What I would want to know next, in order:
    exist for it), not necessarily its core.
 4. Whether go-gui's AT-SPI backend can expose a custom text widget's
    contents. That decides whether accessibility is a fork patch or a rewrite.
+
+## The terminal on go-gui
+
+Built 15 December 2026 on branch `worktree-agent-af0f8512b6f9a6759`. Code,
+run commands, keys, every measured number and the limits are in
+`spikes/nativeui/terminal/README.md`. This section covers the design, the
+library decision and the verdict.
+
+### What exists
+
+A terminal and a log viewer for klados on go-gui, wired to klados in
+process:
+
+- **Exec.** A shell in a pod of the fake cluster, through klados' real exec
+  path: `ExecService` → `internal/exec.Manager` → client-go's SPDY executor
+  → the fake API server's `/exec` → a PTY. The fake cluster had no exec;
+  `spikes/nativeui/core/podstreams` adds it (SPDY, remote command protocol
+  v4), running the system's bash, zsh or sh with a throwaway HOME and no rc
+  files, so the owner can run vim, htop, less and tmux through it. Input,
+  output and resize use the frames the WebSocket route uses today, through
+  an in-memory `Conn` (`demo/kconn`).
+- **Logs.** The pod's logs through `LogService` → `internal/logs.Streamer`
+  → the fake `/log` (also new in `podstreams`: history, follow, tailLines,
+  timestamps, previous), into the native log view: a million lines with
+  follow, filter, search, wrap, timestamps, level colours, selection.
+
+All six milestones are reached; IME and accessibility are the partial
+parts, as in the editor.
+
+Verified without the owner's screen:
+
+- A conformance corpus of 77 cases, screens from tmux 3.6a as an
+  independent oracle (13 hand overrides where xterm and tmux differ, each
+  explained), and 13 recordings of vim, less, htop, nested tmux, a shell and
+  seven vttest screens, compared on tmux's final screen.
+- Unit, property and fuzz tests with `-race` (two fuzzers; they found two
+  wide-character bugs, fixed).
+- The widgets through go-gui's test window, with pixels from the CPU
+  renderer.
+- klados integration: echo through exec, a real shell with resize, logs
+  with follow and tailLines.
+- An Xvfb session with 14 screenshots (`spikes/nativeui/screenshots/terminal-*.png`):
+  colours and Unicode, vim with a split, htop, less with search, the
+  scrollback, selection, bracketed paste, search, resize, and the logs tab
+  following, filtered, searched and wrapped.
+- The scripted `TERMTEST` run under Xvfb (numbers below).
+
+### Design, and why
+
+| Layer | Module | Lines (code / tests) | Depends on |
+|---|---|---|---|
+| Parser | `terminal/vtparse` | 413 / 147 | — |
+| Emulator: screen, modes, scrollback, reflow, selection, search, damage, input encoding | `terminal` | 3,049 / 599 | uniseg |
+| Log view: store, filter, search, view model, selection, level colours | `terminal/logview` | 995 / 274 | the emulator's cells and SGR |
+| go-gui widgets: `Terminal`, `LogView`, shared cell painter, search bar | `terminal/gogui` | 1,688 / 220 | go-gui |
+| klados wiring (`kconn`) and the demo window, `TERMTEST` | `terminal/demo` | 777 / 156 | klados |
+| Fake cluster exec and logs | `core/podstreams` | 369 / (tested through `kconn`) | klados, creack/pty |
+| Evidence: corpus tools, comparison | `terminal/internal`, `terminal/compare` | 484 / 324 | cvt, go-term |
+
+About 4,450 lines of toolkit-agnostic core, 1,700 of go-gui code and 1,150
+of klados wiring and fake-cluster support. Line counts are non-blank,
+non-comment Go.
+
+**Our own emulator, chosen on evidence.** The editor section expected
+charmbracelet/x/vt as the core. It is now charm.land/cvt v1.0.0. It was
+measured against go-term v0.21.0 (go-gui's own terminal) and this core,
+on the same corpus, recordings and benchmarks (`terminal/compare`):
+
+| | this core | cvt | go-term |
+|---|---|---|---|
+| Corpus, screen right (77 / the 64 tmux-only) | **77 / 64** | 66 / 54 | 72 / 61 |
+| Recorded sessions (13) | **11** (2 explained) | 9 | 10 |
+| Throughput ASCII / SGR / Unicode / full-screen, 200x50 (MB/s) | **80 / 90 / 43 / 180** | 37 / 47 / 35 / 82 | 64 / 86 / 25 / 82 |
+| Same at 480x135 (4K) | 54 / 59 / **38 / 178** | 40 / 44 / 19 / 75 | **62 / 68** / 16 / 64 |
+| 100,000 scrollback lines | **25 MB** | 1,360 MB | — |
+| Reflow, any byte stream in, toolkit-free | yes, yes, yes | no, yes, yes | yes, no, no |
+
+cvt gets basic sequences wrong (ED 1, IND, NEL, IRM, DECALN, SCOSC, C0
+inside CSI), has no reflow and keeps 14 KB per scrollback line. go-term is
+the most complete of the three, but its emulator is unexported, welded to
+its widget, and it spawns its own PTY: it cannot be fed an exec stream
+without forking 13,500 lines and cutting them apart. The core here is
+3,450 lines, passes everything the other two pass, and is shaped for what
+klados needs. go-term remained the reference for drawing on go-gui (cell
+boxes for wide glyphs, per-cell drawing of non-ASCII), as go-edit was for
+the editor.
+
+**Parser.** Paul Williams' DEC state machine with UTF-8, colon
+sub-parameters, bounded OSC and DCS strings, and one call per run of
+printable ASCII. It allocates nothing per byte, survives any split of its
+input (fuzzed), and leaves the screen semantics to the emulator.
+
+**Scrollback stores logical lines, not rows.** A row that scrolls off is
+appended to a `StyledLine`: the text, one grapheme per cell, plus style
+runs (16 bytes per change of style instead of 16 per cell). Soft-wrapped
+rows join into one line. Result: 262 bytes per coloured 120-column line
+(a million lines would be 250 MB; the default bound is 100,000 lines or
+64 MB). Rows are numbered absolutely and keep their number while output
+pushes them up, so selections, search hits and a scrolled-back view stay
+put as output continues. On resize only the screen is re-wrapped; the
+scrollback's row counts are recomputed (100,000 lines in 0.7 ms per resize).
+Growing the window pulls lines back from the scrollback, as xterm.js does.
+
+**Damage and bands.** The emulator marks changed rows. The widget copies
+only those under the terminal's lock (the reader goroutine keeps parsing
+meanwhile) and draws rows in bands of 8, one `DrawCanvas` each, bumping
+the version only of bands with changed rows. A line of shell output redraws
+one or two bands. A full-screen program redraws all of them. One go-gui
+fact limits the gain: a canvas re-emits its cached text commands every
+frame, so damage saves the cell walk and the tessellation, not the text
+submission. Synchronized output (mode 2026) holds the last frame until the
+program's update is complete.
+
+**Log view: an append-only store.** Text goes into 1 MB chunks that never
+move. Each line is 24 bytes of index: offset, length, an optional
+style-run slot, and the timestamp, parsed at ingest even after internal/logs'
+`[container]` prefix. Filter and search run on goroutines over an immutable
+prefix of the store. Lines that arrive later are checked as they come.
+Wrapping is computed for the visible rows only, so nothing is O(lines) per
+frame.
+
+### What go-gui provided and what was built
+
+go-gui provided the window, `DrawCanvas`, the glyph atlas with colour emoji
+and CJK fallback, `TextStyle.EmojiBoxWidth` and `CellWidth` for grid cells,
+built-in box-drawing glyphs, bold and italic typefaces, keys and chars with
+modifiers, `OnAnyClick` (right and middle presses, for mouse reporting),
+mouse lock for drags, the clipboard, the IME plumbing, `Input` and `Button`
+for the search and filter bars, the test window and the CPU renderer.
+
+Built on top: everything a terminal is. The emulator, the cell painter
+(runs, wide cells, decorations, cursor shapes, selection and match
+highlights), scrolling and the scrollbar, selection by mouse, mouse
+reporting, wheel handling (program, alternate scroll, scrollback), links,
+search, the cursor blink and the log viewer.
+
+No go-gui patch was needed; the demo builds with the two the other spikes
+carry. The go-gui findings:
+
+- Cached canvases still re-emit their text each frame (above).
+- The focused widget sees keys before the window's handler, so the host's
+  shortcuts have to be left unconsumed by the terminal.
+- There is one clipboard: no Linux primary selection, so middle click
+  pastes the clipboard.
+- There is no fontconfig. Under Xvfb, CJK and emoji needed Noto fonts on
+  `XDG_DATA_DIRS`; with them, wide glyphs, ZWJ emoji and flags fill their
+  two cells correctly.
+
+### Numbers
+
+**The core** (this machine, `GOMAXPROCS=6`): the parser alone runs at
+about 2 GB/s on plain text and 370–480 MB/s on SGR-heavy text; the
+emulator, as in the table above, at 54–180 MB/s depending on content and
+width. Fuzzing:
+400,000 parser and 560,000 emulator executions without failure after the
+fixes.
+
+**The log view at a million lines** (116 MB, `TestMillionLines`): ingest
+0.18 s (638 MB/s) into 137 MB of heap; the last page in 0.17 ms; filter
+`error` 108 ms; regexp search 161 ms; scrolling 500 wrapped rows and
+building a page 1.3 ms. Through klados (`TERMTEST logs-load`), a million
+lines of history crossed `internal/logs` in 0.28 s (408 MB/s). Today's
+panel keeps 50,000 lines.
+
+**`TERMTEST` under Xvfb** (1600x1000, 202x48 cells, llvmpipe; submit and
+intervals measure the CPU rasteriser and mean nothing for a GPU; build,
+parse, reflow and the log view's times carry over):
+
+| Scenario | Result |
+|---|---|
+| throughput | 64 MB parsed in 1.06 s, 60.5 MB/s while rendering; build avg 2.69, p95 4.19 ms |
+| throughput-exec | 17.2 of 64 MB arrived through internal/exec in 0.39 s; 47 MB dropped (below) |
+| fullscreen | 600 frames of 202x48 new coloured cells; parse avg 0.07 ms; build avg 0.94, p95 2.62 ms |
+| scrollback | 100,000 lines, 100 rows a frame to the top and back, 2,003 frames; build avg 2.02, p95 2.63 ms |
+| resize | 120 reflows with 99,953 scrollback lines, avg 0.56, p95 0.76, max 0.83 ms; build avg 0.64 ms |
+| logs-load | 1,012,565 lines, 113.7 MB through internal/logs in 0.28 s (408 MB/s); process heap 365 MB |
+| logs-scroll | 1,013,174 lines, 1,012 rows a frame, 1,001 frames; build avg 1.61, p95 2.12 ms |
+| logs-filter | filter 115 ms (111,346 lines), regexp search 186 ms (2,841 matches) |
+| logs-follow | 2,000 lines appended per frame, 300 frames; build avg 1.45, p95 1.77 ms |
+
+For scale: the editor built a frame in 0.8 ms under the same Xvfb setup and
+in 1.6 ms on the owner's 4K screen. The build figures here are of the
+same order, so a terminal at 4K should fit the frame as the editor did. The
+owner's run will tell.
+
+**A backend bug this surfaced: exec drops output.** `internal/exec`'s
+output writer has a 256-chunk buffer and discards a chunk when it is full
+(`exec stdout dropped (backpressure)`, debug level). In `TERMTEST
+throughput-exec` and in `TestExecFastStreamLoss`, roughly two thirds of a
+fast stream never reached the terminal: 4.6 of 16.8 MB arrived in the
+test, 17–21 of 64 MB in three demo runs. Today's web terminal has the same writer, so `cat`
+of a large file in a pod loses output now. The fix belongs in the backend:
+block, or flow-control the WebSocket. Smaller backend findings:
+
+- `CloseExecSession` does not end a running stream; the context it cancels
+  is not the stream's.
+- `internal/logs` puts the `[container]` prefix before the timestamp.
+
+### Against today's terminal and logs panel, feature by feature
+
+**Terminal** (today: xterm.js 6.0 with fit, webgl and clipboard addons; the
+DOM renderer is in use, search and web-links are installed but not loaded):
+
+| Feature | Today | Native now | Effort to finish |
+|---|---|---|---|
+| Colours (16, 256, true) and attributes | Yes | Done, plus double and curly underline, overline | — |
+| Full-screen programs (vim, htop, less, tmux) | Yes | Done (recordings match tmux) | — |
+| Wide characters, combining marks, emoji | Unicode 6 widths (no unicode11 addon) | Done: grapheme clusters, ZWJ emoji, flags | — |
+| Scrollback | 10,000 lines | Done: 100,000 lines or 64 MB, reflowed on resize | — |
+| Resize sent to the program | Yes | Done, with reflow | — |
+| Copy (Ctrl+Shift+C; Ctrl+C with a selection) | Yes | Done; word, line and block selection | — |
+| Paste (Ctrl+Shift+V, Shift+Insert) | Yes | Done, bracketed, with the end marker stripped; middle click pastes the clipboard | Primary selection: needs go-gui support |
+| Mouse reporting | Yes | Done (X10, 1000/1002/1003, SGR, UTF-8, urxvt, wheel, alternate scroll) | — |
+| Font size −/+ (8–24, shared with logs) | Yes | Done | — |
+| Cursor blink | Yes | Done (DECSCUSR respected) | — |
+| Clear | Button | Done | — |
+| Font family, theme | 'monospace', xterm's default colours | go-gui's monospace alias, klados' palette | Settings: 1 d |
+| Session-ended notice | Line and banner | Line only | 0.5 d (host UI) |
+| Shell choice (bash, sh, zsh) | Buttons | Demo flag | 0.5 d (host UI) |
+| Container choice (with init containers) | Combobox | kconn takes any; demo uses `app` | 0.5 d (host UI) |
+| Several sessions as tabs | Yes | Several widgets work; the demo has one | 1–2 d (host UI) |
+| Pop-out window | Yes | Missing | 2–3 d (go-gui's multi-window) |
+| IME | Browser | Wired, not exercised | 2–3 d with fcitx5 on Hyprland |
+| Accessibility | Screen reader mode (off by default) | Role and label | Depends on go-gui's AT-SPI |
+| Search | Not loaded | **Added**: scrollback and screen, case, regexp, count | — |
+| Links | Not loaded | **Added**: OSC 8 and URLs, Ctrl+click | Open in the browser: 0.5 d |
+| Window title (OSC 0/2) | Not shown | **Added** | — |
+
+Summary: 11 done, 7 partial (paste, font and theme, ended notice, shell,
+container, tabs, IME), 2 missing (pop-out, accessibility), and 3 added.
+
+**Logs** (today: a virtualised list, ansi_up, 50,000-line cap):
+
+| Feature | Today | Native now | Effort to finish |
+|---|---|---|---|
+| Stream with EOF and error frames | Yes | Done (kconn) | — |
+| Line cap with a dropped-lines notice | 50,000 | Done: 2,000,000, footer counts dropped lines | — |
+| Virtualised rendering | Yes | Done (only visible rows decoded) | — |
+| ANSI colours | ansi_up | Done (runs at ingest) | — |
+| Level colours (HL toggle) | Yes | Done (H) | — |
+| Search: case, regexp, counter, Enter/Shift+Enter, F3, Ctrl+F, Esc | Yes | Done (background, 0.16–0.2 s over a million lines) | — |
+| Filter | Yes | Done (background, incremental for new lines) | — |
+| Wrap | Yes | Done (continuations indented under the timestamp) | — |
+| Follow, jump to bottom | Yes | Done (F, End; scrolling up stops following) | Button: 0.25 d |
+| Timestamps toggle | Raw RFC 3339 prefix | Done: parsed, formatted, also after `[container]` | — |
+| Copy selected rows, Ctrl+A | Yes | Done; characters, lines, all | — |
+| Footer: count, live, EOF | Yes | Done | — |
+| Font size | Yes | Done | — |
+| Containers (All, init, ephemeral) | Yes | kconn takes any; the demo shows All | 0.5 d (host UI) |
+| Previous logs | Yes | Option supported, no UI | 0.25 d |
+| Tail 200 and "Full history" | Yes | The demo loads the full history | 0.5 d |
+| Download (visible or all) | Yes | Text of the visible lines, no save dialog | 1 d (go-gui's native dialog) |
+| Load older history on scroll up (`load_history`) | Yes | Missing; with a million lines in memory and loaded in a quarter second, probably unneeded | 1 d if wanted |
+| Format highlighting (JSON, logfmt, klog, CLF) | Yes | Missing | 2–3 d |
+| Restart on pod or container restart | Yes | Missing | 1 d (host) |
+| Pop-out | Yes | Missing | As for the terminal |
+
+Summary: 13 done, 4 partial (containers, previous, tail, download), 4
+missing (history paging, format highlighting, restart, pop-out).
+
+### Estimate to production
+
+Done here: about 4,450 lines of core, 1,700 of widgets and 1,150 of wiring,
+plus 1,700 of tests. To ship:
+
+- Terminal: host UI (tabs, shell and container choice, ended banner,
+  pop-out), links to the browser, settings for font and theme, bell:
+  1.5–2 weeks.
+- IME validation and fixes on Hyprland: about 1 week (shared with the
+  editor).
+- Logs: format highlighting, tail and history UI, previous, restart,
+  download: 1–1.5 weeks.
+- Backend: exec without output loss and an in-process exec and log API,
+  for web and native alike: 3–5 days.
+- Hardening: real clusters and shells (busybox sh, distroless images with
+  no shell), long sessions, the corpus and fuzzers in CI, moving the
+  modules behind a setting: about 2 weeks.
+
+Total: **6–8 weeks for one person**. Accessibility is open-ended on top, as
+for the editor.
+
+### Does the terminal make a native klados more realistic?
+
+Yes. With the editor and the list, the three large custom widgets now
+exist on go-gui. None of them needed a go-gui patch beyond the two the list
+spike carries.
+
+- The hard part, a correct and fast emulator, is toolkit-free. It is more
+  correct than the two Go libraries measured, at least as fast, and 50
+  times leaner in scrollback.
+- go-gui's text path held for a grid. Its one cost to watch is the text
+  re-emitted every frame, which the owner's 4K run will price.
+- The spike found a real bug in today's product (exec output loss). It
+  also showed that the backend's exec and log planes want an in-process
+  API, which a native client and the web both gain from.
+
+What would change the answer:
+
+- **The owner's numbers at 4K:** `SPIKE_TERM_TEST=1 mise run spike:terminal`,
+  maximised, plus an hour in vim, htop and a long log.
+- **IME.**
+- **Accessibility**, as for the editor.
