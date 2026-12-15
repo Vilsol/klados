@@ -65,7 +65,7 @@ type Terminal struct {
 	matchRows [][]span
 	curMatch  int
 
-	focused bool
+	focused   bool
 	hoverLink uint16
 	lastSync  bool
 

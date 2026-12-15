@@ -14,6 +14,7 @@ import (
 // while text is selected, otherwise it goes to the program), Ctrl+Shift+V
 // and Shift+Insert paste. Added: Ctrl+Shift+F search, Shift+PageUp/Down
 // and Shift+Home/End scroll the scrollback, Ctrl+Shift+A selects all.
+// Ctrl+PageUp/PageDown are left to the host.
 
 func mods(ev *gui.Event) terminal.Mod {
 	var m terminal.Mod
@@ -53,6 +54,11 @@ func (w *Terminal) onKeyDown(ctx gui.EventCtx) {
 	m := mods(ev)
 	ctrl, shift := m&terminal.ModCtrl != 0, m&terminal.ModShift != 0
 	consume := func() { ctx.Consume() }
+	// Ctrl+PageUp/PageDown belong to the host (tab switching, as in most
+	// terminal emulators).
+	if ctrl && (ev.KeyCode == gui.KeyPageUp || ev.KeyCode == gui.KeyPageDown) {
+		return
+	}
 	switch k := ev.KeyCode; {
 	case ctrl && shift && k == gui.KeyC, ctrl && !shift && k == gui.KeyC && w.hasSelection():
 		if s := w.T.SelectedText(); s != "" {

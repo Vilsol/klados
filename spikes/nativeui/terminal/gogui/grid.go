@@ -20,7 +20,7 @@ import (
 // Colors of the widgets, from klados' dark tokens.
 type Colors struct {
 	Bg, Fg, Cursor, Selection, Match, MatchCurrent, Link, Scrollbar, ScrollThumb, Muted, Surface uint32
-	Palette                                                                                        terminal.Palette
+	Palette                                                                                      terminal.Palette
 }
 
 // DarkColors are the defaults: klados' dark theme (packages/ui theme.css)

@@ -51,6 +51,19 @@ type Engine struct {
 // kubeconfigs and settings are never read or written. It changes this
 // process's environment and must run before anything reads XDG paths.
 func Start(ctx context.Context, spec string) (*Engine, error) {
+	return StartWith(ctx, spec, Options{})
+}
+
+// Options extend Start.
+type Options struct {
+	// Wrap, when set, wraps the fake cluster's HTTP handler (the terminal
+	// spike adds exec and logs with podstreams.Wrap); home is a directory
+	// in the engine's temporary tree.
+	Wrap func(next http.Handler, home string) http.Handler
+}
+
+// StartWith is Start with Options.
+func StartWith(ctx context.Context, spec string, opt Options) (*Engine, error) {
 	cfgSpec, err := synthetic.ParseSpec(spec)
 	if err != nil {
 		return nil, err
@@ -81,7 +94,11 @@ func Start(ctx context.Context, spec string) (*Engine, error) {
 	}
 	c := synthetic.New(cfgSpec)
 	e.Cluster = c
-	srv := &http.Server{Handler: withOpenAPI(c.Handler()), ReadHeaderTimeout: 10 * time.Second}
+	handler := withOpenAPI(c.Handler())
+	if opt.Wrap != nil {
+		handler = opt.Wrap(handler, filepath.Join(dir, "home"))
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)

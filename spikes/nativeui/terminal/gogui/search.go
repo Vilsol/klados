@@ -2,6 +2,7 @@ package gogui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -29,7 +30,7 @@ func (w *Terminal) searchID(part string) string { return gui.ScopeID(w.opt.ID+"-
 
 func (w *Terminal) openSearch(win *gui.Window) {
 	w.search.open = true
-	if s := w.T.SelectedText(); s != "" && len(s) < 200 {
+	if s := w.T.SelectedText(); s != "" && len(s) < 200 && !strings.Contains(s, "\n") {
 		w.search.query = s
 		w.runSearch()
 	}

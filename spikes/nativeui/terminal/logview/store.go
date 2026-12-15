@@ -42,6 +42,7 @@ type Store struct {
 	base     int64 // absolute number of lines[0]
 	maxLines int
 	partial  []byte
+	scratch  []byte
 	stamps   bool // lines start with an RFC 3339 timestamp (kubectl logs --timestamps)
 	version  uint64
 	bytes    int64
@@ -104,10 +105,24 @@ func (s *Store) addLine(line []byte) {
 	}
 	var ts int64
 	if s.stamps {
-		if sp := bytes.IndexByte(line, ' '); sp > 0 && sp < 40 {
-			if t, err := time.Parse(time.RFC3339Nano, string(line[:sp])); err == nil {
+		// "<ts> text", or "[container] <ts> text" from a multi-container
+		// stream (internal/logs prefixes each line with its container).
+		var prefix []byte
+		rest := line
+		if len(rest) > 0 && rest[0] == '[' {
+			if j := bytes.Index(rest, []byte("] ")); j > 0 && j < 64 {
+				prefix, rest = rest[:j+2], rest[j+2:]
+			}
+		}
+		if sp := bytes.IndexByte(rest, ' '); sp > 0 && sp < 40 {
+			if t, err := time.Parse(time.RFC3339Nano, string(rest[:sp])); err == nil {
 				ts = t.UnixNano()
-				line = line[sp+1:]
+				if prefix == nil {
+					line = rest[sp+1:]
+				} else {
+					s.scratch = append(append(s.scratch[:0], prefix...), rest[sp+1:]...)
+					line = s.scratch
+				}
 			}
 		}
 	}

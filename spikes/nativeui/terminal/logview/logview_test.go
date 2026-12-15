@@ -26,8 +26,11 @@ func rowText(r Row) string {
 func TestAppendSplitsLinesStylesAndTimestamps(t *testing.T) {
 	s := NewStore(0, true)
 	s.Append([]byte("2026-12-15T08:00:00.123456789Z \x1b[31mred\x1b[0m plain\r\n2026-12-15T08:00:01Z a\tb\nno stamp"))
-	s.Append([]byte(" continued\n"))
-	if s.Len() != 3 {
+	s.Append([]byte(" continued\n[sidecar] 2026-12-15T08:00:02Z proxied\n"))
+	if l, _ := s.Line(3); l.Text != "[sidecar] proxied" || l.TS.Second() != 2 {
+		t.Fatalf("container prefix: %+v", l)
+	}
+	if s.Len() != 4 {
 		t.Fatalf("%d lines", s.Len())
 	}
 	l, _ := s.Line(0)
