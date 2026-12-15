@@ -675,7 +675,10 @@ path reloads, and the reload ends the hold.
   as this version understands it, never migrated, never attached to, never
   written: config saves return an error ("newer than this klados reads"),
   session saves are skipped (a warning at load says why), the id memory is
-  not saved. Downgrading is
+  not saved. Nothing is reconciled beside it: state under a name in a
+  current `session.json` cannot be held (the list is in the newer file), so
+  it is left as it is, and no load logs that it holds it
+  (`Config.CanHold`, `TestReconcile_NewerConfigHoldsNothing`). Downgrading is
   therefore safe for the newer file; this version just cannot keep settings
   changes.
 - Corrupt JSON and an empty file: set aside as `<file>.corrupt-<time>`, as

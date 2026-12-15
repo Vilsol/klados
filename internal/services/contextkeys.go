@@ -260,10 +260,14 @@ func (a *AppService) isStateKey(key string) bool {
 func (a *AppService) settleContextState(withTabs bool) {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
 	mgr.ChangeHeldState(func() {
+		// Beside a config.json of a newer version nothing can be held
+		// (HoldNames records nothing there): the strays are left alone.
 		var strays []string
-		for _, k := range slices.Concat(cfg.ContextKeys(), sess.ContextKeys()) {
-			if !a.isHeld(k) && !a.isStateKey(k) && !slices.Contains(strays, k) {
-				strays = append(strays, k)
+		if cfg.CanHold() {
+			for _, k := range slices.Concat(cfg.ContextKeys(), sess.ContextKeys()) {
+				if !a.isHeld(k) && !a.isStateKey(k) && !slices.Contains(strays, k) {
+					strays = append(strays, k)
+				}
 			}
 		}
 		if len(strays) > 0 {

@@ -206,7 +206,16 @@ func (c *Config) ContextKeys() []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
-// HoldNames adds names to HeldContextNames.
+// CanHold reports whether HoldNames records names: the file is at
+// CurrentSchemaVersion. A newer file is never changed, so it holds nothing.
+func (c *Config) CanHold() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.SchemaVersion == CurrentSchemaVersion
+}
+
+// HoldNames adds names to HeldContextNames; nothing for a file CanHold
+// says no to.
 func (c *Config) HoldNames(names []string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

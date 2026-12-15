@@ -1,19 +1,27 @@
 package services
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/portforward"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 	"github.com/Vilsol/klados/internal/statefile"
 )
 
@@ -172,6 +180,43 @@ func TestCrash_NameKeyedStateInTheConfigAlone(t *testing.T) {
 			testza.AssertTrue(t, *snap.Clusters[id].ReadOnly, "moved to the context")
 		})
 	}
+}
+
+// Beside a config.json of a newer version, which this build never changes,
+// nothing can be held: state under a name in session.json is left as it is,
+// and no load claims to hold it.
+func TestReconcile_NewerConfigHoldsNothing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	writeStateFiles(t, `{"schemaVersion":99,"kubeconfigPaths":["`+b+`"]}`, `{"schemaVersion":1,"activeNamespaces":{"prod":"payments"}}`)
+	var logs bytes.Buffer
+	var mu sync.Mutex
+	ctx, cancel := context.WithCancel(slox.Into(context.Background(), slog.New(slog.NewTextHandler(lockedWriter{&mu, &logs}, nil))))
+	t.Cleanup(cancel)
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
+	app := &AppService{clusterMgr: mgr, config: cfg, session: sessiontest.Load(t), ctx: ctx}
+	app.wireContextState([]string{b})
+	mgr.ReloadKubeconfigs([]string{b})
+
+	testza.AssertLen(t, app.heldNames(), 0)
+	app.session.Read(func(s *session.Session) { testza.AssertEqual(t, "payments", s.ActiveNamespaces["prod"]) })
+	mu.Lock()
+	defer mu.Unlock()
+	testza.AssertFalse(t, strings.Contains(logs.String(), "holding it"), logs.String())
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // config.json that cannot be written at the first start, beside a writable
