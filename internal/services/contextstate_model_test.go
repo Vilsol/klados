@@ -45,14 +45,22 @@ import (
 // lengthening included), the failed sources with the model's own empty-file
 // rule, and the issues report with the held names.
 //
+// State belongs to its context once migrated (decision 1): when a name
+// comes to mean another context, the old build shows the name's state, this
+// one the new context's own. That is no skipped difference but an
+// assertion: the name's new context shows exactly the state it had when it
+// was last observed (each context's state is recorded at every check, under
+// its key: ctxSeen), the previous context keeps its own, and the oracle
+// then continues from what the new context shows. The same at the end of a
+// hold: the fields the held entry lacks show the id's own values.
+//
 // Deliberate differences from the old build, each recorded on the name and
-// field where it starts (div); a write by name, which both builds store the
-// same way, ends it:
+// field where it starts (div); a write for the name, which both builds
+// store the same way, ends it:
 const (
-	// State belongs to its context once migrated: when a name comes to mean
-	// another context, the state stays with the old one (decision 1). Also
-	// a name's second context (hidden in the old build) has its own state.
-	diffIdentity = "state follows its context, not the name"
+	// The startup cluster is a context, not a name: when the name comes to
+	// mean another context, it stays with the old one (decision 1).
+	diffIdentity = "the startup cluster follows its context, not the name"
 	// State under a name no file defined at the migration is legacy state
 	// that attaches only to the one context of its name, never on ambiguity,
 	// with forwards disabled and no startup cluster (decision 4, M9).
@@ -60,13 +68,13 @@ const (
 	// An older build's edit under a name whose context's id already has an
 	// entry goes to legacy state at the next start (documented downgrade).
 	diffDowngrade = "an older build's edit yields to the id's entry"
-	// An older build does not see state stored by id: after its run the
-	// reference starts over from what it sees, and names whose state is by
-	// id differ. It also drops the id memory, so ids are derived from paths
+	// An older build drops the id memory, so ids are derived from paths
 	// again: a context whose id was re-homed or lengthened gets another,
 	// and the context at its old path may get its old one (documented
-	// under "Downgrade").
-	diffOlderBuild = "an older build cannot see state stored by id"
+	// under "Downgrade"). What an older build cannot see (state by id) is
+	// no difference once this build runs again: it shows the id's state
+	// again, which the oracle takes over field by field.
+	diffOlderBuild = "an older build re-derived the context's id"
 	// A config.json older than session.json (its last write lost, or a
 	// copy restored) can hold a name again whose session state already
 	// moved to the context's id: that state is kept under the id and shows
@@ -85,9 +93,12 @@ const (
 var modelRuns = flag.Int("model.runs", 300, "random sequences of the context-state model check")
 
 // Seeds that failed against the code before the fourth review's fixes
-// (state left under a name no list holds: 5, 181, 243), or that showed the
-// model a difference it had to learn (the rest).
-var modelRegressionSeeds = []uint64{5, 181, 243, 12, 49, 54, 71, 94, 258, 843, 861, 1310}
+// (state left under a name no list holds: 5, 181, 243), that the stronger
+// oracle fails without the D1 fix (an id the memory lost becoming legacy
+// state: 18, 50, 193), or that showed the model a difference it had to
+// learn (the rest; 355 to 1876 with the stronger oracle: legacy state
+// attaching to a name's new context, and a hold's end lost in a crash).
+var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876}
 
 // modelSeen counts what the sequences reached, so that a run that never
 // holds, releases, re-homes or crashes fails instead of passing vacuously.
@@ -191,6 +202,11 @@ type model struct {
 	div        map[string]map[string]string
 	divStartup string
 	visible    map[string]string // the context each name meant at the last check
+	visibleID  map[string]string // and its id
+	ctxSeen    map[string]mEntry // each context's state at the last check it was loaded in, by key
+	released   map[string]bool   // holds that ended since the last check
+	rebased    map[string]mEntry // old's fields a hold's end set, and what they were
+	attached   map[string]mEntry // legacy state attached since the last check
 
 	app *AppService
 	svc *ClusterService
@@ -622,11 +638,20 @@ func (m *model) settle() {
 			continue
 		}
 		id := m.id(fd, n)
-		for f := range m.byKey[id] {
+		m.released[n] = true
+		for f, v := range m.byKey[id] {
 			if _, ok := e[f]; !ok {
 				// State the context got by id while another context had
 				// its name shows once the hold ends.
-				m.mark(n, f, diffIdentity)
+				if _, marked := m.div[n][f]; !marked {
+					if m.rebased[n] == nil {
+						m.rebased[n] = mEntry{}
+					}
+					if _, again := m.rebased[n][f]; !again {
+						m.rebased[n][f] = m.old[n][f]
+					}
+					set(m.old, n, f, v)
+				}
 			}
 		}
 		for f, v := range e {
@@ -660,6 +685,13 @@ func (m *model) settle() {
 			set(m.byKey, id, f, v)
 			del(m.legacy, n, f)
 			modelSeen["legacy state attached"]++
+			// The name's one context shows what attached (a forward
+			// disabled): asserted from here on, instead of the old build's.
+			if !m.held[n] {
+				set(m.old, n, f, v)
+				m.unmark(n, f)
+				set(m.attached, n, f, v)
+			}
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(m.legacyS)) {
@@ -765,32 +797,72 @@ func (m *model) observe(n string) (view, effective mEntry) {
 // what the frontend observes, with the old build.
 func (m *model) check() {
 	m.t.Helper()
+
+	prevSeen := m.ctxSeen
+	m.ctxSeen = map[string]mEntry{}
+	for k, e := range prevSeen {
+		m.ctxSeen[k] = e
+	}
 	m.checkStored()
 
 	failed := m.curFailed
 	for _, n := range modelNames {
 		fd := m.firstDefiner(n)
-		if prev, ok := m.visible[n]; ok && prev != fd && !m.held[n] {
-			for _, f := range modelFields {
-				m.mark(n, f, diffIdentity)
-			}
-			if m.oldStartup == n {
-				m.divStartup = diffIdentity
+		prev, ok := m.visible[n]
+		changed := ok && prev != fd && !m.held[n]
+		if changed && m.oldStartup == n {
+			m.divStartup = diffIdentity
+		}
+		prevID := m.visibleID[n]
+		m.visible[n], m.visibleID[n] = fd, ""
+		if changed && prev != "" && !m.released[n] {
+			// The previous context keeps its own state.
+			if id, loaded := m.ids[[2]string{prev, n}]; loaded && id == prevID {
+				if before, seen := prevSeen[id]; seen && before.String() != m.ctxSeen[id].String() {
+					m.t.Fatalf("%s\n%s/%s, no longer what %s means, had %s and now shows %s", m.trace(), prev, n, n, before, m.ctxSeen[id])
+				}
+				modelSeen["previous context kept its state"]++
 			}
 		}
-		m.visible[n] = fd
 		if fd == "" {
 			continue
 		}
+		m.visibleID[n] = m.id(fd, n)
 		view, effective := m.observe(n)
 		if view.String() != effective.String() {
 			m.t.Fatalf("%s\n%s: the settings page shows %s, the backend acts on %s", m.trace(), n, view, effective)
+		}
+		if changed && !m.released[n] {
+			// The name's new context shows its own state, as it had it.
+			before, seen := prevSeen[m.id(fd, n)]
+			for _, f := range modelFields {
+				if _, marked := m.div[n][f]; marked {
+					continue
+				}
+				if _, attached := m.attached[n][f]; attached {
+					continue
+				}
+				if seen {
+					if fmt.Sprint(before[f]) != fmt.Sprint(effective[f]) {
+						m.t.Fatalf("%s\n%s.%s: %s/%s, which %s now means, had %v and shows %v", m.trace(), n, f, fd, n, n, before[f], effective[f])
+					}
+					modelSeen["state followed its context"]++
+				} else {
+					modelSeen["a new context's own state"]++
+				}
+				if v, has := effective[f]; has {
+					set(m.old, n, f, v)
+				} else {
+					del(m.old, n, f)
+				}
+			}
 		}
 		for _, f := range modelFields {
 			if why, ok := m.div[n][f]; ok {
 				modelSeen["divergence: "+why]++
 				continue
 			}
+			modelSeen["compared with the old build"]++
 			want, got := m.old[n][f], effective[f]
 			if fmt.Sprint(want) != fmt.Sprint(got) {
 				m.t.Fatalf("%s\n%s.%s: the old build shows %v, this one %v, and no deliberate difference applies", m.trace(), n, f, want, got)
@@ -817,6 +889,9 @@ func (m *model) check() {
 		}
 	}
 
+	clear(m.released)
+	clear(m.rebased)
+	clear(m.attached)
 	snap, err := m.cfg.GetConfig()
 	testza.AssertNoError(m.t, err)
 	if m.divStartup == "" {
@@ -936,6 +1011,13 @@ func (m *model) checkStored() {
 		}
 		if got.String() != mEntry(m.byKey[key]).String() {
 			m.t.Fatalf("%s\n%s/%s by id: the backend acts on %s, stored %s", m.trace(), k[0], k[1], got, m.byKey[key])
+		}
+		// A context's own state, by its id; while its name is held it shows
+		// the held entry, and its own is not observed.
+		if key == e {
+			m.ctxSeen[e] = got
+		} else {
+			delete(m.ctxSeen, e)
 		}
 	}
 }
@@ -1154,6 +1236,7 @@ func (m *model) removeInModel(s string) {
 	for _, n := range m.names(s) {
 		id := m.id(s, n)
 		delete(m.byKey, id)
+		delete(m.ctxSeen, id)
 		if m.startup == id {
 			m.startup = ""
 		}
@@ -1263,7 +1346,24 @@ func (m *model) crash() {
 		m.legacyS, m.held, m.startup, m.known, m.listed = before.legacyS, before.held, before.startup, before.known, before.listed
 		m.oldStartup, m.divStartup = before.oldStartup, before.divStartup
 	}
+	// A hold that ended in the lost step and is back shows the held entry
+	// again: what its end took over from the id goes back too.
+	inner := m.rebased
+	m.rebased = map[string]mEntry{}
 	m.start(nil)
+	for n, fields := range inner {
+		if !m.held[n] {
+			continue
+		}
+		delete(m.released, n)
+		for f, v := range fields {
+			if v == nil {
+				del(m.old, n, f)
+			} else {
+				set(m.old, n, f, v)
+			}
+		}
+	}
 	if isConfig {
 		for n := range m.held {
 			_, had := before.byKey[n]["ns"]
@@ -1340,13 +1440,6 @@ func (m *model) downgrade() {
 		if e, ok := stored[name]; ok {
 			m.old[name] = maps.Clone(e)
 		}
-		if fd := m.firstDefiner(name); fd != "" {
-			for f := range stored[m.id(fd, name)] {
-				if _, byName := m.old[name][f]; !byName {
-					m.mark(name, f, diffOlderBuild)
-				}
-			}
-		}
 	}
 	m.oldStartup, m.divStartup = "", ""
 	if slices.Contains(modelNames, m.startup) {
@@ -1363,11 +1456,26 @@ func (m *model) downgrade() {
 	}
 	m.start(stored)
 	for _, name := range modelNames {
-		if fd := m.firstDefiner(name); fd != "" && m.id(fd, name) != before[name] {
+		fd := m.firstDefiner(name)
+		if fd == "" {
+			continue
+		}
+		if m.id(fd, name) != before[name] {
 			for _, f := range modelFields {
 				m.mark(name, f, diffOlderBuild)
 			}
 			modelSeen["id re-derived after an older build"]++
+			continue
+		}
+		// This build shows the id's state again, where the older build
+		// had nothing under the name; a held name's, the name's.
+		if m.held[name] {
+			continue
+		}
+		for f, v := range stored[before[name]] {
+			if _, byName := m.old[name][f]; !byName {
+				set(m.old, name, f, v)
+			}
 		}
 	}
 }
@@ -1378,7 +1486,7 @@ func runModel(t *testing.T, seed uint64, steps int) {
 	canon, err := filepath.EvalSymlinks(dir)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "anchor.yaml"), []byte(multiContextKubeconfig("https://anchor.invalid:6443", "anchor")), 0o600))
-	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}}
+	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, released: map[string]bool{}, rebased: map[string]mEntry{}, attached: map[string]mEntry{}}
 	for _, s := range modelSlots {
 		m.files[s] = m.randFile()
 		m.writeSlot(s)
@@ -1452,7 +1560,21 @@ func TestContextStateModel(t *testing.T) {
 	for _, seed := range seeds {
 		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) { runModel(t, seed, 16) })
 	}
-	for _, what := range []string{"held at a migration", "hold ended", "held entry won over the id's", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "divergence: " + diffIdentity, "divergence: " + diffLegacy} {
+	skipped := 0
+	for k, n := range modelSeen {
+		if strings.HasPrefix(k, "divergence: ") {
+			skipped += n
+		}
+	}
+	if total := skipped + modelSeen["compared with the old build"]; total > 0 {
+		t.Logf("old-build comparisons skipped: %d of %d (%.1f%%)", skipped, total, 100*float64(skipped)/float64(total))
+	}
+	for _, k := range slices.Sorted(maps.Keys(modelSeen)) {
+		if strings.HasPrefix(k, "divergence: ") {
+			t.Logf("%s: %d", k, modelSeen[k])
+		}
+	}
+	for _, what := range []string{"held at a migration", "hold ended", "held entry won over the id's", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
 		t.Logf("%s: %d", what, modelSeen[what])
 		// Rare paths are asserted on long runs only; each has a unit test.
 		rare := what == "held entry won over the id's" || what == "stray state held"

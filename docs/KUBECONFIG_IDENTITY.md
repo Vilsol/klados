@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); "Contract as built" below is what task 9 builds against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); task 9, the cleanup, is built (2026-12-15, "Transitional name-based entry points"), with the last review's leftovers (D1, G1, the stray-hold log line, the model's oracle, display names in errors, read-only exec on the server). **All tasks are built**; "Contract as built" below describes the code. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -587,25 +587,41 @@ defines).
   the real services through seeded random sequences: kubeconfig files in
   added paths and in `$KUBECONFIG` appearing, disappearing, emptied,
   broken, reordered, moved (re-homed) and gaining or losing names;
-  restarts; a restart after one state file lost a step's writes; writes by
-  name and by id (read-only, Prometheus URL, forward, namespace, startup
-  cluster); removal in the app; older-build runs that write by name. Its
+  restarts; a restart after one state file lost a step's writes; writes for
+  a name's visible context and for any context, by id (read-only,
+  Prometheus URL, forward, namespace, startup cluster), and by a held name
+  itself; removal in the app; older-build runs that write by name. Its
   oracle is the old name-keyed build (maps by name, first in load order
-  wins): after every step, what a name-keyed client observes for each
-  name's visible context (`GetConfig` and `GetSession` rekeyed, and the
-  effective read-only, Prometheus URL, forward and namespace the backend
-  acts on) must equal the old build's, except under one of the deliberate
-  differences the test lists (state follows its context; conservative
-  legacy attachment; an older build's edit yielding to the id's entry; an
-  older build not seeing state by id; a config.json older than
-  session.json), each recorded where it starts. It also checks the stored
-  state exactly against a reference of the design (no key outside ids, held
-  names and legacy state), ids against their derivation (re-homing and
-  lengthening included), the failed sources against its own empty-file
-  rule, the settings page against the guards, and the issues report
-  against the held names. 300 sequences in every test run (about 80 s),
-  `-model.runs=N` for more (2000 pass); failing seeds stay as regression
-  cases. It does not generate tabs, `connectedClusters` and
+  wins): after every step, what the frontend observes for each name's
+  visible context (`GetConfig` and `GetSession` under its state key, and
+  the effective read-only, Prometheus URL, forward and namespace the
+  backend acts on) must equal the old build's. Where ids deliberately
+  differ, it asserts what the design says instead of skipping: when a name
+  comes to mean another context, that context shows exactly the state it
+  had when last observed (every context's own state is recorded at each
+  check), the previous context keeps its own, and the oracle continues
+  from there; when a hold ends, the fields the held entry lacks show the
+  id's own values; after an older build's run, this build shows the id's
+  state again; legacy state that attaches shows as it attached (a forward
+  disabled). What it still skips, each recorded where it starts:
+  conservative legacy attachment, an older build's edit yielding to the
+  id's entry, an id an older build made re-derive (re-homed or lengthened
+  ids), and a config.json older than session.json; and the startup
+  cluster when its name moves to another context. That is 3.6% of the
+  old-build comparisons in a default run, 3.4% over 2000 sequences
+  (before the review of 2026-12-15: 42%, most under "state follows its
+  context" and "an older build cannot see state by id", which hid D1: the
+  stronger oracle fails seeds 18, 50 and 193 without the D1 fix). It found
+  no other fault in the code; it found gaps of the model itself (legacy
+  state attaching to a name's new context, a hold's end lost in a crash),
+  whose seeds stay as regression cases. It also checks the stored
+  state exactly against a reference of the design (no key outside ids,
+  held names and legacy state), ids against their derivation (re-homing
+  and lengthening included), the failed sources against its own
+  empty-file rule, the settings page against the guards, and the issues
+  report against the held names. 300 sequences in every test run (about
+  80 s), `-model.runs=N` for more (2000 pass); failing seeds stay as
+  regression cases. It does not generate tabs, `connectedClusters` and
   `lastActiveContext`, `~/.kube/config` and the in-cluster context,
   imports, symlinks and a file listed twice, a newer `schemaVersion`, an
   unwritable config.json (unit tests), or writes racing a reload
