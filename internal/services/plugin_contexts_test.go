@@ -91,6 +91,59 @@ func TestPluginContexts_ResolveAndName(t *testing.T) {
 	testza.AssertEqual(t, "", c.Name("knope000000"))
 }
 
+func TestPluginContexts_ReadOnlyIsTheEffectiveSetting(t *testing.T) {
+	svc, cfg, mgr := pluginServiceWithContexts(t)
+	c := svc.contexts()
+	prods := contextIDs(t, mgr, "prod")
+	on, off := true, false
+
+	testza.AssertFalse(t, c.ReadOnly(prods[1]))
+	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
+		cf.Clusters = map[string]*config.ClusterPrefs{prods[1]: {ReadOnly: &on}}
+	}))
+	testza.AssertTrue(t, c.ReadOnly(prods[1]))
+	testza.AssertFalse(t, c.ReadOnly(prods[0]))
+
+	// The global flag, and a cluster that overrides it.
+	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
+		cf.ReadOnly = true
+		cf.Clusters = map[string]*config.ClusterPrefs{prods[1]: {ReadOnly: &off}}
+	}))
+	testza.AssertTrue(t, c.ReadOnly(prods[0]))
+	testza.AssertFalse(t, c.ReadOnly(prods[1]))
+}
+
+// A held name keeps its state under the name; its read-only flag protects
+// the context the name resolves to, however it is referenced.
+func TestPluginContexts_HeldNameReadOnlyIsHonoured(t *testing.T) {
+	svc, cfg, mgr := pluginServiceWithContexts(t, "dev")
+	c := svc.contexts()
+	dev := idOf(t, mgr, "dev")
+	on := true
+	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
+		cf.Clusters = map[string]*config.ClusterPrefs{"dev": {ReadOnly: &on}}
+	}))
+	testza.AssertTrue(t, c.ReadOnly(dev))
+}
+
+// Commands run on a read-only cluster (the host API refuses their writes,
+// see internal/plugin/readonly_test.go) and act on the context id.
+func TestInvokeCommand_RunsOnAReadOnlyCluster(t *testing.T) {
+	svc, cfg, mgr := pluginServiceWithContexts(t)
+	prods := contextIDs(t, mgr, "prod")
+	mgr.SetConnectionForTest(prods[1], &cluster.Connection{KubeContext: cluster.KubeContext{Name: "prod", Status: cluster.StatusConnected}})
+	on := true
+	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
+		cf.ReadOnly = true
+		cf.Clusters = map[string]*config.ClusterPrefs{prods[1]: {ReadOnly: &on}}
+	}))
+
+	testza.AssertEqual(t, prods[1], svc.activeContext())
+	err := svc.InvokeCommand("test-plugin", "go")
+	testza.AssertFalse(t, errors.Is(err, ErrReadOnly), err)
+	testza.AssertEqual(t, `no runtime for plugin "test-plugin"`, err.Error())
+}
+
 func TestEmitClusterEvent_CarriesIDAndName(t *testing.T) {
 	svc, _, mgr := pluginServiceWithContexts(t)
 	dev := idOf(t, mgr, "dev")

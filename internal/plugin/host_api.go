@@ -43,8 +43,8 @@ type HostAPIDeps struct {
 	// GetActiveContext gives the cluster for calls made outside an enricher
 	// (commands, events) that do not name one.
 	GetActiveContext func() string
-	// Contexts resolves context references. Without it references pass as
-	// they are.
+	// Contexts resolves context references and holds the read-only setting.
+	// Without it references pass as they are and every write is refused.
 	Contexts Contexts
 }
 
@@ -249,6 +249,11 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if err != nil {
 				return errResp(err)
 			}
+			if writeVerbs[verb] {
+				if err := h.refuseWrite(name, id); err != nil {
+					return errResp(err)
+				}
+			}
 			return fn(ctx, id, req)
 		}
 	}
@@ -333,6 +338,11 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if err != nil {
 				return errResp(err)
 			}
+			// An exec session can change the pod: the UI offers no terminal on
+			// a read-only cluster either.
+			if err := h.refuseWrite("exec.open", c); err != nil {
+				return errResp(err)
+			}
 			shell := ""
 			if len(req.Command) > 0 {
 				shell = req.Command[0]
@@ -389,6 +399,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 	}
 	return m
 }
+
+// writeVerbs change a cluster; the read-only setting refuses them.
+var writeVerbs = map[string]bool{"create": true, "update": true, "delete": true}
 
 // contextFor is the id of the cluster a call acts on: the one it names, else
 // the one of the enricher or command in progress, else the active cluster.

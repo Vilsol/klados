@@ -276,6 +276,46 @@ func TestHostReferencesResolveSilently(t *testing.T) {
 	testza.AssertEqual(t, 0, f.deprecationWarnings())
 }
 
+func TestWritesToAReadOnlyClusterAreRefused(t *testing.T) {
+	f := newHostFixture(t)
+	f.contexts.setReadOnly("kprod000002", true)
+	for _, ref := range []string{"kprod000002", ""} {
+		if ref == "" {
+			f.h.setScope("kprod000002")
+		}
+		for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+			out := f.call(t, m, map[string]any{"context": ref, "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
+			testza.AssertEqual(t, fmt.Sprintf(`%s refused: cluster "prod" (kprod000002) is read-only`, m), out["error"], m, ref)
+		}
+		for _, m := range []string{"k8s.list", "k8s.get"} {
+			testza.AssertNil(t, f.call(t, m, k8sReq(ref))["error"], m)
+		}
+		testza.AssertNil(t, f.call(t, "logs.stream", map[string]any{"context": ref, "pod": "p", "namespace": "default"})["error"])
+	}
+	testza.AssertEqual(t, []string{"list@kprod000002", "get@kprod000002", "list@kprod000002", "get@kprod000002"}, f.k8s.take())
+
+	// The other cluster, and the same one once read-only is off.
+	f.h.setScope("")
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		testza.AssertNil(t, f.call(t, m, map[string]any{"context": "kprod000001", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})["error"], m)
+	}
+	f.contexts.setReadOnly("kprod000002", false)
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		testza.AssertNil(t, f.call(t, m, map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})["error"], m)
+	}
+	testza.AssertEqual(t, []string{"create@kprod000001", "update@kprod000001", "delete@kprod000001", "create@kprod000002", "update@kprod000002", "delete@kprod000002"}, f.k8s.take())
+}
+
+// Without a context directory nothing can say a cluster is writable.
+func TestWritesWithoutAContextDirectoryAreRefused(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.deps.Contexts = nil
+	f.h.methods = f.h.buildMethods()
+	out := f.call(t, "k8s.delete", k8sReq("kdev0000001"))
+	testza.AssertEqual(t, `k8s.delete refused: cannot check whether cluster "kdev0000001" is read-only`, out["error"])
+	testza.AssertEqual(t, 0, len(f.k8s.take()))
+}
+
 func TestEventPayloadsCarryIDAndName(t *testing.T) {
 	c := newFakeContexts()
 	cases := map[string]string{

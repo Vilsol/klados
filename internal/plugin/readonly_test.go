@@ -14,7 +14,10 @@ import (
 )
 
 // oneContext is a single loaded context "kind-a" with id kaaaaaaaaaa.
-type oneContext struct{}
+type oneContext struct {
+	mu       sync.Mutex
+	readOnly bool
+}
 
 func (c *oneContext) Resolve(ref string) (string, bool) {
 	if ref == "kaaaaaaaaaa" || ref == "kind-a" {
@@ -30,6 +33,12 @@ func (c *oneContext) Name(id string) string {
 		return "kind-a"
 	}
 	return ""
+}
+
+func (c *oneContext) ReadOnly(string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.readOnly
 }
 
 type writableK8s struct {
@@ -77,18 +86,35 @@ func runWriteCommand(t *testing.T, rt *plugin.WasmRuntime, st *plugin.PluginStor
 	return got
 }
 
-// Commands get the context id and name, whichever reference the host holds.
-func TestCommandsReceiveTheContextIDAndName(t *testing.T) {
+// A command runs on a read-only cluster; its writes are refused one by one,
+// with an error the plugin sees, and its reads work.
+func TestACommandRunsOnAReadOnlyClusterButCannotWrite(t *testing.T) {
 	st, err := plugin.NewPluginStorage("guest-echo")
 	testza.AssertNoError(t, err)
 	ps := perms(map[string][]string{"core.v1.configmaps": {"list", "create", "update", "delete"}}, func(p *types.Permissions) { p.Storage = boolPtr(true) })
+	contexts := &oneContext{readOnly: true}
 	k8s := &writableK8s{}
-	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{K8s: k8s, Contexts: &oneContext{}}, plugin.Limits{}, st)
-	for _, ref := range []string{"kind-a", "kaaaaaaaaaa"} {
-		got := runWriteCommand(t, rt, st, ref)
-		testza.AssertEqual(t, "kaaaaaaaaaa", got["context"], ref)
-		testza.AssertEqual(t, "kind-a", got["contextName"], ref)
-	}
+	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{K8s: k8s, Contexts: contexts}, plugin.Limits{}, st)
+
+	// The active cluster comes in by name (before identity task 4): the
+	// command sees the id and the name.
+	got := runWriteCommand(t, rt, st, "kind-a")
+	testza.AssertEqual(t, map[string]string{
+		"context":     "kaaaaaaaaaa",
+		"contextName": "kind-a",
+		"list":        "",
+		"create":      `k8s.create refused: cluster "kind-a" (kaaaaaaaaaa) is read-only`,
+		"update":      `k8s.update refused: cluster "kind-a" (kaaaaaaaaaa) is read-only`,
+		"delete":      `k8s.delete refused: cluster "kind-a" (kaaaaaaaaaa) is read-only`,
+	}, got)
+	testza.AssertEqual(t, 0, len(k8s.writes))
+
+	contexts.mu.Lock()
+	contexts.readOnly = false
+	contexts.mu.Unlock()
+	got = runWriteCommand(t, rt, st, "kaaaaaaaaaa")
+	testza.AssertEqual(t, "", got["create"]+got["update"]+got["delete"])
+	testza.AssertEqual(t, []string{"create@kaaaaaaaaaa", "update@kaaaaaaaaaa", "delete@kaaaaaaaaaa"}, k8s.writes)
 }
 
 // Enrichers get the context id, whichever reference the engine holds.

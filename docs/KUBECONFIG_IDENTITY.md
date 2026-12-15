@@ -122,7 +122,7 @@ calls for one release.
 | 4 | Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
 | 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
 | 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
-| 7 | **Done.** Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md` | `internal/plugin/`, `internal/services/plugin.go`, `sdk/`, `schemas/` | 4 |
+| 7 | **Done.** Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md`; with it, read-only mode refuses plugin writes | `internal/plugin/`, `internal/services/plugin.go`, `sdk/`, `schemas/` | 4 |
 | 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
 | 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
 | | **Total** | | **30** |
@@ -793,10 +793,10 @@ attach.
 ### Plugins (task 7)
 
 Code: `internal/plugin/contexts.go` (the `plugin.Contexts` directory, name
-policy, `NormalizeEventPayload`), `host_api.go`,
+policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
 `wasm_runtime.go`; the directory over the Manager is `pluginContexts` in
 `internal/services/plugin.go`. Tests: `internal/plugin/host_api_context_test.go`,
-`readonly_test.go` (commands and enrichers), `internal/services/plugin_contexts_test.go`.
+`readonly_test.go`, `internal/services/plugin_contexts_test.go`.
 
 - **What plugins receive.** Every `context` the host hands a plugin is an
   id: `plugin_enrich` (the engine's reference resolved with `Resolve`, so a
@@ -819,6 +819,14 @@ policy, `NormalizeEventPayload`), `host_api.go`,
   Wasm `k8s.watch` and UI object streams acquire the Store under the id;
   until task 5 keys views by id, a plugin watch and a list view of the same
   kind and cluster hold two Stores (two list-watches).
+- **Read-only.** `pluginContexts.ReadOnly(id)` is
+  `Config().ResolveForCluster(stateKey(id)).ReadOnly`, so a held name's
+  entry is in effect. The host refuses `k8s.create`, `k8s.update`,
+  `k8s.delete` and `exec.open` on a read-only target, per call;
+  `InvokeCommand` no longer refuses commands (it refused all of them, reads
+  included, and checked only the active cluster, not the one a write
+  targets). Without a directory (`HostAPIDeps.Contexts` nil, tests only)
+  every write is refused.
 - **ABI.** Unchanged (2): the payloads are the same JSON documents with a
   different string in `context` and an added `contextName`; installed
   modules load and run as before.
@@ -938,7 +946,10 @@ the field), and fill `ObjectRef.context` with the id; the backend already
 resolves either (`PluginService.OpenObjectStream`, the host API). Left for
 task 4: emit `{"context": id, "contextName": name}` from
 `ClusterService`; the plugin side accepts both shapes now
-(`TestEmitClusterEvent_CarriesIDAndName`).
+(`TestEmitClusterEvent_CarriesIDAndName`). Not done, outside the plugin
+files: the app's own exec service (`ExecService.OpenExecSession`, used by
+the terminal and by a UI plugin's `ctx.exec.open`) does not check read-only
+on the server; the UI only hides the terminal.
 
 **Task 8, fake cluster and browser checks.** The fake cluster's context is
 `FAKE-synthetic-cluster`, written by `synthetic.WriteKubeconfig` from

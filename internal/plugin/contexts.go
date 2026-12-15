@@ -19,6 +19,8 @@ type Contexts interface {
 	Ambiguous(name string) bool
 	// Name is the kubeconfig name of the context with this id; "" when none.
 	Name(id string) string
+	// ReadOnly is the effective read-only setting of the context with this id.
+	ReadOnly(id string) bool
 }
 
 // nameWarnInterval spaces the deprecation warnings for one context name
@@ -76,6 +78,22 @@ func (h *hostAPI) contextName(id string) string {
 		return c.Name(id)
 	}
 	return ""
+}
+
+// refuseWrite is the read-only guard of every host method that can change a
+// cluster or a pod. Without a directory nothing says the cluster is writable.
+func (h *hostAPI) refuseWrite(method, id string) error {
+	c := h.deps.Contexts
+	if c == nil {
+		return fmt.Errorf("%s refused: cannot check whether cluster %q is read-only", method, id)
+	}
+	if !c.ReadOnly(id) {
+		return nil
+	}
+	if name := c.Name(id); name != "" && name != id {
+		return fmt.Errorf("%s refused: cluster %q (%s) is read-only", method, name, id)
+	}
+	return fmt.Errorf("%s refused: cluster %q is read-only", method, id)
 }
 
 // NormalizeEventPayload gives a lifecycle event's payload "context" (the

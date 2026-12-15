@@ -402,22 +402,21 @@ func (s *PluginService) activeContext() string {
 
 // InvokeCommand dispatches a plugin command asynchronously.
 // Returns immediately; failures are logged and may degrade the plugin.
+// A command runs on a read-only cluster too: the host API refuses each of
+// its writes there (docs/PLUGIN_ARCHITECTURE.md, "Read-only clusters").
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
-	id := s.activeContext()
-	if s.appService.Config().ResolveForCluster(s.appService.stateKey(id)).ReadOnly {
-		return ErrReadOnly
-	}
 	rt, ok := s.runtime(pluginName)
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(id, commandID)
+	return rt.Command(s.activeContext(), commandID)
 }
 
 // contexts is the plugin host's view of the kubeconfig contexts.
 func (s *PluginService) contexts() pluginContexts { return pluginContexts{app: s.appService} }
 
-// pluginContexts implements plugin.Contexts over the cluster manager.
+// pluginContexts implements plugin.Contexts over the cluster manager and
+// the config, read the way the rest of the app reads them.
 type pluginContexts struct{ app *AppService }
 
 func (c pluginContexts) Resolve(ref string) (string, bool) {
@@ -453,6 +452,11 @@ func (c pluginContexts) Name(id string) string {
 	return ""
 }
 
+// ReadOnly reads the setting through the state key, so a held name's
+// read-only flag is honoured (docs/KUBECONFIG_IDENTITY.md, "Held names").
+func (c pluginContexts) ReadOnly(id string) bool {
+	return c.app.Config().ResolveForCluster(c.app.stateKey(id)).ReadOnly
+}
 
 func (s *PluginService) Shutdown() error {
 	s.lc.Lock()
