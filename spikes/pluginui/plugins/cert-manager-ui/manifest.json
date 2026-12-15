@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "cert-manager-ui",
+  "version": "0.1.0",
+  "displayName": "cert-manager UI",
+  "description": "A Certificate status tab with a renew action, written for the template spike (not shipped by cert-manager or klados).",
+  "minHostVersion": "0.1.0",
+  "permissions": {
+    "resources": [
+      {"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["list", "get", "watch", "update"]}
+    ],
+    "storage": true
+  },
+  "extensions": {
+    "enrichers": {"gvrs": ["cert-manager.io.v1.certificates"], "wasm": "plugin.wasm"},
+    "commands": [{"id": "renew", "label": "Renew Certificate"}],
+    "templates": ["ui/certificate.yaml"]
+  }
+}

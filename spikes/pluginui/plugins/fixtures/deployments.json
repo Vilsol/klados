@@ -1,0 +1,166 @@
+{
+ "items": [
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "checkout",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000000",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 3
+   },
+   "status": {
+    "replicas": 3,
+    "readyReplicas": 3,
+    "availableReplicas": 3
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "cart",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000001",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 2
+   },
+   "status": {
+    "replicas": 2,
+    "readyReplicas": 1,
+    "availableReplicas": 1
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "catalog",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000002",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 4
+   },
+   "status": {
+    "replicas": 4,
+    "readyReplicas": 4,
+    "availableReplicas": 4
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "payments",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000003",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 2
+   },
+   "status": {
+    "replicas": 2,
+    "readyReplicas": 2,
+    "availableReplicas": 2
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "search",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000004",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 3
+   },
+   "status": {
+    "replicas": 3,
+    "readyReplicas": 3,
+    "availableReplicas": 3
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "recommendations",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000005",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 0
+   },
+   "status": {
+    "replicas": 0,
+    "readyReplicas": 0,
+    "availableReplicas": 0
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "frontend",
+    "namespace": "shop",
+    "uid": "d0000000-0000-4000-8000-000000000006",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 6
+   },
+   "status": {
+    "replicas": 6,
+    "readyReplicas": 6,
+    "availableReplicas": 6
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "ingress-nginx",
+    "namespace": "platform",
+    "uid": "d0000000-0000-4000-8000-000000000007",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 2
+   },
+   "status": {
+    "replicas": 2,
+    "readyReplicas": 2,
+    "availableReplicas": 2
+   }
+  },
+  {
+   "apiVersion": "apps/v1",
+   "kind": "Deployment",
+   "metadata": {
+    "name": "cert-manager",
+    "namespace": "platform",
+    "uid": "d0000000-0000-4000-8000-000000000008",
+    "creationTimestamp": "2026-11-02T09:00:00Z"
+   },
+   "spec": {
+    "replicas": 1
+   },
+   "status": {
+    "replicas": 1,
+    "readyReplicas": 1,
+    "availableReplicas": 1
+   }
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+# NodeStatusWidget.svelte: muted text. The component hard-coded the version.
+schema: ui.v1
+slot: statusBar
+id: node-annotator-status
+label: Node Annotator
+value:
+  text: "'Node Annotator v' + host.plugin.version"
+  tone: "'neutral'"

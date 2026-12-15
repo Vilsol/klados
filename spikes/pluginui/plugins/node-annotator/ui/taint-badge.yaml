@@ -1,0 +1,9 @@
+# NodeTaintBadge.svelte, an overview field: "N taints", red when N > 0.
+schema: ui.v1
+slot: overviewField
+id: node-taint-overview
+label: Taints
+gvr: core.v1.nodes
+value:
+  badge: "cel.bind(n, size(spec.?taints.orValue([])), string(n) + (n == 1 ? ' taint' : ' taints'))"
+  tone: "size(spec.?taints.orValue([])) > 0 ? 'error' : 'neutral'"

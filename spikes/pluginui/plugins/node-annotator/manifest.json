@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "node-annotator",
+  "version": "0.1.0",
+  "displayName": "Node Annotator",
+  "description": "examples/plugin-node-annotator with every UI component as a template.",
+  "minHostVersion": "0.1.0",
+  "permissions": {
+    "resources": [
+      {"group": "", "version": "v1", "resource": "nodes", "verbs": ["list", "get", "watch"]}
+    ],
+    "storage": true,
+    "events": true
+  },
+  "extensions": {
+    "enrichers": {"gvrs": ["core.v1.nodes"], "wasm": "dist/plugin.wasm"},
+    "commands": [
+      {"id": "node-annotator-taint-report", "label": "Node Annotator: Taint Report"}
+    ],
+    "templates": [
+      "ui/node-annotation.yaml",
+      "ui/cluster-health.yaml",
+      "ui/taint-badge.yaml",
+      "ui/taint-cell.yaml",
+      "ui/copy-name.yaml",
+      "ui/header.yaml",
+      "ui/status.yaml"
+    ]
+  }
+}

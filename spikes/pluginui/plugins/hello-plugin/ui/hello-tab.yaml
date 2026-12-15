@@ -1,0 +1,38 @@
+# examples/hello-plugin/src/HelloTab.svelte as a template. The component
+# listed the namespace's Deployments once through ctx.k8s.list; the table
+# here is a host View, live and virtualised. Loading and error states are
+# the host's.
+schema: ui.v1
+slot: detailTab
+id: hello-inspector
+label: Hello
+gvr: apps.v1.deployments
+blocks:
+  - text: "Cluster: ${host.cluster} · Namespace: ${metadata.namespace}"
+    tone: "'neutral'"
+  - text: All Deployments in this namespace, live.
+    tone: "'neutral'"
+  - table:
+      view:
+        gvr: apps.v1.deployments
+        namespaces: "[metadata.namespace]"
+      columns:
+        - label: Name
+          value: {text: metadata.name}
+        - label: Namespace
+          value: {text: metadata.namespace, tone: "'neutral'"}
+        - label: Replicas
+          align: end
+          value: {text: "spec.?replicas.orValue(0)"}
+        - label: Ready
+          align: end
+          value:
+            text: "status.?readyReplicas.orValue(0)"
+            tone: >-
+              status.?readyReplicas.orValue(0) < spec.?replicas.orValue(0) ? 'error'
+              : spec.?replicas.orValue(0) > 0 ? 'ok' : ''
+        - label: Available
+          align: end
+          value: {text: "status.?availableReplicas.orValue(0)"}
+      empty: No deployments found
+      footer: "${total} deployment${total == 1 ? '' : 's'} total"
