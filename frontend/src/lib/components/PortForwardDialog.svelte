@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {untrack} from "svelte";
   import {X} from "lucide-svelte";
   import {Combobox} from "@klados/ui";
   import {StartForward, ListForwards} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
@@ -36,6 +37,10 @@
 
   const isQuickMode = $derived(Boolean(prefillTarget) && prefillRemotePort > 0);
 
+  // The cluster the dialog was opened for; a later cluster switch must not
+  // redirect the forward.
+  const ctx = untrack(() => prefillContext || clusterStore.activeContext || "");
+
   // Quick mode state
   let localPortMode = $state<"auto" | "custom">("auto");
   let customLocalPort = $state("");
@@ -51,7 +56,7 @@
   // svelte-ignore state_referenced_locally
   let remotePort = $state(prefillRemotePort > 0 ? String(prefillRemotePort) : "");
   // svelte-ignore state_referenced_locally
-  let namespace = $state(prefillNamespace || (clusterStore.getSelectedNamespaces(clusterStore.activeContext ?? "")[0] ?? "default"));
+  let namespace = $state(prefillNamespace || (clusterStore.getSelectedNamespaces(ctx)[0] ?? "default"));
   let submitting = $state(false);
   let openInBrowser = $state(true);
 
@@ -93,7 +98,6 @@
   async function submit() {
     submitting = true;
     try {
-      const ctx = isQuickMode ? prefillContext : (clusterStore.activeContext ?? "");
       const ns = isQuickMode ? prefillNamespace : namespace;
       const kind = isQuickMode ? prefillTargetKind : targetKind;
       const name = isQuickMode ? prefillTarget : targetName;
@@ -132,6 +136,7 @@
     </div>
 
     <div class="p-4 flex flex-col gap-3">
+      <p class="text-xs text-muted">Cluster: <span class="text-fg" data-testid="pf-cluster">{clusterStore.label(ctx)}</span></p>
       {#if capabilitiesStore.loaded && !capabilitiesStore.portForwarding}
         <p class="text-sm text-muted">
           Port forwarding isn't available on a hosted klados server — the tunnel would open on the
