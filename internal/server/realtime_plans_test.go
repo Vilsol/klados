@@ -2,6 +2,10 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -57,9 +61,31 @@ func (c *contexts) has(name string) bool {
 	return false
 }
 
+// writeKubeconfigs writes one kubeconfig per server, each with a context per
+// name, and points $KUBECONFIG at them in that order.
+func writeKubeconfigs(t *testing.T, names []string, servers ...string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	var paths []string
+	for i, server := range servers {
+		var b strings.Builder
+		fmt.Fprintf(&b, "apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster: {server: %q}\nusers:\n- name: u\n  user: {token: tok}\ncontexts:\n", server)
+		for _, n := range names {
+			fmt.Fprintf(&b, "- name: %q\n  context: {cluster: c, user: u}\n", n)
+		}
+		p := filepath.Join(dir, fmt.Sprintf("kubeconfig-%d.yaml", i))
+		testza.AssertNoError(t, os.WriteFile(p, []byte(b.String()), 0o600))
+		paths = append(paths, p)
+	}
+	t.Setenv("KUBECONFIG", strings.Join(paths, string(os.PathListSeparator)))
+	return paths
+}
+
 // Settings saved through the config service reach the engine's plans, global
 // and per cluster, and announce the change to the Stores (review S4).
 func TestRealtimePlansFollowLoadingSettings(t *testing.T) {
+	// Per-cluster settings are stored only for a loaded context.
+	writeKubeconfigs(t, []string{"prod", "dev"}, "https://p.invalid:6443")
 	_, _, deps := bootstrapDeps(t)
 	plans := deps.Realtime.Plans
 	testza.AssertNil(t, plans.Plan("prod", "core.v1.pods").First)
@@ -79,6 +105,24 @@ func TestRealtimePlansFollowLoadingSettings(t *testing.T) {
 
 	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{MetadataFirst: config.Optional[bool]{Set: true}}))
 	realtimetest.Eventually(t, "the cluster inherits again", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
+}
+
+// A per-cluster override follows its context when a kubeconfig reload makes
+// the name the view uses mean another context, without a config save.
+func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
+	files := writeKubeconfigs(t, []string{"prod"}, "https://a.invalid:6443", "https://b.invalid:6443")
+	_, _, deps := bootstrapDeps(t)
+	plans := deps.Realtime.Plans
+	testza.AssertNoError(t, deps.Config.SetRealtimeLoading(config.LoadingConfig{MetadataFirst: new(true)}))
+	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{
+		MetadataFirst: config.Optional[bool]{Set: true, Value: new(false)},
+	}))
+	realtimetest.Eventually(t, "the first file's prod turns it off", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
+
+	// The id memory does not change, so nothing saves the config.
+	t.Setenv("KUBECONFIG", files[1]+string(os.PathListSeparator)+files[0])
+	deps.App.ClusterManager().ReloadKubeconfigs(nil)
+	realtimetest.Eventually(t, "prod, now the second file's, has the global setting", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
 }
 
 // A descriptor change reaches the plans on plugins:loaded, which is when the

@@ -406,3 +406,59 @@ func TestSameNameInTwoFiles_ServiceLayer(t *testing.T) {
 	testza.AssertTrue(t, prefs)
 	testza.AssertTrue(t, sess)
 }
+
+// Removing one of two paths that lead to the same file forgets nothing: the
+// file stays loaded, with its contexts' ids (re-homed ones too) and settings.
+func TestRemoveKubeconfigPath_FileStillListedAnotherWay(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", importableKubeconfig("unrelated", "u", "https://u.invalid:6443")))
+	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1}`)
+	app, svc := startApp(t)
+	configSvc := NewConfigService(app.ctx, app.config)
+	configSvc.SetAppService(app)
+
+	// prod's id is re-homed: derived from old.yaml, now in a.yaml.
+	old := writeFile(t, dir, "old.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
+	_, err := svc.AddKubeconfigPath(old)
+	testza.AssertNoError(t, err)
+	id := svc.manager().StateKey("prod")
+	testza.AssertNoError(t, configSvc.SetClusterPrefs("prod", &config.ClusterPrefs{DisplayName: new("P")}))
+	a := filepath.Join(dir, "a.yaml")
+	testza.AssertNoError(t, os.Rename(old, a))
+	_, err = svc.AddKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	_, err = svc.RemoveKubeconfigPath(old)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, id, svc.manager().StateKey("prod"), "re-homed")
+
+	link := filepath.Join(dir, "link.yaml")
+	testza.AssertNoError(t, os.Symlink(a, link))
+	_, err = svc.AddKubeconfigPath(link)
+	testza.AssertNoError(t, err)
+	for _, remove := range []string{link, a} {
+		_, err = svc.RemoveKubeconfigPath(remove)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, id, svc.manager().StateKey("prod"), remove)
+		testza.AssertEqual(t, "P", *configSvc.GetClusterPrefs("prod").DisplayName, remove)
+		_, err = svc.AddKubeconfigPath(remove)
+		testza.AssertNoError(t, err)
+	}
+}
+
+// A removed path's contexts are forgotten: one with the same name, server
+// and user in another file later is a new context, not the removed one.
+func TestRemoveKubeconfigPath_NotRehomedLater(t *testing.T) {
+	svc, _ := setupClusterServiceWithConfig(t)
+	dir := t.TempDir()
+	a := writeFile(t, dir, "a.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
+	_, err := svc.AddKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+	removed := svc.manager().StateKey("prod")
+	_, err = svc.RemoveKubeconfigPath(a)
+	testza.AssertNoError(t, err)
+
+	c := writeFile(t, dir, "c.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
+	_, err = svc.AddKubeconfigPath(c)
+	testza.AssertNoError(t, err)
+	testza.AssertNotEqual(t, removed, svc.manager().StateKey("prod"))
+}

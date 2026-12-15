@@ -92,7 +92,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
-	a.clusterMgr.SetContextMemory(configMemory{a.config})
+	a.clusterMgr.SetContextMemory(configMemory{cfg: a.config, sess: a.session})
 	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
 		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
 	}
@@ -111,35 +111,44 @@ func (a *AppService) Startup(ctx context.Context) error {
 		known = slices.Contains(s.ConnectedClusters, last)
 	})
 	if last != "" && known {
-		// The context's key, as the frontend would send it.
-		go func(name string) {
-			backoff := 2 * time.Second
-			for attempt := 1; ; attempt++ {
-				err := a.clusterMgr.Connect(a.ctx, name)
-				if err == nil {
-					break
-				}
-				slox.Warn(a.ctx, "startup reconnect failed", "context", name, "attempt", attempt, "error", err)
-				if attempt >= 5 {
-					return
-				}
-				select {
-				case <-a.ctx.Done():
-					return
-				case <-time.After(backoff):
-				}
-				backoff *= 2
+		go a.reconnectLast(last, func(d time.Duration) bool {
+			select {
+			case <-a.ctx.Done():
+				return false
+			case <-time.After(d):
+				return true
 			}
-			if err := a.clusterMgr.Activate(a.ctx, name); err != nil {
-				slox.Warn(a.ctx, "failed to activate cluster on startup", "context", name, "error", err)
-			}
-			if a.volumeBrowserSvc != nil {
-				a.volumeBrowserSvc.OnClusterConnected(name)
-			}
-		}(a.clusterMgr.ContextKey(last))
+		})
 	}
 
 	return nil
+}
+
+// reconnectLast connects the context that was active when klados last ran,
+// by its id: a kubeconfig reload between two attempts can make a name mean
+// another file's context, never an id. wait sleeps between attempts and says
+// whether to go on.
+func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
+	backoff := 2 * time.Second
+	for attempt := 1; ; attempt++ {
+		err := a.clusterMgr.Connect(a.ctx, id)
+		if err == nil {
+			break
+		}
+		slox.Warn(a.ctx, "startup reconnect failed", "id", id, "attempt", attempt, "error", err)
+		if attempt >= 5 || !wait(backoff) {
+			return
+		}
+		backoff *= 2
+	}
+	if err := a.clusterMgr.Activate(a.ctx, id); err != nil {
+		slox.Warn(a.ctx, "failed to activate cluster on startup", "id", id, "error", err)
+	}
+	if a.volumeBrowserSvc != nil {
+		// Transitional: the volume browser still keys by the name-keyed
+		// frontend's key.
+		a.volumeBrowserSvc.OnClusterConnected(a.clusterMgr.ContextKey(id))
+	}
 }
 
 func (a *AppService) Shutdown() error {
@@ -258,12 +267,19 @@ func (a *AppService) SetReadOnly(ctx context.Context, enabled bool) error {
 	})
 }
 
-func (a *AppService) SetLastActiveContext(name string) {
+func (a *AppService) SetLastActiveContext(name string) error {
 	if a.session == nil {
-		return
+		return nil
 	}
-	key := a.stateKey(name)
+	key := name
+	if name != "" {
+		var err error
+		if key, err = a.writeKey(name); err != nil {
+			return err
+		}
+	}
 	a.session.Update(func(s *session.Session) { s.LastActiveContext = key })
+	return nil
 }
 
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {

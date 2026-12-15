@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,11 +15,32 @@ import (
 )
 
 // memMemory is a ContextMemory kept in a slice, standing in for config.json.
+// stored stands in for the ids settings are stored under.
 type memMemory struct {
-	mu    sync.Mutex
-	known []KnownContext
-	saves int
+	mu     sync.Mutex
+	known  []KnownContext
+	saves  int
+	stored map[ContextID]bool
 }
+
+func (m *memMemory) StoredIDs() map[ContextID]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.stored)
+}
+
+func (m *memMemory) store(ids ...ContextID) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stored == nil {
+		m.stored = map[ContextID]bool{}
+	}
+	for _, id := range ids {
+		m.stored[id] = true
+	}
+}
+
+func everythingStored(ContextID) bool { return true }
 
 func (m *memMemory) LoadKnownContexts() []KnownContext {
 	m.mu.Lock()
@@ -498,12 +520,12 @@ func TestAssignContextIDs_HashCollision(t *testing.T) {
 		return deriveContextID(source, name, n)
 	}
 	in := []idInput{{source: "/a", name: "x"}, {source: "/b", name: "y"}}
-	ids, known, _ := assignContextIDs(in, map[string]bool{"/a": true, "/b": true}, nil, nil, derive)
+	ids, known, _ := assignContextIDs(in, map[string]bool{"/a": true, "/b": true}, nil, nil, everythingStored, derive)
 	testza.AssertEqual(t, ContextID("kcollision0"), ids[0])
 	testza.AssertEqual(t, deriveContextID("/b", "y", 16), ids[1])
 
 	// Remembered, the lengthened id stays even when the first one is gone.
-	ids, _, _ = assignContextIDs(in[1:], map[string]bool{"/b": true}, nil, known, derive)
+	ids, _, _ = assignContextIDs(in[1:], map[string]bool{"/b": true}, nil, known, everythingStored, derive)
 	testza.AssertEqual(t, deriveContextID("/b", "y", 16), ids[0])
 }
 
@@ -582,4 +604,316 @@ func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 	m.ReloadKubeconfigs([]string{b})
 	testza.AssertEqual(t, 1, loads)
 	testza.AssertEqual(t, "shared", m.ContextKey(string(fromB)))
+}
+
+// A tool rewriting the file (truncate, then write) can be read empty in
+// between: the ids of the file's contexts survive it.
+func TestContextID_RewriteReadEmptyKeepsIDs(t *testing.T) {
+	dir := t.TempDir()
+	mem := &memMemory{}
+	content := tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token")
+	a := writeKubeconfigFile(t, dir, "a.yaml", content)
+	before := onlyID(t, newIDManager(t, mem, "", a), "prod")
+	testza.AssertNoError(t, os.Remove(a))
+	b := writeKubeconfigFile(t, dir, "b.yaml", content)
+	m := newIDManager(t, mem, "", filepath.Join(dir, "a.yaml"), b)
+	testza.AssertEqual(t, before, onlyID(t, m, "prod"), "re-homed")
+
+	testza.AssertNoError(t, os.WriteFile(b, nil, 0o600))
+	m.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
+	testza.AssertNoError(t, os.WriteFile(b, []byte(content), 0o600))
+	m.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
+	testza.AssertEqual(t, before, onlyID(t, m, "prod"), "a rewrite of the file must not change the id")
+
+	// Read while it held none of its remembered contexts.
+	writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("dev", "c", "https://d.invalid", "admin", "token"))
+	m.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
+	testza.AssertNoError(t, os.WriteFile(b, []byte(content), 0o600))
+	m.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
+	testza.AssertEqual(t, before, onlyID(t, m, "prod"), "a file that lost all its remembered contexts in one load keeps their ids")
+}
+
+// Two remembered contexts with one id (a hand-edited or merged config.json)
+// never give two live contexts the same id.
+func TestAssignContextIDs_DuplicateMemory(t *testing.T) {
+	t.Run("two orphans re-home", func(t *testing.T) {
+		known := []KnownContext{
+			{ID: "kaaaaaaaaaa", Source: "/gone/1.yaml", Name: "prod", Server: "https://1.invalid", User: "u"},
+			{ID: "kaaaaaaaaaa", Source: "/gone/2.yaml", Name: "dev", Server: "https://2.invalid", User: "u"},
+		}
+		in := []idInput{
+			{source: "/new/1.yaml", name: "prod", server: "https://1.invalid", user: "u"},
+			{source: "/new/2.yaml", name: "dev", server: "https://2.invalid", user: "u"},
+		}
+		ids, _, _ := assignContextIDs(in, map[string]bool{"/new/1.yaml": true, "/new/2.yaml": true}, map[string]bool{}, known, everythingStored, deriveContextID)
+		testza.AssertNotEqual(t, ids[0], ids[1])
+	})
+	t.Run("two remembered contexts load", func(t *testing.T) {
+		known := []KnownContext{
+			{ID: "kaaaaaaaaaa", Source: "/1.yaml", Name: "prod"},
+			{ID: "kaaaaaaaaaa", Source: "/2.yaml", Name: "dev"},
+		}
+		in := []idInput{{source: "/1.yaml", name: "prod"}, {source: "/2.yaml", name: "dev"}}
+		ids, _, _ := assignContextIDs(in, map[string]bool{"/1.yaml": true, "/2.yaml": true}, map[string]bool{}, known, everythingStored, deriveContextID)
+		testza.AssertEqual(t, ContextID("kaaaaaaaaaa"), ids[0])
+		testza.AssertNotEqual(t, ids[0], ids[1])
+	})
+}
+
+// A re-homed context deleted from its new file keeps its id reserved: another
+// cluster's context at the old path does not inherit its settings.
+func TestContextID_ForgottenIDNotDerivedAgain(t *testing.T) {
+	dir := t.TempDir()
+	mem := &memMemory{}
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token"))
+	before := onlyID(t, newIDManager(t, mem, "", a), "prod")
+	mem.store(before)
+	testza.AssertNoError(t, os.Remove(a))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token"))
+	m := newIDManager(t, mem, "", a, b)
+	testza.AssertEqual(t, before, onlyID(t, m, "prod"), "re-homed")
+	writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("staging", "c", "https://s.invalid", "admin", "token"))
+	m.ReloadKubeconfigs([]string{a, b})
+	writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://other.invalid", "admin", "token"))
+	m.ReloadKubeconfigs([]string{a, b})
+	testza.AssertNotEqual(t, before, onlyID(t, m, "prod"), "another cluster must not get the deleted context's id")
+}
+
+// The re-homing rules, one input at a time: an orphan and a new context match
+// on name, server and user, one to one, and a server is required.
+func TestAssignContextIDs_RehomingRules(t *testing.T) {
+	orphan := func(id ContextID, src, server string) KnownContext {
+		return KnownContext{ID: id, Source: src, Name: "prod", Server: server, User: "u"}
+	}
+	fresh := func(src, server string) idInput {
+		return idInput{source: src, name: "prod", server: server, user: "u"}
+	}
+	cases := []struct {
+		name  string
+		known []KnownContext
+		in    []idInput
+		want  []ContextID // "" for the derived id
+	}{
+		{"one orphan, one match: re-homed", []KnownContext{orphan("kaaaaaaaaaa", "/gone", "https://p.invalid")}, []idInput{fresh("/new", "https://p.invalid")}, []ContextID{"kaaaaaaaaaa"}},
+		{"no server: never re-homed", []KnownContext{orphan("kaaaaaaaaaa", "/gone", "")}, []idInput{fresh("/new", "")}, []ContextID{""}},
+		{"two orphans match one context: not re-homed", []KnownContext{orphan("kaaaaaaaaaa", "/gone1", "https://p.invalid"), orphan("kbbbbbbbbbb", "/gone2", "https://p.invalid")}, []idInput{fresh("/new", "https://p.invalid")}, []ContextID{""}},
+		{"one orphan matches two contexts: not re-homed", []KnownContext{orphan("kaaaaaaaaaa", "/gone", "https://p.invalid")}, []idInput{fresh("/new1", "https://p.invalid"), fresh("/new2", "https://p.invalid")}, []ContextID{"", ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			loaded := map[string]bool{}
+			for _, c := range tc.in {
+				loaded[c.source] = true
+			}
+			ids, _, _ := assignContextIDs(tc.in, loaded, nil, tc.known, everythingStored, deriveContextID)
+			for i, want := range tc.want {
+				if want == "" {
+					want = deriveContextID(tc.in[i].source, "prod", idHexLen)
+				}
+				testza.AssertEqual(t, want, ids[i], tc.in[i].source)
+			}
+		})
+	}
+}
+
+// An orphan nobody claims keeps its id reserved: a context whose derived id it
+// is gets a lengthened one instead of the orphan's settings.
+func TestAssignContextIDs_UnclaimedOrphanReservesItsID(t *testing.T) {
+	reHomed := deriveContextID("/a", "prod", idHexLen)
+	known := []KnownContext{{ID: reHomed, Source: "/b", Name: "prod", Server: "https://p.invalid", User: "u"}}
+	in := []idInput{{source: "/a", name: "prod", server: "https://other.invalid", user: "u"}}
+	ids, next, _ := assignContextIDs(in, map[string]bool{"/a": true}, nil, known, everythingStored, deriveContextID)
+	testza.AssertEqual(t, deriveContextID("/a", "prod", idHexLen+idHexStep), ids[0])
+	testza.AssertContains(t, next, known[0], "the orphan stays remembered")
+}
+
+// What is remembered of a gone file outlives loads without it, as long as it
+// matters: settings are stored under its id, or its id is not the one its
+// file derives.
+func TestContextID_OrphanPersistence(t *testing.T) {
+	prod := tokenKubeconfig("prod", "c", "https://p.invalid", "admin", "token")
+	t.Run("gone for a whole load, moved later: re-homed", func(t *testing.T) {
+		dir := t.TempDir()
+		mem := &memMemory{}
+		a := writeKubeconfigFile(t, dir, "a.yaml", prod)
+		m := newIDManager(t, mem, "", a)
+		before := onlyID(t, m, "prod")
+		mem.store(before)
+		testza.AssertNoError(t, os.Remove(a))
+		m.ReloadKubeconfigs([]string{a})
+		testza.AssertLen(t, m.ListContexts(), 0)
+		m = newIDManager(t, mem, "", a)
+		c := writeKubeconfigFile(t, dir, "c.yaml", prod)
+		m.ReloadKubeconfigs([]string{a, c})
+		testza.AssertEqual(t, before, onlyID(t, m, "prod"))
+	})
+	t.Run("gone for a whole load, back later: same id", func(t *testing.T) {
+		dir := t.TempDir()
+		mem := &memMemory{}
+		a := writeKubeconfigFile(t, dir, "a.yaml", prod)
+		before := onlyID(t, newIDManager(t, mem, "", a), "prod")
+		testza.AssertNoError(t, os.Remove(a))
+		newIDManager(t, mem, "", a)
+		writeKubeconfigFile(t, dir, "a.yaml", prod)
+		testza.AssertEqual(t, before, onlyID(t, newIDManager(t, mem, "", a), "prod"))
+	})
+	t.Run("nothing stored, derived id: forgotten", func(t *testing.T) {
+		dir := t.TempDir()
+		mem := &memMemory{}
+		a := writeKubeconfigFile(t, dir, "a.yaml", prod)
+		newIDManager(t, mem, "", a)
+		testza.AssertNoError(t, os.Remove(a))
+		newIDManager(t, mem, "", a)
+		testza.AssertLen(t, mem.LoadKnownContexts(), 0)
+	})
+	t.Run("nothing stored, re-homed id: kept", func(t *testing.T) {
+		dir := t.TempDir()
+		mem := &memMemory{}
+		a := writeKubeconfigFile(t, dir, "a.yaml", prod)
+		before := onlyID(t, newIDManager(t, mem, "", a), "prod")
+		c := filepath.Join(dir, "c.yaml")
+		testza.AssertNoError(t, os.Rename(a, c))
+		testza.AssertEqual(t, before, onlyID(t, newIDManager(t, mem, "", c), "prod"))
+		testza.AssertNoError(t, os.Remove(c))
+		newIDManager(t, mem, "", c)
+		testza.AssertEqual(t, []ContextID{before}, knownIDs(mem))
+	})
+	t.Run("removed from its file, nothing stored: forgotten", func(t *testing.T) {
+		dir := t.TempDir()
+		mem := &memMemory{}
+		a := writeKubeconfigFile(t, dir, "a.yaml", prod+"")
+		b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("dev", "c", "https://d.invalid", "admin", "token"))
+		m := newIDManager(t, mem, "", a, b)
+		writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("other", "c", "https://o.invalid", "admin", "token"))
+		m.ReloadKubeconfigs([]string{a, b})
+		m.ReloadKubeconfigs([]string{a, b})
+		testza.AssertEqual(t, []ContextID{onlyID(t, m, "other"), onlyID(t, m, "dev")}, knownIDs(mem))
+	})
+}
+
+func knownIDs(mem *memMemory) []ContextID {
+	var out []ContextID
+	for _, k := range mem.LoadKnownContexts() {
+		out = append(out, k.ID)
+	}
+	return out
+}
+
+// A memory holding one id twice (hand-edited, merged) loads as if it held it
+// once.
+func TestContextID_DuplicateMemoryLoadsOnce(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("dev", "c", "https://d.invalid", "u", "t"))
+	mem := &memMemory{known: []KnownContext{
+		{ID: "kaaaaaaaaaa", Source: canonicalSource(a), Name: "prod"},
+		{ID: "kaaaaaaaaaa", Source: canonicalSource(b), Name: "dev"},
+	}}
+	m := newIDManager(t, mem, "", a, b)
+	testza.AssertEqual(t, ContextID("kaaaaaaaaaa"), onlyID(t, m, "prod"))
+	testza.AssertNotEqual(t, ContextID("kaaaaaaaaaa"), onlyID(t, m, "dev"))
+}
+
+// Which listed files did not load: a missing ~/.kube/config while $KUBECONFIG
+// is unset is normal and not among them.
+func TestFailedSources(t *testing.T) {
+	dir := t.TempDir()
+	ok := writeKubeconfigFile(t, dir, "ok.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
+	broken := writeKubeconfigFile(t, dir, "broken.yaml", "apiVersion: v1\nclusters: [::: oops\n")
+	missing := filepath.Join(dir, "missing.yaml")
+	sep := string(os.PathListSeparator)
+	cases := []struct {
+		name       string
+		kubeconfig string
+		extras     []string
+		want       []string
+	}{
+		{"every file loads, no ~/.kube/config", "", []string{ok}, nil},
+		{"missing and broken added paths", "", []string{missing, ok, broken}, []string{missing, broken}},
+		{"missing $KUBECONFIG entry", ok + sep + missing, nil, []string{missing}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newIDManager(t, nil, tc.kubeconfig, tc.extras...)
+			testza.AssertEqual(t, tc.want, m.FailedSources())
+		})
+	}
+}
+
+// A reload takes the connections it drops out before anything else can look
+// them up: while it disconnects one context, a name that now resolves to
+// another connected context does not reach that connection, which was never
+// announced under the name.
+func TestContextID_ReloadDropsConnectionsAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a")+"")
+	testza.AssertNoError(t, os.WriteFile(a, []byte(`apiVersion: v1
+kind: Config
+clusters:
+- name: c
+  cluster: {server: "https://a.invalid"}
+users:
+- name: u
+  user: {token: token-a}
+contexts:
+- name: shared
+  context: {cluster: c, user: u}
+- name: other
+  context: {cluster: c, user: u}
+`), 0o600))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	m := newIDManager(t, nil, "", a, b)
+	var fromB ContextID
+	for _, kc := range contextsNamed(m, "shared") {
+		if kc.SourcePath == b {
+			fromB = kc.ID
+		}
+	}
+	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
+	testza.AssertNoError(t, m.Connect(context.Background(), "other"))
+	var reached []ContextID
+	m.OnDisconnect(func(key string) {
+		if key == "other" {
+			if conn, err := m.GetConnection("shared"); err == nil {
+				reached = append(reached, conn.ID)
+			}
+		}
+	})
+
+	testza.AssertNoError(t, os.Remove(a))
+	m.ReloadKubeconfigs([]string{a, b})
+	testza.AssertLen(t, reached, 0, "\"shared\" reached the connection of b.yaml's context while the reload disconnected another")
+	_, err := m.GetConnection(string(fromB))
+	testza.AssertNotNil(t, err, "announced under its id, now its name's: disconnected")
+}
+
+// A reload while a connection is dialled that changes the key it is
+// announced under makes it again, under the current key.
+func TestContextID_ConnectDuringReload(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	m := newIDManager(t, nil, "", a, b)
+	var fromB ContextID
+	for _, kc := range contextsNamed(m, "shared") {
+		if kc.SourcePath == b {
+			fromB = kc.ID
+		}
+	}
+	var keys []string
+	m.OnConnect(func(key string) { keys = append(keys, key) })
+	reloaded := false
+	m.afterDial = func() {
+		if !reloaded {
+			reloaded = true
+			testza.AssertNoError(t, os.Remove(a))
+			m.ReloadKubeconfigs([]string{a, b})
+		}
+	}
+
+	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
+	testza.AssertEqual(t, []string{"shared"}, keys)
+	conn, err := m.GetConnection("shared")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, fromB, conn.ID)
 }

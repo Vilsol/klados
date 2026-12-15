@@ -134,10 +134,15 @@ type Manager struct {
 	inCluster bool
 	// known is what the last load remembered (assignContextIDs); memory
 	// persists it when set.
-	known               []KnownContext
-	memory              ContextMemory
-	saveMu              deadlock.Mutex
-	issues              KubeconfigIssues
+	known  []KnownContext
+	memory ContextMemory
+	saveMu deadlock.Mutex
+	issues KubeconfigIssues
+	// failed lists the sources the last load listed and could not read
+	// (sourceState.failed).
+	failed []string
+	// afterDial, when set (tests), runs between a dial and its check.
+	afterDial           func()
 	emitEvent           func(string, any)
 	config              *config.Config
 	ctx                 context.Context
@@ -189,15 +194,59 @@ func (m *Manager) SetContextMemory(mem ContextMemory) {
 	m.known = known
 }
 
-// ForgetSource drops what is remembered of the contexts of the kubeconfig at
-// path, so that they are not re-homed into another file. For a path the user
-// removes; a file that merely disappears keeps its contexts re-homeable.
+// ForgetSource retires what is remembered of the contexts of the kubeconfig
+// at path, so that they are not re-homed into another file; their ids stay
+// reserved while state is stored under them. For a path the user removes; a
+// file that merely disappears keeps its contexts re-homeable.
 func (m *Manager) ForgetSource(path string) {
 	src := canonicalSource(path)
 	m.mu.Lock()
-	m.known = slices.DeleteFunc(slices.Clone(m.known), func(k KnownContext) bool { return k.Source == src })
+	m.known = slices.Clone(m.known)
+	for i := range m.known {
+		if m.known[i].Source == src {
+			m.known[i].Retired = true
+		}
+	}
 	m.mu.Unlock()
 	m.saveKnown()
+}
+
+// SourceContexts lists the loaded contexts whose file is the one path leads
+// to, however it was listed.
+func (m *Manager) SourceContexts(path string) []ContextID {
+	src := canonicalSource(path)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []ContextID
+	for _, e := range m.entries {
+		if e.canonical == src {
+			out = append(out, e.id)
+		}
+	}
+	return out
+}
+
+// KubeconfigListed reports whether the file path leads to is loaded from the
+// default paths or extraPaths, under any path.
+func KubeconfigListed(path string, extraPaths []string) bool {
+	src := canonicalSource(path)
+	return slices.ContainsFunc(kubeconfigSources(extraPaths), func(s kubeconfigSource) bool { return s.canonical == src })
+}
+
+// FailedSources lists, as listed, the kubeconfig files the last load could
+// not read: missing or broken, except ~/.kube/config while $KUBECONFIG is
+// unset. Such a file may define any context name.
+func (m *Manager) FailedSources() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.Clone(m.failed)
+}
+
+// Remembers reports whether id is one the Manager remembers, loaded or not.
+func (m *Manager) Remembers(id ContextID) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.ContainsFunc(m.known, func(k KnownContext) bool { return k.ID == id })
 }
 
 func (m *Manager) saveKnown() {
@@ -385,6 +434,25 @@ func (m *Manager) runHooks(hooks []contextHook, id ContextID, key string) {
 // file that cannot be read never hides the others: it is reported by Issues.
 // The error result is always nil and stays for callers.
 func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
+	m.load(extraPaths)
+	return nil
+}
+
+// droppedConnection is a connection a load took out, and why.
+type droppedConnection struct {
+	id     ContextID
+	conn   *Connection
+	reason string
+}
+
+// load is LoadKubeconfigs. A connected context that can no longer use what it
+// connected with leaves m.connections in the same critical section that puts
+// the new contexts in place, so that no lookup between the two reaches it:
+// its id is gone, it cannot resolve its cluster or user, it takes its
+// context, cluster or user from another file, or (transitional) its name now
+// resolves to another context. It returns the ids of the contexts whose
+// definitions changed in their same files, which a caller reconnects.
+func (m *Manager) load(extraPaths []string) []string {
 	entries, errs, state := loadContextEntries(m.ctx, extraPaths)
 	for _, e := range errs {
 		slox.Warn(m.ctx, "kubeconfig not usable", "path", e.Path, "context", e.Context, "error", e.Error)
@@ -394,11 +462,22 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 		inputs[i] = idInput{source: e.canonical, name: e.name, server: e.server(), user: e.context().AuthInfo}
 	}
 
-	m.mu.Lock()
-	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, deriveContextID)
-	knownChanged := !slices.Equal(known, m.known)
-	m.known = known
+	m.mu.RLock()
+	mem := m.memory
+	m.mu.RUnlock()
+	hasState := func(ContextID) bool { return true }
+	if mem != nil {
+		stored := mem.StoredIDs()
+		hasState = func(id ContextID) bool { return stored[id] }
+	}
 
+	m.mu.Lock()
+	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, hasState, deriveContextID)
+	knownChanged := !sameKnown(known, m.known)
+	m.known = known
+	m.failed = state.failed
+
+	old := m.entries
 	m.entries = entries
 	m.byID = make(map[ContextID]*contextEntry, len(entries))
 	m.byName = make(map[string]*contextEntry, len(entries))
@@ -471,6 +550,35 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 			Status:      StatusDisconnected,
 		})
 	}
+	var dropped []droppedConnection
+	var changed []string
+	for _, prev := range old {
+		e, ok := m.byID[prev.id]
+		var reason string
+		switch {
+		case !ok:
+			reason = "no longer defined"
+		case e.invalid != "":
+			reason = e.invalid
+		case !e.sameFiles(prev):
+			reason = "now defined by another file"
+		case e.hash() != prev.hash():
+			changed = append(changed, string(prev.id))
+		}
+		if conn := m.connections[prev.id]; conn != nil && reason != "" {
+			delete(m.connections, prev.id)
+			dropped = append(dropped, droppedConnection{prev.id, conn, reason})
+		}
+	}
+	// Transitional: a connection announced under its name (contextKey) is
+	// dropped when the name now resolves to another context, so that
+	// name-keyed callers and topics never mix two contexts.
+	for id, conn := range m.connections {
+		if conn.entry != nil && m.byID[id] != nil && conn.key != m.contextKeyLocked(id) {
+			delete(m.connections, id)
+			dropped = append(dropped, droppedConnection{id, conn, "its name now resolves to another file's context"})
+		}
+	}
 	for i := range m.contexts {
 		if conn, ok := m.connections[m.contexts[i].ID]; ok {
 			m.contexts[i].Status = conn.Status
@@ -490,10 +598,14 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 		m.saveKnown()
 	}
 	slox.Info(m.ctx, "loaded kubeconfigs", "contexts", len(m.contexts))
+	for _, d := range dropped {
+		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", d.conn.Name, "id", d.id, "reason", d.reason)
+		m.closeConnection(d.id, d.conn)
+	}
 	for _, fn := range onLoad {
 		fn()
 	}
-	return nil
+	return changed
 }
 
 // InClusterContextName is the synthetic context exposed when the server runs
@@ -578,9 +690,23 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	m.mu.Unlock()
 	defer close(call.done)
 
+	// A kubeconfig reload while dialling can replace what the connection was
+	// made from, or the key it is announced under; it is made again.
 	conn, err := m.dial(ctx, id)
-
+	if m.afterDial != nil {
+		m.afterDial()
+	}
 	m.mu.Lock()
+	for attempt := 1; err == nil && !m.dialedCurrentLocked(id, conn); attempt++ {
+		m.mu.Unlock()
+		conn.cancel()
+		if attempt == 3 {
+			conn, err = nil, fmt.Errorf("the kubeconfig of %q kept changing while connecting", contextRef)
+		} else {
+			conn, err = m.dial(ctx, id)
+		}
+		m.mu.Lock()
+	}
 	delete(m.connecting, id)
 	if err != nil {
 		m.mu.Unlock()
@@ -595,6 +721,19 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	m.runHooks(hooks, id, conn.key)
 
 	return nil
+}
+
+// dialedCurrentLocked reports whether conn was made from what id is now and
+// is announced under its current key.
+func (m *Manager) dialedCurrentLocked(id ContextID, conn *Connection) bool {
+	if conn.key != m.contextKeyLocked(id) {
+		return false
+	}
+	if conn.entry == nil {
+		return m.isInClusterLocked(id)
+	}
+	e := m.byID[id]
+	return e != nil && e.sameFiles(conn.entry) && e.hash() == conn.entry.hash()
 }
 
 func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
@@ -883,8 +1022,6 @@ func (m *Manager) emitDiscovery(ctx context.Context, id ContextID, key string) {
 }
 
 func (m *Manager) Disconnect(contextRef string) error {
-	m.Deactivate(contextRef)
-
 	m.mu.Lock()
 	id := m.resolveLocked(contextRef)
 	conn, ok := m.connections[id]
@@ -892,21 +1029,32 @@ func (m *Manager) Disconnect(contextRef string) error {
 		m.mu.Unlock()
 		return nil
 	}
-	key := conn.key
 	delete(m.connections, id)
+	m.mu.Unlock()
+	m.closeConnection(id, conn)
+	return nil
+}
+
+// closeConnection ends a connection already taken out of m.connections: its
+// monitoring, its context, then the disconnect hooks and events.
+func (m *Manager) closeConnection(id ContextID, conn *Connection) {
+	m.mu.Lock()
+	monitorCancel := conn.monitorCancel
+	conn.monitorCancel = nil
+	conn.activated = false
 	hooks := slices.Clone(m.onDisconnect)
 	m.mu.Unlock()
 
+	if monitorCancel != nil {
+		monitorCancel()
+	}
 	slox.Info(m.ctx, "cluster disconnecting", "context", conn.Name, "id", id)
 	if conn.cancel != nil {
 		conn.cancel()
 	}
-
-	m.runHooks(hooks, id, key)
-	m.infoChanged(id, key)
-
-	m.emitStatus(id, key, StatusDisconnected)
-	return nil
+	m.runHooks(hooks, id, conn.key)
+	m.infoChanged(id, conn.key)
+	m.emitStatus(id, conn.key, StatusDisconnected)
 }
 
 // Issues returns the kubeconfig files and contexts the last load could not

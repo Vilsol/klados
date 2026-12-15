@@ -3,6 +3,7 @@ package cluster
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"path/filepath"
 	"strings"
 )
@@ -47,19 +48,42 @@ func canonicalSource(p string) string {
 // KnownContext is what the Manager remembers of a context it has loaded, so
 // that its id survives a moved file (re-homing) and restarts. Server is the
 // API server URL the context resolved to, User the name of its user entry
-// (not its credentials).
+// (not its credentials). Retired marks a context removed from a file that
+// still loads, or from a path the user removed: never re-homed, remembered
+// only to keep its id reserved while state is stored under it.
 type KnownContext struct {
-	ID     ContextID `json:"id"`
-	Source string    `json:"source"`
-	Name   string    `json:"name"`
-	Server string    `json:"server,omitempty"`
-	User   string    `json:"user,omitempty"`
+	ID      ContextID `json:"id"`
+	Source  string    `json:"source"`
+	Name    string    `json:"name"`
+	Server  string    `json:"server,omitempty"`
+	User    string    `json:"user,omitempty"`
+	Retired bool      `json:"retired,omitempty"`
 }
 
-// ContextMemory persists KnownContexts between runs.
+// ContextMemory persists KnownContexts between runs. StoredIDs lists the ids
+// that settings or session state is stored under.
 type ContextMemory interface {
 	LoadKnownContexts() []KnownContext
 	SaveKnownContexts([]KnownContext) error
+	StoredIDs() map[ContextID]bool
+}
+
+// sameKnown reports whether a and b remember the same, in any order: a load
+// that only reorders the files saves nothing.
+func sameKnown(a, b []KnownContext) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	count := map[KnownContext]int{}
+	for _, k := range a {
+		count[k]++
+	}
+	for _, k := range b {
+		if count[k]--; count[k] < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // NameMatch says how a context name resolved.
@@ -82,35 +106,72 @@ type idInput struct {
 type sourceName struct{ source, name string }
 
 // assignContextIDs gives each input its id. A remembered (source, name) keeps
-// its id. A new one takes over the id of a remembered context whose source is
+// its id; of entries that share an id (a hand-edited or merged memory) only
+// one is kept. A new one takes over the id of a remembered context whose source is
 // gone (neither loaded nor broken) when they match one to one on name, server
 // and user; otherwise it gets its derived id, lengthened while that is taken
 // or reserved. loaded holds the sources that were read, broken those listed
-// and present but unreadable: what is remembered of a broken source is kept
-// untouched. It returns the ids, what to remember next, and the re-homed
-// inputs with the source each id came from.
-func assignContextIDs(in []idInput, loaded, broken map[string]bool, known []KnownContext, derive func(source, name string, hexLen int) ContextID) ([]ContextID, []KnownContext, map[int]string) {
+// and present but unreadable. What is remembered of a broken source is kept
+// untouched, and so is what is remembered of a loaded source none of whose
+// remembered contexts loaded (read empty or half written in a rewrite). A
+// context removed from a file that loads is retired: kept, never re-homed,
+// while hasState says something is stored under its id. An orphan nobody
+// claims is kept, unless nothing is stored under its id and the id is the one
+// its source derives (forgetting it loses nothing). It returns the ids, what
+// to remember next, and the re-homed inputs with the source each id came from.
+func assignContextIDs(in []idInput, loaded, broken map[string]bool, known []KnownContext, hasState func(ContextID) bool, derive func(source, name string, hexLen int) ContextID) ([]ContextID, []KnownContext, map[int]string) {
 	remembered := make(map[sourceName]ContextID, len(known))
 	for _, k := range known {
-		remembered[sourceName{k.Source, k.Name}] = k.ID
+		if _, dup := remembered[sourceName{k.Source, k.Name}]; !dup {
+			remembered[sourceName{k.Source, k.Name}] = k.ID
+		}
 	}
 	ids := make([]ContextID, len(in))
 	taken := map[ContextID]bool{}
+	claimed := map[sourceName]bool{}
 	for i, c := range in {
-		if id, ok := remembered[sourceName{c.source, c.name}]; ok && !taken[id] {
+		sn := sourceName{c.source, c.name}
+		if id, ok := remembered[sn]; ok && !taken[id] {
 			ids[i] = id
 			taken[id] = true
+			claimed[sn] = true
+		}
+	}
+
+	held := maps.Clone(broken)
+	if held == nil {
+		held = map[string]bool{}
+	}
+	live, anyClaimed := map[string]bool{}, map[string]bool{}
+	for _, k := range known {
+		if !loaded[k.Source] {
+			continue
+		}
+		live[k.Source] = live[k.Source] || !k.Retired
+		anyClaimed[k.Source] = anyClaimed[k.Source] || claimed[sourceName{k.Source, k.Name}]
+	}
+	for src := range live {
+		if live[src] && !anyClaimed[src] {
+			held[src] = true
 		}
 	}
 
 	var orphans, kept []KnownContext
 	for _, k := range known {
 		switch {
-		case broken[k.Source]:
+		case claimed[sourceName{k.Source, k.Name}] || taken[k.ID]:
+		case held[k.Source]:
 			kept = append(kept, k)
 			taken[k.ID] = true
-		case !loaded[k.Source] && !taken[k.ID]:
+		case k.Retired || loaded[k.Source]:
+			if hasState(k.ID) {
+				k.Retired = true
+				kept = append(kept, k)
+				taken[k.ID] = true
+			}
+		default:
 			orphans = append(orphans, k)
+			taken[k.ID] = true
 		}
 	}
 
@@ -133,12 +194,14 @@ func assignContextIDs(in []idInput, loaded, broken map[string]bool, known []Know
 		if len(candidates[o]) == 1 && matchedBy[candidates[o][0]] == 1 {
 			i := candidates[o][0]
 			ids[i] = k.ID
-			taken[k.ID] = true
 			rehomed[i] = k.Source
 			continue
 		}
+		if !hasState(k.ID) && k.ID == derive(k.Source, k.Name, idHexLen) {
+			delete(taken, k.ID)
+			continue
+		}
 		unclaimed = append(unclaimed, k)
-		taken[k.ID] = true
 	}
 
 	for i, c := range in {

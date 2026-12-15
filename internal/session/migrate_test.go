@@ -81,7 +81,7 @@ func TestMigrateContextKeys_Fixture(t *testing.T) {
 	testza.AssertEqual(t, 0, s.SchemaVersion)
 	testza.AssertEqual(t, []string{"admin@kind-kind", eksName, "gone-context", "in-cluster", "my cluster", "shared", "team/dev", "生产-クラスター"}, s.PendingContextKeys())
 
-	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p+".bak")))
 	got := members(t, fileBytes(t, p))
@@ -125,7 +125,7 @@ func TestMigrateContextKeys_ActiveTabMoved(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p := loadFile(t, fmt.Appendf(nil, `{"openTabs": %s, "activeTab": %d}`, tc.tabs, tc.active))
-			testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{"a": "ka", "b": "kb"}))
+			testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{"a": "ka", "b": "kb"}, false))
 			sameJSON(t, fmt.Sprint(tc.want), members(t, fileBytes(t, p))["activeTab"])
 		})
 	}
@@ -133,15 +133,15 @@ func TestMigrateContextKeys_ActiveTabMoved(t *testing.T) {
 
 func TestMigrateContextKeys_IsDoneOnce(t *testing.T) {
 	s, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 	migrated := fileBytes(t, p)
-	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 	testza.AssertEqual(t, string(migrated), string(fileBytes(t, p)))
 
 	again, err := Load()
 	testza.AssertNoError(t, err)
 	testza.AssertNil(t, again.PendingContextKeys())
-	testza.AssertNoError(t, again.MigrateContextKeys(fixtureIDs))
+	testza.AssertNoError(t, again.MigrateContextKeys(fixtureIDs, false))
 	testza.AssertEqual(t, string(migrated), string(fileBytes(t, p)))
 	again.Update(func(s *Session) { s.SidebarWidth = 300 })
 	testza.AssertNoError(t, again.Close())
@@ -162,7 +162,7 @@ func TestMigrateContextKeys_BackupFails(t *testing.T) {
 	testza.AssertNoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	testza.AssertNotNil(t, s.MigrateContextKeys(fixtureIDs))
+	testza.AssertNotNil(t, s.MigrateContextKeys(fixtureIDs, false))
 	testza.AssertEqual(t, string(fixture), string(fileBytes(t, p)))
 	testza.AssertEqual(t, "payments", s.ActiveNamespaces["k0000000001"], "the process runs on the migrated state")
 	testza.AssertNoError(t, os.Chmod(dir, 0o755))
@@ -178,7 +178,7 @@ func TestMigrateContextKeys_NewerFileIsNeverWritten(t *testing.T) {
 	file := []byte(`{"schemaVersion": 7, "lastActiveContext": "prod", "connectedClusters": ["prod"], "fromTheFuture": 1}`)
 	s, p := loadFile(t, file)
 	testza.AssertNil(t, s.PendingContextKeys())
-	testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{"prod": "k1"}))
+	testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{"prod": "k1"}, false))
 	testza.AssertNoError(t, s.AttachLegacy(map[string]string{"prod": "k1"}, true))
 	s.Update(func(s *Session) { s.SidebarWidth = 1 })
 	err := s.Close()
@@ -195,7 +195,7 @@ func TestMigrateContextKeys_NoUsableFile(t *testing.T) {
 			s, p := loadFile(t, data)
 			testza.AssertEqual(t, CurrentSchemaVersion, s.SchemaVersion)
 			testza.AssertNil(t, s.PendingContextKeys())
-			testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+			testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 			testza.AssertNoError(t, s.Close())
 			sameJSON(t, `1`, members(t, fileBytes(t, p))["schemaVersion"])
 			entries, err := os.ReadDir(filepath.Dir(p))
@@ -214,11 +214,12 @@ func TestAttachLegacy(t *testing.T) {
 	for _, withTabs := range []bool{true, false} {
 		t.Run(fmt.Sprint("tabs ", withTabs), func(t *testing.T) {
 			s, p := loadFile(t, fixture)
-			testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+			testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 			testza.AssertNoError(t, s.AttachLegacy(map[string]string{"gone-context": "k7"}, withTabs))
 			got := members(t, fileBytes(t, p))
-			sameJSON(t, `["k0000000001", "k0000000002", "k0000000006", "k7"]`, got["connectedClusters"])
-			sameJSON(t, `"k7"`, got["lastActiveContext"])
+			sameJSON(t, `["k0000000001", "k0000000002", "k0000000006"]`, got["connectedClusters"], "attaching never connects")
+			_, hasLast := got["lastActiveContext"]
+			testza.AssertFalse(t, hasLast, "attaching never makes a context the one reconnected at start")
 			sameJSON(t, `"legacy-ns"`, members(t, got["activeNamespaces"])["k7"])
 			var tabs []map[string]any
 			testza.AssertNoError(t, json.Unmarshal(got["openTabs"], &tabs))
@@ -237,7 +238,7 @@ func TestAttachLegacy(t *testing.T) {
 
 func TestAttachLegacy_NeverOverwrites(t *testing.T) {
 	s, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs))
+	testza.AssertNoError(t, s.MigrateContextKeys(fixtureIDs, false))
 	s.Update(func(s *Session) {
 		s.LastActiveContext = "k0000000002"
 		s.ActiveNamespaces["k7"] = "chosen since"
@@ -247,5 +248,28 @@ func TestAttachLegacy_NeverOverwrites(t *testing.T) {
 	sameJSON(t, `"k0000000002"`, got["lastActiveContext"], "a context active since wins")
 	sameJSON(t, `"chosen since"`, members(t, got["activeNamespaces"])["k7"])
 	sameJSON(t, `{"activeNamespace": "legacy-ns"}`, members(t, got["legacyContexts"])["gone-context"])
+	testza.AssertNoError(t, s.Close())
+}
+
+// A file an older version wrote after a downgrade holds a name and the id it
+// resolves to: the id's entry stays and the name's becomes legacy.
+func TestMigrateContextKeys_ActiveNamespaceConflict(t *testing.T) {
+	s, p := loadFile(t, []byte(`{"activeNamespaces": {"k1": "since", "prod": "before"}}`))
+	testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{"k1": "k1", "prod": "k1"}, false))
+	got := members(t, fileBytes(t, p))
+	sameJSON(t, `{"k1": "since"}`, got["activeNamespaces"])
+	sameJSON(t, `{"prod": {"activeNamespace": "before"}}`, got["legacyContexts"])
+	testza.AssertNoError(t, s.Close())
+}
+
+// State the migration held back is marked so; settling drops the marks only.
+func TestMigrateContextKeys_PendingAndSettle(t *testing.T) {
+	s, p := loadFile(t, []byte(`{"connectedClusters": ["prod"], "activeNamespaces": {"prod": "ns"}}`))
+	testza.AssertNoError(t, s.MigrateContextKeys(map[string]string{}, true))
+	sameJSON(t, `{"prod": {"connected": true, "activeNamespace": "ns", "pendingMigration": true}}`, members(t, fileBytes(t, p))["legacyContexts"])
+	testza.AssertEqual(t, []string{"prod"}, s.PendingLegacyNames())
+	testza.AssertNoError(t, s.SettleLegacy())
+	sameJSON(t, `{"prod": {"connected": true, "activeNamespace": "ns"}}`, members(t, fileBytes(t, p))["legacyContexts"])
+	testza.AssertLen(t, s.PendingLegacyNames(), 0)
 	testza.AssertNoError(t, s.Close())
 }

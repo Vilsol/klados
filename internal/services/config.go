@@ -109,6 +109,10 @@ func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The id memory holds kubeconfig paths and API server URLs, and legacy
+	// state is not the frontend's: neither leaves the backend.
+	snap.KnownContexts = nil
+	snap.LegacyContexts = nil
 	return c.appSvc.keyedConfig(snap), nil
 }
 
@@ -168,7 +172,13 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	default:
 		return fmt.Errorf("invalid startup behavior: %q", behavior)
 	}
-	cluster = c.appSvc.stateKey(cluster)
+	if cluster != "" {
+		key, err := c.appSvc.writeKey(cluster)
+		if err != nil {
+			return err
+		}
+		cluster = key
+	}
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.StartupBehavior = behavior
 		cfg.StartupCluster = cluster
@@ -206,7 +216,10 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 }
 
 func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
-	ctxName = c.appSvc.stateKey(ctxName)
+	ctxName, err := c.appSvc.writeKey(ctxName)
+	if err != nil {
+		return err
+	}
 	return c.config.Update(func(cfg *config.Config) {
 		if cfg.Clusters == nil {
 			cfg.Clusters = make(map[string]*config.ClusterPrefs)
@@ -216,7 +229,11 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 }
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
-	return c.config.UpdateClusterSettings(c.appSvc.stateKey(ctxName), patch)
+	key, err := c.appSvc.writeKey(ctxName)
+	if err != nil {
+		return err
+	}
+	return c.config.UpdateClusterSettings(key, patch)
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
@@ -260,7 +277,10 @@ func (c *ConfigService) SetVolumeBrowser(vb *config.VolumeBrowserConfig) error {
 }
 
 func (c *ConfigService) SetClusterSavedFilters(ctxName string, gvr string, filters []config.SavedFilter) error {
-	ctxName = c.appSvc.stateKey(ctxName)
+	ctxName, err := c.appSvc.writeKey(ctxName)
+	if err != nil {
+		return err
+	}
 	return c.config.Update(func(cfg *config.Config) {
 		if cfg.Clusters == nil {
 			cfg.Clusters = make(map[string]*config.ClusterPrefs)

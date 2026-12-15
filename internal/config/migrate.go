@@ -27,20 +27,25 @@ var configType = reflect.TypeFor[Config]()
 
 // KnownContext mirrors cluster.KnownContext, which this package cannot import.
 type KnownContext struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Name   string `json:"name"`
-	Server string `json:"server,omitempty"`
-	User   string `json:"user,omitempty"`
+	ID      string `json:"id"`
+	Source  string `json:"source"`
+	Name    string `json:"name"`
+	Server  string `json:"server,omitempty"`
+	User    string `json:"user,omitempty"`
+	Retired bool   `json:"retired,omitempty"`
 }
 
 // LegacyContext is the state a migrated file kept under a context name no
-// loaded context had, each value as it was stored.
+// loaded context had, each value as it was stored. PendingMigration marks
+// state the migration held back because a listed kubeconfig did not load:
+// once every listed file loads it moves as the migration would have moved
+// it.
 type LegacyContext struct {
-	Cluster        json.RawMessage `json:"cluster,omitempty"`
-	Metrics        json.RawMessage `json:"metrics,omitempty"`
-	PortForwards   json.RawMessage `json:"portForwards,omitempty"`
-	StartupCluster bool            `json:"startupCluster,omitempty"`
+	Cluster          json.RawMessage `json:"cluster,omitempty"`
+	Metrics          json.RawMessage `json:"metrics,omitempty"`
+	PortForwards     json.RawMessage `json:"portForwards,omitempty"`
+	StartupCluster   bool            `json:"startupCluster,omitempty"`
+	PendingMigration bool            `json:"pendingMigration,omitempty"`
 }
 
 // The context-keyed maps of the file and where their entries go in a
@@ -138,13 +143,14 @@ func (c *Config) PendingContextKeys() []string {
 
 // MigrateContextKeys moves the per-context state of a file from before
 // context ids from names to ids: a key in ids moves to ids[key]; any other
-// key is kept in LegacyContexts under its name. An entry already under the id
-// stays, and the name's entry becomes legacy. A migrated or newer file is
-// left alone. The keys move in the JSON, so nothing the struct does not
-// declare is lost; the file is backed up first and replaced in one rename.
-// When the backup or the write fails the config is migrated in memory only
-// and the next start migrates the file again.
-func (c *Config) MigrateContextKeys(ids map[string]string) error {
+// key is kept in LegacyContexts under its name, marked PendingMigration when
+// pending. An entry already under the id stays, and the name's entry becomes
+// legacy. A migrated or newer file is left alone. The keys move in the JSON,
+// so nothing the struct does not declare is lost; the file is backed up
+// first and replaced in one rename. When the backup or the write fails the
+// config is migrated in memory only and the next start migrates the file
+// again.
+func (c *Config) MigrateContextKeys(ids map[string]string, pending bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.SchemaVersion >= CurrentSchemaVersion {
@@ -205,6 +211,9 @@ func (c *Config) MigrateContextKeys(ids map[string]string) error {
 			}
 		}
 	}
+	if pending {
+		markPending(legacy)
+	}
 	if legacy.Len() > 0 {
 		setJSON(obj, "legacyContexts", legacy)
 	}
@@ -228,10 +237,59 @@ func (c *Config) LegacyNames() []string {
 	return slices.Sorted(maps.Keys(c.LegacyContexts))
 }
 
+// PendingLegacyNames lists the names whose legacy state the migration held
+// back (LegacyContext.PendingMigration).
+func (c *Config) PendingLegacyNames() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for name, l := range c.LegacyContexts {
+		if l != nil && l.PendingMigration {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// SettleLegacy drops every PendingMigration mark: what is still legacy from
+// now on attaches only by the rule for legacy state.
+func (c *Config) SettleLegacy() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SchemaVersion != CurrentSchemaVersion || !slices.ContainsFunc(slices.Collect(maps.Values(c.LegacyContexts)), func(l *LegacyContext) bool { return l != nil && l.PendingMigration }) {
+		return nil
+	}
+	cur, err := c.currentLocked()
+	if err != nil {
+		return err
+	}
+	obj, err := statefile.ParseObject(cur)
+	if err != nil {
+		return err
+	}
+	legacy := subObject(obj, "legacyContexts")
+	settlePending(legacy)
+	if legacy.Len() == 0 {
+		obj.Delete("legacyContexts")
+	} else {
+		setJSON(obj, "legacyContexts", legacy)
+	}
+	out, err := obj.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if err := c.replaceLocked(out); err != nil {
+		return err
+	}
+	return c.saveLocked()
+}
+
 // AttachLegacy moves the legacy state of each name in ids to ids[name]
-// (callers pass only names exactly one loaded context has, decision 4). An
-// entry the id already has stays and the legacy one is kept; a legacy
-// startupCluster is dropped when another startup cluster was chosen since.
+// (callers pass only names exactly one loaded context has, decision 4, or
+// names the migration held back). An entry the id already has stays and the
+// legacy one is kept. Nothing attached starts anything on its own: saved
+// port-forwards attach disabled and a legacy startupCluster is dropped.
 func (c *Config) AttachLegacy(ids map[string]string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -260,6 +318,7 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 	for _, name := range names {
 		id := ids[name]
 		entry := subObject(legacy, name)
+		entry.Delete("pendingMigration")
 		for _, m := range contextMaps {
 			v, ok := entry.Get(m.legacy)
 			if !ok {
@@ -269,20 +328,15 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 			if _, taken := target.Get(id); taken {
 				continue
 			}
+			if m.field == "portForwards" {
+				v = disabledForwards(v)
+			}
 			target.Set(id, v)
 			setJSON(obj, m.field, target)
 			entry.Delete(m.legacy)
 			attached++
 		}
 		if _, ok := entry.Get("startupCluster"); ok {
-			var startup string
-			if raw, ok := obj.Get("startupCluster"); ok {
-				_ = json.Unmarshal(raw, &startup)
-			}
-			if startup == "" {
-				setJSON(obj, "startupCluster", id)
-				attached++
-			}
 			removed++
 			entry.Delete("startupCluster")
 		}
@@ -312,6 +366,40 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 	return err
 }
 
+// disabledForwards is a saved port-forward list with every forward
+// disabled, each one's other members as they were.
+func disabledForwards(v json.RawMessage) json.RawMessage {
+	var list []json.RawMessage
+	if json.Unmarshal(v, &list) != nil {
+		return v
+	}
+	for i, raw := range list {
+		if fwd, err := statefile.ParseObject(raw); err == nil {
+			setJSON(fwd, "enabled", false)
+			list[i] = mustJSON(fwd)
+		}
+	}
+	return mustJSON(list)
+}
+
+func markPending(legacy *statefile.Object) {
+	for _, name := range legacy.Keys() {
+		setLegacy(legacy, name, "pendingMigration", json.RawMessage("true"))
+	}
+}
+
+func settlePending(legacy *statefile.Object) {
+	for _, name := range legacy.Keys() {
+		entry := subObject(legacy, name)
+		entry.Delete("pendingMigration")
+		if entry.Len() == 0 {
+			legacy.Delete(name)
+		} else {
+			setJSON(legacy, name, entry)
+		}
+	}
+}
+
 // subObject is the object under key, or an empty one.
 func subObject(o *statefile.Object, key string) *statefile.Object {
 	if raw, ok := o.Get(key); ok {
@@ -331,9 +419,13 @@ func setLegacy(legacy *statefile.Object, name, key string, v json.RawMessage) {
 // setJSON sets key to v, whose encoding cannot fail: strings, raw JSON
 // already parsed, and Objects of it.
 func setJSON(o *statefile.Object, key string, v any) {
+	o.Set(key, mustJSON(v))
+}
+
+func mustJSON(v any) json.RawMessage {
 	data, err := json.Marshal(v)
 	if err != nil {
 		panic(err)
 	}
-	o.Set(key, data)
+	return data
 }

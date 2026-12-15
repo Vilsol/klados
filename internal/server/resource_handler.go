@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"connectrpc.com/connect/v2"
 
@@ -33,6 +34,9 @@ func jsonResponse(v any) (*kladosv1.JsonResponse, error) {
 }
 
 func emptyResponse(err error) (*kladosv1.EmptyResponse, error) {
+	if _, ok := errors.AsType[*services.UnknownContextError](err); ok {
+		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}

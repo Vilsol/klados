@@ -62,8 +62,7 @@ func (h *AppHandler) SetReadOnly(ctx context.Context, req *kladosv1.SetReadOnlyR
 }
 
 func (h *AppHandler) SetLastActiveContext(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
-	h.svc.SetLastActiveContext(req.GetContext())
-	return emptyResponse(nil)
+	return emptyResponse(h.svc.SetLastActiveContext(req.GetContext()))
 }
 
 func (h *AppHandler) GetClusterHealth(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {

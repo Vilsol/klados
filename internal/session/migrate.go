@@ -24,12 +24,14 @@ const CurrentSchemaVersion = 1
 var sessionType = reflect.TypeFor[Session]()
 
 // LegacyContext is the state a migrated file kept under a context name no
-// loaded context had, values as they were stored.
+// loaded context had, values as they were stored. PendingMigration: as
+// config.LegacyContext.
 type LegacyContext struct {
-	Connected       bool              `json:"connected,omitempty"`
-	LastActive      bool              `json:"lastActive,omitempty"`
-	ActiveNamespace json.RawMessage   `json:"activeNamespace,omitempty"`
-	OpenTabs        []json.RawMessage `json:"openTabs,omitempty"`
+	Connected        bool              `json:"connected,omitempty"`
+	LastActive       bool              `json:"lastActive,omitempty"`
+	ActiveNamespace  json.RawMessage   `json:"activeNamespace,omitempty"`
+	OpenTabs         []json.RawMessage `json:"openTabs,omitempty"`
+	PendingMigration bool              `json:"pendingMigration,omitempty"`
 }
 
 func (s *Session) checkVersion(p string) {
@@ -118,15 +120,16 @@ func (s *Session) PendingContextKeys() []string {
 
 // MigrateContextKeys moves the per-context state of a file from before
 // context ids from names to ids: a name in ids moves to ids[name]; state
-// under any other name is kept in LegacyContexts, open tabs included (they
-// leave openTabs; activeTab follows the tab it pointed at, or its place). An
+// under any other name is kept in LegacyContexts (marked PendingMigration
+// when pending), open tabs included (they leave openTabs; activeTab follows
+// the tab it pointed at, or its place). An
 // activeNamespaces entry already under the id stays, and the name's becomes
 // legacy. A migrated or newer file is left alone. The keys move in the JSON,
 // so nothing the struct does not declare is lost; the file is backed up
 // first and replaced in one rename. When the backup or the write fails the
 // session is migrated in memory only and the next start migrates the file
 // again.
-func (s *Session) MigrateContextKeys(ids map[string]string) error {
+func (s *Session) MigrateContextKeys(ids map[string]string, pending bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.SchemaVersion >= CurrentSchemaVersion {
@@ -262,6 +265,11 @@ func (s *Session) MigrateContextKeys(ids map[string]string) error {
 		}
 	}
 
+	if pending {
+		for _, name := range legacy.Keys() {
+			setLegacy(legacy, name, "pendingMigration", json.RawMessage("true"))
+		}
+	}
 	if legacy.Len() > 0 {
 		setJSON(obj, "legacyContexts", legacy)
 	}
@@ -285,12 +293,69 @@ func (s *Session) LegacyNames() []string {
 	return slices.Sorted(maps.Keys(s.LegacyContexts))
 }
 
+// PendingLegacyNames lists the names whose legacy state the migration held
+// back (LegacyContext.PendingMigration).
+func (s *Session) PendingLegacyNames() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for name, l := range s.LegacyContexts {
+		if l != nil && l.PendingMigration {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// SettleLegacy drops every PendingMigration mark: what is still legacy from
+// now on attaches only by the rule for legacy state.
+func (s *Session) SettleLegacy() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.SchemaVersion != CurrentSchemaVersion || !slices.ContainsFunc(slices.Collect(maps.Values(s.LegacyContexts)), func(l *LegacyContext) bool { return l != nil && l.PendingMigration }) {
+		return nil
+	}
+	cur, err := s.currentLocked()
+	if err != nil {
+		return err
+	}
+	obj, err := statefile.ParseObject(cur)
+	if err != nil {
+		return err
+	}
+	legacy := subObject(obj, "legacyContexts")
+	for _, name := range legacy.Keys() {
+		entry := subObject(legacy, name)
+		entry.Delete("pendingMigration")
+		if entry.Len() == 0 {
+			legacy.Delete(name)
+		} else {
+			setJSON(legacy, name, entry)
+		}
+	}
+	if legacy.Len() == 0 {
+		obj.Delete("legacyContexts")
+	} else {
+		setJSON(obj, "legacyContexts", legacy)
+	}
+	out, err := obj.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if err := s.replaceLocked(out); err != nil {
+		return err
+	}
+	return s.saveLocked()
+}
+
 // AttachLegacy moves the legacy state of each name in ids to ids[name]
-// (callers pass only names exactly one loaded context has, decision 4). An
-// activeNamespaces entry the id already has stays and the legacy one is
-// kept; a legacy lastActiveContext is dropped when another context was active
-// since. Tabs attach only when withTabs: a connected frontend saves its own
-// tab list over the file, so they wait for a start.
+// (callers pass only names exactly one loaded context has, decision 4, or
+// names the migration held back). An activeNamespaces entry the id already
+// has stays and the legacy one is kept. Nothing attached connects on its
+// own: a legacy connected or lastActive is dropped. Tabs attach only when
+// withTabs: a connected frontend saves its own tab list over the file, so
+// they wait for a start.
 func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -319,28 +384,12 @@ func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 	for _, name := range names {
 		id := ids[name]
 		entry := subObject(legacy, name)
-		if _, ok := entry.Get("connected"); ok {
-			var list []string
-			if raw, ok := obj.Get("connectedClusters"); ok {
-				_ = json.Unmarshal(raw, &list)
+		entry.Delete("pendingMigration")
+		for _, key := range []string{"connected", "lastActive"} {
+			if _, ok := entry.Get(key); ok {
+				removed++
+				entry.Delete(key)
 			}
-			if !slices.Contains(list, id) {
-				setJSON(obj, "connectedClusters", append(list, id))
-			}
-			entry.Delete("connected")
-			attached++
-		}
-		if _, ok := entry.Get("lastActive"); ok {
-			var last string
-			if raw, ok := obj.Get("lastActiveContext"); ok {
-				_ = json.Unmarshal(raw, &last)
-			}
-			if last == "" {
-				setJSON(obj, "lastActiveContext", id)
-				attached++
-			}
-			removed++
-			entry.Delete("lastActive")
 		}
 		if v, ok := entry.Get("activeNamespace"); ok {
 			target := subObject(obj, "activeNamespaces")

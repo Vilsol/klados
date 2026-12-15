@@ -142,7 +142,10 @@ func (c *ClusterService) ListNamespaces(contextName string) ([]string, error) {
 }
 
 func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
-	key := c.appService.stateKey(contextName)
+	key, err := c.appService.writeKey(contextName)
+	if err != nil {
+		return err
+	}
 	c.session.Update(func(s *session.Session) {
 		if s.ActiveNamespaces == nil {
 			s.ActiveNamespaces = make(map[string]string)
@@ -220,8 +223,32 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
 // used, and contexts hidden by an earlier file that defines the same name.
+// While settings stored by context name wait for a context, each listed file
+// that did not load says that it holds them back (attachLegacyState).
 func (c *ClusterService) ListKubeconfigIssues() cluster.KubeconfigIssues {
-	return c.manager().Issues()
+	issues := c.manager().Issues()
+	failed := c.manager().FailedSources()
+	if len(failed) == 0 || !c.legacyStateWaits() {
+		return issues
+	}
+	for _, p := range failed {
+		i := slices.IndexFunc(issues.Errors, func(e cluster.SourceError) bool { return e.Path == p && e.Context == "" })
+		if i < 0 {
+			issues.Errors = append(issues.Errors, cluster.SourceError{Path: p, Error: "file not found"})
+			i = len(issues.Errors) - 1
+		}
+		issues.Errors[i].Error += ". " + heldSettingsNote
+	}
+	return issues
+}
+
+const heldSettingsNote = "Settings saved for contexts not matched to a kubeconfig yet are held until this file loads or is no longer listed, since it may define them"
+
+func (c *ClusterService) legacyStateWaits() bool {
+	if cfg := c.appService.Config(); cfg != nil && len(cfg.LegacyNames()) > 0 {
+		return true
+	}
+	return c.session != nil && len(c.session.LegacyNames()) > 0
 }
 
 // contextIdentity is what makes a context in a new import the same as one in
@@ -422,13 +449,6 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		}
 	}
 
-	var owned []cluster.ContextID
-	for _, kc := range c.manager().ListContexts() {
-		if kc.SourcePath == path {
-			owned = append(owned, kc.ID)
-		}
-	}
-
 	var paths []string
 	if err := c.appService.Config().Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
@@ -443,9 +463,13 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		return nil, err
 	}
 
-	c.forgetContexts(path, owned)
-	// A removed file's contexts are not re-homed into another file.
-	c.manager().ForgetSource(path)
+	// A file still listed under another path (a symlink, $KUBECONFIG) stays
+	// loaded: nothing of it is forgotten.
+	if !cluster.KubeconfigListed(path, paths) {
+		c.forgetContexts(path, c.manager().SourceContexts(path))
+		// A removed file's contexts are not re-homed into another file.
+		c.manager().ForgetSource(path)
+	}
 	// Also disconnects contexts of other files that used a cluster or user
 	// from this one.
 	c.manager().ReloadKubeconfigs(paths)

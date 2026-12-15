@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -72,6 +73,9 @@ type kubeconfigSource struct {
 	path      string
 	canonical string
 	isDefault bool
+	// optional: ~/.kube/config while $KUBECONFIG is unset, which may not
+	// exist.
+	optional bool
 }
 
 // kubeconfigSources lists the files to load in precedence order: the default
@@ -81,6 +85,7 @@ type kubeconfigSource struct {
 func kubeconfigSources(extraPaths []string) []kubeconfigSource {
 	seen := map[string]bool{}
 	var out []kubeconfigSource
+	homeFile := os.Getenv(clientcmd.RecommendedConfigPathEnvVar) == ""
 	add := func(p string, isDefault bool) {
 		if p == "" {
 			return
@@ -90,7 +95,7 @@ func kubeconfigSources(extraPaths []string) []kubeconfigSource {
 			return
 		}
 		seen[key] = true
-		out = append(out, kubeconfigSource{path: p, canonical: key, isDefault: isDefault})
+		out = append(out, kubeconfigSource{path: p, canonical: key, isDefault: isDefault, optional: isDefault && homeFile})
 	}
 	for _, p := range clientcmd.NewDefaultClientConfigLoadingRules().Precedence {
 		add(p, true)
@@ -247,9 +252,12 @@ func (e *contextEntry) hash() string {
 
 // sourceState says which canonical sources a load read (loaded) and which are
 // listed and present but could not be read (broken). Any other source is
-// gone: unlisted, or a file that does not exist.
+// gone: unlisted, or a file that does not exist. failed lists, as listed, the
+// sources that did not load, except a missing ~/.kube/config while
+// $KUBECONFIG is unset.
 type sourceState struct {
 	loaded, broken map[string]bool
+	failed         []string
 }
 
 // loadContextEntries reads every source and returns its contexts in load
@@ -266,6 +274,9 @@ func loadContextEntries(ctx context.Context, extraPaths []string) ([]*contextEnt
 			missing := errors.Is(err, fs.ErrNotExist)
 			if !missing {
 				state.broken[src.canonical] = true
+			}
+			if !missing || !src.optional {
+				state.failed = append(state.failed, src.path)
 			}
 			// Missing default files are normal (no ~/.kube/config yet).
 			if src.isDefault && missing {
