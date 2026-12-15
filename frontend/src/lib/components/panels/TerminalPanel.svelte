@@ -7,6 +7,7 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {Terminal, Combobox} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
@@ -182,7 +183,7 @@
       sessions = [...sessions, {id, container: selectedContainer, shell: selectedShell}];
       activeIdx = sessions.length - 1;
     } catch (e: unknown) {
-      error = e instanceof Error ? e.message : String(e);
+      error = serverMessage(e);
     } finally {
       loading = false;
     }

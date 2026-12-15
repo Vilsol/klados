@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
+import {Code, ConnectError} from "@connectrpc/connect";
 
 const {mockOpenExecSession, mockCloseExecSession, mockStop, mockReplace, mockSpawn, mockAttachTab} = vi.hoisted(() => ({
   mockOpenExecSession: vi.fn().mockResolvedValue("session-id-abc"),
@@ -96,6 +97,21 @@ describe("TerminalPanel", () => {
     });
     await fireEvent.click(await getConnectBtn());
     await waitFor(() => expect(screen.getByText("pod not found")).toBeTruthy());
+  });
+
+  // The server refuses a shell on a read-only cluster; the panel shows its
+  // message as sent, without connect's "[code]" prefix.
+  it("shows the server's read-only refusal", async () => {
+    mockOpenExecSession.mockRejectedValueOnce(
+      new ConnectError('opening a shell refused: cluster "prod · b.yaml" is read-only', Code.PermissionDenied),
+    );
+    render(TerminalPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
+    });
+    await fireEvent.click(await getConnectBtn());
+    await waitFor(() =>
+      expect(screen.getByText('opening a shell refused: cluster "prod · b.yaml" is read-only')).toBeTruthy(),
+    );
   });
 
   it("changes shell when clicking different shell button", async () => {

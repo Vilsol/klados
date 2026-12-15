@@ -933,7 +933,7 @@ they call take ids. Changed for ids:
   `not connected to "prod · work.yaml"` (Manager `GetConnection`,
   `Activate`, `ListNamespaces`), the dial errors and "kept changing while
   connecting", `GetClusterHealth`, the metrics "not available" errors,
-  Helm's RBAC denial. A context with a
+  Helm's RBAC denial, the exec read-only refusal. A context with a
   unique name reads `"prod"` as before. Plugin payloads keep the
   kubeconfig name (`Manager.NameOf`). Tests:
   `TestContextID_NamesInMessages`,
@@ -1151,10 +1151,16 @@ handlers and realtime (tasks 4 and 5)".
 
 **Task 7, plugins.** Done; see "Plugins (task 7)". Task 6 finished its
 frontend part: `HostServices.contextId`, `ctx.cluster` by id,
-`ObjectRef.context` the id. Not done, outside the plugin files: the app's
-own exec service (`ExecService.OpenExecSession`, used by the terminal and
-by a UI plugin's `ctx.exec.open`) does not check read-only on the server;
-the UI only hides the terminal.
+`ObjectRef.context` the id. The app's own exec service
+(`ExecService.OpenExecSession`, used by the terminal and by a UI plugin's
+`ctx.exec.open`) refuses a shell on a read-only cluster on the server since
+the cleanup: the setting is read as the bulk and plugin checks read it
+(`ResolveForCluster(stateKey(id))`, so a held name's flag counts), and the
+refusal is `CodePermissionDenied`, `opening a shell refused: cluster
+"<display name>" is read-only` (`services.ReadOnlyExecError`). The terminal
+shows that text (`serverMessage`); a UI plugin's `ctx.exec.open` rejects
+with it. Tests: `TestContextRefs_ExecRefusedOnAReadOnlyCluster`,
+`TestContextRefs_HeldNameByID`, `TerminalPanel.svelte.test.ts`.
 
 **Task 8, fake cluster and browser checks.** Done; see "Fake cluster and
 browser checks (task 8)".

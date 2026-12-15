@@ -288,6 +288,47 @@ func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	testza.AssertEqual(t, http.StatusNotFound, code, "bulk by name")
 }
 
+// A shell is refused on the server for a read-only cluster, the terminal's
+// and a UI plugin's ctx.exec.open alike: the context's own setting, the
+// global one, never another context of the same name's.
+func TestContextRefs_ExecRefusedOnAReadOnlyCluster(t *testing.T) {
+	p := newTwoProds(t)
+	ctx := context.Background()
+	for _, id := range []string{p.first, p.second} {
+		_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: id})
+		testza.AssertNoError(t, err)
+	}
+	ns, pod := p.apiB.Namespace(synthetic.GVRPods, 0), p.apiB.Name(synthetic.GVRPods, 0)
+	open := func(id string) error {
+		res, err := p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: id, Namespace: ns, PodName: pod})
+		if err == nil {
+			_, _ = p.c.exec.CloseExecSession(ctx, &kladosv1.CloseExecSessionRequest{SessionId: res.GetSessionId()})
+		}
+		return err
+	}
+	refused := func(err error, name string) {
+		t.Helper()
+		cerr, ok := errors.AsType[*connect.Error](err)
+		testza.AssertTrue(t, ok, "a connect error: %v", err)
+		if ok {
+			testza.AssertEqual(t, connect.CodePermissionDenied, cerr.Code())
+			testza.AssertEqual(t, `opening a shell refused: cluster "`+name+`" is read-only`, cerr.Message())
+		}
+	}
+
+	_, err := p.c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: p.second, PatchJson: []byte(`{"readOnly":true}`)})
+	testza.AssertNoError(t, err)
+	refused(open(p.second), "prod · b.yaml")
+	testza.AssertNoError(t, open(p.first), "the other prod is writable")
+
+	_, err = p.c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: p.second, PatchJson: []byte(`{"readOnly":false}`)})
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, open(p.second))
+
+	testza.AssertNoError(t, p.srv.deps.App.Config().Update(func(c *config.Config) { c.ReadOnly = true }))
+	refused(open(p.first), "prod · a.yaml")
+}
+
 // Saved port-forwards are kept by context id: one saved for the second
 // file's prod is listed and restored for it alone, and its topics go out
 // under the id only. A name is NotFound.
@@ -434,6 +475,12 @@ func TestContextRefs_HeldNameByID(t *testing.T) {
 	code, body := routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, http.Header{"Cookie": {tokenCookie(srv)}})
 	testza.AssertEqual(t, http.StatusForbidden, code, body)
 	testza.AssertContains(t, body, "read-only")
+	_, err := c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: string(id), Namespace: "ns", PodName: "p"})
+	cerr, ok := errors.AsType[*connect.Error](err)
+	testza.AssertTrue(t, ok, "exec refused by the held read-only flag: %v", err)
+	if ok {
+		testza.AssertEqual(t, connect.CodePermissionDenied, cerr.Code())
+	}
 
 	patch, err := json.Marshal(map[string]any{"displayName": "held"})
 	testza.AssertNoError(t, err)
