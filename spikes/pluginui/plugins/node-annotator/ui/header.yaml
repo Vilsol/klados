@@ -1,0 +1,9 @@
+# NodeHeaderWidget.svelte: muted text with a tooltip.
+schema: ui.v1
+slot: headerWidget
+id: node-annotator-header
+label: Node Annotator
+value:
+  text: "'◈ Annotator'"
+  tone: "'neutral'"
+  tooltip: "'Node Annotator plugin active'"

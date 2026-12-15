@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ui.v1.json",
+  "title": "klados plugin UI template, version 1",
+  "description": "One plugin UI slot as data. The host evaluates every expression with cel-go; no plugin code draws anything. Keys documented as 'CEL' are expressions; keys documented as 'text' are prose with ${expr} interpolation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "slot", "id"],
+  "properties": {
+    "schema": {"const": "ui.v1"},
+    "slot": {
+      "enum": ["detailTab", "overviewField", "listColumn", "contextMenu", "headerWidget", "statusBar", "commandOverlay"]
+    },
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "label": {"type": "string", "description": "Static: the tab, column, menu item or overlay title."},
+    "gvr": {"type": "string", "pattern": "^[a-z0-9.-]+\\.v[0-9a-z]+\\.[a-z0-9]+$", "description": "The kind a per-object slot attaches to."},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fn"],
+      "description": "A Wasm data function of the plugin; its small JSON result is bound as `result`.",
+      "properties": {
+        "fn": {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"}
+      }
+    },
+    "blocks": {"$ref": "#/$defs/blocks"},
+    "value": {"$ref": "#/$defs/value"},
+    "sort": {"$ref": "#/$defs/expr", "description": "listColumn: sort key (CEL)."},
+    "width": {"type": "integer", "minimum": 20, "maximum": 1000},
+    "action": {"$ref": "#/$defs/action"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"slot": {"enum": ["detailTab", "commandOverlay"]}}},
+      "then": {"required": ["blocks"], "not": {"anyOf": [{"required": ["value"]}, {"required": ["action"]}]}}
+    },
+    {
+      "if": {"properties": {"slot": {"enum": ["overviewField", "listColumn", "headerWidget", "statusBar"]}}},
+      "then": {"required": ["value"], "not": {"anyOf": [{"required": ["blocks"]}, {"required": ["action"]}]}}
+    },
+    {
+      "if": {"properties": {"slot": {"const": "contextMenu"}}},
+      "then": {"required": ["action"], "not": {"anyOf": [{"required": ["blocks"]}, {"required": ["value"]}]}}
+    },
+    {
+      "if": {"properties": {"slot": {"enum": ["detailTab", "overviewField", "listColumn", "contextMenu"]}}},
+      "then": {"required": ["gvr"]}
+    },
+    {
+      "if": {"properties": {"slot": {"enum": ["headerWidget", "statusBar", "commandOverlay"]}}},
+      "then": {"not": {"required": ["gvr"]}}
+    }
+  ],
+  "$defs": {
+    "expr": {"type": "string", "minLength": 1, "description": "CEL"},
+    "text": {"type": "string", "description": "Text with ${expr} interpolation"},
+    "tone": {"type": "string", "minLength": 1, "description": "CEL yielding neutral, ok, warn, error or info"},
+    "blocks": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"$ref": "#/$defs/block"}},
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when": {"$ref": "#/$defs/expr"},
+        "section": {"$ref": "#/$defs/section"},
+        "fields": {"$ref": "#/$defs/fields"},
+        "table": {"$ref": "#/$defs/table"},
+        "text": {"$ref": "#/$defs/text"},
+        "tone": {"$ref": "#/$defs/tone"},
+        "actions": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/$defs/action"}}
+      },
+      "oneOf": [
+        {"required": ["section"]},
+        {"required": ["fields"]},
+        {"required": ["table"]},
+        {"required": ["text"]},
+        {"required": ["actions"]}
+      ],
+      "dependentSchemas": {"tone": {"required": ["text"]}}
+    },
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocks"],
+      "properties": {
+        "title": {"$ref": "#/$defs/text"},
+        "blocks": {"$ref": "#/$defs/blocks"}
+      }
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "inline": {"type": "boolean"},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": {
+              "label": {"$ref": "#/$defs/text"},
+              "when": {"$ref": "#/$defs/expr"},
+              "value": {"$ref": "#/$defs/value"}
+            }
+          }
+        }
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns"],
+      "properties": {
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["gvr"],
+          "description": "A host realtime View: live, virtualised, unbounded. Column expressions read each row object as descriptor columns do.",
+          "properties": {
+            "gvr": {"type": "string"},
+            "namespaces": {"$ref": "#/$defs/expr", "description": "CEL list of namespaces, in the slot's scope"},
+            "filter": {"$ref": "#/$defs/expr", "description": "CEL over each row object"},
+            "sort": {"$ref": "#/$defs/expr", "description": "CEL sort key over each row object"},
+            "desc": {"type": "boolean"}
+          }
+        },
+        "rows": {"$ref": "#/$defs/expr", "description": "CEL list; each item is bound as `row`; at most 200 rows are shown"},
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": {
+              "label": {"type": "string"},
+              "align": {"enum": ["start", "end"]},
+              "value": {"$ref": "#/$defs/value"}
+            }
+          }
+        },
+        "title": {"$ref": "#/$defs/text", "description": "Text above the table; `total` is the number of rows"},
+        "empty": {"$ref": "#/$defs/text"},
+        "footer": {"$ref": "#/$defs/text", "description": "Text below the table; `total` is the number of rows"}
+      },
+      "oneOf": [{"required": ["view"]}, {"required": ["rows"]}]
+    },
+    "value": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {"$ref": "#/$defs/expr"},
+        "badge": {"$ref": "#/$defs/expr"},
+        "age": {"$ref": "#/$defs/expr", "description": "CEL timestamp or RFC 3339 string; past is 'ago', future is 'in'"},
+        "progress": {"$ref": "#/$defs/expr", "description": "CEL number from 0 to 1"},
+        "ref": {"$ref": "#/$defs/expr", "description": "CEL map {gvr | group+kind, namespace?, name, text?}"},
+        "chips": {"$ref": "#/$defs/expr", "description": "CEL list; each item is bound as `item`"},
+        "item": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "text": {"$ref": "#/$defs/expr"},
+            "tone": {"$ref": "#/$defs/tone"},
+            "tooltip": {"$ref": "#/$defs/expr"}
+          }
+        },
+        "label": {"$ref": "#/$defs/text", "description": "progress: text shown with the bar"},
+        "tone": {"$ref": "#/$defs/tone"},
+        "tooltip": {"$ref": "#/$defs/expr"}
+      },
+      "oneOf": [
+        {"required": ["text"]},
+        {"required": ["badge"]},
+        {"required": ["age"]},
+        {"required": ["progress"]},
+        {"required": ["ref"]},
+        {"required": ["chips"]}
+      ],
+      "dependentSchemas": {
+        "item": {"required": ["chips"]},
+        "label": {"required": ["progress"]}
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "label": {"$ref": "#/$defs/text"},
+        "open": {"$ref": "#/$defs/expr", "description": "CEL ref map, as for a ref value"},
+        "copy": {"$ref": "#/$defs/expr", "description": "CEL string to copy"},
+        "command": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$", "description": "A command id of the plugin"},
+        "mutates": {"type": "boolean"},
+        "confirm": {"$ref": "#/$defs/text"},
+        "when": {"$ref": "#/$defs/expr"},
+        "disabledWhen": {"$ref": "#/$defs/expr"},
+        "disabledReason": {"$ref": "#/$defs/text"}
+      },
+      "oneOf": [{"required": ["open"]}, {"required": ["copy"]}, {"required": ["command"]}],
+      "if": {"required": ["command"]},
+      "then": {"required": ["mutates"]},
+      "dependentSchemas": {
+        "mutates": {"required": ["command"]},
+        "disabledReason": {"required": ["disabledWhen"]},
+        "disabledWhen": {"required": ["disabledReason"]}
+      }
+    }
+  }
+}

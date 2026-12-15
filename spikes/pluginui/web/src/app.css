@@ -1,0 +1,11 @@
+@import "../../../../frontend/src/app.css";
+@source "./";
+
+/* The app is a fixed-height shell; the harness scrolls the page. */
+html,
+body,
+#app {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}

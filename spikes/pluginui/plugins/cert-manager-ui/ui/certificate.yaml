@@ -1,0 +1,111 @@
+# A cert-manager Certificate status tab: what `cmctl status certificate`
+# prints, and `cmctl renew` as a mutating command (it sets the Issuing
+# condition, which makes cert-manager issue a new certificate). The plugin's
+# enricher writes plugins.certManagerUi.{state, message}.
+schema: ui.v1
+slot: detailTab
+id: certificate-status
+label: Certificate
+gvr: cert-manager.io.v1.certificates
+blocks:
+  - fields:
+      inline: true
+      items:
+        - label: State
+          value:
+            badge: plugins.certManagerUi.state
+            tone: >-
+              {'Ready': 'ok', 'Issuing': 'info', 'Failed': 'error'}[?plugins.certManagerUi.state].orValue('neutral')
+            tooltip: plugins.certManagerUi.message
+        - label: Expires
+          value: {age: status.notAfter}
+        - label: Renews
+          value: {age: status.renewalTime}
+        - label: Revision
+          value: {text: "status.?revision.orValue(0)"}
+  - when: "status.?conditions.orValue([]).exists(c, c.type == 'Issuing' && c.status == 'True')"
+    text: >-
+      Issuing: ${status.?conditions.orValue([]).filter(c, c.type == 'Issuing').map(c, c.?message.orValue('a new certificate is being issued')).join('')}
+    tone: "'info'"
+  - section:
+      title: Validity
+      blocks:
+        - fields:
+            items:
+              - label: Not before
+                value: {age: status.notBefore}
+              - label: Not after
+                value: {age: status.notAfter}
+              - label: Renewal time
+                value: {age: status.renewalTime}
+              - label: Lifetime used
+                when: "has(status.notBefore) && has(status.notAfter)"
+                value:
+                  progress: >-
+                    cel.bind(nb, int(timestamp(status.notBefore)),
+                    (double(int(host.now)) - double(nb)) / double(int(timestamp(status.notAfter)) - nb))
+                  label: >-
+                    ${cel.bind(nb, int(timestamp(status.notBefore)), int((int(host.now) - nb) * 100 / (int(timestamp(status.notAfter)) - nb)))}% of the certificate's lifetime
+                  tone: >-
+                    timestamp(status.renewalTime) < host.now ? 'warn' : 'ok'
+  - section:
+      title: Spec
+      blocks:
+        - fields:
+            items:
+              - label: Common name
+                when: "has(spec.commonName)"
+                value: {text: spec.commonName}
+              - label: DNS names
+                value: {chips: "spec.?dnsNames.orValue([])"}
+              - label: Secret
+                value: {ref: "{'gvr': 'core.v1.secrets', 'namespace': metadata.namespace, 'name': spec.secretName}"}
+              - label: Issuer
+                value:
+                  ref: >-
+                    {'gvr': spec.issuerRef.?kind.orValue('Issuer') == 'ClusterIssuer' ? 'cert-manager.io.v1.clusterissuers' : 'cert-manager.io.v1.issuers',
+                    'namespace': spec.issuerRef.?kind.orValue('Issuer') == 'ClusterIssuer' ? '' : metadata.namespace,
+                    'name': spec.issuerRef.name,
+                    'text': spec.issuerRef.?kind.orValue('Issuer') + '/' + spec.issuerRef.name}
+              - label: Private key
+                value:
+                  text: >-
+                    spec.?privateKey.?algorithm.orValue('RSA') + ' ' + string(spec.?privateKey.?size.orValue(2048))
+                    + ', rotation ' + spec.?privateKey.?rotationPolicy.orValue('Always')
+              - label: Duration
+                value: {text: "spec.?duration.orValue('2160h (default)')"}
+  - table:
+      title: Conditions
+      rows: "status.?conditions.orValue([])"
+      columns:
+        - label: Type
+          value: {text: row.type}
+        - label: Status
+          value:
+            badge: row.status
+            tone: "row.status == 'True' ? (row.type == 'Issuing' ? 'info' : 'ok') : row.status == 'False' ? 'error' : 'neutral'"
+        - label: Reason
+          value: {text: "row.?reason.orValue('')"}
+        - label: Message
+          value: {text: "row.?message.orValue('')", tone: "'neutral'"}
+        - label: Since
+          align: end
+          value: {age: "row.?lastTransitionTime.orValue('')"}
+      empty: No conditions reported yet
+  - actions:
+      - id: renew
+        label: Renew
+        command: renew
+        mutates: true
+        confirm: >-
+          Renew certificate ${metadata.name}? cert-manager issues a new
+          certificate now and replaces the one in Secret ${spec.secretName}.
+        disabledWhen: "status.?conditions.orValue([]).exists(c, c.type == 'Issuing' && c.status == 'True')"
+        disabledReason: A renewal is already in progress
+      - id: open-secret
+        label: Open Secret
+        open: "{'gvr': 'core.v1.secrets', 'namespace': metadata.namespace, 'name': spec.secretName}"
+      - id: copy-dns
+        label: Copy DNS names
+        copy: "spec.?dnsNames.orValue([]).join('\\n')"
+        when: "size(spec.?dnsNames.orValue([])) > 0"

@@ -1,0 +1,112 @@
+# A Flux Kustomization status tab: what `flux get kustomization` and the
+# Flux UIs (Weave GitOps, Capacitor) show: readiness, the applied revision,
+# the source, conditions, and the inventory of applied objects as links.
+# Inventory ids are "<namespace>_<name>_<group>_<kind>"; the link names
+# group and kind, which the host resolves to a GVR through discovery.
+schema: ui.v1
+slot: detailTab
+id: kustomization-status
+label: Flux
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+blocks:
+  - fields:
+      inline: true
+      items:
+        - label: Ready
+          value:
+            badge: >-
+              cel.bind(r, status.?conditions.orValue([]).filter(c, c.type == 'Ready'),
+              size(r) == 0 ? 'Unknown' : r[0].status == 'True' ? 'Ready'
+              : r[0].?reason.orValue('') == 'Progressing' ? 'Reconciling' : 'Failed')
+            tone: >-
+              cel.bind(r, status.?conditions.orValue([]).filter(c, c.type == 'Ready'),
+              size(r) == 0 ? 'neutral' : r[0].status == 'True' ? 'ok'
+              : r[0].?reason.orValue('') == 'Progressing' ? 'info' : 'error')
+        - label: Suspended
+          when: "spec.?suspend.orValue(false)"
+          value: {badge: "'Suspended'", tone: "'warn'"}
+        - label: Revision
+          value: {text: "status.?lastAppliedRevision.orValue('—')"}
+        - label: Source
+          value:
+            ref: >-
+              {'group': 'source.toolkit.fluxcd.io', 'kind': spec.sourceRef.kind,
+              'namespace': spec.sourceRef.?namespace.orValue(metadata.namespace),
+              'name': spec.sourceRef.name, 'text': spec.sourceRef.kind + '/' + spec.sourceRef.name}
+        - label: Interval
+          value: {text: spec.interval}
+  - text: >-
+      ${status.?conditions.orValue([]).filter(c, c.type == 'Ready').map(c, c.?message.orValue('')).join('')}
+    tone: >-
+      status.?conditions.orValue([]).exists(c, c.type == 'Ready' && c.status == 'False') ? 'error' : 'neutral'
+  - fields:
+      items:
+        - label: Path
+          value: {text: "spec.?path.orValue('./')"}
+        - label: Prune
+          value: {text: "spec.?prune.orValue(false) ? 'yes' : 'no'"}
+        - label: Target namespace
+          when: "has(spec.targetNamespace)"
+          value: {text: spec.targetNamespace}
+        - label: Depends on
+          when: "size(spec.?dependsOn.orValue([])) > 0"
+          value:
+            chips: spec.dependsOn
+            item: {text: "item.?namespace.orValue(metadata.namespace) + '/' + item.name"}
+        - label: Last reconciled
+          value: {age: "status.?conditions.orValue([]).filter(c, c.type == 'Ready').map(c, c.lastTransitionTime).join('')"}
+  - table:
+      title: Conditions
+      rows: "status.?conditions.orValue([])"
+      columns:
+        - label: Type
+          value: {text: row.type}
+        - label: Status
+          value:
+            badge: row.status
+            tone: "row.status == 'True' ? 'ok' : row.status == 'False' ? 'error' : 'neutral'"
+        - label: Reason
+          value: {text: "row.?reason.orValue('')"}
+        - label: Message
+          value: {text: "row.?message.orValue('')", tone: "'neutral'"}
+        - label: Since
+          align: end
+          value: {age: "row.?lastTransitionTime.orValue('')"}
+  - table:
+      title: "Inventory (${total} objects)"
+      rows: "status.?inventory.entries.orValue([])"
+      columns:
+        - label: Kind
+          value: {text: "row.id.split('_')[3]"}
+        - label: Name
+          value:
+            ref: >-
+              cel.bind(p, row.id.split('_'),
+              {'group': p[2], 'kind': p[3], 'namespace': p[0], 'name': p[1]})
+        - label: Namespace
+          value: {text: "row.id.split('_')[0]", tone: "'neutral'"}
+        - label: API version
+          value: {text: "cel.bind(g, row.id.split('_')[2], g == '' ? row.v : g + '/' + row.v)", tone: "'neutral'"}
+      empty: Nothing applied yet
+  - actions:
+      - id: reconcile
+        label: Reconcile now
+        command: reconcile
+        mutates: true
+        when: "!spec.?suspend.orValue(false)"
+      - id: suspend
+        label: Suspend
+        command: suspend
+        mutates: true
+        confirm: Suspend ${metadata.name}? Flux stops applying changes from ${spec.sourceRef.kind}/${spec.sourceRef.name} until it is resumed.
+        when: "!spec.?suspend.orValue(false)"
+      - id: resume
+        label: Resume
+        command: resume
+        mutates: true
+        when: "spec.?suspend.orValue(false)"
+      - id: open-source
+        label: Open source
+        open: >-
+          {'group': 'source.toolkit.fluxcd.io', 'kind': spec.sourceRef.kind,
+          'namespace': spec.sourceRef.?namespace.orValue(metadata.namespace), 'name': spec.sourceRef.name}
