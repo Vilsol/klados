@@ -158,8 +158,8 @@ func decode[T any](t *testing.T, raw []byte) T {
 
 // The first start of this version over a config.json and a session.json an
 // older version wrote: both files are backed up and moved to context ids,
-// the session reconnects the last context by its id, and the (still
-// name-keyed) API serves the state under the context's name.
+// the session reconnects the last context by its id, and the API serves the
+// state under the id.
 func TestMigration_FakeClusterServe(t *testing.T) {
 	bin := os.Getenv("KLADOS_E2E_BIN")
 	if bin == "" {
@@ -211,7 +211,8 @@ func TestMigration_FakeClusterServe(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, oldSession, string(bak))
 
-	// What the name-keyed frontend reads.
+	// What the frontend reads: GetConfig and GetSession as stored, by id;
+	// it addresses the context by id.
 	client := s.client()
 	cfgRes, err := kladosv1connect.NewConfigServiceClient(client).GetConfig(ctx, &kladosv1.EmptyRequest{})
 	testza.AssertNoError(t, err)
@@ -219,9 +220,9 @@ func TestMigration_FakeClusterServe(t *testing.T) {
 		Clusters       map[string]struct{ DisplayName string }
 		StartupCluster string
 	}](t, cfgRes.GetResultJson())
-	testza.AssertEqual(t, "Fake", served.Clusters[fakeContext].DisplayName)
-	testza.AssertEqual(t, fakeContext, served.StartupCluster)
-	prefs, err := kladosv1connect.NewConfigServiceClient(client).GetResolvedPrefs(ctx, &kladosv1.ContextRequest{Context: fakeContext})
+	testza.AssertEqual(t, "Fake", served.Clusters[id].DisplayName)
+	testza.AssertEqual(t, id, served.StartupCluster)
+	prefs, err := kladosv1connect.NewConfigServiceClient(client).GetResolvedPrefs(ctx, &kladosv1.ContextRequest{Context: id})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"ns-0"}, decode[struct{ FavoriteNamespaces []string }](t, prefs.GetResultJson()).FavoriteNamespaces)
 	sessRes, err := kladosv1connect.NewAppServiceClient(client).GetSession(ctx, &kladosv1.EmptyRequest{})
@@ -231,10 +232,10 @@ func TestMigration_FakeClusterServe(t *testing.T) {
 		ActiveNamespaces  map[string]string
 		OpenTabs          []struct{ ClusterContext string }
 	}](t, sessRes.GetResultJson())
-	testza.AssertEqual(t, []string{fakeContext}, gotSess.ConnectedClusters)
-	testza.AssertEqual(t, "ns-1", gotSess.ActiveNamespaces[fakeContext])
-	testza.AssertEqual(t, fakeContext, gotSess.OpenTabs[0].ClusterContext)
-	ns, err := kladosv1connect.NewClusterServiceClient(client).GetActiveNamespace(ctx, &kladosv1.ContextRequest{Context: fakeContext})
+	testza.AssertEqual(t, []string{id}, gotSess.ConnectedClusters)
+	testza.AssertEqual(t, "ns-1", gotSess.ActiveNamespaces[id])
+	testza.AssertEqual(t, id, gotSess.OpenTabs[0].ClusterContext)
+	ns, err := kladosv1connect.NewClusterServiceClient(client).GetActiveNamespace(ctx, &kladosv1.ContextRequest{Context: id})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "ns-1", ns.GetNamespace())
 
