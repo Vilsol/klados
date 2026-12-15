@@ -1,7 +1,10 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
-import {render, screen} from "@testing-library/svelte";
+import {render, screen, waitFor} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {Events} from "@wailsio/runtime";
+import {Code, ConnectError} from "@connectrpc/connect";
+import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
 
 // Mock the bindings used transitively
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => ({
@@ -51,5 +54,25 @@ describe("Header", () => {
 
     render(Header);
     expect(screen.getByText("default")).toBeTruthy();
+  });
+
+  it("clears the drains badge when the context is no longer loaded", async () => {
+    const handlers = new Map<string, () => void>();
+    vi.mocked(Events.On).mockImplementation(((name: string, cb: () => void) => {
+      handlers.set(name, cb);
+      return vi.fn();
+    }) as unknown as typeof Events.On);
+    vi.mocked(ListActive).mockResolvedValueOnce(["node-a"]);
+    clusterStore.activeContext = "kgone";
+
+    render(Header);
+    expect(await screen.findByText(/Draining 1 node/)).toBeTruthy();
+
+    vi.mocked(ListActive).mockRejectedValueOnce(new ConnectError('context "kgone" is not loaded', Code.NotFound));
+    handlers.get("drain:kgone:updated")?.();
+
+    await waitFor(() => expect(screen.queryByText(/Draining/)).toBeNull());
+    expect(ListActive).toHaveBeenLastCalledWith("kgone");
+    vi.mocked(Events.On).mockReturnValue(vi.fn());
   });
 });

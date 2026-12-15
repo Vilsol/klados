@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {Events} from "@wailsio/runtime";
+import {Code, ConnectError} from "@connectrpc/connect";
 import type {ForwardSpec} from "$lib/utils/portforward";
 
 const {mockListForwards, notifyError} = vi.hoisted(() => ({
@@ -86,6 +87,20 @@ describe("portForwardStore", () => {
     expect(notifyError).not.toHaveBeenCalled();
     release();
     expect(portForwardStore.byContext.ctx).toBeUndefined();
+  });
+
+  it("keeps an empty list when the context is no longer loaded", async () => {
+    mockListForwards.mockRejectedValue(new ConnectError('context "kgone" is not loaded', Code.NotFound));
+    const release = await portForwardStore.subscribe("kgone");
+    expect(portForwardStore.byContext.kgone).toBeUndefined();
+
+    handler?.({});
+    await portForwardStore.reload("kgone");
+
+    expect(mockListForwards).toHaveBeenCalledTimes(3);
+    expect(portForwardStore.byContext.kgone).toBeUndefined();
+    expect(notifyError).not.toHaveBeenCalled();
+    release();
   });
 
   it("re-lists when the event carries no snapshot", async () => {

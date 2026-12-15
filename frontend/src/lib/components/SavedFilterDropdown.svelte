@@ -104,15 +104,15 @@
       await SetSavedFilters(gvr, globalUpdated);
     }
 
-    const clusterPrefs = await GetClusterPrefs(contextName);
-    const clusterFilters = (clusterPrefs as {savedFilters?: Record<string, {name?: string}[]>})?.savedFilters?.[gvr] ?? [];
-    const clusterUpdated = clusterFilters.filter((f: {name?: string}) => f.name !== name);
-    if (clusterUpdated.length !== clusterFilters.length) {
-      try {
+    try {
+      const clusterPrefs = await GetClusterPrefs(contextName);
+      const clusterFilters = (clusterPrefs as {savedFilters?: Record<string, {name?: string}[]>})?.savedFilters?.[gvr] ?? [];
+      const clusterUpdated = clusterFilters.filter((f: {name?: string}) => f.name !== name);
+      if (clusterUpdated.length !== clusterFilters.length) {
         await SetClusterSavedFilters(contextName, gvr, toBindingFilters(clusterUpdated.filter((f): f is SavedFilter => typeof f.name === "string")));
-      } catch (e) {
-        notificationStore.error("Failed to delete the filter", serverMessage(e));
       }
+    } catch (e) {
+      notificationStore.error("Failed to delete the filter", serverMessage(e));
     }
   }
 

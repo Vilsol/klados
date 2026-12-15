@@ -2,7 +2,10 @@
   import {Events} from "@wailsio/runtime";
   import {IsActive, CancelDrain} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {getLogger} from "$lib/logger";
   import type {KubernetesResource} from "$lib/types";
+
+  const log = getLogger("drain");
 
   let {
     ctxName,
@@ -22,12 +25,18 @@
   $effect(() => {
     const eventName = `drain:${ctxName}:${name}`;
 
-    IsActive(ctxName, name).then((active: boolean) => {
-      isActive = active;
-      if (active) {
-        terminalState = "active";
-      }
-    });
+    IsActive(ctxName, name).then(
+      (active: boolean) => {
+        isActive = active;
+        if (active) {
+          terminalState = "active";
+        }
+      },
+      (e: unknown) => {
+        log.warn("IsActive failed", {ctxName, name, error: String(e)});
+        isActive = false;
+      },
+    );
 
     const unsub = Events.On(eventName, (wailsEvent: KubernetesResource) => {
       const msg = wailsEvent.data;
@@ -55,9 +64,15 @@
     });
 
     const unsubUpdated = Events.On(`drain:${ctxName}:updated`, () => {
-      IsActive(ctxName, name).then((active: boolean) => {
-        isActive = active;
-      });
+      IsActive(ctxName, name).then(
+        (active: boolean) => {
+          isActive = active;
+        },
+        (e: unknown) => {
+          log.warn("IsActive failed", {ctxName, name, error: String(e)});
+          isActive = false;
+        },
+      );
     });
 
     return () => {
