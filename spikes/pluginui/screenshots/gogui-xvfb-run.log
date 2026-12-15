@@ -1,0 +1,6 @@
+XGB: conn.go:69: Could not get authority info: open /tmp/nix-shell.Rb6ayk/tmp.VjD10dWRJy/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+XGB: conn.go:69: Could not get authority info: open /tmp/nix-shell.Rb6ayk/tmp.VjD10dWRJy/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+XGB: xgb.go:511: A read error is unrecoverable: EOF
+XGB: xgb.go:511: A read error is unrecoverable: EOF
