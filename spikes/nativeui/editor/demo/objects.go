@@ -162,11 +162,19 @@ func (a *App) pollObject(w *gui.Window) {
 		a.say("Could not read the latest version: "+err.Error(), true)
 		return
 	}
-	a.sess.Doc.Load(a.obj.YAML(nil))
+	a.load(a.obj.YAML(nil))
 	a.ed.Invalidate()
 }
 
 func (a *App) say(msg string, isErr bool) { a.msg, a.msgErr = msg, isErr }
+
+// load replaces the editor's text (a new version, edit start, cancel) and
+// revalidates it.
+func (a *App) load(text string) {
+	a.sess.Doc.Load(text)
+	a.sess.Lint(a.ed.Wake)
+	a.ed.Invalidate()
+}
 
 func (a *App) textChanged() {}
 
@@ -241,7 +249,7 @@ func (a *App) startEdit(w *gui.Window) {
 	if a.obj == nil {
 		return
 	}
-	a.sess.Doc.Load(a.obj.StartEdit())
+	a.load(a.obj.StartEdit())
 	a.ed.SetReadOnly(false)
 	a.say("", false)
 	w.SetFocus(editorID)
@@ -250,7 +258,7 @@ func (a *App) startEdit(w *gui.Window) {
 func (a *App) cancelEdit(w *gui.Window) {
 	a.obj.Cancel()
 	a.diff = nil
-	a.sess.Doc.Load(a.obj.YAML(nil))
+	a.load(a.obj.YAML(nil))
 	a.ed.SetReadOnly(true)
 	a.ed.Invalidate()
 	a.say("", false)
@@ -265,7 +273,10 @@ func (a *App) save() {
 	switch {
 	case err == nil:
 		a.diff = nil
-		a.sess.Doc.Load(a.obj.YAML(nil))
+		if w := a.window; w != nil {
+			w.QueueCommand(func(w *gui.Window) { w.SetFocus(editorID) })
+		}
+		a.load(a.obj.YAML(nil))
 		a.handedRV = objedit.ResourceVersion(a.obj.Full)
 		a.ed.SetReadOnly(true)
 		a.say("Changes applied.", false)
@@ -281,6 +292,7 @@ func (a *App) save() {
 // refresh keeps the user's text, moves its resourceVersion to the latest
 // and shows the diff against the latest version.
 func (a *App) refresh(w *gui.Window) {
+	defer w.QueueCommand(func(w *gui.Window) { w.SetFocus(diffID) })
 	rv, err := a.obj.Refresh()
 	if err != nil {
 		a.say(err.Error(), true)
@@ -292,7 +304,10 @@ func (a *App) refresh(w *gui.Window) {
 	a.openDiff("conflict")
 }
 
-func (a *App) review(w *gui.Window) { a.openDiff("review") }
+func (a *App) review(w *gui.Window) {
+	a.openDiff("review")
+	w.QueueCommand(func(w *gui.Window) { w.SetFocus(diffID) })
+}
 
 func (a *App) openDiff(mode string) {
 	left := "Saved (rv " + objedit.ResourceVersion(a.obj.EditFrom) + ")"
@@ -301,6 +316,13 @@ func (a *App) openDiff(mode string) {
 	}
 	a.diff = gogui.NewDiffView(diffID, a.ed, a.obj.YAML(a.obj.EditFrom), a.sess.Doc.Text().String())
 	a.diff.LeftTitle, a.diff.RightTitle = left, "Your edit"
+	a.diff.OnApply = a.save
+	a.diff.OnClose = func() {
+		a.diff = nil
+		if w := a.window; w != nil {
+			w.QueueCommand(func(w *gui.Window) { w.SetFocus(editorID) })
+		}
+	}
 	a.diffMode = mode
 }
 
@@ -348,7 +370,7 @@ func (a *App) bump(w *gui.Window) {
 func (a *App) toggleManaged(w *gui.Window) {
 	a.obj.HideManagedFields = !a.obj.HideManagedFields
 	if !a.obj.Editing {
-		a.sess.Doc.Load(a.obj.YAML(nil))
+		a.load(a.obj.YAML(nil))
 		a.ed.Invalidate()
 	}
 }

@@ -129,6 +129,13 @@ func (e *Editor) SetReadOnly(ro bool) {
 	e.Invalidate()
 }
 
+// SetCompleter installs completion and hover (nil removes them).
+func (e *Editor) SetCompleter(c Completer) {
+	e.opt.Completer = c
+	e.popup = nil
+	e.Invalidate()
+}
+
 // ReadOnly reports the mode.
 func (e *Editor) ReadOnly() bool { return e.opt.ReadOnly }
 
@@ -141,9 +148,8 @@ func (e *Editor) Invalidate() { e.ver++ }
 func (e *Editor) Wake() {
 	if w := e.window; w != nil {
 		w.QueueCommand(func(w *gui.Window) {
-			if e.S.Search.Poll() {
-				e.ver++
-			}
+			e.S.Search.Poll()
+			e.S.PollLint()
 			e.ver++
 			w.UpdateWindow()
 		})
@@ -181,6 +187,9 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		e.metrics(w)
 	}
 	if e.S.Search.Poll() {
+		e.ver++
+	}
+	if e.S.PollLint() {
 		e.ver++
 	}
 	focused := w.IsFocus(e.opt.ID)
@@ -320,6 +329,7 @@ func (e *Editor) changed(textVer uint64, reveal bool) {
 		if e.S.Search.Open {
 			e.S.Search.Start(e.S.Doc, e.Wake)
 		}
+		e.S.Lint(e.Wake)
 		if e.opt.OnChange != nil {
 			e.opt.OnChange()
 		}

@@ -19,6 +19,8 @@ type DiffView struct {
 	Result *diff.Result
 	// LeftTitle and RightTitle label the panes.
 	LeftTitle, RightTitle string
+	// OnApply runs on Ctrl+Enter or Ctrl+S, OnClose on Escape.
+	OnApply, OnClose func()
 
 	ed      *Editor // for metrics and colors
 	hlA     *yamlsyn.Highlighter
@@ -147,6 +149,17 @@ func (d *DiffView) onScroll(ctx gui.EventCtx) {
 
 func (d *DiffView) onKey(ctx gui.EventCtx) {
 	lh := d.ed.S.View.LineHeight
+	ctrl := ctx.Event.Modifiers.Has(gui.ModCtrl)
+	switch k := ctx.Event.KeyCode; {
+	case ctrl && (k == gui.KeyEnter || k == gui.KeyKPEnter || k == gui.KeyS) && d.OnApply != nil:
+		d.OnApply()
+		ctx.Consume()
+		return
+	case k == gui.KeyEscape && d.OnClose != nil:
+		d.OnClose()
+		ctx.Consume()
+		return
+	}
 	switch ctx.Event.KeyCode {
 	case gui.KeyN, gui.KeyF7:
 		d.NextHunk(1)

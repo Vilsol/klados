@@ -58,33 +58,35 @@ x mousemove 250 51 click 1; sleep 3
 x mousemove 150 185 click 1; sleep 2
 shot 1-deployment-open
 
-# 2. edit: click into spec.replicas' line end, type, Enter auto-indents, undo
+# 2. edit: find spec.replicas, type at its end, Enter auto-indents, undo
 key ctrl+e
-x mousemove 1200 435 click 1; sleep 0.5
+key ctrl+f
+typ "replicas"
+key Return Escape
 key End
 typ "0"
 key Return
 typ "minReadySeconds: 5"
 shot 2-edit-typed-autoindent
 key ctrl+z
-shot 3-undo
+shot 3-undo-typing
+key ctrl+z
 key shift+Down shift+Down shift+End
 shot 4-selection
+key Left
 
-# 3. search
+# 3. search with a count, next match
 key ctrl+f
+key ctrl+a
 typ "app"
 key Return
 shot 5-search
 key Escape
 
 # 4. a conflict: change the object at the source, save, refresh, apply
-key Escape
-x mousemove 1200 435 click 1; sleep 0.3
-key End
-typ "1"
 key ctrl+shift+b
 key ctrl+s
+sleep 1
 shot 6-conflict-banner
 key ctrl+r
 sleep 1
@@ -97,22 +99,34 @@ shot 8-applied
 x mousemove 140 51 click 1; sleep 3
 x mousemove 150 185 click 1; sleep 3
 key ctrl+e
-key ctrl+End
-typ "  restartPolicy: Nev"
+key ctrl+f
+key ctrl+a
+typ "restartPolicy"
+key Return Escape
+key End
+key ctrl+shift+Left
+typ "Nev"
 sleep 1
 shot 9-completion-value
 key Escape
-key Return
-key BackSpace BackSpace
-typ "  hostNe"
-key ctrl+space
+key End Return
+typ "hostNe"
 sleep 1
 shot 10-completion-key
-key Escape
-typ "twork: maybe"
+key Return
+typ "maybe"
 sleep 2
-x mousemove 700 400
-sleep 1
 shot 11-diagnostics
+x mousemove 612 933
+sleep 1.5
+shot 12-hover-diagnostic
+key ctrl+shift+Left BackSpace
+key ctrl+space
+sleep 1
+shot 13-completion-bool
+key Escape
+x mousemove 520 833
+sleep 1.5
+shot 14-hover-field
 
 kill -0 "$demo" 2>/dev/null && echo "demo still running" || { echo "demo exited early"; tail -20 "$out/$name-run.log"; }

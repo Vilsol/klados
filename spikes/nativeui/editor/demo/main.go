@@ -88,6 +88,8 @@ type App struct {
 	openDur time.Duration
 	heapMB  float64
 
+	window *gui.Window
+
 	meter *core.FrameMeter
 	test  *editorTest
 	now   time.Time
@@ -231,17 +233,15 @@ func onEvent(e *gui.Event, w *gui.Window) {
 	case a.obj != nil && e.Modifiers.Has(gui.ModCtrl) && e.KeyCode == gui.KeyR && a.obj.Conflict != "":
 		a.refresh(w)
 		e.IsHandled = true
-	case a.diff != nil && e.Modifiers.Has(gui.ModCtrl) && (e.KeyCode == gui.KeyEnter || e.KeyCode == gui.KeyS):
-		a.save()
-		e.IsHandled = true
 	case a.obj != nil && a.obj.Editing && e.Modifiers.Has(gui.ModCtrl) && e.Modifiers.Has(gui.ModShift) && e.KeyCode == gui.KeyD:
-		a.openDiff("review")
+		a.review(w)
 		e.IsHandled = true
 	}
 }
 
 func mainView(w *gui.Window) gui.View {
 	a := gui.State[App](w)
+	a.window = w
 	a.now = time.Now()
 	a.w, a.h = w.WindowSize()
 	if a.test != nil && a.test.running() {
@@ -356,6 +356,9 @@ func (a *App) statusBar() gui.View {
 	parts = append(parts, fmt.Sprintf("%d errors, %d warnings", errs, warns))
 	if a.schema != "" {
 		parts = append(parts, a.schema)
+	}
+	if l := a.lintStatus(); l != "" {
+		parts = append(parts, l)
 	}
 	if d.Dirty() {
 		parts = append(parts, "modified")
