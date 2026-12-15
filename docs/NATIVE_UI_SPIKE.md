@@ -1121,7 +1121,7 @@ background validator.
 **Completion and validation use klados' own schema.** The demo calls
 `SchemaService.GetSchema`, the function behind the GetSchema RPC, in process:
 
-- It fetches `/openapi/v3/api/v1` or `/openapis/<group>/<version>`, extracts
+- It fetches `/openapi/v3/api/v1` or `/openapi/v3/apis/<group>/<version>`, extracts
   the kind by `x-kubernetes-group-version-kind`, bundles the referenced
   definitions and rewrites `$ref`s.
 - The fake cluster had no OpenAPI. The spike core now serves the real
