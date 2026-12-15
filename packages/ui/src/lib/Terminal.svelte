@@ -8,6 +8,9 @@
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
+  const HIGH_WATER = 512 * 1024
+  const LOW_WATER = 128 * 1024
+
   let { sessionID, streamingConfig, ondisconnect, useWebGL, onSetShortcutMode, fontSize = 13, onclear }: {
     sessionID: string
     streamingConfig: StreamingConfig
@@ -117,11 +120,34 @@
     sendResizeRef = sendResize
     ws.onopen = () => sendResize()
 
+    // xterm queues output it has not parsed yet and throws it away past 50 MB,
+    // so the server is asked to hold output while more than HIGH_WATER bytes
+    // wait, until xterm is back under LOW_WATER.
+    let unparsed = 0
+    let paused = false
+    function sendFlow(type: 'pause' | 'resume') {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type }))
+      }
+    }
+
     let receivedData = false
     ws.onmessage = (e) => {
       if (e.data instanceof ArrayBuffer) {
         receivedData = true
-        term.write(new Uint8Array(e.data))
+        const chunk = new Uint8Array(e.data)
+        unparsed += chunk.length
+        term.write(chunk, () => {
+          unparsed -= chunk.length
+          if (paused && unparsed < LOW_WATER) {
+            paused = false
+            sendFlow('resume')
+          }
+        })
+        if (!paused && unparsed > HIGH_WATER) {
+          paused = true
+          sendFlow('pause')
+        }
       }
     }
 

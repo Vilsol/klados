@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,6 +9,8 @@ import (
 	"fmt"
 	"github.com/sasha-s/go-deadlock"
 	"io"
+	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
@@ -25,6 +28,7 @@ import (
 type Conn interface {
 	ReadMessage() (messageType int, p []byte, err error)
 	WriteMessage(messageType int, data []byte) error
+	SetWriteDeadline(t time.Time) error
 }
 
 // RFC 6455 opcodes, matching the constants of both websocket libraries.
@@ -46,25 +50,94 @@ type execSession struct {
 	podName   string
 	container string
 	shell     string
+	ctx       context.Context
 	cancel    context.CancelFunc
 }
 
-type resizeMsg struct {
+// controlMsg is a text frame from the client: a resize, or pause and resume
+// of output for the terminal's flow control.
+type controlMsg struct {
 	Type string `json:"type"`
 	Cols uint16 `json:"cols"`
 	Rows uint16 `json:"rows"`
 }
 
+// sizeQueue holds only the latest terminal size: a resize that arrives
+// before the previous one was taken replaces it, so the last size always wins.
 type sizeQueue struct {
-	ch chan remotecommand.TerminalSize
+	ch   chan remotecommand.TerminalSize
+	done <-chan struct{}
+}
+
+func newSizeQueue(done <-chan struct{}) *sizeQueue {
+	return &sizeQueue{ch: make(chan remotecommand.TerminalSize, 1), done: done}
+}
+
+// push must have a single caller; it never blocks.
+func (s *sizeQueue) push(size remotecommand.TerminalSize) {
+	for {
+		select {
+		case s.ch <- size:
+			return
+		default:
+		}
+		select {
+		case <-s.ch:
+		default:
+		}
+	}
 }
 
 func (s *sizeQueue) Next() *remotecommand.TerminalSize {
-	size, ok := <-s.ch
-	if !ok {
+	select {
+	case size := <-s.ch:
+		return &size
+	case <-s.done:
 		return nil
 	}
-	return &size
+}
+
+// stdinBuffer queues keystrokes for the remote stream without ever blocking
+// the websocket reader. A remote shell stalled on its output also stops
+// reading input, and a blocked reader would no longer see resizes or the
+// client going away.
+type stdinBuffer struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    bytes.Buffer
+	closed bool
+}
+
+func newStdinBuffer() *stdinBuffer {
+	b := &stdinBuffer{}
+	b.cond = sync.NewCond(&b.mu)
+	return b
+}
+
+func (b *stdinBuffer) Write(p []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Write(p)
+	b.cond.Signal()
+}
+
+func (b *stdinBuffer) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.buf.Len() == 0 && !b.closed {
+		b.cond.Wait()
+	}
+	if b.buf.Len() == 0 {
+		return 0, io.EOF
+	}
+	return b.buf.Read(p)
+}
+
+func (b *stdinBuffer) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	b.cond.Broadcast()
 }
 
 type ConnectionProvider interface {
@@ -76,14 +149,27 @@ type Manager struct {
 	sessions map[string]*execSession
 	connMgr  ConnectionProvider
 	ctx      context.Context
+
+	// writeTimeout bounds one websocket write, so a client that stops
+	// reading without disconnecting cannot hold a session open forever.
+	writeTimeout time.Duration
+
+	// newExecutor is replaced in tests by an executor that needs no cluster.
+	newExecutor func(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error)
 }
 
 func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
 	return &Manager{
-		sessions: make(map[string]*execSession),
-		connMgr:  connMgr,
-		ctx:      ctx,
+		sessions:     make(map[string]*execSession),
+		connMgr:      connMgr,
+		ctx:          ctx,
+		writeTimeout: defaultWriteTimeout,
+		newExecutor:  spdyExecutor,
 	}
+}
+
+func spdyExecutor(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error) {
+	return remotecommand.NewSPDYExecutor(kconn.Config, "POST", buildExecRequest(kconn, session).URL())
 }
 
 func (m *Manager) OpenSession(ctxName, ns, podName, container, shell string) (string, error) {
@@ -96,13 +182,14 @@ func (m *Manager) OpenSession(ctxName, ns, podName, container, shell string) (st
 		return "", err
 	}
 
-	_, cancel := context.WithCancel(context.Background())
+	sessionCtx, cancel := context.WithCancel(m.ctx)
 	session := &execSession{
 		ctxName:   ctxName,
 		ns:        ns,
 		podName:   podName,
 		container: container,
 		shell:     shell,
+		ctx:       sessionCtx,
 		cancel:    cancel,
 	}
 
@@ -151,23 +238,26 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		return
 	}
 
-	req := buildExecRequest(kconn, session)
-
-	executor, err := remotecommand.NewSPDYExecutor(kconn.Config, "POST", req.URL())
+	executor, err := m.newExecutor(kconn, session)
 	if err != nil {
 		slox.Warn(m.ctx, "exec session failed to create executor", "id", sessionID, "error", err)
 		return
 	}
 
-	sq := &sizeQueue{ch: make(chan remotecommand.TerminalSize, 8)}
-	defer close(sq.ch)
+	ctx, cancel := context.WithCancel(session.ctx)
+	defer cancel()
 
-	stdinR, stdinW := io.Pipe()
-	defer stdinW.Close()
+	sq := newSizeQueue(ctx.Done())
+	stdin := newStdinBuffer()
+	defer stdin.Close()
 
-	// Read WS messages: binary = stdin, text = resize
+	out := newWSWriter(ctx, cancel, conn, m.writeTimeout)
+
+	// Read WS messages: binary = stdin, text = control. A client that goes
+	// away ends the session; nothing would read its output.
 	go func() {
-		defer stdinW.Close()
+		defer cancel()
+		defer stdin.Close()
 		for {
 			mt, msg, err := conn.ReadMessage()
 			if err != nil {
@@ -175,35 +265,33 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 			}
 			switch mt {
 			case binaryMessage:
-				if _, err := stdinW.Write(msg); err != nil {
-					return
-				}
+				stdin.Write(msg)
 			case textMessage:
-				var rm resizeMsg
-				if json.Unmarshal(msg, &rm) == nil && rm.Type == "resize" {
-					select {
-					case sq.ch <- remotecommand.TerminalSize{Width: rm.Cols, Height: rm.Rows}:
-					default:
-						slox.Debug(m.ctx, "exec resize dropped", "id", sessionID)
-					}
+				var cm controlMsg
+				if json.Unmarshal(msg, &cm) != nil {
+					continue
+				}
+				switch cm.Type {
+				case "resize":
+					sq.push(remotecommand.TerminalSize{Width: cm.Cols, Height: cm.Rows})
+				case "pause":
+					out.pause()
+				case "resume":
+					out.resume()
 				}
 			}
 		}
 	}()
 
-	wsWriter := newWSWriter(conn, m.ctx, sessionID)
-	defer wsWriter.close()
-
-	execCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	if err := executor.StreamWithContext(execCtx, remotecommand.StreamOptions{
-		Stdin:             stdinR,
-		Stdout:            wsWriter,
-		Stderr:            wsWriter,
+	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
+		Stdin:             stdin,
+		Stdout:            out,
+		Stderr:            out,
 		Tty:               true,
 		TerminalSizeQueue: sq,
-	}); err != nil {
+	})
+	out.flush()
+	if err != nil && ctx.Err() == nil {
 		slox.Warn(m.ctx, "exec stream ended with error", "id", sessionID, "error", err)
 	}
 }
@@ -232,42 +320,126 @@ func (m *Manager) StopAll() {
 	}
 }
 
-const execBufSize = 256
+const (
+	execBufSize         = 256
+	defaultWriteTimeout = 60 * time.Second
+)
 
+// wsWriter carries the stream's output to the websocket in order and never
+// drops it: once execBufSize chunks wait on a slow client, Write blocks, which
+// stalls the remote stream and with it the shell, as a terminal does.
+//
+// A blocked Write ends when ctx does: on session close, client disconnect
+// (the reader cancels), manager shutdown, or a failed or timed-out websocket
+// write (drain cancels). The websocket is written only by drain, whose writes
+// are bounded by timeout and also fail once the route closes the conn.
+//
+// The client pauses drain while its terminal catches up. A paused session
+// holds its output, like a terminal stopped with XOFF, until resume, close or
+// disconnect; drain is then not inside a write, so no deadline runs.
 type wsWriter struct {
-	conn      Conn
-	ctx       context.Context
-	sessionID string
-	ch        chan []byte
+	ctx     context.Context
+	cancel  context.CancelFunc
+	conn    Conn
+	timeout time.Duration
+	ch      chan []byte
+	done    chan struct{}
+
+	mu      sync.Mutex
+	resumed chan struct{} // non-nil while paused, closed on resume
 }
 
-func newWSWriter(conn Conn, ctx context.Context, sessionID string) *wsWriter {
-	w := &wsWriter{conn: conn, ctx: ctx, sessionID: sessionID, ch: make(chan []byte, execBufSize)}
+func (w *wsWriter) pause() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.resumed == nil {
+		w.resumed = make(chan struct{})
+	}
+}
+
+func (w *wsWriter) resume() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.resumed != nil {
+		close(w.resumed)
+		w.resumed = nil
+	}
+}
+
+func newWSWriter(ctx context.Context, cancel context.CancelFunc, conn Conn, timeout time.Duration) *wsWriter {
+	w := &wsWriter{
+		ctx:     ctx,
+		cancel:  cancel,
+		conn:    conn,
+		timeout: timeout,
+		ch:      make(chan []byte, execBufSize),
+		done:    make(chan struct{}),
+	}
 	go w.drain()
 	return w
 }
 
 func (w *wsWriter) Write(p []byte) (int, error) {
-	chunk := make([]byte, len(p))
-	copy(chunk, p)
-	select {
-	case w.ch <- chunk:
-	default:
-		slox.Debug(w.ctx, "exec stdout dropped (backpressure)", "id", w.sessionID, "bytes", len(p))
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return len(p), nil
+	select {
+	case w.ch <- bytes.Clone(p):
+		return len(p), nil
+	case <-w.ctx.Done():
+		return 0, w.ctx.Err()
+	}
 }
 
 func (w *wsWriter) drain() {
-	for chunk := range w.ch {
-		if err := w.conn.WriteMessage(binaryMessage, chunk); err != nil {
+	defer close(w.done)
+	for {
+		select {
+		case chunk := <-w.ch:
+			if chunk == nil || !w.waitResumed() {
+				return
+			}
+			_ = w.conn.SetWriteDeadline(time.Now().Add(w.timeout))
+			if err := w.conn.WriteMessage(binaryMessage, chunk); err != nil {
+				slox.Debug(w.ctx, "exec websocket write failed", "error", err)
+				w.cancel()
+				return
+			}
+		case <-w.ctx.Done():
 			return
 		}
 	}
 }
 
-func (w *wsWriter) close() {
-	close(w.ch)
+// waitResumed returns once output is not paused, false if ctx ends first.
+func (w *wsWriter) waitResumed() bool {
+	w.mu.Lock()
+	resumed := w.resumed
+	w.mu.Unlock()
+	if resumed == nil {
+		return true
+	}
+	select {
+	case <-resumed:
+		return true
+	case <-w.ctx.Done():
+		return false
+	}
+}
+
+// flush waits for every chunk written so far to reach the websocket, unless
+// the session is cancelled first. Writes must have stopped, as they have once
+// StreamWithContext returns without ctx ending.
+func (w *wsWriter) flush() {
+	select {
+	case w.ch <- nil:
+	case <-w.ctx.Done():
+		return
+	}
+	select {
+	case <-w.done:
+	case <-w.ctx.Done():
+	}
 }
 
 func newID() (string, error) {
