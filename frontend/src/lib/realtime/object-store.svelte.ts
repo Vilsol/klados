@@ -151,6 +151,7 @@ export class ObjectStore {
       this.#target.namespace !== target.namespace ||
       this.#target.name !== target.name;
     this.#handle?.close();
+    this.#fallbackSeq++;
     if (!this.#unsubscribeState) {
       this.connection = this.#client.state;
       this.#unsubscribeState = this.#client.onState((s) => {

@@ -9,6 +9,8 @@
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {serverMessage} from "$lib/utils/errors";
 
   interface ApplyResult {
     gvr: string;
@@ -129,8 +131,12 @@
 
   const editorEmpty = $derived(!editorContent.trim());
 
+  // The dialog is pinned to the context it was opened for; once that
+  // context leaves the list it refuses instead of applying elsewhere.
+  const gone = $derived(!clusterStore.byId(ctxName));
+
   async function applyManifest() {
-    if (!view) {
+    if (!view || gone) {
       return;
     }
     applying = true;
@@ -141,7 +147,7 @@
       results = (res ?? []) as ApplyResult[];
       hasApplied = true;
     } catch (e: unknown) {
-      notificationStore.push((e as {message?: string})?.message ?? "Apply failed", "error");
+      notificationStore.push(`Apply failed: ${serverMessage(e)}`, "error");
     } finally {
       applying = false;
     }
@@ -152,7 +158,7 @@
       return;
     }
     return onShortcutAction("confirmDialog", () => {
-      if (!applying && !editorEmpty) {
+      if (!applying && !editorEmpty && !gone) {
         applyManifest();
       }
     });
@@ -180,7 +186,10 @@
       style="width: min(800px, 92vw); height: min(700px, 90vh);"
     >
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
-        <Dialog.Title class="text-sm font-semibold flex-1">Apply Manifest</Dialog.Title>
+        <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
+          Apply Manifest to {clusterStore.label(ctxName)}
+          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
+        </Dialog.Title>
         <input
           type="file"
           accept=".yaml,.yml,application/yaml"
@@ -208,7 +217,7 @@
         <button
           type="button"
           onclick={applyManifest}
-          disabled={applying || editorEmpty}
+          disabled={applying || editorEmpty || gone}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {#if applying}

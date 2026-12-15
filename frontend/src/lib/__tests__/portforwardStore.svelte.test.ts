@@ -16,6 +16,10 @@ vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {error: notifyError, push: vi.fn()},
 }));
 
+vi.mock("$lib/stores/cluster.svelte", () => ({
+  clusterStore: {label: (id: string) => (id === "ctx" ? "prod · a.yaml" : "Unlisted cluster")},
+}));
+
 import {portForwardStore} from "$lib/stores/portforward.svelte";
 
 function fwd(status: ForwardSpec["status"], extra: Partial<ForwardSpec> = {}): ForwardSpec {
@@ -66,7 +70,7 @@ describe("portForwardStore", () => {
     handler?.({data: [gone]});
 
     expect(notifyError).toHaveBeenCalledTimes(1);
-    expect(notifyError.mock.calls[0][0]).toContain("pods/api-7f9c-x2");
+    expect(notifyError.mock.calls[0][0]).toBe("Port forward pods/api-7f9c-x2 on prod · a.yaml stopped: its target is gone");
     expect(notifyError.mock.calls[0][1]).toBe("pod api-7f9c-x2 no longer exists");
     release();
   });

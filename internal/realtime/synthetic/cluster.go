@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -126,8 +127,9 @@ type Config struct {
 	FailFull string
 	// TwinKubeconfig is for the launcher, not the API server: next to the
 	// fake cluster's kubeconfig it lists a second one that defines the same
-	// context name again and TwinContext, all on this API server, so klados
-	// lists two contexts of one name (WriteTwinKubeconfig).
+	// context name again and TwinContext, both on a second API server of
+	// Twin(), so klados lists two contexts of one name that serve different
+	// objects (WriteTwinKubeconfig).
 	TwinKubeconfig bool
 	// HoldFull names a resource whose full lists and watches over HTTP wait
 	// until ReleaseFull, while its metadata requests and single-object
@@ -238,6 +240,16 @@ func ParseSpec(spec string) (Config, error) {
 		cfg.HelmPayloadBytes = payloadKB << 10
 	}
 	return cfg, nil
+}
+
+// Twin is the cluster behind the twin kubeconfig's contexts: this one with
+// one pod more, so that the two serve different object sets.
+func (c Config) Twin() Config {
+	t := c
+	t.Count = maps.Clone(c.Count)
+	t.Count[GVRPods]++
+	t.TwinKubeconfig = false
+	return t
 }
 
 func (c Config) String() string {

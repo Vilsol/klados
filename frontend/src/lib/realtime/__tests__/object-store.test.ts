@@ -143,6 +143,21 @@ describe("ObjectStore", () => {
     expect(fallback).toHaveBeenCalledTimes(2);
   });
 
+  it("drops a fallback read of the previous target that answers after a re-target", async () => {
+    let answer: (o: Obj) => void = () => undefined;
+    const fallback = vi.fn(() => new Promise<Obj | undefined>((resolve) => (answer = resolve)));
+    const {session, store} = await setup(fallback);
+    sendObject(session, watchId(session), {object: pod("u1"), version: 1n, rowsOnly: true});
+    await tick();
+    expect(fallback).toHaveBeenCalledTimes(1);
+
+    store.open({context: "other", gvr: "core.v1.pods", namespace: "default", name: "web-1"});
+    await session.waitFor("watchObject", 2);
+    answer(pod("u1", "Pending"));
+    await tick();
+    expect(store.object).toBeUndefined();
+  });
+
   it("re-targets by unwatching the old name", async () => {
     const {session, store} = await setup();
     const first = watchId(session);

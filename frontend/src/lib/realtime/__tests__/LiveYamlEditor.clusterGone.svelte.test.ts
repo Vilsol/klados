@@ -1,0 +1,36 @@
+import {describe, it, expect, vi} from "vitest";
+import {render, waitFor} from "@testing-library/svelte";
+
+const {editorProps} = vi.hoisted(() => ({editorProps: {current: null as Record<string, unknown> | null}}));
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
+  GetResourceRaw: vi.fn().mockResolvedValue({kind: "ConfigMap", metadata: {name: "cm", resourceVersion: "1"}}),
+  UpdateResourceRaw: vi.fn(),
+}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({GetSchema: vi.fn().mockResolvedValue({})}));
+vi.mock("@klados/ui", () => ({
+  YAMLEditor: vi.fn((_a: unknown, props: Record<string, unknown>) => {
+    editorProps.current = props;
+  }),
+}));
+
+import LiveYamlEditor from "../components/detail/LiveYamlEditor.svelte";
+
+const handed = () => editorProps.current;
+
+const props = {obj: {metadata: {resourceVersion: "1"}}, ctxName: "kb", gvr: "core.v1.configmaps", namespace: "default", name: "cm"};
+
+describe("LiveYamlEditor", () => {
+  it("refuses saves on a context no longer listed, saying why", async () => {
+    render(LiveYamlEditor, {props: {...props, clusterGone: true}});
+    await waitFor(() => expect(handed()).not.toBeNull());
+    expect(handed()?.saveDisabledReason).toBe("This cluster is no longer in your kubeconfig files: changes cannot be saved");
+  });
+
+  it("lets a listed context save", async () => {
+    editorProps.current = null;
+    render(LiveYamlEditor, {props});
+    await waitFor(() => expect(handed()).not.toBeNull());
+    expect(handed()?.saveDisabledReason).toBe("");
+  });
+});

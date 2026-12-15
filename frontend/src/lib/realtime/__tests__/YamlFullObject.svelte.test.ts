@@ -49,6 +49,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/windowservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js", () => ({Stop: vi.fn().mockResolvedValue(undefined)}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
+    contexts: [],
+    contextsLoaded: false,
+    connectionStatus: {},
+    byId: () => undefined,
+    label: () => "kind",
     canMutate: () => true,
     setActiveContext: vi.fn(),
     setNamespaces: vi.fn(),

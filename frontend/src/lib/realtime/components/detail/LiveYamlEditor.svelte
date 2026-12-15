@@ -15,6 +15,7 @@
   import {isConflict} from "$lib/transport/errors";
   import {unwrapError} from "$lib/utils/async";
   import {exportText} from "$lib/utils/download";
+  import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
 
   type Obj = Record<string, unknown> & {metadata?: {resourceVersion?: string}};
 
@@ -25,7 +26,17 @@
     namespace,
     name,
     kind = "",
-  }: {obj?: Obj; ctxName: string; gvr: string; namespace: string; name: string; kind?: string} = $props();
+    clusterGone = false,
+  }: {
+    obj?: Obj;
+    ctxName: string;
+    gvr: string;
+    namespace: string;
+    name: string;
+    kind?: string;
+    /** The context left the list: saves are refused. */
+    clusterGone?: boolean;
+  } = $props();
 
   let full = $state.raw<Obj | undefined>(undefined);
   let failure = $state<string | undefined>(undefined);
@@ -100,6 +111,7 @@
         onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
+        saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : ""}
         onNotify={(msg: string, type: "info" | "success" | "error") => {
           if (type === "success") {
             notificationStore.success(msg);

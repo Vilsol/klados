@@ -99,7 +99,7 @@
 
 <div class="flex flex-col h-full overflow-hidden">
   <div class="shrink-0 px-4 py-2 border-b border-border flex items-center gap-1.5 text-xs text-muted overflow-x-auto">
-    <button type="button" onclick={() => push(paths.cluster(ctxName))} class="hover:text-fg transition-colors whitespace-nowrap">{ctxName}</button>
+    <button type="button" onclick={() => push(paths.cluster(ctxName))} class="hover:text-fg transition-colors whitespace-nowrap" data-breadcrumb-context={ctxName}>{clusterStore.label(ctxName)}</button>
     <span>/</span>
     <button type="button" onclick={() => push(paths.list(ctxName, gvr))} class="hover:text-fg transition-colors whitespace-nowrap">
       {resourceLabel}

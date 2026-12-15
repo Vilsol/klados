@@ -39,6 +39,9 @@
   let newNamespace = $state<string>("");
   let info = $state<ClusterInfo | null>(null);
   let forgetConfirmOpen = $state(false);
+  // True once GetClusterPrefs answered (or failed): before, the fields show
+  // defaults, not this context's settings.
+  let loaded = $state(false);
   // "inherit" leaves the field unset, so the General settings apply.
   let metadataFirst = $state<"inherit" | "on" | "off">("inherit");
   let fullSweep = $state<"inherit" | FullSweep>("inherit");
@@ -128,6 +131,7 @@
         // CodeNotFound: the context left the list; its route says so.
         notificationStore.error("Failed to load cluster settings", serverMessage(e));
       }
+      loaded = true;
       try {
         info = await GetClusterInfo(ctxName);
       } catch (e) {
@@ -284,7 +288,7 @@
   }
 </script>
 
-<div class="max-w-2xl space-y-8">
+<div class="max-w-2xl space-y-8" data-settings-loaded={loaded}>
   <h2 class="text-base font-medium text-fg mb-4">Cluster: {clusterStore.label(ctxName)}</h2>
 
   {#if info}

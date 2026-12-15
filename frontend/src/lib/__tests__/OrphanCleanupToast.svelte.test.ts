@@ -53,6 +53,9 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 
 import OrphanCleanupToast from "$lib/components/OrphanCleanupToast.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
+import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+import {Code, ConnectError} from "@connectrpc/connect";
 
 const fakeCluster = clusterStore as unknown as {contexts: Array<Record<string, unknown>>};
 
@@ -96,6 +99,23 @@ describe("OrphanCleanupToast", () => {
     expect(pushMock).toHaveBeenCalledTimes(1);
     expect(pushMock.mock.calls[0][0]).toMatch(/leftover volume browser/);
     expect(pushMock.mock.calls[0][0]).toMatch(/on ctx-a \(label\)$/);
+  });
+
+  it("never shows a context id when the clean-up fails", async () => {
+    triggerMock.mockResolvedValue([
+      {contextName: "k-gone", namespace: "ns", podName: "p-gone-1", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"},
+    ]);
+    cleanupMock.mockRejectedValue(new ConnectError('context "k-gone" is not loaded', Code.NotFound));
+    fakeCluster.contexts = [connectedCtx("k-gone")];
+
+    render(OrphanCleanupToast);
+    await tick();
+    await new Promise((r) => setTimeout(r, 10));
+    const actions = (pushMock.mock.calls[0][2] as {actions: Array<{label: string; onClick: () => void}>}).actions;
+    actions.find((a) => a.label === "Clean up")?.onClick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(notificationStore.error).toHaveBeenCalledWith("Failed to clean up orphans on gone (label)", CONTEXT_GONE_MESSAGE);
   });
 
   it("skips contexts that are not connected", async () => {

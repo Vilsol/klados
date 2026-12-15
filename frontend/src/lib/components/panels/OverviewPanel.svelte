@@ -16,6 +16,7 @@
   import ContainerSections from "./ContainerSections.svelte";
   import type {KubernetesResource} from "$lib/types";
   import {liveDetail} from "$lib/realtime/live-detail";
+  import {serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
@@ -105,7 +106,7 @@
       editingLabels = false;
       notificationStore.push("Labels and annotations saved.", "success");
     } catch (e: unknown) {
-      notificationStore.push(e instanceof Error ? e.message : "Save failed", "error");
+      notificationStore.push(e instanceof Error ? serverMessage(e) : "Save failed", "error");
     } finally {
       saving = false;
     }

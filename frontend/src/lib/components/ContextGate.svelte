@@ -23,6 +23,14 @@
 
 {#if !route || match?.kind === "id"}
   {@render children()}
+{:else if !clusterStore.contextsLoaded && clusterStore.contextsError}
+  <div class="p-6 max-w-xl flex flex-col gap-3" data-context-gate="error">
+    <h1 class="text-base font-medium">The cluster list did not load</h1>
+    <p class="text-sm text-muted">{clusterStore.contextsError}</p>
+    <div>
+      <button type="button" class="px-3 py-1.5 text-sm rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity" onclick={() => clusterStore.loadContexts()}>Retry</button>
+    </div>
+  </div>
 {:else if !clusterStore.contextsLoaded || match?.kind === "name"}
   <div class="p-6 text-sm text-muted" data-context-gate="loading">Loading clusters…</div>
 {:else if match?.kind === "ambiguous"}

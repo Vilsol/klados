@@ -19,6 +19,7 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
     canMutate: () => true,
     setActiveContext: vi.fn(),
     getSelectedNamespaces: () => [],
+    label: (id: string) => ({kind: "kind · b.yaml"})[id] ?? "Unlisted cluster",
     resolveOwnerGVR: (apiVersion: string, kind: string) =>
       new Map([
         ["v1/Pod", "core.v1.pods"],
@@ -79,6 +80,10 @@ async function mount() {
   await tick();
   const r = render(LiveResourceDetailPage, {params: {ctx: "kind", gvr: "core.v1.pods", ns: "default", name: "web-1"}, client});
   await session.waitFor("watchObject");
+  // The breadcrumb names the cluster, never its id.
+  expect(r.container.querySelector("[data-breadcrumb-context]")?.textContent).toBe("kind · b.yaml");
+  // The watch addresses the route's context.
+  expect(session.of("watchObject").at(-1)?.context).toBe("kind");
   return {server, scheduler, client, session, ...r};
 }
 

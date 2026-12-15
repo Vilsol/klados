@@ -28,6 +28,9 @@
   let showModal = $state<boolean>(false);
 
   let activeContext = $derived(clusterStore.activeContext);
+  // The context clusterFiltersByGVR was loaded for: cluster filters are
+  // edited and saved for it, even if another context is viewed meanwhile.
+  let filtersContext = $state<string | null>(null);
 
   onMount(() => {
     loadGlobalFilters();
@@ -42,21 +45,19 @@
   }
 
   async function loadClusterFilters() {
-    if (!activeContext) {
+    const context = activeContext;
+    if (!context) {
       return;
     }
     let prefs;
     try {
-      prefs = await GetClusterPrefs(activeContext);
+      prefs = await GetClusterPrefs(context);
     } catch (e) {
       notificationStore.error("Failed to load the cluster's saved filters", serverMessage(e));
       return;
     }
-    if (prefs?.savedFilters) {
-      clusterFiltersByGVR = prefs.savedFilters as Record<string, SavedFilter[]>;
-    } else {
-      clusterFiltersByGVR = {};
-    }
+    clusterFiltersByGVR = prefs?.savedFilters ? (prefs.savedFilters as Record<string, SavedFilter[]>) : {};
+    filtersContext = context;
   }
 
   function parseKV(str: string): Record<string, string> | undefined {
@@ -127,7 +128,7 @@
     };
 
     const gvr = editingGVR;
-    if (editingScope === "cluster" && activeContext) {
+    if (editingScope === "cluster" && filtersContext) {
       const existing = [...(clusterFiltersByGVR[gvr] ?? [])];
       if (editingIndex >= 0) {
         existing[editingIndex] = filter;
@@ -135,7 +136,7 @@
         existing.push(filter);
       }
       clusterFiltersByGVR = {...clusterFiltersByGVR, [gvr]: existing};
-      if (!(await saveClusterFilters(activeContext, gvr, existing))) {
+      if (!(await saveClusterFilters(filtersContext, gvr, existing))) {
         return;
       }
     } else {
@@ -164,7 +165,7 @@
   }
 
   async function deleteFilter(gvr: string, index: number, scope: FilterScope = "global") {
-    if (scope === "cluster" && activeContext) {
+    if (scope === "cluster" && filtersContext) {
       const existing = [...(clusterFiltersByGVR[gvr] ?? [])];
       existing.splice(index, 1);
       if (existing.length === 0) {
@@ -173,7 +174,7 @@
       } else {
         clusterFiltersByGVR = {...clusterFiltersByGVR, [gvr]: existing};
       }
-      await saveClusterFilters(activeContext, gvr, existing);
+      await saveClusterFilters(filtersContext, gvr, existing);
     } else {
       const existing = [...(filtersByGVR[gvr] ?? [])];
       existing.splice(index, 1);
@@ -322,8 +323,8 @@
 
   <div class="border-t border-border pt-6">
     <h2 class="text-base font-medium text-fg">Cluster-Local Saved Filters</h2>
-    {#if activeContext}
-      <p class="text-sm text-muted">Filters scoped to cluster <span class="font-mono">{clusterStore.label(activeContext)}</span>.</p>
+    {#if filtersContext}
+      <p class="text-sm text-muted">Filters scoped to cluster <span class="font-mono">{clusterStore.label(filtersContext)}</span>.</p>
 
       {#each clusterGvrKeys as gvr}
         <div class="border border-border rounded mt-4">

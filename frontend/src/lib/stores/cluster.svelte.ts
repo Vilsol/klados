@@ -15,6 +15,7 @@ import {
 import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
+import {serverMessage} from "$lib/utils/errors";
 import {preferencesStore} from "./preferences.svelte";
 import {realtimeClient} from "$lib/realtime/index";
 import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
@@ -55,6 +56,8 @@ class ClusterStore {
   // False until the first ListContexts answered: a route cannot tell an id
   // from a stale reference before.
   contextsLoaded = $state(false);
+  // Why the last ListContexts failed, while no list arrived yet.
+  contextsError = $state<string | null>(null);
   // Context names whose state GetConfig and GetSession keep under the name
   // (config heldContextNames).
   heldNames = $state<string[]>([]);
@@ -76,6 +79,14 @@ class ClusterStore {
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
+  // Whether a connected context may become the viewed one by itself (the
+  // startup reconnect). Off once the viewed context has left the list: the
+  // app then never moves to another cluster, a same-named twin perhaps, on
+  // its own; the user picks.
+  private autoRestore = true;
+  // Bumped by every setActiveContext; a call that is superseded while it
+  // awaits stops, so a quick A -> B -> C leaves only C activated.
+  private activeGen = 0;
 
   /** The listed context with this id. */
   byId(id: string | null | undefined): KubeContext | undefined {
@@ -110,6 +121,11 @@ class ClusterStore {
   /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
   canMutate(): boolean {
     if (preferencesStore.prefs.readOnly || this.isReadOnly) {
+      return false;
+    }
+    // Until the viewed context's own prefs arrive, its read-only setting is
+    // unknown: never act on the previous context's.
+    if (this.activeContext && preferencesStore.forContext !== this.activeContext) {
       return false;
     }
     const perms = this.permissions[this.activeContext ?? ""];
@@ -148,7 +164,12 @@ class ClusterStore {
   async setActiveContext(ctxName: string | null) {
     const prev = this.activeContext;
     if (prev === ctxName) return;
+    const gen = ++this.activeGen;
     this.activeContext = ctxName;
+    if (ctxName) {
+      // A context picked (by a route) ends the hold after a removal.
+      this.autoRestore = true;
+    }
     if (prev) {
       try {
         await Deactivate(prev);
@@ -156,11 +177,20 @@ class ClusterStore {
         log.warn("Deactivate failed", {ctxName: prev, error: String(e)});
       }
     }
+    if (gen !== this.activeGen) {
+      return;
+    }
     if (ctxName) {
       try {
         await Activate(ctxName);
       } catch (e) {
         log.warn("Activate failed", {ctxName, error: String(e)});
+      }
+      if (gen !== this.activeGen) {
+        // Superseded while activating: the newer call's Deactivate may have
+        // run before this Activate, so take it back.
+        Deactivate(ctxName).catch((e) => log.warn("Deactivate failed", {ctxName, error: String(e)}));
+        return;
       }
       this.startNamespaceWatch(ctxName);
     } else {
@@ -199,9 +229,18 @@ class ClusterStore {
     }
     void this.loadKubeconfigIssues();
     try {
-      const result = await ListContexts();
+      let result: KubeContext[] | null;
+      try {
+        result = await ListContexts();
+      } catch (e) {
+        if (!this.contextsLoaded) {
+          this.contextsError = serverMessage(e);
+        }
+        throw e;
+      }
       this.contexts = result ?? [];
       this.contextsLoaded = true;
+      this.contextsError = null;
 
       for (const u of this.statusUnsubs) {
         u();
@@ -233,7 +272,7 @@ class ClusterStore {
           const prev = this.connectionStatus[id];
           this.connectionStatus[id] = (status as ConnectionStatusType) ?? "disconnected";
           if (status !== "connected") return;
-          if (!this.activeContext) {
+          if (!this.activeContext && this.autoRestore) {
             this.restoreContext(id);
           } else if (this.activeContext === id && prev !== "connected") {
             // Recovered or replaced connection: namespaces may have changed and
@@ -262,23 +301,27 @@ class ClusterStore {
       // A context that left the list (its file changed or went away) is no
       // longer the one being viewed; its route shows that it is gone.
       if (this.activeContext && !this.byId(this.activeContext)) {
+        this.autoRestore = false;
         await this.setActiveContext(null);
       }
 
       const connected = this.contexts.find((c) => (statusToString[c.status] ?? "disconnected") === "connected");
-      if (connected && !this.activeContext) {
+      const active = this.activeContext;
+      if (connected && !active && this.autoRestore) {
         await this.restoreContext(connected.id);
-      } else if (this.activeContext) {
+      } else if (active) {
         // activeContext already set by routing (e.g. page refresh) — still load namespaces
         try {
-          const saved = await GetActiveNamespace(this.activeContext);
+          const saved = await GetActiveNamespace(active);
           if (saved) {
-            this.selectedNamespaces[this.activeContext] = [saved];
+            this.selectedNamespaces[active] = [saved];
           }
         } catch (e) {
           log.debug("Could not restore saved namespace", {error: String(e)});
         }
-        this.startNamespaceWatch(this.activeContext);
+        if (this.activeContext === active) {
+          this.startNamespaceWatch(active);
+        }
       }
     } catch (e) {
       log.error("Failed to load contexts", {error: String(e)});
@@ -295,7 +338,9 @@ class ClusterStore {
     } catch (e) {
       log.debug("Could not restore saved namespace", {error: String(e)});
     }
-    this.startNamespaceWatch(ctxName);
+    if (this.activeContext === ctxName) {
+      this.startNamespaceWatch(ctxName);
+    }
   }
 
   async connect(ctxName: string) {

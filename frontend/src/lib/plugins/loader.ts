@@ -3,6 +3,7 @@ import type {Component} from "svelte";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {DisablePlugin} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
+import {serverMessage} from "$lib/utils/errors";
 
 const log = getLogger("plugins");
 
@@ -20,7 +21,7 @@ export async function loadPluginComponent(pluginName: string, componentPath: str
     moduleCache.set(url, component);
     return component;
   } catch (err) {
-    notificationStore.error(`Plugin "${pluginName}" component failed to load`, err instanceof Error ? err.message : String(err));
+    notificationStore.error(`Plugin "${pluginName}" component failed to load`, serverMessage(err));
     DisablePlugin(pluginName).catch((e) => log.warn("Failed to auto-disable broken plugin", {pluginName, error: String(e)}));
     return null;
   }

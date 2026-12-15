@@ -8,11 +8,12 @@
   "properties": {
     "cluster": {
       "type": "object",
-      "required": ["id", "name", "version"],
+      "required": ["id", "name", "displayName", "version"],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "description": "Context id: the stable key of the cluster; empty while the context is not listed" },
         "name": { "type": "string", "description": "Kubeconfig context name, for display; two contexts may share one" },
+        "displayName": { "type": "string", "description": "How klados names the cluster: the context name, with its kubeconfig file when another listed context has the same name; empty while the context is not listed" },
         "version": { "type": "string" }
       }
     },
