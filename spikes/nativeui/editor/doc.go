@@ -75,6 +75,7 @@ type Doc struct {
 	version uint64
 	textVer uint64
 	obs     []Observer
+	flat    flatCache // the text as one string, for searches
 
 	// Tab is the display width of a tab character.
 	Tab int

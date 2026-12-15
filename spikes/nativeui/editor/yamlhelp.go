@@ -205,3 +205,40 @@ func (d *Doc) ToggleComment() {
 		return minInd, minInd, "# ", true
 	})
 }
+
+// MoveLines moves the lines the selections touch one line up (dir < 0) or
+// down (Alt+Up, Alt+Down), selections with them.
+func (d *Doc) MoveLines(dir int) {
+	ranges := d.selectedLines()
+	a, b := ranges[0][0], ranges[len(ranges)-1][1]
+	r := d.text
+	if (dir < 0 && a == 0) || (dir > 0 && b >= r.Lines()-1) {
+		return
+	}
+	block := r.Slice(r.LineStart(a), r.LineEnd(b))
+	var from, to int
+	var repl string
+	var shift int
+	if dir < 0 {
+		prev := r.Line(a - 1)
+		from, to = r.LineStart(a-1), r.LineEnd(b)
+		repl = block + "\n" + prev
+		shift = -(len(prev) + 1)
+	} else {
+		next := r.Line(b + 1)
+		from, to = r.LineStart(a), r.LineEnd(b+1)
+		repl = next + "\n" + block
+		shift = len(next) + 1
+	}
+	sels := make([]Selection, len(d.sels))
+	for i, s := range d.sels {
+		sels[i] = Selection{Anchor: s.Anchor + shift, Head: s.Head + shift, Goal: s.Goal}
+	}
+	old, before := d.text, d.sels
+	d.text = r.Replace(from, to, repl)
+	d.sels, d.primary = normalize(sels, d.primary)
+	c := Change{From: from, OldTo: to, NewTo: from + len(repl)}
+	d.hist.record(step{before: old, after: d.text, selsBefore: before, selsAfter: d.sels, change: c, kind: "move-line", at: d.Now()})
+	d.bump(true)
+	d.notify(old, c)
+}

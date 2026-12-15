@@ -508,3 +508,21 @@ func BenchmarkDocNewline20MB(b *testing.B) {
 		d.Newline()
 	}
 }
+
+func TestMoveLines(t *testing.T) {
+	d := parse(t, "a\nb|\nc")
+	d.MoveLines(-1)
+	if show(d) != "b|\na\nc" {
+		t.Fatalf("up: %s", show(d))
+	}
+	d.MoveLines(-1) // at the top: nothing
+	d.MoveLines(1)
+	d.MoveLines(1)
+	if show(d) != "a\nc\nb|" {
+		t.Fatalf("down twice: %s", show(d))
+	}
+	d.Undo()
+	if d.Text().String() != "a\nb\nc" {
+		t.Fatalf("undo: %q", d.Text().String())
+	}
+}

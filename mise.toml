@@ -276,20 +276,23 @@ exit "$rc"
 # a toolkit-agnostic core module, the go-gui widget module and a demo that
 # wires them to klados in process. Not part of the gate.
 [tasks."spike:editor:test"]
-description = "Test the native editor's core and widget (race detector, throwaway HOME, half the cores)"
+description = "Test the native editor's core, widget and demo (race detector, sandboxed, half the cores); EDITOR_MODULES picks modules"
 depends = ["generate:proto"]
 dir = "spikes/nativeui/editor"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6
-sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
-run() { env -u KUBECONFIG -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
-  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" "$@"; }
-for m in . gogui demo; do
+sb="$PWD/sandbox.sh"
+for m in ${EDITOR_MODULES:-. gogui demo}; do
   [ -f "$m/go.mod" ] || continue
   echo "== $m"
-  (cd "$m" && run timeout 900 go test -race -p 6 -timeout 600s ./...)
+  flags=(-race -p 6 -timeout 600s ${TESTFLAGS:-})
+  if [ "$m" = demo ]; then
+    # The demo builds against the patched go-gui copy (build.sh).
+    (cd demo && ./build.sh --modfile-only && "$sb" go test -modfile "$(./build.sh --print-modfile)" "${flags[@]}" ./...)
+  else
+    (cd "$m" && "$sb" go test "${flags[@]}" ./...)
+  fi
 done
 '''
 
