@@ -42,6 +42,7 @@ vi.mock("@klados/ui", () => ({
 
 import LogsPanel from "$lib/components/panels/LogsPanel.svelte";
 import LogsPanelHarness from "./LogsPanelHarness.svelte";
+import PodPanelGoneHarness from "./PodPanelGoneHarness.svelte";
 
 // A running pod: LogsPanel gates log streaming on container readiness
 // (state.running / terminated in status), so the fixture must report status
@@ -101,6 +102,25 @@ describe("LogsPanel", () => {
     });
     expect(screen.getByText("Timestamps")).toBeTruthy();
     expect(screen.getByText("Previous")).toBeTruthy();
+  });
+
+  it("starts no stream on a context no longer listed, and says so", async () => {
+    render(LogsPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod", clusterGone: true},
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(mockStartLogStream).not.toHaveBeenCalled();
+    expect(screen.getByText(/This cluster is no longer in your kubeconfig files/)).toBeTruthy();
+  });
+
+  it("stops the stream when the context leaves the list, and does not restart it", async () => {
+    const {rerender} = render(PodPanelGoneHarness, {props: {panel: "logs", obj: podObj, clusterGone: false}});
+    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockStopLogStream).not.toHaveBeenCalled();
+    await rerender({panel: "logs", obj: podObj, clusterGone: true});
+    await waitFor(() => expect(mockStopLogStream).toHaveBeenCalledWith("stream-id-123"));
+    expect(mockStartLogStream).toHaveBeenCalledOnce();
   });
 
   it("auto-starts log stream on mount", async () => {

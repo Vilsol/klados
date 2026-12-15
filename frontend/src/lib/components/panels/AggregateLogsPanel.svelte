@@ -9,17 +9,20 @@
   import {createVirtualizer} from "@tanstack/svelte-virtual";
   import type {SvelteVirtualizer} from "@tanstack/svelte-virtual";
   import type {KubernetesResource} from "$lib/types";
-  import {serverMessage} from "$lib/utils/errors";
+  import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
     ctxName,
     namespace,
+    clusterGone = false,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
     namespace: string;
     name: string;
+    /** The context left the list: no stream is started on it. */
+    clusterGone?: boolean;
   } = $props();
 
   const store = new AggregateLogStore();
@@ -156,8 +159,10 @@
     }
   }
 
+  let started = false;
   $effect(() => {
-    if (streamingStore.config) {
+    if (streamingStore.config && !clusterGone && !started) {
+      started = true;
       untrack(() => startStreams());
     }
   });
@@ -177,7 +182,9 @@
     <!-- Control bar -->
     <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-surface shrink-0 text-xs flex-wrap">
       <span class="text-muted">
-        {#if loading}
+        {#if clusterGone}
+          <span class="text-destructive" data-logs-cluster-gone>{CONTEXT_GONE_MESSAGE}: its logs are not streamed.</span>
+        {:else if loading}
           Connecting…
         {:else if error}
           <span class="text-destructive">{error}</span>

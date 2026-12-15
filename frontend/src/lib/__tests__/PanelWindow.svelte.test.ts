@@ -27,9 +27,10 @@ vi.mock("$lib/realtime/components/detail/LivePodPanel.svelte", () => ({
 
 import {Events} from "@wailsio/runtime";
 import PanelWindow from "$lib/components/PanelWindow.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
-async function openLogsPopout() {
-  render(PanelWindow, {props: {panelId: "panel-1"}});
+async function openLogsPopout(extra: Record<string, unknown> = {}) {
+  const r = render(PanelWindow, {props: {panelId: "panel-1"}});
   await tick();
 
   const call = (Events.On as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === "panel:init:panel-1");
@@ -46,9 +47,11 @@ async function openLogsPopout() {
       name: "mypod",
       container: "sidecar",
       obj: {},
+      ...extra,
     },
   });
   await tick();
+  return r;
 }
 
 describe("PanelWindow", () => {
@@ -62,5 +65,32 @@ describe("PanelWindow", () => {
 
     expect(liveProps.current?.panel).toBe("logs");
     expect(liveProps.current?.initialContainer).toBe("sidecar");
+  });
+
+  it("names the tab's cluster in the toolbar", async () => {
+    clusterStore.contexts = [
+      {id: "ctx", name: "prod", displayName: "prod · a.yaml"},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml"},
+    ] as unknown as KubeContext[];
+    clusterStore.contextsLoaded = true;
+    const {container} = await openLogsPopout({ctxLabel: "prod · a.yaml"});
+
+    const root = container.querySelector<HTMLElement>("[data-panel-context]");
+    expect(root?.dataset.panelContext).toBe("ctx");
+    expect(root?.hasAttribute("data-panel-cluster-gone")).toBe(false);
+    expect(container.querySelector("[data-panel-cluster-label]")?.textContent).toBe("prod · a.yaml");
+    expect(liveProps.current?.clusterGone).toBe(false);
+  });
+
+  it("says so when the tab's context is no longer listed, and the panel refuses to act", async () => {
+    clusterStore.contexts = [{id: "kb", name: "prod", displayName: "prod · b.yaml"}] as unknown as KubeContext[];
+    clusterStore.contextsLoaded = true;
+    const {container} = await openLogsPopout({ctxLabel: "prod · a.yaml"});
+
+    const root = container.querySelector<HTMLElement>("[data-panel-context]");
+    expect(root?.hasAttribute("data-panel-cluster-gone")).toBe(true);
+    expect(container.querySelector("[data-panel-cluster-label]")?.textContent).toBe("prod · a.yaml");
+    expect(container.querySelector("[data-panel-cluster-gone-text]")?.textContent).toBe("cluster no longer listed");
+    expect(liveProps.current?.clusterGone).toBe(true);
   });
 });

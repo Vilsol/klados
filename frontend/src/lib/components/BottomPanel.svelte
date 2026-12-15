@@ -2,7 +2,7 @@
   import {onMount} from "svelte";
   import {X, ChevronDown, ChevronUp, PanelTopOpen, ScrollText, TerminalSquare, Layers, FileCode} from "lucide-svelte";
   import {Events} from "@wailsio/runtime";
-  import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
+  import {bottomPanelStore, type PanelKind, type PanelTab} from "$lib/stores/bottom-panel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import LivePodPanel from "$lib/realtime/components/detail/LivePodPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
@@ -10,6 +10,8 @@
   import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
   import {unwrapError} from "$lib/utils/async.js";
   import {getLogger} from "$lib/logger";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel, panelNamesCluster, panelTitle} from "$lib/stores/panel-cluster";
 
   const log = getLogger("panels");
 
@@ -22,6 +24,28 @@
   };
 
   const visibleTabs = $derived(bottomPanelStore.visibleTabs);
+
+  // The display name each tab's cluster had while listed, so a tab whose
+  // context left the list still says which cluster it was.
+  const lastLabels = new Map<string, string>();
+  $effect(() => {
+    const ids = new Set<string>();
+    for (const t of bottomPanelStore.tabs) {
+      ids.add(t.id);
+      if (clusterStore.byId(t.ctxName)) {
+        lastLabels.set(t.id, clusterStore.label(t.ctxName));
+      }
+    }
+    for (const id of lastLabels.keys()) {
+      if (!ids.has(id)) {
+        lastLabels.delete(id);
+      }
+    }
+  });
+
+  function tabTitle(tab: PanelTab): string {
+    return panelTitle(`${kindLabel[tab.kind]}: ${tab.resourceName}`, tab.ctxName, lastLabels.get(tab.id));
+  }
 
   // Pop-in closes the panel window ourselves. The desktop shell suppresses
   // panel:closed for that close; the browser fallback can't, so swallow one
@@ -52,7 +76,7 @@
     if (!tab || !confirmDiscardTab(id)) {
       return;
     }
-    const title = `${kindLabel[tab.kind]}: ${tab.resourceName}`;
+    const title = tabTitle(tab);
     // Popping out again arms a real close for this tab.
     poppedIn.delete(id);
     bottomPanelStore.popOut(id);
@@ -78,6 +102,7 @@
         resourceKind: tab.resourceKind,
         resourceName: tab.resourceName,
         ctxName: tab.ctxName,
+        ctxLabel: panelClusterLabel(tab.ctxName, lastLabels.get(id)),
         gvr: tab.gvr,
         namespace: tab.namespace,
         name: tab.name,
@@ -113,7 +138,11 @@
     <div class="flex items-center shrink-0 border-b border-border bg-surface">
       <div class="flex items-center overflow-x-auto flex-1" role="tablist">
         {#each visibleTabs as tab (tab.id)}
+          {@const gone = panelClusterGone(tab.ctxName)}
           <div
+            data-panel-context={tab.ctxName}
+            data-panel-cluster-gone={gone ? "" : undefined}
+            title={tabTitle(tab)}
             class="flex items-center gap-1.5 px-2.5 py-1.5 text-xs border-r border-border whitespace-nowrap transition-colors select-none cursor-pointer
               {tab.id === bottomPanelStore.activeTabId ? 'bg-bg font-medium text-fg' : 'hover:bg-surface-hover text-muted'}"
             role="tab"
@@ -132,6 +161,11 @@
               <FileCode size={13} />
             {/if}
             <span class="truncate max-w-32">{kindLabel[tab.kind]}: {tab.resourceName}</span>
+            {#if gone}
+              <span class="text-destructive">· <span data-panel-cluster-gone-text>{CLUSTER_GONE_TEXT}</span></span>
+            {:else if panelNamesCluster(tab.ctxName)}
+              <span class="text-muted truncate max-w-40">· <span data-panel-cluster-label>{panelClusterLabel(tab.ctxName)}</span></span>
+            {/if}
             <button
               type="button"
               onclick={(e) => { e.stopPropagation(); popOutTab(tab.id) }}
@@ -170,6 +204,7 @@
     {#if !bottomPanelStore.collapsed}
       <div class="flex-1 overflow-hidden relative" bind:this={contentEl}>
         {#each visibleTabs as tab (tab.id)}
+          {@const clusterGone = panelClusterGone(tab.ctxName)}
           <div class="absolute inset-0 overflow-hidden" data-panel-tab={tab.id} style:display={tab.id === bottomPanelStore.activeTabId ? 'block' : 'none'}>
             {#if tab.kind === 'logs' || tab.kind === 'terminal' || tab.kind === 'terminal-pending'}
               <LivePodPanel
@@ -182,11 +217,12 @@
                 namespace={tab.namespace}
                 name={tab.name}
                 initialContainer={tab.container ?? ''}
+                {clusterGone}
               />
             {:else if tab.kind === 'aggregate-logs'}
-              <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} />
+              <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} {clusterGone} />
             {:else if tab.kind === 'yaml'}
-              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} />
+              <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
             {/if}
           </div>
         {/each}

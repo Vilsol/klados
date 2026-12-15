@@ -20,6 +20,7 @@
     tabKind = "terminal",
     managedId,
     initialContainer = "",
+    clusterGone = false,
     client = contextClient(),
   }: {
     panel: "logs" | "terminal";
@@ -31,6 +32,8 @@
     tabKind?: PanelKind;
     managedId?: string;
     initialContainer?: string;
+    /** The tab's context left the list: nothing is opened on it. */
+    clusterGone?: boolean;
     client?: RealtimeClient;
   } = $props();
 
@@ -39,7 +42,9 @@
 
   $effect(() => {
     const target = {context: ctxName, gvr: "core.v1.pods", namespace, name};
-    untrack(() => store.open(target));
+    if (!clusterGone) {
+      untrack(() => store.open(target));
+    }
   });
 
   $effect(() => {
@@ -53,7 +58,7 @@
 </script>
 
 {#if panel === "logs"}
-  <LogsPanel obj={current} {ctxName} {namespace} {name} {initialContainer} />
+  <LogsPanel obj={current} {ctxName} {namespace} {name} {initialContainer} {clusterGone} />
 {:else}
-  <TerminalPanel {tabId} {tabKind} {managedId} obj={current} {ctxName} {namespace} {name} {initialContainer} />
+  <TerminalPanel {tabId} {tabKind} {managedId} obj={current} {ctxName} {namespace} {name} {initialContainer} {clusterGone} />
 {/if}

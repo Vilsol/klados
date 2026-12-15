@@ -11,7 +11,7 @@
   import {getLogger} from "$lib/logger";
   import {resolveLogContainer} from "$lib/kubernetes/containers";
   import type {KubernetesResource} from "$lib/types";
-  import {serverMessage} from "$lib/utils/errors";
+  import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("logs");
 
@@ -21,12 +21,15 @@
     namespace,
     name,
     initialContainer = "",
+    clusterGone = false,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
     namespace: string;
     name: string;
     initialContainer?: string;
+    /** The context left the list: no stream is started on it. */
+    clusterGone?: boolean;
   } = $props();
 
   // Ephemeral (debug) containers stream logs like any other, and the containers
@@ -131,7 +134,7 @@
     void restarts;
     // container === "" is the All selection, not "nothing selected" — testing
     // it for truthiness would skip the multi-container stream entirely.
-    if (_containers === "" || !streamingStore.config || !ready) {
+    if (_containers === "" || !streamingStore.config || !ready || clusterGone) {
       return;
     }
 
@@ -319,7 +322,11 @@
 
     <!-- Log viewer -->
     <div class="flex-1 overflow-hidden">
-      {#if streamID}
+      {#if clusterGone}
+        <div class="flex items-center justify-center h-full text-sm text-muted" data-logs-cluster-gone>
+          {CONTEXT_GONE_MESSAGE}: its logs are not streamed.
+        </div>
+      {:else if streamID}
         <LogViewer
           bind:this={logViewer}
           {streamID}
