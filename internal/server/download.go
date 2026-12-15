@@ -66,10 +66,26 @@ func (req logRequest) filename() string {
 	return fmt.Sprintf("%s-%s-%s.log", req.ns, req.pod, container)
 }
 
-func (s *Server) downloadLogs(w http.ResponseWriter, r *http.Request, src logOpener) {
+// logRequest parses a log download's query and resolves its context to the
+// id; ok is false when it has already answered the request.
+func (s *Server) logRequest(w http.ResponseWriter, r *http.Request) (logRequest, bool) {
 	req, err := parseLogRequest(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return req, false
+	}
+	id, ok := s.contextIDs().resolve(req.ctxName)
+	if !ok {
+		http.Error(w, contextNotLoaded(req.ctxName), http.StatusNotFound)
+		return req, false
+	}
+	req.ctxName = id
+	return req, true
+}
+
+func (s *Server) downloadLogs(w http.ResponseWriter, r *http.Request, src logOpener) {
+	req, ok := s.logRequest(w, r)
+	if !ok {
 		return
 	}
 	rc, err := src.OpenLogs(r.Context(), req.ctxName, req.ns, req.pod, req.opts)
@@ -95,9 +111,8 @@ func (s *Server) saveLogs(w http.ResponseWriter, r *http.Request, src logOpener,
 		http.Error(w, errDesktopOnly.Error(), http.StatusNotImplemented)
 		return
 	}
-	req, err := parseLogRequest(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	req, ok := s.logRequest(w, r)
+	if !ok {
 		return
 	}
 	if path, ok := saveAs(s.ctx, w, desktop, req.filename(), func() (io.ReadCloser, error) {

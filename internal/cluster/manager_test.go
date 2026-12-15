@@ -352,13 +352,14 @@ func TestManager_ConnectHookRunsOncePerConnection(t *testing.T) {
 	var got []string
 	m.OnConnect(func(name string) { got = append(got, name) })
 
+	id, _ := m.Resolve("test-context")
 	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
 	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-	testza.AssertEqual(t, []string{"test-context"}, got)
+	testza.AssertEqual(t, []string{string(id)}, got)
 
 	testza.AssertNoError(t, m.Disconnect("test-context"))
 	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-	testza.AssertEqual(t, []string{"test-context", "test-context"}, got)
+	testza.AssertEqual(t, []string{string(id), string(id)}, got)
 	testza.AssertNoError(t, m.DisconnectAll())
 }
 

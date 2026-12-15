@@ -261,7 +261,12 @@ func (s *VolumeBrowserService) OnClusterConnected(contextName string) {
 		if err != nil {
 			return
 		}
-		if len(dtos) > 0 && s.emitEvent != nil {
+		if len(dtos) == 0 {
+			return
+		}
+		if s.appService != nil {
+			s.appService.emitContext(contextName, "volumebrowser:orphans:", "", dtos)
+		} else if s.emitEvent != nil {
 			s.emitEvent(fmt.Sprintf("volumebrowser:orphans:%s", contextName), dtos)
 		}
 	}()

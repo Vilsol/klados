@@ -162,24 +162,28 @@ contexts:
 }
 
 // Cached Helm configurations are dropped when the context disconnects, so a
-// reconnect with new credentials is not served the old ones.
+// reconnect with new credentials is not served the old ones. The cache is by
+// context id, as the handlers pass it and the disconnect hook announces it.
 func TestHelmClientCache_EvictedOnDisconnect(t *testing.T) {
 	a, b := helmTestKubeconfigs(t)
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, b}))
-	testza.AssertNoError(t, mgr.Connect(context.Background(), "ctx-b"))
+	id, ok := mgr.Resolve("ctx-b")
+	testza.AssertTrue(t, ok)
+	ref := string(id)
+	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
 	s := helmServiceFor(t, mgr)
 
-	getter, err := s.getterFor("ctx-b", "apps")
+	getter, err := s.getterFor(ref, "apps")
 	testza.AssertNoError(t, err)
-	first, err := s.clients.Get(context.Background(), "ctx-b", "apps", getter, nil)
+	first, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
 	testza.AssertNoError(t, err)
 
-	testza.AssertNoError(t, mgr.Disconnect("ctx-b"))
-	testza.AssertNoError(t, mgr.Connect(context.Background(), "ctx-b"))
-	getter, err = s.getterFor("ctx-b", "apps")
+	testza.AssertNoError(t, mgr.Disconnect(ref))
+	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
+	getter, err = s.getterFor(ref, "apps")
 	testza.AssertNoError(t, err)
-	second, err := s.clients.Get(context.Background(), "ctx-b", "apps", getter, nil)
+	second, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, first != second, "the reconnected context gets a fresh Helm configuration")
 }

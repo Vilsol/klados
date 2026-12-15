@@ -13,13 +13,15 @@ import (
 const maxBulkTargets = 500
 
 type bulkHandler struct {
-	bulk *services.Bulk
+	bulk     *services.Bulk
+	contexts contextIDs
 }
 
 // NewBulkHandler serves POST /bulk/{op} (op: delete, label, annotate, scale)
-// with a services.BulkRequest JSON body, answering {"results": [...]}.
-func NewBulkHandler(bulk *services.Bulk) http.Handler {
-	return bulkHandler{bulk: bulk}
+// with a services.BulkRequest JSON body, answering {"results": [...]}. The
+// request's context is resolved to its id; an unknown one is 404.
+func NewBulkHandler(bulk *services.Bulk, contexts contextIDs) http.Handler {
+	return bulkHandler{bulk: bulk, contexts: contexts}
 }
 
 func (h bulkHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +34,12 @@ func (h bulkHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("at most %d targets per request", maxBulkTargets), http.StatusBadRequest)
 		return
 	}
+	id, ok := h.contexts.resolve(req.Context)
+	if !ok {
+		http.Error(w, contextNotLoaded(req.Context), http.StatusNotFound)
+		return
+	}
+	req.Context = id
 	results, err := h.bulk.Run(r.Context(), services.BulkOp(r.PathValue("op")), req)
 	switch {
 	case errors.Is(err, services.ErrReadOnly):

@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 and 7 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; "Contract as built" below is what tasks 4 to 9 build against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); "Contract as built" below is what tasks 6, 8 and 9 build against. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -42,9 +42,9 @@ identity that includes the source.
 | Cluster manager | **by id since task 1** (names still resolve, see "Contract as built"): connections, discovery, permissions, health | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
 | Config (`config.json`) | **by id since task 3** (the frontend still reads and writes by name through a translation, see "Config and session (task 3)"): `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go`, `migrate.go` |
 | Session (`session.json`) | **by id since task 3**, as config: `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go`, `migrate.go` |
-| Event topics | `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…` | `internal/cluster`, `internal/portforward`, frontend stores |
-| RPCs | every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/*_handler.go` |
-| Realtime engine | `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
+| Event topics | **published under the id since tasks 1, 4 and 5**, and under the name while it resolves to the context (aliases until task 9): `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…`, `drain:{ctx}:…`, `metrics:{ctx}:capabilities`, `volumebrowser:orphans:{ctx}` | `internal/cluster`, `internal/services`, `internal/portforward`, frontend stores |
+| RPCs | **resolved to ids at the handler boundary since task 4** (names still accepted until task 9): every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/contextref.go`, `internal/server/*_handler.go` |
+| Realtime engine | **by id since task 5**: `realtime.SourceKey.Context`, view keys | `internal/realtime/…`, `internal/server/realtime.go`, `internal/cluster/realtime.go` |
 | Routes | `/c/:ctx/…` | `frontend/src/routes/routes.ts`, `frontend/src/lib/paths.ts` |
 | Frontend state | `clusterStore` maps, tabs, panels, command palette | `frontend/src/lib/stores/*`, `frontend/src/lib/realtime/*` |
 | Plugins | **by id since task 7** (names accepted for one release): host API `context` argument and scope, cluster event payloads `{"context": id, "contextName": …}`, watches | `internal/plugin/host_api.go`, `contexts.go`, `watch.go`, `internal/services/plugin.go`, SDK types |
@@ -119,15 +119,15 @@ calls for one release.
 | 1 | **Done.** Context ids in the manager: ids on entries, lookup by id, shadowed contexts become normal entries, `KubeContext.id`, display label on collision, re-homing | `internal/cluster/context_id.go` (new), `kubeconfig_sources.go`, `manager.go`, `kubeconfig_watch.go`, `realtime.go`, `crd_watch.go` | 4 |
 | 2 | **Done.** Stable import file names; `supersedes` keeps the replaced import's file | `internal/services/cluster.go` | 1 |
 | 3 | **Done.** Config and session migration with `schemaVersion`, backups, legacy-state attachment, fixture tests from real old files; persist the id memory (`knownContexts`); switch every config and session read to ids | `internal/config/`, `internal/session/`, `internal/statefile/`, the readers listed under task 3 below | 5 |
-| 4 | Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
-| 5 | Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
+| 4 | **Done.** Service and handler layer: contexts resolved to ids at the handler boundary, hooks with ids, cluster event payloads with `contextName`, helm getter by id | `internal/services/*.go`, `internal/server/*_handler.go` | 3 |
+| 5 | **Done.** Realtime engine and hub topics keyed by id (mostly pass-through, tests); port-forwards and drain by id | `internal/realtime/`, `internal/server/realtime.go`, `internal/portforward/` | 3 |
 | 6 | Frontend: routes by id, stores keyed by id, display names in header, sidebar, tabs, breadcrumbs, command palette, settings; old deep links resolved by unique name; the RPC lists every context | `frontend/src/routes/`, `frontend/src/lib/stores/`, `frontend/src/lib/realtime/`, `frontend/src/lib/paths.ts`, components; `ClusterService.listedContexts` | 6 |
 | 7 | **Done.** Plugins: id in host API and events, name accepted when unambiguous, SDK types, `docs/PLUGIN_ARCHITECTURE.md`; with it, read-only mode refuses plugin writes | `internal/plugin/`, `internal/services/plugin.go`, `sdk/`, `schemas/` | 4 |
 | 8 | Fake cluster and e2e helpers look contexts up by name, then use the id | `internal/realtime/synthetic/`, `cmd/fakecluster.go`, `e2e/` | 2 |
 | 9 | Remove the "hidden context" reporting (keep file and context errors) and every transitional name-based entry point (list in "Contract as built") | `internal/cluster/`, `internal/services/cluster.go`, `frontend/src/lib/components/KubeconfigIssues.svelte`, `frontend/src/routes/settings/ClusterSettings.svelte`, `frontend/src/lib/stores/cluster.svelte.ts` | 2 |
 | | **Total** | | **30** |
 
-Tasks 1 to 3 are done; 4 to 8 can run in parallel; 9 last. The list pipeline that stage D
+Tasks 1 to 5 are done; 6 to 8 can run in parallel; 9 last. The list pipeline that stage D
 removed (`internal/watcher`, the frontend `ResourceStore`, client-side CEL)
 is gone and needs no work here; per-file resolution, the kubeconfig issues
 badge and split-kubeconfig borrowing are built and stay.
@@ -405,11 +405,13 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
   `discovery:{ctx}:resources`, `cluster:{ctx}:health`,
   `cluster:{ctx}:permissions`): published under the **id**, and also under
   the transitional key when it differs (`emitTopic`). A frontend can
-  subscribe by id now.
+  subscribe by id now. The services' topics follow the same rule since task
+  4 (`Manager.TopicKeys`, below).
 - **Hooks** (`OnConnect`, `OnDisconnect`, `OnRecovery`, `OnInfoChange`):
-  receive the transitional key. `RealtimeInfo` and `RealtimeConnector` use
-  internal id hooks; `RealtimeInfo.OnChange` subscribers are called with the
-  id and with the key, so a realtime engine keyed either way is notified.
+  receive the **id** since task 4 (`idHook`). `RealtimeInfo` and
+  `RealtimeConnector` use internal id hooks; `RealtimeInfo.OnChange`
+  subscribers are still called with the id and with the key, so a Store
+  keyed by name (a plugin's, until task 7) is notified too.
 - **`ReloadKubeconfigs`** and the watcher's `onChanged` return ids.
 
 The **transitional key** of a context (`contextKeyLocked`) is its name while
@@ -767,19 +769,21 @@ backend translates at one seam, using the Manager's transitional key:
   under a plain string (a name written before writes were refused) still
   come out under one key, the id's entry wins, so the snapshots never depend
   on map order;
-- the port-forward manager, which hooks and the frontend still drive by name,
-  stores and finds saved forwards through the same two methods (an optional
-  `stateKeys` interface of its `ConnectionProvider`);
+- the port-forward manager (by id since task 5) stores saved forwards under
+  `StateKey(id)` and maps a stored key back to the id with `Resolve` (an
+  optional `stateKeys` interface of its `ConnectionProvider`);
 - `internal/server/realtime.go` gives the load plans each per-cluster loading
-  override under the id and the transitional key when that key leads back
-  to the id (a held name's override is under the name itself and is never
-  shadowed), since views still name their context, and refreshes the plans after every kubeconfig load
-  (`Manager.OnLoad`), since a load can change which context a name means.
+  override under the id; a held name's override, stored under the name, goes
+  under the id it resolves to, over an entry of the id itself (never
+  shadowed). It refreshes the plans after every kubeconfig load
+  (`Manager.OnLoad`), since a load can change which context a held name
+  means.
 
-Where the name-keyed frontend can meet `CodeNotFound`: only when it writes for
+Where the name-keyed frontend can meet `CodeNotFound`: when it writes for
 a context that is not loaded at that moment, i.e. during a kubeconfig
 rewrite, after the context's file went away, or from a stale tab or settings
-page. `UpdateClusterSettings` (cluster settings page: toast and rollback),
+page; since task 4 also when any other call names such a context (see
+"Services, handlers and realtime"). `UpdateClusterSettings` (cluster settings page: toast and rollback),
 `SwitchNamespace` (logged) and `SetLastActiveContext` (logged) catch it;
 `SetClusterSavedFilters` now does too (`SavedFilterDropdown.svelte`: a toast,
 the save form stays open; `settings/FilterSettings.svelte`: a toast and the
@@ -831,16 +835,129 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
   different string in `context` and an added `contextName`; installed
   modules load and run as before.
 
+### Services, handlers and realtime (tasks 4 and 5)
+
+Code: `internal/server/contextref.go` (the boundary), `internal/server/realtime.go`
+(views, watches, load plans), `internal/services/contextrefs.go`,
+`internal/portforward/manager.go`, `Manager.TopicKeys` and `Manager.NameOf`
+(`internal/cluster/manager.go`). Tests: `internal/server/context_ids_test.go`
+(two files that both define `prod`, each on its own synthetic API server),
+`internal/services/contextrefs_test.go`, `internal/portforward/manager_test.go`
+(`TestSavedForwards_StoredByContextID`, `TestPublish_TopicsUnderIDAndKey`),
+`internal/cluster/context_id_test.go` (`TestContextID_TopicKeysAndNames`).
+
+**The boundary.** Every context reference a client sends is resolved to an
+id before a service sees it:
+
+- Unary RPCs: `contextInterceptor`, a Connect server interceptor that
+  `Server.connectServer` installs, resolves the top-level string field
+  `context` of every unary request that has one (found from the method's
+  descriptor, so a new RPC is covered without a handler change) with
+  `AppService.ContextID` (`Manager.Resolve`: an id, or transitionally a name,
+  the first context of that name in load order). A reference no loaded or
+  connected context has is `CodeNotFound`, message `context "x" is not
+  loaded`, for every such RPC (GetStatus, Disconnect, IsActive, ListForwards
+  and the other reads included; before, some answered defaults).
+  `TestContextRefs_EveryContextRPCRefusesAnUnknownReference` calls each one.
+- State RPCs (`stateProcedures`): `SetLastActiveContext`,
+  `SwitchNamespace`, `GetActiveNamespace`, the per-cluster config RPCs
+  (`GetResolvedPrefs`, `GetClusterPrefs`, `SetClusterPrefs`,
+  `UpdateClusterSettings`, `DeleteClusterPrefs`, `SetClusterSavedFilters`),
+  `SetPrometheusEndpoint` and the saved port-forward RPCs (`ListForwards`,
+  `ListSavedPortForwards`, `SavePortForward`, `RemoveSavedPortForward`,
+  `SetPortForwardEnabled`, `ConnectSavedForward`) use
+  `AppService.StateContextID`: a loaded context's id, else a remembered id
+  (`Manager.Remembers`) or a held name as it is, else `CodeNotFound`. The
+  services then key the state by `stateKey`/`writeKey`, which turn an id
+  into its held name while the name is held: a held name's state stays in
+  effect when the frontend addresses its context by id
+  (`TestContextRefs_HeldNameByID`: read-only guard, prefs, a write lands in
+  the held entry). `writeKey`'s own refusal stays behind the boundary as a
+  second check.
+- An empty `context` passes as it is (none, or all: `ListManaged("")`,
+  `ListActive("")`, `SetLastActiveContext("")`).
+- Other paths: the volume browser's `Spawn` and `Replace` (the context is
+  in the JSON request), `POST /bulk/{op}` (404 for an unknown context),
+  `GET /download/logs` and `POST /save/logs` (404), each through
+  `contextIDs`. Exec and log WebSockets carry a session or stream id
+  created by `OpenExecSession`/`StartLogStream`, which the interceptor
+  covers; pop-out windows carry no context. `SetStartupBehavior` has no
+  `context` field and keeps storing free text.
+- Realtime: `Realtime.Backend` (what `Server.connectServer` hands the
+  session) wraps the engine's `Views` and `Objects`, and `pluginStreams`
+  the plugin object streams, so a view's, a watch's and a plugin stream's
+  context is resolved to the id where a session opens it
+  (`Realtime.ContextViews` for the view export routes). Stores, Sources
+  and view keys are therefore per id: two `prod` contexts get their own
+  Stores, and a view by name shares the Store of a view by the id it means
+  (`TestContextRefs_RealtimeStoresPerID`). A reference no context has stays
+  as it is and its Stores report it, as before. The engine's own
+  `Realtime.Views`/`Objects`/`Stores` are not wrapped: a caller that uses
+  them directly (the plugin service's Stores, tests) passes ids itself.
+
+**Services.** They receive ids from the boundary; the Manager methods they
+call still resolve names, so internal callers and tests that pass names keep
+working until task 9. Changed for ids:
+
+- Hooks (`OnConnect`, `OnDisconnect`, `OnRecovery`, `OnInfoChange`) pass the
+  id: the port-forward manager, the Helm client cache (`Evict`), and the
+  realtime engine get ids. `ClusterService.Connect` hands the volume browser
+  and Helm the reference it got (an id from the boundary), and
+  `AppService.reconnectLast` the id; `forgetContexts` disconnects by id.
+- `GetClusterInfo` finds its context with `Resolve` and `LookupContext`.
+- Plugin cluster events (`cluster:connected`, `cluster:disconnected`,
+  `cluster:activated`, `cluster:deactivated`, `namespace:changed`) carry
+  `{"context": id, "contextName": name}` (plus `namespace`), built by
+  `ClusterService.eventPayload` (the id `Resolve` finds, else the reference).
+- Per-context topics the services publish go out under every key of
+  `Manager.TopicKeys(ref)`: the id, and the transitional key while it
+  differs (the name, while it resolves to the context), as the Manager's own
+  (`AppService.emitContext`): `drain:{ctx}:updated`, `drain:{ctx}:{node}`,
+  `metrics:{ctx}:capabilities` (`RedetectSources`; `Activate` already
+  published it through `emitTopic`) and `volumebrowser:orphans:{ctx}`. The
+  port-forward manager does the same for `portforward:{ctx}:{id}` and
+  `portforward:{ctx}:updated` (`topicKeys`, over `ContextKey`).
+- Payloads that name a context carry the id now: `ForwardSpec.contextName`,
+  the volume browser's `ManagedPodDTO.contextName` and
+  `OrphanPodDTO.contextName`, drain sessions. The frontend uses none of them
+  to find a context (it keys by the name it sent).
+- Messages a user reads name the context by its kubeconfig name, not its id
+  (`Manager.NameOf`): `not connected to "prod"` (Manager `GetConnection`,
+  `Activate`), `GetClusterHealth`, the metrics "not available" errors, Helm's
+  RBAC denial. Two contexts of one name read the same; task 6 may want
+  `displayName`.
+
+**Port-forwards (task 5).** Keyed by id: hooks, the boundary and the
+supervisors all pass ids, and `ForwardSpec.ContextName` is the id. Saved
+forwards stay under `StateKey(id)` (`configKey`), which is the name while it
+is held; a stored key maps back to its context with `Resolve` (`contextID`,
+replacing `contextName`), so `StopForward` finds a held name's forward under
+its id. Saved forwards restore on the context whose id they are stored under
+and on no other of the same name (`TestContextRefs_PortForwardsByID`).
+
+**Load plans (task 5).** Plans are looked up by the id (views resolve
+first). `loading` no longer puts each override under the transitional key
+(item 11, removed); it maps a held name's override to the id the name
+resolves to, so `Manager.OnLoad` still refreshes the plans. Drain changes
+(`DrainService.OnChange`) reproject nodes by id, and the derived (discovery)
+descriptors update once per change, on the id's announcement.
+
 ### Transitional name-based entry points
 
 All in `internal/cluster` unless noted; the last task removes them:
 
 1. The name branch of `Manager.resolveLocked` (every `contextRef`
-   method above, `Resolve`).
-2. `keyHook`: public hooks pass the key; flip to `string(id)` (task 4).
+   method above, `Resolve`). Through `Resolve` it is also what lets the
+   handler boundary (`contextInterceptor`, `contextIDs`, the realtime
+   wrappers) accept names; without it they refuse a name as unknown.
+2. Done in task 4: public hooks pass the id (`idHook`).
 3. `contextKeyLocked`, `Connection.key` and the second publish in
-   `emitTopic` (name-keyed topic aliases); removed once the frontend
-   subscribes by id (after task 6).
+   `emitTopic` (name-keyed topic aliases), the second key of
+   `Manager.TopicKeys` (the services' topics) and of the port-forward
+   manager's `topicKeys` (with `ContextKey` in its `stateKeys`); removed
+   once the frontend subscribes by id (after task 6). The second
+   `RealtimeInfo.OnChange` notification (under the key) goes with them once
+   nothing keys Stores by name (task 7).
 4. The reload check that disconnects a connection whose name moved to another
    context (the second loop that fills `dropped` in `Manager.load`).
 5. `Manager.NameKeyedContexts` and `ClusterService.listedContexts`
@@ -856,11 +973,14 @@ All in `internal/cluster` unless noted; the last task removes them:
    `keyedSession` (`internal/services/contextkeys.go`) and every `stateKey`
    and `writeKey` call in `internal/services` (once handlers pass ids,
    `StateKey(id)` is `id`; drop the calls and the outbound rekeying with task
-   6). `writeKey`'s refusal moves to the handler boundary with task 4.
-10. `portforward.Manager.configKey` and `contextName` (the `stateKeys`
-    interface), until the package keys by id (task 5).
-11. The second key of each loading override in `internal/server/realtime.go`
-    (`loading`), until views key by id (task 5).
+   6). Task 4 moved the refusal to the handler boundary
+   (`StateContextID`); `writeKey` still refuses behind it.
+10. Task 5 keys the port-forward package by id; `contextName` is gone
+    (`contextID` maps a stored key back with `Resolve`). `configKey`
+    (`StateKey`) stays as long as names can be held: a held name's saved
+    forwards are under the name, and only `StateKey` finds them.
+11. Done in task 5: `loading` keys overrides by id only (a held name's under
+    the id it resolves to).
 12. Plugins (task 7): the name branch of `hostAPI.pluginContext`
     (`internal/plugin/contexts.go`), which accepts an unambiguous name with a
     deprecation warning, for one release after task 7 (decision 5); then a
@@ -874,49 +994,23 @@ All in `internal/cluster` unless noted; the last task removes them:
 **Task 3, config and session migration.** Done; see "Config and session
 (task 3)".
 
-**Task 4, services and handlers.** Resolve every incoming `context` to an id
-at the handler boundary (`internal/server/*_handler.go`) with
-`Manager.Resolve`; an unknown reference is `CodeNotFound`. Config and session
-state is by id (task 3), except held names: with ids coming in, the
-`stateKey` calls in `internal/services` must stay until no name can be held
-(they turn an id into its held name; item 9), and `GetConfig` and
-`GetSession` must keep their outbound rekeying until task 6. Resolving at the
-handler must keep a held name's state in effect: resolve to the id, then
-read and write through `Manager.StateKey(id)`. The per-cluster
-writes already refuse an unknown reference (`writeKey`,
-`services.UnknownContextError`, `CodeNotFound` through `emptyResponse`);
-resolving at the handler replaces that, but keep accepting a remembered id
-that is not loaded (`Manager.Remembers`), which the frontend gets from
-`GetConfig` and echoes back, and a held name; and keep `SetStartupBehavior`
-accepting free text. Services then work in ids only: volume browser and helm caches
-(`HelmService.getterFor` already works by id through `ResolvedClient`);
-`GetClusterInfo` via `LookupContext` (it still matches by name).
-`forgetContexts` already forgets by id. Flip `keyHook` to pass the id: after
-that `portforward` and `helm` hooks receive ids. The startup reconnect
-already connects by id (`AppService.reconnectLast`); only its volume browser
-call still passes the key. Plugin cluster events:
-`{"context": id, "contextName": name}` (`ClusterService.forgetContexts`
-disconnects by the key so that today's payload stays a name). Keep green:
-handler tests, `internal/services/contextkeys_test.go`, and the frontend,
-which still sends names until task 6 (`Resolve` takes both).
-
-**Task 5, realtime and topics.** Resolve `SourceKey.Context` to an id where
-a session opens a view (`internal/server/realtime.go`), so stores, sources
-and view keys are per id; `RealtimeInfo` and `RealtimeConnector` already
-take either and notify under both. `derived.Update` in
-`internal/server/realtime.go` then sees ids. Port-forwards
-(`internal/portforward/manager.go`): key by id, topics `portforward:{id}:…`;
-saved forwards are already stored by id, so drop `configKey`/`contextName`
-(item 10). Load plans: drop the transitional key in `loading` (item 11); the
-refresh on every kubeconfig load (`mgr.OnLoad` in `newRealtime`) can go with
-it, since an id's override never changes with a load.
-`deps.Drain.OnChange(contextName, node)`: ids. Keep green: the
-`internal/realtime` and `internal/server/realtime_*` tests.
+**Tasks 4 and 5, services, handlers and realtime.** Done; see "Services,
+handlers and realtime (tasks 4 and 5)".
 
 **Task 6, frontend.** Key `clusterStore` maps, tabs, panels, command palette
 and `lib/realtime` stores by `id`; show `displayName`; send ids in every RPC
-`context` field (accepted now); subscribe to `status:${id}:connection` and
-the other manager topics by id (already published). Routes `/c/<id>/…` and
+`context` field, the volume browser's spawn request, bulk bodies, log
+downloads and view queries (all accepted and resolved now); subscribe to
+`status:${id}:connection`, the other manager topics and the services'
+(`portforward:${id}:…`, `drain:${id}:…`, `metrics:${id}:capabilities`,
+`volumebrowser:orphans:${id}`) by id (all published under the id already).
+Every RPC with a `context` answers `CodeNotFound` for a reference no loaded
+context has (reads such as `GetStatus`, `Disconnect`, `IsActive`,
+`ListForwards` included; the state RPCs listed in `stateProcedures` also
+take a remembered id or a held name): a stale tab or route must expect it.
+`ForwardSpec.contextName` and the volume browser DTOs' `contextName` are
+ids now. Error texts name the kubeconfig name (`Manager.NameOf`); to tell two
+same-named contexts apart there, use `displayName`. Routes `/c/<id>/…` and
 `/settings/clusters/<id>`; an old `/c/<name>/…` redirects when exactly one
 listed context has that name. Then switch `ClusterService.listedContexts` to
 `manager().ListContexts()` (one line, `internal/services/cluster.go`) so that
@@ -943,10 +1037,12 @@ so it keeps working when the app passes ids; `ctx.cluster.name` is then the
 name, not the reference. Once the app keys by id, pass the id as
 `clusterName` in `slots.svelte.ts` and `ResourceDetail.svelte` (and rename
 the field), and fill `ObjectRef.context` with the id; the backend already
-resolves either (`PluginService.OpenObjectStream`, the host API). Left for
-task 4: emit `{"context": id, "contextName": name}` from
-`ClusterService`; the plugin side accepts both shapes now
-(`TestEmitClusterEvent_CarriesIDAndName`). Not done, outside the plugin
+resolves either (`PluginService.OpenObjectStream`, the host API). Task 4 emits `{"context": id, "contextName": name}` from
+`ClusterService.eventPayload`; the plugin side accepts both shapes
+(`TestEmitClusterEvent_CarriesIDAndName`). To check at integration:
+Stores the plugin service acquires itself from `eng.Stores` must be acquired
+by id, or they duplicate the views' Stores under the name (correct, but twice
+the memory and watches). Not done, outside the plugin
 files: the app's own exec service (`ExecService.OpenExecSession`, used by
 the terminal and by a UI plugin's `ctx.exec.open`) does not check read-only
 on the server; the UI only hides the terminal.
@@ -964,9 +1060,14 @@ migration and the backup) and reads the override back under the id it finds
 in `knownContexts` of the file on disk (`GetConfig` does not return it). The
 fake cluster's kubeconfig is the only listed source, so the migration
 resolves names; a check that lists a missing file would hold them back (see
-"Config and session"). Today the other checks pass on name resolution.
+"Config and session"). Today the other checks pass on name resolution,
+which every boundary accepts until task 9; a check that names a context no
+kubeconfig loads gets `CodeNotFound` (RPCs) or 404 (bulk, log downloads).
 
-**Task 9, cleanup.** Remove the transitional entry points above; the
+**Task 9, cleanup.** Remove the transitional entry points above (the
+boundary then refuses names: `contextInterceptor` and `contextIDs` need no
+change, `Resolve` stops accepting them; `stateProcedures` and
+`StateContextID` stay for remembered ids and held names); the
 `shadowed` list of `ListKubeconfigIssues` and its frontend use
 (`KubeconfigIssues.svelte`, `ClusterSettings.svelte`, `cluster.svelte.ts`
 and their tests); keep file and context errors and the holds in the issues

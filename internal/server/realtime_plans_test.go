@@ -83,47 +83,54 @@ func writeKubeconfigs(t *testing.T, names []string, servers ...string) []string 
 }
 
 // Settings saved through the config service reach the engine's plans, global
-// and per cluster, and announce the change to the Stores (review S4).
+// and per cluster, and announce the change to the Stores (review S4). Plans
+// are by context id: views resolve the context they name before they reach
+// them.
 func TestRealtimePlansFollowLoadingSettings(t *testing.T) {
 	// Per-cluster settings are stored only for a loaded context.
 	writeKubeconfigs(t, []string{"prod", "dev"}, "https://p.invalid:6443")
 	_, _, deps := bootstrapDeps(t)
 	plans := deps.Realtime.Plans
-	testza.AssertNil(t, plans.Plan("prod", "core.v1.pods").First)
+	prod, dev := deps.Realtime.contextID("prod"), deps.Realtime.contextID("dev")
+	testza.AssertNil(t, plans.Plan(prod, "core.v1.pods").First)
 	changed := &contexts{}
 	defer plans.OnChange(changed.add)()
 
 	testza.AssertNoError(t, deps.Config.SetRealtimeLoading(config.LoadingConfig{MetadataFirst: new(true)}))
-	realtimetest.Eventually(t, "global metadata first", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
+	realtimetest.Eventually(t, "global metadata first", func() bool { return plans.Plan(prod, "core.v1.pods").First != nil })
 	realtimetest.Eventually(t, "every context announced", func() bool { return changed.has("") })
 
-	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{
+	testza.AssertNoError(t, deps.Config.UpdateClusterSettings(prod, config.ClusterSettingsPatch{
 		MetadataFirst: config.Optional[bool]{Set: true, Value: new(false)},
 	}))
-	realtimetest.Eventually(t, "the cluster turns it off", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
-	realtimetest.Eventually(t, "the cluster announced", func() bool { return changed.has("prod") })
-	testza.AssertNotNil(t, plans.Plan("dev", "core.v1.pods").First, "other clusters keep the global setting")
+	realtimetest.Eventually(t, "the cluster turns it off", func() bool { return plans.Plan(prod, "core.v1.pods").First == nil })
+	realtimetest.Eventually(t, "the cluster announced", func() bool { return changed.has(prod) })
+	testza.AssertNotNil(t, plans.Plan(dev, "core.v1.pods").First, "other clusters keep the global setting")
 
-	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{MetadataFirst: config.Optional[bool]{Set: true}}))
-	realtimetest.Eventually(t, "the cluster inherits again", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
+	testza.AssertNoError(t, deps.Config.UpdateClusterSettings(prod, config.ClusterSettingsPatch{MetadataFirst: config.Optional[bool]{Set: true}}))
+	realtimetest.Eventually(t, "the cluster inherits again", func() bool { return plans.Plan(prod, "core.v1.pods").First != nil })
 }
 
-// A per-cluster override follows its context when a kubeconfig reload makes
-// the name the view uses mean another context, without a config save.
+// A per-cluster override stays with its context when a kubeconfig reload
+// makes the name a view uses mean another context: the view resolves the name
+// to the other context, whose plan has the global setting.
 func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
 	files := writeKubeconfigs(t, []string{"prod"}, "https://a.invalid:6443", "https://b.invalid:6443")
 	_, _, deps := bootstrapDeps(t)
 	plans := deps.Realtime.Plans
+	first := deps.Realtime.contextID("prod")
 	testza.AssertNoError(t, deps.Config.SetRealtimeLoading(config.LoadingConfig{MetadataFirst: new(true)}))
 	testza.AssertNoError(t, deps.Config.UpdateClusterSettings("prod", config.ClusterSettingsPatch{
 		MetadataFirst: config.Optional[bool]{Set: true, Value: new(false)},
 	}))
-	realtimetest.Eventually(t, "the first file's prod turns it off", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
+	realtimetest.Eventually(t, "the first file's prod turns it off", func() bool { return plans.Plan(first, "core.v1.pods").First == nil })
 
-	// The id memory does not change, so nothing saves the config.
 	t.Setenv("KUBECONFIG", files[1]+string(os.PathListSeparator)+files[0])
 	deps.App.ClusterManager().ReloadKubeconfigs(nil)
-	realtimetest.Eventually(t, "prod, now the second file's, has the global setting", func() bool { return plans.Plan("prod", "core.v1.pods").First != nil })
+	second := deps.Realtime.contextID("prod")
+	testza.AssertNotEqual(t, first, second)
+	testza.AssertNotNil(t, plans.Plan(second, "core.v1.pods").First, "prod, now the second file's, has the global setting")
+	testza.AssertNil(t, plans.Plan(first, "core.v1.pods").First, "the first file's context keeps its override")
 }
 
 // A held name's loading override (a listed file that did not load comes
@@ -145,7 +152,7 @@ func TestRealtimePlansHeldNameOverride(t *testing.T) {
 	plans := deps.Realtime.Plans
 	id, ok := deps.App.ClusterManager().Resolve("prod")
 	testza.AssertTrue(t, ok)
-	realtimetest.Eventually(t, "the held override", func() bool { return plans.Plan("prod", "core.v1.pods").First == nil })
+	realtimetest.Eventually(t, "the held override", func() bool { return plans.Plan(string(id), "core.v1.pods").First == nil })
 
 	devID, _ := deps.App.ClusterManager().Resolve("dev")
 	override := func(on bool) *config.ClusterPrefs {
@@ -155,8 +162,8 @@ func TestRealtimePlansHeldNameOverride(t *testing.T) {
 		c.Clusters[string(id)] = override(true)
 		c.Clusters[string(devID)] = override(false)
 	}))
-	realtimetest.Eventually(t, "the plans refreshed", func() bool { return plans.Plan("dev", "core.v1.pods").First == nil })
-	testza.AssertNil(t, plans.Plan("prod", "core.v1.pods").First, "the id's override does not shadow the held one")
+	realtimetest.Eventually(t, "the plans refreshed", func() bool { return plans.Plan(string(devID), "core.v1.pods").First == nil })
+	testza.AssertNil(t, plans.Plan(string(id), "core.v1.pods").First, "the id's override does not shadow the held one")
 }
 
 // A descriptor change reaches the plans on plugins:loaded, which is when the

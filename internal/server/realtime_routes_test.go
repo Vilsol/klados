@@ -28,6 +28,7 @@ func routeRequest(t *testing.T, srv *Server, method, path, body string, header h
 // The export and bulk routes are registered on the real server, behind its
 // middleware, with the save route desktop-only and bulk refused read-only.
 func TestViewExportAndBulkRoutes(t *testing.T) {
+	writeKubeconfigs(t, []string{"c1"}, "https://c1.invalid:6443")
 	srv := bootstrapServer(t)
 	testza.AssertNoError(t, srv.Start(srv.ctx))
 	t.Cleanup(func() { _ = srv.Stop() })
@@ -43,17 +44,20 @@ func TestViewExportAndBulkRoutes(t *testing.T) {
 	code, _ = routeRequest(t, srv, http.MethodPost, "/save/view?format=json&query="+query, "", ok)
 	testza.AssertEqual(t, http.StatusNotImplemented, code, "saving is desktop-only")
 
-	bulk := `{"context":"nowhere","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"ns","name":"p"}]}`
+	bulk := `{"context":"c1","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"ns","name":"p"}]}`
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, http.Header{})
 	testza.AssertEqual(t, http.StatusUnauthorized, code, "bulk without the token")
 	foreign := ok.Clone()
 	foreign.Set("Origin", "http://evil.example")
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, foreign)
 	testza.AssertEqual(t, http.StatusForbidden, code, "bulk from a foreign origin")
-	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", `{"context":"nowhere","gvr":"core.v1.pods","targets":[{"namespace":"ns","name":"p"}]}`, ok)
+	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", `{"context":"c1","gvr":"core.v1.pods","targets":[{"namespace":"ns","name":"p"}]}`, ok)
 	testza.AssertEqual(t, http.StatusBadRequest, code, "a target without a UID")
+	code, body = routeRequest(t, srv, http.MethodPost, "/bulk/delete", strings.Replace(bulk, `"c1"`, `"nowhere"`, 1), ok)
+	testza.AssertEqual(t, http.StatusNotFound, code, "a context that is not loaded")
+	testza.AssertContains(t, body, `context "nowhere" is not loaded`)
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, ok)
-	testza.AssertEqual(t, http.StatusBadGateway, code, "reaches the service; no such cluster")
+	testza.AssertEqual(t, http.StatusBadGateway, code, "reaches the service; not connected")
 
 	testza.AssertNoError(t, srv.deps.App.Config().Update(func(c *config.Config) { c.ReadOnly = true }))
 	code, body = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, ok)
