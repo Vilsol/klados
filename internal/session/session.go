@@ -155,7 +155,7 @@ func (s *Session) saveLocked() error {
 		return err
 	}
 
-	if err := statefile.Write(s.path, data, 0o644); err != nil {
+	if err := statefile.Write(s.path, data, statefile.Mode(s.path, 0o600)); err != nil {
 		slox.Error(context.Background(), "session save failed", "path", s.path, "error", err)
 		return err
 	}

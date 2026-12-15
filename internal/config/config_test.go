@@ -566,3 +566,19 @@ func TestRealtimeRoundTripsUnderItsJSONNames(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, strings.Contains(string(data), `"cacheBudgetBytes": 1000`))
 }
+
+// A rewrite keeps the mode the user gave the file; a new file is 0600.
+func TestSave_FileMode(t *testing.T) {
+	cfg, p := loadFile(t, nil)
+	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Theme = "light" }))
+	fi, err := os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o600), fi.Mode().Perm())
+
+	cfg, p = loadFile(t, []byte(`{"schemaVersion": 1}`))
+	testza.AssertNoError(t, os.Chmod(p, 0o600))
+	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Theme = "light" }))
+	fi, err = os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o600), fi.Mode().Perm(), "a user's 0600 is never widened")
+}

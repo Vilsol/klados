@@ -40,11 +40,21 @@ func Write(path string, data []byte, perm os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// Mode is the permission bits of the file at path, or perm when it does not
+// exist: a rewrite keeps the mode the user gave the file.
+func Mode(path string, perm os.FileMode) os.FileMode {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.Mode().Perm()
+	}
+	return perm
+}
+
 // Backup copies data, the current content of path, to path.bak before a
 // rewrite that older versions cannot read. A backup is never overwritten:
-// when path.bak holds other content the copy goes to path.bak.2, .3, ...;
-// one that already holds data is reused.
+// when path.bak holds other content, or cannot be read, the copy goes to
+// path.bak.2, .3, ...; one that already holds data is reused.
 func Backup(path string, data []byte) (string, error) {
+	var unreadable error
 	for n := 1; n <= 100; n++ {
 		p := path + ".bak"
 		if n > 1 {
@@ -58,7 +68,8 @@ func Backup(path string, data []byte) (string, error) {
 			continue
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
-			return "", err
+			unreadable = err
+			continue
 		}
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, fs.ErrExist) {
@@ -79,6 +90,9 @@ func Backup(path string, data []byte) (string, error) {
 			return "", err
 		}
 		return p, nil
+	}
+	if unreadable != nil {
+		return "", fmt.Errorf("%s: no backup name free among 100: %w", path, unreadable)
 	}
 	return "", fmt.Errorf("%s has 100 backups already", path)
 }

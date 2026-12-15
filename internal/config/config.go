@@ -386,7 +386,7 @@ func (c *Config) saveLocked() error {
 		return err
 	}
 
-	if err := statefile.Write(c.path, data, 0o644); err != nil {
+	if err := statefile.Write(c.path, data, statefile.Mode(c.path, 0o600)); err != nil {
 		slox.Error(context.Background(), "config save failed", "path", c.path, "error", err)
 		return err
 	}

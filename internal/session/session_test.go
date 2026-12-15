@@ -298,3 +298,20 @@ func TestSave_WithoutLoad_WritesNothing(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 0, len(entries))
 }
+
+// A rewrite keeps the mode the user gave the file; a new file is 0600.
+func TestSave_FileMode(t *testing.T) {
+	s, p := loadFile(t, nil)
+	testza.AssertNoError(t, s.Close())
+	fi, err := os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o600), fi.Mode().Perm())
+
+	s, p = loadFile(t, []byte(`{"schemaVersion": 1}`))
+	testza.AssertNoError(t, os.Chmod(p, 0o640))
+	s.Update(func(s *Session) { s.LastActiveContext = "k1" })
+	testza.AssertNoError(t, s.Close())
+	fi, err = os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o640), fi.Mode().Perm())
+}

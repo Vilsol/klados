@@ -147,3 +147,17 @@ func TestBackup_ReadOnlyDirectory(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, entries, 0)
 }
+
+// An existing backup that cannot be read (owned by root after a sudo run,
+// say; here a directory, unreadable as a file for every user) does not block
+// every save: the copy goes to the next number.
+func TestBackup_UnreadableBackupTakesNextNumber(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	testza.AssertNoError(t, os.Mkdir(p+".bak", 0o700))
+	bak, err := Backup(p, []byte("current"))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, p+".bak.2", bak)
+	data, err := os.ReadFile(bak)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "current", string(data))
+}
