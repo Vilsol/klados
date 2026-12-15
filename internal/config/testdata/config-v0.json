@@ -1,0 +1,208 @@
+{
+  "theme": "dark",
+  "kubeconfigPaths": [
+    "/home/user/.kube/work.yaml",
+    "/home/user/.config/klados/kubeconfigs/3f2a91c0.yaml"
+  ],
+  "terminalWebGL": true,
+  "disabledPlugins": [
+    "example-plugin"
+  ],
+  "insecureRegistries": [
+    "registry.local:5000"
+  ],
+  "metrics": {
+    "arn:aws:eks:eu-west-1:123456789012:cluster/prod": {
+      "prometheusUrl": "http://prometheus.monitoring.svc:9090"
+    },
+    "gone-context": {
+      "prometheusUrl": "http://gone.invalid:9090"
+    }
+  },
+  "columnPrefs": {
+    "core.v1.pods": {
+      "columns": {
+        "Name": {
+          "width": 320
+        }
+      },
+      "order": [
+        "Name",
+        "Namespace",
+        "Status"
+      ],
+      "sort": {
+        "column": "Name",
+        "direction": "asc"
+      },
+      "knownColumns": [
+        "Name",
+        "Namespace",
+        "Status",
+        "Age"
+      ]
+    }
+  },
+  "compactRows": true,
+  "portForwards": {
+    "admin@kind-kind": [
+      {
+        "id": "pf-web",
+        "namespace": "default",
+        "resource": "services",
+        "targetKind": "service",
+        "targetName": "web",
+        "targetGVR": "core.v1.services",
+        "localPort": 8080,
+        "remotePort": 80,
+        "enabled": true,
+        "futureForwardField": "kept"
+      }
+    ],
+    "gone-context": [
+      {
+        "id": "pf-gone",
+        "namespace": "db",
+        "resource": "pods",
+        "targetKind": "pod",
+        "targetName": "postgres-0",
+        "localPort": 5432,
+        "remotePort": 5432,
+        "enabled": false
+      }
+    ]
+  },
+  "clusters": {
+    "arn:aws:eks:eu-west-1:123456789012:cluster/prod": {
+      "readOnly": true,
+      "accentColor": "#d03030",
+      "displayName": "Prod (EKS)",
+      "metrics": {
+        "prometheusUrl": "http://prometheus.prod.svc:9090"
+      },
+      "columnPrefs": {
+        "apps.v1.deployments": {
+          "columns": {},
+          "order": [
+            "Name",
+            "Ready"
+          ],
+          "pinned": [
+            "Name"
+          ]
+        }
+      },
+      "favoriteNamespaces": [
+        "payments",
+        "kube-system"
+      ],
+      "savedFilters": {
+        "core.v1.pods": [
+          {
+            "name": "payments errors",
+            "labels": {
+              "app": "payments"
+            },
+            "search": "Error"
+          }
+        ]
+      },
+      "volumeBrowser": {
+        "image": "busybox:1.36",
+        "readOnly": true,
+        "nodeSelector": {
+          "kubernetes.io/os": "linux"
+        },
+        "tolerations": [
+          {
+            "key": "dedicated",
+            "operator": "Equal",
+            "value": "tools",
+            "effect": "NoSchedule"
+          }
+        ]
+      },
+      "realtime": {
+        "loading": {
+          "metadataFirst": true,
+          "fullSweep": "onDemand"
+        }
+      },
+      "futureClusterSetting": {
+        "level": 3
+      }
+    },
+    "team/dev": {
+      "compactRows": false
+    },
+    "my cluster": {
+      "displayName": "Mine"
+    },
+    "生产-クラスター": {
+      "accentColor": "#30d030"
+    },
+    "shared": {
+      "displayName": "Shared, first file"
+    },
+    "in-cluster": {
+      "readOnly": true
+    },
+    "gone-context": {
+      "displayName": "Gone"
+    }
+  },
+  "keybindings": {
+    "command-palette": "Control+p"
+  },
+  "savedFilters": {
+    "core.v1.pods": [
+      {
+        "name": "crashloops",
+        "search": "CrashLoopBackOff"
+      }
+    ]
+  },
+  "startupBehavior": "specific",
+  "startupCluster": "gone-context",
+  "accentColor": "#3366ff",
+  "fontSize": 13,
+  "contextualAutocomplete": true,
+  "volumeBrowser": {
+    "image": "alpine:edge",
+    "mountPath": "/mnt/volume",
+    "readOnly": false,
+    "activeDeadlineSeconds": 3600,
+    "promptBeforeSpawn": false,
+    "orphanCleanupOnStartup": "prompt"
+  },
+  "containerStateColors": {
+    "healthy": "#00aa00"
+  },
+  "realtime": {
+    "cacheBudgetBytes": 536870912,
+    "graceSeconds": 60,
+    "userColumns": {
+      "core.v1.pods": [
+        {
+          "name": "UID",
+          "expr": "metadata.uid",
+          "futureColumnField": 1
+        }
+      ]
+    },
+    "loading": {
+      "fullSweep": "auto"
+    }
+  },
+  "experimental": {
+    "newListEngine": true
+  },
+  "futureTopLevel": {
+    "nested": [
+      1,
+      {
+        "deep": true
+      }
+    ]
+  }
+}

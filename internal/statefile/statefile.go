@@ -3,8 +3,13 @@
 package statefile
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -33,6 +38,49 @@ func Write(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// Backup copies data, the current content of path, to path.bak before a
+// rewrite that older versions cannot read. A backup is never overwritten:
+// when path.bak holds other content the copy goes to path.bak.2, .3, ...;
+// one that already holds data is reused.
+func Backup(path string, data []byte) (string, error) {
+	for n := 1; n <= 100; n++ {
+		p := path + ".bak"
+		if n > 1 {
+			p += "." + strconv.Itoa(n)
+		}
+		existing, err := os.ReadFile(p)
+		if err == nil {
+			if bytes.Equal(existing, data) {
+				return p, nil
+			}
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = os.Remove(p)
+			return "", err
+		}
+		return p, nil
+	}
+	return "", fmt.Errorf("%s has 100 backups already", path)
 }
 
 // SetAside renames an unreadable file to <path>.corrupt-<UTC timestamp> so a
