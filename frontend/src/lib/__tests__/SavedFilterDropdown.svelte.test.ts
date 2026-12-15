@@ -38,7 +38,7 @@ describe("SavedFilterDropdown", () => {
     await fireEvent.click(screen.getByTitle("Saved filters"));
     await fireEvent.click(screen.getByTitle("Delete filter"));
 
-    await waitFor(() => expect(notifyError).toHaveBeenCalledWith("Failed to delete the filter", 'context "kgone" is not loaded'));
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith("Failed to delete the filter", "This cluster is no longer in your kubeconfig files"));
     expect(GetClusterPrefs).toHaveBeenCalledWith("kgone");
     expect(SetClusterSavedFilters).not.toHaveBeenCalled();
   });

@@ -104,7 +104,7 @@ describe("ClusterSettings", () => {
     GetClusterPrefs.mockRejectedValueOnce(new ConnectError('context "kgone" is not loaded', Code.NotFound));
     const error = vi.spyOn(notificationStore, "error");
     render(ClusterSettings, {ctxName: "kgone"});
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to load cluster settings", 'context "kgone" is not loaded'));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to load cluster settings", "This cluster is no longer in your kubeconfig files"));
     expect(screen.getByRole("heading", {name: "Cluster: Unlisted cluster"})).toBeTruthy();
   });
 
