@@ -1,0 +1,19 @@
+{
+  "extends": "@tsconfig/svelte/tsconfig.json",
+  "compilerOptions": {
+    "target": "ESNext",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "types": ["svelte", "vite/client"],
+    "paths": {
+      "$lib/*": ["../../../frontend/src/lib/*"],
+      "$api/*": ["../../../frontend/src/api/*"],
+      "$ui/*": ["../../../packages/ui/src/lib/*"],
+      "@wailsio/runtime": ["../../../frontend/src/lib/transport/wails-runtime.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}

@@ -228,6 +228,51 @@ env -u KUBECONFIG HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_H
   XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" go test -race ./...
 '''
 
+# Plugin UI templates spike (spikes/pluginui/README.md): one host evaluator,
+# a Svelte and a go-gui renderer, live wiring against the fake cluster.
+[tasks."spike:pluginui:test"]
+description = "Test the plugin UI template spike: evaluator, schema, gallery, live wiring (race detector, throwaway HOME)"
+depends = ["generate:proto"]
+dir = "spikes/pluginui"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS=-p=6
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
+  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
+sb go vet ./...
+sb go run ./cmd/resolve -check
+sb go test -race ./...
+(cd gogui && sb go vet ./...)
+'''
+
+[tasks."spike:pluginui:build"]
+description = "Build the plugin UI spike: bin/klados-pluginui-demo (go-gui), bin/pluginui-guest.wasm, the Svelte harness"
+depends = ["generate:proto", "install:frontend"]
+dir = "spikes/pluginui"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOMAXPROCS=6
+(cd live/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off go build -p 6 -buildmode=c-shared -o ../../../../bin/pluginui-guest.wasm .)
+(cd gogui && ./build.sh)
+web/build.sh
+'''
+
+[tasks."spike:pluginui"]
+description = "Run the native plugin UI demo: the ten UIs, plus a live Certificate tab over the fake cluster (READ_ONLY=1 to start read-only)"
+depends = ["spike:pluginui:build"]
+dir = "spikes/pluginui/gogui"
+run = 'nix develop "path:$PWD/../../nativeui#gogui" -c ../../../bin/klados-pluginui-demo --live-guest ../../../bin/pluginui-guest.wasm --read-only="${READ_ONLY:-0}"'
+
+[tasks."spike:pluginui:web"]
+description = "Serve the Svelte plugin UI harness on 127.0.0.1 (PORT, default 5180)"
+depends = ["generate:proto", "install:frontend"]
+dir = "spikes/pluginui/web"
+run = "./serve.sh"
+
 [tasks."spike:gio:build"]
 description = "Build the Gio spike into bin/klados-spike-gio (SPIKE_GIO_TAGS=noopengl for Vulkan)"
 depends = ["generate:proto"]
