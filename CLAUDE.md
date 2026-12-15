@@ -165,7 +165,7 @@ Every kubeconfig context has an opaque id (`k` + 10 hex digits of sha256(file, n
 
 ### Connect handlers
 
-`internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`.
+`internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`. Every RPC must be classified in `internal/server/readonly.go` as a cluster write (refused by the interceptor on a read-only cluster, `PermissionDenied`) or read-only safe; `TestReadOnly_EveryProcedureIsClassified` fails for a new RPC until it is.
 
 ### Load plans (realtime engine)
 

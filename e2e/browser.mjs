@@ -2160,6 +2160,29 @@ async function identityChecks(browser) {
       await clearFilter(page);
     });
 
+    await check("a YAML save refused on the server for a read-only twin shows the refusal, and the twin's pod is unchanged", async () => {
+      const name = podName(onlyOnTwin);
+      const ns = `ns-${String(onlyOnTwin % 40).padStart(3, "0")}`;
+      const before = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      // Read-only set on the server only: the open tab still offers its save.
+      await setReadOnly(page, b.id, true);
+      const tab = page.locator("[data-panel-tab]");
+      await tab.getByRole("button", {name: "Edit", exact: true}).click();
+      await tab.locator(".cm-line", {hasText: /^\s*name: /}).first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-edited");
+      await tab.getByRole("button", {name: "Save", exact: true}).click();
+      const refusal = `saving YAML refused: cluster "${b.displayName}" is read-only`;
+      const toast = page.getByText(refusal);
+      await toast.first().waitFor({timeout: 15_000});
+      const shown = await toast.first().innerText();
+      assert(!shown.includes("[") && !shown.includes(b.id), `toast: ${shown}`);
+      const after = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      assert(after.metadata.resourceVersion === before.metadata.resourceVersion && after.metadata.name === name, "the twin's pod changed");
+      await tab.getByRole("button", {name: "Cancel", exact: true}).click();
+      await setReadOnly(page, b.id, false);
+    });
+
     await check("the events page of a twin shows no id", async () => {
       await go(`/c/${b.id}/events`);
       await page.getByRole("heading", {name: "Event Stream"}).waitFor({timeout: 20_000});
@@ -2278,6 +2301,19 @@ async function identityChecks(browser) {
     await context.close();
     await server.stop();
   }
+}
+
+/** Sets a context's own read-only setting through the app's RPC, as the settings page does. */
+async function setReadOnly(page, id, readOnly) {
+  const status = await page.evaluate(async ([ctx, on]) => {
+    const res = await fetch("/klados.v1.ConfigService/UpdateClusterSettings", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({context: ctx, patchJson: btoa(JSON.stringify({readOnly: on}))}),
+    });
+    return res.status;
+  }, [id, readOnly]);
+  assert(status === 200, `UpdateClusterSettings: ${status}`);
 }
 
 /** Waits until the cluster list in the page lists (or no longer lists) the context. */

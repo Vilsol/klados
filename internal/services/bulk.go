@@ -88,9 +88,7 @@ func NewBulkForApp(app *AppService) *Bulk {
 			return nil, err
 		}
 		return conn.Dynamic, nil
-	}, func(contextName string) bool {
-		return app.Config().ResolveForCluster(app.stateKey(contextName)).ReadOnly
-	})
+	}, app.ReadOnly)
 }
 
 // Run applies op to every target and returns one result per target, in

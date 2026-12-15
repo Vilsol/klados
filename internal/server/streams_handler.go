@@ -58,7 +58,7 @@ func NewExecHandler(svc *services.ExecService) *ExecHandler {
 func (h *ExecHandler) OpenExecSession(ctx context.Context, req *kladosv1.OpenExecSessionRequest) (*kladosv1.OpenExecSessionResponse, error) {
 	m := req
 	id, err := h.svc.OpenExecSession(m.GetContext(), m.GetNamespace(), m.GetPodName(), m.GetContainer(), m.GetShell())
-	if _, ok := errors.AsType[*services.ReadOnlyExecError](err); ok {
+	if _, ok := errors.AsType[*services.ReadOnlyError](err); ok {
 		return nil, connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
 	}
 	if err != nil {

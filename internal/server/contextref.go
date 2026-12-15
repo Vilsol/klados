@@ -73,7 +73,9 @@ func contextNotFound(ref string) error {
 
 // contextInterceptor resolves the "context" field of unary requests, by
 // stateProcedures' rule for those, and answers an unknown reference with
-// CodeNotFound before the handler runs.
+// CodeNotFound before the handler runs. A cluster write (writeAction) to a
+// read-only context is answered with CodePermissionDenied, naming the
+// cluster by its display name.
 func contextInterceptor(app *services.AppService) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
@@ -85,7 +87,11 @@ func contextInterceptor(app *services.AppService) connect.ServerInterceptor {
 			if stateProcedures[spec.Procedure] {
 				resolve = app.StateContextID
 			}
-			return next(ctx, spec, contextStream{ServerStream: stream, field: field, resolve: resolve})
+			cs := contextStream{ServerStream: stream, field: field, resolve: resolve}
+			if action := writeAction(spec.Procedure); action != "" {
+				cs.writable = func(id string) error { return app.CheckWritable(id, action) }
+			}
+			return next(ctx, spec, cs)
 		}
 	}
 }
@@ -108,6 +114,8 @@ type contextStream struct {
 	connect.ServerStream
 	field   protoreflect.FieldDescriptor
 	resolve contextIDs
+	// writable refuses a write to a read-only context; nil for a safe RPC.
+	writable func(id string) error
 }
 
 func (s contextStream) Receive(msg any) error {
@@ -125,5 +133,10 @@ func (s contextStream) Receive(msg any) error {
 		return contextNotFound(ref)
 	}
 	r.Set(s.field, protoreflect.ValueOfString(id))
+	if s.writable != nil {
+		if err := s.writable(id); err != nil {
+			return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
+		}
+	}
 	return nil
 }

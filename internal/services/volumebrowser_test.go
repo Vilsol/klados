@@ -381,6 +381,32 @@ func TestVolumeBrowserService_TriggerOrphanScan_Modes(t *testing.T) {
 	}
 }
 
+// A read-only cluster gets no volume browser pod, and its orphans are never
+// deleted on their own: auto cleanup lists them as prompt does.
+func TestVolumeBrowserService_ReadOnlyCluster(t *testing.T) {
+	orphan := volumebrowser.OrphanPod{ContextName: "c", Namespace: "ns", PodName: "p", PVCName: "pvc"}
+	mgr := &fakeVBManager{scanResult: []volumebrowser.OrphanPod{orphan}}
+	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{prefs: config.ResolvedPrefs{
+		ReadOnly:      true,
+		VolumeBrowser: config.VolumeBrowserConfig{OrphanCleanupOnStartup: "auto"},
+	}})
+
+	for _, call := range []func() error{
+		func() error { _, err := svc.Spawn(SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"}); return err },
+		func() error { _, err := svc.Replace("old-id", SpawnRequestDTO{ContextName: "c", Namespace: "ns", PVCName: "data"}); return err },
+	} {
+		err := call()
+		_, ok := errors.AsType[*ReadOnlyError](err)
+		testza.AssertTrue(t, ok, "refused: %v", err)
+	}
+	testza.AssertLen(t, mgr.callOrder, 0, "nothing stopped or spawned")
+
+	out, err := svc.TriggerOrphanScan("c")
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, out, 1, "listed")
+	testza.AssertLen(t, mgr.cleanupCalls, 0, "not deleted")
+}
+
 func TestVolumeBrowserService_ServiceShutdown_CallsStopAllWithinTimeout(t *testing.T) {
 	mgr := &fakeVBManager{}
 	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})

@@ -968,6 +968,49 @@ they call take ids. Changed for ids:
   `TestErrors_NameTheContextByItsDisplayName`,
   `TestContextRefs_StreamsAndHelmByIDNotName`.
 
+**Read-only on the server.** Every change the app makes to a cluster on
+request is refused on the server while the cluster is read-only (its own
+setting, else the global one, read through `Manager.StateKey` so that a held
+name's flag counts), whatever the UI shows or hides. One check,
+`AppService.CheckWritable(id, action)` over `AppService.ReadOnly(id)`, which
+the bulk actions, the plugin host, exec and the volume browser read too.
+The refusal is `CodePermissionDenied` with `<action> refused: cluster
+"<display name>" is read-only` (`services.ReadOnlyError`); the frontend
+shows that text in its toasts, the YAML editor's save toast and the
+terminal.
+
+- Every RPC is classified in `internal/server/readonly.go`:
+  `clusterWrites` (procedure to action) or `readOnlySafe`.
+  `contextInterceptor` refuses a write whose `context` names a read-only
+  cluster, after resolving it and before the handler runs. An RPC in
+  neither table counts as a write, and
+  `TestReadOnly_EveryProcedureIsClassified` fails until it is classified
+  (it also fails for a write without a `context` field that is not in
+  `writesCheckedByService`).
+- Refused: resource create, update, YAML save (`UpdateResourceRaw`),
+  delete and force delete, scale, restart, PVC expansion, rollout pause,
+  resume and rollback, job deletes, cron job trigger, suspend and resume,
+  apply manifest (labels and annotations are saved through
+  `UpdateResource`); namespace create and delete; drain, cordon and
+  uncordon; exec; Helm rollback, uninstall, test, release-secret delete and
+  test-pod cleanup (klados has no Helm install or upgrade); volume browser
+  start and replace (their context is in JSON: the service checks it) and
+  orphan cleanup; `POST /bulk/{op}` (403, as before). A volume browser's
+  orphan auto-cleanup lists the orphans instead on a read-only cluster.
+- Allowed on purpose: port-forwards (a tunnel to a pod, no object changes;
+  `docs/HEALTH_READONLY_SPEC.md` exempts them, and a read-only cluster's
+  dashboards stay reachable), plugin commands (the host refuses each of
+  their writes), stopping klados's own volume browser pod, cancelling a
+  drain, klados's own settings and state, every read. A drain or Helm
+  operation already running when the cluster becomes read-only runs on.
+- Tests: `TestReadOnly_EveryProcedureIsClassified`,
+  `TestReadOnly_EveryClusterWriteIsRefused` (each write by the read-only
+  twin's id, the writable twin's not refused, the global setting),
+  `TestReadOnly_VolumeBrowserSpawnIsRefused`,
+  `TestReadOnly_HeldNameRefusesWritesByID`,
+  `TestVolumeBrowserService_ReadOnlyCluster`, and the browser check "a
+  write refused on the server for a read-only cluster shows its message".
+
 **Port-forwards (task 5).** Keyed by id: hooks, the boundary and the
 supervisors all pass ids, and `ForwardSpec.ContextName` is the id. Saved
 forwards stay under `StateKey(id)` (`configKey`), which is the name while it
@@ -1223,7 +1266,9 @@ frontend part: `HostServices.contextId`, `ctx.cluster` by id,
 the cleanup: the setting is read as the bulk and plugin checks read it
 (`ResolveForCluster(stateKey(id))`, so a held name's flag counts), and the
 refusal is `CodePermissionDenied`, `opening a shell refused: cluster
-"<display name>" is read-only` (`services.ReadOnlyExecError`). The terminal
+"<display name>" is read-only` (`services.ReadOnlyError`; since the last
+follow-up every cluster write is refused the same way, see "Read-only on the
+server"). The terminal
 shows that text (`serverMessage`); a UI plugin's `ctx.exec.open` rejects
 with it. Tests: `TestContextRefs_ExecRefusedOnAReadOnlyCluster`,
 `TestContextRefs_HeldNameByID`, `TerminalPanel.svelte.test.ts`.

@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Vilsol/klados/internal/exec"
 )
@@ -30,20 +29,13 @@ func (s *ExecService) Shutdown() error {
 	return nil
 }
 
-// ReadOnlyExecError refuses a shell on a read-only cluster: a shell can
-// change anything the pod can reach. Cluster is its display name.
-type ReadOnlyExecError struct{ Cluster string }
-
-func (e *ReadOnlyExecError) Error() string {
-	return fmt.Sprintf("opening a shell refused: cluster %q is read-only", e.Cluster)
-}
-
 // OpenExecSession opens a shell in a pod, for the terminal and a UI plugin's
-// ctx.exec.open. A read-only cluster refuses it here, whatever the UI shows;
-// the setting is read through the state key, so a held name's applies.
+// ctx.exec.open. A read-only cluster refuses it (a shell can change anything
+// the pod can reach), whatever the UI shows; the server's interceptor
+// refuses it first, with the same check.
 func (s *ExecService) OpenExecSession(ctxName, ns, podName, container, shell string) (string, error) {
-	if s.appService.Config().ResolveForCluster(s.appService.stateKey(ctxName)).ReadOnly {
-		return "", &ReadOnlyExecError{Cluster: s.appService.ClusterManager().DisplayName(ctxName)}
+	if err := s.appService.CheckWritable(ctxName, "opening a shell"); err != nil {
+		return "", err
 	}
 	return s.manager.OpenSession(ctxName, ns, podName, container, shell)
 }

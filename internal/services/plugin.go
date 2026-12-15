@@ -457,7 +457,7 @@ func (c pluginContexts) Name(id string) string {
 // ReadOnly reads the setting through the state key, so a held name's
 // read-only flag is honoured (docs/KUBECONFIG_IDENTITY.md, "Held names").
 func (c pluginContexts) ReadOnly(id string) bool {
-	return c.app.Config().ResolveForCluster(c.app.stateKey(id)).ReadOnly
+	return c.app.ReadOnly(id)
 }
 
 func (s *PluginService) Shutdown() error {

@@ -55,6 +55,9 @@ func spawnError(err error) error {
 		}
 		return connect.NewError(connect.CodeAlreadyExists, collision.Error()).WithCause(err).WithDetail(detail)
 	}
+	if _, ok := errors.AsType[*services.ReadOnlyError](err); ok {
+		return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
+	}
 	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 }
 

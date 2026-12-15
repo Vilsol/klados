@@ -145,10 +145,7 @@ func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
 // before its context) is the one its views get, never shadowed by an entry
 // under the context's id.
 func TestRealtimePlansHeldNameOverride(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
+	freshState(t)
 	dir := t.TempDir()
 	files := writeKubeconfigs(t, []string{"prod", "dev"}, "https://b.invalid:6443")
 	missing := filepath.Join(dir, "missing.yaml")

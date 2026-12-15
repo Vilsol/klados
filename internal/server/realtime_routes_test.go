@@ -28,6 +28,8 @@ func routeRequest(t *testing.T, srv *Server, method, path, body string, header h
 // The export and bulk routes are registered on the real server, behind its
 // middleware, with the save route desktop-only and bulk refused read-only.
 func TestViewExportAndBulkRoutes(t *testing.T) {
+	// It turns read-only on: in a config of its own.
+	freshState(t)
 	writeKubeconfigs(t, []string{"c1"}, "https://c1.invalid:6443")
 	srv := bootstrapServer(t)
 	testza.AssertNoError(t, srv.Start(srv.ctx))

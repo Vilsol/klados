@@ -30,13 +30,15 @@ import (
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
-// freshState points the config and session at empty directories.
+// freshState points the config and session at empty directories. xdg reloads
+// after the environment is restored (cleanups run last first), so a later
+// test never reads this test's state.
 func freshState(t *testing.T) {
 	t.Helper()
+	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	xdg.Reload()
-	t.Cleanup(xdg.Reload)
 }
 
 // startServer bootstraps the app over the kubeconfigs in $KUBECONFIG and
