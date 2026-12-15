@@ -65,6 +65,9 @@ func (p *pipe) WriteMessage(mt int, data []byte) error {
 	return nil
 }
 
+// SetWriteDeadline is a no-op: onWrite never blocks on a network.
+func (p *pipe) SetWriteDeadline(time.Time) error { return nil }
+
 func (p *pipe) send(m message) {
 	select {
 	case p.in <- m:
