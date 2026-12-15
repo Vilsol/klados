@@ -12,8 +12,10 @@ import (
 
 // editorTest is the scripted test of the large-file mode, for numbers on
 // real hardware (SPIKE_EDITOR_TEST=1, with --big 20): it scrolls from the
-// top to the end and back (SPIKE_EDITOR_SCROLL lines per frame, default
-// 40), scrolls sideways and back, then types 300 characters one per
+// top to the end and back (SPIKE_EDITOR_SCROLL lines per frame; by default
+// enough for about 1,000 frames each way, at least 40, so every frame
+// shows lines it has not drawn before), scrolls sideways and back, then
+// types 300 characters one per
 // frame in the middle of the file (with a newline every 30, so the
 // highlighter re-lexes across lines), and prints EDITORTEST lines with
 // the frame figures of each phase and the per-keystroke edit cost.
@@ -29,13 +31,7 @@ type editorTest struct {
 }
 
 func newEditorTest() *editorTest {
-	t := &editorTest{on: os.Getenv("SPIKE_EDITOR_TEST") != "", dir: 1}
-	lines := 40
-	if v, err := strconv.Atoi(os.Getenv("SPIKE_EDITOR_SCROLL")); err == nil && v > 0 {
-		lines = v
-	}
-	t.lines = float32(lines)
-	return t
+	return &editorTest{on: os.Getenv("SPIKE_EDITOR_TEST") != "", dir: 1}
 }
 
 func (t *editorTest) running() bool { return t.on && t.phase < 4 }
@@ -52,6 +48,11 @@ func (t *editorTest) step(a *App, w *gui.Window) {
 	case 0: // settle a few frames, then start recording
 		t.n++
 		if t.n > 10 {
+			t.lines = float32(max(40, a.sess.Doc.Text().Lines()/1000))
+			if v, err := strconv.Atoi(os.Getenv("SPIKE_EDITOR_SCROLL")); err == nil && v > 0 {
+				t.lines = float32(v)
+			}
+			fmt.Fprintf(os.Stderr, "EDITORTEST scrolling %d lines per frame\n", int(t.lines))
 			t.phase, t.n = 1, 0
 			a.meter.Record(true)
 			t.start = time.Now()
@@ -68,8 +69,7 @@ func (t *editorTest) step(a *App, w *gui.Window) {
 				a.sess.View.ScrollY = float32(a.sess.Doc.Text().Lines()/2) * v.LineHeight
 			}
 		}
-	case 2: // horizontal over a long line region and back
-		v.ContentWidth = max(v.ContentWidth, 4*v.Width)
+	case 2: // sideways along the long last-applied lines and back
 		before := v.ScrollX
 		a.ed.ScrollBy(t.dir*8*v.CharWidth, 0)
 		if v.ScrollX == before {

@@ -117,10 +117,9 @@ func BenchmarkSearchCount20MB(b *testing.B) {
 	d := NewDoc(sample.Pods(20 << 20))
 	for _, q := range []Query{{Text: "readinessProbe"}, {Text: `image: \S+:1\.4\d\.0`, Regexp: true}, {Text: "web"}} {
 		b.Run(q.Text, func(b *testing.B) {
-			re, _ := q.Compile()
-			flat := d.flat.get(d.Text())
+			d.flat.getLower(d.Text()) // the cached copies are made once per version
 			for b.Loop() {
-				FindAll(flat, re, MaxMatches)
+				_, _, _ = findAll(&d.flat, d.Text(), q, MaxMatches)
 			}
 		})
 	}

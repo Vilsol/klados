@@ -150,3 +150,63 @@ func TestDrawLargeDocument(t *testing.T) {
 		t.Fatalf("a frame took %v", ed.LastDraw)
 	}
 }
+
+type fakeCompleter struct{}
+
+func (fakeCompleter) Complete(s *editor.Session, off int) editor.CompletionList {
+	p := s.HL.At(off)
+	return editor.CompletionList{From: p.PrefixStart, To: off, Items: []editor.Completion{
+		{Label: "replicas", Insert: "replicas: ", Detail: "integer", Doc: "Number of desired pods."},
+		{Label: "revisionHistoryLimit", Insert: "revisionHistoryLimit: ", Detail: "integer"},
+		{Label: "selector", Insert: "selector: ", Required: true},
+	}}
+}
+
+func (fakeCompleter) Hover(*editor.Session, int) string { return "" }
+
+func TestCompletionPopupThroughGoGui(t *testing.T) {
+	w, ed := newTestEditor(t, "spec:\n  \n")
+	ed.SetCompleter(fakeCompleter{})
+	key(t, w, gui.KeyDown, 0)
+	key(t, w, gui.KeyEnd, 0)
+	if err := w.TestType("ed", "re"); err != nil {
+		t.Fatal(err)
+	}
+	if ed.popup == nil || len(ed.popup.p.Filtered) != 2 {
+		t.Fatalf("typing a key opens the filtered popup: %+v", ed.popup)
+	}
+	key(t, w, gui.KeyDown, 0)
+	key(t, w, gui.KeyEnter, 0)
+	if got := ed.S.Doc.Text().String(); got != "spec:\n  revisionHistoryLimit: \n" {
+		t.Fatalf("accepted: %q", got)
+	}
+	key(t, w, gui.KeyEnter, 0)
+	key(t, w, gui.KeySpace, gui.ModCtrl)
+	if ed.popup == nil || ed.popup.p.Filtered[0].Label != "selector" {
+		t.Fatal("ctrl+space on an empty line lists everything, required first")
+	}
+	key(t, w, gui.KeyEscape, 0)
+	if ed.popup != nil {
+		t.Fatal("escape closes the popup")
+	}
+}
+
+func TestDiagnosticsAndHoverState(t *testing.T) {
+	w, ed := newTestEditor(t, "a: 1\nb: x\n")
+	ed.S.Diags = []editor.Diagnostic{{From: 8, To: 9, Severity: editor.SevError, Message: "expected integer"}}
+	ed.Invalidate()
+	w.TestRender(nil)
+	if ds := ed.S.DiagsOnLine(1); len(ds) != 1 {
+		t.Fatal("diagnostic on line 2")
+	}
+	ed.hoverAt(ed.textLeft()+ed.S.View.CharWidth*3.5, ed.S.View.LineHeight*1.5)
+	if ed.hover == nil || !strings.Contains(ed.hover.text, "expected integer") {
+		t.Fatalf("hover: %+v", ed.hover)
+	}
+	// Typing shifts it with the text until validation replaces it.
+	key(t, w, gui.KeyHome, gui.ModCtrl)
+	_ = w.TestType("ed", "#")
+	if ed.S.Diags[0].From != 9 {
+		t.Fatalf("shifted: %+v", ed.S.Diags[0])
+	}
+}

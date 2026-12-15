@@ -49,19 +49,76 @@ const MaxMatches = 10000
 // flatten caches a rope's flat string (a regexp needs contiguous text);
 // one per version, shared by searches of that version.
 type flatCache struct {
-	mu sync.Mutex
-	r  text.Rope
-	s  string
-	ok bool
+	mu    sync.Mutex
+	r     text.Rope
+	s     string
+	lower string // ASCII-lowercased s, same offsets, made on demand
+	ok    bool
 }
 
 func (c *flatCache) get(r text.Rope) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.ok || !c.r.Same(r) {
-		c.r, c.s, c.ok = r, r.String(), true
+		c.r, c.s, c.lower, c.ok = r, r.String(), "", true
 	}
 	return c.s
+}
+
+func (c *flatCache) getLower(r text.Rope) string {
+	s := c.get(r)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lower == "" && s != "" {
+		b := []byte(s)
+		for i, ch := range b {
+			if ch >= 'A' && ch <= 'Z' {
+				b[i] = ch + 32
+			}
+		}
+		c.lower = string(b)
+	}
+	return c.lower
+}
+
+// findAll counts matches of q, with a fast path for plain text (a
+// substring search, over an ASCII-lowercased copy when case does not
+// matter): Go's regexp scans 20 MB case-insensitively at tens of MB/s,
+// strings.Index at GB/s.
+func findAll(c *flatCache, r text.Rope, q Query, limit int) ([]Match, bool, error) {
+	if !q.Regexp && !q.WholeWord && q.Text != "" && (q.CaseSensitive || asciiOnly(q.Text)) {
+		hay, needle := c.get(r), q.Text
+		if !q.CaseSensitive {
+			hay, needle = c.getLower(r), strings.ToLower(needle)
+		}
+		var out []Match
+		for off := 0; ; {
+			i := strings.Index(hay[off:], needle)
+			if i < 0 {
+				return out, false, nil
+			}
+			if len(out) == limit {
+				return out, true, nil
+			}
+			out = append(out, Match{From: off + i, To: off + i + len(needle)})
+			off += i + len(needle)
+		}
+	}
+	re, err := q.Compile()
+	if err != nil {
+		return nil, false, err
+	}
+	ms, capped := FindAll(c.get(r), re, limit)
+	return ms, capped, nil
+}
+
+func asciiOnly(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // FindAll returns up to limit matches of re in r, and whether there were
@@ -117,12 +174,7 @@ func (s *Search) Start(d *Doc, notify func()) {
 	r, version, flat := d.text, d.textVer, &d.flat
 	go func() {
 		res := &searchResult{gen: gen, version: version}
-		re, err := q.Compile()
-		if err != nil {
-			res.err = err
-		} else {
-			res.matches, res.capped = FindAll(flat.get(r), re, MaxMatches)
-		}
+		res.matches, res.capped, res.err = findAll(flat, r, q, MaxMatches)
 		s.mu.Lock()
 		if gen == s.gen.Load() {
 			s.result = res
@@ -218,14 +270,15 @@ func (d *Doc) FindNext(s *Search, backward bool) bool {
 			return false
 		}
 	} else {
-		all := re.FindAllStringIndex(flat, -1)
+		all, _, _ := findAll(&d.flat, d.text, s.Query, 1<<30)
 		if len(all) == 0 {
 			return false
 		}
-		m = all[len(all)-1]
+		last := all[len(all)-1]
+		m = []int{last.From, last.To}
 		for i := len(all) - 1; i >= 0; i-- {
-			if all[i][1] <= p.From() && all[i][1] > all[i][0] {
-				m = all[i]
+			if all[i].To <= p.From() {
+				m = []int{all[i].From, all[i].To}
 				break
 			}
 		}
@@ -315,11 +368,10 @@ func (d *Doc) SelectNextOccurrence() {
 
 // SelectAllMatches selects every match of s (Ctrl+Shift+L in the bar).
 func (d *Doc) SelectAllMatches(s *Search) int {
-	re, err := s.Query.Compile()
+	ms, _, err := findAll(&d.flat, d.text, s.Query, MaxMatches)
 	if err != nil {
 		return 0
 	}
-	ms, _ := FindAll(d.flat.get(d.text), re, MaxMatches)
 	if len(ms) == 0 {
 		return 0
 	}

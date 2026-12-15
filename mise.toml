@@ -302,7 +302,25 @@ dir = "spikes/nativeui/editor"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOMAXPROCS=6
-sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
-env -u KUBECONFIG HOME="$sandbox" XDG_CACHE_HOME="$sandbox/.cache" timeout 900 go test -run '^$' -bench "${BENCH:-.}" -benchmem -benchtime "${BENCHTIME:-1x}" -count 1 ./...
+./sandbox.sh go test -run '^$' -bench "${BENCH:-.}" -benchmem -benchtime "${BENCHTIME:-1x}" -count 1 ./...
+'''
+
+[tasks."spike:editor:build"]
+description = "Build the native editor demo into bin/klados-editor-demo (no cgo, gogui/patches applied)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/editor/demo"
+run = "./build.sh"
+
+[tasks."spike:editor"]
+description = "Run the native YAML editor demo against the fake cluster (SPIKE_EDITOR_ARGS='--big 20' for the 20 MB file; SPIKE_EDITOR_TEST=1 for the scripted scroll and typing test)"
+depends = ["spike:editor:build"]
+dir = "spikes/nativeui/editor/demo"
+run = '''
+#!/usr/bin/env bash
+nix develop "path:$PWD/../..#gogui" -c ../../../../bin/klados-editor-demo --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=2000,deployments=200,configmaps=200,secrets=100,churn=5}" ${SPIKE_EDITOR_ARGS:-}
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "klados-editor-demo exited with status $rc. If it printed a Wayland protocol error (Error 71, wp_linux_drm_syncobj), run it again with __NV_DISABLE_EXPLICIT_SYNC=1; GOGUI_WAYLAND=0 takes Wayland out of the picture." >&2
+fi
+exit "$rc"
 '''

@@ -12,7 +12,7 @@ kind: Pod
 metadata:
   name: web-%[1]d
   namespace: team-%[2]d
-  uid: 7f9c%[1]08d-1b2c-4d5e-8f90-a1b2c3d4e5f6
+  uid: 7f9c%08[1]d-1b2c-4d5e-8f90-a1b2c3d4e5f6
   resourceVersion: "%[3]d"
   labels:
     app.kubernetes.io/name: web
@@ -21,6 +21,7 @@ metadata:
   annotations:
     kubectl.kubernetes.io/restartedAt: "2026-12-14T10:%02[4]d:00Z"
     description: 'A pod with "quotes", a # that is not a comment, and ünïcödé'
+    kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"v1","kind":"Pod","metadata":{"annotations":{},"labels":{"app.kubernetes.io/name":"web","team":"team-%[2]d"},"name":"web-%[1]d","namespace":"team-%[2]d"},"spec":{"containers":[{"args":["--port=8080","--verbose"],"env":[{"name":"GREETING","value":"hello"}],"image":"registry.example.com/web:1.%[4]d.0","name":"app","ports":[{"containerPort":8080,"protocol":"TCP"}],"readinessProbe":{"httpGet":{"path":"/healthz","port":8080},"periodSeconds":10},"resources":{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"100m","memory":"128Mi"}}}],"restartPolicy":"Always"}}'
 spec:
   nodeName: node-%[4]d
   restartPolicy: Always
