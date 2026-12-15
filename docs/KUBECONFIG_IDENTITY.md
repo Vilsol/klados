@@ -206,8 +206,11 @@ Evaluated on every load: the first `LoadKubeconfigs`, and every
   is not held: the missing ones are retired (below), so they get their ids
   back when they reappear in that file, but a retired context is never
   re-homed. The hold ends with the first load in which any remembered
-  context of the file loads; a file the user empties for good keeps its
-  contexts remembered (as if broken) for as long as it stays empty.
+  context of the file loads. A context kept while its file loads without it
+  is marked `emptied`: if the file then goes away (the user emptied it on
+  purpose and deleted it), its contexts were deleted, not moved, and are
+  retired instead of becoming orphans. A file the user empties and keeps
+  empty keeps its contexts remembered for as long as it stays empty.
 - An **orphan** is a remembered context, not retired, whose source is gone.
   A **new** context is a loaded (source, name) that is not remembered.
 - An orphan and a new context **match** when the context name, the API server
@@ -265,6 +268,7 @@ type KnownContext struct {
 	Server  string    `json:"server,omitempty"`  // resolved API server URL
 	User    string    `json:"user,omitempty"`    // user entry name
 	Retired bool      `json:"retired,omitempty"` // removed, kept only to reserve its id
+	Emptied bool      `json:"emptied,omitempty"` // kept while its file loads without it
 }
 
 type ContextMemory interface {
@@ -277,7 +281,8 @@ func (m *Manager) SetContextMemory(mem ContextMemory) // before the first LoadKu
 func (m *Manager) ForgetSource(path string)           // retires the file's contexts
 func (m *Manager) SourceContexts(path string) []ContextID
 func (m *Manager) Remembers(id ContextID) bool
-func (m *Manager) FailedSources() []string            // listed files the last load could not read
+func (m *Manager) Blockers(name string) []FailedSource // failed listed files before name's first definer
+func (m *Manager) SetHeldNames(held func(name string) bool)
 func KubeconfigListed(path string, extraPaths []string) bool
 ```
 
@@ -351,17 +356,18 @@ file's contexts by name; the in-cluster context last.
 
 **Migration (task 3).** After the first `LoadKubeconfigs` of the new
 version, for each name stored in `config.json` or `session.json`, call
-`ResolveName(name)`. When every listed kubeconfig loaded, `NameUnique` and
-`NameAmbiguous` both return the id of the context that owned the state
-before (the visible one under the old rule), so the state moves to that id.
-That holds only if the files that load now are the files the old version
-last loaded: a listed file that is missing or broken at the first start may
-define the name, and the name would then go to another file's context for
-good. So while any listed file did not load (`Manager.FailedSources`), no
-name is resolved and all state stored by name is held as legacy state until
-every listed file loads (see "Config and session (task 3)"). `NameUnknown`
-keeps the state as legacy state; on later loads it is attached only when
-`ResolveName` says `NameUnique` (decision 4), never on `NameAmbiguous`.
+`ResolveName(name)`. `NameUnique` and `NameAmbiguous` both return the
+first context of that name in load order, the one that owned the state
+before ids, so the state moves to that id. That holds only if no file that
+the old version loaded *ahead of* that context is missing now: a listed file
+that did not load (or loaded empty) and comes before the name's first
+definer may define the name and be its owner (`Manager.Blockers`). Such a
+name is **held**: its state stays under the name, in effect for the context
+the name resolves to, exactly as before ids, until nothing blocks it (see
+"Held names"). A failed file after the first definer cannot have owned the
+name, so it never holds it. `NameUnknown` keeps the state as legacy state;
+on later loads it is attached only when `ResolveName` says `NameUnique`
+(decision 4), never on `NameAmbiguous`.
 Built as described in "Config and session (task 3)"; later loads reach it
 through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
 (the first, the watcher reload and the three ClusterService mutations).
@@ -393,7 +399,7 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
   contexts whose name resolves to an earlier file's context (`hiddenBy`):
   still true for the name-keyed frontend; removed by task 9. Errors are
   unchanged, except that a listed file that did not load says so while it
-  holds settings back ("Held state in the issues report").
+  holds context state back ("Holds in the issues report").
 - **Event topics** the Manager emits (`status:{ctx}:connection`,
   `metadata:{ctx}:cluster`, `metrics:{ctx}:capabilities`,
   `discovery:{ctx}:resources`, `cluster:{ctx}:health`,
@@ -420,7 +426,8 @@ another context. `Connect` checks after dialling, under the lock, that the
 context still has the definition and the key it dialled with; a reload in
 between makes it dial again (up to three times, then an error). The startup
 reconnect (`AppService.reconnectLast`) retries by the stored id, never by a
-name; only the volume browser still gets the key.
+name (a held name's last context is the name: it connects by name, as
+before ids); only the volume browser still gets the key.
 
 ### Config and session (task 3)
 
@@ -441,13 +448,14 @@ format of `pre-one-pipeline` and `main`. Version 1 keys `clusters`,
 `connectedClusters`, `lastActiveContext`, `activeNamespaces`,
 `openTabs[].clusterContext` (session) by context id. `config.json` also holds
 `knownContexts` (the id memory, JSON as above). State kept under a name no
-loaded context had (or that the migration held back, marked
-`pendingMigration`) is in `legacyContexts`, by that name, each value exactly
-as it was stored:
+loaded context had is in `legacyContexts`, by that name, each value exactly
+as it was stored; a held name keeps its state under the name in the maps
+themselves and is listed in `heldContextNames` (both files):
 
 ```json
-"legacyContexts": {"old-name": {"cluster": {...}, "metrics": {...}, "portForwards": [...], "startupCluster": true, "pendingMigration": true}}   // config.json
-"legacyContexts": {"old-name": {"connected": true, "lastActive": true, "activeNamespace": "ns", "openTabs": [{...}], "pendingMigration": true}}  // session.json
+"legacyContexts": {"old-name": {"cluster": {...}, "metrics": {...}, "portForwards": [...], "startupCluster": true}}   // config.json
+"legacyContexts": {"old-name": {"connected": true, "lastActive": true, "activeNamespace": "ns", "openTabs": [{...}]}}  // session.json
+"heldContextNames": ["prod"]                                                                                           // both
 ```
 
 **When.** `AppService.Startup`: `SetContextMemory(configMemory)`, the first
@@ -460,17 +468,12 @@ changes (outside their locks):
 
 - a key that is already the id of a loaded context stays (a file an older
   version wrote after a downgrade has both);
-- **while a listed kubeconfig did not load** (`Manager.FailedSources`: a path
-  in `kubeconfigPaths`, an import, or a `$KUBECONFIG` entry that is missing
-  or broken; a missing `~/.kube/config` while `$KUBECONFIG` is unset does not
-  count), no name is resolved: the state of every name becomes legacy state
-  marked `"pendingMigration": true`, and a warning names the files. Nothing
-  of it shows or connects until every listed file loads, or the user removes
-  the path that does not;
-- otherwise `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load
-  order) move to the returned id; `NameUnknown` becomes legacy state. The
-  in-cluster context resolves only where it is available; elsewhere its
-  state is legacy.
+- `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load order) move
+  to the returned id, unless the name is blocked (`Manager.Blockers`: a
+  listed file that did not load, or loaded empty, comes before the name's
+  first definer); a blocked name is held (below) and a warning names it.
+  `NameUnknown` becomes legacy state. The in-cluster context resolves only
+  where it is available; elsewhere its state is legacy.
 - When the id already has an entry in the same map (the downgrade case), that
   entry stays and the name's becomes legacy: nothing is overwritten.
 - An open tab of a legacy name leaves `openTabs` for
@@ -479,23 +482,70 @@ changes (outside their locks):
 - The keys move in the JSON itself (`statefile.Object`, members keep their
   order), so the migration never drops a member the structs do not know.
 
-**Legacy attachment** (decision 4), at startup after the migration and after
-every later load, and never while a listed kubeconfig did not load (it may
-define the name): a legacy name attaches only while `ResolveName` says
-`NameUnique`. State marked `pendingMigration` (held back by the migration)
-attaches by the migration's rule instead, `NameUnique` or `NameAmbiguous`
-(the first in load order, the context the name meant before ids); the first
-pass in which every listed file loads applies that rule once and then drops
-every `pendingMigration` mark, so what is still legacy from then on follows
-decision 4. Map entries (`clusters`, `metrics`, `portForwards`,
-`activeNamespaces`) attach only where the id has no entry, else they stay
-legacy. Tabs attach only at startup: a running frontend saves its own tab
-list over the session, so on a reload they wait for the next start (tabs
-held back by the migration that wait for a start attach later only by
-decision 4). A pass that attaches nothing writes nothing.
+**Held names** (`services.AppService.migrateContextState` and
+`settleContextState`; review finding S1). A **failed source**
+(`cluster.FailedSource`) is a listed kubeconfig (an added path, an import, a
+`$KUBECONFIG` entry, a broken `~/.kube/config`) that is missing, cannot be
+read, or loads **empty** (no contexts, clusters or users: what a file read
+in the middle of a truncate-and-write looks like; review N1). A missing
+`~/.kube/config` while `$KUBECONFIG` is unset is not one. An empty file
+counts for as long as it stays empty, not only at the first start: a hold it
+caused must not end on the next load just because the file is still empty.
+`Manager.Blockers(name)` lists the failed sources before the name's first
+loaded definer in load order (every failed source for a name no file
+defines).
 
-**Attaching never starts anything (owner may reverse).** The conservative
-reading of decision 4, chosen after the review: attached state never makes
+- What a held name keeps: everything keyed by it stays under the name in
+  both files, unmoved and uncopied (`clusters`, `metrics`, `portForwards`,
+  `startupCluster`; `connectedClusters`, `lastActiveContext`,
+  `activeNamespaces`, tab contexts), and the files list the held names in
+  `heldContextNames`.
+- In effect by name: `Manager.StateKey` (given the held set through
+  `Manager.SetHeldNames`, a lock-free set the services keep) returns the
+  name, not the id, for the context the name resolves to, however it is
+  referenced (name or id). So every reader sees the held entry for that
+  context, as the old build did: the read-only guard of bulk, plugin and
+  volume-browser writes (`ResolveForCluster(stateKey)`), `GetResolvedPrefs`,
+  `GetConfig` and `GetSession` (the name passes out as itself), saved
+  port-forwards (the port-forward manager keys by `StateKey`), the
+  Prometheus URL (`Manager.Activate` reads by `StateKey`), loading overrides
+  and the startup reconnect (the session's last context is the name, which
+  connects by name as before). No setting is less protective during a hold
+  than in the old build. Every write for that context goes to the held
+  entry (`writeKey` returns the name), so an edit made during the hold is
+  part of what moves when it ends. An entry under the context's id, if one
+  exists, goes out under the id and never shadows the held one.
+- When it ends: after every load, a held name that nothing blocks any more
+  (its earlier failed files load, or the user removes the path) moves by the
+  migration's full rule (`ReleaseHeld`): to the first context of the name
+  in load order, startup cluster, connection, last active context, tabs and
+  enabled forwards included; an entry the id has meanwhile stays and the
+  name's becomes legacy; a name no file defines becomes legacy state. Its
+  name leaves `heldContextNames` (once: a released name is never moved
+  again). Each name ends on its own, when its own blockers clear.
+- A hold can last forever (a stale `$KUBECONFIG` entry or added path ahead
+  of the name). That is harmless: the state is in effect by name, as in the
+  old build. The issues report explains it (below).
+- Limit (review N1): a file the old build loaded but that is **not listed at
+  all** in this launch (`$KUBECONFIG` set in a shell, klados started from
+  the desktop launcher) cannot be detected at the first start: there is no
+  memory of it yet. Its names migrate to the first context that loads, as
+  if it never existed. `config.json.bak` and `session.json.bak` hold the
+  state as it was.
+
+**Legacy attachment** (decision 4), at startup after the migration and after
+every later load: a legacy name attaches only while `ResolveName` says
+`NameUnique` and no failed source comes before that context (it may define
+the name too, and may be its owner). Map entries (`clusters`, `metrics`,
+`portForwards`, `activeNamespaces`) attach only where the id has no entry,
+else they stay legacy. Tabs attach only at startup: a running frontend saves
+its own tab list over the session, so on a reload they wait for the next
+start. A pass that attaches nothing writes nothing.
+
+**Attaching never starts anything (owner may reverse).** For legacy state
+only, not for held names (which move by the migration's rule). The
+conservative reading of decision 4, chosen after the review: attached state
+never makes
 klados connect to a cluster or open a port-forward on its own, since the
 context that takes a name's state may be a cluster the user never opened
 under it. So `connected` and `lastActive` (session) and `startupCluster`
@@ -506,14 +556,20 @@ and tabs attach as before. Reversing it is local to `config.AttachLegacy`
 and `session.AttachLegacy`. Re-homing (decision 2) is unchanged and does
 carry all of a context's state, see the risk under "Re-homing".
 
-**Held state in the issues report.** While legacy state waits and a listed
-file did not load, `ListKubeconfigIssues` adds to each such file's error
-(a missing `$KUBECONFIG` entry, which kubectl ignores, is listed then as
-"file not found") the sentence "Settings saved for contexts not matched to
-a kubeconfig yet are held until this file loads or is no longer listed,
-since it may define them" (`services.heldSettingsNote`). The cluster list's
-issues badge shows it with no frontend change. Removing the path reloads,
-and the reload attaches.
+**Holds in the issues report.** For each failed source that blocks a held
+name, or a legacy name whose one context comes after it,
+`ListKubeconfigIssues` adds to that file's error (`services.holdNote`): the
+held names ("It may define prod, dev, so their settings stay keyed by name,
+as before context ids, and apply to the context each name means now"), the
+legacy names that wait to attach, and what ends it: "let the file load, or
+remove it from the kubeconfig list" for an added path or import; "let the
+file load, or remove it from $KUBECONFIG and restart klados" for a
+`$KUBECONFIG` entry; "let the file load" for `~/.kube/config`. A missing
+`$KUBECONFIG` entry (which kubectl ignores) or an empty file is listed only
+while it blocks something ("file not found", "the file is empty"); a
+missing `$KUBECONFIG` entry after every definer is never reported. The
+cluster list's issues badge shows it with no frontend change. Removing the
+path reloads, and the reload ends the hold.
 
 **Backups and failures.**
 
@@ -598,52 +654,59 @@ plugins get ids). The frontend's localStorage is task 6.
 context names. Rather than a second format on disk, the files hold ids and the
 backend translates at one seam, using the Manager's transitional key:
 
-- in, reads: `Manager.StateKey(ref)` (the id `Resolve` finds, else `ref` as
-  it is), through `AppService.stateKey`, at every service method that takes
+- in, reads: `Manager.StateKey(ref)` (the id `Resolve` finds, or the name
+  while that name is held and resolves to the context, else `ref` as it
+  is), through `AppService.stateKey`, at every service method that takes
   a context and reads config or session state (`ConfigService`
   `GetResolvedPrefs`, `GetClusterPrefs`, `DeleteClusterPrefs`;
   `AppService.SaveUIState` tab contexts; `ClusterService` `Connect`,
   `Disconnect`, `GetActiveNamespace`, `GetClusterInfo`;
   `MetricsService.RedetectSources`; `VolumeBrowserService`; `Bulk`;
   `PluginService.InvokeCommand`);
-- in, writes: `AppService.writeKey(ref)`: the id of a loaded context, or a
-  remembered id as it is (`Manager.Remembers`: state the frontend read from
-  `GetConfig` for a context not loaded right now); any other reference, such
-  as the name of a context that is not loaded, is a
-  `services.UnknownContextError` and nothing is stored. Used by
-  `ConfigService` `SetClusterPrefs`, `UpdateClusterSettings`,
-  `SetClusterSavedFilters`, `SetStartupBehavior` (a non-empty cluster),
+- in, writes: `AppService.writeKey(ref)`: the `StateKey` of a loaded
+  context (its id, or its held name), a held name as it is, or a remembered
+  id as it is (`Manager.Remembers`: state the frontend read from `GetConfig`
+  for a context not loaded right now); any other reference, such as the
+  name of a context that is not loaded, is a `services.UnknownContextError`
+  and nothing is stored. Used by `ConfigService` `SetClusterPrefs`,
+  `UpdateClusterSettings`, `SetClusterSavedFilters`,
   `MetricsService.SetPrometheusEndpoint`, `ClusterService.SwitchNamespace`
   and `AppService.SetLastActiveContext` (a non-empty context; it now returns
   the error). The handlers answer it with `CodeNotFound`
   (`internal/server/resource_handler.go`, `emptyResponse`), the message
-  `context "x" is not loaded`;
-- out: `Manager.ContextKey(id)` (the name while it resolves to that context,
-  else the id) in `keyedConfig` and `keyedSession`, which rekey the
-  `GetConfig` and `GetSession` snapshots. When an id and an entry stored
-  under a plain string (a name written before writes were refused) come out
-  under one key, the id's entry wins, so the snapshots never depend on map
-  order;
+  `context "x" is not loaded`. `SetStartupBehavior` is the exception
+  (review N4): the settings page saves its free-text startup cluster on
+  every keystroke, so a value that names no loaded context is stored as
+  typed, never refused; a loaded context's name is stored as its key.
+  Nothing acts on the startup cluster today; a future consumer must resolve
+  a value that is not a key by name, and only when one context has it;
+- out: `AppService.contextKey`, `Manager.ContextKey(id)` (the name while it
+  resolves to that context, else the id) when that name leads back to the
+  id (`StateKey(name) == id`), else the key as it is, in `keyedConfig` and
+  `keyedSession`, which rekey the `GetConfig` and `GetSession` snapshots. A
+  held name goes out as itself, and an entry under that context's id keeps
+  the id, so it never shadows the held one. When an id and an entry stored
+  under a plain string (a name written before writes were refused) still
+  come out under one key, the id's entry wins, so the snapshots never depend
+  on map order;
 - the port-forward manager, which hooks and the frontend still drive by name,
   stores and finds saved forwards through the same two methods (an optional
   `stateKeys` interface of its `ConnectionProvider`);
 - `internal/server/realtime.go` gives the load plans each per-cluster loading
-  override under the id and the transitional key, since views still name
-  their context (the id's override wins over one stored under a plain
-  string), and refreshes the plans after every kubeconfig load
+  override under the id and the transitional key when that key leads back
+  to the id (a held name's override is under the name itself and is never
+  shadowed), since views still name their context, and refreshes the plans after every kubeconfig load
   (`Manager.OnLoad`), since a load can change which context a name means.
 
 Where the name-keyed frontend can meet `CodeNotFound`: only when it writes for
 a context that is not loaded at that moment, i.e. during a kubeconfig
 rewrite, after the context's file went away, or from a stale tab or settings
 page. `UpdateClusterSettings` (cluster settings page: toast and rollback),
-`SwitchNamespace` (logged) and `SetLastActiveContext` (logged) catch it.
-`SetClusterSavedFilters` (`SavedFilterDropdown.svelte`,
-`settings/FilterSettings.svelte`) and `SetStartupBehavior`
-(`settings/GeneralSettings.svelte`) do not catch any error today (an
-unhandled rejection, as for any other error before); their context comes
-from the loaded list, so it needs the same rewrite window. No frontend file
-changed. Tab contexts in `SaveUIState` still pass through unchanged (a tab of
+`SwitchNamespace` (logged) and `SetLastActiveContext` (logged) catch it;
+`SetClusterSavedFilters` now does too (`SavedFilterDropdown.svelte`: a toast,
+the save form stays open; `settings/FilterSettings.svelte`: a toast and the
+stored filters shown again), the one frontend change of the review fixes.
+`SetStartupBehavior` no longer refuses (above). Tab contexts in `SaveUIState` still pass through unchanged (a tab of
 a gone context is the frontend's to show as an error; refusing the whole
 save for one tab would lose the others); a list holds no colliding keys. No
 proto changed. The frontend's tabs of a legacy name are not shown until they
@@ -688,15 +751,18 @@ All in `internal/cluster` unless noted; the last task removes them:
 **Task 4, services and handlers.** Resolve every incoming `context` to an id
 at the handler boundary (`internal/server/*_handler.go`) with
 `Manager.Resolve`; an unknown reference is `CodeNotFound`. Config and session
-state is already by id (task 3): with ids coming in, the `stateKey` calls in
-`internal/services` become identity and can go (item 9), but `GetConfig` and
-`GetSession` must keep their outbound rekeying until task 6. The per-cluster
+state is by id (task 3), except held names: with ids coming in, the
+`stateKey` calls in `internal/services` must stay until no name can be held
+(they turn an id into its held name; item 9), and `GetConfig` and
+`GetSession` must keep their outbound rekeying until task 6. Resolving at the
+handler must keep a held name's state in effect: resolve to the id, then
+read and write through `Manager.StateKey(id)`. The per-cluster
 writes already refuse an unknown reference (`writeKey`,
 `services.UnknownContextError`, `CodeNotFound` through `emptyResponse`);
 resolving at the handler replaces that, but keep accepting a remembered id
 that is not loaded (`Manager.Remembers`), which the frontend gets from
-`GetConfig` and echoes back (`SetStartupBehavior` with the stored startup
-cluster). Services then work in ids only: volume browser and helm caches
+`GetConfig` and echoes back, and a held name; and keep `SetStartupBehavior`
+accepting free text. Services then work in ids only: volume browser and helm caches
 (`HelmService.getterFor` already works by id through `ResolvedClient`);
 `GetClusterInfo` via `LookupContext` (it still matches by name).
 `forgetContexts` already forgets by id. Flip `keyHook` to pass the id: after
@@ -735,9 +801,11 @@ and send ids in `SaveUIState`, `SetStartupBehavior` and the per-cluster
 config RPCs, then remove `keyedConfig`/`keyedSession` (item 9) in the same
 change: the files are already by id. localStorage keys that embed a context
 name need the id too. Per-cluster writes answer `CodeNotFound` for a
-context that is not loaded; catch it where the call does not yet
-(`SetClusterSavedFilters` in `SavedFilterDropdown.svelte` and
-`FilterSettings.svelte`, `SetStartupBehavior` in `GeneralSettings.svelte`).
+context that is not loaded; every caller catches it now. A held name comes
+out of `GetConfig`/`GetSession` as the name itself (not an id): map it to
+the context the name resolves to (`ListContexts`, first in load order), or
+show held state as the backend applies it. Replace the startup-cluster text
+field with a context picker.
 `GetConfig` no longer carries `knownContexts`; ids come from `ListContexts`. Keep green: `pnpm check`, `pnpm test`, the browser
 checks (task 8 updates them).
 
@@ -768,8 +836,13 @@ resolves names; a check that lists a missing file would hold them back (see
 **Task 9, cleanup.** Remove the transitional entry points above; the
 `shadowed` list of `ListKubeconfigIssues` and its frontend use
 (`KubeconfigIssues.svelte`, `ClusterSettings.svelte`, `cluster.svelte.ts`
-and their tests); keep file and context errors. Then names resolve nowhere:
-an unknown reference is an error.
+and their tests); keep file and context errors and the holds in the issues
+report. Held names are not transitional in the same sense: they exist only
+as long as a user's listed file fails, possibly forever, and are the one
+place where state stays keyed by name; the name branch of `StateKey` for a
+held name (`Manager.SetHeldNames`) must stay, or held state must be moved
+by an explicit user action first (owner's call). Apart from that, names
+resolve nowhere: an unknown reference is an error.
 
 ## Decisions for the owner
 
