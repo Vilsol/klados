@@ -1,0 +1,220 @@
+{
+ "items": [
+  {
+   "apiVersion": "v1",
+   "kind": "Node",
+   "metadata": {
+    "name": "worker-a",
+    "uid": "a0000000-0000-4000-8000-000000000001",
+    "creationTimestamp": "2026-10-01T00:00:00Z",
+    "labels": {
+     "kubernetes.io/hostname": "worker-a"
+    }
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "DiskPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "True",
+      "lastTransitionTime": "2026-12-14T08:00:00Z"
+     }
+    ]
+   },
+   "plugins": {
+    "nodeAnnotator": {
+     "taintCount": 0,
+     "readinessSummary": "Ready",
+     "annotationPrefix": "klados.io"
+    }
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Node",
+   "metadata": {
+    "name": "worker-b",
+    "uid": "a0000000-0000-4000-8000-000000000002",
+    "creationTimestamp": "2026-10-01T00:00:00Z",
+    "labels": {
+     "kubernetes.io/hostname": "worker-b"
+    }
+   },
+   "spec": {
+    "taints": [
+     {
+      "key": "dedicated",
+      "value": "gpu",
+      "effect": "NoSchedule"
+     },
+     {
+      "key": "nvidia.com/gpu",
+      "effect": "NoSchedule"
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "DiskPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "True",
+      "lastTransitionTime": "2026-12-14T08:00:00Z"
+     }
+    ]
+   },
+   "plugins": {
+    "nodeAnnotator": {
+     "taintCount": 2,
+     "readinessSummary": "Ready",
+     "annotationPrefix": "klados.io"
+    }
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Node",
+   "metadata": {
+    "name": "worker-c",
+    "uid": "a0000000-0000-4000-8000-000000000003",
+    "creationTimestamp": "2026-10-01T00:00:00Z",
+    "labels": {
+     "kubernetes.io/hostname": "worker-c"
+    }
+   },
+   "spec": {
+    "taints": [
+     {
+      "key": "node.kubernetes.io/not-ready",
+      "effect": "NoExecute"
+     },
+     {
+      "key": "node.kubernetes.io/unreachable",
+      "effect": "NoExecute"
+     },
+     {
+      "key": "node.kubernetes.io/unreachable",
+      "effect": "NoSchedule"
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "DiskPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "False",
+      "lastTransitionTime": "2026-12-14T08:00:00Z",
+      "reason": "KubeletNotReady"
+     }
+    ]
+   },
+   "plugins": {
+    "nodeAnnotator": {
+     "taintCount": 3,
+     "readinessSummary": "NotReady:KubeletNotReady",
+     "annotationPrefix": "klados.io"
+    }
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Node",
+   "metadata": {
+    "name": "infra-1",
+    "uid": "a0000000-0000-4000-8000-000000000004",
+    "creationTimestamp": "2026-10-01T00:00:00Z",
+    "labels": {
+     "kubernetes.io/hostname": "infra-1"
+    }
+   },
+   "spec": {
+    "taints": [
+     {
+      "key": "dedicated",
+      "value": "infra",
+      "effect": "NoSchedule"
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "DiskPressure",
+      "status": "False"
+     },
+     {
+      "type": "Ready",
+      "status": "True",
+      "lastTransitionTime": "2026-12-14T08:00:00Z"
+     }
+    ]
+   },
+   "plugins": {
+    "nodeAnnotator": {
+     "taintCount": 1,
+     "readinessSummary": "Ready",
+     "annotationPrefix": "klados.io"
+    }
+   }
+  },
+  {
+   "apiVersion": "v1",
+   "kind": "Node",
+   "metadata": {
+    "name": "edge-1",
+    "uid": "a0000000-0000-4000-8000-000000000005",
+    "creationTimestamp": "2026-10-01T00:00:00Z",
+    "labels": {
+     "kubernetes.io/hostname": "edge-1"
+    }
+   },
+   "spec": {},
+   "status": {
+    "conditions": [
+     {
+      "type": "MemoryPressure",
+      "status": "False"
+     },
+     {
+      "type": "DiskPressure",
+      "status": "False"
+     }
+    ]
+   },
+   "plugins": {
+    "nodeAnnotator": {
+     "taintCount": 0,
+     "readinessSummary": "Unknown",
+     "annotationPrefix": "klados.io"
+    }
+   }
+  }
+ ]
+}

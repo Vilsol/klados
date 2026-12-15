@@ -1,0 +1,55 @@
+# ClusterHealthOverlay.svelte, the command overlay. The aggregate (ready
+# count, taint keys by key with their effects) comes from the plugin's Wasm
+# data function clusterHealth, which returns about 100 bytes per taint key;
+# the node table is a host View. The modal frame and its close button are
+# the host's.
+schema: ui.v1
+slot: commandOverlay
+id: node-annotator-cluster-health
+label: Cluster Node Health
+data: {fn: clusterHealth}
+blocks:
+  - fields:
+      inline: true
+      items:
+        - label: Nodes Ready
+          value:
+            text: "string(result.ready) + ' / ' + string(result.total)"
+            tone: "result.ready == result.total ? 'ok' : 'error'"
+        - label: Unique Taint Keys
+          value: {text: "size(result.taintKeys)"}
+        - label: Cluster
+          value: {text: "host.cluster != '' ? host.cluster : '—'"}
+  - section:
+      title: Nodes
+      blocks:
+        - table:
+            view: {gvr: core.v1.nodes}
+            columns:
+              - label: Name
+                value: {text: metadata.name}
+              - label: Readiness
+                value:
+                  text: plugins.nodeAnnotator.readinessSummary
+                  tone: >-
+                    plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+                    : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+              - label: Taints
+                align: end
+                value: {text: plugins.nodeAnnotator.taintCount}
+  - when: "size(result.taintKeys) > 0"
+    section:
+      title: Taint Key Breakdown
+      blocks:
+        - table:
+            rows: result.taintKeys
+            columns:
+              - label: Key
+                value: {text: row.key, tone: "'error'"}
+              - label: Effects
+                value:
+                  text: "size(row.effects) > 0 ? row.effects.join(', ') : '—'"
+                  tone: "'neutral'"
+              - label: Nodes
+                align: end
+                value: {text: row.count}

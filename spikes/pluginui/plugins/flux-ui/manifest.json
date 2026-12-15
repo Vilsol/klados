@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "flux-ui",
+  "version": "0.1.0",
+  "displayName": "Flux UI",
+  "description": "A Flux Kustomization status tab, written for the template spike (not shipped by Flux or klados).",
+  "minHostVersion": "0.1.0",
+  "permissions": {
+    "resources": [
+      {"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "get", "watch", "update"]}
+    ]
+  },
+  "extensions": {
+    "commands": [
+      {"id": "reconcile", "label": "Reconcile"},
+      {"id": "suspend", "label": "Suspend"},
+      {"id": "resume", "label": "Resume"}
+    ],
+    "templates": ["ui/kustomization.yaml"]
+  }
+}

@@ -1,0 +1,13 @@
+# NodeTaintCell.svelte, a list column: the count from the enricher, red when
+# N > 0, the readiness summary as its tooltip (the column's input).
+schema: ui.v1
+slot: listColumn
+id: taints
+label: Taints
+gvr: core.v1.nodes
+width: 90
+value:
+  badge: "cel.bind(n, plugins.nodeAnnotator.taintCount, string(n) + (n == 1 ? ' taint' : ' taints'))"
+  tone: "plugins.nodeAnnotator.taintCount > 0 ? 'error' : 'neutral'"
+  tooltip: plugins.nodeAnnotator.readinessSummary
+sort: plugins.nodeAnnotator.taintCount
