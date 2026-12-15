@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,37 +81,45 @@ func TestListKubeconfigIssues_BrokenFileDoesNotHideOthers(t *testing.T) {
 	testza.AssertEqual(t, second, issues.Errors[0].Path)
 }
 
-func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, names ...string) {
+// seedContextState stores settings and session state for the contexts that
+// refs name, under their state keys (the id of a loaded context; the ref
+// itself otherwise), and returns those keys.
+func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, refs ...string) map[string]string {
 	t.Helper()
+	keys := map[string]string{}
+	for _, r := range refs {
+		keys[r] = svc.manager().StateKey(r)
+	}
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
 		c.Clusters = map[string]*config.ClusterPrefs{}
 		c.Metrics = map[string]*config.MetricsConfig{}
 		c.PortForwards = map[string][]config.SavedPortForward{}
-		for _, n := range names {
-			c.Clusters[n] = &config.ClusterPrefs{}
-			c.Metrics[n] = &config.MetricsConfig{PrometheusURL: "http://prom.invalid"}
-			c.PortForwards[n] = []config.SavedPortForward{{ID: n + "-fwd"}}
+		for _, k := range keys {
+			c.Clusters[k] = &config.ClusterPrefs{}
+			c.Metrics[k] = &config.MetricsConfig{PrometheusURL: "http://prom.invalid"}
+			c.PortForwards[k] = []config.SavedPortForward{{ID: k + "-fwd"}}
 		}
 	}))
 	svc.session.Update(func(s *session.Session) {
-		s.ConnectedClusters = slices.Clone(names)
+		s.ConnectedClusters = slices.Collect(maps.Values(keys))
 		s.ActiveNamespaces = map[string]string{}
-		for _, n := range names {
-			s.ActiveNamespaces[n] = "ns"
+		for _, k := range keys {
+			s.ActiveNamespaces[k] = "ns"
 		}
 	})
+	return keys
 }
 
-func hasContextState(svc *ClusterService, cfg *config.Config, name string) (prefs, inSession bool) {
+func hasContextState(svc *ClusterService, cfg *config.Config, key string) (prefs, inSession bool) {
 	cfg.Read(func(c *config.Config) {
-		_, a := c.Clusters[name]
-		_, b := c.Metrics[name]
-		_, d := c.PortForwards[name]
+		_, a := c.Clusters[key]
+		_, b := c.Metrics[key]
+		_, d := c.PortForwards[key]
 		prefs = a || b || d
 	})
 	svc.session.Read(func(s *session.Session) {
-		_, ns := s.ActiveNamespaces[name]
-		inSession = ns || slices.Contains(s.ConnectedClusters, name)
+		_, ns := s.ActiveNamespaces[key]
+		inSession = ns || slices.Contains(s.ConnectedClusters, key)
 	})
 	return prefs, inSession
 }
@@ -122,14 +131,14 @@ func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
 	testza.AssertNoError(t, err)
 	// offline-context comes from no loaded file right now (a file on an
 	// unmounted disk, a deleted import): its state stays.
-	seedContextState(t, svc, cfg, "test-context", "second-context", "offline-context")
-	svc.session.Update(func(s *session.Session) { s.LastActiveContext = "second-context" })
+	keys := seedContextState(t, svc, cfg, "test-context", "second-context", "offline-context")
+	svc.session.Update(func(s *session.Session) { s.LastActiveContext = keys["second-context"] })
 	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "second-context"))
 
 	_, err = svc.RemoveKubeconfigPath(second)
 	testza.AssertNoError(t, err)
 
-	prefs, sess := hasContextState(svc, cfg, "second-context")
+	prefs, sess := hasContextState(svc, cfg, keys["second-context"])
 	testza.AssertFalse(t, prefs)
 	testza.AssertFalse(t, sess)
 	svc.session.Read(func(s *session.Session) { testza.AssertEqual(t, "", s.LastActiveContext) })
@@ -137,7 +146,7 @@ func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
 	testza.AssertNotNil(t, err, "a context of the removed file is disconnected")
 
 	for _, keep := range []string{"test-context", "offline-context"} {
-		prefs, sess := hasContextState(svc, cfg, keep)
+		prefs, sess := hasContextState(svc, cfg, keys[keep])
 		testza.AssertTrue(t, prefs, keep)
 		testza.AssertTrue(t, sess, keep)
 	}
@@ -162,7 +171,7 @@ contexts:
 	testza.AssertNoError(t, err)
 	_, err = svc.AddKubeconfigPath(users)
 	testza.AssertNoError(t, err)
-	seedContextState(t, svc, cfg, "split")
+	keys := seedContextState(t, svc, cfg, "split")
 	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "split"))
 
 	contexts, err := svc.RemoveKubeconfigPath(users)
@@ -176,7 +185,7 @@ contexts:
 	}
 	testza.AssertTrue(t, listed)
 	testza.AssertEqual(t, "split", svc.ListKubeconfigIssues().Errors[0].Context)
-	prefs, _ := hasContextState(svc, cfg, "split")
+	prefs, _ := hasContextState(svc, cfg, keys["split"])
 	testza.AssertTrue(t, prefs)
 }
 
@@ -189,7 +198,7 @@ func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testin
 	testza.AssertNoError(t, err)
 	_, err = svc.AddKubeconfigPath(b)
 	testza.AssertNoError(t, err)
-	seedContextState(t, svc, cfg, "shared")
+	keys := seedContextState(t, svc, cfg, "shared")
 
 	_, err = svc.RemoveKubeconfigPath(a)
 	testza.AssertNoError(t, err)
@@ -198,9 +207,11 @@ func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testin
 	info, err := svc.GetClusterInfo("shared")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://b.invalid:6443", info.ServerURL)
-	prefs, sess := hasContextState(svc, cfg, "shared")
-	testza.AssertFalse(t, prefs)
-	testza.AssertFalse(t, sess)
+	for _, key := range []string{keys["shared"], svc.manager().StateKey("shared")} {
+		prefs, sess := hasContextState(svc, cfg, key)
+		testza.AssertFalse(t, prefs)
+		testza.AssertFalse(t, sess)
+	}
 }
 
 func setupImports(t *testing.T) (*ClusterService, *config.Config, string) {
@@ -388,10 +399,10 @@ func TestSameNameInTwoFiles_ServiceLayer(t *testing.T) {
 	testza.AssertEqual(t, 1, n)
 	testza.AssertLen(t, svc.manager().ListContexts(), 3)
 
-	seedContextState(t, svc, cfg, "shared")
+	keys := seedContextState(t, svc, cfg, "shared")
 	_, err = svc.RemoveKubeconfigPath(b)
 	testza.AssertNoError(t, err)
-	prefs, sess := hasContextState(svc, cfg, "shared")
+	prefs, sess := hasContextState(svc, cfg, keys["shared"])
 	testza.AssertTrue(t, prefs)
 	testza.AssertTrue(t, sess)
 }

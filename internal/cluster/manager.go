@@ -153,6 +153,7 @@ type Manager struct {
 	onDisconnect      []contextHook
 	onRecovery        []contextHook
 	onInfoChange      []contextHook
+	onLoad            []func()
 	qps               float32
 	burst             int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
@@ -239,6 +240,33 @@ func (m *Manager) contextKeyLocked(id ContextID) string {
 		return e.name
 	}
 	return string(id)
+}
+
+// StateKey is the key a context's stored state (config.json, session.json)
+// is under: the id ref resolves to, else ref as it is. Transitional, for
+// callers that still receive names (identity task 4 resolves at the handler).
+func (m *Manager) StateKey(ref string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return string(m.resolveLocked(ref))
+}
+
+// ContextKey is the transitional key (contextKeyLocked) of the context with
+// this id, for name-keyed callers of id-keyed state; anything that is not a
+// loaded context's id comes back as it is. Removed with the name-keyed
+// frontend (identity tasks 6 and 9).
+func (m *Manager) ContextKey(id string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.contextKeyLocked(ContextID(id))
+}
+
+// OnLoad registers fn to run after every kubeconfig load, the first and
+// every reload.
+func (m *Manager) OnLoad(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onLoad = append(m.onLoad, fn)
 }
 
 // Resolve turns a context reference (an id, or transitionally a name) into
@@ -449,6 +477,7 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 		}
 	}
 	shadowed := m.issues.Shadowed
+	onLoad := slices.Clone(m.onLoad)
 	m.mu.Unlock()
 
 	for _, sh := range shadowed {
@@ -461,6 +490,9 @@ func (m *Manager) LoadKubeconfigs(extraPaths []string) error {
 		m.saveKnown()
 	}
 	slox.Info(m.ctx, "loaded kubeconfigs", "contexts", len(m.contexts))
+	for _, fn := range onLoad {
+		fn()
+	}
 	return nil
 }
 
@@ -738,10 +770,8 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 
 		var manualURL string
 		if m.config != nil {
-			// Settings are keyed by the transitional key until the config
-			// migration keys them by id.
 			m.config.Read(func(c *config.Config) {
-				if mc, ok := c.Metrics[key]; ok && mc != nil {
+				if mc, ok := c.Metrics[string(id)]; ok && mc != nil {
 					manualURL = mc.PrometheusURL
 				}
 			})

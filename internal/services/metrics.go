@@ -243,14 +243,15 @@ func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name strin
 
 func (s *MetricsService) SetPrometheusEndpoint(clusterCtx, url string) error {
 	cfg := s.appService.Config()
+	key := s.appService.stateKey(clusterCtx)
 	if err := cfg.Update(func(c *config.Config) {
 		if c.Metrics == nil {
 			c.Metrics = make(map[string]*config.MetricsConfig)
 		}
-		if c.Metrics[clusterCtx] == nil {
-			c.Metrics[clusterCtx] = &config.MetricsConfig{}
+		if c.Metrics[key] == nil {
+			c.Metrics[key] = &config.MetricsConfig{}
 		}
-		c.Metrics[clusterCtx].PrometheusURL = url
+		c.Metrics[key].PrometheusURL = url
 	}); err != nil {
 		return fmt.Errorf("saving prometheus endpoint: %w", err)
 	}
@@ -276,8 +277,9 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	}
 
 	var manualURL string
+	key := s.appService.stateKey(clusterCtx)
 	s.appService.Config().Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[clusterCtx]; ok && mc != nil {
+		if mc, ok := c.Metrics[key]; ok && mc != nil {
 			manualURL = mc.PrometheusURL
 		}
 	})

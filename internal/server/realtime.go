@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -52,6 +53,16 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	info := mgr.RealtimeInfo(virtual)
 	conn := mgr.RealtimeConnector()
 	settings := cfg.RealtimeSettings()
+	// config.json keeps per-cluster loading settings by context id; views
+	// still name contexts by their transitional key, so each override is
+	// under both until views key by id (identity task 5).
+	loading := func() config.LoadingSettings {
+		s := cfg.LoadingSettings()
+		for id, l := range maps.Clone(s.Clusters) {
+			s.Clusters[mgr.ContextKey(id)] = l
+		}
+		return s
+	}
 	opts := source.DefaultOptions()
 	opts.WatchList = settings.WatchList
 	sources := source.NewFactory(conn, opts, map[string]realtime.SourceFactory{
@@ -73,7 +84,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
 		_, ok := virtual[gvr]
 		return ok
-	}, cfg.LoadingSettings())
+	}, loading())
 	eng := engine.New(ctx, engine.Config{
 		Info:          info,
 		Sources:       sources,
@@ -128,7 +139,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 			}
 			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
 			eng.Projector.Invalidate()
-			plans.Refresh(cfg.LoadingSettings())
+			plans.Refresh(loading())
 		}
 	})
 	stop := sync.OnceFunc(func() {

@@ -92,9 +92,12 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
+	a.clusterMgr.SetContextMemory(configMemory{a.config})
 	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
 		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
 	}
+	migrateContextState(a.ctx, a.clusterMgr, a.config, a.session)
+	a.clusterMgr.OnLoad(func() { attachLegacyState(a.ctx, a.clusterMgr, a.config, a.session, false) })
 
 	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {
@@ -108,6 +111,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		known = slices.Contains(s.ConnectedClusters, last)
 	})
 	if last != "" && known {
+		// The context's key, as the frontend would send it.
 		go func(name string) {
 			backoff := 2 * time.Second
 			for attempt := 1; ; attempt++ {
@@ -132,7 +136,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 			if a.volumeBrowserSvc != nil {
 				a.volumeBrowserSvc.OnClusterConnected(name)
 			}
-		}(last)
+		}(a.clusterMgr.ContextKey(last))
 	}
 
 	return nil
@@ -203,10 +207,19 @@ func (a *AppService) PluginService() *PluginService {
 }
 
 func (a *AppService) GetSession() (*session.Snapshot, error) {
-	return a.session.Snapshot()
+	snap, err := a.session.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return a.keyedSession(snap), nil
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
+	for i := range openTabs {
+		if ref := openTabs[i].ClusterContext; ref != "" {
+			openTabs[i].ClusterContext = a.stateKey(ref)
+		}
+	}
 	a.session.Update(func(s *session.Session) {
 		s.OpenTabs = openTabs
 		s.ActiveTab = activeTab
@@ -249,7 +262,8 @@ func (a *AppService) SetLastActiveContext(name string) {
 	if a.session == nil {
 		return
 	}
-	a.session.Update(func(s *session.Session) { s.LastActiveContext = name })
+	key := a.stateKey(name)
+	a.session.Update(func(s *session.Session) { s.LastActiveContext = key })
 }
 
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {

@@ -3,8 +3,10 @@ package portforward
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -414,4 +416,40 @@ func TestConfigRoundTrip(t *testing.T) {
 	saved := NewManager(&fakeProvider{}, cfg2, nil, context.Background()).ListSavedForwards("ctx1")
 	testza.AssertLen(t, saved, 1)
 	testza.AssertEqual(t, 9090, saved[0].LocalPort)
+}
+
+// keyedProvider is a provider that, like cluster.Manager, keys stored state
+// by context id: "prod" is the context kprod.
+type keyedProvider struct{ fakeProvider }
+
+func (*keyedProvider) StateKey(ref string) string {
+	if ref == "prod" {
+		return "kprod"
+	}
+	return ref
+}
+
+func (*keyedProvider) ContextKey(id string) string {
+	if id == "kprod" {
+		return "prod"
+	}
+	return id
+}
+
+// Saved forwards live under the context id in config.json; callers still
+// name the context.
+func TestSavedForwards_StoredByContextID(t *testing.T) {
+	cfg := config.DefaultConfig()
+	m := NewManager(&keyedProvider{fakeProvider{err: errors.New("offline")}}, cfg, nil, context.Background())
+	testza.AssertNoError(t, m.SaveForward("prod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", LocalPort: 9090, RemotePort: 80, Enabled: true}))
+
+	cfg.Read(func(c *config.Config) {
+		testza.AssertEqual(t, []string{"kprod"}, slices.Collect(maps.Keys(c.PortForwards)))
+	})
+	testza.AssertLen(t, m.ListSavedForwards("prod"), 1)
+	testza.AssertNoError(t, m.SetForwardEnabled("prod", "f1", false))
+	testza.AssertFalse(t, m.ListSavedForwards("prod")[0].Enabled)
+	testza.AssertNoError(t, m.StopForward("f1"), "found by id, under its context's name")
+	testza.AssertNoError(t, m.RemoveSavedForward("prod", "f1"))
+	cfg.Read(func(c *config.Config) { testza.AssertLen(t, c.PortForwards, 0) })
 }

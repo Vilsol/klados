@@ -89,7 +89,7 @@ func NewBulkForApp(app *AppService) *Bulk {
 		}
 		return conn.Dynamic, nil
 	}, func(contextName string) bool {
-		return app.Config().ResolveForCluster(contextName).ReadOnly
+		return app.Config().ResolveForCluster(app.stateKey(contextName)).ReadOnly
 	})
 }
 

@@ -64,6 +64,15 @@ func setupClusterService(t *testing.T) (*ClusterService, *session.Session) {
 	return svc, sess
 }
 
+// idOf is the id of the only loaded context named name: config and session
+// state is stored under it.
+func idOf(t *testing.T, mgr *cluster.Manager, name string) string {
+	t.Helper()
+	id, match := mgr.ResolveName(name)
+	testza.AssertEqual(t, cluster.NameUnique, match, name)
+	return string(id)
+}
+
 func TestClusterService_ListContexts(t *testing.T) {
 	svc, _ := setupClusterService(t)
 
@@ -77,7 +86,8 @@ func TestClusterService_SwitchNamespace(t *testing.T) {
 
 	testza.AssertNoError(t, svc.SwitchNamespace("test-context", "kube-system"))
 
-	testza.AssertEqual(t, "kube-system", sess.ActiveNamespaces["test-context"])
+	testza.AssertEqual(t, "kube-system", sess.ActiveNamespaces[idOf(t, svc.manager(), "test-context")])
+	testza.AssertEqual(t, "kube-system", svc.GetActiveNamespace("test-context"))
 }
 
 func TestClusterService_GetStatusDisconnected(t *testing.T) {
@@ -90,7 +100,7 @@ func TestClusterService_GetStatusDisconnected(t *testing.T) {
 func TestClusterService_DisconnectUpdatesSession(t *testing.T) {
 	svc, sess := setupClusterService(t)
 
-	sess.ConnectedClusters = []string{"test-context", "other"}
+	sess.ConnectedClusters = []string{idOf(t, svc.manager(), "test-context"), "other"}
 
 	testza.AssertNoError(t, svc.Disconnect("test-context"))
 
@@ -205,18 +215,19 @@ func TestRemoveKubeconfigPath_PrunesClusterPrefs(t *testing.T) {
 	_, err := svc.AddKubeconfigPath(second)
 	testza.AssertNoError(t, err)
 
+	id := idOf(t, svc.manager(), "second-context")
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
 		if c.Clusters == nil {
 			c.Clusters = make(map[string]*config.ClusterPrefs)
 		}
-		c.Clusters["second-context"] = &config.ClusterPrefs{}
+		c.Clusters[id] = &config.ClusterPrefs{}
 	}))
 
 	_, err = svc.RemoveKubeconfigPath(second)
 	testza.AssertNoError(t, err)
 
 	cfg.Read(func(c *config.Config) {
-		_, exists := c.Clusters["second-context"]
+		_, exists := c.Clusters[id]
 		testza.AssertFalse(t, exists)
 	})
 }
@@ -348,7 +359,7 @@ func TestGetClusterInfo_ConfiguredPrometheus(t *testing.T) {
 		if c.Metrics == nil {
 			c.Metrics = make(map[string]*config.MetricsConfig)
 		}
-		c.Metrics["test-context"] = &config.MetricsConfig{PrometheusURL: "http://prometheus.example.com"}
+		c.Metrics[idOf(t, svc.manager(), "test-context")] = &config.MetricsConfig{PrometheusURL: "http://prometheus.example.com"}
 	}))
 
 	info, err := svc.GetClusterInfo("test-context")

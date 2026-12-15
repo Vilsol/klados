@@ -105,7 +105,11 @@ func (c *ConfigService) SetRealtimeLoading(l config.LoadingConfig) error {
 }
 
 func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
-	return c.config.Snapshot()
+	snap, err := c.config.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return c.appSvc.keyedConfig(snap), nil
 }
 
 func (c *ConfigService) Startup(_ context.Context) error {
@@ -120,7 +124,7 @@ func (c *ConfigService) Shutdown() error {
 }
 
 func (c *ConfigService) GetResolvedPrefs(ctxName string) config.ResolvedPrefs {
-	return c.config.ResolveForCluster(ctxName)
+	return c.config.ResolveForCluster(c.appSvc.stateKey(ctxName))
 }
 
 func (c *ConfigService) SetAccentColor(color string) error {
@@ -164,6 +168,9 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	default:
 		return fmt.Errorf("invalid startup behavior: %q", behavior)
 	}
+	if cluster != "" {
+		cluster = c.appSvc.stateKey(cluster)
+	}
 	return c.config.Update(func(cfg *config.Config) {
 		cfg.StartupBehavior = behavior
 		cfg.StartupCluster = cluster
@@ -190,6 +197,7 @@ func (c *ConfigService) ResetKeybindings() error {
 }
 
 func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
+	ctxName = c.appSvc.stateKey(ctxName)
 	var result *config.ClusterPrefs
 	c.config.Read(func(cfg *config.Config) {
 		if cfg.Clusters != nil {
@@ -200,6 +208,7 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 }
 
 func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
+	ctxName = c.appSvc.stateKey(ctxName)
 	return c.config.Update(func(cfg *config.Config) {
 		if cfg.Clusters == nil {
 			cfg.Clusters = make(map[string]*config.ClusterPrefs)
@@ -209,10 +218,11 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 }
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
-	return c.config.UpdateClusterSettings(ctxName, patch)
+	return c.config.UpdateClusterSettings(c.appSvc.stateKey(ctxName), patch)
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
+	ctxName = c.appSvc.stateKey(ctxName)
 	return c.config.Update(func(cfg *config.Config) {
 		delete(cfg.Clusters, ctxName)
 	})
@@ -252,6 +262,7 @@ func (c *ConfigService) SetVolumeBrowser(vb *config.VolumeBrowserConfig) error {
 }
 
 func (c *ConfigService) SetClusterSavedFilters(ctxName string, gvr string, filters []config.SavedFilter) error {
+	ctxName = c.appSvc.stateKey(ctxName)
 	return c.config.Update(func(cfg *config.Config) {
 		if cfg.Clusters == nil {
 			cfg.Clusters = make(map[string]*config.ClusterPrefs)

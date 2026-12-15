@@ -315,7 +315,7 @@ func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 		return err
 	}
 	legacy := subObject(obj, "legacyContexts")
-	attached := 0
+	attached, removed := 0, 0
 	for _, name := range names {
 		id := ids[name]
 		entry := subObject(legacy, name)
@@ -339,6 +339,7 @@ func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 				setJSON(obj, "lastActiveContext", id)
 				attached++
 			}
+			removed++
 			entry.Delete("lastActive")
 		}
 		if v, ok := entry.Get("activeNamespace"); ok {
@@ -379,6 +380,9 @@ func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
 		obj.Delete("legacyContexts")
 	} else {
 		setJSON(obj, "legacyContexts", legacy)
+	}
+	if attached == 0 && removed == 0 {
+		return nil
 	}
 	out, err := obj.MarshalJSON()
 	if err != nil {

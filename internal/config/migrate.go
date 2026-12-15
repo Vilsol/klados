@@ -256,7 +256,7 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 		return err
 	}
 	legacy := subObject(obj, "legacyContexts")
-	attached := 0
+	attached, removed := 0, 0
 	for _, name := range names {
 		id := ids[name]
 		entry := subObject(legacy, name)
@@ -283,6 +283,7 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 				setJSON(obj, "startupCluster", id)
 				attached++
 			}
+			removed++
 			entry.Delete("startupCluster")
 		}
 		if entry.Len() == 0 {
@@ -295,6 +296,9 @@ func (c *Config) AttachLegacy(ids map[string]string) error {
 		obj.Delete("legacyContexts")
 	} else {
 		setJSON(obj, "legacyContexts", legacy)
+	}
+	if attached == 0 && removed == 0 {
+		return nil
 	}
 	out, err := obj.MarshalJSON()
 	if err != nil {

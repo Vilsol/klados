@@ -170,7 +170,7 @@ func dtoToOverrides(dto *SpawnOverridesDTO) *volumebrowser.SpawnOverrides {
 // ---------------------------------------------------------------------------
 
 func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
-	resolved := s.cfg.ResolveForCluster(req.ContextName)
+	resolved := s.cfg.ResolveForCluster(s.appService.stateKey(req.ContextName))
 
 	innerReq := volumebrowser.SpawnRequest{
 		ContextName: req.ContextName,
@@ -291,7 +291,7 @@ func (s *VolumeBrowserService) TriggerOrphanScan(contextName string) ([]OrphanPo
 // orphan list. For "auto" mode dtos is empty and cleanupApplied is true. For
 // "ignore" mode the scan is skipped entirely and dtos is empty.
 func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO, bool, error) {
-	mode := s.cfg.ResolveForCluster(contextName).VolumeBrowser.OrphanCleanupOnStartup
+	mode := s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).VolumeBrowser.OrphanCleanupOnStartup
 	if mode == "" {
 		mode = "prompt"
 	}

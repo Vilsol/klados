@@ -392,7 +392,7 @@ func (s *PluginService) activeContext() string {
 // Returns immediately; failures are logged and may degrade the plugin.
 func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
 	contextName := s.activeContext()
-	if s.appService.Config().ResolveForCluster(contextName).ReadOnly {
+	if s.appService.Config().ResolveForCluster(s.appService.stateKey(contextName)).ReadOnly {
 		return ErrReadOnly
 	}
 	rt, ok := s.runtime(pluginName)

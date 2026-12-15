@@ -249,17 +249,18 @@ contexts: [{name: kind-ro, context: {cluster: c, user: u}}]
 		KubeContext: cluster.KubeContext{Name: "kind-ro", Status: cluster.StatusConnected},
 	})
 	svc.appService.clusterMgr = mgr
+	id := idOf(t, mgr, "kind-ro")
 
 	readOnly := true
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
-		c.Clusters = map[string]*config.ClusterPrefs{"kind-ro": {ReadOnly: &readOnly}}
+		c.Clusters = map[string]*config.ClusterPrefs{id: {ReadOnly: &readOnly}}
 	}))
 	testza.AssertTrue(t, errors.Is(svc.InvokeCommand("test-plugin", "go"), ErrReadOnly))
 
 	readOnly = false
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
 		c.ReadOnly = true
-		c.Clusters = map[string]*config.ClusterPrefs{"kind-ro": {ReadOnly: &readOnly}}
+		c.Clusters = map[string]*config.ClusterPrefs{id: {ReadOnly: &readOnly}}
 	}))
 	err := svc.InvokeCommand("test-plugin", "go")
 	testza.AssertFalse(t, errors.Is(err, ErrReadOnly), err)

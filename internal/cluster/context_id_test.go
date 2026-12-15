@@ -549,3 +549,37 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 	kc, _ := m.LookupContext(id)
 	testza.AssertEqual(t, moved, kc.UserSourcePath)
 }
+
+// The transitional translation between the id-keyed state files and
+// name-keyed callers, and the load hook that attaches legacy state.
+func TestContextID_StateKeysAndOnLoad(t *testing.T) {
+	dir := t.TempDir()
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	m := newIDManager(t, nil, "", a, b)
+	loads := 0
+	m.OnLoad(func() {
+		_, match := m.ResolveName("shared")
+		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load is in place")
+		loads++
+	})
+	var fromA, fromB ContextID
+	for _, kc := range contextsNamed(m, "shared") {
+		if kc.SourcePath == a {
+			fromA = kc.ID
+		} else {
+			fromB = kc.ID
+		}
+	}
+
+	testza.AssertEqual(t, string(fromA), m.StateKey("shared"))
+	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)))
+	testza.AssertEqual(t, "gone", m.StateKey("gone"))
+	testza.AssertEqual(t, "shared", m.ContextKey(string(fromA)))
+	testza.AssertEqual(t, string(fromB), m.ContextKey(string(fromB)), "its name means the other context")
+	testza.AssertEqual(t, "k0123456789", m.ContextKey("k0123456789"))
+
+	m.ReloadKubeconfigs([]string{b})
+	testza.AssertEqual(t, 1, loads)
+	testza.AssertEqual(t, "shared", m.ContextKey(string(fromB)))
+}
