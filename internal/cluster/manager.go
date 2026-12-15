@@ -733,7 +733,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 		m.mu.Unlock()
 		conn.cancel()
 		if attempt == 3 {
-			conn, err = nil, fmt.Errorf("the kubeconfig of %q kept changing while connecting", contextRef)
+			conn, err = nil, fmt.Errorf("the kubeconfig of %q kept changing while connecting", m.DisplayName(contextRef))
 		} else {
 			conn, err = m.dial(ctx, id)
 		}
@@ -787,6 +787,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		name = entry.name
 		rawCtx = entry.context()
 	}
+	label := m.displayNameLocked(string(id))
 	qps, burst := m.qps, m.burst
 	m.mu.Unlock()
 
@@ -801,7 +802,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	}
 	if err != nil {
 		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("building rest config for %q: %w", name, err)
+		return nil, fmt.Errorf("building rest config for %q: %w", label, err)
 	}
 
 	restCfg.WarningHandler = FilteredWarningHandler
@@ -828,19 +829,19 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	clientset, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating clientset for %q: %w", name, err)
+		return nil, fmt.Errorf("creating clientset for %q: %w", label, err)
 	}
 
 	dynClient, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating dynamic client for %q: %w", name, err)
+		return nil, fmt.Errorf("creating dynamic client for %q: %w", label, err)
 	}
 
 	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
 		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating discovery client for %q: %w", name, err)
+		return nil, fmt.Errorf("creating discovery client for %q: %w", label, err)
 	}
 
 	connCtx, cancel := context.WithCancel(ctx)
@@ -884,7 +885,7 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
 	if !ok {
-		name := m.nameOfLocked(contextRef)
+		name := m.displayNameLocked(contextRef)
 		m.mu.Unlock()
 		return fmt.Errorf("not connected to %q", name)
 	}
@@ -1110,7 +1111,7 @@ func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 		if e := m.byID[id]; e != nil && e.invalid != "" {
 			return nil, e.unusable()
 		}
-		return nil, fmt.Errorf("not connected to %q", m.nameOfLocked(contextRef))
+		return nil, fmt.Errorf("not connected to %q", m.displayNameLocked(contextRef))
 	}
 	return conn, nil
 }
@@ -1163,7 +1164,7 @@ func (m *Manager) ListNamespaces(ctx context.Context, contextName string) ([]str
 
 	nsList, err := conn.Clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("listing namespaces for %q: %w", contextName, err)
+		return nil, fmt.Errorf("listing namespaces for %q: %w", m.DisplayName(contextName), err)
 	}
 
 	names := make([]string, len(nsList.Items))
@@ -1464,17 +1465,35 @@ func (m *Manager) emitTopic(id ContextID, topic string, payload any) {
 	m.emitEvent(fmt.Sprintf(topic, id), payload)
 }
 
-// NameOf is the kubeconfig name of the context with id ref, for messages a
-// user reads; ref itself when no loaded context has it.
+// NameOf is the kubeconfig name of the context with id ref; ref itself when
+// no loaded context has it.
 func (m *Manager) NameOf(ref string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.nameOfLocked(ref)
-}
-
-func (m *Manager) nameOfLocked(ref string) string {
 	if e := m.byID[ContextID(ref)]; e != nil {
 		return e.name
+	}
+	return ref
+}
+
+// DisplayName names the context with id ref in messages a user reads: its
+// KubeContext.DisplayName (the name, plus the file label while another
+// loaded context has the name), or, for a connection whose kubeconfig entry
+// is gone, its name; ref itself when neither knows it.
+func (m *Manager) DisplayName(ref string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.displayNameLocked(ref)
+}
+
+func (m *Manager) displayNameLocked(ref string) string {
+	for _, kc := range m.contexts {
+		if kc.ID == ContextID(ref) {
+			return kc.DisplayName
+		}
+	}
+	if conn := m.connections[ContextID(ref)]; conn != nil && conn.Name != "" {
+		return conn.Name
 	}
 	return ref
 }

@@ -91,7 +91,7 @@ func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name str
 		return provider.QueryInstant(s.ctx, gvr, namespace, name)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().NameOf(clusterCtx))
+	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 }
 
 func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, rangeMinutes int) (*metrics.MetricsResponse, error) {
@@ -188,7 +188,7 @@ func (s *MetricsService) GetListMetrics(clusterCtx, gvr, namespace string) (map[
 		return nil, fmt.Errorf("unsupported GVR for metrics-server sparklines: %s", gvr)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().NameOf(clusterCtx))
+	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 }
 
 func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
@@ -533,7 +533,7 @@ func (s *MetricsService) collectAnnotations(ctx context.Context, clusterCtx stri
 func (s *MetricsService) getPrometheusProvider(clusterCtx string) (*metrics.PrometheusProvider, error) {
 	cap := s.GetCapabilities(clusterCtx)
 	if !cap.HasPrometheus || cap.PrometheusURL == "" {
-		return nil, fmt.Errorf("prometheus not available on %q", s.appService.ClusterManager().NameOf(clusterCtx))
+		return nil, fmt.Errorf("prometheus not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
 
 	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
@@ -550,7 +550,7 @@ func (s *MetricsService) getMetricsServerProvider(clusterCtx string) (*metrics.M
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
 	if !conn.MetricsCapability.HasMetricsServer {
-		return nil, fmt.Errorf("metrics-server not available on %q", s.appService.ClusterManager().NameOf(clusterCtx))
+		return nil, fmt.Errorf("metrics-server not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
 	mc, err := metricsClientset.NewForConfig(conn.Config)
 	if err != nil {

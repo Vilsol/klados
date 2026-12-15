@@ -304,7 +304,7 @@ func (s *HelmService) requireAccess(ctx context.Context, contextName, namespace,
 		return fmt.Errorf("rbac check failed: %w", err)
 	}
 	if !allowed {
-		return fmt.Errorf("denied: %s %s/%s in %s/%s", verb, group, resource, s.cluster.NameOf(contextName), namespace)
+		return fmt.Errorf("denied: %s %s/%s in %s/%s", verb, group, resource, s.cluster.DisplayName(contextName), namespace)
 	}
 	return nil
 }

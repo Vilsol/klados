@@ -502,7 +502,8 @@ func TestContextID_EventsUnderID(t *testing.T) {
 	testza.AssertEqual(t, []string{string(fromA), string(fromB)}, hooked, "hooks receive ids")
 }
 
-// Errors a user reads name the context by its kubeconfig name, not its id.
+// Errors a user reads name the context by its display name, which tells two
+// contexts of one name apart; plugin payloads get the kubeconfig name.
 func TestContextID_NamesInMessages(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
@@ -522,9 +523,18 @@ func TestContextID_NamesInMessages(t *testing.T) {
 
 	testza.AssertEqual(t, "shared", m.NameOf(string(fromB)))
 	testza.AssertEqual(t, "gone", m.NameOf("gone"))
+	testza.AssertEqual(t, "shared · b.yaml", m.DisplayName(string(fromB)))
+	testza.AssertEqual(t, "gone", m.DisplayName("gone"))
 	_, err := m.GetConnection(string(fromB))
+	testza.AssertEqual(t, `not connected to "shared · b.yaml"`, err.Error())
+	testza.AssertEqual(t, `not connected to "shared · a.yaml"`, m.Activate(context.Background(), string(fromA)).Error())
+	_, err = m.ListNamespaces(context.Background(), string(fromA))
+	testza.AssertEqual(t, `not connected to "shared · a.yaml"`, err.Error())
+
+	// A unique name is shown as it is.
+	m.ReloadKubeconfigs([]string{a})
+	_, err = m.GetConnection(string(fromA))
 	testza.AssertEqual(t, `not connected to "shared"`, err.Error())
-	testza.AssertEqual(t, `not connected to "shared"`, m.Activate(context.Background(), string(fromA)).Error())
 }
 
 func TestLooksLikeID(t *testing.T) {

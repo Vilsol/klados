@@ -927,11 +927,18 @@ they call take ids. Changed for ids:
   the volume browser's `ManagedPodDTO.contextName` and
   `OrphanPodDTO.contextName`, drain sessions. The frontend uses none of them
   to find a context (it keys by the name it sent).
-- Messages a user reads name the context by its kubeconfig name, not its id
-  (`Manager.NameOf`): `not connected to "prod"` (Manager `GetConnection`,
-  `Activate`), `GetClusterHealth`, the metrics "not available" errors, Helm's
-  RBAC denial. Two contexts of one name read the same; task 6 may want
-  `displayName`.
+- Messages a user reads name the context by its display name
+  (`Manager.DisplayName`, the `KubeContext.displayName`: the name, plus the
+  file label while another listed context has the name), never its id:
+  `not connected to "prod · work.yaml"` (Manager `GetConnection`,
+  `Activate`, `ListNamespaces`), the dial errors and "kept changing while
+  connecting", `GetClusterHealth`, the metrics "not available" errors,
+  Helm's RBAC denial. A context with a
+  unique name reads `"prod"` as before. Plugin payloads keep the
+  kubeconfig name (`Manager.NameOf`). Tests:
+  `TestContextID_NamesInMessages`,
+  `TestErrors_NameTheContextByItsDisplayName`,
+  `TestContextRefs_StreamsAndHelmByIDNotName`.
 
 **Port-forwards (task 5).** Keyed by id: hooks, the boundary and the
 supervisors all pass ids, and `ForwardSpec.ContextName` is the id. Saved
@@ -1021,9 +1028,9 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   port-forward store, saved filters, settings pages). `serverMessage`
   (`frontend/src/lib/utils/errors.ts`) turns the boundary's `context "<id>"
   is not loaded` into "This cluster is no longer in your kubeconfig files",
-  so no toast shows an id. Other backend messages still name a context by
-  its kubeconfig name (`Manager.NameOf`), so two contexts of one name read
-  the same there.
+  so no toast shows an id. Other backend messages name a context by its
+  display name (`Manager.DisplayName`), so two contexts of one name read
+  apart there too.
 - **Settings pages** remount per context (`{#key}` in `SettingsPage.svelte`):
   moving from one context's settings to another's used to keep the first's
   loaded fields on screen.

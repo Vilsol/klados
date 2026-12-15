@@ -232,7 +232,7 @@ func TestContextRefs_ResourcesByIDNotName(t *testing.T) {
 // Logs, exec, log downloads and Helm reach the context whose id they carry:
 // only the second file's prod is connected, so a call by the first's id
 // finds it not connected, one by the second's does not, and one by name is
-// NotFound.
+// NotFound. Errors name the context by its display name.
 func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
@@ -245,7 +245,7 @@ func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	_, _ = p.c.log.StopLogStream(ctx, &kladosv1.StopLogStreamRequest{StreamId: logs.GetStreamId()})
 	_, err = p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: p.first, Namespace: ns, PodName: pod})
 	testza.AssertNotNil(t, err)
-	testza.AssertContains(t, err.Error(), `not connected to "prod"`)
+	testza.AssertContains(t, err.Error(), `not connected to "prod · a.yaml"`)
 	_, err = p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: "prod", Namespace: ns, PodName: pod})
 	assertNotFound(t, err, "prod")
 
@@ -261,7 +261,7 @@ func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	testza.AssertTrue(t, err == nil || !strings.Contains(err.Error(), "not connected"), "by id it reaches the connected cluster: %v", err)
 	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: p.first, Namespace: ns, ReleaseName: "r"})
 	testza.AssertNotNil(t, err)
-	testza.AssertContains(t, err.Error(), `not connected to "prod"`)
+	testza.AssertContains(t, err.Error(), `not connected to "prod · a.yaml"`)
 	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "prod", Namespace: ns, ReleaseName: "r"})
 	assertNotFound(t, err, "prod")
 
@@ -274,7 +274,7 @@ func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	}
 	code, body := download(p.first)
 	testza.AssertEqual(t, http.StatusBadGateway, code)
-	testza.AssertContains(t, body, `not connected to "prod"`)
+	testza.AssertContains(t, body, `not connected to "prod · a.yaml"`)
 	code, body = download(p.second)
 	testza.AssertFalse(t, strings.Contains(body, "not connected"), "by id the download reaches the connected cluster: %d %s", code, body)
 	for _, ref := range []string{"prod", "nope"} {

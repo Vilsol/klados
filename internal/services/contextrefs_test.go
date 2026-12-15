@@ -66,3 +66,14 @@ func TestContextID_AndStateContextID(t *testing.T) {
 		testza.AssertFalse(t, ok, ref)
 	}
 }
+
+// Errors a user reads name a context by its display name: two contexts of
+// one name read apart.
+func TestErrors_NameTheContextByItsDisplayName(t *testing.T) {
+	app, _, first, second := twoProdApp(t)
+	_, err := app.GetClusterHealth(app.ctx, first)
+	testza.AssertEqual(t, `not connected to "prod · a.yaml"`, err.Error())
+	metricsSvc := &MetricsService{appService: app, ctx: app.ctx}
+	_, err = metricsSvc.GetResourceMetrics(second, "core.v1.pods", "ns", "p", 0)
+	testza.AssertEqual(t, `no metrics source available for "prod · b.yaml"`, err.Error())
+}

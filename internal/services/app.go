@@ -292,7 +292,7 @@ func (a *AppService) SetLastActiveContext(name string) error {
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {
 	conn, err := a.clusterMgr.GetConnection(connCtx)
 	if err != nil {
-		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", a.clusterMgr.NameOf(connCtx))
+		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", a.clusterMgr.DisplayName(connCtx))
 	}
 	return cluster.CheckHealth(ctx, conn), nil
 }
