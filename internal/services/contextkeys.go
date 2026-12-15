@@ -241,12 +241,14 @@ func (a *AppService) heldNames() []string {
 // migrateContextState moves the state of files from before context ids from
 // names to ids, after the first kubeconfig load. A name meant the first
 // context of that name in load order, so it moves to that context, unless a
-// listed file that did not load, or loaded empty, comes before it
-// (Manager.Blockers): that file may define the name, and may be the context
-// the name meant. Such a name is held: its state stays under the name, in
-// effect for the context the name resolves to, as before ids, until nothing
-// blocks it (settleContextState). A name no loaded context has stays as
-// legacy state.
+// listed file that did not load, or loaded empty mid-rewrite, comes before
+// it (Manager.Blockers): that file may define the name, and may be the
+// context the name meant. Such a name is held: its state stays under the
+// name, in effect for the context the name resolves to, as before ids,
+// until nothing blocks it (settleContextState). A name no loaded context has
+// stays as legacy state. config.json migrates first and lists the held
+// names in the same write; session.json migrates only once config.json has
+// durably recorded them, so the session never runs ahead of the list.
 func (a *AppService) migrateContextState() {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
 	ids := map[string]string{}
@@ -271,52 +273,91 @@ func (a *AppService) migrateContextState() {
 	if len(held) > 0 {
 		slox.Warn(a.ctx, "kubeconfig files that did not load come before these contexts: their settings stay keyed by name until those files load or are no longer listed", "contexts", held)
 	}
-	if err := cfg.MigrateContextKeys(ids, held); err != nil {
-		slox.Error(a.ctx, "config: moving settings to context ids failed; using them in memory, the file is unchanged", "error", err)
+	cfgErr := cfg.MigrateContextKeys(ids, held)
+	if cfgErr != nil {
+		slox.Error(a.ctx, "config: moving settings to context ids failed; using them in memory, the file is unchanged", "error", cfgErr)
 	}
-	if err := sess.MigrateContextKeys(ids, held); err != nil {
-		slox.Error(a.ctx, "session: moving state to context ids failed; using it in memory, the file is unchanged", "error", err)
+	if cfgErr == nil {
+		// config.json may have migrated in an earlier start that stopped
+		// before the session did: the session's held names join its list.
+		cfgErr = cfg.HoldNames(held)
 	}
-	if err := cfg.HoldNames(held); err != nil {
-		slox.Error(a.ctx, "config: recording held context names failed", "error", err)
+	if cfgErr == nil && cfg.Writable() {
+		if err := sess.MigrateContextKeys(ids, held); err != nil {
+			slox.Error(a.ctx, "session: moving state to context ids failed; using it in memory, the file is unchanged", "error", err)
+		}
+	} else if len(sess.PendingContextKeys()) > 0 {
+		slox.Warn(a.ctx, "session: not moved to context ids before config.json records it; it migrates at a later start")
 	}
 	a.refreshHeld()
 	a.settleContextState(true)
 }
 
-// settleContextState runs after every kubeconfig load. A held name that
+// isStateKey reports whether key is a context id state can be stored under:
+// a loaded or remembered context's, or the in-cluster context's.
+func (a *AppService) isStateKey(key string) bool {
+	if key == cluster.InClusterContextName || a.clusterMgr.Remembers(cluster.ContextID(key)) {
+		return true
+	}
+	id, ok := a.clusterMgr.Resolve(key)
+	return ok && string(id) == key
+}
+
+// settleContextState runs after every kubeconfig load. First it reconciles:
+// state stored in a migrated file under a key that is neither a context id
+// nor a held name (left by an interrupted start, a file restored from a
+// backup or an older copy, a write that failed) becomes held, so that it is
+// never ignored; then the normal rule applies to it. A held name that
 // nothing blocks any more moves by the migration's rule (to the first
-// context of the name in load order; none: legacy state). Then legacy state
-// attaches by decision 4: only to the one loaded context of its name, and
-// only while no listed file that did not load comes before it. Tabs only at
-// startup: a running frontend saves its own tabs.
+// context of the name in load order; none: legacy state), config.json first
+// and session.json only after it. Then legacy state attaches by decision 4:
+// only to the one loaded context of its name, and only while no listed file
+// that did not load comes before it. Tabs only at startup: a running
+// frontend saves its own tabs.
 func (a *AppService) settleContextState(withTabs bool) {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
-	release := map[string]string{}
-	var toLegacy []string
-	for _, name := range a.heldNames() {
-		if len(mgr.Blockers(name)) > 0 {
-			continue
-		}
-		if id, match := mgr.ResolveName(name); match != cluster.NameUnknown {
-			release[name] = string(id)
-		} else {
-			toLegacy = append(toLegacy, name)
-		}
-	}
-	if len(release) > 0 || len(toLegacy) > 0 {
-		// Both files move and the held set changes with no state write in
-		// between: a write keyed by the name before, or by the id after.
-		mgr.ChangeHeldState(func() {
-			if err := sess.ReleaseHeld(release, toLegacy); err != nil {
-				slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
+	mgr.ChangeHeldState(func() {
+		var strays []string
+		for _, k := range slices.Concat(cfg.ContextKeys(), sess.ContextKeys()) {
+			if !a.isHeld(k) && !a.isStateKey(k) && !slices.Contains(strays, k) {
+				strays = append(strays, k)
 			}
-			if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
-				slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
+		}
+		if len(strays) > 0 {
+			slox.Warn(a.ctx, "context state stored under names no list holds: holding it until its context is known", "contexts", strays)
+			if err := cfg.HoldNames(strays); err != nil {
+				slox.Warn(a.ctx, "config: recording held context names failed", "error", err)
 			}
 			a.refreshHeld()
-		})
-	}
+		}
+
+		release := map[string]string{}
+		var toLegacy []string
+		for _, name := range a.heldNames() {
+			if len(mgr.Blockers(name)) > 0 {
+				continue
+			}
+			if id, match := mgr.ResolveName(name); match != cluster.NameUnknown {
+				release[name] = string(id)
+			} else {
+				toLegacy = append(toLegacy, name)
+			}
+		}
+		if len(release) == 0 && len(toLegacy) == 0 {
+			return
+		}
+		// Both files move and the held set changes with no state write in
+		// between: a write keyed by the name before, or by the id after.
+		if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
+			slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
+		} else if err := sess.ReleaseHeld(release, toLegacy); err != nil {
+			slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
+		}
+		if a.afterRelease != nil {
+			a.afterRelease()
+		}
+		a.refreshHeld()
+	})
 
 	names := map[string]bool{}
 	for _, n := range slices.Concat(cfg.LegacyNames(), sess.LegacyNames()) {

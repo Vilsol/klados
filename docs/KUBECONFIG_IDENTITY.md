@@ -503,11 +503,30 @@ defines).
   both files, unmoved and uncopied (`clusters`, `metrics`, `portForwards`,
   `startupCluster`; `connectedClusters`, `lastActiveContext`,
   `activeNamespaces`, tab contexts). Held-ness is one fact: `config.json`
-  lists every held name in `heldContextNames` (`config.HoldNames`, at the
-  migration, for the names either file stores state under), the services
-  keep it as the lock-free set `StateKey` consults, and both files release
-  by it (review R1: a list per file let a write land in a file that never
-  listed the name, and stay there).
+  lists every held name in `heldContextNames`, written in the config
+  migration's own atomic write (for the names either file stores state
+  under; review F1), the services keep it as the lock-free set `StateKey`
+  consults, and both files release by it (review R1: a list per file let a
+  write land in a file that never listed the name, and stay there).
+- Self-healing (review F1, F2): on every load, before anything else, state a
+  migrated file keeps under a key that is neither a context id (loaded or
+  remembered) nor a held name (`config.ContextKeys`, `session.ContextKeys`:
+  the per-context maps, `connectedClusters`, `lastActiveContext`; not the
+  free-text startup cluster or the frontend's tabs) is added to the held
+  list, and the normal rule then holds or releases it. An interrupted first
+  start, a failed write, or a `config.json` restored from `.bak` or replaced
+  by an older copy can leave such state; it is never ignored, so the guards
+  and the settings page always read the same entry.
+- The session never runs ahead of the list: `session.json` migrates only
+  once `config.json` has durably recorded the migration (`Config.Writable`;
+  else it stays at version 0 and migrates at a later start), and a release
+  writes `config.json` first and `session.json` only after; a config release
+  that cannot be saved changes nothing, in memory either. A crash between
+  writes therefore leaves either nothing done or the config ahead, which the
+  next start completes. Tested by cutting the first start and a release
+  before each of their writes (`statefile.SetBeforeWrite`,
+  `TestCrash_EveryWriteOfTheFirstStartAndARelease`) and with a config
+  directory that cannot be written (`TestF2_*`).
 - In effect by name: `Manager.StateKey` (given the held set through
   `Manager.SetHeldNames`, a lock-free set the services keep) returns the
   name, not the id, for the context the name resolves to, however it is
@@ -559,14 +578,32 @@ defines).
   very first start (above). `config.json.bak` and `session.json.bak` hold
   the state as it was.
 - Checked by a model: `internal/services/contextstate_model_test.go` drives
-  the real services through seeded random sequences (files appearing,
-  disappearing, emptied, broken, reordered, gaining and losing names;
-  restarts; writes by name and by id; removal in the app; older-build runs
-  that write by name) and compares, after every step, the stored state, the
-  legacy state, the held list and the startup cluster with a reference, and
-  each held name's effective state with what the old build showed for the
-  name; ids stay unique and stable. 300 sequences in every test run,
-  `-model.runs=N` for more; failing seeds stay as regression cases.
+  the real services through seeded random sequences: kubeconfig files in
+  added paths and in `$KUBECONFIG` appearing, disappearing, emptied,
+  broken, reordered, moved (re-homed) and gaining or losing names;
+  restarts; a restart after one state file lost a step's writes; writes by
+  name and by id (read-only, Prometheus URL, forward, namespace, startup
+  cluster); removal in the app; older-build runs that write by name. Its
+  oracle is the old name-keyed build (maps by name, first in load order
+  wins): after every step, what a name-keyed client observes for each
+  name's visible context (`GetConfig` and `GetSession` rekeyed, and the
+  effective read-only, Prometheus URL, forward and namespace the backend
+  acts on) must equal the old build's, except under one of the deliberate
+  differences the test lists (state follows its context; conservative
+  legacy attachment; an older build's edit yielding to the id's entry; an
+  older build not seeing state by id; a config.json older than
+  session.json), each recorded where it starts. It also checks the stored
+  state exactly against a reference of the design (no key outside ids, held
+  names and legacy state), ids against their derivation (re-homing and
+  lengthening included), the failed sources against its own empty-file
+  rule, the settings page against the guards, and the issues report
+  against the held names. 300 sequences in every test run (about 80 s),
+  `-model.runs=N` for more (2000 pass); failing seeds stay as regression
+  cases. It does not generate tabs, `connectedClusters` and
+  `lastActiveContext`, `~/.kube/config` and the in-cluster context,
+  imports, symlinks and a file listed twice, a newer `schemaVersion`, an
+  unwritable config.json (unit tests), or writes racing a reload
+  (`TestHold_WriteDuringTheReleaseWaits`).
 
 **Legacy attachment** (decision 4), at startup after the migration and after
 every later load: a legacy name attaches only while `ResolveName` says
@@ -663,8 +700,14 @@ entries. Upgrading again migrates that file again: id keys stay, names the
 older build wrote move to their ids unless the id has an entry (then they
 become legacy), and its backup goes to `.bak.2`; legacy state from the first
 upgrade is lost unless restored from `.bak`, and ids are derived again from
-paths (the same unless an id had been lengthened or re-homed). To go back for
-good, copy `config.json.bak` and `session.json.bak` over the files.
+paths (the same unless an id had been lengthened or re-homed). The model
+check found what that means for a re-homed context: the old build drops the
+id memory, so after the next upgrade the context gets the id its current
+path derives, and a context now at its old path gets its old id, and with
+it its state (one cluster's state can land on another after a downgrade, a
+re-homing and an upgrade). Owner's call whether to keep the id memory in a
+file older builds do not rewrite. To go back for good, copy
+`config.json.bak` and `session.json.bak` over the files.
 
 **Edits made in the old build after a downgrade.** The old build shows a
 context's settings as missing, so a user who sets them again there writes

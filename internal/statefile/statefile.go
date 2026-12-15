@@ -10,12 +10,30 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
+
+// beforeWrite, when set, runs before every Write (SetBeforeWrite).
+var beforeWrite atomic.Pointer[func(path string)]
+
+// SetBeforeWrite makes every Write call fn first, with the path it is about
+// to replace; nil removes it. For tests that cut a run short between two
+// writes, as a crash would.
+func SetBeforeWrite(fn func(path string)) {
+	if fn == nil {
+		beforeWrite.Store(nil)
+		return
+	}
+	beforeWrite.Store(&fn)
+}
 
 // Write replaces path with data via a synced temp file and a rename, so
 // readers see either the old or the new content, never a partial file.
 func Write(path string, data []byte, perm os.FileMode) error {
+	if fn := beforeWrite.Load(); fn != nil {
+		(*fn)(path)
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err

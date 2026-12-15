@@ -175,6 +175,28 @@ func (s *Session) ReleaseHeld(ids map[string]string, legacy []string) error {
 	return err
 }
 
+// ContextKeys lists the context keys of a file at CurrentSchemaVersion:
+// activeNamespaces, connectedClusters and lastActiveContext (not tabs: the
+// frontend's, which may name a gone context).
+func (s *Session) ContextKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.SchemaVersion != CurrentSchemaVersion {
+		return nil
+	}
+	keys := map[string]bool{}
+	for k := range s.ActiveNamespaces {
+		keys[k] = true
+	}
+	for _, k := range s.ConnectedClusters {
+		keys[k] = true
+	}
+	if s.LastActiveContext != "" {
+		keys[s.LastActiveContext] = true
+	}
+	return slices.Sorted(maps.Keys(keys))
+}
+
 // ForgetHeld deletes the state of held names, as removing their file
 // deleted a name's state before context ids. Tabs are the frontend's.
 func (s *Session) ForgetHeld(names []string) {

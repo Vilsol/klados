@@ -140,8 +140,9 @@ func (c *Config) PendingContextKeys() []string {
 
 // MigrateContextKeys moves the per-context state of a file from before
 // context ids from names to ids: a key in ids moves to ids[key]; a name in
-// held stays under the name (HoldNames records it, ReleaseHeld moves it
-// later); any other key is kept in LegacyContexts under its name. An entry
+// held stays under the name and is listed in HeldContextNames in the same
+// write (ReleaseHeld moves it later); any other key is kept in
+// LegacyContexts under its name. An entry
 // already under the id stays, and the name's entry becomes legacy. A
 // migrated or newer file is left alone. The keys move in the JSON, so
 // nothing the struct does not declare is lost; the file is backed up first
@@ -158,6 +159,9 @@ func (c *Config) MigrateContextKeys(ids map[string]string, held []string) error 
 		return err
 	}
 	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return slices.Contains(held, k) }, false)
+	if len(held) > 0 {
+		setJSON(obj, "heldContextNames", slices.Sorted(slices.Values(held)))
+	}
 	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
 	err = c.writeObjectLocked(obj)
 	slox.Info(context.Background(), "config migrated to context ids", "path", c.path, "moved", moved, "legacy", kept, "held", len(held), "saved", err == nil)
@@ -170,6 +174,36 @@ func (c *Config) HeldNames() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.HeldContextNames)
+}
+
+// Writable reports whether this version can keep what it records in the
+// file: it is at CurrentSchemaVersion and nothing blocks its writes.
+func (c *Config) Writable() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.SchemaVersion == CurrentSchemaVersion && c.writeBlocked == nil
+}
+
+// ContextKeys lists the keys of the per-context maps of a file at
+// CurrentSchemaVersion (not startupCluster: free text the settings page
+// stores as typed).
+func (c *Config) ContextKeys() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SchemaVersion != CurrentSchemaVersion {
+		return nil
+	}
+	keys := map[string]bool{}
+	for k := range c.Clusters {
+		keys[k] = true
+	}
+	for k := range c.Metrics {
+		keys[k] = true
+	}
+	for k := range c.PortForwards {
+		keys[k] = true
+	}
+	return slices.Sorted(maps.Keys(keys))
 }
 
 // HoldNames adds names to HeldContextNames.
@@ -202,7 +236,8 @@ func (c *Config) HoldNames(names []string) error {
 // legacy becomes legacy state; either leaves HeldContextNames. The held
 // entry was in effect during the hold, so it wins: an entry the id has
 // meanwhile goes to legacy state under the name instead. Other names stay
-// held.
+// held. When the file cannot be written nothing changes, in memory either:
+// session.json releases only after config.json has (settleContextState).
 func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -222,7 +257,11 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	if len(release) == 0 {
 		return nil
 	}
-	obj, err := c.objectLocked()
+	prev, err := c.currentLocked()
+	if err != nil {
+		return err
+	}
+	obj, err := statefile.ParseObject(prev)
 	if err != nil {
 		return err
 	}
@@ -233,9 +272,13 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	} else {
 		setJSON(obj, "heldContextNames", remaining)
 	}
-	err = c.writeObjectLocked(obj)
-	slox.Info(context.Background(), "config: held context state moved", "path", c.path, "contexts", slices.Sorted(maps.Keys(release)), "moved", moved, "legacy", kept, "saved", err == nil)
-	return err
+	if err = c.writeObjectLocked(obj); err != nil {
+		_ = c.replaceLocked(prev)
+		slox.Warn(context.Background(), "config: held context state not moved: the file cannot be written", "path", c.path, "error", err)
+		return err
+	}
+	slox.Info(context.Background(), "config: held context state moved", "path", c.path, "contexts", slices.Sorted(maps.Keys(release)), "moved", moved, "legacy", kept)
+	return nil
 }
 
 // ForgetHeld deletes the state of held names and drops them from

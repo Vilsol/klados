@@ -37,6 +37,8 @@ type Session struct {
 	path     string
 	debounce *time.Timer
 	closed   bool
+	// debounced, when set (tests), runs after each debounced save.
+	debounced func()
 	// raw is the file as last read or written; saves keep what it has that
 	// this version does not declare (statefile.KeepUnknown).
 	raw []byte
@@ -216,4 +218,7 @@ func (s *Session) debouncedSave() {
 	}
 	slox.Debug(context.Background(), "session debounced save triggered")
 	_ = s.saveLocked()
+	if s.debounced != nil {
+		s.debounced()
+	}
 }
