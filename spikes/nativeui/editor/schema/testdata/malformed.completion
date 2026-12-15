@@ -1,0 +1,6 @@
+3 metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer labels:map[string]string managedFields:[]ManagedFieldsEntry namespace:string ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+6 spec:
+  keys: activeDeadlineSeconds:integer affinity:Affinity automountServiceAccountToken dnsConfig:PodDNSConfig dnsPolicy:string enableServiceLinks ephemeralContainers:[]EphemeralContainer hostAliases:[]HostAlias hostIPC hostNetwork hostPID hostUsers hostname:string imagePullSecrets:[]LocalObjectReference initContainers:[]Container nodeName:string nodeSelector:map[string]string os:PodOS overhead:map[string]Quantity preemptionPolicy:string priority:integer priorityClassName:string readinessGates:[]PodReadinessGate resourceClaims:[]PodResourceClaim restartPolicy:string runtimeClassName:string schedulerName:string schedulingGates:[]PodSchedulingGate securityContext:PodSecurityContext serviceAccount:string serviceAccountName:string setHostnameAsFQDN shareProcessNamespace subdomain:string terminationGracePeriodSeconds:integer tolerations:[]Toleration topologySpreadConstraints:[]TopologySpreadConstraint volumes:[]Volume
+7   containers:
+  keys: 

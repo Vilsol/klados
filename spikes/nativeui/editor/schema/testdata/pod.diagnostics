@@ -1,0 +1,2 @@
+13:12-15 error spec.containers[0].stdin: expected boolean, got string
+14:10-12 error spec.containers[0].tty: expected boolean, got string

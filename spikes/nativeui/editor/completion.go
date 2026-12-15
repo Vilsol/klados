@@ -66,7 +66,7 @@ func (p *Popup) Refilter(s *Session) bool {
 		return false
 	}
 	low := strings.ToLower(strings.Trim(prefix, `"'`))
-	var starts, contains []Completion
+	var starts, contains, subseq []Completion
 	for _, c := range p.List.Items {
 		l := strings.ToLower(c.Label)
 		switch {
@@ -74,6 +74,8 @@ func (p *Popup) Refilter(s *Session) bool {
 			starts = append(starts, c)
 		case low != "" && strings.Contains(l, low):
 			contains = append(contains, c)
+		case low != "" && subsequence(l, low):
+			subseq = append(subseq, c)
 		}
 	}
 	// Required fields first, then alphabetical, prefix matches before
@@ -89,7 +91,8 @@ func (p *Popup) Refilter(s *Session) bool {
 	}
 	slices.SortStableFunc(starts, order)
 	slices.SortStableFunc(contains, order)
-	p.Filtered = append(starts, contains...)
+	slices.SortStableFunc(subseq, order)
+	p.Filtered = append(append(starts, contains...), subseq...)
 	if len(p.Filtered) == 0 {
 		return false
 	}
@@ -98,6 +101,19 @@ func (p *Popup) Refilter(s *Session) bool {
 	}
 	p.Selected = min(p.Selected, len(p.Filtered)-1)
 	return true
+}
+
+// subsequence reports whether the letters of sub appear in s in order
+// ("rpol" in "restartpolicy"), the fuzzy match the current editor's
+// completion has.
+func subsequence(s, sub string) bool {
+	i := 0
+	for j := 0; j < len(s) && i < len(sub); j++ {
+		if s[j] == sub[i] {
+			i++
+		}
+	}
+	return i == len(sub)
 }
 
 // Move changes the selection by delta (arrows, page keys), clamped, and

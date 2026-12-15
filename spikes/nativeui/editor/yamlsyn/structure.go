@@ -193,52 +193,63 @@ func (h *Highlighter) At(off int) Position {
 	line, col := h.r.Pos(off)
 	start := h.r.LineStart(line)
 	s := h.r.Line(line)
-	before := s[:col]
 	st, _ := h.StateAt(line)
-	toks, _ := Lex(s, st, nil)
-	for _, t := range toks {
-		if t.Start < col && col <= t.End && (t.Kind == Comment || t.Kind == BlockText || (t.Kind == String && col < t.End)) {
-			return Position{InScalar: true}
-		}
-	}
-	if st.mode() == modeBlock && toksStartBlock(toks) {
+	if !structural(st, s) {
 		return Position{InScalar: true}
 	}
-	// The partial word before the cursor.
-	p := col
-	for p > 0 && !strings.ContainsRune(" \t:-[{,\"'", rune(before[p-1])) {
-		p--
+	toks, _ := Lex(s, st, nil)
+	// The token the cursor is in or at the end of.
+	cur := -1
+	for i, t := range toks {
+		if t.Start < col && col <= t.End {
+			cur = i
+		}
 	}
-	if p > 0 && (before[p-1] == '"' || before[p-1] == '\'') {
-		p--
+	prefixStart := col
+	if cur >= 0 {
+		switch t := toks[cur]; t.Kind {
+		case Comment, BlockText, Directive, DocMarker, Anchor, Alias, Tag:
+			return Position{InScalar: true}
+		case String:
+			if col < t.End {
+				return Position{InScalar: true}
+			}
+			prefixStart = t.Start
+		case Punct:
+			// Right after "-", "[", ":" and the like: nothing typed yet.
+		default:
+			prefixStart = t.Start
+		}
 	}
-	pos := Position{Prefix: before[p:], PrefixStart: start + p}
-	// Value position: "key: |" before the prefix on this line.
-	rest := strings.TrimRight(before[:p], " \t")
-	if strings.HasSuffix(rest, ":") {
-		var key *Token
-		for i, t := range toks {
-			if t.Kind == Key && t.End <= len(rest) {
-				key = &toks[i]
+	pos := Position{Prefix: s[prefixStart:col], PrefixStart: start + prefixStart}
+	// The token before the prefix decides: ":" means a value.
+	prev := -1
+	for i, t := range toks {
+		if t.End <= prefixStart {
+			prev = i
+		}
+	}
+	if prev >= 0 && toks[prev].Kind == Punct && s[toks[prev].Start:toks[prev].End] == ":" {
+		for k := prev - 1; k >= 0; k-- {
+			if toks[k].Kind == Key {
+				pos.Path = append(h.lineAncestors(line, toks[k].Start), PathElem{Key: unquote(s[toks[k].Start:toks[k].End])})
+				pos.Value = true
+				return pos
 			}
 		}
-		if key != nil {
-			pos.Path = append(h.lineAncestors(line, key.Start), PathElem{Key: unquote(s[key.Start:key.End])})
-			pos.Value = true
-			return pos
-		}
+		return Position{InScalar: true}
 	}
-	// Key position: the column is where the prefix starts, after any
-	// "- " items on this line.
-	pos.Col = p
-	pos.Path = h.lineAncestors(line, p)
+	if prev >= 0 && !(toks[prev].Kind == Punct && (s[toks[prev].Start:toks[prev].End] == "-" || s[toks[prev].Start:toks[prev].End] == "?")) {
+		return Position{InScalar: true} // after a value or inside a flow collection
+	}
+	// Key position: keys of the mapping at the prefix's column.
+	pos.Col = prefixStart
+	pos.Path = h.lineAncestors(line, prefixStart)
 	es, _ := h.entries(line, s, nil)
-	opened := len(es) > 0 && es[0].item && es[0].col < p
-	pos.Siblings = h.siblings(line, p, opened)
+	opened := len(es) > 0 && es[0].item && es[0].col < prefixStart
+	pos.Siblings = h.siblings(line, prefixStart, opened)
 	return pos
 }
-
-func toksStartBlock(toks []Token) bool { return len(toks) > 0 && toks[0].Kind == BlockText }
 
 // lineAncestors is Ancestors plus the "- " items on the line itself left
 // of col (a key typed after "- " belongs to the item's mapping).

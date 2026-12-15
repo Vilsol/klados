@@ -1,6 +1,9 @@
 package editor
 
 import (
+	"sync"
+	"time"
+
 	"github.com/Vilsol/klados/spikes/nativeui/editor/text"
 	"github.com/Vilsol/klados/spikes/nativeui/editor/yamlsyn"
 )
@@ -37,6 +40,73 @@ type Session struct {
 	// Diags are sorted by From; edits shift them until the next
 	// validation replaces them.
 	Diags []Diagnostic
+	// LintErr is the linter's error for the current text (too large).
+	LintErr error
+	// LintTime is how long the last lint took.
+	LintTime time.Duration
+
+	linter  Linter
+	lintMu  sync.Mutex
+	lintGen uint64
+	lintRes *lintResult
+}
+
+// Linter checks a snapshot of the text; it runs on a goroutine, never on
+// the UI thread.
+type Linter func(text string) ([]Diagnostic, error)
+
+type lintResult struct {
+	gen, version uint64
+	diags        []Diagnostic
+	err          error
+	took         time.Duration
+}
+
+// SetLinter installs (or with nil removes) the linter.
+func (s *Session) SetLinter(l Linter) {
+	s.linter = l
+	s.Diags, s.LintErr = nil, nil
+}
+
+// Lint starts checking the current text in the background; notify runs
+// (on the worker) when the result is ready for PollLint. A newer Lint
+// supersedes an unfinished one.
+func (s *Session) Lint(notify func()) {
+	if s.linter == nil {
+		return
+	}
+	s.lintMu.Lock()
+	s.lintGen++
+	gen := s.lintGen
+	s.lintMu.Unlock()
+	r, version, l := s.Doc.Text(), s.Doc.TextVersion(), s.linter
+	go func() {
+		start := time.Now()
+		ds, err := l(r.String())
+		res := &lintResult{gen: gen, version: version, diags: ds, err: err, took: time.Since(start)}
+		s.lintMu.Lock()
+		if gen == s.lintGen {
+			s.lintRes = res
+		}
+		s.lintMu.Unlock()
+		if notify != nil {
+			notify()
+		}
+	}()
+}
+
+// PollLint applies a finished result when it is for the current text;
+// it reports whether the diagnostics changed.
+func (s *Session) PollLint() bool {
+	s.lintMu.Lock()
+	res := s.lintRes
+	s.lintRes = nil
+	s.lintMu.Unlock()
+	if res == nil || res.version != s.Doc.TextVersion() {
+		return false
+	}
+	s.Diags, s.LintErr, s.LintTime = res.diags, res.err, res.took
+	return true
 }
 
 // NewSession opens text in a new session.
