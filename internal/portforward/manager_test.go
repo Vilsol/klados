@@ -490,3 +490,33 @@ func TestPublish_TopicsUnderID(t *testing.T) {
 	}
 	testza.AssertEqual(t, "kprod", got["portforward:kprod:f1"].(ForwardSpec).ContextName)
 }
+
+// Stopping a held name's saved forward by its forward id publishes the
+// change under the context's id, where the frontend listens.
+func TestStopForward_HeldNamePublishesUnderID(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]any{}
+	emit := func(topic string, payload any) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[topic] = payload
+	}
+	m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}, held: true}, config.DefaultConfig(), emit, context.Background())
+	testza.AssertNoError(t, m.SaveForward("kprod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", RemotePort: 80, Enabled: true}))
+	mu.Lock()
+	clear(got)
+	mu.Unlock()
+
+	testza.AssertNoError(t, m.StopForward("f1"))
+
+	mu.Lock()
+	defer mu.Unlock()
+	spec, ok := got["portforward:kprod:f1"].(ForwardSpec)
+	testza.AssertTrue(t, ok, "the stop is published under the id: %v", got)
+	testza.AssertFalse(t, spec.Enabled)
+	testza.AssertEqual(t, "kprod", spec.ContextName)
+	testza.AssertTrue(t, got["portforward:kprod:updated"] != nil)
+	for _, topic := range []string{"portforward:prod:f1", "portforward:prod:updated"} {
+		testza.AssertNil(t, got[topic], topic)
+	}
+}
