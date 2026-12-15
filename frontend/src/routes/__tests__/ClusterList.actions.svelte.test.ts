@@ -59,6 +59,9 @@ vi.mock("@tanstack/svelte-virtual", () => ({
 }));
 
 import ClusterList from "../ClusterList.svelte";
+import {push} from "svelte-spa-router";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {fireEvent} from "@testing-library/svelte";
 
 function gridTemplate(el: HTMLElement): string {
   return el.getAttribute("style")?.match(/grid-template-columns:\s*([^;]+)/)?.[1].trim() ?? "";
@@ -83,5 +86,13 @@ describe("ClusterList actions column", () => {
     expect(templates.size).toBe(1);
     const track = Number(gridTemplate(cell.parentElement as HTMLElement).match(/(\d+(?:\.\d+)?)px$/)?.[1]);
     expect(track).toBeGreaterThanOrEqual(needed);
+  });
+
+  it("opens and connects the clicked cluster by its id", async () => {
+    render(ClusterList);
+    await fireEvent.click(await screen.findByText("idle-cluster"));
+    expect(clusterStore.connect).toHaveBeenCalledWith("kidle");
+    expect(push).toHaveBeenCalledWith("/c/kidle");
+    expect(push).not.toHaveBeenCalledWith("/c/idle-cluster");
   });
 });

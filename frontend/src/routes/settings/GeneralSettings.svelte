@@ -97,7 +97,11 @@
   const startupOptions = $derived.by(() => {
     const options = clusterStore.contexts.map((c) => ({value: c.id, label: c.displayName || c.name}));
     if (startupId && !clusterStore.byId(startupId)) {
-      options.unshift({value: startupId, label: "A cluster that is not listed now"});
+      const ambiguous = clusterStore.match(startupId).kind === "ambiguous";
+      options.unshift({
+        value: startupId,
+        label: ambiguous ? `Several clusters are called “${startupId}”: pick one` : "A cluster that is not listed now",
+      });
     }
     return options;
   });

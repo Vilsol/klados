@@ -75,4 +75,18 @@ describe("Header", () => {
     expect(ListActive).toHaveBeenLastCalledWith("kgone");
     vi.mocked(Events.On).mockReturnValue(vi.fn());
   });
+
+  it("does not show the drains of the cluster viewed before", async () => {
+    let answerA: (nodes: string[]) => void = () => {};
+    vi.mocked(ListActive).mockImplementationOnce(() => new Promise((r) => (answerA = r)) as never);
+    vi.mocked(ListActive).mockResolvedValueOnce([]);
+    clusterStore.activeContext = "ka";
+    render(Header);
+    await waitFor(() => expect(ListActive).toHaveBeenCalledWith("ka"));
+    clusterStore.activeContext = "kb";
+    await waitFor(() => expect(ListActive).toHaveBeenCalledWith("kb"));
+    answerA(["node-of-a"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Draining/)).toBeNull();
+  });
 });

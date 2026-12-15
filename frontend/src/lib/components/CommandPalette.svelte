@@ -91,7 +91,7 @@
         category: "Actions",
         action: () => {
           open = false;
-          createResourceStore.openDialog();
+          createResourceStore.openDialog({context: ctx});
         },
       });
 
@@ -102,7 +102,7 @@
         category: "Actions",
         action: () => {
           open = false;
-          applyManifestStore.openDialog();
+          applyManifestStore.openDialog({context: ctx});
         },
       });
 

@@ -43,6 +43,9 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
     setNamespaces: vi.fn(),
     getSelectedNamespaces: () => [],
     resolveOwnerGVR: () => undefined,
+    // The list's context ("kind") has a same-named twin listed first.
+    contexts: [{id: "kfirst", name: "kind", displayName: "kind · a.yaml"}, {id: "kind", name: "kind", displayName: "kind · b.yaml"}],
+    label: (id: string) => ({kfirst: "kind · a.yaml", kind: "kind · b.yaml"})[id] ?? "Unlisted cluster",
   },
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({

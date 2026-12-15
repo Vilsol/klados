@@ -69,13 +69,24 @@ class PreferencesStore {
 
   private activeContext = "";
   private unsub: (() => void) | undefined;
+  private loadSeq = 0;
+  // The context whose resolved prefs are in prefs; null until one load
+  // answered. A guard that needs the current context's prefs (read-only)
+  // must not act on another's while a load is in flight.
+  forContext = $state<string | null>(null);
 
   async load(ctxName: string) {
     this.activeContext = ctxName;
+    const seq = ++this.loadSeq;
     try {
       const resolved = await GetResolvedPrefs(ctxName);
+      // A later load (another context, or config:updated) owns prefs now.
+      if (seq !== this.loadSeq) {
+        return;
+      }
       if (resolved) {
         this.prefs = resolved as ResolvedPrefs;
+        this.forContext = ctxName;
       }
     } catch (e) {
       log.error("Failed to load preferences", {error: String(e)});

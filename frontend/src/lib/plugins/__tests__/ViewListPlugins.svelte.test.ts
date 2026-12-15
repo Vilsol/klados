@@ -38,7 +38,14 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => false, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined},
+  clusterStore: {
+    canMutate: () => false,
+    setNamespaces: vi.fn(),
+    resolveOwnerGVR: () => undefined,
+    // The list's context ("kind") has a same-named twin listed first.
+    contexts: [{id: "kfirst", name: "kind", displayName: "kind · a.yaml"}, {id: "kind", name: "kind", displayName: "kind · b.yaml"}],
+    label: (id: string) => ({kfirst: "kind · a.yaml", kind: "kind · b.yaml"})[id] ?? "Unlisted cluster",
+  },
 }));
 
 beforeAll(() => {

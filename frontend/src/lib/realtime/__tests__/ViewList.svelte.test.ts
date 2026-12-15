@@ -37,6 +37,9 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
     canMutate: () => true,
     setNamespaces: vi.fn(),
     resolveOwnerGVR: () => undefined,
+    // The list's context ("kind") has a same-named twin listed first.
+    contexts: [{id: "kfirst", name: "kind", displayName: "kind · a.yaml"}, {id: "kind", name: "kind", displayName: "kind · b.yaml"}],
+    label: (id: string) => ({kfirst: "kind · a.yaml", kind: "kind · b.yaml"})[id] ?? "Unlisted cluster",
   },
 }));
 
@@ -89,6 +92,8 @@ async function mount(total: number, props: Record<string, unknown> = {}, feature
   const onselect = vi.fn();
   const {container} = render(ViewList, {contextName: "kind", gvr: "core.v1.pods", client, scheduler, searchDebounceMs: 0, onselect, ...props});
   await session.waitFor("openView");
+  // The view addresses the list's own context, never a same-named twin.
+  expect(session.of("openView")[0]?.query?.context).toBe("kind");
   const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, rows(total));
   view.push();
   await flush(scheduler);

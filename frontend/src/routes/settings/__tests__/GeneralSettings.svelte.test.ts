@@ -118,4 +118,10 @@ describe("GeneralSettings startup cluster", () => {
     expect(await screen.findByText("A cluster that is not listed now")).toBeTruthy();
     expect(view.container.textContent).not.toContain("kgone");
   });
+
+  it("says a stored name that two listed contexts share is ambiguous", async () => {
+    config = {startupBehavior: "specific", startupCluster: "prod"};
+    render(GeneralSettings);
+    expect(await screen.findByText("Several clusters are called “prod”: pick one")).toBeTruthy();
+  });
 });

@@ -34,11 +34,16 @@
     const load = () =>
       ListActive(currentCtx).then(
         (nodes: string[]) => {
-          activeDrains = nodes ?? [];
+          // An answer for the context viewed before is not this one's.
+          if (clusterStore.activeContext === currentCtx) {
+            activeDrains = nodes ?? [];
+          }
         },
         () => {
           // The context left the list; its route says so.
-          activeDrains = [];
+          if (clusterStore.activeContext === currentCtx) {
+            activeDrains = [];
+          }
         },
       );
     load();

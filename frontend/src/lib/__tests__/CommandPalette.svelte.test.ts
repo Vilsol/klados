@@ -50,8 +50,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   ListNamespaces: vi.fn().mockResolvedValue([]),
 }));
 
-import {clusterStore} from "$lib/stores/cluster.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 import CommandPalette from "$lib/components/CommandPalette.svelte";
+import {Connect} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
+import {createResourceStore} from "$lib/stores/createResource.svelte";
 
 const fakePod = {
   group: "",
@@ -124,5 +127,30 @@ describe("CommandPalette", () => {
     await fireEvent.click(btn);
 
     expect(mockPush).toHaveBeenCalledWith("/c/test-cluster/networking.istio.io.v1.virtualservices");
+  });
+
+  it("connects the context picked by its display name, by id", async () => {
+    clusterStore.contexts = [
+      {id: "ka", name: "prod", displayName: "prod · a.yaml", status: 0},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml", status: 0},
+    ] as unknown as KubeContext[];
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Connect to"}});
+    const btn = (await screen.findByText("Connect to prod · b.yaml")).closest("button") as HTMLButtonElement;
+    await fireEvent.click(btn);
+    await waitFor(() => expect(Connect).toHaveBeenCalledWith("kb"));
+    expect(Connect).not.toHaveBeenCalledWith("prod");
+  });
+
+  it("opens Apply Manifest and Create Resource pinned to the cluster viewed when the palette opened", async () => {
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Apply Manifest"}});
+    await fireEvent.click((await screen.findByText("Apply Manifest")).closest("button") as HTMLButtonElement);
+    expect(applyManifestStore.openDialog).toHaveBeenCalledWith({context: "test-cluster"});
+    cleanup();
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Create Resource"}});
+    await fireEvent.click((await screen.findByText("Create Resource")).closest("button") as HTMLButtonElement);
+    expect(createResourceStore.openDialog).toHaveBeenCalledWith({context: "test-cluster"});
   });
 });

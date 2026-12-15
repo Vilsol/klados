@@ -215,7 +215,7 @@
     <div class="flex-1"></div>
     <button
       type="button"
-      onclick={() => globalCreateStore.openDialog({gvr})}
+      onclick={() => globalCreateStore.openDialog({context: ctxName, gvr})}
       class="flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
       title="Create resource"
     >

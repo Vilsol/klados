@@ -96,4 +96,15 @@ describe("ContextGate", () => {
     expect(screen.queryByText("the page")).toBeNull();
     expect(screen.getByText("This cluster is not listed")).toBeTruthy();
   });
+
+  it("offers a retry when the first cluster list failed, instead of loading forever", async () => {
+    clusterStore.contextsError = "Request failed: Unavailable";
+    at("/c/ka/core.v1.pods");
+    expect(screen.getByText("Request failed: Unavailable")).toBeTruthy();
+    const load = vi.spyOn(clusterStore, "loadContexts").mockResolvedValue(undefined);
+    await fireEvent.click(screen.getByRole("button", {name: "Retry"}));
+    expect(load).toHaveBeenCalled();
+    load.mockRestore();
+    clusterStore.contextsError = null;
+  });
 });

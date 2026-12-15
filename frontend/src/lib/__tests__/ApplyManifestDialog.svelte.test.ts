@@ -27,6 +27,13 @@ import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
 import {ApplyManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {fireShortcutAction} from "$lib/stores/shortcutActions";
 import {flushSync} from "svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+
+const listed = [
+  {id: "test-ctx", name: "prod", displayName: "prod · a.yaml"},
+  {id: "twin-ctx", name: "prod", displayName: "prod · b.yaml"},
+] as unknown as KubeContext[];
+clusterStore.contexts = listed;
 
 function pressConfirm() {
   fireShortcutAction("confirmDialog");
@@ -114,5 +121,35 @@ describe("ApplyManifestDialog", () => {
     pressConfirm();
     await settle();
     expect(ApplyManifest).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the cluster it applies to in its title", async () => {
+    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+    await tick();
+    expect(screen.getByRole("heading", {name: /^Apply Manifest to prod · a\.yaml/})).toBeTruthy();
+  });
+
+  it("refuses to apply once its cluster left the list, by button and by Ctrl+Enter", async () => {
+    vi.mocked(ApplyManifest).mockClear();
+    render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+    await tick();
+    Object.defineProperty(navigator, "clipboard", {
+      value: {readText: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n")},
+      writable: true,
+      configurable: true,
+    });
+    await fireEvent.click(screen.getByText("Paste from Clipboard"));
+    const applyButton = () => screen.getAllByRole("button").find((b) => b.textContent?.trim().startsWith("Apply")) as HTMLButtonElement;
+    await waitFor(() => expect(applyButton().disabled).toBe(false));
+
+    clusterStore.contexts = listed.filter((c) => c.id !== "test-ctx");
+    flushSync();
+    expect(screen.getByText("This cluster is no longer listed")).toBeTruthy();
+    expect(applyButton().disabled).toBe(true);
+    pressConfirm();
+    await fireEvent.click(applyButton());
+    await settle();
+    expect(ApplyManifest).not.toHaveBeenCalled();
+    clusterStore.contexts = listed;
   });
 });

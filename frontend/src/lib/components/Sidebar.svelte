@@ -218,8 +218,13 @@
       unsub = Events.On(`discovery:${ctx}:resources`, (wailsEvent: {data?: APIResource[]}) => {
         handleDiscovery((wailsEvent.data ?? []) as APIResource[]);
       });
-      ListAPIResources(ctx)
+      const asked = ctx;
+      ListAPIResources(asked)
         .then((r) => {
+          // Discovery of the context viewed before must not land on this one.
+          if (clusterStore.activeContext !== asked) {
+            return;
+          }
           if (r?.length > 0) {
             handleDiscovery(r as APIResource[]);
           }

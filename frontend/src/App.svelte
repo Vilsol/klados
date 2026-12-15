@@ -222,7 +222,12 @@
         description: "Create new resource",
         category: "Resources",
         action: () => {
-          createResourceStore.openDialog();
+          const context = clusterStore.activeContext;
+          if (!context) {
+            notificationStore.push("Open a cluster to create a resource in", "info");
+            return;
+          }
+          createResourceStore.openDialog({context});
         },
       });
 
@@ -232,7 +237,12 @@
         description: "Apply manifest",
         category: "Resources",
         action: () => {
-          applyManifestStore.openDialog();
+          const context = clusterStore.activeContext;
+          if (!context) {
+            notificationStore.push("Open a cluster to apply a manifest to", "info");
+            return;
+          }
+          applyManifestStore.openDialog({context});
         },
       });
 
@@ -370,16 +380,17 @@
   <CommandPalette bind:open={paletteOpen} />
   <CreateResourceDialog
     bind:open={createResourceStore.open}
-    ctxName={clusterStore.activeContext ?? ''}
+    ctxName={createResourceStore.context}
     gvr={createResourceStore.gvr}
     onsuccess={createResourceStore.onsuccess}
   />
-  <ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={clusterStore.activeContext ?? ''} />
+  <ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={applyManifestStore.context} />
   <ShortcutHelpDialog bind:open={shortcutsHelpOpen} />
   {#if volumeBrowserStore.dialog}
     {@const d = volumeBrowserStore.dialog}
     <VolumeBrowserDialog
       open={true}
+      context={d.context}
       namespace={d.namespace}
       pvcName={d.pvcName}
       initial={d.initial}
