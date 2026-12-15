@@ -24,17 +24,17 @@ export interface HostServices {
   getResource(gvr: string, ns: string, name: string): Promise<unknown>;
 }
 
-// clusterIdentity is the listed context with this id; both fields are ""
+// clusterIdentity is the listed context with this id; every field is ""
 // while the context is not listed.
-function clusterIdentity(id: string): {id: string; name: string} {
-  const match = clusterStore.contexts.find((c) => c.id === id);
-  return match ? {id: match.id, name: match.name} : {id: "", name: ""};
+function clusterIdentity(id: string): {id: string; name: string; displayName: string} {
+  const match = clusterStore.byId(id);
+  return match ? {id: match.id, name: match.name, displayName: clusterStore.label(id)} : {id: "", name: "", displayName: ""};
 }
 
 export function createPluginContext(manifest: PluginManifest, host: HostServices): Readonly<PluginContext> {
-  const {id, name} = clusterIdentity(host.contextId);
+  const {id, name, displayName} = clusterIdentity(host.contextId);
   const ctx: Record<string, unknown> = {
-    cluster: Object.freeze({id, name, version: host.clusterVersion}),
+    cluster: Object.freeze({id, name, displayName, version: host.clusterVersion}),
     namespace: host.namespace,
   };
 

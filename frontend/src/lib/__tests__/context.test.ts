@@ -45,31 +45,31 @@ describe("createPluginContext", () => {
       clusterStore.contexts = [];
     });
 
-    const listed = (...entries: Array<{id: string; name: string}>) => {
+    const listed = (...entries: Array<{id: string; name: string; displayName?: string}>) => {
       clusterStore.contexts = entries as unknown as KubeContext[];
     };
 
     it("gives the id and name of the listed context the app passes", () => {
       listed({id: "kaaaaaaaaaa", name: "other"}, {id: "k3f2a91c04e", name: "test-cluster"});
       const ctx = createPluginContext(manifestNoPermissions, makeHost());
-      expect(ctx.cluster).toEqual({id: "k3f2a91c04e", name: "test-cluster", version: "1.29.0"});
+      expect(ctx.cluster).toEqual({id: "k3f2a91c04e", name: "test-cluster", displayName: "test-cluster", version: "1.29.0"});
     });
 
     it("tells two contexts of one name apart by id", () => {
-      listed({id: "kbbbbbbbbbb", name: "prod"}, {id: "kcccccccccc", name: "prod"});
+      listed({id: "kbbbbbbbbbb", name: "prod", displayName: "prod · a.yaml"}, {id: "kcccccccccc", name: "prod", displayName: "prod · b.yaml"});
       const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), contextId: "kcccccccccc"});
-      expect(ctx.cluster).toEqual({id: "kcccccccccc", name: "prod", version: "1.29.0"});
+      expect(ctx.cluster).toEqual({id: "kcccccccccc", name: "prod", displayName: "prod · b.yaml", version: "1.29.0"});
     });
 
     it("leaves id and name empty for a context that is not listed", () => {
       const ctx = createPluginContext(manifestNoPermissions, makeHost());
-      expect(ctx.cluster).toEqual({id: "", name: "", version: "1.29.0"});
+      expect(ctx.cluster).toEqual({id: "", name: "", displayName: "", version: "1.29.0"});
     });
 
     it("never treats a name as the context", () => {
       listed({id: "k3f2a91c04e", name: "test-cluster"});
       const ctx = createPluginContext(manifestNoPermissions, {...makeHost(), contextId: "test-cluster"});
-      expect(ctx.cluster).toEqual({id: "", name: "", version: "1.29.0"});
+      expect(ctx.cluster).toEqual({id: "", name: "", displayName: "", version: "1.29.0"});
     });
   });
 
