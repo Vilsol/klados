@@ -78,14 +78,14 @@ func TestPluginContexts_ResolveAndName(t *testing.T) {
 		testza.AssertTrue(t, ok, id)
 		testza.AssertEqual(t, id, got)
 	}
-	got, ok := c.Resolve("dev")
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, dev, got)
+	_, ok := c.Resolve("dev")
+	testza.AssertFalse(t, ok, "a name is no reference")
 	_, ok = c.Resolve("nope")
 	testza.AssertFalse(t, ok)
 
-	testza.AssertTrue(t, c.Ambiguous("prod"))
-	testza.AssertFalse(t, c.Ambiguous("dev"))
+	testza.AssertEqual(t, prods, c.ByName("prod"))
+	testza.AssertEqual(t, []string{dev}, c.ByName("dev"))
+	testza.AssertLen(t, c.ByName("nope"), 0)
 	testza.AssertEqual(t, "prod", c.Name(prods[1]))
 	testza.AssertEqual(t, "dev", c.Name(dev))
 	testza.AssertEqual(t, "", c.Name("knope000000"))
@@ -156,11 +156,10 @@ func TestEmitClusterEvent_CarriesIDAndName(t *testing.T) {
 			mu.Unlock()
 		}
 	}
-	// Before identity task 4 the service layer sends the name; after it,
-	// the id and the name.
-	svc.EmitClusterEvent("cluster:connected", []byte(`{"context":"dev"}`))
+	// The service layer sends the id, with or without the name.
+	svc.EmitClusterEvent("cluster:connected", []byte(`{"context":"`+dev+`"}`))
 	svc.EmitClusterEvent("cluster:connected", []byte(`{"context":"`+dev+`","contextName":"dev"}`))
-	svc.EmitClusterEvent("namespace:changed", []byte(`{"context":"dev","namespace":"kube-system"}`))
+	svc.EmitClusterEvent("namespace:changed", []byte(`{"context":"`+dev+`","namespace":"kube-system"}`))
 
 	want := map[string]any{"context": dev, "contextName": "dev"}
 	testza.AssertEqual(t, []any{want, want, map[string]any{"context": dev, "contextName": "dev", "namespace": "kube-system"}}, got)
@@ -176,7 +175,7 @@ func (s *recordingStores) Acquire(_ context.Context, key realtime.SourceKey) (re
 	return nil, nil, errors.New("recorded")
 }
 
-func TestOpenObjectStream_ResolvesTheContext(t *testing.T) {
+func TestOpenObjectStream_ChecksTheContext(t *testing.T) {
 	svc, _, mgr := pluginServiceWithContexts(t)
 	dev := idOf(t, mgr, "dev")
 	stores := &recordingStores{}
@@ -185,15 +184,15 @@ func TestOpenObjectStream_ResolvesTheContext(t *testing.T) {
 		{Version: "v1", Resource: "pods", Verbs: []types.ResourcePermissionVerbsElem{"watch"}},
 	}})
 
-	for _, ref := range []string{"dev", dev} {
-		_, err := svc.OpenObjectStream(t.Context(), "p", realtime.SourceKey{Context: ref, GVR: "core.v1.pods"}, func() {})
-		testza.AssertEqual(t, "recorded", err.Error())
-	}
-	testza.AssertEqual(t, []string{dev, dev}, []string{stores.keys[0].Context, stores.keys[1].Context})
+	_, err := svc.OpenObjectStream(t.Context(), "p", realtime.SourceKey{Context: dev, GVR: "core.v1.pods"}, func() {})
+	testza.AssertEqual(t, "recorded", err.Error())
+	testza.AssertEqual(t, []string{dev}, []string{stores.keys[0].Context})
 
-	_, err := svc.OpenObjectStream(t.Context(), "p", realtime.SourceKey{Context: "nope", GVR: "core.v1.pods"}, func() {})
-	var rerr *realtime.Error
-	testza.AssertTrue(t, errors.As(err, &rerr), err)
-	testza.AssertEqual(t, realtime.CodeNotFound, rerr.Code)
-	testza.AssertLen(t, stores.keys, 2)
+	for _, ref := range []string{"dev", "nope"} {
+		_, err := svc.OpenObjectStream(t.Context(), "p", realtime.SourceKey{Context: ref, GVR: "core.v1.pods"}, func() {})
+		var rerr *realtime.Error
+		testza.AssertTrue(t, errors.As(err, &rerr), err)
+		testza.AssertEqual(t, realtime.CodeNotFound, rerr.Code, ref)
+	}
+	testza.AssertLen(t, stores.keys, 1)
 }

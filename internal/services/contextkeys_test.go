@@ -142,10 +142,12 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	testza.AssertEqual(t, "payments", got.ActiveNamespaces[id(eksName)])
 	testza.AssertEqual(t, []string{id(eksName), id("my cluster"), id("admin@kind-kind")}, []string{got.OpenTabs[0].ClusterContext, got.OpenTabs[1].ClusterContext, got.OpenTabs[2].ClusterContext})
 
-	// What it sends by name is stored by id.
-	app.SaveUIState([]session.TabState{{ClusterContext: "team/dev", GVR: "core.v1.pods"}, {ClusterContext: "not-loaded", GVR: "core.v1.pods"}}, 1, false, 0, 0)
-	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", "team/dev"))
-	testza.AssertNoError(t, configSvc.SetClusterSavedFilters("shared", "core.v1.pods", []config.SavedFilter{{Name: "f"}}))
+	// What it sends is stored by id; a context name is no reference.
+	app.SaveUIState([]session.TabState{{ClusterContext: id("team/dev"), GVR: "core.v1.pods"}, {ClusterContext: "not-loaded", GVR: "core.v1.pods"}}, 1, false, 0, 0)
+	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", id("team/dev")))
+	testza.AssertNoError(t, configSvc.SetClusterSavedFilters(sharedFirst, "core.v1.pods", []config.SavedFilter{{Name: "f"}}))
+	_, unknown := errors.AsType[*UnknownContextError](configSvc.SetClusterSavedFilters("shared", "core.v1.pods", []config.SavedFilter{{Name: "g"}}))
+	testza.AssertTrue(t, unknown, "a name is refused, not stored")
 	sess.Read(func(s *session.Session) {
 		testza.AssertEqual(t, id("team/dev"), s.OpenTabs[0].ClusterContext)
 		testza.AssertEqual(t, "not-loaded", s.OpenTabs[1].ClusterContext)
@@ -292,7 +294,7 @@ func prodFile(t *testing.T, dir, name, server string) string {
 func assertInEffectByName(t *testing.T, app *AppService, svc *ClusterService) {
 	t.Helper()
 	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
-	id, _ := app.clusterMgr.Resolve("prod")
+	id, _ := app.clusterMgr.ResolveName("prod")
 	testza.AssertEqual(t, "prod", app.clusterMgr.StateKey(string(id)), "by id too")
 	testza.AssertTrue(t, app.config.ResolveForCluster(app.stateKey("prod")).ReadOnly, "the read-only guard holds during the hold")
 	configSvc := NewConfigService(app.ctx, app.config)
@@ -516,7 +518,7 @@ func TestHold_WriteInTheOtherFileMovesToo(t *testing.T) {
 	writeFile(t, dir, "missing.yaml", multiContextKubeconfig("https://m.invalid:6443", "other"))
 	app.clusterMgr.ReloadKubeconfigs([]string{missing, b})
 	testza.AssertFalse(t, app.isHeld("prod"))
-	testza.AssertTrue(t, cs.GetResolvedPrefs("prod").ReadOnly)
+	testza.AssertTrue(t, cs.GetResolvedPrefs(idFrom(t, app.clusterMgr, "prod", b)).ReadOnly)
 	app.config.Read(func(c *config.Config) { testza.AssertNil(t, c.Clusters["prod"], "nothing stranded under the name") })
 }
 
@@ -674,21 +676,23 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 		"SetPrometheusEndpoint":  func(ref string) error { return metricsSvc.SetPrometheusEndpoint(ref, "http://p.invalid") },
 	}
 	for name, write := range writes {
-		_, unknown := errors.AsType[*UnknownContextError](write("not-loaded"))
-		testza.AssertTrue(t, unknown, name)
+		for _, ref := range []string{"not-loaded", "prod"} {
+			_, unknown := errors.AsType[*UnknownContextError](write(ref))
+			testza.AssertTrue(t, unknown, name, ref)
+		}
 	}
 	app.config.Read(func(c *config.Config) {
-		testza.AssertNil(t, c.Clusters["not-loaded"])
-		testza.AssertNil(t, c.Metrics["not-loaded"])
+		testza.AssertLen(t, c.Clusters, 0)
+		testza.AssertLen(t, c.Metrics, 0)
 	})
 	app.session.Read(func(s *session.Session) {
-		_, ok := s.ActiveNamespaces["not-loaded"]
-		testza.AssertFalse(t, ok)
+		testza.AssertLen(t, s.ActiveNamespaces, 0)
+		testza.AssertEqual(t, "", s.LastActiveContext)
 	})
 
 	// The file goes away: prod's id, with settings stored under it, is
 	// remembered, not loaded.
-	testza.AssertNoError(t, configSvc.SetClusterPrefs("prod", &config.ClusterPrefs{}))
+	testza.AssertNoError(t, configSvc.SetClusterPrefs(prodID, &config.ClusterPrefs{}))
 	testza.AssertNoError(t, os.Remove(work))
 	app.clusterMgr.ReloadKubeconfigs(nil)
 	testza.AssertNoError(t, svc.SwitchNamespace(prodID, "kept"))
@@ -724,10 +728,22 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 	testza.AssertNotNil(t, err, "a.yaml's prod, which the name now means, was never connected")
 }
 
-// The startup cluster is a free-text field the settings page saves on every
-// keystroke: a value that names no loaded context is stored as typed, never
-// refused; a loaded context's name is stored as its key, and read back as
-// stored (review N4).
+// A held name's last active context is stored as the name: the startup
+// reconnect connects the context the name means, as before ids, though a
+// name is no reference anywhere else.
+func TestReconnectLast_HeldName(t *testing.T) {
+	dir := heldState(t, "missing.yaml", "b.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, _ := startApp(t)
+	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
+	app.reconnectLast("prod", func(time.Duration) bool { return false })
+	_, err := app.clusterMgr.GetConnection(idFrom(t, app.clusterMgr, "prod", b))
+	testza.AssertNoError(t, err, "the context the held name means is connected")
+}
+
+// The startup cluster is stored as given, never refused: a value that names
+// no loaded context (review N4), a context name, and a context id alike; and
+// read back as stored.
 func TestSetStartupBehavior_FreeText(t *testing.T) {
 	dir := t.TempDir()
 	work := writeFile(t, dir, "work.yaml", multiContextKubeconfig("https://work.invalid:6443", "prod"))
@@ -744,12 +760,12 @@ func TestSetStartupBehavior_FreeText(t *testing.T) {
 		testza.AssertEqual(t, typed, snap.StartupCluster)
 	}
 	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", "prod"))
-	app.config.Read(func(c *config.Config) {
-		testza.AssertEqual(t, idFrom(t, app.clusterMgr, "prod", work), c.StartupCluster)
-	})
+	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "prod", c.StartupCluster, "a name is no reference") })
+	id := idFrom(t, app.clusterMgr, "prod", work)
+	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", id))
 	snap, err := configSvc.GetConfig()
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, idFrom(t, app.clusterMgr, "prod", work), snap.StartupCluster)
+	testza.AssertEqual(t, id, snap.StartupCluster)
 	testza.AssertNoError(t, configSvc.SetStartupBehavior("chooser", ""))
 	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "", c.StartupCluster) })
 }

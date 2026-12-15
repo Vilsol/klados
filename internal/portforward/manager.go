@@ -77,8 +77,7 @@ type ConnectionProvider interface {
 // provider without it (tests) stores under the id as it is.
 type stateKeys interface {
 	StateKey(ref string) string
-	Resolve(ref string) (cluster.ContextID, bool)
-	ContextKey(id string) string
+	ContextOfStateKey(key string) (cluster.ContextID, bool)
 	WriteState(write func() error) error
 }
 
@@ -91,26 +90,14 @@ func (m *Manager) configKey(ctxID string) string {
 }
 
 // contextID is the context a config.json key stands for: a held name's is
-// the id it resolves to.
+// the first context of the name (cluster.Manager.ContextOfStateKey).
 func (m *Manager) contextID(key string) string {
 	if k, ok := m.connMgr.(stateKeys); ok {
-		if id, ok := k.Resolve(key); ok {
+		if id, ok := k.ContextOfStateKey(key); ok {
 			return string(id)
 		}
 	}
 	return key
-}
-
-// topicKeys are the contexts a per-context topic goes out under: the id and,
-// while the frontend knows contexts by name, the transitional key
-// (cluster.Manager.ContextKey) when it differs.
-func (m *Manager) topicKeys(ctxID string) []string {
-	if k, ok := m.connMgr.(stateKeys); ok {
-		if key := k.ContextKey(ctxID); key != ctxID {
-			return []string{ctxID, key}
-		}
-	}
-	return []string{ctxID}
 }
 
 // tunnelFunc runs one port-forward tunnel: it calls onReady with the bound
@@ -785,24 +772,17 @@ func (m *Manager) finish(sup *supervisor, id string, status ForwardStatus, reaso
 }
 
 // publish emits portforward:{ctx}:{id} for each changed forward, then the
-// context snapshot on portforward:{ctx}:updated, each under topicKeys.
+// context snapshot on portforward:{ctx}:updated, under the context id.
 func (m *Manager) publish(ctxID string, ids ...string) {
 	if m.emitEvent == nil {
 		return
 	}
 	m.emitMu.Lock()
 	defer m.emitMu.Unlock()
-	keys := m.topicKeys(ctxID)
 	for _, id := range ids {
-		spec := m.get(ctxID, id)
-		for _, k := range keys {
-			m.emitEvent(fmt.Sprintf("portforward:%s:%s", k, id), spec)
-		}
+		m.emitEvent(fmt.Sprintf("portforward:%s:%s", ctxID, id), m.get(ctxID, id))
 	}
-	list := m.ListForwards(ctxID)
-	for _, k := range keys {
-		m.emitEvent(fmt.Sprintf("portforward:%s:updated", k), list)
-	}
+	m.emitEvent(fmt.Sprintf("portforward:%s:updated", ctxID), m.ListForwards(ctxID))
 }
 
 func (m *Manager) saved(ctxID, id string) (config.SavedPortForward, bool) {

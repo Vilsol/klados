@@ -96,13 +96,10 @@ func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string,
 	if stores == nil {
 		return nil, realtime.Errorf(realtime.CodeUnimplemented, "object streams require the realtime list engine")
 	}
-	// The context comes from the app's frontend, not from the plugin, so a
-	// name is resolved without a deprecation warning.
-	id, ok := s.contexts().Resolve(key.Context)
-	if !ok {
+	// The context comes from the app's frontend, not from the plugin: an id.
+	if _, ok := s.contexts().Resolve(key.Context); !ok {
 		return nil, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", key.Context)
 	}
-	key.Context = id
 	return plugin.OpenObjectStream(ctx, stores, key, plugin.ObjectStreamLimit, notify)
 }
 
@@ -428,13 +425,18 @@ func (c pluginContexts) Resolve(ref string) (string, bool) {
 	return string(id), ok
 }
 
-func (c pluginContexts) Ambiguous(name string) bool {
+func (c pluginContexts) ByName(name string) []string {
 	mgr := c.app.ClusterManager()
 	if mgr == nil {
-		return false
+		return nil
 	}
-	_, match := mgr.ResolveName(name)
-	return match == cluster.NameAmbiguous
+	var ids []string
+	for _, kc := range mgr.ListContexts() {
+		if kc.Name == name {
+			ids = append(ids, string(kc.ID))
+		}
+	}
+	return ids
 }
 
 func (c pluginContexts) Name(id string) string {

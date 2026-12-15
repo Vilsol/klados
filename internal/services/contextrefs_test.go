@@ -32,12 +32,11 @@ func TestClusterEventPayload_IDAndName(t *testing.T) {
 		return m
 	}
 	testza.AssertEqual(t, map[string]string{"context": second, "contextName": "prod"}, decode(svc.eventPayload(second, nil)))
-	testza.AssertEqual(t, map[string]string{"context": first, "contextName": "prod", "namespace": "ns"}, decode(svc.eventPayload("prod", map[string]string{"namespace": "ns"})))
+	testza.AssertEqual(t, map[string]string{"context": first, "contextName": "prod", "namespace": "ns"}, decode(svc.eventPayload(first, map[string]string{"namespace": "ns"})))
 }
 
-// Per-context events the services publish go out under the id and, for the
-// context a name resolves to, under the name too.
-func TestEmitContext_UnderIDAndKey(t *testing.T) {
+// Per-context events the services publish go out under the id only.
+func TestEmitContext_UnderID(t *testing.T) {
 	app, _, first, second := twoProdApp(t)
 	var mu sync.Mutex
 	var got []string
@@ -48,20 +47,22 @@ func TestEmitContext_UnderIDAndKey(t *testing.T) {
 	}
 	app.emitContext(first, "drain:", ":updated", nil)
 	app.emitContext(second, "drain:", ":updated", nil)
-	testza.AssertEqual(t, []string{"drain:" + first + ":updated", "drain:prod:updated", "drain:" + second + ":updated"}, got)
+	testza.AssertEqual(t, []string{"drain:" + first + ":updated", "drain:" + second + ":updated"}, got)
 }
 
-// Handlers resolve references with ContextID; state calls also take a
-// remembered id and a held name as they are.
+// Handlers check references with ContextID: a context id, never a name;
+// state calls also take a remembered id and a held name as they are.
 func TestContextID_AndStateContextID(t *testing.T) {
 	app, _, first, second := twoProdApp(t)
-	for ref, want := range map[string]string{"prod": first, first: first, second: second} {
+	for _, ref := range []string{first, second} {
 		id, ok := app.ContextID(ref)
 		testza.AssertTrue(t, ok, ref)
-		testza.AssertEqual(t, want, id, ref)
+		testza.AssertEqual(t, ref, id, ref)
 	}
-	_, ok := app.ContextID("nope")
-	testza.AssertFalse(t, ok)
-	_, ok = app.StateContextID("nope")
-	testza.AssertFalse(t, ok)
+	for _, ref := range []string{"prod", "nope"} {
+		_, ok := app.ContextID(ref)
+		testza.AssertFalse(t, ok, ref)
+		_, ok = app.StateContextID(ref)
+		testza.AssertFalse(t, ok, ref)
+	}
 }

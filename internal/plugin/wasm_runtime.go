@@ -343,8 +343,7 @@ func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 
 // Command runs plugin_command on the executor and returns without waiting
 // for it; failures are logged and may open the breaker. contextRef is the
-// cluster it acts on (an id, or transitionally a name); the plugin gets its
-// id and name.
+// id of the cluster it acts on; the plugin gets the id and its name.
 func (r *WasmRuntime) Command(contextRef, id string) error {
 	if r.command == nil {
 		return fmt.Errorf("plugin %s does not export plugin_command", r.name)
@@ -356,9 +355,8 @@ func (r *WasmRuntime) Command(contextRef, id string) error {
 		ctx, cancel := context.WithTimeout(r.ctx, r.limits.CommandTimeout+r.limits.CallTimeout)
 		defer cancel()
 		err := r.do(ctx, func() error {
-			cid := r.hapi.hostContext(contextRef)
-			payload, _ := json.Marshal(map[string]string{"id": id, "context": cid, "contextName": r.hapi.contextName(cid)})
-			r.hapi.setScope(cid)
+			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextRef, "contextName": r.hapi.contextName(contextRef)})
+			r.hapi.setScope(contextRef)
 			defer r.hapi.setScope("")
 			_, err := r.invoke(r.limits.CommandTimeout, "plugin_command", r.command, payload, false)
 			return err
@@ -557,9 +555,8 @@ func (r *WasmRuntime) callEnrich(contextName, gvr string, object []byte) ([]byte
 	if len(object) == 0 {
 		return nil, nil
 	}
-	id := r.hapi.hostContext(contextName)
-	req := enrichRequest(id, gvr, object)
-	r.hapi.setScope(id)
+	req := enrichRequest(contextName, gvr, object)
+	r.hapi.setScope(contextName)
 	defer r.hapi.setScope("")
 	out, err := r.invoke(r.limits.CallTimeout, "plugin_enrich", r.enrich, req, true)
 	if err != nil {

@@ -41,7 +41,7 @@ func TestClusterHandler_KubeconfigErrorsAndIssues(t *testing.T) {
 	testza.AssertNoError(t, err)
 	var issues cluster.KubeconfigIssues
 	testza.AssertNoError(t, json.Unmarshal(res.GetResultJson(), &issues))
-	testza.AssertEqual(t, cluster.KubeconfigIssues{Errors: []cluster.SourceError{}, Shadowed: []cluster.ShadowedContext{}}, issues)
+	testza.AssertEqual(t, cluster.KubeconfigIssues{Errors: []cluster.SourceError{}}, issues)
 }
 
 // A per-cluster write for a context that is not loaded is refused as

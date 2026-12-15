@@ -172,11 +172,9 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	default:
 		return fmt.Errorf("invalid startup behavior: %q", behavior)
 	}
-	// The settings page offers a free-text field: a value that names no
-	// loaded context (a name being typed, a context of a missing file) is
-	// stored as typed. Nothing acts on the startup cluster today; whatever
-	// does must resolve such a value by name, and only when one context has
-	// it.
+	// The settings page picks a listed context (its id); any other value
+	// (a context of a missing file, a hand-edited one) is stored as given,
+	// never refused. Nothing acts on the startup cluster today.
 	var err error
 	c.appSvc.inState(func() {
 		if cluster != "" {

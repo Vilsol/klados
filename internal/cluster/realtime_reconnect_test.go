@@ -178,12 +178,13 @@ func TestRealtimeSourceRelistsWhenTheConnectionIsReplaced(t *testing.T) {
 
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
-	testza.AssertNoError(t, m.Connect(context.Background(), "kind"))
+	kind := onlyID(t, m, "kind")
+	testza.AssertNoError(t, m.Connect(context.Background(), string(kind)))
 	t.Cleanup(func() { _ = m.DisconnectAll() })
 
 	opts := source.DefaultOptions()
 	opts.Backoff = wait.Backoff{Duration: 10 * time.Millisecond, Factor: 2, Steps: 1 << 20, Cap: 100 * time.Millisecond}
-	src := source.New(m.RealtimeConnector(), realtime.SourceKey{Context: "kind", GVR: synthetic.GVRPods}, opts)
+	src := source.New(m.RealtimeConnector(), realtime.SourceKey{Context: string(kind), GVR: synthetic.GVRPods}, opts)
 	sink := &reconnectSink{objs: map[string]bool{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -208,35 +209,38 @@ func TestRealtimeSourceRelistsWhenTheConnectionIsReplaced(t *testing.T) {
 	// The context's entry changed in its own file (server and credentials):
 	// the reload reports it, and AppService.reconnectChangedContexts
 	// disconnects and connects it.
-	writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("kind", "default", api.serve("second"), "admin", "token-2"))
-	kind, _ := m.Resolve("kind")
+	second := api.serve("second")
+	writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("kind", "default", second, "admin", "token-2"))
 	testza.AssertEqual(t, []string{string(kind)}, m.ReloadKubeconfigs([]string{a}))
-	testza.AssertNoError(t, m.Disconnect("kind"))
+	testza.AssertNoError(t, m.Disconnect(string(kind)))
 	sink.await(t, "disconnected", disconnected)
 	testza.AssertNoError(t, api.cluster.Delete(synthetic.GVRPods, 0))
-	testza.AssertNoError(t, m.Connect(context.Background(), "kind"))
+	testza.AssertNoError(t, m.Connect(context.Background(), string(kind)))
 	sink.await(t, "a relist on the new connection", live(9, 2))
 	api.awaitWatching(t, "second")
 	lists, _ := api.counts("second")
 	testza.AssertTrue(t, lists > 0, "the relist did not use the new connection")
 
-	// Re-import: another file now defines the context, so the reload
-	// disconnects it itself; connecting again uses that file.
-	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("kind", "default", api.serve("third"), "admin", "token-3"))
+	// The file moved (same name, server and user, so the context keeps its
+	// id): the reload disconnects it itself, since its credentials now come
+	// from another file; connecting again uses that file.
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("kind", "default", second, "admin", "token-3"))
 	testza.AssertLen(t, m.ReloadKubeconfigs([]string{b}), 0)
-	_, err := m.GetConnection("kind")
-	testza.AssertNotNil(t, err, "the re-import kept the old connection")
-	sink.await(t, "disconnected by the re-import", disconnected)
+	testza.AssertEqual(t, kind, onlyID(t, m, "kind"), "re-homed")
+	_, err := m.GetConnection(string(kind))
+	testza.AssertNotNil(t, err, "the move kept the old connection")
+	sink.await(t, "disconnected by the move", disconnected)
 	testza.AssertNoError(t, api.cluster.Delete(synthetic.GVRPods, 1))
-	testza.AssertNoError(t, m.Connect(context.Background(), "kind"))
-	sink.await(t, "a relist on the re-imported file", live(8, 3))
-	api.awaitWatching(t, "third")
+	moved, _ := api.counts("second")
+	testza.AssertNoError(t, m.Connect(context.Background(), string(kind)))
+	sink.await(t, "a relist on the moved file", live(8, 3))
+	relisted, _ := api.counts("second")
+	testza.AssertTrue(t, relisted > moved, "the relist did not use the moved file's connection")
 
 	// The health monitor's recovery hook relists too.
-	before, _ := api.counts("third")
-	kind, _ = m.Resolve("kind")
-	m.runHooks(m.onRecovery, kind, "kind")
+	before, _ := api.counts("second")
+	m.runHooks(m.onRecovery, kind)
 	sink.await(t, "a relist after a recovery", live(8, 4))
-	after, _ := api.counts("third")
+	after, _ := api.counts("second")
 	testza.AssertTrue(t, after > before, "a recovery did not list again")
 }

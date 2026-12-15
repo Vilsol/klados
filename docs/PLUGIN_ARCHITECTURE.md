@@ -495,7 +495,7 @@ Plugins with `permissions.events: true` receive these events through `plugin_on_
 | `cluster:deactivated` | `{ context, contextName }` |
 | `namespace:changed` | `{ context, contextName, namespace }` |
 
-`context` is the context id, `contextName` the kubeconfig name (`ClusterEvent` in both SDKs). The host fills both whatever the service layer emits (`plugin.NormalizeEventPayload`). A context that no longer resolves when the event is sent (a `cluster:disconnected` for a kubeconfig file that was just removed) keeps the reference it was emitted with, which then also fills a missing `contextName`. Events are queued on the plugin's executor (at most 256; the oldest is dropped).
+`context` is the context id, `contextName` the kubeconfig name (`ClusterEvent` in both SDKs). The host fills `contextName` from the id (`plugin.NormalizeEventPayload`). A context that is no longer loaded when the event is sent (a `cluster:disconnected` for a kubeconfig file that was just removed) keeps its id, which then also fills a missing `contextName`. Events are queued on the plugin's executor (at most 256; the oldest is dropped).
 
 ### Migrating a plugin to context ids
 

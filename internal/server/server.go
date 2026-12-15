@@ -223,7 +223,7 @@ func (s *Server) connectServer() *connect.Server {
 	if s.deps.Realtime != nil {
 		backend = s.deps.Realtime.Backend(backend.Topics)
 		if s.deps.Plugin != nil {
-			backend.ObjectStreams = pluginStreams{svc: s.deps.Plugin, contextID: s.deps.Realtime.contextID}
+			backend.ObjectStreams = pluginStreams{svc: s.deps.Plugin}
 		}
 	}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, backend, session.DefaultConfig()))
@@ -278,7 +278,7 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 
 	var views realtime.Views
 	if s.deps.Realtime != nil {
-		views = s.deps.Realtime.ContextViews()
+		views = s.deps.Realtime.Views
 	}
 	export := NewViewExport(s.ctx, views, s.opts.Desktop)
 	mux.HandleFunc("GET /download/view", export.Download)

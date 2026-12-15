@@ -81,14 +81,17 @@ func TestListKubeconfigIssues_BrokenFileDoesNotHideOthers(t *testing.T) {
 	testza.AssertEqual(t, second, issues.Errors[0].Path)
 }
 
-// seedContextState stores settings and session state for the contexts that
-// refs name, under their state keys (the id of a loaded context; the ref
-// itself otherwise), and returns those keys.
-func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, refs ...string) map[string]string {
+// seedContextState stores settings and session state for the contexts
+// names name, under their state keys (the id of the first loaded context of
+// the name; the name itself otherwise), and returns those keys.
+func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, names ...string) map[string]string {
 	t.Helper()
 	keys := map[string]string{}
-	for _, r := range refs {
-		keys[r] = svc.manager().StateKey(r)
+	for _, n := range names {
+		keys[n] = n
+		if id, match := svc.manager().ResolveName(n); match != cluster.NameUnknown {
+			keys[n] = svc.manager().StateKey(string(id))
+		}
 	}
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
 		c.Clusters = map[string]*config.ClusterPrefs{}
@@ -133,7 +136,7 @@ func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
 	// unmounted disk, a deleted import): its state stays.
 	keys := seedContextState(t, svc, cfg, "test-context", "second-context", "offline-context")
 	svc.session.Update(func(s *session.Session) { s.LastActiveContext = keys["second-context"] })
-	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "second-context"))
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), keys["second-context"]))
 
 	_, err = svc.RemoveKubeconfigPath(second)
 	testza.AssertNoError(t, err)
@@ -142,7 +145,7 @@ func TestRemoveKubeconfigPath_ForgetsOnlyContextsFromThatPath(t *testing.T) {
 	testza.AssertFalse(t, prefs)
 	testza.AssertFalse(t, sess)
 	svc.session.Read(func(s *session.Session) { testza.AssertEqual(t, "", s.LastActiveContext) })
-	_, err = svc.manager().GetConnection("second-context")
+	_, err = svc.manager().GetConnection(keys["second-context"])
 	testza.AssertNotNil(t, err, "a context of the removed file is disconnected")
 
 	for _, keep := range []string{"test-context", "offline-context"} {
@@ -172,12 +175,12 @@ contexts:
 	_, err = svc.AddKubeconfigPath(users)
 	testza.AssertNoError(t, err)
 	keys := seedContextState(t, svc, cfg, "split")
-	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "split"))
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), keys["split"]))
 
 	contexts, err := svc.RemoveKubeconfigPath(users)
 	testza.AssertNoError(t, err)
 
-	_, err = svc.manager().GetConnection("split")
+	_, err = svc.manager().GetConnection(keys["split"])
 	testza.AssertNotNil(t, err)
 	var listed bool
 	for _, kc := range contexts {
@@ -203,11 +206,13 @@ func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testin
 	_, err = svc.RemoveKubeconfigPath(a)
 	testza.AssertNoError(t, err)
 
-	// "shared" is now file B's cluster: file A's settings must not carry over.
-	info, err := svc.GetClusterInfo("shared")
+	// "shared" is now file B's cluster only: file A's settings must not
+	// carry over.
+	bID := string(contextID(t, svc, "shared"))
+	info, err := svc.GetClusterInfo(bID)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://b.invalid:6443", info.ServerURL)
-	for _, key := range []string{keys["shared"], svc.manager().StateKey("shared")} {
+	for _, key := range []string{keys["shared"], svc.manager().StateKey(bID), "shared"} {
 		prefs, sess := hasContextState(svc, cfg, key)
 		testza.AssertFalse(t, prefs)
 		testza.AssertFalse(t, sess)
@@ -226,10 +231,10 @@ func setupImports(t *testing.T) (*ClusterService, *config.Config, string) {
 func TestImportKubeconfigContent_Replacement(t *testing.T) {
 	first := importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "admin", "token-a")
 	cases := []struct {
-		name     string
-		second   string
-		imports  int
-		shadowed bool
+		name    string
+		second  string
+		imports int
+		both    bool
 	}{
 		{"same file again", first, 1, false},
 		{"same context, server and user, rotated token", importableKubeconfigFor("prod", "default", "https://a.invalid:6443", "admin", "token-rotated"), 1, false},
@@ -250,13 +255,17 @@ func TestImportKubeconfigContent_Replacement(t *testing.T) {
 			entries, err := os.ReadDir(importDir)
 			testza.AssertNoError(t, err)
 			testza.AssertLen(t, entries, tc.imports, "a kept import keeps its file")
-			testza.AssertEqual(t, tc.shadowed, len(svc.ListKubeconfigIssues().Shadowed) == 1)
-			if tc.shadowed {
-				// The earlier import stays visible under the name.
-				info, err := svc.GetClusterInfo("prod")
-				testza.AssertNoError(t, err)
-				testza.AssertEqual(t, "https://a.invalid:6443", info.ServerURL)
+			var servers []string
+			for _, kc := range svc.ListContexts() {
+				if kc.Name == "prod" {
+					info, err := svc.GetClusterInfo(string(kc.ID))
+					testza.AssertNoError(t, err)
+					servers = append(servers, info.ServerURL)
+				}
 			}
+			testza.AssertLen(t, servers, tc.imports, "both imports' contexts are listed")
+			// The earlier import keeps its own cluster.
+			testza.AssertEqual(t, "https://a.invalid:6443", servers[0])
 		})
 	}
 }
@@ -425,15 +434,15 @@ func TestRemoveKubeconfigPath_FileStillListedAnotherWay(t *testing.T) {
 	old := writeFile(t, dir, "old.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
 	_, err := svc.AddKubeconfigPath(old)
 	testza.AssertNoError(t, err)
-	id := svc.manager().StateKey("prod")
-	testza.AssertNoError(t, configSvc.SetClusterPrefs("prod", &config.ClusterPrefs{DisplayName: new("P")}))
+	id := string(contextID(t, svc, "prod"))
+	testza.AssertNoError(t, configSvc.SetClusterPrefs(id, &config.ClusterPrefs{DisplayName: new("P")}))
 	a := filepath.Join(dir, "a.yaml")
 	testza.AssertNoError(t, os.Rename(old, a))
 	_, err = svc.AddKubeconfigPath(a)
 	testza.AssertNoError(t, err)
 	_, err = svc.RemoveKubeconfigPath(old)
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, id, svc.manager().StateKey("prod"), "re-homed")
+	testza.AssertEqual(t, id, string(contextID(t, svc, "prod")), "re-homed")
 
 	link := filepath.Join(dir, "link.yaml")
 	testza.AssertNoError(t, os.Symlink(a, link))
@@ -442,8 +451,8 @@ func TestRemoveKubeconfigPath_FileStillListedAnotherWay(t *testing.T) {
 	for _, remove := range []string{link, a} {
 		_, err = svc.RemoveKubeconfigPath(remove)
 		testza.AssertNoError(t, err)
-		testza.AssertEqual(t, id, svc.manager().StateKey("prod"), remove)
-		testza.AssertEqual(t, "P", *configSvc.GetClusterPrefs("prod").DisplayName, remove)
+		testza.AssertEqual(t, id, string(contextID(t, svc, "prod")), remove)
+		testza.AssertEqual(t, "P", *configSvc.GetClusterPrefs(id).DisplayName, remove)
 		_, err = svc.AddKubeconfigPath(remove)
 		testza.AssertNoError(t, err)
 	}
@@ -457,12 +466,12 @@ func TestRemoveKubeconfigPath_NotRehomedLater(t *testing.T) {
 	a := writeFile(t, dir, "a.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
 	_, err := svc.AddKubeconfigPath(a)
 	testza.AssertNoError(t, err)
-	removed := svc.manager().StateKey("prod")
+	removed := string(contextID(t, svc, "prod"))
 	_, err = svc.RemoveKubeconfigPath(a)
 	testza.AssertNoError(t, err)
 
 	c := writeFile(t, dir, "c.yaml", importableKubeconfig("prod", "c", "https://p.invalid:6443"))
 	_, err = svc.AddKubeconfigPath(c)
 	testza.AssertNoError(t, err)
-	testza.AssertNotEqual(t, removed, svc.manager().StateKey("prod"))
+	testza.AssertNotEqual(t, removed, string(contextID(t, svc, "prod")))
 }

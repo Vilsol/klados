@@ -60,7 +60,7 @@ export function RemoveKubeconfigPath(path) {
 }
 
 export function ListKubeconfigIssues() {
-    return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson) ?? {errors: [], shadowed: []});
+    return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson) ?? {errors: []});
 }
 
 export function GetClusterInfo(ctxName) {

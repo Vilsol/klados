@@ -12,14 +12,14 @@ import (
 	"github.com/Vilsol/klados/internal/services"
 )
 
-// Context references reach the server as an id or, transitionally (identity
-// task 6 sends ids), a name, which means the first context of that name in
-// load order. They are resolved to the context's id at the boundary, so the
-// services work in ids: every unary RPC whose request has a top-level string
-// field "context" by contextInterceptor, the paths that carry a context
-// elsewhere (the volume browser's spawn request, bulk actions, log downloads,
-// views and object watches) by their handlers. An empty context passes as it
-// is (it means none, or all, to the services that accept it).
+// Context references reach the server as context ids; a context name is no
+// reference. They are checked at the boundary, so the services work in ids
+// of loaded or connected contexts: every unary RPC whose request has a
+// top-level string field "context" by contextInterceptor, the paths that
+// carry a context elsewhere (the volume browser's spawn request, bulk
+// actions, log downloads) by their handlers. Views and object watches of an
+// unknown context answer unsupported. An empty context passes as it is (it
+// means none, or all, to the services that accept it).
 
 // stateProcedures read or write a context's stored state, which exists for
 // contexts that are not loaded too: they also accept a remembered id and a

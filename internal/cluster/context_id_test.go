@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,7 +184,6 @@ func TestContextID_Stable(t *testing.T) {
 			testza.AssertNoError(t, os.Symlink(a, link))
 			second := newIDManager(t, nil, "", a, link, b)
 			testza.AssertLen(t, second.ListContexts(), 2)
-			testza.AssertLen(t, second.Issues().Shadowed, 0)
 			return newIDManager(t, nil, "", a, b), second
 		}},
 	}
@@ -426,8 +426,8 @@ func TestContextID_NameResolution(t *testing.T) {
 		wantMatch NameMatch
 		resolves  bool
 	}{
-		{"unique", uniqueID, NameUnique, true},
-		{"shared", fromA, NameAmbiguous, true},
+		{"unique", uniqueID, NameUnique, false},
+		{"shared", fromA, NameAmbiguous, false},
 		{"missing", "", NameUnknown, false},
 		{string(fromB), fromB, NameUnknown, true},
 	}
@@ -446,27 +446,23 @@ func TestContextID_NameResolution(t *testing.T) {
 		})
 	}
 
-	// The transitional name entry points: an ambiguous name is the first
-	// file's context, as before ids.
-	testza.AssertNoError(t, m.Connect(context.Background(), "shared"))
-	conn, err := m.GetConnection("shared")
+	// Names resolve nowhere: every entry point takes an id, and a name is
+	// an unknown context.
+	testza.AssertNotNil(t, m.Connect(context.Background(), "shared"))
+	testza.AssertNotNil(t, m.Connect(context.Background(), "unique"))
+	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
+	conn, err := m.GetConnection(string(fromB))
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, fromA, conn.ID)
-	testza.AssertTrue(t, conn.Config.BearerToken == "token-a")
-	_, err = m.GetConnection(string(fromB))
+	testza.AssertTrue(t, conn.Config.BearerToken == "token-b")
+	_, err = m.GetConnection("shared")
+	testza.AssertNotNil(t, err)
+	_, err = m.GetConnection(string(fromA))
 	testza.AssertNotNil(t, err, "the other file's context is not connected")
-
-	names := map[string]int{}
-	for _, kc := range m.NameKeyedContexts() {
-		names[kc.Name]++
-		if kc.Name == "shared" {
-			testza.AssertEqual(t, fromA, kc.ID)
-		}
-	}
-	testza.AssertEqual(t, map[string]int{"shared": 1, "unique": 1}, names)
+	testza.AssertEqual(t, "", m.ServerURL("unique"))
+	testza.AssertEqual(t, "https://u.invalid", m.ServerURL(string(uniqueID)))
 }
 
-func TestContextID_EventsUnderIDAndName(t *testing.T) {
+func TestContextID_EventsUnderID(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
@@ -498,25 +494,16 @@ func TestContextID_EventsUnderIDAndName(t *testing.T) {
 	defer mu.Unlock()
 	for _, want := range []string{
 		"status:" + string(fromA) + ":connection",
-		"status:shared:connection",
 		"status:" + string(fromB) + ":connection",
 	} {
 		testza.AssertContains(t, topics, want)
 	}
-	n := 0
-	for _, tp := range topics {
-		if tp == "status:shared:connection" {
-			n++
-		}
-	}
-	testza.AssertEqual(t, 2, n, "the name topic carries only the context the name resolves to (connecting, connected)")
+	testza.AssertFalse(t, slices.Contains(topics, "status:shared:connection"), "no topic by name")
 	testza.AssertEqual(t, []string{string(fromA), string(fromB)}, hooked, "hooks receive ids")
 }
 
-// A per-context event a service publishes goes out like the Manager's own:
-// under the id, and under the name only for the context the name resolves
-// to. Errors a user reads name the context, not its id.
-func TestContextID_TopicKeysAndNames(t *testing.T) {
+// Errors a user reads name the context by its kubeconfig name, not its id.
+func TestContextID_NamesInMessages(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
@@ -532,11 +519,6 @@ func TestContextID_TopicKeysAndNames(t *testing.T) {
 			fromB = kc.ID
 		}
 	}
-
-	testza.AssertEqual(t, []string{string(fromA), "shared"}, m.TopicKeys("shared"))
-	testza.AssertEqual(t, []string{string(fromA), "shared"}, m.TopicKeys(string(fromA)))
-	testza.AssertEqual(t, []string{string(fromB)}, m.TopicKeys(string(fromB)))
-	testza.AssertEqual(t, []string{"gone"}, m.TopicKeys("gone"))
 
 	testza.AssertEqual(t, "shared", m.NameOf(string(fromB)))
 	testza.AssertEqual(t, "gone", m.NameOf("gone"))
@@ -563,26 +545,25 @@ func TestAssignContextIDs_HashCollision(t *testing.T) {
 	testza.AssertEqual(t, deriveContextID("/b", "y", 16), ids[0])
 }
 
-// Transitional: a connection announced under a name is dropped when the name
-// comes to mean another file's context, as before ids.
-func TestContextID_NameMovesToAnotherContextDisconnects(t *testing.T) {
+// A connection stays when the load order changes which context a name
+// means: it is keyed by id, and nothing addresses it by name.
+func TestContextID_LoadOrderChangeKeepsConnections(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
 	sep := string(os.PathListSeparator)
 	m := newIDManager(t, nil, a+sep+b)
-	fromA, _ := m.Resolve("shared")
-	testza.AssertNoError(t, m.Connect(context.Background(), "shared"))
+	fromA, _ := m.ResolveName("shared")
+	testza.AssertNoError(t, m.Connect(context.Background(), string(fromA)))
 
 	t.Setenv("KUBECONFIG", b+sep+a)
 	m.ReloadKubeconfigs(nil)
 
-	_, err := m.GetConnection(string(fromA))
-	testza.AssertNotNil(t, err)
-	now, _ := m.Resolve("shared")
+	conn, err := m.GetConnection(string(fromA))
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, conn.Config.BearerToken == "token-a")
+	now, _ := m.ResolveName("shared")
 	testza.AssertNotEqual(t, fromA, now)
-	_, ok := m.LookupContext(fromA)
-	testza.AssertTrue(t, ok, "the context itself stays, under its id")
 }
 
 // The id comes from the file of the context entry only: a borrowed user
@@ -606,8 +587,9 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 	testza.AssertEqual(t, moved, kc.UserSourcePath)
 }
 
-// The transitional translation between the id-keyed state files and
-// name-keyed callers, and the load hook that attaches legacy state.
+// The state key of a context is its id, or its name while the name is held
+// and the context is the first of the name; and the load hook that attaches
+// legacy state.
 func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
@@ -628,16 +610,30 @@ func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 		}
 	}
 
-	testza.AssertEqual(t, string(fromA), m.StateKey("shared"))
+	testza.AssertEqual(t, string(fromA), m.StateKey(string(fromA)))
 	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)))
+	testza.AssertEqual(t, "shared", m.StateKey("shared"), "a name is no context: as it is")
 	testza.AssertEqual(t, "gone", m.StateKey("gone"))
-	testza.AssertEqual(t, "shared", m.ContextKey(string(fromA)))
-	testza.AssertEqual(t, string(fromB), m.ContextKey(string(fromB)), "its name means the other context")
-	testza.AssertEqual(t, "k0123456789", m.ContextKey("k0123456789"))
+	_, ok := m.ContextOfStateKey("shared")
+	testza.AssertFalse(t, ok, "a name that is not held means no context")
+
+	held := map[string]bool{"shared": true}
+	m.SetHeldNames(func(name string) bool { return held[name] })
+	testza.AssertEqual(t, "shared", m.StateKey(string(fromA)), "held: the first context of the name")
+	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "held: the name means the other context")
+	testza.AssertEqual(t, "shared", m.StateKey("shared"))
+	got, ok := m.ContextOfStateKey("shared")
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, fromA, got)
+	got, ok = m.ContextOfStateKey(string(fromB))
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, fromB, got)
+	_, ok = m.ContextOfStateKey("k0123456789")
+	testza.AssertFalse(t, ok)
 
 	m.ReloadKubeconfigs([]string{b})
 	testza.AssertEqual(t, 1, loads)
-	testza.AssertEqual(t, "shared", m.ContextKey(string(fromB)))
+	testza.AssertEqual(t, "shared", m.StateKey(string(fromB)), "the name now means the remaining context")
 }
 
 // A tool rewriting the file (truncate, then write) can be read empty in
@@ -908,9 +904,8 @@ func TestBlockers_EmptyFile(t *testing.T) {
 }
 
 // A reload takes the connections it drops out before anything else can look
-// them up: while it disconnects one context, a name that now resolves to
-// another connected context does not reach that connection, which was never
-// announced under the name.
+// them up: while it disconnects one context, its id no longer reaches the
+// connection; a context of the same name in another file stays connected.
 func TestContextID_ReloadDropsConnectionsAtOnce(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a")+"")
@@ -937,12 +932,12 @@ contexts:
 		}
 	}
 	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
-	testza.AssertNoError(t, m.Connect(context.Background(), "other"))
-	otherID, _ := m.Resolve("other")
+	otherID := onlyID(t, m, "other")
+	testza.AssertNoError(t, m.Connect(context.Background(), string(otherID)))
 	var reached []ContextID
 	m.OnDisconnect(func(id string) {
 		if id == string(otherID) {
-			if conn, err := m.GetConnection("shared"); err == nil {
+			if conn, err := m.GetConnection(id); err == nil {
 				reached = append(reached, conn.ID)
 			}
 		}
@@ -950,13 +945,14 @@ contexts:
 
 	testza.AssertNoError(t, os.Remove(a))
 	m.ReloadKubeconfigs([]string{a, b})
-	testza.AssertLen(t, reached, 0, "\"shared\" reached the connection of b.yaml's context while the reload disconnected another")
-	_, err := m.GetConnection(string(fromB))
-	testza.AssertNotNil(t, err, "announced under its id, now its name's: disconnected")
+	testza.AssertLen(t, reached, 0, "the dropped context's id reached its connection while the reload disconnected it")
+	conn, err := m.GetConnection(string(fromB))
+	testza.AssertNoError(t, err, "b.yaml's context did not change: still connected")
+	testza.AssertTrue(t, conn.Config.BearerToken == "token-b")
 }
 
-// A reload while a connection is dialled that changes the key it is
-// announced under makes it again, under the current key.
+// A reload while a connection is dialled that leaves its context as it was
+// (another file's context of the same name goes away) keeps the connection.
 func TestContextID_ConnectDuringReload(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
@@ -981,9 +977,10 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 
 	testza.AssertNoError(t, m.Connect(context.Background(), string(fromB)))
 	testza.AssertEqual(t, []string{string(fromB)}, ids)
-	conn, err := m.GetConnection("shared")
+	conn, err := m.GetConnection(string(fromB))
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, fromB, conn.ID)
+	testza.AssertTrue(t, conn.Config.BearerToken == "token-b")
 }
 
 // A file the user empties and then deletes held deleted contexts, not moved
@@ -1019,8 +1016,9 @@ func TestContextID_ConnectDuringCredentialChange(t *testing.T) {
 			m.ReloadKubeconfigs([]string{a})
 		}
 	}
-	testza.AssertNoError(t, m.Connect(context.Background(), "prod"))
-	conn, err := m.GetConnection("prod")
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	conn, err := m.GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "token-2", conn.Config.BearerToken)
 }

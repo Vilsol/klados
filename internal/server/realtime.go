@@ -32,45 +32,6 @@ type Realtime struct {
 	// and every kubeconfig load.
 	Plans *engine.Plans
 	stop  func()
-	// contextID resolves a view's or watch's context reference to its id.
-	contextID func(ref string) string
-}
-
-// Backend is the engine's Backend with every view's and object watch's
-// context resolved to its id where a session opens it, so Stores, Sources
-// and view keys are per context id: a view opened by name and one by id share
-// a Store, two contexts of one name never do. A reference no loaded or
-// connected context has stays as it is, and its Stores say so.
-func (r *Realtime) Backend(topics realtime.Topics) realtime.Backend {
-	b := r.Engine.Backend(topics)
-	b.Views = r.ContextViews()
-	b.Objects = contextObjects{Objects: b.Objects, id: r.contextID}
-	return b
-}
-
-// ContextViews is the engine's Views by context id (Backend).
-func (r *Realtime) ContextViews() realtime.Views {
-	return contextViews{Views: r.Views, id: r.contextID}
-}
-
-type contextViews struct {
-	realtime.Views
-	id func(string) string
-}
-
-func (v contextViews) Acquire(ctx context.Context, q realtime.Query) (realtime.View, func(), error) {
-	q.Scope.Context = v.id(q.Scope.Context)
-	return v.Views.Acquire(ctx, q)
-}
-
-type contextObjects struct {
-	realtime.Objects
-	id func(string) string
-}
-
-func (o contextObjects) Watch(ctx context.Context, ref realtime.ObjectRef, need realtime.Fidelity, cellIDs []string) (realtime.ObjectWatch, func(), error) {
-	ref.Context = o.id(ref.Context)
-	return o.Objects.Watch(ctx, ref, need, cellIDs)
 }
 
 // Close stops the engine; Sessions still open see their Stores go away.
@@ -94,14 +55,14 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	settings := cfg.RealtimeSettings()
 	// config.json keeps per-cluster loading settings by context id, and
 	// views reach the plans by id. A held name keeps its override under the
-	// name (contextkeys), in effect for the context the name resolves to: it
+	// name (contextkeys), in effect for the first context of the name: it
 	// goes under that id, over an entry the id itself may have. Which context
 	// a name means changes with kubeconfig loads, so every load refreshes the
 	// plans (below).
 	loading := func() config.LoadingSettings {
 		s := cfg.LoadingSettings()
 		for key, l := range maps.Clone(s.Clusters) {
-			if id, ok := mgr.Resolve(key); ok && string(id) != key && mgr.StateKey(string(id)) == key {
+			if id, ok := mgr.ContextOfStateKey(key); ok && string(id) != key {
 				s.Clusters[string(id)] = l
 			}
 		}
@@ -150,11 +111,6 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	// derived descriptors; the kinds in use whose derived descriptor changed
 	// get new columns. Kinds with a built-in or plugin descriptor never do.
 	cancelDiscovery := info.OnChange(func(context string) {
-		// RealtimeInfo announces a change under the id and the transitional
-		// key; the key's announcement is the same change.
-		if id, ok := mgr.Resolve(context); ok && string(id) != context {
-			return
-		}
 		if gvrs := derived.Update(context, info.Resources(context)); len(gvrs) > 0 {
 			slox.Debug(ctx, "rt.descriptors.derived", "context", context, "gvrs", gvrs)
 			eng.Projector.Invalidate(gvrs...)
@@ -199,13 +155,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		close(done)
 		wg.Wait()
 	})
-	contextID := func(ref string) string {
-		if id, ok := mgr.Resolve(ref); ok {
-			return string(id)
-		}
-		return ref
-	}
-	return &Realtime{Engine: eng, Plans: plans, stop: stop, contextID: contextID}
+	return &Realtime{Engine: eng, Plans: plans, stop: stop}
 }
 
 func userColumns(cols []config.UserColumn) []resource.Column {
@@ -228,14 +178,11 @@ func userColumns(cols []config.UserColumn) []resource.Column {
 
 // pluginStreams serves frontend plugins' object streams from the plugin
 // service, which checks the plugin's permission and applies the cap.
-// The stream's context is resolved to its id like a view's.
 type pluginStreams struct {
-	svc       *services.PluginService
-	contextID func(string) string
+	svc *services.PluginService
 }
 
 func (p pluginStreams) Open(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
-	key.Context = p.contextID(key.Context)
 	st, err := p.svc.OpenObjectStream(ctx, pluginName, key, notify)
 	if err != nil {
 		return nil, err

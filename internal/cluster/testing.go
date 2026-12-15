@@ -24,16 +24,13 @@ func (c *Connection) CloseForTest() {
 }
 
 // SetConnectionForTest directly injects a Connection into the Manager for
-// unit testing, under the id contextRef resolves to.
+// unit testing, under the id contextRef.
 func (m *Manager) SetConnectionForTest(contextRef string, conn *Connection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id := m.resolveLocked(contextRef)
+	id := ContextID(contextRef)
 	if conn.ID == "" {
 		conn.ID = id
-	}
-	if conn.key == "" {
-		conn.key = m.contextKeyLocked(id)
 	}
 	m.connections[id] = conn
 }
@@ -43,7 +40,7 @@ func (m *Manager) SetConnectionForTest(contextRef string, conn *Connection) {
 func (m *Manager) SetDiscoveredResourcesForTest(contextRef string, resources []APIResource) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id := m.resolveLocked(contextRef)
+	id := ContextID(contextRef)
 	if m.discoveredResources == nil {
 		m.discoveredResources = map[ContextID][]APIResource{}
 	}

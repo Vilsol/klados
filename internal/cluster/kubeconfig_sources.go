@@ -47,15 +47,6 @@ type contextEntry struct {
 	invalid string
 }
 
-// ShadowedContext is a context whose name resolves to an earlier file's
-// context of the same name, so name-keyed callers cannot reach it.
-// Transitional: removed with the name-based entry points.
-type ShadowedContext struct {
-	Name       string `json:"name"`
-	SourcePath string `json:"sourcePath"`
-	HiddenBy   string `json:"hiddenBy"`
-}
-
 // SourceError is a kubeconfig file, or one context in it (Context set), that
 // cannot be used.
 type SourceError struct {
@@ -65,8 +56,7 @@ type SourceError struct {
 }
 
 type KubeconfigIssues struct {
-	Errors   []SourceError     `json:"errors"`
-	Shadowed []ShadowedContext `json:"shadowed"`
+	Errors []SourceError `json:"errors"`
 }
 
 type kubeconfigSource struct {

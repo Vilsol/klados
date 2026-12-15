@@ -414,7 +414,7 @@ func (h *hostAPI) contextFor(req request) (string, error) {
 	}
 	if h.deps.GetActiveContext != nil {
 		if c := h.deps.GetActiveContext(); c != "" {
-			return h.hostContext(c), nil
+			return c, nil
 		}
 	}
 	return "", errors.New("no cluster context")

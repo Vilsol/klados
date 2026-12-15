@@ -428,27 +428,17 @@ type keyedProvider struct {
 }
 
 func (p *keyedProvider) StateKey(ref string) string {
-	if ref != "prod" && ref != "kprod" {
-		return ref
-	}
-	if p.held {
+	if ref == "kprod" && p.held {
 		return "prod"
 	}
-	return "kprod"
+	return ref
 }
 
-func (*keyedProvider) Resolve(ref string) (cluster.ContextID, bool) {
-	if ref == "prod" || ref == "kprod" {
+func (p *keyedProvider) ContextOfStateKey(key string) (cluster.ContextID, bool) {
+	if key == "kprod" || key == "prod" && p.held {
 		return "kprod", true
 	}
-	return cluster.ContextID(ref), false
-}
-
-func (*keyedProvider) ContextKey(id string) string {
-	if id == "kprod" {
-		return "prod"
-	}
-	return id
+	return "", false
 }
 
 func (*keyedProvider) WriteState(write func() error) error { return write() }
@@ -478,9 +468,8 @@ func TestSavedForwards_StoredByContextID(t *testing.T) {
 	}
 }
 
-// Topics go out under the context id and, while the frontend subscribes by
-// name, under the transitional key too.
-func TestPublish_TopicsUnderIDAndKey(t *testing.T) {
+// Topics go out under the context id only, a held name's context too.
+func TestPublish_TopicsUnderID(t *testing.T) {
 	var mu sync.Mutex
 	got := map[string]any{}
 	emit := func(topic string, payload any) {
@@ -488,14 +477,16 @@ func TestPublish_TopicsUnderIDAndKey(t *testing.T) {
 		defer mu.Unlock()
 		got[topic] = payload
 	}
-	m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}}, config.DefaultConfig(), emit, context.Background())
+	m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}, held: true}, config.DefaultConfig(), emit, context.Background())
 	testza.AssertNoError(t, m.SaveForward("kprod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", RemotePort: 80, Enabled: true}))
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, topic := range []string{"portforward:kprod:f1", "portforward:prod:f1", "portforward:kprod:updated", "portforward:prod:updated"} {
+	for _, topic := range []string{"portforward:kprod:f1", "portforward:kprod:updated"} {
 		testza.AssertTrue(t, got[topic] != nil, topic)
 	}
-	testza.AssertEqual(t, got["portforward:kprod:updated"], got["portforward:prod:updated"])
-	testza.AssertEqual(t, "kprod", got["portforward:prod:f1"].(ForwardSpec).ContextName)
+	for _, topic := range []string{"portforward:prod:f1", "portforward:prod:updated"} {
+		testza.AssertNil(t, got[topic], topic)
+	}
+	testza.AssertEqual(t, "kprod", got["portforward:kprod:f1"].(ForwardSpec).ContextName)
 }

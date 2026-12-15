@@ -21,7 +21,7 @@ import (
 // syntheticDeps is the app over a synthetic API server, connected under the
 // context "fake" as --fake-cluster does. The server closes after the app, so
 // no watch is left open on it.
-func syntheticDeps(t *testing.T, cfg synthetic.Config) Deps {
+func syntheticDeps(t *testing.T, cfg synthetic.Config) (Deps, string) {
 	t.Helper()
 	srv := httptest.NewServer(synthetic.New(cfg).Handler())
 	t.Cleanup(srv.Close)
@@ -30,10 +30,11 @@ func syntheticDeps(t *testing.T, cfg synthetic.Config) Deps {
 	testza.AssertNoError(t, synthetic.WriteKubeconfig(kubeconfig, "fake", srv.URL))
 	mgr := deps.App.ClusterManager()
 	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{kubeconfig}))
-	testza.AssertNoError(t, mgr.Connect(context.Background(), "fake"))
-	_, err := mgr.DiscoverResources("fake")
+	id := firstID(t, mgr, "fake")
+	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
+	_, err := mgr.DiscoverResources(id)
 	testza.AssertNoError(t, err)
-	return deps
+	return deps, id
 }
 
 // helmDescriptor is the descriptor the frontend's sidebar and list page use
@@ -70,20 +71,20 @@ func cellText(rec *realtime.Record, col string) string {
 func TestRealtimeHelmReleasesList(t *testing.T) {
 	// 23 release Secrets: seven releases with three revisions, the eighth
 	// with two; release-00003 failed.
-	deps := syntheticDeps(t, synthetic.Config{
+	deps, fake := syntheticDeps(t, synthetic.Config{
 		Count:      map[string]int{synthetic.GVRSecrets: 30, synthetic.GVRPods: 1},
 		Namespaces: 3, HelmSecrets: 23, HelmPayloadBytes: 4096,
 	})
 	gvr := helmDescriptor(t, deps).GVR()
 	// A virtual kind loads by DefaultPlan whatever the settings say.
 	testza.AssertNoError(t, deps.Config.SetRealtimeLoading(config.LoadingConfig{MetadataFirst: new(true)}))
-	realtimetest.Eventually(t, "metadata first", func() bool { return deps.Realtime.Plans.Plan("fake", "core.v1.pods").First != nil })
-	testza.AssertEqual(t, realtime.DefaultPlan(), deps.Realtime.Plans.Plan("fake", gvr))
+	realtimetest.Eventually(t, "metadata first", func() bool { return deps.Realtime.Plans.Plan(fake, "core.v1.pods").First != nil })
+	testza.AssertEqual(t, realtime.DefaultPlan(), deps.Realtime.Plans.Plan(fake, gvr))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	v, release, err := deps.Realtime.Views.Acquire(ctx, realtime.Query{
-		Scope: realtime.Scope{Context: "fake", GVR: gvr},
+		Scope: realtime.Scope{Context: fake, GVR: gvr},
 		Sort:  realtime.Sort{ColumnID: "Name", Descending: true},
 	})
 	testza.AssertNoError(t, err)

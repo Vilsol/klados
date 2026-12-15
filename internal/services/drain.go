@@ -68,8 +68,7 @@ func sessionKey(contextName, nodeName string) string {
 	return contextName + ":" + nodeName
 }
 
-// emit publishes drain:{ctx}{suffix} under the context's id and, while the
-// frontend keys contexts by name, its transitional key.
+// emit publishes drain:{ctx}{suffix} under the context's id.
 func (s *DrainService) emit(contextName, suffix string, data any) {
 	s.appService.emitContext(contextName, "drain:", suffix, data)
 }

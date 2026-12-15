@@ -147,9 +147,6 @@
     return statusLabels[s] ?? "unknown";
   }
 
-  // Every context is listed since contexts have ids, so none is hidden by
-  // another of its name: the issues' shadowed list is not shown (task 9 of
-  // docs/KUBECONFIG_IDENTITY.md removes it).
   const contextIssues = $derived({
     errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
   });

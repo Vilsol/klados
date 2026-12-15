@@ -62,12 +62,8 @@ func (c *ClusterService) manager() *cluster.Manager {
 	return c.appService.ClusterManager()
 }
 
+// ListContexts lists every context, in load order.
 func (c *ClusterService) ListContexts() []cluster.KubeContext {
-	return c.listedContexts()
-}
-
-// listedContexts is what the RPCs list: every context, in load order.
-func (c *ClusterService) listedContexts() []cluster.KubeContext {
 	return c.manager().ListContexts()
 }
 
@@ -221,11 +217,11 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	// A new file can make a borrowed cluster or user ambiguous; contexts
 	// using one are disconnected.
 	c.manager().ReloadKubeconfigs(paths)
-	return c.listedContexts(), nil
+	return c.ListContexts(), nil
 }
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
-// used, and contexts hidden by an earlier file that defines the same name.
+// used.
 // A listed file that did not load (or loaded empty) and so holds context
 // state back also names those contexts and says what ends the hold; a
 // missing $KUBECONFIG entry, which kubectl ignores, is listed only then.
@@ -442,7 +438,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}
 	}
 	if len(reactivate) > 0 {
-		contexts = c.listedContexts()
+		contexts = c.ListContexts()
 	}
 
 	return contexts, nil
@@ -521,7 +517,7 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	// Also disconnects contexts of other files that used a cluster or user
 	// from this one.
 	c.manager().ReloadKubeconfigs(paths)
-	return c.listedContexts(), nil
+	return c.ListContexts(), nil
 }
 
 // forgetContexts drops what klados keeps about the contexts of a removed
@@ -603,8 +599,7 @@ type ClusterInfo struct {
 func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	info := ClusterInfo{MetricsServer: CapabilityUnknown}
 
-	id, _ := c.manager().Resolve(ctxName)
-	found, ok := c.manager().LookupContext(id)
+	found, ok := c.manager().LookupContext(cluster.ContextID(ctxName))
 	if !ok {
 		return info, fmt.Errorf("context not found: %s", ctxName)
 	}
@@ -638,11 +633,8 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 
 // eventPayload is a plugin cluster event's payload: the context's id, its
 // kubeconfig name, and extra.
-func (c *ClusterService) eventPayload(ref string, extra map[string]string) []byte {
-	m := map[string]string{"context": ref, "contextName": c.manager().NameOf(ref)}
-	if id, ok := c.manager().Resolve(ref); ok {
-		m["context"] = string(id)
-	}
+func (c *ClusterService) eventPayload(id string, extra map[string]string) []byte {
+	m := map[string]string{"context": id, "contextName": c.manager().NameOf(id)}
 	maps.Copy(m, extra)
 	b, _ := json.Marshal(m)
 	return b

@@ -2,9 +2,9 @@ package services
 
 import "github.com/Vilsol/klados/internal/cluster"
 
-// ContextID resolves a context reference a client sent (an id, or
-// transitionally a name: the first context of that name in load order) to the
-// id of a loaded or connected context. Handlers pass services ids only.
+// ContextID checks a context reference a client sent: the id of a loaded or
+// connected context. A context name is no reference. Handlers pass services
+// ids only.
 func (a *AppService) ContextID(ref string) (string, bool) {
 	if a == nil || a.clusterMgr == nil {
 		return ref, true
@@ -28,15 +28,7 @@ func (a *AppService) StateContextID(ref string) (string, bool) {
 	return "", false
 }
 
-// emitContext publishes prefix + context + suffix for the context ref
-// resolves to under its id and, while the frontend subscribes by name, its
-// transitional key (cluster.Manager.TopicKeys).
-func (a *AppService) emitContext(ref, prefix, suffix string, payload any) {
-	keys := []string{ref}
-	if a.clusterMgr != nil {
-		keys = a.clusterMgr.TopicKeys(ref)
-	}
-	for _, k := range keys {
-		a.Emit(prefix+k+suffix, payload)
-	}
+// emitContext publishes prefix + id + suffix, a per-context topic.
+func (a *AppService) emitContext(id, prefix, suffix string, payload any) {
+	a.Emit(prefix+id+suffix, payload)
 }

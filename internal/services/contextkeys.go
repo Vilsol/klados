@@ -13,13 +13,13 @@ import (
 )
 
 // config.json and session.json key per-context state by context id, or by
-// the name while the name is held. Every reference a caller sends goes
+// the name while the name is held. Every context id a caller sends goes
 // through stateKey (reads) or writeKey (writes) before it touches stored
-// state; GetConfig and GetSession go out as stored. Transitional: task 9
-// removes them, except for held names.
+// state, which turn it into its held name while that name is held;
+// GetConfig and GetSession go out as stored.
 
-// stateKey is the stored-state key for a context reference from a name-keyed
-// caller (cluster.Manager.StateKey); without a Manager, ref itself.
+// stateKey is the stored-state key of a context id (cluster.Manager.StateKey);
+// without a Manager, ref itself.
 func (a *AppService) stateKey(ref string) string {
 	if a == nil || a.clusterMgr == nil {
 		return ref
@@ -39,9 +39,9 @@ func (e *UnknownContextError) Error() string {
 // writeKey is stateKey for a write: the key of a loaded context's state
 // (its id, or its name while the name is held), a held name as it is, or a
 // remembered id as it is (state the frontend got from GetConfig for a
-// context that is not loaded right now). Anything else, such as the name of
-// a context that is not loaded, is an UnknownContextError: stored under the
-// name, it would never be read again.
+// context that is not loaded right now). Anything else, such as a context
+// name that is not held, is an UnknownContextError: stored under it, it
+// would never be read again.
 func (a *AppService) writeKey(ref string) (string, error) {
 	if a == nil || a.clusterMgr == nil {
 		return ref, nil

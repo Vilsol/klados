@@ -43,7 +43,6 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
       label: (id: string) => byId(id)?.displayName ?? "Unlisted cluster",
       kubeconfigIssues: {
         errors: [{path: "/kube/a.yaml", context: "prod", error: 'user "u" is not defined in this file'}],
-        shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
       },
     },
   };
@@ -84,7 +83,7 @@ describe("ClusterSettings", () => {
     vi.useRealTimers();
   });
 
-  it("names the cluster by its display name and shows its file's errors, and no context as hidden", async () => {
+  it("names the cluster by its display name and shows its file's errors", async () => {
     vi.mocked(GetClusterInfo).mockResolvedValueOnce({
       context: {id: "kprod", name: "prod", cluster: "c", user: "u", namespace: "default", status: 0, sourcePath: "/kube/a.yaml", isDefault: false},
       serverUrl: "https://prod.invalid",
@@ -95,7 +94,6 @@ describe("ClusterSettings", () => {
     render(ClusterSettings, {ctxName: "kprod"});
     expect(await screen.findByText('user "u" is not defined in this file')).toBeTruthy();
     expect(screen.getByRole("heading", {name: "Cluster: prod · a.yaml"})).toBeTruthy();
-    expect(screen.queryByText(/is hidden/)).toBeNull();
     expect(document.body.textContent).not.toContain("kprod");
     expect(GetClusterInfo).toHaveBeenCalledWith("kprod");
   });

@@ -10,7 +10,7 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
       {id: "kidle", name: "idle-cluster", displayName: "idle-cluster", cluster: "b", user: "admin", namespace: "default"},
     ],
     connectionStatus: {kconnected: "connected"},
-    kubeconfigIssues: {errors: [], shadowed: []},
+    kubeconfigIssues: {errors: []},
     loadContexts: vi.fn(),
     connect: vi.fn(),
     disconnect: vi.fn(),

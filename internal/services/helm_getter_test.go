@@ -77,11 +77,12 @@ func TestHelmGetter_UsesTheConnectionsResolvedConfig(t *testing.T) {
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 	for _, name := range []string{"ctx-b", "ctx-exec"} {
-		testza.AssertNoError(t, mgr.Connect(context.Background(), name))
+		testza.AssertNoError(t, mgr.Connect(context.Background(), idOf(t, mgr, name)))
 	}
+	ctxB := idOf(t, mgr, "ctx-b")
 	s := helmServiceFor(t, mgr)
 
-	getter, err := s.getterFor("ctx-b", "")
+	getter, err := s.getterFor(ctxB, "")
 	testza.AssertNoError(t, err)
 	cfg, err := getter.ToRESTConfig()
 	testza.AssertNoError(t, err)
@@ -95,7 +96,7 @@ func TestHelmGetter_UsesTheConnectionsResolvedConfig(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "http://proxy.invalid:3128", proxy.String())
 
-	conn, err := mgr.GetConnection("ctx-b")
+	conn, err := mgr.GetConnection(ctxB)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, conn.Config.QPS, cfg.QPS)
 	testza.AssertEqual(t, conn.Config.Burst, cfg.Burst)
@@ -103,17 +104,17 @@ func TestHelmGetter_UsesTheConnectionsResolvedConfig(t *testing.T) {
 	ns, _, err := getter.ToRawKubeConfigLoader().Namespace()
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "team-b", ns, "the context's namespace when none is asked for")
-	getter, err = s.getterFor("ctx-b", "apps")
+	getter, err = s.getterFor(ctxB, "apps")
 	testza.AssertNoError(t, err)
 	ns, _, err = getter.ToRawKubeConfigLoader().Namespace()
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "apps", ns)
 
-	getter, err = s.getterFor("ctx-exec", "")
+	getter, err = s.getterFor(idOf(t, mgr, "ctx-exec"), "")
 	testza.AssertNoError(t, err)
 	cfg, err = getter.ToRESTConfig()
 	testza.AssertNoError(t, err)
-	conn, _ = mgr.GetConnection("ctx-exec")
+	conn, _ = mgr.GetConnection(idOf(t, mgr, "ctx-exec"))
 	testza.AssertEqual(t, conn.Config.ExecProvider, cfg.ExecProvider)
 	testza.AssertEqual(t, filepath.Join(filepath.Dir(b), "bin", "cred"), cfg.ExecProvider.Command)
 }
@@ -134,17 +135,18 @@ contexts:
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, c, split}))
 	s := helmServiceFor(t, mgr)
+	splitID := idOf(t, mgr, "split")
 
 	for name, call := range map[string]func() error{
 		"getter": func() error {
-			_, err := s.getterFor("split", "")
+			_, err := s.getterFor(splitID, "")
 			return err
 		},
 		"rollback": func() error {
-			return s.Rollback(context.Background(), "split", "ns", "rel", 1, HelmRollbackOpts{})
+			return s.Rollback(context.Background(), splitID, "ns", "rel", 1, HelmRollbackOpts{})
 		},
 		"values": func() error {
-			_, err := s.GetValues(context.Background(), "split", "ns", "rel", false, 0)
+			_, err := s.GetValues(context.Background(), splitID, "ns", "rel", false, 0)
 			return err
 		},
 	} {
@@ -168,9 +170,7 @@ func TestHelmClientCache_EvictedOnDisconnect(t *testing.T) {
 	a, b := helmTestKubeconfigs(t)
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, b}))
-	id, ok := mgr.Resolve("ctx-b")
-	testza.AssertTrue(t, ok)
-	ref := string(id)
+	ref := idOf(t, mgr, "ctx-b")
 	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
 	s := helmServiceFor(t, mgr)
 

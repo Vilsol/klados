@@ -14,7 +14,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   SwitchNamespace: vi.fn(),
   GetActiveNamespace: vi.fn().mockResolvedValue(""),
   GetStatus: vi.fn(),
-  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: [], shadowed: []}),
+  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: []}),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
   SetReadOnly: vi.fn().mockResolvedValue(undefined),
@@ -147,7 +147,6 @@ describe("clusterStore", () => {
   it("loadContexts fetches kubeconfig problems", async () => {
     const issues = {
       errors: [{path: "/kube/bad.yaml", error: "/kube/bad.yaml: not a valid kubeconfig"}],
-      shadowed: [{name: "prod", sourcePath: "/kube/b.yaml", hiddenBy: "/kube/a.yaml"}],
     };
     mockedListContexts.mockResolvedValue([] as never);
     vi.mocked(ListKubeconfigIssues).mockResolvedValueOnce(issues as never);

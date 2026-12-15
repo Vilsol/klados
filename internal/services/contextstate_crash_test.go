@@ -219,16 +219,17 @@ func TestF2_ConfigRestoredOrOlder(t *testing.T) {
 	})
 }
 
-// A write by name that comes while a hold ends waits until the held set
-// follows the moved state, and lands under the id; the port-forward
+// A write for the context a held name means (by its id, whose state key is
+// the name during the hold) that comes while the hold ends waits until the
+// held set follows the moved state, and lands under the id; the port-forward
 // manager's saves too (review Q01, Q02, Q14). The write starts between the
 // release and the refresh of the held set; without the state lock it would
 // land under the name and be lost.
 func TestHold_WriteDuringTheReleaseWaits(t *testing.T) {
-	cases := map[string]func(app *AppService, svc *ClusterService) error{
-		"namespace": func(_ *AppService, svc *ClusterService) error { return svc.SwitchNamespace("prod", "orders") },
-		"forward": func(app *AppService, _ *ClusterService) error {
-			return newPortForwards(app).SaveForward("prod", config.SavedPortForward{ID: "pf-a", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5432, RemotePort: 5432, Enabled: false})
+	cases := map[string]func(app *AppService, svc *ClusterService, id string) error{
+		"namespace": func(_ *AppService, svc *ClusterService, id string) error { return svc.SwitchNamespace(id, "orders") },
+		"forward": func(app *AppService, _ *ClusterService, id string) error {
+			return newPortForwards(app).SaveForward(id, config.SavedPortForward{ID: "pf-a", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5432, RemotePort: 5432, Enabled: false})
 		},
 	}
 	for name, write := range cases {
@@ -237,9 +238,11 @@ func TestHold_WriteDuringTheReleaseWaits(t *testing.T) {
 			a := filepath.Join(dir, "a.yaml")
 			b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 			app, svc := startApp(t)
+			bID := idFrom(t, app.clusterMgr, "prod", b)
+			testza.AssertEqual(t, "prod", app.clusterMgr.StateKey(bID), "held")
 			done := make(chan error, 1)
 			app.afterRelease = func() {
-				go func() { done <- write(app, svc) }()
+				go func() { done <- write(app, svc, bID) }()
 				select {
 				case err := <-done:
 					done <- err
@@ -252,15 +255,17 @@ func TestHold_WriteDuringTheReleaseWaits(t *testing.T) {
 			aID := idFrom(t, app.clusterMgr, "prod", a)
 			app.config.Read(func(c *config.Config) {
 				testza.AssertNil(t, c.PortForwards["prod"], "nothing stranded under the name")
+				testza.AssertTrue(t, c.PortForwards[aID][0].Enabled, "the held forward moved to a.yaml's prod")
 				if name == "forward" {
-					testza.AssertFalse(t, c.PortForwards[aID][0].Enabled)
+					testza.AssertFalse(t, c.PortForwards[bID][0].Enabled, "the write landed under b.yaml's prod's id")
 				}
 			})
 			app.session.Read(func(s *session.Session) {
 				_, stranded := s.ActiveNamespaces["prod"]
 				testza.AssertFalse(t, stranded)
+				testza.AssertEqual(t, "payments", s.ActiveNamespaces[aID])
 				if name == "namespace" {
-					testza.AssertEqual(t, "orders", s.ActiveNamespaces[aID])
+					testza.AssertEqual(t, "orders", s.ActiveNamespaces[bID])
 				}
 			})
 		})

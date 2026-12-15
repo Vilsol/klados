@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -142,9 +143,9 @@ func TestContextRefs_EveryContextRPCRefusesAnUnknownReference(t *testing.T) {
 	testza.AssertTrue(t, n > 50, "every RPC with a context: %d", n)
 }
 
-// A connection by id reaches that context; by name, the first context of
-// the name in load order.
-func TestContextRefs_ConnectByIDAndName(t *testing.T) {
+// A connection by id reaches that context; a context name is no reference,
+// even of a context it alone has.
+func TestContextRefs_ConnectByIDNotName(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
 
@@ -152,29 +153,49 @@ func TestContextRefs_ConnectByIDAndName(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, p.connected(p.second))
 	testza.AssertFalse(t, p.connected(p.first))
-	status, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: "prod"})
+	status, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: p.second})
 	testza.AssertNoError(t, err)
-	testza.AssertNotEqual(t, int32(2), status.GetStatus(), "the name is the first context, not connected")
+	testza.AssertEqual(t, int32(2), status.GetStatus())
 
-	_, err = p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: "prod"})
+	for _, call := range []func() error{
+		func() error {
+			_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: "prod"})
+			return err
+		},
+		func() error {
+			_, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: "prod"})
+			return err
+		},
+		func() error {
+			_, err := p.c.cluster.Disconnect(ctx, &kladosv1.ContextRequest{Context: "prod"})
+			return err
+		},
+	} {
+		err := call()
+		cerr, ok := errors.AsType[*connect.Error](err)
+		testza.AssertTrue(t, ok, "a connect error: %v", err)
+		if ok {
+			testza.AssertEqual(t, connect.CodeNotFound, cerr.Code())
+		}
+	}
+	testza.AssertFalse(t, p.connected(p.first), "a name connects nothing")
+	testza.AssertTrue(t, p.connected(p.second), "a name disconnects nothing")
+
+	_, err = p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: p.first})
 	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, p.connected(p.first))
 	_, err = p.c.cluster.Disconnect(ctx, &kladosv1.ContextRequest{Context: p.first})
 	testza.AssertNoError(t, err)
 	testza.AssertFalse(t, p.connected(p.first))
 	testza.AssertTrue(t, p.connected(p.second))
-
-	_, err = p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: "nope"})
-	assertNotFound(t, err, "nope")
 }
 
-// List, get and a mutation by id reach the second file's cluster, by name
-// the first file's.
-func TestContextRefs_ResourcesByIDAndName(t *testing.T) {
+// List, get and a mutation by id reach that context's cluster; by name,
+// nothing.
+func TestContextRefs_ResourcesByIDNotName(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
-	for _, ref := range []string{"prod", p.second} {
-		_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: ref})
+	for _, id := range []string{p.first, p.second} {
+		_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: id})
 		testza.AssertNoError(t, err)
 	}
 
@@ -185,9 +206,10 @@ func TestContextRefs_ResourcesByIDAndName(t *testing.T) {
 		testza.AssertNoError(t, json.Unmarshal(res.GetItemsJson(), &items))
 		return len(items)
 	}
-	testza.AssertEqual(t, 2, count("prod"))
 	testza.AssertEqual(t, 2, count(p.first))
 	testza.AssertEqual(t, 5, count(p.second))
+	_, err := p.c.resource.ListResourcesWithVersion(ctx, &kladosv1.ListResourcesWithVersionRequest{Context: "prod", Gvr: synthetic.GVRPods})
+	assertNotFound(t, err, "prod")
 
 	ns, name := p.apiB.Namespace(synthetic.GVRPods, 4), p.apiB.Name(synthetic.GVRPods, 4)
 	get := func(ref string) error {
@@ -195,18 +217,23 @@ func TestContextRefs_ResourcesByIDAndName(t *testing.T) {
 		return err
 	}
 	testza.AssertNoError(t, get(p.second))
-	testza.AssertNotNil(t, get("prod"), "the first cluster has no fifth pod")
+	testza.AssertNotNil(t, get(p.first), "the first cluster has no fifth pod")
+	assertNotFound(t, get("prod"), "prod")
 
-	_, err := p.c.resource.DeleteResource(ctx, &kladosv1.ResourceRefRequest{Context: p.second, Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
+	_, err = p.c.resource.DeleteResource(ctx, &kladosv1.ResourceRefRequest{Context: "prod", Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
+	assertNotFound(t, err, "prod")
+	testza.AssertEqual(t, 5, count(p.second))
+	_, err = p.c.resource.DeleteResource(ctx, &kladosv1.ResourceRefRequest{Context: p.second, Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 4, count(p.second))
-	testza.AssertEqual(t, 2, count("prod"))
+	testza.AssertEqual(t, 2, count(p.first))
 }
 
-// Logs, exec, log downloads and Helm reach the context the reference
-// resolves to: only the second file's prod is connected, so a call by name
-// (the first file's) finds it not connected and a call by id does not.
-func TestContextRefs_StreamsAndHelmByIDAndName(t *testing.T) {
+// Logs, exec, log downloads and Helm reach the context whose id they carry:
+// only the second file's prod is connected, so a call by the first's id
+// finds it not connected, one by the second's does not, and one by name is
+// NotFound.
+func TestContextRefs_StreamsAndHelmByIDNotName(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
 	_, err := p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: p.second})
@@ -216,23 +243,27 @@ func TestContextRefs_StreamsAndHelmByIDAndName(t *testing.T) {
 	logs, err := p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: p.second, Namespace: ns, PodName: pod})
 	testza.AssertNoError(t, err)
 	_, _ = p.c.log.StopLogStream(ctx, &kladosv1.StopLogStreamRequest{StreamId: logs.GetStreamId()})
-	_, err = p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: "prod", Namespace: ns, PodName: pod})
+	_, err = p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: p.first, Namespace: ns, PodName: pod})
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), `not connected to "prod"`)
+	_, err = p.c.log.StartLogStream(ctx, &kladosv1.StartLogStreamRequest{Context: "prod", Namespace: ns, PodName: pod})
+	assertNotFound(t, err, "prod")
 
 	exec, err := p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: p.second, Namespace: ns, PodName: pod})
 	testza.AssertNoError(t, err)
 	_, _ = p.c.exec.CloseExecSession(ctx, &kladosv1.CloseExecSessionRequest{SessionId: exec.GetSessionId()})
-	_, err = p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: "prod", Namespace: ns, PodName: pod})
+	_, err = p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: p.first, Namespace: ns, PodName: pod})
 	testza.AssertNotNil(t, err)
-	_, err = p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: "nope", Namespace: ns, PodName: pod})
-	assertNotFound(t, err, "nope")
+	_, err = p.c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: "prod", Namespace: ns, PodName: pod})
+	assertNotFound(t, err, "prod")
 
 	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: p.second, Namespace: ns, ReleaseName: "r"})
 	testza.AssertTrue(t, err == nil || !strings.Contains(err.Error(), "not connected"), "by id it reaches the connected cluster: %v", err)
-	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "prod", Namespace: ns, ReleaseName: "r"})
+	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: p.first, Namespace: ns, ReleaseName: "r"})
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), `not connected to "prod"`)
+	_, err = p.c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "prod", Namespace: ns, ReleaseName: "r"})
+	assertNotFound(t, err, "prod")
 
 	testza.AssertNoError(t, p.srv.Start(p.srv.ctx))
 	t.Cleanup(func() { _ = p.srv.Stop() })
@@ -241,19 +272,25 @@ func TestContextRefs_StreamsAndHelmByIDAndName(t *testing.T) {
 		q := url.Values{"context": {ref}, "namespace": {ns}, "pod": {pod}}
 		return routeRequest(t, p.srv, http.MethodGet, "/download/logs?"+q.Encode(), "", auth)
 	}
-	code, body := download("prod")
+	code, body := download(p.first)
 	testza.AssertEqual(t, http.StatusBadGateway, code)
 	testza.AssertContains(t, body, `not connected to "prod"`)
 	code, body = download(p.second)
 	testza.AssertFalse(t, strings.Contains(body, "not connected"), "by id the download reaches the connected cluster: %d %s", code, body)
-	code, body = download("nope")
-	testza.AssertEqual(t, http.StatusNotFound, code)
-	testza.AssertContains(t, body, `context "nope" is not loaded`)
+	for _, ref := range []string{"prod", "nope"} {
+		code, body = download(ref)
+		testza.AssertEqual(t, http.StatusNotFound, code)
+		testza.AssertContains(t, body, `context "`+ref+`" is not loaded`)
+	}
+
+	bulk := `{"context":"prod","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"` + ns + `","name":"` + pod + `"}]}`
+	code, _ = routeRequest(t, p.srv, http.MethodPost, "/bulk/delete", bulk, auth)
+	testza.AssertEqual(t, http.StatusNotFound, code, "bulk by name")
 }
 
 // Saved port-forwards are kept by context id: one saved for the second
 // file's prod is listed and restored for it alone, and its topics go out
-// under the id and, for the context its name means, under the name too.
+// under the id only. A name is NotFound.
 func TestContextRefs_PortForwardsByID(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
@@ -272,11 +309,14 @@ func TestContextRefs_PortForwardsByID(t *testing.T) {
 	}
 	_, err := p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: p.second, ForwardJson: forward("f-second")})
 	testza.AssertNoError(t, err)
-	_, err = p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: "prod", ForwardJson: forward("f-first")})
+	_, err = p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: p.first, ForwardJson: forward("f-first")})
 	testza.AssertNoError(t, err)
+	_, err = p.c.portForward.SavePortForward(ctx, &kladosv1.PortForwardSaveRequest{Context: "prod", ForwardJson: forward("f-name")})
+	assertNotFound(t, err, "prod")
 	p.srv.deps.App.Config().Read(func(c *config.Config) {
 		testza.AssertEqual(t, "f-second", c.PortForwards[p.second][0].ID)
 		testza.AssertEqual(t, "f-first", c.PortForwards[p.first][0].ID)
+		testza.AssertLen(t, c.PortForwards, 2)
 	})
 
 	saved := func(ref string) []config.SavedPortForward {
@@ -286,8 +326,10 @@ func TestContextRefs_PortForwardsByID(t *testing.T) {
 		testza.AssertNoError(t, json.Unmarshal(res.GetResultJson(), &out))
 		return out
 	}
-	testza.AssertEqual(t, "f-first", saved("prod")[0].ID)
+	testza.AssertEqual(t, "f-first", saved(p.first)[0].ID)
 	testza.AssertEqual(t, "f-second", saved(p.second)[0].ID)
+	_, err = p.c.portForward.ListSavedPortForwards(ctx, &kladosv1.ContextRequest{Context: "prod"})
+	assertNotFound(t, err, "prod")
 
 	status := func(ref string) string {
 		res, err := p.c.portForward.ListForwards(ctx, &kladosv1.ContextRequest{Context: ref})
@@ -301,20 +343,20 @@ func TestContextRefs_PortForwardsByID(t *testing.T) {
 	_, err = p.c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: p.second})
 	testza.AssertNoError(t, err)
 	realtimetest.Eventually(t, "the second context's forward is restored", func() bool { return status(p.second) != "waiting" })
-	testza.AssertEqual(t, "waiting", status("prod"), "the first context is not connected")
+	testza.AssertEqual(t, "waiting", status(p.first), "the first context is not connected")
 
-	realtimetest.Eventually(t, "topics under the id, and the name for the context it means", func() bool {
+	realtimetest.Eventually(t, "topics under each id", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return topics["portforward:"+p.first+":updated"] > 0 && topics["portforward:prod:updated"] > 0 && topics["portforward:"+p.second+":updated"] > 0
+		return topics["portforward:"+p.first+":updated"] > 0 && topics["portforward:"+p.second+":updated"] > 0
 	})
 	mu.Lock()
-	testza.AssertEqual(t, topics["portforward:"+p.first+":updated"], topics["portforward:prod:updated"], "the name's topic carries only the first context")
+	testza.AssertEqual(t, 0, topics["portforward:prod:updated"], "no topic by name")
 	mu.Unlock()
 }
 
 // Views are keyed by context id: two contexts named prod get their own
-// Stores, and a view by name shares the Store of a view by the id it means.
+// Stores, and a view by name reaches neither.
 func TestContextRefs_RealtimeStoresPerID(t *testing.T) {
 	p := newTwoProds(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -327,10 +369,14 @@ func TestContextRefs_RealtimeStoresPerID(t *testing.T) {
 	}
 	rt := p.srv.deps.Realtime
 	views := rt.Backend(hubTopics{p.srv.hub}).Views
-	rows := func(ref string) int {
+	acquire := func(ref string) realtime.View {
 		v, release, err := views.Acquire(ctx, realtime.Query{Scope: realtime.Scope{Context: ref, GVR: synthetic.GVRPods}})
 		testza.AssertNoError(t, err)
 		t.Cleanup(release)
+		return v
+	}
+	rows := func(ref string) int {
+		v := acquire(ref)
 		for ctx.Err() == nil {
 			if keys, _, _ := v.Keys(0, 0); v.Status().State == realtime.StateLive {
 				return len(keys)
@@ -340,7 +386,6 @@ func TestContextRefs_RealtimeStoresPerID(t *testing.T) {
 		t.Fatalf("view of %s never live", ref)
 		return 0
 	}
-	testza.AssertEqual(t, 2, rows("prod"))
 	testza.AssertEqual(t, 2, rows(p.first))
 	testza.AssertEqual(t, 5, rows(p.second))
 
@@ -348,15 +393,14 @@ func TestContextRefs_RealtimeStoresPerID(t *testing.T) {
 	// Compared to nil, not printed: a Store's graph is too large to print.
 	testza.AssertTrue(t, rt.Cache.Lookup(key(p.first)) != nil, "the first context's Store")
 	testza.AssertTrue(t, rt.Cache.Lookup(key(p.second)) != nil, "the second context's Store")
-	testza.AssertTrue(t, rt.Cache.Lookup(key("prod")) == nil, "no Store by name")
 	testza.AssertEqual(t, 2, rt.Cache.Stats().Stores)
 
-	objects := rt.Backend(hubTopics{p.srv.hub}).Objects
-	w, release, err := objects.Watch(ctx, realtime.ObjectRef{Context: "prod", GVR: synthetic.GVRPods, Namespace: p.apiB.Namespace(synthetic.GVRPods, 0), Name: p.apiB.Name(synthetic.GVRPods, 0)}, realtime.FidelityFull, nil)
-	testza.AssertNoError(t, err)
-	defer release()
-	realtimetest.Eventually(t, "the watch by name is served by the first context's Store", func() bool { rec, _ := w.Current(); return rec != nil })
-	testza.AssertEqual(t, 2, rt.Cache.Stats().Stores, "no Store of its own")
+	byName := acquire("prod")
+	realtimetest.Eventually(t, "the view by name is of no context", func() bool {
+		return byName.Status().State == realtime.StateUnsupported
+	})
+	keys, _, _ := byName.Keys(0, 0)
+	testza.AssertLen(t, keys, 0, "a view by name shows neither cluster's rows")
 }
 
 // A held name's settings stay in effect for its context when the frontend
@@ -373,8 +417,7 @@ func TestContextRefs_HeldNameByID(t *testing.T) {
 	srv := startServer(t)
 	c := inProcess(srv)
 	ctx := context.Background()
-	id, ok := srv.deps.App.ClusterManager().Resolve("prod")
-	testza.AssertTrue(t, ok)
+	id := cluster.ContextID(firstID(t, srv.deps.App.ClusterManager(), "prod"))
 	testza.AssertEqual(t, "prod", srv.deps.App.ClusterManager().StateKey(string(id)), "held")
 
 	for _, ref := range []string{string(id), "prod"} {
@@ -409,12 +452,12 @@ func TestContextRefs_StateCallsAcceptRememberedIDs(t *testing.T) {
 	files := writeKubeconfigs(t, []string{"gone", "kept"}, "https://g.invalid:6443")
 	srv := startServer(t)
 	mgr := srv.deps.App.ClusterManager()
-	gone, _ := mgr.Resolve("gone")
+	gone := cluster.ContextID(firstID(t, mgr, "gone"))
 	c := inProcess(srv)
 	ctx := context.Background()
 	// A context removed from its file stays remembered while state is
 	// stored under its id.
-	_, err := c.config.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: "gone", PrefsJson: []byte(`{"displayName":"g"}`)})
+	_, err := c.config.SetClusterPrefs(ctx, &kladosv1.ConfigSetClusterPrefsRequest{Context: string(gone), PrefsJson: []byte(`{"displayName":"g"}`)})
 	testza.AssertNoError(t, err)
 
 	testza.AssertNoError(t, os.WriteFile(files[0], []byte(multiContext("https://g.invalid:6443", "kept")), 0o600))

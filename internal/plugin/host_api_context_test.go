@@ -40,28 +40,20 @@ func newFakeContexts() *fakeContexts {
 func (f *fakeContexts) Resolve(ref string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, ok := f.names[ref]; ok {
-		return ref, true
-	}
-	// First in load order, as cluster.Manager.Resolve.
-	for _, id := range []string{"kprod000001", "kprod000002", "kdev0000001"} {
-		if f.names[id] == ref {
-			return id, true
-		}
-	}
-	return ref, false
+	_, ok := f.names[ref]
+	return ref, ok
 }
 
-func (f *fakeContexts) Ambiguous(name string) bool {
+func (f *fakeContexts) ByName(name string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n := 0
-	for _, v := range f.names {
-		if v == name {
-			n++
+	var ids []string
+	for _, id := range []string{"kprod000001", "kprod000002", "kdev0000001"} {
+		if f.names[id] == name {
+			ids = append(ids, id)
 		}
 	}
-	return n > 1
+	return ids
 }
 
 func (f *fakeContexts) Name(id string) string {
@@ -265,10 +257,10 @@ func TestAnAmbiguousOrUnknownReferenceIsAnError(t *testing.T) {
 }
 
 // The scope (enricher or command) and the active cluster are the host's own
-// references: resolved without a warning.
+// references, ids: used without a warning.
 func TestHostReferencesResolveSilently(t *testing.T) {
 	f := newHostFixture(t)
-	f.h.setScope(f.h.hostContext("dev"))
+	f.h.setScope("kdev0000001")
 	f.call(t, "k8s.get", k8sReq(""))
 	f.h.setScope("")
 	f.call(t, "k8s.get", k8sReq(""))
@@ -319,15 +311,15 @@ func TestWritesWithoutAContextDirectoryAreRefused(t *testing.T) {
 func TestEventPayloadsCarryIDAndName(t *testing.T) {
 	c := newFakeContexts()
 	cases := map[string]string{
-		// The emitter before identity task 4: a name.
-		`{"context":"dev"}`:                           `{"context":"kdev0000001","contextName":"dev"}`,
-		`{"context":"dev","namespace":"kube-system"}`: `{"context":"kdev0000001","contextName":"dev","namespace":"kube-system"}`,
-		// After task 4: the id and the name.
+		`{"context":"kdev0000001","namespace":"kube-system"}`: `{"context":"kdev0000001","contextName":"dev","namespace":"kube-system"}`,
+		// The id and the name.
 		`{"context":"kprod000002","contextName":"prod"}`: `{"context":"kprod000002","contextName":"prod"}`,
 		// The id alone.
 		`{"context":"kprod000002"}`: `{"context":"kprod000002","contextName":"prod"}`,
-		// Gone from the kubeconfig (a removed file): kept as sent.
+		// Gone from the kubeconfig (a removed file): kept as sent. A name
+		// is no id: nothing resolves it.
 		`{"context":"gone"}`:                          `{"context":"gone","contextName":"gone"}`,
+		`{"context":"dev"}`:                           `{"context":"dev","contextName":"dev"}`,
 		`{"context":"kgone000001","contextName":"x"}`: `{"context":"kgone000001","contextName":"x"}`,
 		// No context: unchanged.
 		`{"namespace":"a"}`: `{"namespace":"a"}`,

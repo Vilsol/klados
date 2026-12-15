@@ -127,17 +127,23 @@ func (a *AppService) Startup(ctx context.Context) error {
 }
 
 // reconnectLast connects the context that was active when klados last ran,
-// by its id: a kubeconfig reload between two attempts can make a name mean
-// another file's context, never an id. wait sleeps between attempts and says
+// by its stored key: an id, which a kubeconfig reload between two attempts
+// never makes mean another context, or a held name, which means the first
+// context of the name, as before ids. wait sleeps between attempts and says
 // whether to go on.
-func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
+func (a *AppService) reconnectLast(key string, wait func(time.Duration) bool) {
 	backoff := 2 * time.Second
+	var id string
 	for attempt := 1; ; attempt++ {
+		id = key
+		if cid, ok := a.clusterMgr.ContextOfStateKey(key); ok {
+			id = string(cid)
+		}
 		err := a.clusterMgr.Connect(a.ctx, id)
 		if err == nil {
 			break
 		}
-		slox.Warn(a.ctx, "startup reconnect failed", "id", id, "attempt", attempt, "error", err)
+		slox.Warn(a.ctx, "startup reconnect failed", "context", key, "attempt", attempt, "error", err)
 		if attempt >= 5 || !wait(backoff) {
 			return
 		}

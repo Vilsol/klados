@@ -44,16 +44,17 @@ func TestViewExportAndBulkRoutes(t *testing.T) {
 	code, _ = routeRequest(t, srv, http.MethodPost, "/save/view?format=json&query="+query, "", ok)
 	testza.AssertEqual(t, http.StatusNotImplemented, code, "saving is desktop-only")
 
-	bulk := `{"context":"c1","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"ns","name":"p"}]}`
+	c1 := firstID(t, srv.deps.App.ClusterManager(), "c1")
+	bulk := `{"context":"` + c1 + `","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"ns","name":"p"}]}`
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, http.Header{})
 	testza.AssertEqual(t, http.StatusUnauthorized, code, "bulk without the token")
 	foreign := ok.Clone()
 	foreign.Set("Origin", "http://evil.example")
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, foreign)
 	testza.AssertEqual(t, http.StatusForbidden, code, "bulk from a foreign origin")
-	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", `{"context":"c1","gvr":"core.v1.pods","targets":[{"namespace":"ns","name":"p"}]}`, ok)
+	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", `{"context":"`+c1+`","gvr":"core.v1.pods","targets":[{"namespace":"ns","name":"p"}]}`, ok)
 	testza.AssertEqual(t, http.StatusBadRequest, code, "a target without a UID")
-	code, body = routeRequest(t, srv, http.MethodPost, "/bulk/delete", strings.Replace(bulk, `"c1"`, `"nowhere"`, 1), ok)
+	code, body = routeRequest(t, srv, http.MethodPost, "/bulk/delete", strings.Replace(bulk, `"`+c1+`"`, `"nowhere"`, 1), ok)
 	testza.AssertEqual(t, http.StatusNotFound, code, "a context that is not loaded")
 	testza.AssertContains(t, body, `context "nowhere" is not loaded`)
 	code, _ = routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, ok)

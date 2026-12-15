@@ -25,9 +25,10 @@ func TestConnectSetsSharedRateLimits(t *testing.T) {
 	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
-	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+	id := string(onlyID(t, m, "test-context"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
 	defer func() { _ = m.DisconnectAll() }()
-	conn, err := m.GetConnection("test-context")
+	conn, err := m.GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, float32(DefaultQPS), conn.Config.QPS)
 	testza.AssertEqual(t, DefaultBurst, conn.Config.Burst)
@@ -86,7 +87,7 @@ func TestRealtimeInfoDiscovered(t *testing.T) {
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	disc := &preferredDiscovery{
 		FakeDiscovery: &discoveryfake.FakeDiscovery{Fake: &k8stesting.Fake{}},
-		lists: []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}}}},
+		lists:         []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}}}},
 		err: &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
 			{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("service unavailable"),
 		}},
@@ -151,7 +152,7 @@ func TestRealtimeInfoOnChange(t *testing.T) {
 	m, ri, _ := infoManager(t)
 	got := make(chan string, 10)
 	cancel := ri.OnChange(func(ctx string) { got <- ctx })
-	m.infoChanged("c", "c")
+	m.infoChanged("c")
 	select {
 	case ctx := <-got:
 		testza.AssertEqual(t, "c", ctx)
@@ -160,7 +161,7 @@ func TestRealtimeInfoOnChange(t *testing.T) {
 	}
 	cancel()
 	cancel()
-	m.infoChanged("c", "c")
+	m.infoChanged("c")
 	select {
 	case <-got:
 		t.Fatal("delivered after cancel")
@@ -186,7 +187,7 @@ func TestRealtimeConnector(t *testing.T) {
 	again, _ := c.API(key)
 	testza.AssertTrue(t, api == again, "APIs are cached per connection")
 
-	m.runHooks(m.onDisconnect, "c", "c")
+	m.runHooks(m.onDisconnect, "c")
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):

@@ -20,13 +20,15 @@ type oneContext struct {
 }
 
 func (c *oneContext) Resolve(ref string) (string, bool) {
-	if ref == "kaaaaaaaaaa" || ref == "kind-a" {
-		return "kaaaaaaaaaa", true
-	}
-	return ref, false
+	return ref, ref == "kaaaaaaaaaa"
 }
 
-func (c *oneContext) Ambiguous(string) bool { return false }
+func (c *oneContext) ByName(name string) []string {
+	if name == "kind-a" {
+		return []string{"kaaaaaaaaaa"}
+	}
+	return nil
+}
 
 func (c *oneContext) Name(id string) string {
 	if id == "kaaaaaaaaaa" {
@@ -96,9 +98,9 @@ func TestACommandRunsOnAReadOnlyClusterButCannotWrite(t *testing.T) {
 	k8s := &writableK8s{}
 	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{K8s: k8s, Contexts: contexts}, plugin.Limits{}, st)
 
-	// The active cluster comes in by name (before identity task 4): the
-	// command sees the id and the name.
-	got := runWriteCommand(t, rt, st, "kind-a")
+	// The active cluster comes in by id: the command sees the id and the
+	// name.
+	got := runWriteCommand(t, rt, st, "kaaaaaaaaaa")
 	testza.AssertEqual(t, map[string]string{
 		"context":     "kaaaaaaaaaa",
 		"contextName": "kind-a",
@@ -117,14 +119,12 @@ func TestACommandRunsOnAReadOnlyClusterButCannotWrite(t *testing.T) {
 	testza.AssertEqual(t, []string{"create@kaaaaaaaaaa", "update@kaaaaaaaaaa", "delete@kaaaaaaaaaa"}, k8s.writes)
 }
 
-// Enrichers get the context id, whichever reference the engine holds.
+// Enrichers get the context id the engine holds.
 func TestEnrichersReceiveTheContextID(t *testing.T) {
 	rt := newGuest(t, "echo", perms(nil, nil), plugin.HostAPIDeps{Contexts: &oneContext{}}, plugin.Limits{}, nil)
-	for _, ref := range []string{"kind-a", "kaaaaaaaaaa"} {
-		out, err := rt.Enrich(t.Context(), ref, "core.v1.pods", podJSON("u1", "web-1", 10))
-		testza.AssertNoError(t, err)
-		var got map[string]string
-		testza.AssertNoError(t, json.Unmarshal(out, &got))
-		testza.AssertEqual(t, "kaaaaaaaaaa", got["context"], ref)
-	}
+	out, err := rt.Enrich(t.Context(), "kaaaaaaaaaa", "core.v1.pods", podJSON("u1", "web-1", 10))
+	testza.AssertNoError(t, err)
+	var got map[string]string
+	testza.AssertNoError(t, json.Unmarshal(out, &got))
+	testza.AssertEqual(t, "kaaaaaaaaaa", got["context"])
 }

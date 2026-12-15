@@ -70,7 +70,7 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 				debounce.Stop()
 			}
 			debounce = time.AfterFunc(crdRediscoverDebounce, func() {
-				m.emitDiscovery(ctx, conn.ID, conn.key)
+				m.emitDiscovery(ctx, conn.ID)
 			})
 		}
 		wi.Stop()

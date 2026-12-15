@@ -26,9 +26,10 @@ import (
 // real services through kubeconfig files appearing, disappearing, emptied,
 // broken, reordered, moved (re-homed) and gaining or losing context names,
 // in added paths and in $KUBECONFIG; restarts; restarts after one state
-// file lost its last write (a crash); writes by name and by id (read-only,
-// Prometheus URL, saved forward, namespace, startup cluster); path removal
-// in the app; and older-build runs that write by name.
+// file lost its last write (a crash); writes for a name's visible context
+// and for any context, by id (read-only, Prometheus URL, saved forward,
+// namespace, startup cluster), and by a held name itself; path removal in
+// the app; and older-build runs that write by name.
 //
 // The oracle is the old name-keyed build: plain maps by context name, where
 // a name means the first context of that name in load order. After every
@@ -1084,11 +1085,18 @@ func (m *model) step(allowCrash bool) bool {
 		if fd == "" && !m.held[n] {
 			return false
 		}
-		m.logf("write %s.%s=%v by name", n, field, v)
+		// What the old build wrote by name, the frontend writes for the
+		// name's visible context, by its id; a held name no loaded file
+		// defines has no context to pick, and is written as itself.
+		ref := n
+		if fd != "" {
+			ref = m.id(fd, n)
+		}
+		m.logf("write %s.%s=%v for the name", n, field, v)
 		if m.held[n] {
 			modelSeen["write to a held name"]++
 		}
-		m.write(n, field, v)
+		m.write(ref, field, v)
 		key := n
 		if fd != "" {
 			key = m.stateKey(fd, n)

@@ -39,7 +39,6 @@ export interface PermissionSet {
 // Mirrors cluster.KubeconfigIssues (internal/cluster/kubeconfig_sources.go).
 export interface KubeconfigIssues {
   errors: Array<{path: string; context?: string; error: string}>;
-  shadowed: Array<{name: string; sourcePath: string; hiddenBy: string}>;
 }
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
@@ -68,7 +67,7 @@ class ClusterStore {
   permissions = $state<Record<string, PermissionSet>>({});
   isReadOnly = $state<boolean>(false);
   kindGVRMap = $state<Map<string, string>>(new Map());
-  kubeconfigIssues = $state<KubeconfigIssues>({errors: [], shadowed: []});
+  kubeconfigIssues = $state<KubeconfigIssues>({errors: []});
 
   private statusUnsubs: Array<() => void> = [];
   private metaUnsubs: Array<() => void> = [];
@@ -186,7 +185,7 @@ class ClusterStore {
 
   async loadKubeconfigIssues() {
     try {
-      this.kubeconfigIssues = (await ListKubeconfigIssues()) ?? {errors: [], shadowed: []};
+      this.kubeconfigIssues = (await ListKubeconfigIssues()) ?? {errors: []};
     } catch (e) {
       log.warn("ListKubeconfigIssues failed", {error: String(e)});
     }

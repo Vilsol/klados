@@ -4,10 +4,6 @@
 
   let {issues}: {issues: KubeconfigIssues} = $props();
 
-  // Every context is listed since contexts have ids, so a context of the same
-  // name as an earlier file's is not hidden: issues.shadowed is not shown
-  // (task 9 of docs/KUBECONFIG_IDENTITY.md removes it).
-
   let open = $state(false);
   let root = $state<HTMLElement>();
   const count = $derived(issues.errors.length);
