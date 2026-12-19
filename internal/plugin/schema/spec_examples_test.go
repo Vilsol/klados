@@ -3,12 +3,15 @@ package schema
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 // fence is one fenced code block of the spec, named by the section it is in
@@ -168,6 +171,65 @@ func eachItem(t *testing.T, v any, loc string) []violation {
 		}
 	}
 	return out
+}
+
+// TestSpecCompletePluginValidates checks section 13: the manifest against
+// manifest.v1.json, and the sidebar entry 13.4 describes in prose.
+func TestSpecCompletePluginValidates(t *testing.T) {
+	var manifests int
+	for _, f := range specFences(t) {
+		if f.Name != "13.1#1" {
+			continue
+		}
+		manifests++
+		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(f.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vi := range validate(t, ManifestName, v) {
+			t.Errorf("docs/PLUGIN_UI.md:%d: %s", f.Line, vi)
+		}
+		var m struct {
+			Extensions struct {
+				UI []string `json:"ui"`
+			} `json:"extensions"`
+		}
+		if err := json.Unmarshal(f.Body, &m); err != nil || len(m.Extensions.UI) != 1 {
+			t.Errorf("13.1 manifest: want extensions.ui with one entry, got %v (%v)", m.Extensions.UI, err)
+		}
+	}
+	if manifests != 1 {
+		t.Fatalf("found %d manifests in section 13.1, want 1", manifests)
+	}
+	entry := []byte(`schema: ui/1.0
+slot: sidebarEntry
+id: overview-entry
+entry: {category: GitOps, label: Flux overview, to: {page: overview}}
+`)
+	for _, vi := range validate(t, UIName, fromYAML(t, entry)) {
+		t.Errorf("13.4 sidebar entry: %s", vi)
+	}
+}
+
+// TestSpecModelExampleValidates checks the resolved model example of 3.8.
+func TestSpecModelExampleValidates(t *testing.T) {
+	var n int
+	for _, f := range specFences(t) {
+		if f.Name != "3.8#1" {
+			continue
+		}
+		n++
+		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(f.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vi := range validate(t, UIModelName+"#/$defs/Block", v) {
+			t.Errorf("docs/PLUGIN_UI.md:%d: %s", f.Line, vi)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("found %d model examples in section 3.8, want 1", n)
+	}
 }
 
 func sortedKeys[V any](m map[string]V) []string {

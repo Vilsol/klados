@@ -2413,8 +2413,9 @@ deprecated.
 
 ### 9.5 Schema notes
 
-`schemas/ui.v1.json` implements the template vocabulary of sections 3 to 9
-(task T1). Where this document was silent, ambiguous or self-contradictory, the
+`schemas/ui.v1.json` (templates), `schemas/ui-model.v1.json` (the resolved
+model) and the manifest additions implement sections 3 to 9 (tasks T1 and
+T2). Where this document was silent, ambiguous or self-contradictory, the
 schema decided as follows. These notes are part of the contract.
 
 1. **Wave 2 is absent.** `picture`, `graph`, tree `source` (row 28 of
@@ -2474,6 +2475,23 @@ schema decided as follows. These notes are part of the contract.
     `refresh` ≥ 10 s, data function `timeout` ≤ 2 s and `refresh` ≥ 10 s);
     names that refer to data, views, dialogs, commands and fragments; verbs
     (5.8 passes 3 to 5).
+13. **The model.** Values may omit `k`; blocks, actions and inputs carry it.
+    `state` adds `empty` to the four of 3.8, so renderers never infer it.
+    `readOnly` (`{cluster, reason}`) is set on the panel, and on forms,
+    `yaml` and `terminal` blocks that it disables; an action carries
+    `readOnly: true` with its `disabledReason`. `group` stays a node that
+    draws no wrapper. A tab of `tabs` may come without `blocks` until it is
+    evaluated. A dialog is a panel of its own (`template` is
+    `<id>#<dialog>`). `download` content comes from `RunAction`, not the
+    model.
+14. **The manifest** gains `extensions.ui` (at least one path),
+    `extensions.data` (`{name, timeout: 250ms, dependsOn: none | object,
+    refresh}`), the verb `patch` and `permissions.metrics`. Until the loader
+    (T5, T6) ships, the host accepts them and acts on none of them.
+15. **Generated types** live where 10.2 says: Go in
+    `internal/plugin/ui/types` and `internal/plugin/ui/model`, TypeScript in
+    `frontend/src/lib/plugins/ui/template.d.ts` and `model.d.ts`, all from
+    `mise run generate:plugin-types`.
 
 ---
 

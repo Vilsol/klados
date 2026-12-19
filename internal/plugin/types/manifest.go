@@ -81,6 +81,85 @@ func (j *ComponentRef) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type DataFunction struct {
+	// object: a change to the target object makes the result stale
+	DependsOn DataFunctionDependsOn `json:"dependsOn,omitempty"`
+
+	// The function's name, unique in the plugin
+	Name string `json:"name"`
+
+	// Recompute this often while a panel uses it, at least 10s
+	Refresh *string `json:"refresh,omitempty"`
+
+	// Deadline per call, at most 2s
+	Timeout string `json:"timeout,omitempty"`
+}
+
+type DataFunctionDependsOn string
+
+const DataFunctionDependsOnNone DataFunctionDependsOn = "none"
+const DataFunctionDependsOnObject DataFunctionDependsOn = "object"
+
+var enumValues_DataFunctionDependsOn = []interface{}{
+	"none",
+	"object",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DataFunctionDependsOn) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DataFunctionDependsOn {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DataFunctionDependsOn, v)
+	}
+	*j = DataFunctionDependsOn(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DataFunction) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["name"]; raw != nil && !ok {
+		return fmt.Errorf("field name in DataFunction: required")
+	}
+	type Plain DataFunction
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["dependsOn"]; !ok || v == nil {
+		plain.DependsOn = "none"
+	}
+	if matched, _ := regexp.MatchString(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`, string(plain.Name)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Name", `^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
+	}
+	if plain.Refresh != nil {
+		if matched, _ := regexp.MatchString(`^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`, string(*plain.Refresh)); !matched {
+			return fmt.Errorf("field %s pattern match: must match %s", "Refresh", `^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`)
+		}
+	}
+	if v, ok := raw["timeout"]; !ok || v == nil {
+		plain.Timeout = "250ms"
+	}
+	if matched, _ := regexp.MatchString(`^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`, string(plain.Timeout)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Timeout", `^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$`)
+	}
+	*j = DataFunction(plain)
+	return nil
+}
+
 type DetailTab struct {
 	// Relative path to the Svelte component JS bundle
 	Component string `json:"component"`
@@ -161,6 +240,10 @@ type Extensions struct {
 	// ContextMenu corresponds to the JSON schema field "contextMenu".
 	ContextMenu []ComponentRef `json:"contextMenu,omitempty"`
 
+	// Wasm data functions UI templates read as data sources ({fn: <name>}); the
+	// module exports plugin_data
+	Data []DataFunction `json:"data,omitempty"`
+
 	// Relative paths to descriptor YAML files
 	Descriptors []string `json:"descriptors,omitempty"`
 
@@ -191,6 +274,26 @@ type Extensions struct {
 
 	// StatusBar corresponds to the JSON schema field "statusBar".
 	StatusBar []ComponentRef `json:"statusBar,omitempty"`
+
+	// UI templates (schemas/ui.v1.json): relative paths to template files or
+	// directories. Every *.yaml in a listed directory is a template, except those
+	// under fragments/, which are fragments. Templates load with the plugin, before
+	// any Wasm runs
+	Ui []string `json:"ui,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Extensions) UnmarshalJSON(value []byte) error {
+	type Plain Extensions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Ui != nil && len(plain.Ui) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "ui", 1)
+	}
+	*j = Extensions(plain)
+	return nil
 }
 
 type ListColumn struct {
@@ -402,6 +505,10 @@ type Permissions struct {
 	// Logs corresponds to the JSON schema field "logs".
 	Logs *bool `json:"logs,omitempty"`
 
+	// Query the cluster's Prometheus from UI templates (chart series and metric data
+	// sources with a PromQL query). metrics-server usage needs no permission
+	Metrics *bool `json:"metrics,omitempty"`
+
 	// Resources corresponds to the JSON schema field "resources".
 	Resources []ResourcePermission `json:"resources,omitempty"`
 
@@ -432,6 +539,7 @@ const ResourcePermissionVerbsElemCreate ResourcePermissionVerbsElem = "create"
 const ResourcePermissionVerbsElemDelete ResourcePermissionVerbsElem = "delete"
 const ResourcePermissionVerbsElemGet ResourcePermissionVerbsElem = "get"
 const ResourcePermissionVerbsElemList ResourcePermissionVerbsElem = "list"
+const ResourcePermissionVerbsElemPatch ResourcePermissionVerbsElem = "patch"
 const ResourcePermissionVerbsElemUpdate ResourcePermissionVerbsElem = "update"
 const ResourcePermissionVerbsElemWatch ResourcePermissionVerbsElem = "watch"
 
@@ -442,6 +550,7 @@ var enumValues_ResourcePermissionVerbsElem = []interface{}{
 	"create",
 	"update",
 	"delete",
+	"patch",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

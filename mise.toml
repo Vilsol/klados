@@ -20,11 +20,17 @@ pnpm = "10.33.0"
 go = "1.26.11"
 
 [tasks."generate:plugin-types"]
-description = "Generate Go + TypeScript types from JSON Schemas"
+description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, UI templates, UI model)"
 run = [
+  # The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
+  "cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json internal/plugin/schema/",
   "go-jsonschema --tags json -p types -o internal/plugin/types/manifest.go schemas/manifest.v1.json",
+  "go-jsonschema --tags json -p types -o internal/plugin/ui/types/template.go schemas/ui.v1.json",
+  "go-jsonschema --tags json -p model -o internal/plugin/ui/model/model.go schemas/ui-model.v1.json",
   "node_modules/.bin/json2ts -i schemas/manifest.v1.json -o frontend/src/lib/plugins/types/manifest.d.ts",
   "node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o frontend/src/lib/plugins/types/context.d.ts",
+  "node_modules/.bin/json2ts -i schemas/ui.v1.json -o frontend/src/lib/plugins/ui/template.d.ts",
+  "node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o frontend/src/lib/plugins/ui/model.d.ts",
 ]
 
 [tasks."generate:proto"]

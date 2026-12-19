@@ -74,7 +74,7 @@ func TestUIDefExamplesValidate(t *testing.T) {
 	for _, doc := range []struct {
 		name string
 		src  []byte
-	}{{UIName, UI}} {
+	}{{UIName, UI}, {UIModelName, UIModel}} {
 		ds := defs(t, doc.src)
 		for _, name := range sortedKeys(ds) {
 			ex, _ := ds[name]["examples"].([]any)
@@ -151,7 +151,7 @@ func TestConformanceTemplatesValidate(t *testing.T) {
 
 // TestSchemaCopiesMatch keeps the embedded copies equal to schemas/.
 func TestSchemaCopiesMatch(t *testing.T) {
-	for name, embedded := range map[string][]byte{ManifestName: Manifest, UIName: UI} {
+	for name, embedded := range map[string][]byte{ManifestName: Manifest, UIName: UI, UIModelName: UIModel} {
 		src := readFile(t, filepath.Join(repoRoot(t), "schemas", name))
 		if !bytes.Equal(src, embedded) {
 			t.Errorf("internal/plugin/schema/%s differs from schemas/%s; run mise run generate:plugin-types", name, name)
