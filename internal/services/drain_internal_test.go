@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -303,4 +304,84 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 	testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a, default/t.")
 	testza.AssertContains(t, report, "Not evicted: default/b.")
 	testza.AssertContains(t, report, "sent to every pod at once")
+}
+
+// Read-only turned on while a drain only waits for evicted pods to go, with
+// no eviction left to send, stops it through the guard's polling: kubectl
+// would wait up to its timeout otherwise (mutant N18).
+func TestDrainService_ReadOnlyStopsADrainThatOnlyWaits(t *testing.T) {
+	controller := true
+	pod := func(name string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID("uid-" + name), OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "rs", Controller: &controller},
+			}},
+			Spec: corev1.PodSpec{NodeName: "node1"},
+		}
+	}
+	cs := kfake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}}, pod("a"))
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods/eviction", Kind: "Eviction", Group: "policy", Version: "v1"}}},
+	}
+	cfg := config.DefaultConfig()
+	accepted := make(chan struct{})
+	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.CreateAction).GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		close(accepted)
+		return true, nil, nil // a terminates slowly
+	})
+	done := make(chan string, 1)
+	emit := func(name string, data any) {
+		if ev, _ := data.(map[string]string); name == "drain:ctx:node1" && ev != nil && ev["type"] == "error" {
+			done <- ev["message"]
+		}
+	}
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit, config: cfg})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
+	<-accepted
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	cfg.Read(func(c *config.Config) { c.ReadOnly = true })
+	select {
+	case report := <-done:
+		testza.AssertTrue(t, time.Since(start) < 3*time.Second, time.Since(start))
+		testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a.")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the drain kept waiting on a read-only cluster")
+	}
+}
+
+// The stop report reads each pod as it is: gone (kubectl saw it go, it is
+// not found, or another pod has its name), terminating (its eviction was
+// accepted, or it is marked for deletion), else not evicted.
+func TestDrainGuard_ReportReadsEachPod(t *testing.T) {
+	pod := func(name string) corev1.Pod {
+		return corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", UID: types.UID("uid-" + name)}}
+	}
+	g := &drainGuard{done: []string{"ns/seen"}, accepted: map[string]bool{"ns/accepted": true}}
+	lookup := func(_, name string) (*corev1.Pod, error) {
+		p := pod(name)
+		switch name {
+		case "notfound":
+			return nil, apierrors.NewNotFound(corev1.Resource("pods"), name)
+		case "replaced":
+			p.UID = "uid-new"
+		case "marked":
+			p.DeletionTimestamp = new(metav1.Now())
+		case "unreadable":
+			return nil, fmt.Errorf("connection refused")
+		}
+		return &p, nil
+	}
+	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("untouched"), pod("unreadable")}
+	got := g.report(errors.New("read-only"), pods, lookup)
+	testza.AssertContains(t, got, "Evicted and gone: ns/notfound, ns/replaced, ns/seen.")
+	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted, ns/marked.")
+	testza.AssertContains(t, got, "Not evicted: ns/unreadable, ns/untouched.")
+	testza.AssertEqual(t, "Drain stopped before cordoning the node: read-only. Nothing was evicted.", g.report(errors.New("read-only"), nil, lookup))
 }

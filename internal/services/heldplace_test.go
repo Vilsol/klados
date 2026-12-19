@@ -284,6 +284,7 @@ func TestHeld_PinnedToItsFile(t *testing.T) {
 			snap, err := cs.GetConfig()
 			testza.AssertNoError(t, err)
 			testza.AssertFalse(t, slices.Contains(snap.HeldContextNames, "prod"), "the frontend reads c under its id")
+			testza.AssertLen(t, snap.HeldContextNames, 0, "a held name in effect for no context is no held name to the frontend (mutant N22)")
 
 			prodFile(t, p.dir, "b.yaml", "https://b.invalid:6443")
 			p.reload()
