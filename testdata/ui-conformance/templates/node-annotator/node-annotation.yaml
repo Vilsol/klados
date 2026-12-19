@@ -1,0 +1,45 @@
+# NodeAnnotation.svelte. The component recomputed readiness and the taint
+# count from the object because a tab could not read plugin output; a
+# template reads plugins.nodeAnnotator like any overview field.
+schema: ui/1.0
+slot: detailTab
+id: node-annotator-info
+label: Annotations
+gvr: core.v1.nodes
+blocks:
+  - section:
+      title: This Node
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - label: Readiness
+                value:
+                  badge: plugins.nodeAnnotator.readinessSummary
+                  tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"
+              - label: Taint Count
+                value: {number: plugins.nodeAnnotator.taintCount}
+        - when: "size(spec.?taints.orValue([])) > 0"
+          fields:
+            items:
+              - label: Taints
+                value:
+                  chips: spec.taints
+                  item:
+                    text: "item.key + (item.?value.orValue('') != '' ? '=' + item.value : '') + ':' + item.effect"
+                    tone: "item.effect == 'NoExecute' ? 'error' : 'warn'"
+  - table:
+      title: "All Nodes (${total})"
+      view: {gvr: core.v1.nodes}
+      columns:
+        - label: Name
+          value: {text: metadata.name}
+        - label: Readiness
+          value:
+            badge: plugins.nodeAnnotator.readinessSummary
+            tone: >-
+              plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+              : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+        - label: Taints
+          value: {number: plugins.nodeAnnotator.taintCount}
+      empty: No nodes found

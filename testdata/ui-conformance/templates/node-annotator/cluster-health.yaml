@@ -1,0 +1,59 @@
+# ClusterHealthOverlay.svelte, the command overlay. The experiment's
+# commandOverlay slot is a command palette entry that opens a dialog in
+# ui/1.0. The aggregate comes from the Wasm data function clusterHealth
+# (data.health); the node table is a host View.
+schema: ui/1.0
+slot: command
+id: node-annotator-cluster-health
+label: Cluster Node Health
+data:
+  health: {fn: clusterHealth}
+action:
+  label: Cluster Node Health
+  icon: heart-pulse
+  dialog: health
+dialogs:
+  health:
+    title: Cluster Node Health
+    size: l
+    blocks:
+      - fields:
+          layout: inline
+          items:
+            - label: Nodes Ready
+              value:
+                text: "string(data.health.ready) + ' / ' + string(data.health.total)"
+                tone: "data.health.ready == data.health.total ? 'ok' : 'error'"
+            - label: Unique Taint Keys
+              value: {number: "size(data.health.taintKeys)"}
+            - label: Cluster
+              value: {text: host.cluster.name}
+      - section:
+          title: Nodes
+          blocks:
+            - table:
+                view: {gvr: core.v1.nodes}
+                columns:
+                  - label: Name
+                    value: {text: metadata.name}
+                  - label: Readiness
+                    value:
+                      badge: plugins.nodeAnnotator.readinessSummary
+                      tone: >-
+                        plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+                        : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+                  - label: Taints
+                    value: {number: plugins.nodeAnnotator.taintCount}
+      - when: "size(data.health.taintKeys) > 0"
+        section:
+          title: Taint Key Breakdown
+          blocks:
+            - table:
+                rows: data.health.taintKeys
+                columns:
+                  - label: Key
+                    value: {text: row.key, tone: error}
+                  - label: Effects
+                    value: {chips: row.effects, empty: "—", tone: neutral}
+                  - label: Nodes
+                    value: {number: row.count}

@@ -1,0 +1,34 @@
+# The experiment's port of examples/hello-plugin's HelloTab.svelte, in
+# ui/1.0: a live view table of the Deployments in the object's namespace.
+# host.cluster is a map now; its name is host.cluster.name.
+schema: ui/1.0
+slot: detailTab
+id: hello-inspector
+label: Hello
+gvr: apps.v1.deployments
+blocks:
+  - text: "Cluster: ${host.cluster.name} · Namespace: ${metadata.namespace}"
+    tone: neutral
+  - text: All Deployments in this namespace, live.
+    tone: neutral
+  - table:
+      view:
+        gvr: apps.v1.deployments
+        namespaces: "[metadata.namespace]"
+      columns:
+        - label: Name
+          value: {text: metadata.name}
+        - label: Namespace
+          value: {text: metadata.namespace, tone: neutral}
+        - label: Replicas
+          value: {number: "spec.?replicas.orValue(0)"}
+        - label: Ready
+          value:
+            number: "status.?readyReplicas.orValue(0)"
+            tone: >-
+              status.?readyReplicas.orValue(0) < spec.?replicas.orValue(0) ? 'error'
+              : spec.?replicas.orValue(0) > 0 ? 'ok' : 'neutral'
+        - label: Available
+          value: {number: "status.?availableReplicas.orValue(0)"}
+      empty: No deployments found
+      footer: "${plural(total, 'deployment')} total"

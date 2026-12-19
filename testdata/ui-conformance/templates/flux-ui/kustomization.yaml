@@ -1,0 +1,77 @@
+# The experiment's Flux Kustomization tab (spikes/pluginui/plugins/flux-ui/
+# ui/kustomization.yaml), ported to ui/1.0: readiness() replaces the
+# condition expressions, conditions is the host block, the inventory is a
+# paged rows table with a per-row let, and reconcile, suspend and resume are
+# declarative patches instead of Wasm commands.
+schema: ui/1.0
+slot: detailTab
+id: kustomization-status
+label: Flux
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - label: Ready
+          value: {badge: "readiness(self).state", tone: "readiness(self).tone"}
+        - label: Suspended
+          when: "spec.?suspend.orValue(false)"
+          value: {badge: "'Suspended'", tone: warn}
+        - label: Revision
+          value: {text: "status.?lastAppliedRevision.orValue('')", mono: true}
+        - label: Source
+          value: {ref: "refOf(spec.sourceRef, metadata.namespace)", showKind: true}
+        - label: Interval
+          value: {duration: spec.interval}
+  - when: "readiness(self).state == 'Failed'"
+    callout: {title: "Reconciliation failed", body: "${readiness(self).message}", tone: error}
+  - fields:
+      items:
+        - label: Path
+          value: {text: "spec.?path.orValue('./')", mono: true}
+        - label: Prune
+          value: {bool: "spec.?prune.orValue(false)"}
+        - label: Target namespace
+          when: "has(spec.targetNamespace)"
+          value: {text: spec.targetNamespace}
+        - label: Depends on
+          when: "size(spec.?dependsOn.orValue([])) > 0"
+          value:
+            chips: spec.dependsOn
+            item: {text: "item.?namespace.orValue(metadata.namespace) + '/' + item.name"}
+        - label: Last reconciled
+          value: {time: "condition(self, 'Ready').?lastTransitionTime.orValue('')"}
+  - conditions: "status.?conditions.orValue([])"
+  - table:
+      title: "Inventory (${plural(total, 'object')})"
+      rows: "status.?inventory.entries.orValue([])"
+      paged: true
+      let: {p: "row.id.split('_')"}
+      columns:
+        - {label: Kind, value: {text: "let.p[3]"}}
+        - {label: Name, value: {ref: "{'group': let.p[2], 'kind': let.p[3], 'namespace': let.p[0], 'name': let.p[1]}"}}
+        - {label: Namespace, value: {text: "let.p[0]", tone: neutral}}
+        - {label: API version, value: {text: "let.p[2] == '' ? row.v : let.p[2] + '/' + row.v", tone: neutral}}
+      empty: Nothing applied yet
+  - actions:
+      - id: reconcile
+        label: Reconcile now
+        intent: primary
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+        onSuccess: {toast: "Reconcile requested for ${metadata.name}"}
+      - id: suspend
+        label: Suspend
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': false}}"}}
+        confirm:
+          title: "Suspend ${metadata.name}?"
+          body: "Flux stops applying changes from ${spec.sourceRef.kind}/${spec.sourceRef.name} until it is resumed."
+          preview: true
+      - id: resume
+        label: Resume
+        when: "spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': false}}"}
+      - id: open-source
+        label: Open source
+        open: "refOf(spec.sourceRef, metadata.namespace)"

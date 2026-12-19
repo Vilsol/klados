@@ -1,5 +1,6 @@
 // Type exports for plugin authors
-export type { PluginManifest, Permissions, ResourcePermission, Extensions, DetailTab, Command, SidebarEntry, ListColumn } from '../../frontend/src/lib/plugins/types/manifest.js'
+export type { PluginManifest, Permissions, ResourcePermission, Extensions, DetailTab, Command, SidebarEntry, ListColumn, DataFunction } from '../../frontend/src/lib/plugins/types/manifest.js'
+export type { UITemplate } from '../../frontend/src/lib/plugins/ui/template.js'
 export type { PluginContext, K8SContext, LogsContext, ExecContext, StorageContext } from '../../frontend/src/lib/plugins/types/context.js'
 
 import type { UserConfig } from 'vite'

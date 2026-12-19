@@ -33,6 +33,10 @@ export interface Permissions {
   exec?: boolean;
   storage?: boolean;
   events?: boolean;
+  /**
+   * Query the cluster's Prometheus from UI templates (chart series and metric data sources with a PromQL query). metrics-server usage needs no permission
+   */
+  metrics?: boolean;
   wasi?: WasiPermissions;
 }
 export interface ResourcePermission {
@@ -43,8 +47,8 @@ export interface ResourcePermission {
    * @minItems 1
    */
   verbs: [
-    "list" | "get" | "watch" | "create" | "update" | "delete",
-    ...("list" | "get" | "watch" | "create" | "update" | "delete")[]
+    "list" | "get" | "watch" | "create" | "update" | "delete" | "patch",
+    ...("list" | "get" | "watch" | "create" | "update" | "delete" | "patch")[]
   ];
 }
 export interface WasiPermissions {
@@ -58,6 +62,16 @@ export interface Extensions {
    * Relative paths to descriptor YAML files
    */
   descriptors?: string[];
+  /**
+   * UI templates (schemas/ui.v1.json): relative paths to template files or directories. Every *.yaml in a listed directory is a template, except those under fragments/, which are fragments. Templates load with the plugin, before any Wasm runs
+   *
+   * @minItems 1
+   */
+  ui?: [string, ...string[]];
+  /**
+   * Wasm data functions UI templates read as data sources ({fn: <name>}); the module exports plugin_data
+   */
+  data?: DataFunction[];
   enrichers?: EnricherConfig;
   sidebar?: SidebarEntry[];
   detailTabs?: DetailTab[];
@@ -72,6 +86,24 @@ export interface Extensions {
    */
   metrics?: MetricTemplateGroup[];
   settings?: SettingsDeclaration;
+}
+export interface DataFunction {
+  /**
+   * The function's name, unique in the plugin
+   */
+  name: string;
+  /**
+   * Deadline per call, at most 2s
+   */
+  timeout?: string;
+  /**
+   * object: a change to the target object makes the result stale
+   */
+  dependsOn?: "none" | "object";
+  /**
+   * Recompute this often while a panel uses it, at least 10s
+   */
+  refresh?: string;
 }
 export interface EnricherConfig {
   /**
