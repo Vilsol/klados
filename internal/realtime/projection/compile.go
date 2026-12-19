@@ -13,13 +13,12 @@ import (
 	"time"
 
 	"github.com/google/cel-go/cel"
-	"github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
-	"github.com/google/cel-go/ext"
 	"github.com/google/cel-go/interpreter"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -28,7 +27,7 @@ import (
 // every expression alike: built-in, plugin and user ones. Built-in columns
 // cost under 20; a comprehension over a hundred-item list a few hundred. An
 // expression cut off at the limit has spent about 40 µs.
-const DefaultCostLimit = 1_000
+const DefaultCostLimit = celenv.CellCostLimit
 
 type evalKind uint8
 
@@ -51,22 +50,15 @@ func kindFor(rt resource.RenderType) evalKind {
 var simplePath = regexp.MustCompile(`^[a-zA-Z_]\w*(\.[a-zA-Z_]\w*)*$`)
 
 type compiler struct {
-	base  *cel.Env
+	env   *celenv.Env
 	limit uint64
 }
 
 func newCompiler(limit uint64) *compiler {
-	env, err := cel.NewEnv(ext.Strings(), ext.Bindings(), cel.OptionalTypes(),
-		cel.Function("controllerRef", cel.Overload("controllerRef_dyn", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(controllerRef))),
-		cel.Function("health", cel.Overload("health_dyn", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(health))),
-	)
-	if err != nil {
-		panic(fmt.Sprintf("projection: base CEL environment: %v", err))
-	}
 	if limit == 0 {
 		limit = DefaultCostLimit
 	}
-	return &compiler{base: env, limit: limit}
+	return &compiler{env: celenv.Default(), limit: limit}
 }
 
 var checker = sync.OnceValue(func() *compiler { return newCompiler(0) })
@@ -76,30 +68,6 @@ var checker = sync.OnceValue(func() *compiler { return newCompiler(0) })
 func CheckExpr(expr string) error {
 	_, err := checker().compile("", "", expr, kindValue)
 	return err
-}
-
-// controllerRef(metadata) is the owner reference with controller: true as
-// {apiVersion, kind, name, uid}, or null.
-func controllerRef(v ref.Val) ref.Val {
-	meta, ok := v.Value().(map[string]any)
-	if !ok {
-		return types.NullValue
-	}
-	refs, _ := meta["ownerReferences"].([]any)
-	for _, r := range refs {
-		owner, ok := r.(map[string]any)
-		if !ok || owner["controller"] != true {
-			continue
-		}
-		out := make(map[string]any, 4)
-		for _, k := range []string{"apiVersion", "kind", "name", "uid"} {
-			if s, ok := owner[k].(string); ok {
-				out[k] = s
-			}
-		}
-		return types.DefaultTypeAdapter.NativeToValue(out)
-	}
-	return types.NullValue
 }
 
 // evaluator computes one cell id from an enriched object. Immutable after
@@ -169,8 +137,8 @@ func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, err
 		return ev, nil
 	}
 	if simplePath.MatchString(expr) && expr != "true" && expr != "false" && expr != "null" {
-		if _, iss := c.base.Parse(expr); iss != nil && iss.Err() != nil {
-			return nil, iss.Err()
+		if err := c.env.Syntax(expr); err != nil {
+			return nil, err
 		}
 		ev.path = strings.Split(expr, ".")
 		ev.setReads(ev.path[:1])
@@ -180,20 +148,19 @@ func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, err
 }
 
 func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
-	parsed, iss := c.base.Parse(ev.expr)
-	if iss != nil && iss.Err() != nil {
-		return nil, iss.Err()
-	}
-	free := freeIdentifiers(parsed)
-	opts := make([]cel.EnvOption, len(free))
-	for i, name := range free {
-		opts[i] = cel.Variable(name, cel.DynType)
-	}
-	env, err := c.base.Extend(opts...)
+	parsed, err := c.env.Parse(ev.expr)
 	if err != nil {
 		return nil, err
 	}
-	checked, iss := env.Check(parsed)
+	opts := make([]cel.EnvOption, len(parsed.Free))
+	for i, name := range parsed.Free {
+		opts[i] = cel.Variable(name, cel.DynType)
+	}
+	env, err := parsed.Env.Extend(opts...)
+	if err != nil {
+		return nil, err
+	}
+	checked, iss := env.Check(parsed.Ast)
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
@@ -202,7 +169,7 @@ func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
 		return nil, err
 	}
 	ev.prg = prg
-	ev.setReads(free)
+	ev.setReads(parsed.Free)
 	return ev, nil
 }
 
@@ -211,34 +178,6 @@ func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
 func broken(gvr, id, expr string) *evaluator {
 	cell := realtime.StateCell(realtime.CellError)
 	return &evaluator{gvr: gvr, id: id, expr: expr, fixed: &cell}
-}
-
-// freeIdentifiers lists the identifiers of parsed that no macro or
-// comprehension binds, sorted.
-func freeIdentifiers(parsed *cel.Ast) []string {
-	free := map[string]bool{}
-	bound := map[string]bool{}
-	ast.PreOrderVisit(ast.NavigateAST(parsed.NativeRep()), ast.NewExprVisitor(func(e ast.Expr) {
-		switch e.Kind() {
-		case ast.IdentKind:
-			free[e.AsIdent()] = true
-		case ast.ComprehensionKind:
-			comp := e.AsComprehension()
-			bound[comp.IterVar()] = true
-			bound[comp.AccuVar()] = true
-			if comp.HasIterVar2() {
-				bound[comp.IterVar2()] = true
-			}
-		}
-	}))
-	var out []string
-	for name := range free {
-		if !bound[name] {
-			out = append(out, name)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // activation binds CEL identifiers to an object's top-level fields.
