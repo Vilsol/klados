@@ -161,9 +161,9 @@ func TestHeld_OwnWritableStateIsNotTakenOver(t *testing.T) {
 // name means it, as before ids. Whenever a kubeconfig reload leaves a
 // connected context less protected than it was connected under, it is
 // disconnected, through the cluster service, with a notice naming it: when
-// it loses a read-only held state (b back), and when it gains a writable one
-// while the global setting is read-only. When the reload makes it more
-// protected, it stays connected.
+// it loses a read-only held state (b back). A writable held state coming to
+// apply never lowers it: the guard is own or held (N2). When the reload
+// makes it more protected, it stays connected.
 func TestHeld_ReloadThatLowersTheGuardDisconnects(t *testing.T) {
 	t.Run("losing a read-only held state", func(t *testing.T) {
 		p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
@@ -182,14 +182,15 @@ func TestHeld_ReloadThatLowersTheGuardDisconnects(t *testing.T) {
 			testza.AssertContains(t, p.notices[0], "prod · c.yaml")
 		}
 	})
-	t.Run("gaining a writable held state", func(t *testing.T) {
+	t.Run("a writable held state never lowers the guard", func(t *testing.T) {
 		p := newTwoProds(t, `"clusters":{"prod":{"readOnly":false}}`, `,"readOnly":true`)
 		testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.cID))
 		testza.AssertTrue(t, p.app.ReadOnly(p.cID), "the global setting")
 		p.breakB(t, "no longer defines prod")
-		testza.AssertFalse(t, p.app.ReadOnly(p.cID), "prod's explicit setting applies to c now")
-		testza.AssertFalse(t, p.connected(p.cID), "less protected than it ran under: disconnected")
-		testza.AssertEqual(t, 1, p.noticeCount())
+		testza.AssertEqual(t, "prod", p.app.clusterMgr.StateKey(p.cID), "prod's state applies to c now")
+		testza.AssertTrue(t, p.app.ReadOnly(p.cID), "but its explicit writable setting does not lift c's own read-only (N2)")
+		testza.AssertTrue(t, p.connected(p.cID), "nothing lowered: stays connected")
+		testza.AssertEqual(t, 0, p.noticeCount())
 	})
 }
 
@@ -209,7 +210,7 @@ func TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly(t *testing.T) {
 	testza.AssertNoError(t, app.session.Close())
 	app, svc := startApp(t)
 	testza.AssertEqual(t, bID, app.clusterMgr.StateKey(bID), "b has state of its own: the held name is in effect for no context")
-	testza.AssertFalse(t, app.ReadOnly(bID))
+	testza.AssertTrue(t, app.ReadOnly(bID), "but its read-only flag guards b, the context it is pinned to (N2)")
 	testza.AssertNoError(t, app.clusterMgr.Connect(context.Background(), bID))
 
 	_, err := svc.RemoveKubeconfigPath(filepath.Join(dir, "a.yaml"))
@@ -314,4 +315,44 @@ func TestHeld_StartupReconnectOnlyToThePinnedContext(t *testing.T) {
 	p.app.reconnectLast("prod", func(time.Duration) bool { return false })
 	testza.AssertTrue(t, p.connected(p.bID))
 	testza.AssertFalse(t, p.connected(p.cID))
+}
+
+// While a held name is pinned to a context, the context's guard is the more
+// protective of its own settings and the held entry: read-only when either
+// resolves to read-only, whatever else the context has of its own, and
+// whether the held state is in effect for it or not (review N2). Every
+// reader agrees: the guard, the exec guard, the volume browser and what the
+// frontend reads (GetResolvedPrefs). Another context of the name is not
+// touched.
+func TestHeld_ReadOnlyIsOwnOrHeld(t *testing.T) {
+	cases := []struct {
+		name               string
+		held, global       string
+		own                *config.ClusterPrefs
+		wantB, wantPlacedB bool
+	}{
+		{"held read-only, own entry without the flag", `"readOnly":true`, ``, &config.ClusterPrefs{DisplayName: new("B")}, true, false},
+		{"held read-only, own explicitly writable", `"readOnly":true`, ``, &config.ClusterPrefs{ReadOnly: new(false)}, true, false},
+		{"own read-only, held explicitly writable", `"readOnly":false`, ``, &config.ClusterPrefs{ReadOnly: new(true)}, true, false},
+		{"global read-only, held explicitly writable, nothing of its own", `"readOnly":false`, `,"readOnly":true`, nil, true, true},
+		{"neither", `"readOnly":false`, ``, &config.ClusterPrefs{DisplayName: new("B")}, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTwoProds(t, `"clusters":{"prod":{`+tc.held+`}}`, tc.global)
+			if tc.own != nil {
+				p.setOwn(t, p.bID, tc.own)
+				p.reload()
+			}
+			testza.AssertEqual(t, tc.wantPlacedB, p.app.clusterMgr.StateKey(p.bID) == "prod")
+			testza.AssertEqual(t, tc.wantB, p.app.ReadOnly(p.bID))
+			testza.AssertEqual(t, tc.wantB, p.app.execGuard(p.bID) != "")
+			cs := NewConfigService(p.app.ctx, p.app.config)
+			cs.SetAppService(p.app)
+			testza.AssertEqual(t, tc.wantB, cs.GetResolvedPrefs(p.bID).ReadOnly, "the frontend reads the guard")
+			vb := &VolumeBrowserService{appService: p.app, cfg: p.app.config}
+			testza.AssertEqual(t, tc.wantB, vb.readOnly(p.bID))
+			testza.AssertEqual(t, strings.Contains(tc.global, "true"), p.app.ReadOnly(p.cID), "c: its own settings only")
+		})
+	}
 }

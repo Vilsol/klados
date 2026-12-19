@@ -573,9 +573,8 @@ defines).
   reconnect (it connects only the context the name is placed on, else
   fails), no startup cluster (nothing acts on that one).
   Where it is placed, every reader sees the held entry for that context, as
-  the old build did: the read-only guard of bulk, plugin, exec and
-  volume-browser writes (`ResolveForCluster(stateKey)`), `GetResolvedPrefs`,
-  `GetConfig` and `GetSession` (the name passes out as itself;
+  the old build did: the read-only guard (with the context's own setting,
+  next point), `GetResolvedPrefs`, `GetConfig` and `GetSession` (the name passes out as itself;
   `heldContextNames` in `GetConfig` lists only the held names placed on a
   context, so the frontend reads the same entry the guards do), saved
   port-forwards (the port-forward manager keys by `StateKey` and maps back
@@ -586,6 +585,27 @@ defines).
   (`writeKey` returns the name), so an edit made during the hold is part of
   what moves when it ends, in whichever file it lands; a context with
   settings of its own is written by id.
+- The guard during a hold (review N2): **the context a held name is pinned
+  to is read-only whenever its own settings or the held entry resolve to
+  read-only; every other context follows its own settings alone.**
+  `AppService.ReadOnly` is `own || held` for the pinned context, whether the
+  held state is in effect for it or it keeps settings of its own (before
+  this fix a context with any setting of its own, even a display name,
+  dropped the held flag until the release). Own resolves the context's
+  entry under its id with the global setting as default, so a held entry's
+  explicit `readOnly: false` no longer lifts the global setting during a
+  hold; it applies when it moves in at the release (and a connected context
+  that the release leaves writable is disconnected, below). The guard does
+  not depend on where the held state is in effect, so no change of
+  placement changes it. Every guard reads it (the server's interceptor,
+  bulk, plugins, exec, the volume browser), and `GetResolvedPrefs` returns
+  it, so the header's lock and every write button agree with the server;
+  the cluster settings page still shows the context's own toggle. The old
+  promise "no setting is less protective during a hold than in the old
+  build" is not true any more, and is not claimed: the old build applied a
+  held entry to the first context of the name that loaded, and this build
+  does not when that is not the context the name is pinned to (a file
+  before it failed), so that context runs under its own settings only.
 - Serialised: every state write computes its key and writes under it inside
   `Manager.WriteState` (the services' `writeState` and `inState`, the
   port-forward manager's saved forwards), and the end of a hold (both files
@@ -614,9 +634,10 @@ defines).
   symmetric for R1). After every load, `settleContextState` compares, for
   every connected context, the read-only guard before the load's changes to
   what is held with the guard after them (and after legacy attachment); a
-  context that was read-only and no longer is (a held read-only state now
-  applies to another context, a writable held state came to apply to it,
-  legacy state attached a writable setting) is disconnected through
+  context that was read-only and no longer is (its held name came to be
+  pinned to another context, a release moved a writable setting in, legacy
+  state attached a writable setting; a writable held state coming to apply
+  cannot lower it, N2) is disconnected through
   `ClusterService.Disconnect` (session, klados's volume browser pod,
   plugins' `cluster:disconnected`), with a warning log and an `app:notice`
   event the frontend shows as a toast naming the cluster. A context the

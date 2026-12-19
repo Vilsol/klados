@@ -406,8 +406,11 @@ func (a *AppService) placeHeld() {
 
 // pinnedHeld is the held name pinned to the loaded context ref, if any.
 func (a *AppService) pinnedHeld(ref string) (string, bool) {
+	if a == nil || a.clusterMgr == nil {
+		return "", false
+	}
 	pinned := a.heldPin.Load()
-	if pinned == nil || len(*pinned) == 0 || a.clusterMgr == nil {
+	if pinned == nil || len(*pinned) == 0 {
 		return "", false
 	}
 	name := a.clusterMgr.NameOf(ref)

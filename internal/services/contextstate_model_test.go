@@ -849,6 +849,17 @@ func (m *model) place() {
 	}
 }
 
+// heldGuards reports whether a held name pinned to the loaded context id
+// has its read-only flag set (review N2).
+func (m *model) heldGuards(id string) bool {
+	for n := range m.held {
+		if pin, loaded := m.pin(n); loaded && pin == id && m.byKey[n]["ro"] == true {
+			return true
+		}
+	}
+	return false
+}
+
 // mark records a deliberate difference; the first reason stays.
 func (m *model) mark(n, field, why string) {
 	if m.div[n] == nil {
@@ -979,8 +990,23 @@ func (m *model) check() {
 		}
 		m.visibleID[n] = m.id(fd, n)
 		view, effective := m.observe(n)
-		if view.String() != effective.String() {
+		// The guard of a context a held name is pinned to is its own
+		// setting or the held entry's, whichever protects (review N2): the
+		// frontend reads it from GetResolvedPrefs, beside the entry.
+		shown := maps.Clone(view)
+		if m.heldGuards(m.visibleID[n]) {
+			shown["ro"] = true
+		}
+		if shown.String() != effective.String() {
 			m.t.Fatalf("%s\n%s: the settings page shows %s, the backend acts on %s", m.trace(), n, view, effective)
+		}
+		// Asserted just above; the old build's state is compared without
+		// the pinned held flag, which it applied only where it placed it.
+		effective = maps.Clone(effective)
+		if v, ok := view["ro"]; ok {
+			effective["ro"] = v
+		} else {
+			delete(effective, "ro")
 		}
 		if m.released[n] && m.ownKept[n] && !m.held[n] {
 			// The context kept state of its own at the end of the hold, or
@@ -1188,6 +1214,15 @@ func (m *model) checkStored() {
 		}
 		if got.String() != mEntry(m.byKey[key]).String() {
 			m.t.Fatalf("%s\n%s/%s by id: the backend acts on %s, stored %s", m.trace(), k[0], k[1], got, m.byKey[key])
+		}
+		// The guard, by construction: the setting under the context's state
+		// key, or, while a held name is pinned to it, the held entry's too.
+		wantRO := m.byKey[key]["ro"] == true || m.heldGuards(e)
+		if m.app.ReadOnly(e) != wantRO {
+			m.t.Fatalf("%s\n%s/%s: the guard says read-only %v, own or held says %v", m.trace(), k[0], k[1], m.app.ReadOnly(e), wantRO)
+		}
+		if wantRO && m.byKey[key]["ro"] != true {
+			modelSeen["promise: a pinned held read-only flag guards"]++
 		}
 		m.lastEff[e], m.lastOwn[e] = got, m.cfgOwn(e)
 		// A context's own state, by its id; while a held name's state is in
@@ -1926,7 +1961,7 @@ func TestContextStateModel(t *testing.T) {
 			t.Logf("%s: %d", k, modelSeen[k])
 		}
 	}
-	for _, what := range []string{"connected", "held name pinned past its first loaded context", "promise: held state only on its pinned context", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
+	for _, what := range []string{"connected", "held name pinned past its first loaded context", "promise: held state only on its pinned context", "promise: a pinned held read-only flag guards", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
 		t.Logf("%s: %d", what, modelSeen[what])
 		// Rare paths are asserted on long runs only; each has a unit test.
 		rare := what == "read-only carried at a release" || what == "stray state held"

@@ -137,8 +137,12 @@ func (c *ConfigService) Shutdown() error {
 	return nil
 }
 
+// GetResolvedPrefs is the context's settings as they apply; ReadOnly is
+// the guard the backend enforces (AppService.ReadOnly).
 func (c *ConfigService) GetResolvedPrefs(ctxName string) config.ResolvedPrefs {
-	return c.config.ResolveForCluster(c.appSvc.stateKey(ctxName))
+	resolved := c.config.ResolveForCluster(c.appSvc.stateKey(ctxName))
+	resolved.ReadOnly = c.appSvc.readOnlyBy(func(key string) bool { return c.config.ResolveForCluster(key).ReadOnly }, ctxName)
+	return resolved
 }
 
 func (c *ConfigService) SetAccentColor(color string) error {

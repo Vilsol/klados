@@ -208,7 +208,7 @@ func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 
 // readOnly is AppService.ReadOnly over the service's config.
 func (s *VolumeBrowserService) readOnly(contextName string) bool {
-	return s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).ReadOnly
+	return s.appService.readOnlyBy(func(key string) bool { return s.cfg.ResolveForCluster(key).ReadOnly }, contextName)
 }
 
 func (s *VolumeBrowserService) Stop(id string) error {

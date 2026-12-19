@@ -14,13 +14,25 @@ func (e *ReadOnlyError) Error() string {
 func (e *ReadOnlyError) Is(target error) bool { return target == ErrReadOnly }
 
 // ReadOnly reports whether the context is in read-only mode: its own
-// setting, else the global one, read through the state key so that a held
-// name's setting applies.
+// setting, else the global one. While a held name is pinned to the context
+// (placeHeld), the more protective of that and the held entry's: read-only
+// when either resolves to read-only, whether the held state is in effect
+// for the context or the context keeps settings of its own (review N2).
 func (a *AppService) ReadOnly(ref string) bool {
 	if a == nil || a.config == nil {
 		return false
 	}
-	return a.Config().ResolveForCluster(a.stateKey(ref)).ReadOnly
+	cfg := a.Config()
+	return a.readOnlyBy(func(key string) bool { return cfg.ResolveForCluster(key).ReadOnly }, ref)
+}
+
+// readOnlyBy is ReadOnly over resolve, which tells whether the settings
+// under a state key resolve to read-only.
+func (a *AppService) readOnlyBy(resolve func(key string) bool, ref string) bool {
+	if name, ok := a.pinnedHeld(ref); ok {
+		return resolve(ref) || resolve(name)
+	}
+	return resolve(a.stateKey(ref))
 }
 
 // CheckWritable is the read-only check of every change the app makes to a
