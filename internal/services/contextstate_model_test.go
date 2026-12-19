@@ -106,6 +106,7 @@ const (
 var (
 	modelRuns = flag.Int("model.runs", 300, "random sequences of the context-state model check")
 	modelSeed = flag.Uint64("model.seed", 0, "run only this sequence of the context-state model check")
+	modelFrom = flag.Uint64("model.from", 1, "the seed of the first random sequence (runs split across processes)")
 )
 
 // Seeds that failed against the code before the fourth review's fixes
@@ -134,8 +135,11 @@ var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94
 var modelRegressionSeedsR1 = []uint64{2882, 3443, 4341}
 
 // Sequences of the third generator (missing and empty flaps, resets) that
-// failed; 30 found the same gap of the model as N8, through a reset.
-var modelRegressionSeedsN = []uint64{30}
+// failed; 30 found the same gap of the model as N8, through a reset. The
+// others failed at 10000 runs, a gap of the model's reset step: the first
+// of its two writes can put the held state in effect for the context at
+// once (N3), so the second removes the held forward, not the context's.
+var modelRegressionSeedsN = []uint64{30, 1994, 4550, 4801, 6517, 7221, 8346, 8647, 9224, 9858}
 
 // modelSeen counts what the sequences reached, so that a run that never
 // holds, releases, re-homes or crashes fails instead of passing vacuously.
@@ -1596,16 +1600,23 @@ func (m *model) stepReset() bool {
 	key := m.stateKey(c[0], c[1])
 	m.logf("reset %s/%s", c[0], c[1])
 	m.stepKind = "write"
-	testza.AssertNoError(m.t, m.cfg.DeleteClusterPrefs(m.id(c[0], c[1])))
-	testza.AssertNoError(m.t, m.pf.RemoveSavedForward(m.id(c[0], c[1]), "pf"))
 	modelSeen["settings reset"]++
-	delete(m.ctxSeen, key)
+	// Two writes: the first may put the held state in effect for the
+	// context at once (N3), and the second then removes the held forward.
 	for _, f := range []string{"ro", "fwd"} {
+		if f == "ro" {
+			testza.AssertNoError(m.t, m.cfg.DeleteClusterPrefs(m.id(c[0], c[1])))
+		} else {
+			testza.AssertNoError(m.t, m.pf.RemoveSavedForward(m.id(c[0], c[1]), "pf"))
+		}
+		delete(m.ctxSeen, key)
 		del(m.byKey, key, f)
 		if m.firstDefiner(c[1]) == c[0] {
 			del(m.old, c[1], f)
 			m.unmark(c[1], f)
 		}
+		m.place()
+		key = m.stateKey(c[0], c[1])
 	}
 	return true
 }
@@ -2030,7 +2041,7 @@ func TestContextStateModel(t *testing.T) {
 		runs = append(runs, run{seed, 3})
 	}
 	for i := range *modelRuns {
-		runs = append(runs, run{uint64(i) + 1, 3})
+		runs = append(runs, run{uint64(i) + *modelFrom, 3})
 	}
 	if *modelSeed != 0 {
 		runs = []run{{*modelSeed, 1}, {*modelSeed, 2}, {*modelSeed, 3}}
