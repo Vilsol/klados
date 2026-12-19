@@ -3141,6 +3141,60 @@ and facets on template columns, which section 4.6.1 promises.
 runner and the result JSON. Run it with
 `spikes/pluginui/tracer/run.sh <pods> <tag> [-coldpods|-proto|-passes=false]`.
 
+#### 14.2.2 T9 as built (2026-12-20)
+
+Code: `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go`;
+`EnqueueFirst` in `wasm_runtime.go`; `engine.Config.WrapObjects` and the
+server's wiring. Reference: `PLUGIN_ARCHITECTURE.md`, "Retained output" and
+"Reading one object's output".
+
+- **No blank, and the second update comes at once.** The engine never
+  blanked a changed object's plugin value: it kept the previous output per
+  UID, and the spike's "blank" was that stale value, shown as current for
+  the 50 ms flush. A change still gives a consumer two updates, the object
+  (previous output) and then the new output, but the output is now
+  announced at once when it is the first after a quiet period or the object
+  is focused (only batches wait the 50 ms), so both usually reach a client
+  in one Session tick. Object change to new output in a list: 51 ms before,
+  0.2 to 0.5 ms after (`TestChangedObjectKeepsItsOutputUntilTheNewOne`).
+  The direct read sees `stale` (previous value), then `fresh`: two
+  notifications, never `pending` between them.
+- **What list cells show.** As before, except: an output kept while no
+  Store followed its object, whose object has changed since, is `PENDING`
+  in a list, not the old value (it may be arbitrarily old and a list cell
+  has no marker); unchanged objects show their kept output at once in a
+  Store loaded again (its grace period over) or recomputed (a new column),
+  where they were `PENDING` until every object of the kind had been
+  enriched again. Panels get the outdated output as `stale`.
+- **Retained output**, bounds and invalidation: `PLUGIN_ARCHITECTURE.md`.
+  Defaults: 128 MiB of values per plugin, 384 MiB in all; 100,000 retained
+  entries per plugin, 250,000 in all; about 600 bytes per entry of a
+  typical output (measured: 603 to 4,667 bytes for four output shapes,
+  charged 1.01 to 1.14 times that). Output is now keyed by context id too:
+  two contexts on one cluster used to share it.
+- **For T11.** `Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})`
+  gives `plugins.<key>` and its state without a column requirement
+  (`TestOutputReadAddsNoColumnRequirement`: no `Project` or `Require`
+  call); `WatchOutput(ref, fn)` notifies and focuses; `Focus(ObjectID)`
+  puts an object ahead of every plugin's queue while held. A panel marks a
+  `stale` value once `StaleSince` is 2 s old (3.10).
+
+Measured with the T0 method (synthetic cluster over loopback HTTP, the real
+engine, node-annotator in Wasm), `taskset -c 6-11`, `GOMAXPROCS=6`, three
+processes of three reopens each, min / median / max; the harness is
+`internal/plugin/measure_test.go` (`KLADOS_T9_NODES`, `KLADOS_T9_PODS`):
+
+| Measurement | Before | After |
+|---|---|---|
+| Node tab reopened, 1,000 nodes: time to the plugin value as a `cel:` cell | 258 / 563 / 609 ms; 1,000 plugin calls | 5.8 / 7.4 / 16.7 ms; 0 calls |
+| Same, 5,000 nodes | 158 / 2,324 / 4,382 ms; 1,736 to 5,000 calls | 21 / 37 / 72 ms; 0 calls |
+| Same, through `Output` (T11's way, no `cel:` cell) | not available | 0.7 to 0.9 ms (1,000), 3.0 to 5.6 ms (5,000), from opening the Store and watch |
+| Node tab cold: first plugin value | 53 to 58 ms | 6.4 to 7.1 ms |
+| 100,000 pods, the test guest's echo enricher (4 short strings): heap of the outputs (after enriching every pod, minus before) | 85.4 MiB, 895 B per pod (all 3 runs) | 94.4 MiB, 990 B per pod (all 3); the cache charges 54.4 MB of values |
+| Same, update path under a rollout (about 1,150 changes/s for 10 s, every pod change enriched): CPU | 14.09 / 14.33 / 14.33 s | 13.75 / 14.06 / 14.10 s |
+The remaining `cel:` cell time after is the pass its `Require` costs over
+the kind; T11 reads the output directly instead.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
@@ -3156,7 +3210,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T6 | Loader passes 4 and 5; problems on the plugin page; one-pass reporting | `internal/plugin/ui/`, `internal/plugin/loader.go`, `registry.go`, `frontend/src/routes/settings/` | T5 |
 | T7 | Evaluator core: values, blocks, `let`, guard folding (from `spikes/pluginui/tmpl/eval.go`) | `internal/plugin/ui/eval.go` | T2, T5 |
 | T8 | Evaluator limits and budgets; data sources `lookup`, `lookupAll`, `const` | `internal/plugin/ui/` | T7 |
-| T9 | Keep the last plugin output per UID; stale marking | `internal/plugin/enrichment.go` | none |
+| T9 | Keep the last plugin output per UID; stale marking. **Done** (14.2.2): retained after release, bounded; focus; direct read | `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go` | none |
 | T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
 | T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
 | T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |
