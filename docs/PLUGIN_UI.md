@@ -1789,6 +1789,28 @@ Limits per plugin: 16 per-object slots per kind, 8 pages, 4 overview cards,
 | Colour picker, slider, rich-text editor inputs | Styling, or no Kubernetes use | `text`, `number`, `markdown` display |
 | Radial gauges | Styling of a level | `meter` |
 
+### 4.13 Renderer notes (web values, T21)
+
+Where 4.2 and 4.3 left the web renderer a choice, `frontend/src/lib/plugins/ui/values/` decided as follows.
+
+1. **Shape.** One component per value type draws the value; `Value.svelte` adds the state, the stale marker, `onClick` and `copy`, then dispatches on `t`. A value reports to its parent through callbacks (`onaction`, `oncopy`, `onopen(ref, event)`, `onexternal`, `onfilter`, `reveal`); without the callback the control is not drawn and the value is text. `ViewCell` uses the type components directly, without `Value`.
+2. **States.** pending: a shimmer, `role="img"`, name "Loading", `aria-busy`, no animation under reduced motion. error: `!` as an image named "Error", the error text as its description. unavailable: a muted dash and the text "Not available: <why>". empty: the `empty` text, muted. stale: the value, a dot, and the description "updating". Read-only does not apply to values: `onClick` allows no mutating kind.
+3. **Tooltips** are `title`, which is the accessible description. Showing them on keyboard focus is one delegated layer at the panel root (T22), not a listener per value, so list cells stay as light as they were.
+4. **Tones.** `info` is the accent. `ok` and `warn` use the new `success` and `warning` tokens (`theme.css`), AA on their 20% tint and on the page in both themes (a test checks it). The older tokens on their tint are below AA: accent about 2.9:1 light and 3.8:1 dark, destructive about 2.9:1 light. They are every list's badge colours today, so raising them is the owner's call.
+5. **The list's badge heuristic** stays and maps to tones: running words to `info` (its accent colour), failures to `error`, pending and terminating to `neutral`. `toneOf` (5.3) replaces it.
+6. **Time.** `both` reads "3d ago (<absolute>)". The tooltip of `absolute` and `date` is the relative time in words. Words come from `Intl.RelativeTimeFormat` in the user's locale. `formatAge(ts, now, future)` reads "in 30d" only when asked; its other callers keep reading a future time as "0s". List age cells ask, so a creation time ahead of the browser's clock now reads "in 5s".
+7. **Clock.** A parent with a clock passes `now` (the list does). Otherwise one shared one-second interval serves every reader and stops after the last; the DOM changes only when the text does, which gives the cadence of 4.3.3.
+8. **Duration.** At most `precision` units, largest first, with zero units inside the span kept ("1h0m"); a live `until` stops at "0s".
+9. **progress and meter** take their accessible name from the parent (`name`, the field's label), else "Progress" and the label. progress draws its label, or the percentage, as text beside the bar, so the tone is not the only signal; indeterminate has no `aria-valuenow`. meter's bar takes the tone of the highest threshold reached; markers are ticks and are listed in the description ("desired at 60%").
+10. **ref** is a `button` with `role="link"`: the parent navigates. Its description is the kind; `showKind`'s prefix is part of the name, as it is visible. `onClick` is ignored on `ref`, `link`, `chips`, `labels` and `secret`, which are controls of their own.
+11. **link** is an anchor with `target="_blank"` and `rel="noopener noreferrer"`; `onexternal` replaces the default on the desktop. The renderer checks the scheme as well as `safe`; an unsafe link shows its URL as text.
+12. **image** draws only `/plugins/…` paths; anything else draws its alt text.
+13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64, and dropped after 60 s or on unmount.
+14. **sparkline** is an inline SVG line, not uPlot, to stay a leaf. A usage sparkline gets its points from the parent and is pending until it has some. Its name reads "CPU, min 80m, max 240m, latest 120m": the renderer does not know the window.
+15. **Icons** are the schema's 123 names, generated from lucide-svelte 1.0.1 (ISC; the Feather-derived ones MIT) into `icons.ts` (about 21 KB, 6 KB gzipped). A name the renderer lacks draws a dashed box with the icon's name in its tooltip. Sizes: xs 12 px, s 14, m 16, l 20, xl 24.
+16. **Numbers** align to the end in tables; the table (T23) does that, not the value.
+17. **Schema.** `chips` and `labels` carry `more` but neither `max` nor the items past it, so "+N more" cannot expand in the renderer: it is drawn as text. The fix is `max` (integer) on both, with every item sent up to the host's list cap. Text said 124 icon names; the schema lists 123.
+
 ---
 
 ## 5. The expression language
