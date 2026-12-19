@@ -379,7 +379,7 @@ A template's `data` map names the inputs that are not the object itself.
 
 | Kind | Example | Result | Live | Needs |
 |---|---|---|---|---|
-| `fn` | `{fn: clusterHealth, args: {ns: "${metadata.namespace}"}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
+| `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
 | `metric` | `{metric: {query: "ALERTS{alertname='${spec.alert}'}", type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
@@ -2410,6 +2410,70 @@ as follows:
 
 **The JS SDK.** `sdk/js` keeps the component types until step 3, marked
 deprecated.
+
+### 9.5 Schema notes
+
+`schemas/ui.v1.json` implements the template vocabulary of sections 3 to 9
+(task T1). Where this document was silent, ambiguous or self-contradictory, the
+schema decided as follows. These notes are part of the contract.
+
+1. **Wave 2 is absent.** `picture`, `graph`, tree `source` (row 28 of
+   section 12 marks `ownership` as 1.1 too) and view `sums` are not in the
+   schema, so a file that uses them fails until a host adds them. `schema`
+   accepts any `ui/1.N`; the loader refuses a file that uses an element the
+   host lacks (9.2). Elements carry `x-since`; a field inherits its
+   element's unless it carries its own.
+2. **Markers.** A string holding one CEL expression carries `x-cel: <type>`;
+   prose carries `x-text: true`; a field that takes bare words or CEL lists
+   its words in `x-words`; PromQL templates carry `x-promql`; the bare-string
+   value carries `x-shorthand: text`; `markdown` carries `x-cel-if: expr`.
+   The loader finds every expression by these markers.
+3. **A CEL field takes a string.** A YAML literal (`when: true`, `max: 3` on a
+   CEL field) is an error: quote it. Fields documented as "`bool` or
+   `CEL<bool>`" (`required`, `copy`) take both.
+4. **Bare words or CEL** (4.1) apply to `tone`, `intent` and the display
+   `format` of `time` and `number`. Every other enumerated field takes its
+   words only, so a typo fails at load instead of compiling as a free
+   identifier. Icon fields take icon names only (4.3.14): a curated set of
+   124 lucide names, listed in the schema.
+5. **Required fields inside `{…}` types** are those an element cannot be
+   drawn or run without (callout `title`, emptyState `title`, meter `value`
+   and `max`, a tab's `id`, `label` and `blocks`, a lookup's `gvr` and
+   `name`, …); the rest are optional.
+6. **Type keys that are also fields.** On a block with `conditions`,
+   `columns` is the conditions' column list, not a `columns` block. On a
+   value with `link`, `text` is the link text; with `bool`, `labels` is the
+   two words. On `repeat`, `key` keys each item. Alternative type keys:
+   `source` for `code`; `since` and `until` for `duration`; `value` with
+   `max`, and `timeRange`, for `progress`.
+7. **`conditions: null`** (an empty YAML value) takes the default list.
+   A table's `let` is evaluated once per row (5.4).
+8. **Arguments are CEL everywhere:** data source `args`, action `args` and
+   `params`, include `params` (the `fn` example in 3.4 is written that way
+   now). `lookupAll` takes `namespace`, `ownerUid` and `labelSelector`, and
+   `max` defaults to 500. `metric` is `{query, type, range}` or
+   `{usage}`; a query needs `permissions.metrics`.
+9. **Actions.** `saveSettings: true` is a thirteenth kind (4.8.1 names it,
+   4.10.2 does not), allowed only as the submit of the `settings` slot's
+   form; it changes no cluster. `command` takes `undo: {command, args}`
+   (4.10.3). `mutates` is fixed to `true` on `patch`, `apply` and `delete`
+   and to `false` on the other kinds except `command`, where it is required.
+   `label` is required on every action, `onClick` included. `download`
+   takes `content` (CEL) or `data` (a data source's name).
+10. **Slots and dialogs.** A dialog's `form` holds `inputs` and `layout`
+    only; the dialog's `submit` runs it. `createForm` takes `blocks` with a
+    form, or `steps` with `submit` at the template's root; `settings` takes
+    `blocks` with a form. `sidebarEntry`'s `badge` sits in `entry`.
+    `command` with `target: picker` needs `gvr`.
+11. **Fragments** (3.9) have their own definition, `$defs/Fragment`:
+    `schema`, `params` (each with `type`, `required`, `default`,
+    `description`) and `blocks`. Pages and dialogs declare no params;
+    `params.<name>` is `dyn` there.
+12. **Loader checks, not schema checks:** which values, blocks and actions a
+    slot or an `on*` field allows; limits with units (`tick` ≥ 5 s, metric
+    `refresh` ≥ 10 s, data function `timeout` ≤ 2 s and `refresh` ≥ 10 s);
+    names that refer to data, views, dialogs, commands and fragments; verbs
+    (5.8 passes 3 to 5).
 
 ---
 

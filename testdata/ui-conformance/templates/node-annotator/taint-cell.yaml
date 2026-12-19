@@ -1,0 +1,14 @@
+# NodeTaintCell.svelte, a list column: the count from the enricher, red when
+# N > 0, the readiness summary as its tooltip. The experiment's pixel width
+# is a width word in ui/1.0, and sort is sortBy.
+schema: ui/1.0
+slot: listColumn
+id: taints
+label: Taints
+gvr: core.v1.nodes
+width: s
+value:
+  badge: "plural(plugins.nodeAnnotator.taintCount, 'taint')"
+  tone: "plugins.nodeAnnotator.taintCount > 0 ? 'error' : 'neutral'"
+  tooltip: plugins.nodeAnnotator.readinessSummary
+sortBy: plugins.nodeAnnotator.taintCount

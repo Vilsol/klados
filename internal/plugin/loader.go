@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,12 +14,10 @@ import (
 	"golang.org/x/text/message"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/plugin/schema"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/resource"
 )
-
-//go:embed schema/manifest.v1.json
-var manifestSchemaBytes []byte
 
 type LoadedPlugin struct {
 	Dir              string
@@ -38,18 +35,18 @@ type Loader struct {
 
 func NewLoader(pluginsDir string) (*Loader, error) {
 	var schemaDoc any
-	if err := json.Unmarshal(manifestSchemaBytes, &schemaDoc); err != nil {
+	if err := json.Unmarshal(schema.Manifest, &schemaDoc); err != nil {
 		return nil, fmt.Errorf("parsing manifest schema: %w", err)
 	}
 	compiler := jsonschema.NewCompiler()
 	if err := compiler.AddResource("manifest.v1.json", schemaDoc); err != nil {
 		return nil, fmt.Errorf("adding manifest schema: %w", err)
 	}
-	schema, err := compiler.Compile("manifest.v1.json")
+	compiled, err := compiler.Compile("manifest.v1.json")
 	if err != nil {
 		return nil, fmt.Errorf("compiling manifest schema: %w", err)
 	}
-	return &Loader{pluginsDir: pluginsDir, schema: schema}, nil
+	return &Loader{pluginsDir: pluginsDir, schema: compiled}, nil
 }
 
 // LoadError is a plugin directory that failed to load.

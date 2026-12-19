@@ -1,0 +1,1992 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://klados.dev/schemas/ui.v1.json",
+  "title": "UITemplate",
+  "description": "A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribution to one slot, as data. The host evaluates every expression; renderers draw the result. Conventions: a string marked x-cel holds one CEL expression whose result has the named type; a string marked x-text is prose with ${expr} interpolation ($${ writes a literal ${). x-words lists the bare words a field also takes as constants (section 4.1). Unknown fields are errors, except x-* (section 9.2). Fields inherit x-since from their element unless they carry their own.",
+  "x-since": "1.0",
+  "type": "object",
+  "required": ["schema", "slot", "id"],
+  "additionalProperties": false,
+  "patternProperties": { "^x-": { "description": "Author notes and tool data; ignored." } },
+  "properties": {
+    "schema": { "$ref": "#/$defs/SchemaVersion" },
+    "slot": {
+      "description": "Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry.",
+      "enum": ["sidebarEntry", "page", "overviewCard", "detailTab", "overviewField", "listColumn", "listBanner", "contextMenu", "objectAction", "command", "statusBar", "headerWidget", "settings", "createForm"]
+    },
+    "id": { "$ref": "#/$defs/TemplateId", "description": "Unique per plugin and slot." },
+    "label": { "$ref": "#/$defs/Text", "description": "Tab title, column header, menu label or page title. Default: per slot." },
+    "icon": { "$ref": "#/$defs/Icon", "description": "Shown where the slot shows icons." },
+    "gvr": { "$ref": "#/$defs/GvrOrAny", "description": "The kind the contribution attaches to; required for per-object slots, listBanner and createForm. `*` means every kind and is allowed only with self-scoped content (decision 5)." },
+    "when": { "$ref": "#/$defs/CelBool", "description": "Whether the contribution appears at all, for this object or page.", "default": "true" },
+    "order": { "type": "integer", "default": 100, "description": "Position among contributions to the slot; built-ins use multiples of 100." },
+    "let": { "$ref": "#/$defs/Let", "description": "Named values, evaluated once per update, readable everywhere below as let.<name>." },
+    "data": {
+      "type": "object",
+      "description": "Inputs that are not the object itself, readable as data.<name> (section 3.4). At most 16.",
+      "maxProperties": 16,
+      "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/DataSource" } },
+      "additionalProperties": false,
+      "goJSONSchema": { "type": "map[string]DataSource" }
+    },
+    "views": {
+      "type": "object",
+      "description": "Live lists of other objects, readable as views.<name> ({count, facets, state}) and usable as table and list sources (section 4.6.1).",
+      "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/View" } },
+      "additionalProperties": false,
+      "goJSONSchema": { "type": "map[string]View" }
+    },
+    "tick": { "$ref": "#/$defs/Duration", "description": "Re-evaluate this often while visible, for templates that read host.now. At least 5s (checked by the loader)." },
+    "dialogs": {
+      "type": "object",
+      "description": "Dialogs and flows that actions of this template open (section 4.9).",
+      "patternProperties": { "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$": { "$ref": "#/$defs/Dialog" } },
+      "additionalProperties": false,
+      "goJSONSchema": { "type": "map[string]Dialog" }
+    },
+    "blocks": { "$ref": "#/$defs/Blocks", "description": "The content of page, overviewCard, detailTab, listBanner, settings and createForm." },
+    "value": { "$ref": "#/$defs/Value", "description": "The content of overviewField, listColumn, statusBar and headerWidget." },
+    "action": { "$ref": "#/$defs/Action", "description": "The content of contextMenu, objectAction and command." },
+    "actions": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/Action" }, "description": "contextMenu: a submenu of actions instead of one action." },
+    "entry": { "$ref": "#/$defs/SidebarEntry", "description": "The content of sidebarEntry." },
+    "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "createForm: a multi-step flow instead of blocks with a form; needs submit." },
+    "submit": { "$ref": "#/$defs/Action", "description": "createForm with steps: the action that runs at the end, an apply." },
+    "submitLabel": { "$ref": "#/$defs/Text", "description": "createForm with steps: the label of the final button.", "default": "Apply" },
+    "sortBy": { "$ref": "#/$defs/Cel", "description": "listColumn: the sort key. Default: the value." },
+    "width": { "$ref": "#/$defs/ColumnWidth", "description": "listColumn: the default width." },
+    "align": { "$ref": "#/$defs/Align", "description": "listColumn: alignment. Default: end for number, quantity, duration and time; else start." },
+    "hidden": { "type": "boolean", "default": false, "description": "listColumn: hidden until the user shows it." },
+    "group": { "type": "string", "description": "contextMenu: the menu group the entry is listed under." },
+    "keywords": { "type": "array", "items": { "type": "string" }, "description": "command: extra words the palette matches." },
+    "target": { "type": "string", "const": "picker", "description": "command: ask the user to pick an object of gvr first; the action targets it." },
+    "onClick": { "$ref": "#/$defs/Action", "description": "statusBar, headerWidget: a non-mutating or dialog action run on click." }
+  },
+  "dependentSchemas": { "slot": { "$ref": "#/$defs/SlotRules" } },
+  "examples": [
+    {
+      "schema": "ui/1.0", "slot": "listColumn", "id": "ready", "label": "Ready",
+      "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+      "value": { "badge": "readiness(self).state", "tone": "readiness(self).tone" },
+      "sortBy": "readiness(self).state", "width": "s"
+    }
+  ],
+  "$defs": {
+    "SchemaVersion": {
+      "type": "string",
+      "pattern": "^ui/1(\\.(0|[1-9][0-9]*))?$",
+      "description": "The vocabulary version the file needs: ui/1 or ui/1.N (section 9). The schema accepts any minor of major 1; the loader refuses a file that uses an element this host does not know, naming the version it needs.",
+      "examples": ["ui/1.0"]
+    },
+    "TemplateId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "description": "A template or page id: lowercase letters, digits and hyphens.", "examples": ["kustomization-status"] },
+    "Id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$", "description": "An id of an action, tab, column, form, step, dialog or command.", "examples": ["reconcile"] },
+    "Ident": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$", "description": "A name expressions read (let, data, views, inputs, params, repeat variables): a CEL identifier.", "examples": ["source"] },
+    "FragmentName": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "description": "A fragment: the file ui/fragments/<name>.yaml.", "examples": ["source-ref"] },
+    "Gvr": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\\.v[0-9]+((alpha|beta)[0-9]+)?\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+      "description": "A kind as group.version.resource; the core group is written core.",
+      "examples": ["apps.v1.deployments", "core.v1.pods", "kustomize.toolkit.fluxcd.io.v1.kustomizations"]
+    },
+    "GvrOrAny": {
+      "type": "string",
+      "pattern": "^(\\*|[a-z0-9]([a-z0-9.-]*[a-z0-9])?\\.v[0-9]+((alpha|beta)[0-9]+)?\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)$",
+      "description": "A GVR, or * for every kind.",
+      "examples": ["core.v1.nodes", "*"]
+    },
+    "Duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$", "description": "A constant Go duration.", "examples": ["30s", "1m"] },
+    "Cel": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "any", "description": "One CEL expression.", "examples": ["status.?phase.orValue('')"] },
+    "CelBool": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "bool", "description": "One CEL expression yielding a bool. A YAML true or false is not an expression: quote it.", "examples": ["has(spec.targetNamespace)"] },
+    "CelString": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "string", "description": "One CEL expression yielding a string.", "examples": ["metadata.name"] },
+    "CelInt": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "int", "description": "One CEL expression yielding an int.", "examples": ["status.?currentStepIndex.orValue(0)"] },
+    "CelNumber": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "number", "description": "One CEL expression yielding an int or a double.", "examples": ["size(spec.?taints.orValue([]))"] },
+    "CelTimestamp": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "timestamp", "description": "One CEL expression yielding a timestamp or an RFC 3339 string.", "examples": ["status.notAfter"] },
+    "CelDuration": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "duration", "description": "One CEL expression yielding a duration, int seconds or a Go duration string.", "examples": ["spec.interval"] },
+    "CelQuantity": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "quantity", "description": "One CEL expression yielding a Kubernetes quantity or its string.", "examples": ["status.allocatable.memory"] },
+    "CelList": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "list", "description": "One CEL expression yielding a list.", "examples": ["status.?conditions.orValue([])"] },
+    "CelMap": { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "map", "description": "One CEL expression yielding a map.", "examples": ["metadata.?labels.orValue({})"] },
+    "CelRef": {
+      "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "ref",
+      "description": "One CEL expression yielding a ref: a map {gvr | group+kind | apiVersion+kind, namespace?, name, text?}. The host resolves group+kind through discovery.",
+      "examples": ["refOf(spec.sourceRef, metadata.namespace)", "{'gvr': 'core.v1.secrets', 'namespace': metadata.namespace, 'name': spec.secretName}"]
+    },
+    "Text": { "type": "string", "x-text": true, "description": "Prose with ${expr} interpolation; $${ writes a literal ${.", "examples": ["Reconcile requested for ${metadata.name}"] },
+    "Tone": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-words": ["neutral", "ok", "warn", "error", "info"],
+      "description": "A semantic colour: neutral, ok, warn, error or info, written as the bare word; anything else is a CEL expression yielding one of them. No tone draws the default colour, which differs from neutral (muted).",
+      "examples": ["warn", "row.status == 'True' ? 'ok' : 'error'"]
+    },
+    "Intent": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-words": ["default", "primary", "danger"],
+      "description": "An action's emphasis: default, primary or danger as the bare word; anything else is a CEL expression yielding one of them.",
+      "examples": ["primary"]
+    },
+    "TimeFormat": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-words": ["relative", "absolute", "date", "both"],
+      "description": "How a time is shown: relative, absolute, date or both as the bare word; anything else is a CEL expression yielding one of them.",
+      "examples": ["relative"]
+    },
+    "NumberFormat": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-words": ["integer", "decimal", "percent", "compact"],
+      "description": "How a number is shown: integer, decimal, percent (0.42 is 42%) or compact (1.2k) as the bare word; anything else is a CEL expression yielding one of them.",
+      "examples": ["percent"]
+    },
+    "Icon": {
+      "description": "An icon from the host's curated lucide set. An unknown name is an error.",
+      "enum": ["activity", "archive", "arrow-down", "arrow-left", "arrow-right", "arrow-up", "ban", "bell", "book", "book-open", "box", "boxes", "braces", "bug", "calendar", "calendar-clock", "chart-bar", "chart-line", "chart-pie", "check", "chevron-down", "chevron-right", "circle", "circle-alert", "circle-check", "circle-dashed", "circle-dot", "circle-pause", "circle-play", "circle-question-mark", "circle-stop", "circle-x", "clipboard", "clipboard-check", "clock", "cloud", "code", "cog", "container", "copy", "cpu", "database", "download", "external-link", "eye", "eye-off", "file", "file-code", "file-text", "flag", "folder", "funnel", "gauge", "git-branch", "git-compare", "git-fork", "git-merge", "git-pull-request", "globe", "hard-drive", "hash", "heart-pulse", "history", "hourglass", "info", "key", "key-round", "layers", "layout-dashboard", "layout-grid", "library", "link", "list", "list-checks", "list-tree", "loader", "lock", "lock-open", "memory-stick", "message-square", "minus", "monitor", "network", "package", "pause", "pencil", "play", "plug", "plus", "power", "refresh-cw", "rotate-ccw", "route", "save", "scale", "scroll", "search", "server", "settings", "shield", "shield-alert", "shield-check", "shield-off", "square-terminal", "tag", "tags", "terminal", "timer", "trash-2", "trending-down", "trending-up", "triangle-alert", "undo-2", "unlink", "upload", "user", "users", "waypoints", "webhook", "workflow", "wrench", "x", "zap"],
+      "examples": ["git-branch"]
+    },
+    "SizeSML": { "enum": ["s", "m", "l"], "description": "A size word; the host maps it." },
+    "ColumnWidth": { "enum": ["xs", "s", "m", "l", "xl", "auto"], "default": "auto", "description": "A column width word; the host maps it." },
+    "Align": { "enum": ["start", "end", "center"], "description": "Horizontal alignment." },
+    "QuantityUnit": { "enum": ["cpu", "bytes", "count", "auto"], "default": "auto", "description": "How a quantity is formatted; auto decides from the suffix (m is cpu, Ki, M and so on are bytes)." },
+    "CodeLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log"], "description": "Syntax for highlighting." },
+    "TextFormat": { "enum": ["dns1123Label", "dns1123Subdomain", "labelKey", "labelValue", "email", "url"], "description": "A Kubernetes CEL format name an input's value must have." },
+    "PanelKind": { "enum": ["logs", "terminal", "portForward", "yaml", "edit"], "description": "A host panel an action opens." },
+    "BoolOrCelBool": { "description": "A bool, or one CEL expression yielding one.", "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/CelBool" }] },
+    "BoolOrCelString": { "description": "A bool, or one CEL expression yielding the string to use.", "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/CelString" }] },
+    "Let": {
+      "type": "object",
+      "description": "Named values (section 5.4), evaluated once per scope and read as let.<name>.",
+      "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } },
+      "additionalProperties": false,
+      "goJSONSchema": { "type": "map[string]Cel" },
+      "examples": [{ "p": "row.id.split('_')" }]
+    },
+    "CelArgs": {
+      "type": "object",
+      "description": "Named arguments, each one CEL expression.",
+      "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } },
+      "additionalProperties": false,
+      "goJSONSchema": { "type": "map[string]Cel" },
+      "examples": [{ "ns": "metadata.namespace" }]
+    },
+
+    "SlotRules": {
+      "description": "Which content keys each slot takes (section 4.11). Applied to the template through dependentSchemas on slot.",
+      "allOf": [
+        { "if": { "properties": { "slot": { "type": "string", "const": "sidebarEntry" } } }, "then": { "required": ["entry"], "properties": { "gvr": false, "blocks": false, "value": false, "action": false, "actions": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "enum": ["page", "overviewCard", "settings"] } } }, "then": { "required": ["blocks"], "properties": { "gvr": false, "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "enum": ["detailTab", "listBanner"] } } }, "then": { "required": ["gvr", "blocks"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "overviewField" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "listColumn" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "contextMenu" } } }, "then": { "required": ["gvr"], "oneOf": [{ "required": ["action"] }, { "required": ["actions"] }], "properties": { "blocks": false, "value": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "objectAction" } } }, "then": { "required": ["gvr", "action"], "properties": { "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "command" } } }, "then": { "required": ["action"], "properties": { "blocks": false, "value": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "onClick": false }, "if": { "required": ["target"] }, "then": { "required": ["gvr"] }, "else": { "properties": { "gvr": false } } } },
+        { "if": { "properties": { "slot": { "enum": ["statusBar", "headerWidget"] } } }, "then": { "required": ["value"], "properties": { "gvr": false, "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false } } },
+        { "if": { "properties": { "slot": { "type": "string", "const": "createForm" } } }, "then": { "required": ["gvr"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false }, "if": { "required": ["steps"] }, "then": { "required": ["submit"], "properties": { "blocks": false } }, "else": { "required": ["blocks"], "properties": { "submit": false, "submitLabel": false } } } }
+      ]
+    },
+    "SidebarEntry": {
+      "type": "object",
+      "description": "A sidebar entry that opens a list of a kind or a page of this plugin.",
+      "required": ["category", "label", "to"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "category": { "$ref": "#/$defs/Text", "description": "The sidebar group." },
+        "label": { "$ref": "#/$defs/Text", "description": "The entry's text." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "The entry's icon." },
+        "to": {
+          "description": "What the entry opens: {gvr} for a list, {page} for a page of this plugin.",
+          "oneOf": [
+            { "type": "object", "required": ["gvr"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "gvr": { "$ref": "#/$defs/Gvr" } } },
+            { "type": "object", "required": ["page"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "page": { "$ref": "#/$defs/TemplateId" } } }
+          ]
+        },
+        "badge": { "$ref": "#/$defs/Value", "description": "A count or status shown next to the entry; only number and badge values, usually from a view." }
+      },
+      "examples": [{ "category": "GitOps", "label": "Flux overview", "to": { "page": "overview" } }]
+    },
+    "Fragment": {
+      "type": "object",
+      "description": "A fragment file, ui/fragments/<name>.yaml (section 3.9): a block tree with declared params, used as {include: <name>, params: {...}}. Includes expand at load, at most 4 deep.",
+      "required": ["schema", "blocks"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "schema": { "$ref": "#/$defs/SchemaVersion" },
+        "description": { "type": "string", "description": "What the fragment draws." },
+        "params": {
+          "type": "object",
+          "description": "The parameters, read as params.<name>.",
+          "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/FragmentParam" } },
+          "additionalProperties": false,
+          "goJSONSchema": { "type": "map[string]FragmentParam" }
+        },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks the include expands to." }
+      },
+      "examples": [{ "schema": "ui/1.0", "params": { "ref": { "type": "map" } }, "blocks": [{ "fields": { "items": [{ "label": "Source", "value": { "ref": "refOf(params.ref, metadata.namespace)" } }] } }] }]
+    },
+    "FragmentParam": {
+      "type": "object",
+      "description": "One fragment parameter.",
+      "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "type": { "enum": ["any", "string", "int", "double", "bool", "list", "map", "timestamp", "duration"], "default": "any", "description": "The CEL type the include's expression must yield." },
+        "required": { "type": "boolean", "default": true, "description": "Whether every include must pass it." },
+        "default": { "$ref": "#/$defs/Cel", "description": "Used when an include omits an optional parameter." },
+        "description": { "type": "string", "description": "What the parameter is for." }
+      }
+    },
+
+    "DataSource": {
+      "type": "object",
+      "description": "One input of a template (section 3.4): exactly one of fn, lookup, lookupAll, metric or const, plus when.",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "when": { "$ref": "#/$defs/CelBool", "description": "When false the source is not fetched and data.<name> is null. Reads the object and host." },
+        "fn": { "$ref": "#/$defs/Ident", "description": "A Wasm data function declared in extensions.data." },
+        "args": { "$ref": "#/$defs/CelArgs", "description": "fn: arguments, each one CEL expression." },
+        "lookup": { "$ref": "#/$defs/Lookup", "description": "Another object, watched live; null when absent." },
+        "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "A live list of objects through a View." },
+        "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "lookupAll: at most this many objects." },
+        "metric": { "$ref": "#/$defs/Metric", "description": "A Prometheus query or metrics-server usage." },
+        "refresh": { "$ref": "#/$defs/Duration", "default": "30s", "description": "metric: re-query period, at least 10s (checked by the loader)." },
+        "const": { "description": "A literal value." }
+      },
+      "oneOf": [{ "required": ["fn"] }, { "required": ["lookup"] }, { "required": ["lookupAll"] }, { "required": ["metric"] }, { "required": ["const"] }],
+      "dependentSchemas": {
+        "fn": { "$ref": "#/$defs/DataFn" },
+        "lookup": { "$ref": "#/$defs/DataLookup" },
+        "lookupAll": { "$ref": "#/$defs/DataLookupAll" },
+        "metric": { "$ref": "#/$defs/DataMetric" },
+        "const": { "$ref": "#/$defs/DataConst" }
+      },
+      "examples": [{ "lookup": { "gvr": "source.toolkit.fluxcd.io.v1.gitrepositories", "namespace": "spec.sourceRef.?namespace.orValue(metadata.namespace)", "name": "spec.sourceRef.name" }, "when": "spec.sourceRef.kind == 'GitRepository'" }]
+    },
+    "DataShared": { "type": "object", "patternProperties": { "^x-": {} }, "properties": { "when": { "$ref": "#/$defs/CelBool", "description": "When false the source is not fetched." } } },
+    "DataFn": { "$ref": "#/$defs/DataShared", "description": "A Wasm data function's JSON result (section 6.1).", "required": ["fn"], "properties": { "fn": { "$ref": "#/$defs/Ident", "description": "The function, declared in extensions.data." }, "args": { "$ref": "#/$defs/CelArgs", "description": "Its arguments." } }, "unevaluatedProperties": false, "examples": [{ "fn": "clusterHealth", "args": { "ns": "metadata.namespace" } }] },
+    "DataLookup": { "$ref": "#/$defs/DataShared", "description": "Another object, stripped, or null.", "required": ["lookup"], "properties": { "lookup": { "$ref": "#/$defs/Lookup", "description": "Which object." } }, "unevaluatedProperties": false, "examples": [{ "lookup": { "gvr": "core.v1.secrets", "namespace": "metadata.namespace", "name": "spec.secretName" } }] },
+    "DataLookupAll": { "$ref": "#/$defs/DataShared", "description": "A list of objects, at most max.", "required": ["lookupAll"], "properties": { "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "Which objects." }, "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "At most this many." } }, "unevaluatedProperties": false, "examples": [{ "lookupAll": { "gvr": "apps.v1.replicasets", "namespace": "metadata.namespace", "ownerUid": "metadata.uid" }, "max": 100 }] },
+    "DataMetric": { "$ref": "#/$defs/DataShared", "description": "A Prometheus instant or range result, or metrics-server usage. Needs permissions.metrics for queries.", "required": ["metric"], "properties": { "metric": { "$ref": "#/$defs/Metric", "description": "What to query." }, "refresh": { "$ref": "#/$defs/Duration", "default": "30s", "description": "Re-query period, at least 10s." } }, "unevaluatedProperties": false, "examples": [{ "metric": { "query": "ALERTS{alertname=\"${spec.alert}\"}", "type": "instant" } }] },
+    "DataConst": { "$ref": "#/$defs/DataShared", "description": "A literal.", "required": ["const"], "properties": { "const": { "description": "The value." } }, "unevaluatedProperties": false, "examples": [{ "const": { "docs": "https://fluxcd.io" } }] },
+    "Lookup": {
+      "type": "object", "description": "One object by name.", "required": ["gvr", "name"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "Its kind; needs get on it." },
+        "namespace": { "$ref": "#/$defs/CelString", "description": "Its namespace; none for cluster-scoped kinds." },
+        "name": { "$ref": "#/$defs/CelString", "description": "Its name." }
+      }
+    },
+    "LookupAll": {
+      "type": "object", "description": "Objects of a kind, filtered; needs list and watch on it.", "required": ["gvr"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "The kind." },
+        "namespace": { "$ref": "#/$defs/CelString", "description": "Only this namespace." },
+        "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
+        "labelSelector": { "$ref": "#/$defs/Cel", "description": "A label selector string or map." }
+      }
+    },
+    "Metric": {
+      "type": "object", "description": "A PromQL template, or metrics-server usage of the panel's object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may appear only inside a double-quoted label value; the host escapes the result." },
+        "type": { "enum": ["instant", "range"], "default": "instant", "description": "Instant vector or range." },
+        "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
+        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage instead of a query." }
+      },
+      "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }]
+    },
+    "View": {
+      "type": "object",
+      "description": "A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter and facets read only the row and are cells.",
+      "required": ["gvr"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "The kind; needs list and watch." },
+        "namespaces": { "$ref": "#/$defs/CelList", "default": "host.namespaces", "description": "Namespaces to show." },
+        "labelSelector": { "$ref": "#/$defs/Cel", "description": "A label selector string or map." },
+        "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
+        "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
+        "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
+        "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
+        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } }
+      },
+      "examples": [{ "gvr": "core.v1.nodes", "facets": { "ready": "conditionStatus(self, 'Ready')" } }]
+    },
+
+    "Value": {
+      "description": "A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.",
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "any", "x-shorthand": "text", "description": "Shorthand for {text: <expression>}." },
+        { "$ref": "#/$defs/ValueObject" }
+      ],
+      "examples": ["metadata.name", { "badge": "status.phase" }]
+    },
+    "ValueObject": {
+      "type": "object",
+      "description": "A value with exactly one type key: text, badge, time, duration (or since, until), number, quantity, bool, progress (or value with max, timeRange), meter, ref, link, chips, labels, icon, image, secret or sparkline.",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "when": { "$ref": "#/$defs/CelBool", "description": "Hide the value, and its row in fields." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Semantic colour." },
+        "tooltip": { "$ref": "#/$defs/CelString", "description": "Extra description, on hover and keyboard focus." },
+        "empty": { "$ref": "#/$defs/Text", "description": "Shown for null, \"\" or an empty list." },
+        "copy": { "$ref": "#/$defs/BoolOrCelString", "description": "A copy button." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "Makes the value a link." },
+        "text": { "type": "string", "description": "text: the value (CEL); link: the link text (prose)." },
+        "badge": { "$ref": "#/$defs/CelString", "description": "badge: the status word." },
+        "time": { "$ref": "#/$defs/CelTimestamp", "description": "time: the point in time." },
+        "duration": { "$ref": "#/$defs/CelDuration", "description": "duration: the span." },
+        "since": { "$ref": "#/$defs/CelTimestamp", "description": "duration: count up from this time." },
+        "until": { "$ref": "#/$defs/CelTimestamp", "description": "duration: count down to this time." },
+        "number": { "$ref": "#/$defs/CelNumber", "description": "number: the number." },
+        "quantity": { "$ref": "#/$defs/CelQuantity", "description": "quantity: the quantity." },
+        "bool": { "$ref": "#/$defs/CelBool", "description": "bool: the flag." },
+        "progress": { "$ref": "#/$defs/CelNumber", "description": "progress: the fraction, 0 to 1." },
+        "value": { "$ref": "#/$defs/CelNumber", "description": "progress: the amount done, with max." },
+        "timeRange": { "$ref": "#/$defs/TimeRange", "description": "progress: the part of a time range that has passed." },
+        "meter": { "$ref": "#/$defs/MeterSpec", "description": "meter: the level and its capacity." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "ref: the object linked to." },
+        "link": { "$ref": "#/$defs/CelString", "description": "link: the http(s) URL." },
+        "chips": { "$ref": "#/$defs/CelList", "description": "chips: the items." },
+        "labels": { "description": "labels: the label map (CEL); bool: the two words for true and false." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "icon: the icon." },
+        "image": { "type": "string", "description": "image: the asset path." },
+        "secret": { "$ref": "#/$defs/SecretSpec", "description": "secret: which Secret value." },
+        "sparkline": { "$ref": "#/$defs/SparklineSource", "description": "sparkline: the series." },
+        "mono": { "type": "boolean", "description": "text: monospace." },
+        "maxLines": { "type": "integer", "description": "text: lines before truncation." },
+        "variant": { "type": "string", "description": "badge: pill or dot; chips: chip or square." },
+        "format": { "type": "string", "description": "time and number: the display format." },
+        "precision": { "type": "integer", "description": "duration: units shown; number: decimals." },
+        "unit": { "type": "string", "description": "number: a unit text; quantity, meter, sparkline: the quantity unit." },
+        "base": { "type": "string", "description": "quantity: binary or decimal." },
+        "of": { "$ref": "#/$defs/CelQuantity", "description": "quantity: the total." },
+        "max": { "description": "progress: the total (CEL); chips, labels: items before \"+N more\"." },
+        "label": { "$ref": "#/$defs/Text", "description": "progress, meter: text next to the bar; icon: the accessible name." },
+        "indeterminate": { "$ref": "#/$defs/CelBool", "description": "progress: no known fraction." },
+        "thresholds": { "type": "array", "items": { "$ref": "#/$defs/Threshold" }, "description": "meter: tone changes." },
+        "markers": { "type": "array", "items": { "$ref": "#/$defs/MeterMarker" }, "description": "meter: marks on the bar." },
+        "showKind": { "type": "boolean", "description": "ref: prefix with the kind." },
+        "item": { "$ref": "#/$defs/ChipItem", "description": "chips: how each item draws." },
+        "filterLink": { "type": "boolean", "description": "labels: a click filters the list." },
+        "alt": { "$ref": "#/$defs/Text", "description": "image: the text alternative." },
+        "size": { "type": "string", "description": "image: s, m or l." },
+        "decode": { "type": "string", "description": "secret: text, hex or auto." }
+      },
+      "oneOf": [
+        { "required": ["text"], "not": { "required": ["link"] } },
+        { "required": ["badge"] },
+        { "required": ["time"] },
+        { "required": ["duration"] },
+        { "required": ["since"] },
+        { "required": ["until"] },
+        { "required": ["number"] },
+        { "required": ["quantity"] },
+        { "required": ["bool"] },
+        { "required": ["progress"] },
+        { "required": ["value"] },
+        { "required": ["timeRange"] },
+        { "required": ["meter"] },
+        { "required": ["ref"] },
+        { "required": ["link"] },
+        { "required": ["chips"] },
+        { "required": ["labels"], "not": { "required": ["bool"] } },
+        { "required": ["icon"] },
+        { "required": ["image"] },
+        { "required": ["secret"] },
+        { "required": ["sparkline"] }
+      ],
+      "dependentSchemas": {
+        "text": { "if": { "required": ["link"] }, "else": { "$ref": "#/$defs/ValueText" } },
+        "badge": { "$ref": "#/$defs/ValueBadge" },
+        "time": { "$ref": "#/$defs/ValueTime" },
+        "duration": { "$ref": "#/$defs/ValueDuration" },
+        "since": { "$ref": "#/$defs/ValueDuration" },
+        "until": { "$ref": "#/$defs/ValueDuration" },
+        "number": { "$ref": "#/$defs/ValueNumber" },
+        "quantity": { "$ref": "#/$defs/ValueQuantity" },
+        "bool": { "$ref": "#/$defs/ValueBool" },
+        "progress": { "$ref": "#/$defs/ValueProgress" },
+        "value": { "$ref": "#/$defs/ValueProgress" },
+        "timeRange": { "$ref": "#/$defs/ValueProgress" },
+        "meter": { "$ref": "#/$defs/ValueMeter" },
+        "ref": { "$ref": "#/$defs/ValueRef" },
+        "link": { "$ref": "#/$defs/ValueLink" },
+        "chips": { "$ref": "#/$defs/ValueChips" },
+        "labels": { "if": { "required": ["bool"] }, "else": { "$ref": "#/$defs/ValueLabels" } },
+        "icon": { "$ref": "#/$defs/ValueIcon" },
+        "image": { "$ref": "#/$defs/ValueImage" },
+        "secret": { "$ref": "#/$defs/ValueSecret" },
+        "sparkline": { "$ref": "#/$defs/ValueSparkline" }
+      }
+    },
+    "ValueShared": {
+      "type": "object",
+      "description": "Fields on every value (section 4.2).",
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "when": { "$ref": "#/$defs/CelBool", "default": "true", "description": "Hide the value, and its row in fields." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Semantic colour. Default: none (toneOf(value) on badge)." },
+        "tooltip": { "$ref": "#/$defs/CelString", "description": "Extra description, reachable by hover and keyboard focus." },
+        "empty": { "$ref": "#/$defs/Text", "default": "—", "description": "Shown when the value is null, \"\" or an empty list." },
+        "copy": { "$ref": "#/$defs/BoolOrCelString", "description": "A copy button; true copies the displayed text. Default: true inside fields, false elsewhere." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "Makes the value a link. Only open, navigate, external, copy, dialog or openPanel (checked by the loader)." }
+      }
+    },
+    "ValueText": {
+      "x-element": "text", "x-since": "1.0",
+      "description": "Plain text. Numbers are formatted by locale, lists joined with \", \", maps as compact JSON. Web: span. go-gui: Text.",
+      "$ref": "#/$defs/ValueShared", "required": ["text"], "unevaluatedProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Cel", "description": "The value: CEL<any>." },
+        "mono": { "type": "boolean", "default": false, "description": "Monospace, for machine identifiers: images, IPs, hashes." },
+        "maxLines": { "type": "integer", "minimum": 0, "default": 1, "description": "Truncate after this many lines with an ellipsis and the full text in the tooltip; 0 wraps." }
+      },
+      "examples": [{ "text": "spec.containers[0].image", "mono": true }]
+    },
+    "ValueBadge": {
+      "x-element": "badge", "x-since": "1.0",
+      "description": "A short status word. Its tone defaults to toneOf(badge). Web: Badge. go-gui: Badge.",
+      "$ref": "#/$defs/ValueShared", "required": ["badge"], "unevaluatedProperties": false,
+      "properties": {
+        "badge": { "$ref": "#/$defs/CelString", "description": "The word." },
+        "variant": { "enum": ["pill", "dot"], "default": "pill", "description": "dot draws the list's health dot followed by the text." }
+      },
+      "examples": [{ "badge": "status.phase" }, { "badge": "readiness(self).state", "tone": "readiness(self).tone" }]
+    },
+    "ValueTime": {
+      "x-element": "time", "x-since": "1.0",
+      "description": "A point in time, past or future. Relative: \"3d\" in tables, \"3d ago\" elsewhere, \"in 3d\" ahead; the tooltip holds the absolute time. The renderer redraws it from its own clock. Web: formatAge. go-gui: Text.",
+      "$ref": "#/$defs/ValueShared", "required": ["time"], "unevaluatedProperties": false,
+      "properties": {
+        "time": { "$ref": "#/$defs/CelTimestamp", "description": "The time: a timestamp or an RFC 3339 string." },
+        "format": { "$ref": "#/$defs/TimeFormat", "default": "relative", "description": "relative, absolute, date or both." }
+      },
+      "examples": [{ "time": "status.notAfter" }]
+    },
+    "ValueDuration": {
+      "x-element": "duration", "x-since": "1.0",
+      "description": "A span of time: a fixed duration, or a live one counted by the renderer from since or until. Exactly one of duration, since, until.",
+      "$ref": "#/$defs/ValueShared", "unevaluatedProperties": false,
+      "oneOf": [{ "required": ["duration"] }, { "required": ["since"] }, { "required": ["until"] }],
+      "properties": {
+        "duration": { "$ref": "#/$defs/CelDuration", "description": "A duration, int seconds or a Go duration string." },
+        "since": { "$ref": "#/$defs/CelTimestamp", "description": "Count up from this time, live." },
+        "until": { "$ref": "#/$defs/CelTimestamp", "description": "Count down to this time, live." },
+        "precision": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2, "description": "Units shown: 2 gives 2h30m." }
+      },
+      "examples": [{ "duration": "spec.interval" }, { "since": "status.?startTimestamp.orValue(null)" }]
+    },
+    "ValueNumber": {
+      "x-element": "number", "x-since": "1.0",
+      "description": "A number, formatted on the host. Aligns to the end in tables.",
+      "$ref": "#/$defs/ValueShared", "required": ["number"], "unevaluatedProperties": false,
+      "properties": {
+        "number": { "$ref": "#/$defs/CelNumber", "description": "The number." },
+        "format": { "$ref": "#/$defs/NumberFormat", "description": "integer, decimal, percent or compact. Default: integer for ints, decimal for doubles." },
+        "precision": { "type": "integer", "minimum": 0, "maximum": 6, "description": "Decimals. Default: 0 for integer, else 2." },
+        "unit": { "$ref": "#/$defs/Text", "description": "Appended with a thin space." }
+      },
+      "examples": [{ "number": "views.all.count" }, { "number": "ratio(status.used.cpu, status.hard.cpu)", "format": "percent" }]
+    },
+    "ValueQuantity": {
+      "x-element": "quantity", "x-since": "1.0",
+      "description": "A Kubernetes quantity: CPU below a core reads 250m, above 1.5 cores; bytes read 1.5 GiB. The tooltip shows the raw quantity.",
+      "$ref": "#/$defs/ValueShared", "required": ["quantity"], "unevaluatedProperties": false,
+      "properties": {
+        "quantity": { "$ref": "#/$defs/CelQuantity", "description": "The quantity." },
+        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "cpu, bytes, count or auto." },
+        "base": { "enum": ["binary", "decimal"], "default": "binary", "description": "For bytes: KiB or kB." },
+        "of": { "$ref": "#/$defs/CelQuantity", "description": "A total; draws \"1.5 / 4 GiB\"." }
+      },
+      "examples": [{ "quantity": "status.allocatable.memory" }]
+    },
+    "ValueBool": {
+      "x-element": "bool", "x-since": "1.0",
+      "description": "A check or cross icon plus a word. null draws empty. go-gui: Text with an icon.",
+      "$ref": "#/$defs/ValueShared", "required": ["bool"], "unevaluatedProperties": false,
+      "properties": {
+        "bool": { "$ref": "#/$defs/CelBool", "description": "The flag." },
+        "labels": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/Text" }, "default": ["Yes", "No"], "description": "The words for true and false." }
+      },
+      "examples": [{ "bool": "spec.?prune.orValue(false)" }]
+    },
+    "ValueProgress": {
+      "x-element": "progress", "x-since": "1.0",
+      "description": "Completion of a task, or the part of a time range that has passed (computed by the renderer from its clock, no tick needed). Exactly one of progress, value with max, timeRange. Web: Progress. go-gui: ProgressBar.",
+      "$ref": "#/$defs/ValueShared", "unevaluatedProperties": false,
+      "oneOf": [{ "required": ["progress"] }, { "required": ["value", "max"] }, { "required": ["timeRange"] }],
+      "dependentRequired": { "value": ["max"], "max": ["value"] },
+      "properties": {
+        "progress": { "$ref": "#/$defs/CelNumber", "description": "The fraction, 0 to 1." },
+        "value": { "$ref": "#/$defs/CelNumber", "description": "The amount done." },
+        "max": { "$ref": "#/$defs/CelNumber", "description": "The total." },
+        "timeRange": { "$ref": "#/$defs/TimeRange", "description": "The range whose elapsed part is shown." },
+        "label": { "$ref": "#/$defs/Text", "description": "Drawn next to the bar; also its aria-valuetext." },
+        "indeterminate": { "$ref": "#/$defs/CelBool", "default": "false", "description": "Work with no known fraction." }
+      },
+      "examples": [{ "timeRange": { "start": "status.notBefore", "end": "status.notAfter" }, "tone": "timestamp(status.renewalTime) < host.now ? 'warn' : 'ok'" }]
+    },
+    "TimeRange": {
+      "type": "object", "description": "A time range.", "required": ["start", "end"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "start": { "$ref": "#/$defs/CelTimestamp", "description": "The start." }, "end": { "$ref": "#/$defs/CelTimestamp", "description": "The end." } }
+    },
+    "ValueMeter": {
+      "x-element": "meter", "x-since": "1.0",
+      "description": "A level against a capacity, with thresholds and markers: quota used against hard, HPA replicas. Web: Meter. go-gui: ProgressBar with marker ticks.",
+      "$ref": "#/$defs/ValueShared", "required": ["meter"], "unevaluatedProperties": false,
+      "properties": {
+        "meter": { "$ref": "#/$defs/MeterSpec", "description": "The level and its bounds." },
+        "thresholds": { "type": "array", "items": { "$ref": "#/$defs/Threshold" }, "default": [{ "at": 0.7, "tone": "warn" }, { "at": 0.9, "tone": "error" }], "description": "The tone from each fraction on." },
+        "markers": { "type": "array", "items": { "$ref": "#/$defs/MeterMarker" }, "description": "Marks such as requests or desired replicas." },
+        "label": { "$ref": "#/$defs/Text", "description": "Default: \"<value> / <max>\" formatted by unit." },
+        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "As quantity.unit." }
+      },
+      "examples": [{ "meter": { "value": "status.currentReplicas", "min": "spec.minReplicas", "max": "spec.maxReplicas" }, "markers": [{ "at": "status.desiredReplicas", "label": "desired" }] }]
+    },
+    "MeterSpec": {
+      "type": "object", "description": "Numbers or quantities.", "required": ["value", "max"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "value": { "$ref": "#/$defs/Cel", "description": "The level." },
+        "max": { "$ref": "#/$defs/Cel", "description": "The capacity." },
+        "min": { "$ref": "#/$defs/Cel", "description": "The floor; default 0." }
+      }
+    },
+    "Threshold": {
+      "type": "object", "description": "From this fraction on, the meter takes this tone.", "required": ["at", "tone"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "at": { "type": "number", "minimum": 0, "maximum": 1, "description": "A fraction." }, "tone": { "$ref": "#/$defs/Tone", "description": "The tone." } }
+    },
+    "MeterMarker": {
+      "type": "object", "description": "A mark on a meter.", "required": ["at", "label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "at": { "$ref": "#/$defs/Cel", "description": "Where, in the meter's units." }, "label": { "$ref": "#/$defs/Text", "description": "What it marks." } }
+    },
+    "ValueRef": {
+      "x-element": "ref", "x-since": "1.0",
+      "description": "A link to a Kubernetes object; a click opens the drawer. A kind the cluster does not serve draws plain text. Needs no permission. Web: ResourceLink. go-gui: Button styled as a link.",
+      "$ref": "#/$defs/ValueShared", "required": ["ref"], "unevaluatedProperties": false,
+      "properties": {
+        "ref": { "$ref": "#/$defs/CelRef", "description": "The object." },
+        "showKind": { "type": "boolean", "default": false, "description": "Prefix with the kind." }
+      },
+      "examples": [{ "ref": "refOf(spec.sourceRef, metadata.namespace)", "showKind": true }]
+    },
+    "ValueLink": {
+      "x-element": "link", "x-since": "1.0",
+      "description": "An external http(s) URL, opened only on a click; any other scheme draws plain text. The tooltip is the full URL.",
+      "$ref": "#/$defs/ValueShared", "required": ["link"], "unevaluatedProperties": false,
+      "properties": {
+        "link": { "$ref": "#/$defs/CelString", "description": "The URL." },
+        "text": { "$ref": "#/$defs/Text", "description": "Default: the URL's host and path." }
+      },
+      "examples": [{ "link": "'https://' + spec.rules[0].host", "text": "Open site" }]
+    },
+    "ValueChips": {
+      "x-element": "chips", "x-since": "1.0",
+      "description": "A list of short items; after max, a \"+N more\" button. Web: Chip. go-gui: Row of Badge.",
+      "$ref": "#/$defs/ValueShared", "required": ["chips"], "unevaluatedProperties": false,
+      "properties": {
+        "chips": { "$ref": "#/$defs/CelList", "description": "The items." },
+        "item": { "$ref": "#/$defs/ChipItem", "description": "How each item draws, with item bound. Default: {text: item}." },
+        "max": { "type": "integer", "minimum": 1, "default": 20, "description": "Items before \"+N more\"." },
+        "variant": { "enum": ["chip", "square"], "default": "chip", "description": "square draws small coloured squares and requires item.tooltip." }
+      },
+      "examples": [{ "chips": "spec.taints", "item": { "text": "item.key + ':' + item.effect", "tone": "item.effect == 'NoExecute' ? 'error' : 'warn'" } }]
+    },
+    "ChipItem": {
+      "type": "object", "description": "One chip, with item bound.", "required": ["text"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "text": { "$ref": "#/$defs/Cel", "description": "The chip's text." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." },
+        "tooltip": { "$ref": "#/$defs/CelString", "description": "Its tooltip; the accessible name of a square chip." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object the chip links to." }
+      }
+    },
+    "ValueLabels": {
+      "x-element": "labels", "x-since": "1.0",
+      "description": "A label or annotation map, as key=value chips with copy.",
+      "$ref": "#/$defs/ValueShared", "required": ["labels"], "unevaluatedProperties": false,
+      "properties": {
+        "labels": { "$ref": "#/$defs/CelMap", "description": "The map." },
+        "max": { "type": "integer", "minimum": 1, "default": 20, "description": "Entries before \"+N more\"." },
+        "filterLink": { "type": "boolean", "default": true, "description": "A click opens the list of this kind filtered by key=value." }
+      },
+      "examples": [{ "labels": "metadata.?labels.orValue({})" }]
+    },
+    "ValueIcon": {
+      "x-element": "icon", "x-since": "1.0",
+      "description": "An icon from the host's set, with an accessible name.",
+      "$ref": "#/$defs/ValueShared", "required": ["icon", "label"], "unevaluatedProperties": false,
+      "properties": {
+        "icon": { "$ref": "#/$defs/Icon", "description": "The icon." },
+        "label": { "$ref": "#/$defs/Text", "description": "The accessible name." }
+      },
+      "examples": [{ "icon": "lock", "label": "Read-only" }]
+    },
+    "ValueImage": {
+      "x-element": "image", "x-since": "1.0",
+      "description": "A PNG, WebP or SVG from the plugin's assets/ (no remote URLs; SVG is sanitised at load). Web: img. go-gui: Image, Svg.",
+      "$ref": "#/$defs/ValueShared", "required": ["image", "alt"], "unevaluatedProperties": false,
+      "properties": {
+        "image": { "type": "string", "pattern": "^assets/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(png|webp|svg)$", "description": "The path under assets/." },
+        "alt": { "$ref": "#/$defs/Text", "description": "The text alternative." },
+        "size": { "$ref": "#/$defs/SizeSML", "default": "m", "description": "s, m or l." }
+      },
+      "examples": [{ "image": "assets/logo.svg", "alt": "Flux" }]
+    },
+    "ValueSecret": {
+      "x-element": "secret", "x-since": "1.0",
+      "description": "A Secret value, masked until the user reveals it. The value is never bound to an expression nor in the model before the reveal. Needs get on core.v1.secrets.",
+      "$ref": "#/$defs/ValueShared", "required": ["secret"], "unevaluatedProperties": false,
+      "properties": {
+        "secret": { "$ref": "#/$defs/SecretSpec", "description": "Which value." },
+        "decode": { "enum": ["text", "hex", "auto"], "default": "auto", "description": "auto: text if valid UTF-8, else a hex preview." }
+      },
+      "examples": [{ "secret": { "key": "'tls.crt'", "name": "spec.secretName" } }]
+    },
+    "SecretSpec": {
+      "type": "object", "description": "A key of a Secret; name and namespace default to the panel's object when it is a Secret.", "required": ["key"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "key": { "$ref": "#/$defs/CelString", "description": "The data key." },
+        "name": { "$ref": "#/$defs/CelString", "description": "The Secret." },
+        "namespace": { "$ref": "#/$defs/CelString", "description": "Its namespace." }
+      }
+    },
+    "ValueSparkline": {
+      "x-element": "sparkline", "x-since": "1.0",
+      "description": "A small trend line. In view-table columns only usage is allowed. Web: Sparkline (uPlot). go-gui: DrawCanvas.",
+      "$ref": "#/$defs/ValueShared", "required": ["sparkline"], "unevaluatedProperties": false,
+      "properties": {
+        "sparkline": { "$ref": "#/$defs/SparklineSource", "description": "The series." },
+        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "As quantity.unit." }
+      },
+      "examples": [{ "sparkline": { "usage": "cpu" } }]
+    },
+    "SparklineSource": {
+      "type": "object", "description": "Exactly one of metric (a data source name), usage (metrics-server, per object) or series.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "metric": { "$ref": "#/$defs/Ident", "description": "A metric data source of the template." },
+        "usage": { "enum": ["cpu", "memory"], "description": "The object's metrics-server usage." },
+        "series": { "$ref": "#/$defs/CelList", "description": "A list of numbers." }
+      },
+      "oneOf": [{ "required": ["metric"] }, { "required": ["usage"] }, { "required": ["series"] }]
+    },
+
+    "Blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "description": "A list of blocks, drawn in order." },
+    "Block": {
+      "type": "object",
+      "description": "A block (sections 4.4 to 4.10): a map with exactly one type key plus when, let, key and fallback. Sibling form (text, markdown, code, diff, repeat, steps, conditions, tabs, columns, actions, include): the type key holds the main field and the others sit next to it. Object form (every other block): all fields inside the type key.",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "when": { "$ref": "#/$defs/CelBool", "description": "Draw the block only when true." },
+        "let": { "$ref": "#/$defs/Let", "description": "Names scoped to the block." },
+        "key": { "$ref": "#/$defs/Cel", "description": "A key stable across updates, for blocks inside repeat; on repeat itself, the key of each item." },
+        "fallback": { "$ref": "#/$defs/Block", "description": "A block drawn by a renderer that lacks this one." },
+        "text": { "$ref": "#/$defs/Text", "description": "text: a paragraph." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "text: its tone." },
+        "markdown": { "type": "string", "description": "markdown: the source." },
+        "expr": { "type": "boolean", "description": "markdown: the source is one CEL expression." },
+        "maxLength": { "type": "integer", "description": "markdown: longer input is cut." },
+        "callout": { "$ref": "#/$defs/CalloutSpec", "description": "callout: a banner." },
+        "emptyState": { "$ref": "#/$defs/EmptyStateSpec", "description": "emptyState." },
+        "fields": { "$ref": "#/$defs/FieldsSpec", "description": "fields: label and value pairs." },
+        "stats": { "$ref": "#/$defs/StatsSpec", "description": "stats: tiles." },
+        "code": { "$ref": "#/$defs/Cel", "description": "code: the text or object." },
+        "source": { "$ref": "#/$defs/CodeSource", "description": "code: another object, live." },
+        "language": { "$ref": "#/$defs/CodeLanguage", "description": "code, diff: the syntax." },
+        "maxLines": { "type": "integer", "description": "code: lines before \"Show all\"." },
+        "wrap": { "type": "boolean", "description": "code: wrap long lines." },
+        "diff": { "$ref": "#/$defs/DiffSpec", "description": "diff: two sides." },
+        "leftLabel": { "$ref": "#/$defs/Text", "description": "diff: the left title." },
+        "rightLabel": { "$ref": "#/$defs/Text", "description": "diff: the right title." },
+        "mode": { "type": "string", "description": "diff: split or unified." },
+        "section": { "$ref": "#/$defs/SectionSpec", "description": "section: a titled region." },
+        "group": { "$ref": "#/$defs/GroupSpec", "description": "group: blocks under one when or let." },
+        "tabs": { "type": "array", "items": { "$ref": "#/$defs/TabEntry" }, "description": "tabs." },
+        "columns": { "type": "array", "description": "columns: the layout columns; on conditions: the columns shown." },
+        "grid": { "$ref": "#/$defs/GridSpec", "description": "grid: auto-filled cards." },
+        "card": { "$ref": "#/$defs/CardSpec", "description": "card." },
+        "repeat": { "$ref": "#/$defs/CelList", "description": "repeat: the list." },
+        "as": { "$ref": "#/$defs/Ident", "description": "repeat: the item's name." },
+        "max": { "type": "integer", "description": "repeat: items before \"Show N more\"." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "repeat: blocks per item." },
+        "empty": { "$ref": "#/$defs/Empty", "description": "repeat: shown for no items." },
+        "table": { "$ref": "#/$defs/TableSpec", "description": "table." },
+        "list": { "$ref": "#/$defs/ListSpec", "description": "list." },
+        "tree": { "$ref": "#/$defs/TreeSpec", "description": "tree." },
+        "conditions": { "description": "conditions: the list (CEL), or null for status.conditions." },
+        "polarity": { "$ref": "#/$defs/Polarity", "description": "conditions: polarity by type." },
+        "show": { "type": "string", "description": "conditions: all or problems." },
+        "timeline": { "$ref": "#/$defs/TimelineSpec", "description": "timeline." },
+        "steps": { "$ref": "#/$defs/CelList", "description": "steps: the steps." },
+        "item": { "$ref": "#/$defs/StepItem", "description": "steps: how each step draws." },
+        "current": { "$ref": "#/$defs/CelInt", "description": "steps: the current index." },
+        "failed": { "$ref": "#/$defs/CelBool", "description": "steps: the current step failed." },
+        "orientation": { "type": "string", "description": "steps: horizontal or vertical." },
+        "events": { "$ref": "#/$defs/EventsSpec", "description": "events: the host's events list." },
+        "logs": { "$ref": "#/$defs/LogsSpec", "description": "logs: the host's log viewer." },
+        "chart": { "$ref": "#/$defs/ChartSpec", "description": "chart: a metrics chart." },
+        "terminal": { "$ref": "#/$defs/TerminalSpec", "description": "terminal: a shell, on a click." },
+        "related": { "$ref": "#/$defs/SelfOnly", "description": "related: the host's related panel." },
+        "metadata": { "$ref": "#/$defs/SelfOnly", "description": "metadata: the host's metadata view." },
+        "yaml": { "$ref": "#/$defs/YamlSpec", "description": "yaml: the host's YAML view." },
+        "form": { "$ref": "#/$defs/FormSpec", "description": "form: inputs and a submit." },
+        "actions": { "$ref": "#/$defs/Actions", "description": "actions: a row of buttons." },
+        "align": { "$ref": "#/$defs/Align", "description": "actions: start or end." },
+        "include": { "$ref": "#/$defs/FragmentName", "description": "include: a fragment." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "include: the fragment's parameters." }
+      },
+      "oneOf": [
+        { "required": ["text"] }, { "required": ["markdown"] }, { "required": ["callout"] }, { "required": ["emptyState"] },
+        { "required": ["fields"] }, { "required": ["stats"] }, { "required": ["code"] }, { "required": ["source"] }, { "required": ["diff"] },
+        { "required": ["section"] }, { "required": ["group"] }, { "required": ["tabs"] },
+        { "required": ["columns"], "not": { "required": ["conditions"] } },
+        { "required": ["grid"] }, { "required": ["card"] }, { "required": ["repeat"] },
+        { "required": ["table"] }, { "required": ["list"] }, { "required": ["tree"] }, { "required": ["conditions"] }, { "required": ["timeline"] }, { "required": ["steps"] },
+        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["yaml"] },
+        { "required": ["form"] }, { "required": ["actions"] }, { "required": ["include"] }
+      ],
+      "dependentSchemas": {
+        "text": { "$ref": "#/$defs/BlockText" },
+        "markdown": { "$ref": "#/$defs/BlockMarkdown" },
+        "callout": { "$ref": "#/$defs/BlockCallout" },
+        "emptyState": { "$ref": "#/$defs/BlockEmptyState" },
+        "fields": { "$ref": "#/$defs/BlockFields" },
+        "stats": { "$ref": "#/$defs/BlockStats" },
+        "code": { "$ref": "#/$defs/BlockCode" },
+        "source": { "$ref": "#/$defs/BlockCode" },
+        "diff": { "$ref": "#/$defs/BlockDiff" },
+        "section": { "$ref": "#/$defs/BlockSection" },
+        "group": { "$ref": "#/$defs/BlockGroup" },
+        "tabs": { "$ref": "#/$defs/BlockTabs" },
+        "columns": { "if": { "required": ["conditions"] }, "else": { "$ref": "#/$defs/BlockColumns" } },
+        "grid": { "$ref": "#/$defs/BlockGrid" },
+        "card": { "$ref": "#/$defs/BlockCard" },
+        "repeat": { "$ref": "#/$defs/BlockRepeat" },
+        "table": { "$ref": "#/$defs/BlockTable" },
+        "list": { "$ref": "#/$defs/BlockList" },
+        "tree": { "$ref": "#/$defs/BlockTree" },
+        "conditions": { "$ref": "#/$defs/BlockConditions" },
+        "timeline": { "$ref": "#/$defs/BlockTimeline" },
+        "steps": { "$ref": "#/$defs/BlockSteps" },
+        "events": { "$ref": "#/$defs/BlockEvents" },
+        "logs": { "$ref": "#/$defs/BlockLogs" },
+        "chart": { "$ref": "#/$defs/BlockChart" },
+        "terminal": { "$ref": "#/$defs/BlockTerminal" },
+        "related": { "$ref": "#/$defs/BlockRelated" },
+        "metadata": { "$ref": "#/$defs/BlockMetadata" },
+        "yaml": { "$ref": "#/$defs/BlockYaml" },
+        "form": { "$ref": "#/$defs/BlockForm" },
+        "actions": { "$ref": "#/$defs/BlockActions" },
+        "include": { "$ref": "#/$defs/Include" }
+      }
+    },
+    "BlockShared": {
+      "type": "object",
+      "description": "Fields on every block (section 4.2).",
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "when": { "$ref": "#/$defs/CelBool", "default": "true", "description": "Draw the block only when true. Expressions inside compile as guarded by it (section 3.10)." },
+        "let": { "$ref": "#/$defs/Let", "description": "Names scoped to the block." },
+        "key": { "$ref": "#/$defs/Cel", "description": "A key that stays the same across updates, for blocks inside repeat." },
+        "fallback": { "$ref": "#/$defs/Block", "description": "A block used by a renderer that lacks this one (section 9.2)." }
+      }
+    },
+    "BlockText": {
+      "x-element": "text", "x-since": "1.0",
+      "description": "A paragraph. Sibling form. Accessibility: a paragraph.",
+      "$ref": "#/$defs/BlockShared", "required": ["text"], "unevaluatedProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/Text", "description": "The prose." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." }
+      },
+      "examples": [{ "text": "Issuing: ${condition(self, 'Issuing').?message.orValue('a new certificate is being issued')}", "tone": "info" }]
+    },
+    "BlockMarkdown": {
+      "x-element": "markdown", "x-since": "1.0",
+      "description": "Rich text: CommonMark plus GFM tables, parsed on the host into a rich-text model. Raw HTML is escaped, links follow the link rules, images must come from assets/. Sibling form. Web: RichText. go-gui: RichText.",
+      "$ref": "#/$defs/BlockShared", "required": ["markdown"], "unevaluatedProperties": false,
+      "properties": {
+        "markdown": { "type": "string", "x-text": true, "x-cel-if": "expr", "description": "The Markdown, as prose with ${expr}; with expr: true, one CEL expression yielding it." },
+        "expr": { "type": "boolean", "default": false, "description": "markdown is one CEL expression." },
+        "maxLength": { "type": "integer", "minimum": 1, "default": 32768, "description": "Longer input is cut with a notice." }
+      },
+      "examples": [{ "markdown": "metadata.?annotations['description'].orValue('')", "expr": true }]
+    },
+    "BlockCallout": {
+      "x-element": "callout", "x-since": "1.0",
+      "description": "A banner, like the pod diagnosis banner. Object form. Accessibility: role note, or status when live. go-gui: Column with a tone border.",
+      "$ref": "#/$defs/BlockShared", "required": ["callout"], "unevaluatedProperties": false,
+      "properties": { "callout": { "$ref": "#/$defs/CalloutSpec", "description": "The callout." } },
+      "examples": [{ "when": "conditionStatus(self, 'Ready') == 'False'", "callout": { "title": "Not ready", "body": "${condition(self, 'Ready').message}", "tone": "error", "actions": [{ "label": "Events", "navigate": { "to": "tab", "tab": "events" } }] } }]
+    },
+    "CalloutSpec": {
+      "type": "object", "description": "A callout.", "required": ["title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "title": { "$ref": "#/$defs/Text", "description": "The headline." },
+        "body": { "description": "Prose, or {markdown: <prose>}.", "oneOf": [{ "$ref": "#/$defs/Text" }, { "type": "object", "required": ["markdown"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "markdown": { "$ref": "#/$defs/Text" } } }] },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "actions": { "$ref": "#/$defs/Actions", "description": "Buttons in the callout." },
+        "live": { "type": "boolean", "default": false, "description": "Announce it politely when it appears after the panel opened." }
+      }
+    },
+    "BlockEmptyState": {
+      "x-element": "emptyState", "x-since": "1.0",
+      "description": "An empty state: on its own, and as the empty of tables, lists and trees. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["emptyState"], "unevaluatedProperties": false,
+      "properties": { "emptyState": { "$ref": "#/$defs/EmptyStateSpec", "description": "The empty state." } },
+      "examples": [{ "emptyState": { "icon": "check", "title": "Nothing is failing" } }]
+    },
+    "EmptyStateSpec": {
+      "type": "object", "description": "An empty state.", "required": ["title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "title": { "$ref": "#/$defs/Text", "description": "The headline." },
+        "body": { "$ref": "#/$defs/Text", "description": "More text." },
+        "action": { "$ref": "#/$defs/Action", "description": "One button." }
+      }
+    },
+    "Empty": {
+      "description": "What an empty collection shows: prose, or {emptyState: {...}}.",
+      "oneOf": [
+        { "$ref": "#/$defs/Text" },
+        { "type": "object", "required": ["emptyState"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "emptyState": { "$ref": "#/$defs/EmptyStateSpec" } } }
+      ]
+    },
+    "BlockFields": {
+      "x-element": "fields", "x-since": "1.0",
+      "description": "Label and value pairs, like the overview panel. Object form. Accessibility: a description list; help describes the label. go-gui: Row or Column of Text pairs.",
+      "$ref": "#/$defs/BlockShared", "required": ["fields"], "unevaluatedProperties": false,
+      "properties": { "fields": { "$ref": "#/$defs/FieldsSpec", "description": "The fields." } },
+      "examples": [{ "fields": { "layout": "inline", "items": [{ "label": "Ready", "value": { "badge": "conditionStatus(self, 'Ready')" } }, { "label": "Interval", "value": { "duration": "spec.interval" } }] } }]
+    },
+    "FieldsSpec": {
+      "type": "object", "description": "Fields.", "required": ["items"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "items": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/$defs/FieldItem" }, "description": "At most 40." },
+        "layout": { "enum": ["grid", "stack", "inline"], "default": "grid", "description": "grid: 1 to 3 columns by width; inline: a stat row." }
+      }
+    },
+    "FieldItem": {
+      "type": "object", "description": "One label and value.", "required": ["label", "value"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "label": { "$ref": "#/$defs/Text", "description": "The label." },
+        "value": { "$ref": "#/$defs/Value", "description": "The value." },
+        "when": { "$ref": "#/$defs/CelBool", "description": "Hide the row." },
+        "help": { "$ref": "#/$defs/Text", "description": "A description of the label." }
+      },
+      "examples": [{ "label": "Image", "value": { "text": "spec.containers[0].image", "mono": true } }]
+    },
+    "BlockStats": {
+      "x-element": "stats", "x-since": "1.0",
+      "description": "Stat tiles, like the deployment panel and the cluster overview. Object form. Accessibility: a group; each tile is named \"label: value, sub\". go-gui: Row of Column.",
+      "$ref": "#/$defs/BlockShared", "required": ["stats"], "unevaluatedProperties": false,
+      "properties": { "stats": { "$ref": "#/$defs/StatsSpec", "description": "The tiles." } },
+      "examples": [{ "stats": { "items": [{ "label": "Kustomizations", "value": { "number": "views.all.count" } }] } }]
+    },
+    "StatsSpec": {
+      "type": "object", "description": "Stat tiles.", "required": ["items"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "items": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/StatItem" }, "description": "At most 8." } }
+    },
+    "StatItem": {
+      "type": "object", "description": "One tile.", "required": ["label", "value"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "label": { "$ref": "#/$defs/Text", "description": "The label." },
+        "value": { "$ref": "#/$defs/Value", "description": "The value." },
+        "sub": { "$ref": "#/$defs/Text", "description": "A line under the value." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "The tile's tone." },
+        "sparkline": { "$ref": "#/$defs/SparklineSource", "description": "A trend under the value." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "Makes the tile a link." }
+      }
+    },
+    "BlockCode": {
+      "x-element": "code", "x-since": "1.0",
+      "description": "Read-only code or YAML, at most 1 MiB. Sibling form, exactly one of code or source. Web: CodeBlock (CodeMirror, read-only).",
+      "$ref": "#/$defs/BlockShared", "unevaluatedProperties": false,
+      "oneOf": [{ "required": ["code"] }, { "required": ["source"] }],
+      "properties": {
+        "code": { "$ref": "#/$defs/Cel", "description": "A string, or any value serialised as YAML with stable key order." },
+        "source": { "$ref": "#/$defs/CodeSource", "description": "Another object, live; needs get on its kind." },
+        "language": { "$ref": "#/$defs/CodeLanguage", "description": "Default: yaml for objects, else text." },
+        "maxLines": { "type": "integer", "minimum": 1, "default": 30, "description": "Lines before \"Show all\"." },
+        "wrap": { "type": "boolean", "default": false, "description": "Wrap long lines." }
+      },
+      "examples": [{ "code": "spec.template", "maxLines": 20 }]
+    },
+    "CodeSource": {
+      "type": "object", "description": "Another object, or a path in it.", "required": ["ref"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "ref": { "$ref": "#/$defs/CelRef", "description": "The object." }, "path": { "$ref": "#/$defs/CelString", "description": "A path in it." } }
+    },
+    "BlockDiff": {
+      "x-element": "diff", "x-since": "1.0",
+      "description": "Two texts or objects side by side; objects are serialised as YAML. Sibling form. Web: DiffView.",
+      "$ref": "#/$defs/BlockShared", "required": ["diff"], "unevaluatedProperties": false,
+      "properties": {
+        "diff": { "$ref": "#/$defs/DiffSpec", "description": "The two sides." },
+        "leftLabel": { "$ref": "#/$defs/Text", "default": "Before", "description": "The left title." },
+        "rightLabel": { "$ref": "#/$defs/Text", "default": "After", "description": "The right title." },
+        "mode": { "enum": ["split", "unified"], "default": "split", "description": "Renderers switch to unified when narrow." },
+        "language": { "$ref": "#/$defs/CodeLanguage", "default": "yaml", "description": "The syntax." }
+      },
+      "examples": [{ "diff": { "left": "fromJson(metadata.annotations['kubectl.kubernetes.io/last-applied-configuration'])", "right": "{'spec': spec}" }, "leftLabel": "Last applied", "rightLabel": "Live" }]
+    },
+    "DiffSpec": {
+      "type": "object", "description": "The sides.", "required": ["left", "right"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "left": { "$ref": "#/$defs/Cel", "description": "Before." }, "right": { "$ref": "#/$defs/Cel", "description": "After." } }
+    },
+    "BlockSection": {
+      "x-element": "section", "x-since": "1.0",
+      "description": "A titled region, optionally collapsible. Object form. Accessibility: a region with a heading whose level follows nesting. go-gui: ExpandPanel or Column.",
+      "$ref": "#/$defs/BlockShared", "required": ["section"], "unevaluatedProperties": false,
+      "properties": { "section": { "$ref": "#/$defs/SectionSpec", "description": "The section." } },
+      "examples": [{ "section": { "title": "Failing", "blocks": [{ "text": "None" }] } }]
+    },
+    "SectionSpec": {
+      "type": "object", "description": "A section.", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "title": { "$ref": "#/$defs/Text", "description": "The heading." },
+        "description": { "$ref": "#/$defs/Text", "description": "A line under it." },
+        "collapsible": { "type": "boolean", "default": false, "description": "The user can collapse it." },
+        "collapsed": { "$ref": "#/$defs/CelBool", "default": "false", "description": "The initial state only; the user's choice is kept per template and kind." },
+        "actions": { "$ref": "#/$defs/Actions", "description": "Buttons in the header." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The content." }
+      }
+    },
+    "BlockGroup": {
+      "x-element": "group", "x-since": "1.0",
+      "description": "No visual: puts one when or let on several blocks. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["group"], "unevaluatedProperties": false,
+      "properties": { "group": { "$ref": "#/$defs/GroupSpec", "description": "The group." } },
+      "examples": [{ "when": "has(status.inventory)", "group": { "blocks": [{ "text": "Inventory" }] } }]
+    },
+    "GroupSpec": {
+      "type": "object", "description": "A group.", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks." } }
+    },
+    "BlockTabs": {
+      "x-element": "tabs", "x-since": "1.0",
+      "description": "Tabs; one level inside a slot that is itself a tab (deeper is a load error). Selection is kept per template and object. Sibling form. go-gui: TabControl.",
+      "$ref": "#/$defs/BlockShared", "required": ["tabs"], "unevaluatedProperties": false,
+      "properties": { "tabs": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/TabEntry" }, "description": "At most 12." } },
+      "examples": [{ "tabs": [{ "id": "events", "label": "Events", "blocks": [{ "events": {} }] }] }]
+    },
+    "TabEntry": {
+      "type": "object", "description": "One tab.", "required": ["id", "label", "blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "Stable id." },
+        "label": { "$ref": "#/$defs/Text", "description": "The tab's title." },
+        "badge": { "$ref": "#/$defs/Value", "description": "A count or status next to the title." },
+        "when": { "$ref": "#/$defs/CelBool", "description": "Hide the tab." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The content." }
+      }
+    },
+    "BlockColumns": {
+      "x-element": "columns", "x-since": "1.0",
+      "description": "2 to 4 side-by-side columns that stack under 640 logical pixels. Sibling form. go-gui: Row.",
+      "$ref": "#/$defs/BlockShared", "required": ["columns"], "unevaluatedProperties": false,
+      "properties": { "columns": { "type": "array", "minItems": 2, "maxItems": 4, "items": { "$ref": "#/$defs/ColumnEntry" }, "description": "2 to 4 columns." } },
+      "examples": [{ "columns": [{ "width": 2, "blocks": [{ "text": "Left" }] }, { "blocks": [{ "text": "Right" }] }] }]
+    },
+    "ColumnEntry": {
+      "type": "object", "description": "One layout column.", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "width": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1, "description": "Relative width." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The content." }
+      }
+    },
+    "BlockGrid": {
+      "x-element": "grid", "x-since": "1.0",
+      "description": "Auto-fills cards in rows, usually from a repeat. Object form. go-gui: Row with wrap.",
+      "$ref": "#/$defs/BlockShared", "required": ["grid"], "unevaluatedProperties": false,
+      "properties": { "grid": { "$ref": "#/$defs/GridSpec", "description": "The grid." } },
+      "examples": [{ "grid": { "minWidth": "m", "blocks": [{ "card": { "title": "web" } }] } }]
+    },
+    "GridSpec": {
+      "type": "object", "description": "A grid.", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "minWidth": { "$ref": "#/$defs/SizeSML", "default": "m", "description": "The smallest cell width." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The cells." }
+      }
+    },
+    "BlockCard": {
+      "x-element": "card", "x-since": "1.0",
+      "description": "A card with a title, badge, body and footer actions. Object form. Accessibility: an article with a heading. go-gui: Column with a border.",
+      "$ref": "#/$defs/BlockShared", "required": ["card"], "unevaluatedProperties": false,
+      "properties": { "card": { "$ref": "#/$defs/CardSpec", "description": "The card." } },
+      "examples": [{ "card": { "title": "${rule.?host.orValue('*')}", "actions": [{ "label": "Open", "external": "'https://' + rule.host", "when": "has(rule.host)" }] } }]
+    },
+    "CardSpec": {
+      "type": "object", "description": "A card.", "required": ["title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "title": { "$ref": "#/$defs/Text", "description": "The heading." },
+        "subtitle": { "$ref": "#/$defs/Text", "description": "A line under it." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "badge": { "$ref": "#/$defs/Value", "description": "Drawn in the header." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action; makes the title a link." },
+        "actions": { "$ref": "#/$defs/Actions", "description": "Buttons in the footer." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "The body." }
+      }
+    },
+    "BlockRepeat": {
+      "x-element": "repeat", "x-since": "1.0",
+      "description": "Blocks once per list item, with the item bound under as and index bound too. Nesting depth 2 at most. Sibling form. On repeat, key is the key of each item, not of the repeat block.",
+      "$ref": "#/$defs/BlockShared", "required": ["repeat", "blocks"], "unevaluatedProperties": false,
+      "properties": {
+        "repeat": { "$ref": "#/$defs/CelList", "description": "The list." },
+        "as": { "$ref": "#/$defs/Ident", "default": "item", "description": "The item's name." },
+        "key": { "$ref": "#/$defs/Cel", "default": "index", "description": "Each item's key; give one when items reorder." },
+        "max": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50, "description": "Items before \"Show N more\"." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "Blocks per item." },
+        "empty": { "$ref": "#/$defs/Empty", "description": "Shown when the list is empty." }
+      },
+      "examples": [{ "repeat": "spec.rules", "as": "rule", "blocks": [{ "card": { "title": "${rule.host}" } }] }]
+    },
+    "BlockTable": {
+      "x-element": "table", "x-since": "1.0",
+      "description": "A table with exactly one source: view (a live, virtualised realtime View whose columns are cells), rows (a list, at most 200, sorted by the renderer) or rows with paged (up to 10,000, windowed, sorted and searched on the host). Object form. Accessibility: role grid.",
+      "$ref": "#/$defs/BlockShared", "required": ["table"], "unevaluatedProperties": false,
+      "properties": { "table": { "$ref": "#/$defs/TableSpec", "description": "The table." } },
+      "examples": [{ "table": { "title": "Conditions", "rows": "status.?conditions.orValue([])", "columns": [{ "label": "Type", "value": { "text": "row.type" } }] } }]
+    },
+    "TableSpec": {
+      "type": "object", "description": "A table.", "required": ["columns"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["view"] }, { "required": ["rows"] }],
+      "dependentSchemas": {
+        "paged": { "not": { "required": ["view"] } },
+        "expand": { "not": { "required": ["view"] } },
+        "bulkActions": { "required": ["select"], "properties": { "select": { "type": "string", "const": "multi" } } }
+      },
+      "properties": {
+        "view": { "description": "The name of a declared view, or an inline view.", "oneOf": [{ "$ref": "#/$defs/Ident" }, { "$ref": "#/$defs/View" }] },
+        "rows": { "$ref": "#/$defs/CelList", "description": "A list; row is bound in columns." },
+        "paged": { "type": "boolean", "default": false, "description": "Keep the rows on the host and serve windows (rows only)." },
+        "let": { "$ref": "#/$defs/Let", "description": "Names evaluated once per row (section 5.4)." },
+        "columns": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/Column" }, "description": "At most 16." },
+        "title": { "$ref": "#/$defs/Text", "description": "Above the table; total is bound." },
+        "footer": { "$ref": "#/$defs/Text", "description": "Below the table; total is bound." },
+        "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." },
+        "defaultSort": { "type": "object", "description": "The initial sort. Default: the first column.", "required": ["column"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "column": { "$ref": "#/$defs/Id", "description": "A column id." }, "desc": { "type": "boolean", "default": false, "description": "Descending." } } },
+        "search": { "type": "boolean", "description": "A search box. Default: true for view and paged sources." },
+        "select": { "enum": ["none", "single", "multi"], "default": "none", "description": "Row selection." },
+        "rowKey": { "$ref": "#/$defs/Cel", "description": "Default: metadata.uid for views, else index." },
+        "onRowClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action, row bound. Default for views: open the row object." },
+        "rowActions": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/Action" }, "description": "Per-row actions, row bound; two inline, the rest in a menu." },
+        "bulkActions": { "$ref": "#/$defs/Actions", "description": "Run once per selected row (at most 100 a run); needs select: multi." },
+        "expand": { "type": "object", "description": "Blocks shown when a row opens, row bound (rows and paged sources).", "required": ["blocks"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "blocks": { "$ref": "#/$defs/Blocks", "description": "The blocks." } } }
+      }
+    },
+    "Column": {
+      "type": "object", "description": "A table column.", "required": ["label", "value"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "Default: the label, slugged." },
+        "label": { "$ref": "#/$defs/Text", "description": "The header." },
+        "value": { "$ref": "#/$defs/Value", "description": "The cell, row bound." },
+        "align": { "$ref": "#/$defs/Align", "description": "Default: end for number, quantity, duration and time; else start." },
+        "width": { "$ref": "#/$defs/ColumnWidth", "description": "The default width." },
+        "sortBy": { "$ref": "#/$defs/Cel", "description": "The sort key. Default: the value." },
+        "hidden": { "type": "boolean", "default": false, "description": "Hidden until the user shows it." }
+      }
+    },
+    "BlockList": {
+      "x-element": "list", "x-since": "1.0",
+      "description": "A compact list for narrow places: popovers, cards, the drawer. Items follow Raycast's list item. Exactly one of items or view. Object form. go-gui: Listbox or Column.",
+      "$ref": "#/$defs/BlockShared", "required": ["list"], "unevaluatedProperties": false,
+      "properties": { "list": { "$ref": "#/$defs/ListSpec", "description": "The list." } },
+      "examples": [{ "list": { "items": "spec.?containers.orValue([])", "item": { "title": "${item.name}", "subtitle": "${item.image}" } } }]
+    },
+    "ListSpec": {
+      "type": "object", "description": "A list.", "required": ["item"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["items"] }, { "required": ["view"] }],
+      "properties": {
+        "items": { "$ref": "#/$defs/CelList", "description": "The items." },
+        "view": { "$ref": "#/$defs/Ident", "description": "A declared view." },
+        "item": { "$ref": "#/$defs/ListItem", "description": "How each item draws, item bound." },
+        "max": { "type": "integer", "minimum": 1, "default": 50, "description": "Items shown." },
+        "empty": { "$ref": "#/$defs/Empty", "description": "Shown with no items." }
+      }
+    },
+    "ListItem": {
+      "type": "object", "description": "A list item.", "required": ["title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "title": { "$ref": "#/$defs/Text", "description": "Its title." },
+        "subtitle": { "$ref": "#/$defs/Text", "description": "A second line." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "accessories": { "type": "array", "items": { "$ref": "#/$defs/Value" }, "description": "Values at the end." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object the item opens." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "What Enter or a click does." },
+        "actions": { "$ref": "#/$defs/Actions", "description": "Item actions." }
+      }
+    },
+    "BlockTree": {
+      "x-element": "tree", "x-since": "1.0",
+      "description": "A tree from an expression: roots, and children per node. Host sources (ownership, references) are ui/1.1. Object form. Accessibility: tree and treeitem. go-gui: Tree.",
+      "$ref": "#/$defs/BlockShared", "required": ["tree"], "unevaluatedProperties": false,
+      "properties": { "tree": { "$ref": "#/$defs/TreeSpec", "description": "The tree." } },
+      "examples": [{ "tree": { "roots": "spec.?resourceRefs.orValue([])", "node": { "label": "${item.kind}/${item.name}" } } }]
+    },
+    "TreeSpec": {
+      "type": "object", "description": "A tree.", "required": ["roots", "node"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "roots": { "$ref": "#/$defs/CelList", "description": "The top-level nodes." },
+        "children": { "$ref": "#/$defs/CelList", "description": "A node's children, item bound." },
+        "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound." },
+        "expandDepth": { "type": "integer", "minimum": 0, "default": 1, "description": "Levels open at first." },
+        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." }
+      }
+    },
+    "TreeNode": {
+      "type": "object", "description": "A tree node.", "required": ["label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "label": { "$ref": "#/$defs/Text", "description": "Its label." },
+        "value": { "$ref": "#/$defs/Value", "description": "A value after the label." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object it opens." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." }
+      }
+    },
+    "BlockConditions": {
+      "x-element": "conditions", "x-since": "1.0",
+      "description": "Kubernetes conditions with a polarity-aware tone per type; draws as a table. A positive condition that is True is ok, False error; a negative True is warn or error; Unknown is neutral. Sibling form: here columns is the list of condition columns, not a columns block.",
+      "$ref": "#/$defs/BlockShared", "required": ["conditions"], "unevaluatedProperties": false,
+      "properties": {
+        "conditions": { "description": "The conditions; null (an empty value) means status.?conditions.orValue([]).", "default": "status.?conditions.orValue([])", "anyOf": [{ "$ref": "#/$defs/CelList" }, { "type": "null" }] },
+        "polarity": { "$ref": "#/$defs/Polarity", "description": "Polarity by condition type, on top of the host's maps (Ready, Synced, Healthy positive; Stalled, Drifted negative)." },
+        "show": { "enum": ["all", "problems"], "default": "all", "description": "Show only conditions that are not in their good state." },
+        "columns": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["type", "status", "reason", "message", "lastTransitionTime", "lastUpdateTime", "observedGeneration"] }, "default": ["type", "status", "reason", "message", "lastTransitionTime"], "description": "The columns shown." }
+      },
+      "examples": [{ "conditions": "status.?conditions.orValue([])" }, { "conditions": null, "show": "problems" }]
+    },
+    "Polarity": {
+      "type": "object", "description": "Condition type to polarity.",
+      "additionalProperties": { "enum": ["positive", "negative", "neutral"] }
+    },
+    "BlockTimeline": {
+      "x-element": "timeline", "x-since": "1.0",
+      "description": "Ordered history: Helm and Argo CD history, operation results. Object form. Accessibility: an ordered list, each entry with a time element. go-gui: Column with a drawn rail.",
+      "$ref": "#/$defs/BlockShared", "required": ["timeline"], "unevaluatedProperties": false,
+      "properties": { "timeline": { "$ref": "#/$defs/TimelineSpec", "description": "The timeline." } },
+      "examples": [{ "timeline": { "items": "status.?history.orValue([])", "item": { "time": "item.lastDeployed", "title": "Revision ${item.version}" } } }]
+    },
+    "TimelineSpec": {
+      "type": "object", "description": "A timeline.", "required": ["items", "item"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "items": { "$ref": "#/$defs/CelList", "description": "The entries." },
+        "item": { "$ref": "#/$defs/TimelineItem", "description": "How each entry draws, item bound." },
+        "order": { "enum": ["desc", "asc"], "default": "desc", "description": "Newest first, or oldest first." },
+        "max": { "type": "integer", "minimum": 1, "default": 50, "description": "Entries shown." }
+      }
+    },
+    "TimelineItem": {
+      "type": "object", "description": "A timeline entry.", "required": ["time", "title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "time": { "$ref": "#/$defs/CelTimestamp", "description": "When." },
+        "title": { "$ref": "#/$defs/Text", "description": "What." },
+        "body": { "$ref": "#/$defs/Text", "description": "More text." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object it links to." }
+      }
+    },
+    "BlockSteps": {
+      "x-element": "steps", "x-since": "1.0",
+      "description": "Progress through known steps: canary steps, Velero phases. Sibling form. Accessibility: a list; the current step has aria-current=step.",
+      "$ref": "#/$defs/BlockShared", "required": ["steps"], "unevaluatedProperties": false,
+      "properties": {
+        "steps": { "$ref": "#/$defs/CelList", "description": "The steps." },
+        "item": { "$ref": "#/$defs/StepItem", "description": "How each step draws, item bound. Default: the label is item." },
+        "current": { "$ref": "#/$defs/CelInt", "description": "Sets the states when item.state is absent." },
+        "failed": { "$ref": "#/$defs/CelBool", "default": "false", "description": "Marks the current step failed." },
+        "orientation": { "enum": ["horizontal", "vertical"], "default": "horizontal", "description": "Renderers switch when narrow." }
+      },
+      "examples": [{ "steps": "spec.strategy.canary.steps", "current": "status.?currentStepIndex.orValue(0)", "item": { "label": "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : 'Pause'" } }]
+    },
+    "StepItem": {
+      "type": "object", "description": "A step.", "required": ["label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "label": { "$ref": "#/$defs/Text", "description": "Its label." },
+        "detail": { "$ref": "#/$defs/Text", "description": "A second line." },
+        "state": { "$ref": "#/$defs/CelString", "description": "done, current, pending, failed or skipped." }
+      }
+    },
+    "BlockEvents": {
+      "x-element": "events", "x-since": "1.0",
+      "description": "The host's events list, from a View of core.v1.events. Another object's events need list and watch on core.v1.events. Object form. Web: LiveEventsPanel.",
+      "$ref": "#/$defs/BlockShared", "required": ["events"], "unevaluatedProperties": false,
+      "properties": { "events": { "$ref": "#/$defs/EventsSpec", "description": "The events list." } },
+      "examples": [{ "events": {} }, { "events": { "types": ["Warning"], "compact": true } }]
+    },
+    "EventsSpec": {
+      "type": "object", "description": "Events of an object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "for": { "$ref": "#/$defs/CelRef", "default": "self", "description": "The object." },
+        "types": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["Normal", "Warning"] }, "description": "Default: both." },
+        "limit": { "type": "integer", "minimum": 1, "description": "Default: none (virtualised); with compact, 5." },
+        "compact": { "type": "boolean", "default": false, "description": "A short list for banners." }
+      }
+    },
+    "BlockLogs": {
+      "x-element": "logs", "x-since": "1.0",
+      "description": "The host's log viewer, with search, wrap, download and pop-out. Always needs permissions.logs. Object form. Accessibility: role log. Web: LogViewer.",
+      "$ref": "#/$defs/BlockShared", "required": ["logs"], "unevaluatedProperties": false,
+      "properties": { "logs": { "$ref": "#/$defs/LogsSpec", "description": "Whose logs." } },
+      "examples": [{ "logs": { "pod": "self", "tail": 200 } }]
+    },
+    "LogsSpec": {
+      "type": "object", "description": "A pod, or pods by selector.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["pod"] }, { "required": ["selector"] }],
+      "properties": {
+        "pod": { "$ref": "#/$defs/CelRef", "description": "One pod." },
+        "selector": { "type": "object", "description": "Pods by label.", "required": ["namespace", "labels"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "namespace": { "$ref": "#/$defs/CelString", "description": "Their namespace." }, "labels": { "$ref": "#/$defs/CelMap", "description": "Their labels." } } },
+        "container": { "$ref": "#/$defs/CelString", "description": "Default: the first container; the user can switch." },
+        "follow": { "type": "boolean", "default": true, "description": "Follow new lines." },
+        "previous": { "type": "boolean", "default": false, "description": "The previous container's logs." },
+        "timestamps": { "type": "boolean", "default": false, "description": "Show timestamps." },
+        "tail": { "type": "integer", "minimum": 1, "default": 500, "description": "Lines to start with." }
+      }
+    },
+    "BlockChart": {
+      "x-element": "chart", "x-since": "1.0",
+      "description": "A metrics chart. PromQL queries need permissions.metrics; usage needs nothing. Object form. Accessibility: role img with a summary and a \"Show as table\" toggle. Web: MetricsChart (uPlot).",
+      "$ref": "#/$defs/BlockShared", "required": ["chart"], "unevaluatedProperties": false,
+      "properties": { "chart": { "$ref": "#/$defs/ChartSpec", "description": "The chart." } },
+      "examples": [{ "chart": { "series": [{ "label": "CPU", "usage": "cpu" }], "kind": "area" } }]
+    },
+    "ChartSpec": {
+      "type": "object", "description": "A chart.", "required": ["series"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "series": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/ChartSeries" }, "description": "At most 8." },
+        "kind": { "enum": ["line", "area", "stackedArea", "bar"], "default": "line", "description": "The chart kind." },
+        "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"], "default": "auto", "description": "As quantity.unit, or ratio." },
+        "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "The user can change it when Prometheus is present." },
+        "markers": { "type": "array", "items": { "$ref": "#/$defs/ChartMarker" }, "description": "Request and limit lines." },
+        "min": { "enum": ["zero", "auto"], "default": "zero", "description": "The y axis floor." },
+        "height": { "$ref": "#/$defs/SizeSML", "default": "m", "description": "The chart's height." }
+      }
+    },
+    "ChartSeries": {
+      "type": "object", "description": "One series: exactly one of query, usage or data.", "required": ["label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }, { "required": ["data"] }],
+      "properties": {
+        "label": { "$ref": "#/$defs/Text", "description": "The legend text." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL; ${...} only inside a double-quoted label value." },
+        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage of the panel's object." },
+        "data": { "$ref": "#/$defs/CelList", "description": "Points as a list of {t, v}." },
+        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "This series' unit." }
+      }
+    },
+    "ChartMarker": {
+      "type": "object", "description": "A horizontal line.", "required": ["value", "label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "value": { "$ref": "#/$defs/Cel", "description": "Where." }, "label": { "$ref": "#/$defs/Text", "description": "What." }, "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." } }
+    },
+    "BlockTerminal": {
+      "x-element": "terminal", "x-since": "1.0",
+      "description": "A shell in a container; starts only on a click on Connect. Needs permissions.exec; a read-only cluster refuses it on the server. Object form. Web: Terminal (xterm).",
+      "$ref": "#/$defs/BlockShared", "required": ["terminal"], "unevaluatedProperties": false,
+      "properties": { "terminal": { "$ref": "#/$defs/TerminalSpec", "description": "Where." } },
+      "examples": [{ "terminal": { "pod": "self", "command": ["/bin/sh"] } }]
+    },
+    "TerminalSpec": {
+      "type": "object", "description": "A pod and container.", "required": ["pod"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "pod": { "$ref": "#/$defs/CelRef", "description": "The pod." },
+        "container": { "$ref": "#/$defs/CelString", "description": "The container." },
+        "command": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The command, constant. Default: the host's shell." }
+      }
+    },
+    "SelfOnly": {
+      "type": "object", "description": "Only the panel's own object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "for": { "type": "string", "const": "self", "default": "self", "description": "Only self is allowed." } }
+    },
+    "BlockRelated": {
+      "x-element": "related", "x-since": "1.0",
+      "description": "The host's related panel: owners, owned objects and selected pods, grouped by kind. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["related"], "unevaluatedProperties": false,
+      "properties": { "related": { "$ref": "#/$defs/SelfOnly", "description": "Always the panel's object." } },
+      "examples": [{ "related": { "for": "self" } }]
+    },
+    "BlockMetadata": {
+      "x-element": "metadata", "x-since": "1.0",
+      "description": "The host's metadata view: labels, annotations, the owner chain, finalizers. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["metadata"], "unevaluatedProperties": false,
+      "properties": { "metadata": { "$ref": "#/$defs/SelfOnly", "description": "Always the panel's object." } },
+      "examples": [{ "metadata": {} }]
+    },
+    "BlockYaml": {
+      "x-element": "yaml", "x-since": "1.0",
+      "description": "The host's YAML view; editing goes through the host's editor and save flow, needs update on the kind, and is off in read-only mode. Another object needs get on its kind. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["yaml"], "unevaluatedProperties": false,
+      "properties": { "yaml": { "$ref": "#/$defs/YamlSpec", "description": "The object." } },
+      "examples": [{ "yaml": { "editable": true } }]
+    },
+    "YamlSpec": {
+      "type": "object", "description": "An object's YAML.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "for": { "$ref": "#/$defs/CelRef", "default": "self", "description": "The object." },
+        "editable": { "type": "boolean", "default": false, "description": "Allow editing." }
+      }
+    },
+    "BlockForm": {
+      "x-element": "form", "x-since": "1.0",
+      "description": "Inputs and a submit action (section 4.8). The renderer checks declarative constraints; the host re-evaluates when, options, disabledWhen and validate on change and validates again on submit. A live form has no submit; its values are bound as input.<id> for the panel's other blocks. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["form"], "unevaluatedProperties": false,
+      "properties": { "form": { "$ref": "#/$defs/FormSpec", "description": "The form." } },
+      "examples": [{ "form": { "id": "filter", "live": true, "inputs": [{ "id": "warningsOnly", "label": "Warnings only", "type": "toggle" }] } }]
+    },
+    "FormSpec": {
+      "type": "object", "description": "A form.", "required": ["id", "inputs"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "if": { "required": ["live"], "properties": { "live": { "type": "boolean", "const": true } } },
+      "then": { "properties": { "submit": false, "submitLabel": false } },
+      "else": { "required": ["submit"] },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "The form's id." },
+        "inputs": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/$defs/Input" }, "description": "At most 40." },
+        "submit": { "$ref": "#/$defs/Action", "description": "patch, apply, command or saveSettings. Required unless live." },
+        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text, when submit has no label of its own." },
+        "live": { "type": "boolean", "default": false, "description": "No submit; values are bound as input.<id> for the panel." },
+        "layout": { "enum": ["stack", "grid"], "default": "stack", "description": "Input layout." }
+      }
+    },
+    "BlockActions": {
+      "x-element": "actions", "x-since": "1.0",
+      "description": "A row of buttons: the first three as buttons (a primary one first), the rest in a More menu. Hidden actions are absent; disabled ones stay visible with their reason. Sibling form. Web: Button and DropdownMenu. go-gui: Button and Menu.",
+      "$ref": "#/$defs/BlockShared", "required": ["actions"], "unevaluatedProperties": false,
+      "properties": {
+        "actions": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/Action" }, "description": "At most 12." },
+        "align": { "enum": ["start", "end"], "default": "start", "description": "Where the row sits." }
+      },
+      "examples": [{ "actions": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace)" }] }]
+    },
+    "Include": {
+      "description": "A fragment used as a block (section 3.9); expands at load. Sibling form.",
+      "$ref": "#/$defs/BlockShared", "required": ["include"], "unevaluatedProperties": false,
+      "properties": {
+        "include": { "$ref": "#/$defs/FragmentName", "description": "The fragment." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "Its parameters." }
+      },
+      "examples": [{ "include": "source-ref", "params": { "ref": "spec.sourceRef" } }]
+    },
+
+    "Actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "A list of actions." },
+    "Action": {
+      "type": "object",
+      "description": "An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.",
+      "required": ["label"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "dependentRequired": { "disabledWhen": ["disabledReason"], "disabledReason": ["disabledWhen"] },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "Default: the label, slugged." },
+        "label": { "$ref": "#/$defs/Text", "description": "The button or menu text." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "intent": { "$ref": "#/$defs/Intent", "description": "Default: danger for delete, else default." },
+        "when": { "$ref": "#/$defs/CelBool", "description": "Hides the action; checked again when it runs." },
+        "disabledWhen": { "$ref": "#/$defs/CelBool", "description": "Disables it; both or neither with disabledReason." },
+        "disabledReason": { "$ref": "#/$defs/Text", "description": "Why it is disabled." },
+        "confirm": { "$ref": "#/$defs/Confirm", "description": "Ask first. delete always confirms." },
+        "target": { "$ref": "#/$defs/CelRef", "description": "Default: the panel's object; row in row actions." },
+        "mutates": { "type": "boolean", "description": "Required on command; true for patch, apply and delete." },
+        "onSuccess": { "$ref": "#/$defs/OnSuccess", "description": "What happens on success; result bound." },
+        "open": { "$ref": "#/$defs/CelRef", "description": "open: the object." },
+        "in": { "enum": ["drawer", "page"], "description": "open: where." },
+        "navigate": { "$ref": "#/$defs/NavigateSpec", "description": "navigate: where in the app." },
+        "copy": { "$ref": "#/$defs/CelString", "description": "copy: the text." },
+        "external": { "$ref": "#/$defs/CelString", "description": "external: the http(s) URL." },
+        "download": { "$ref": "#/$defs/DownloadSpec", "description": "download: the file." },
+        "refresh": { "$ref": "#/$defs/RefreshTargets", "description": "refresh: data sources to run again." },
+        "dialog": { "$ref": "#/$defs/Id", "description": "dialog: a dialog of this template." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "dialog: its params." },
+        "openPanel": { "$ref": "#/$defs/PanelKind", "description": "openPanel: the host panel." },
+        "container": { "$ref": "#/$defs/CelString", "description": "openPanel: the container." },
+        "command": { "$ref": "#/$defs/Id", "description": "command: the Wasm command." },
+        "args": { "$ref": "#/$defs/CelArgs", "description": "command: its arguments." },
+        "undo": { "$ref": "#/$defs/CommandUndo", "description": "command: the command that reverts it." },
+        "patch": { "$ref": "#/$defs/PatchSpec", "description": "patch: the change." },
+        "apply": { "$ref": "#/$defs/ApplySpec", "description": "apply: the object." },
+        "delete": { "$ref": "#/$defs/DeleteSpec", "description": "delete: how." },
+        "saveSettings": { "type": "boolean", "const": true, "description": "saveSettings: save the form as the plugin's settings." }
+      },
+      "oneOf": [
+        { "required": ["open"] }, { "required": ["navigate"] }, { "required": ["copy"] }, { "required": ["external"] }, { "required": ["download"] },
+        { "required": ["refresh"] }, { "required": ["dialog"] }, { "required": ["openPanel"] }, { "required": ["command"] },
+        { "required": ["patch"] }, { "required": ["apply"] }, { "required": ["delete"] }, { "required": ["saveSettings"] }
+      ],
+      "dependentSchemas": {
+        "open": { "$ref": "#/$defs/ActionOpen" },
+        "navigate": { "$ref": "#/$defs/ActionNavigate" },
+        "copy": { "$ref": "#/$defs/ActionCopy" },
+        "external": { "$ref": "#/$defs/ActionExternal" },
+        "download": { "$ref": "#/$defs/ActionDownload" },
+        "refresh": { "$ref": "#/$defs/ActionRefresh" },
+        "dialog": { "$ref": "#/$defs/ActionDialog" },
+        "openPanel": { "$ref": "#/$defs/ActionOpenPanel" },
+        "command": { "$ref": "#/$defs/ActionCommand" },
+        "patch": { "$ref": "#/$defs/ActionPatch" },
+        "apply": { "$ref": "#/$defs/ActionApply" },
+        "delete": { "$ref": "#/$defs/ActionDelete" },
+        "saveSettings": { "$ref": "#/$defs/ActionSaveSettings" }
+      }
+    },
+    "ActionShared": {
+      "type": "object",
+      "description": "Fields on every action (section 4.10.1).",
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "Default: the label, slugged." },
+        "label": { "$ref": "#/$defs/Text", "description": "The button or menu text." },
+        "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
+        "intent": { "$ref": "#/$defs/Intent", "description": "Default: danger for delete, else default." },
+        "when": { "$ref": "#/$defs/CelBool", "default": "true", "description": "Hides the action. The host checks it again on every invocation." },
+        "disabledWhen": { "$ref": "#/$defs/CelBool", "description": "Disables the action; checked after read-only mode." },
+        "disabledReason": { "$ref": "#/$defs/Text", "description": "Shown as the disabled control's tooltip and description." },
+        "confirm": { "$ref": "#/$defs/Confirm", "description": "A confirmation the host draws, naming the plugin." },
+        "target": { "$ref": "#/$defs/CelRef", "description": "Default: the panel's object; row in row actions." },
+        "mutates": { "type": "boolean", "description": "Whether it changes the cluster: required on command, true for patch, apply and delete, false for the rest." },
+        "onSuccess": { "$ref": "#/$defs/OnSuccess", "description": "Default: a toast \"<label>: done\"." }
+      }
+    },
+    "Confirm": {
+      "description": "Prose, or a confirmation dialog.",
+      "oneOf": [
+        { "$ref": "#/$defs/Text" },
+        {
+          "type": "object", "required": ["title"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+          "properties": {
+            "title": { "$ref": "#/$defs/Text", "description": "The dialog's title." },
+            "body": { "$ref": "#/$defs/Text", "description": "The dialog's text." },
+            "confirmLabel": { "$ref": "#/$defs/Text", "description": "The confirm button's text." },
+            "typeToConfirm": { "$ref": "#/$defs/CelString", "description": "Text the user must type to confirm." },
+            "preview": { "type": "boolean", "default": false, "description": "Show what will change: a patch's changed paths, an apply's YAML." }
+          }
+        }
+      ]
+    },
+    "OnSuccess": {
+      "type": "object", "description": "What happens on success; result is bound.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "toast": { "$ref": "#/$defs/Text", "description": "Default: \"<label>: done\"." },
+        "refresh": { "type": "array", "items": { "$ref": "#/$defs/Ident" }, "description": "Data sources to run again." },
+        "navigate": { "$ref": "#/$defs/Action", "description": "A navigation afterwards." },
+        "close": { "type": "boolean", "description": "Close the dialog or panel." },
+        "stay": { "type": "boolean", "description": "Keep the dialog open and show the result." }
+      }
+    },
+    "NavigateSpec": {
+      "type": "object", "description": "A place in the app.", "required": ["to"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "dependentSchemas": { "to": { "$ref": "#/$defs/NavigateRules" } },
+      "properties": {
+        "to": { "enum": ["list", "page", "overview", "events", "tab"], "description": "list of a kind, a page of this plugin, the cluster overview, the events page, or a tab of the panel's object." },
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "list: the kind." },
+        "namespaces": { "$ref": "#/$defs/CelList", "description": "list, events: namespaces to select." },
+        "labelSelector": { "$ref": "#/$defs/CelString", "description": "list: a label filter." },
+        "search": { "$ref": "#/$defs/Text", "description": "list, events: search text." },
+        "page": { "$ref": "#/$defs/TemplateId", "description": "page: this plugin's page." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "page: its params." },
+        "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id." }
+      }
+    },
+    "NavigateRules": {
+      "description": "Fields each navigate target needs.",
+      "allOf": [
+        { "if": { "properties": { "to": { "type": "string", "const": "list" } } }, "then": { "required": ["gvr"] } },
+        { "if": { "properties": { "to": { "type": "string", "const": "page" } } }, "then": { "required": ["page"] } },
+        { "if": { "properties": { "to": { "type": "string", "const": "tab" } } }, "then": { "required": ["tab"] } }
+      ]
+    },
+    "DownloadSpec": {
+      "type": "object", "description": "A file to save, at most 16 MiB: content or a data source.", "required": ["filename"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["content"] }, { "required": ["data"] }],
+      "properties": {
+        "content": { "$ref": "#/$defs/CelString", "description": "The file's text." },
+        "data": { "$ref": "#/$defs/Ident", "description": "A data source whose result is the file." },
+        "filename": { "$ref": "#/$defs/Text", "description": "The suggested name." },
+        "mime": { "type": "string", "default": "application/octet-stream", "description": "Its media type." }
+      }
+    },
+    "RefreshTargets": {
+      "description": "true for every data source, or the names to run again.",
+      "oneOf": [{ "type": "boolean", "const": true }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Ident" } }]
+    },
+    "CommandUndo": {
+      "type": "object", "description": "A command that reverts this one; offered for 10 s, under the rules of patch undo.", "required": ["command"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "command": { "$ref": "#/$defs/Id", "description": "The command." }, "args": { "$ref": "#/$defs/CelArgs", "description": "Its arguments." } }
+    },
+    "PatchSpec": {
+      "type": "object", "description": "A patch the host performs with field manager klados-plugin-<name>.", "required": ["body"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "body": { "$ref": "#/$defs/Cel", "description": "A map (merge) or list (json). Constant map structure gives the permission summary its paths." },
+        "type": { "enum": ["merge", "json"], "default": "merge", "description": "Merge patch or JSON patch." },
+        "subresource": { "enum": ["", "status", "scale"], "default": "", "description": "The subresource." },
+        "ifUnchanged": { "type": "boolean", "default": false, "description": "Refuse when the object changed since the panel saw it (a test of metadata.resourceVersion)." },
+        "undo": { "type": "object", "description": "The patch that reverts this one; offered for 10 s.", "required": ["body"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "body": { "$ref": "#/$defs/Cel", "description": "The reverting body." } } }
+      }
+    },
+    "ApplySpec": {
+      "type": "object", "description": "An object the host creates or server-side applies; its apiVersion and kind must be constant.", "required": ["object"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "object": { "$ref": "#/$defs/CelMap", "description": "The object." },
+        "mode": { "enum": ["create", "serverSide"], "default": "create", "description": "create needs create; serverSide needs create and patch." }
+      }
+    },
+    "DeleteSpec": {
+      "type": "object", "description": "How the host deletes the target.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "propagation": { "enum": ["background", "foreground", "orphan"], "default": "background", "description": "Propagation policy." } }
+    },
+    "ActionOpen": {
+      "x-element": "open", "x-since": "1.0",
+      "description": "Opens an object in the drawer or on its page. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["open"], "unevaluatedProperties": false,
+      "properties": {
+        "open": { "$ref": "#/$defs/CelRef", "description": "The object." },
+        "in": { "enum": ["drawer", "page"], "default": "drawer", "description": "Where." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Open source", "open": "refOf(spec.sourceRef, metadata.namespace)" }]
+    },
+    "ActionNavigate": {
+      "x-element": "navigate", "x-since": "1.0",
+      "description": "Moves within the app; a page must be this plugin's. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["navigate"], "unevaluatedProperties": false,
+      "properties": {
+        "navigate": { "$ref": "#/$defs/NavigateSpec", "description": "Where." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Events", "navigate": { "to": "tab", "tab": "events" } }]
+    },
+    "ActionCopy": {
+      "x-element": "copy", "x-since": "1.0",
+      "description": "Copies text to the clipboard; toast \"Copied\". Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["copy"], "unevaluatedProperties": false,
+      "properties": {
+        "copy": { "$ref": "#/$defs/CelString", "description": "The text." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Copy node name", "copy": "metadata.name" }]
+    },
+    "ActionExternal": {
+      "x-element": "external", "x-since": "1.0",
+      "description": "Opens an http(s) URL in the system browser (desktop) or a new tab (serve), on a click only. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["external"], "unevaluatedProperties": false,
+      "properties": {
+        "external": { "$ref": "#/$defs/CelString", "description": "The URL." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Open", "external": "'https://' + spec.rules[0].host" }]
+    },
+    "ActionDownload": {
+      "x-element": "download", "x-since": "1.0",
+      "description": "Saves a file: the native save dialog on the desktop, a blob download in serve. There is no download from a URL. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["download"], "unevaluatedProperties": false,
+      "properties": {
+        "download": { "$ref": "#/$defs/DownloadSpec", "description": "The file." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Download values", "download": { "content": "toYaml(spec.values)", "filename": "${metadata.name}-values.yaml", "mime": "application/yaml" } }]
+    },
+    "ActionRefresh": {
+      "x-element": "refresh", "x-since": "1.0",
+      "description": "Runs data sources again. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["refresh"], "unevaluatedProperties": false,
+      "properties": {
+        "refresh": { "$ref": "#/$defs/RefreshTargets", "description": "Which sources." },
+        "mutates": { "type": "boolean", "const": false, "description": "Never mutates." }
+      },
+      "examples": [{ "label": "Refresh", "refresh": ["health"] }]
+    },
+    "ActionDialog": {
+      "x-element": "dialog", "x-since": "1.0",
+      "description": "Opens a dialog of this template, with params. Needs nothing.",
+      "$ref": "#/$defs/ActionShared", "required": ["dialog"], "unevaluatedProperties": false,
+      "properties": {
+        "dialog": { "$ref": "#/$defs/Id", "description": "A key of dialogs." },
+        "params": { "$ref": "#/$defs/CelArgs", "description": "Read in the dialog as params.<name>." },
+        "mutates": { "type": "boolean", "const": false, "description": "Opening never mutates; the dialog's submit may." }
+      },
+      "examples": [{ "label": "Scale", "dialog": "scale", "params": { "replicas": "spec.replicas" } }]
+    },
+    "ActionOpenPanel": {
+      "x-element": "openPanel", "x-since": "1.0",
+      "description": "Opens the host's own panel for the target: logs (needs permissions.logs), terminal (permissions.exec), portForward (desktop only), yaml or edit.",
+      "$ref": "#/$defs/ActionShared", "required": ["openPanel"], "unevaluatedProperties": false,
+      "properties": {
+        "openPanel": { "$ref": "#/$defs/PanelKind", "description": "The panel." },
+        "container": { "$ref": "#/$defs/CelString", "description": "The container, for logs and terminal." },
+        "mutates": { "type": "boolean", "const": false, "description": "Opening never mutates." }
+      },
+      "examples": [{ "label": "Logs", "openPanel": "logs", "container": "'manager'" }]
+    },
+    "ActionCommand": {
+      "x-element": "command", "x-since": "1.0",
+      "description": "Runs a Wasm command with a target and a result (section 6.2). mutates is required and enforced: a non-mutating command's writes are refused.",
+      "$ref": "#/$defs/ActionShared", "required": ["command", "mutates"], "unevaluatedProperties": false,
+      "properties": {
+        "command": { "$ref": "#/$defs/Id", "description": "The command id the module handles." },
+        "args": { "$ref": "#/$defs/CelArgs", "description": "Its arguments." },
+        "mutates": { "type": "boolean", "description": "Whether it writes to the cluster." },
+        "undo": { "$ref": "#/$defs/CommandUndo", "description": "A command that reverts it." }
+      },
+      "examples": [{ "label": "Renew", "command": "renew", "mutates": true, "confirm": "Renew certificate ${metadata.name}?" }]
+    },
+    "ActionPatch": {
+      "x-element": "patch", "x-since": "1.0",
+      "description": "The host patches the target. Needs the patch verb on its GVR; refused in read-only mode. With undo, the toast offers Undo for 10 s.",
+      "$ref": "#/$defs/ActionShared", "required": ["patch"], "unevaluatedProperties": false,
+      "properties": {
+        "patch": { "$ref": "#/$defs/PatchSpec", "description": "The change." },
+        "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
+      },
+      "examples": [{ "label": "Suspend", "patch": { "body": "{'spec': {'suspend': true}}", "undo": { "body": "{'spec': {'suspend': false}}" } }, "confirm": { "title": "Suspend ${metadata.name}?", "preview": true } }]
+    },
+    "ActionApply": {
+      "x-element": "apply", "x-since": "1.0",
+      "description": "The host creates or server-side applies an object. Needs create (and patch for serverSide) on its GVR.",
+      "$ref": "#/$defs/ActionShared", "required": ["apply"], "unevaluatedProperties": false,
+      "properties": {
+        "apply": { "$ref": "#/$defs/ApplySpec", "description": "The object." },
+        "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
+      },
+      "examples": [{ "label": "Create backup", "apply": { "object": "{'apiVersion': 'velero.io/v1', 'kind': 'Backup', 'metadata': {'name': input.name, 'namespace': 'velero'}}" } }]
+    },
+    "ActionDelete": {
+      "x-element": "delete", "x-since": "1.0",
+      "description": "The host deletes the target; always confirms. Needs delete on the GVR.",
+      "$ref": "#/$defs/ActionShared", "required": ["delete"], "unevaluatedProperties": false,
+      "properties": {
+        "delete": { "$ref": "#/$defs/DeleteSpec", "description": "How." },
+        "mutates": { "type": "boolean", "const": true, "description": "Always mutates." }
+      },
+      "examples": [{ "label": "Delete", "delete": {} }]
+    },
+    "ActionSaveSettings": {
+      "x-element": "saveSettings", "x-since": "1.0",
+      "description": "Saves the form's values as the plugin's settings, validated against extensions.settings.schema. Only as the submit of the settings slot's form. Changes no cluster.",
+      "$ref": "#/$defs/ActionShared", "required": ["saveSettings"], "unevaluatedProperties": false,
+      "properties": {
+        "saveSettings": { "type": "boolean", "const": true, "description": "Always true." },
+        "mutates": { "type": "boolean", "const": false, "description": "Writes the plugin's settings, not the cluster." }
+      },
+      "examples": [{ "label": "Save", "saveSettings": true }]
+    },
+
+    "Input": {
+      "type": "object",
+      "description": "A form input (section 4.8): id, label and a type, plus the fields the type takes.",
+      "required": ["id", "label", "type"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "dependentSchemas": { "type": { "$ref": "#/$defs/InputByType" } },
+      "properties": {
+        "id": { "$ref": "#/$defs/Ident", "description": "Bound as input.<id>." },
+        "label": { "$ref": "#/$defs/Text", "description": "The visible label." },
+        "type": { "enum": ["text", "textarea", "number", "quantity", "duration", "datetime", "select", "multiSelect", "toggle", "resourcePicker", "namespacePicker", "keyValue", "stringList", "code", "file"], "description": "The input type." },
+        "help": { "$ref": "#/$defs/Text", "description": "A description under the input." },
+        "placeholder": { "$ref": "#/$defs/Text", "description": "Placeholder text." },
+        "default": { "$ref": "#/$defs/Cel", "description": "Evaluated once when the form opens." },
+        "required": { "$ref": "#/$defs/BoolOrCelBool", "description": "A value is needed." },
+        "when": { "$ref": "#/$defs/CelBool", "description": "Hide the input; hidden values are not submitted." },
+        "disabledWhen": { "$ref": "#/$defs/CelBool", "description": "Disable the input." },
+        "disabledReason": { "$ref": "#/$defs/Text", "description": "Why it is disabled." },
+        "validate": { "type": "array", "items": { "$ref": "#/$defs/ValidateRule" }, "description": "Rules the host checks." },
+        "sensitive": { "type": "boolean", "description": "Masked, never logged or kept in session state." },
+        "minLength": { "type": "integer", "description": "text: shortest." },
+        "maxLength": { "type": "integer", "description": "text, textarea, code: longest." },
+        "pattern": { "type": "string", "description": "text: an RE2 pattern." },
+        "format": { "$ref": "#/$defs/TextFormat", "description": "text: a Kubernetes format." },
+        "rows": { "type": "integer", "description": "textarea: visible rows." },
+        "min": { "description": "number, quantity, duration, datetime: the lower bound." },
+        "max": { "description": "number, quantity, duration, datetime: the upper bound." },
+        "step": { "type": "number", "description": "number: the step." },
+        "integer": { "type": "boolean", "description": "number: whole numbers only." },
+        "unit": { "type": "string", "description": "quantity: cpu, bytes or any." },
+        "dateOnly": { "type": "boolean", "description": "datetime: no time of day." },
+        "options": { "$ref": "#/$defs/Options", "description": "select, multiSelect: the choices." },
+        "style": { "type": "string", "description": "select, multiSelect, toggle: how it draws." },
+        "allowCustom": { "type": "boolean", "description": "select, multiSelect: allow values not in options." },
+        "minItems": { "type": "integer", "description": "multiSelect: fewest." },
+        "maxItems": { "type": "integer", "description": "multiSelect, stringList: most." },
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "resourcePicker: the kind." },
+        "namespaces": { "$ref": "#/$defs/CelList", "description": "resourcePicker: namespaces." },
+        "labelSelector": { "$ref": "#/$defs/CelString", "description": "resourcePicker: a label filter." },
+        "multi": { "type": "boolean", "description": "resourcePicker, namespacePicker: several." },
+        "keyFormat": { "type": "string", "description": "keyValue: labelKey or any." },
+        "valueFormat": { "type": "string", "description": "keyValue: the value format." },
+        "maxEntries": { "type": "integer", "description": "keyValue: most entries." },
+        "itemFormat": { "type": "string", "description": "stringList: the item format." },
+        "language": { "type": "string", "description": "code: yaml, json or text." },
+        "schema": { "description": "code: a GVR or an inline JSON Schema." },
+        "accept": { "type": "array", "items": { "type": "string" }, "description": "file: extensions." },
+        "maxSize": { "type": "integer", "description": "file: the largest size in bytes." },
+        "as": { "type": "string", "description": "file: text or base64." }
+      }
+    },
+    "InputByType": {
+      "description": "The fields each input type takes.",
+      "allOf": [
+        { "if": { "properties": { "type": { "type": "string", "const": "text" } } }, "then": { "$ref": "#/$defs/InputText" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "textarea" } } }, "then": { "$ref": "#/$defs/InputTextarea" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "number" } } }, "then": { "$ref": "#/$defs/InputNumber" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "quantity" } } }, "then": { "$ref": "#/$defs/InputQuantity" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "duration" } } }, "then": { "$ref": "#/$defs/InputDuration" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "datetime" } } }, "then": { "$ref": "#/$defs/InputDatetime" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "select" } } }, "then": { "$ref": "#/$defs/InputSelect" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "multiSelect" } } }, "then": { "$ref": "#/$defs/InputMultiSelect" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "toggle" } } }, "then": { "$ref": "#/$defs/InputToggle" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "resourcePicker" } } }, "then": { "$ref": "#/$defs/InputResourcePicker" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "namespacePicker" } } }, "then": { "$ref": "#/$defs/InputNamespacePicker" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "keyValue" } } }, "then": { "$ref": "#/$defs/InputKeyValue" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "stringList" } } }, "then": { "$ref": "#/$defs/InputStringList" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "code" } } }, "then": { "$ref": "#/$defs/InputCode" } },
+        { "if": { "properties": { "type": { "type": "string", "const": "file" } } }, "then": { "$ref": "#/$defs/InputFile" } }
+      ]
+    },
+    "InputShared": {
+      "type": "object",
+      "description": "Fields on every input (section 4.8.1).",
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Ident", "description": "Bound as input.<id>." },
+        "label": { "$ref": "#/$defs/Text", "description": "The visible label tied to the control." },
+        "help": { "$ref": "#/$defs/Text", "description": "The input's description." },
+        "placeholder": { "$ref": "#/$defs/Text", "description": "Placeholder text." },
+        "default": { "$ref": "#/$defs/Cel", "description": "Evaluated once when the form opens. Default: the type's zero." },
+        "required": { "$ref": "#/$defs/BoolOrCelBool", "default": false, "description": "A value is needed." },
+        "when": { "$ref": "#/$defs/CelBool", "default": "true", "description": "Hide the input; a hidden input is dropped from the submitted values." },
+        "disabledWhen": { "$ref": "#/$defs/CelBool", "description": "Disable the input." },
+        "disabledReason": { "$ref": "#/$defs/Text", "description": "Why it is disabled." },
+        "validate": { "type": "array", "items": { "$ref": "#/$defs/ValidateRule" }, "description": "Rules reading input and self, checked by the host." },
+        "sensitive": { "type": "boolean", "default": false, "description": "Masked, and never logged or kept in session state." }
+      }
+    },
+    "ValidateRule": {
+      "type": "object", "description": "A rule and the message shown when it is false.", "required": ["rule", "message"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "rule": { "$ref": "#/$defs/CelBool", "description": "True when valid." }, "message": { "$ref": "#/$defs/Text", "description": "Shown when invalid." } }
+    },
+    "Options": {
+      "description": "A constant list of at most 1,000 options, or one CEL expression yielding one (it may read input, for dependent selects).",
+      "oneOf": [
+        { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/Option" } },
+        { "$ref": "#/$defs/CelList" }
+      ]
+    },
+    "Option": {
+      "description": "A value, or {value, label, description}.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "object", "required": ["value"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "value": { "type": "string", "description": "The submitted value." }, "label": { "$ref": "#/$defs/Text", "description": "The shown text." }, "description": { "$ref": "#/$defs/Text", "description": "A second line." } } }
+      ]
+    },
+    "InputText": {
+      "x-element": "text", "x-since": "1.0",
+      "description": "One line of text; value: string. Web: Input. go-gui: Input.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "text", "description": "text." },
+        "minLength": { "type": "integer", "minimum": 0, "description": "Shortest." },
+        "maxLength": { "type": "integer", "minimum": 1, "default": 1024, "description": "Longest." },
+        "pattern": { "type": "string", "description": "An RE2 pattern." },
+        "format": { "$ref": "#/$defs/TextFormat", "description": "A Kubernetes format name." }
+      },
+      "examples": [{ "id": "name", "label": "Name", "type": "text", "format": "dns1123Subdomain", "required": true }]
+    },
+    "InputTextarea": {
+      "x-element": "textarea", "x-since": "1.0",
+      "description": "Several lines of text; value: string. Web: Textarea. go-gui: multiline Input.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "textarea", "description": "textarea." },
+        "maxLength": { "type": "integer", "minimum": 1, "default": 65536, "description": "Longest." },
+        "rows": { "type": "integer", "minimum": 1, "default": 4, "description": "Visible rows." }
+      },
+      "examples": [{ "id": "reason", "label": "Reason", "type": "textarea" }]
+    },
+    "InputNumber": {
+      "x-element": "number", "x-since": "1.0",
+      "description": "A number; value: int or double. Web: NumberInput. go-gui: InputNumeric.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "number", "description": "number." },
+        "min": { "type": "number", "description": "Lower bound." },
+        "max": { "type": "number", "description": "Upper bound." },
+        "step": { "type": "number", "exclusiveMinimum": 0, "default": 1, "description": "The step." },
+        "integer": { "type": "boolean", "default": true, "description": "Whole numbers only." }
+      },
+      "examples": [{ "id": "replicas", "label": "Replicas", "type": "number", "min": 0, "default": "spec.replicas" }]
+    },
+    "InputQuantity": {
+      "x-element": "quantity", "x-since": "1.0",
+      "description": "A Kubernetes quantity such as \"512Mi\"; value: string. Web: number plus a unit select. go-gui: InputNumeric and Select.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "quantity", "description": "quantity." },
+        "unit": { "enum": ["cpu", "bytes", "any"], "default": "any", "description": "Which units." },
+        "min": { "type": "string", "description": "Lower bound, a quantity." },
+        "max": { "type": "string", "description": "Upper bound, a quantity." }
+      },
+      "examples": [{ "id": "memory", "label": "Memory limit", "type": "quantity", "unit": "bytes", "min": "64Mi" }]
+    },
+    "InputDuration": {
+      "x-element": "duration", "x-since": "1.0",
+      "description": "A duration such as \"10m\"; value: string. Web: Input with a parser. go-gui: Input.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "duration", "description": "duration." },
+        "min": { "$ref": "#/$defs/Duration", "description": "Lower bound." },
+        "max": { "$ref": "#/$defs/Duration", "description": "Upper bound." }
+      },
+      "examples": [{ "id": "ttl", "label": "Keep for", "type": "duration", "default": "'720h'" }]
+    },
+    "InputDatetime": {
+      "x-element": "datetime", "x-since": "1.0",
+      "description": "A date and time; value: an RFC 3339 string. Web: date and time inputs. go-gui: DatePicker.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "datetime", "description": "datetime." },
+        "min": { "$ref": "#/$defs/CelTimestamp", "description": "Lower bound." },
+        "max": { "$ref": "#/$defs/CelTimestamp", "description": "Upper bound." },
+        "dateOnly": { "type": "boolean", "default": false, "description": "No time of day." }
+      },
+      "examples": [{ "id": "at", "label": "Run at", "type": "datetime", "min": "host.now" }]
+    },
+    "InputSelect": {
+      "x-element": "select", "x-since": "1.0",
+      "description": "One choice; value: string. Options may read input for dependent selects. Web: Combobox, RadioGroup. go-gui: Select, Combobox, Radio.",
+      "$ref": "#/$defs/InputShared", "required": ["options"], "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "select", "description": "select." },
+        "options": { "$ref": "#/$defs/Options", "description": "The choices." },
+        "style": { "enum": ["dropdown", "radio", "segmented"], "default": "dropdown", "description": "How it draws." },
+        "allowCustom": { "type": "boolean", "default": false, "description": "Allow a value not in options." }
+      },
+      "examples": [{ "id": "scope", "label": "What to back up", "type": "select", "style": "radio", "options": [{ "value": "all", "label": "Whole cluster" }, { "value": "ns", "label": "Some namespaces" }] }]
+    },
+    "InputMultiSelect": {
+      "x-element": "multiSelect", "x-since": "1.0",
+      "description": "Several choices; value: list. Web: multi Combobox, checkboxes. go-gui: Listbox.",
+      "$ref": "#/$defs/InputShared", "required": ["options"], "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "multiSelect", "description": "multiSelect." },
+        "options": { "$ref": "#/$defs/Options", "description": "The choices." },
+        "style": { "enum": ["dropdown", "checkboxes"], "default": "dropdown", "description": "How it draws." },
+        "allowCustom": { "type": "boolean", "default": false, "description": "Allow values not in options." },
+        "minItems": { "type": "integer", "minimum": 0, "description": "Fewest." },
+        "maxItems": { "type": "integer", "minimum": 1, "description": "Most." }
+      },
+      "examples": [{ "id": "effects", "label": "Effects", "type": "multiSelect", "options": ["NoSchedule", "PreferNoSchedule", "NoExecute"] }]
+    },
+    "InputToggle": {
+      "x-element": "toggle", "x-since": "1.0",
+      "description": "On or off; value: bool. Web: Switch, Checkbox. go-gui: Switch, Toggle.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "toggle", "description": "toggle." },
+        "style": { "enum": ["switch", "checkbox"], "default": "switch", "description": "How it draws." }
+      },
+      "examples": [{ "id": "snapshots", "label": "Snapshot volumes", "type": "toggle", "default": "true" }]
+    },
+    "InputResourcePicker": {
+      "x-element": "resourcePicker", "x-since": "1.0",
+      "description": "Picks objects of a declared kind from a host View with search; value: a ref or a list of refs. Needs list and watch. Web: ViewTable in a popover. go-gui: VirtualList in a popover.",
+      "$ref": "#/$defs/InputShared", "required": ["gvr"], "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "resourcePicker", "description": "resourcePicker." },
+        "gvr": { "$ref": "#/$defs/Gvr", "description": "The kind." },
+        "namespaces": { "$ref": "#/$defs/CelList", "description": "Namespaces to list." },
+        "labelSelector": { "$ref": "#/$defs/CelString", "description": "A label filter." },
+        "multi": { "type": "boolean", "default": false, "description": "Pick several." }
+      },
+      "examples": [{ "id": "issuer", "label": "Issuer", "type": "resourcePicker", "gvr": "cert-manager.io.v1.clusterissuers" }]
+    },
+    "InputNamespacePicker": {
+      "x-element": "namespacePicker", "x-since": "1.0",
+      "description": "Picks namespaces; value: string or list. Web: the namespace Combobox. go-gui: Combobox.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "namespacePicker", "description": "namespacePicker." },
+        "multi": { "type": "boolean", "default": false, "description": "Pick several." }
+      },
+      "examples": [{ "id": "namespaces", "label": "Namespaces", "type": "namespacePicker", "multi": true, "when": "input.scope == 'ns'" }]
+    },
+    "InputKeyValue": {
+      "x-element": "keyValue", "x-since": "1.0",
+      "description": "A map of keys to values; value: map. Web: KeyValuePairEditor. go-gui: rows of Input.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "keyValue", "description": "keyValue." },
+        "keyFormat": { "enum": ["labelKey", "any"], "default": "any", "description": "The keys' format." },
+        "valueFormat": { "enum": ["dns1123Label", "dns1123Subdomain", "labelKey", "labelValue", "email", "url", "any"], "default": "any", "description": "The values' format." },
+        "maxEntries": { "type": "integer", "minimum": 1, "default": 64, "description": "Most entries." }
+      },
+      "examples": [{ "id": "labels", "label": "Labels", "type": "keyValue", "keyFormat": "labelKey", "valueFormat": "labelValue" }]
+    },
+    "InputStringList": {
+      "x-element": "stringList", "x-since": "1.0",
+      "description": "A list of strings; value: list. Web and go-gui: rows of Input.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "stringList", "description": "stringList." },
+        "itemFormat": { "enum": ["dns1123Label", "dns1123Subdomain", "labelKey", "labelValue", "email", "url", "any"], "default": "any", "description": "Each item's format." },
+        "maxItems": { "type": "integer", "minimum": 1, "default": 64, "description": "Most items." }
+      },
+      "examples": [{ "id": "hosts", "label": "Hosts", "type": "stringList", "itemFormat": "dns1123Subdomain" }]
+    },
+    "InputCode": {
+      "x-element": "code", "x-since": "1.0",
+      "description": "An editor for YAML, JSON or text; value: string. A schema (a GVR's OpenAPI schema or an inline JSON Schema) drives completion and validation. Web: YAMLEditor.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "code", "description": "code." },
+        "language": { "enum": ["yaml", "json", "text"], "default": "yaml", "description": "The syntax." },
+        "schema": { "description": "A GVR, or an inline JSON Schema.", "oneOf": [{ "$ref": "#/$defs/Gvr" }, { "type": "object" }] },
+        "maxLength": { "type": "integer", "minimum": 1, "default": 1048576, "description": "Longest." }
+      },
+      "examples": [{ "id": "values", "label": "Values", "type": "code", "schema": { "type": "object" } }]
+    },
+    "InputFile": {
+      "x-element": "file", "x-since": "1.0",
+      "description": "A file's content; value: string. Web: a file input. go-gui: the native dialog.",
+      "$ref": "#/$defs/InputShared", "unevaluatedProperties": false,
+      "properties": {
+        "type": { "type": "string", "const": "file", "description": "file." },
+        "accept": { "type": "array", "items": { "type": "string", "pattern": "^\\.[A-Za-z0-9]+$" }, "description": "Extensions, such as .pem." },
+        "maxSize": { "type": "integer", "minimum": 1, "maximum": 1048576, "default": 1048576, "description": "The largest file in bytes." },
+        "as": { "enum": ["text", "base64"], "default": "text", "description": "How the content is passed." }
+      },
+      "examples": [{ "id": "cert", "label": "Certificate", "type": "file", "accept": [".pem", ".crt"] }]
+    },
+
+    "Dialog": {
+      "type": "object",
+      "description": "A dialog or multi-step flow that actions open (section 4.9). Values persist across steps; Next validates the current step on the host. Confirmations are not dialogs: use an action's confirm.",
+      "required": ["title"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "dependentRequired": { "form": ["submit"], "steps": ["submit"] },
+      "dependentSchemas": { "form": { "not": { "required": ["steps"] } } },
+      "properties": {
+        "title": { "$ref": "#/$defs/Text", "description": "The dialog's title." },
+        "size": { "$ref": "#/$defs/SizeSML", "default": "m", "description": "Its size." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "Content above the form." },
+        "form": { "$ref": "#/$defs/DialogForm", "description": "The inputs; the dialog's submit runs them." },
+        "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "A multi-step flow, at most 8." },
+        "submit": { "$ref": "#/$defs/Action", "description": "Required with form or steps." },
+        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text." },
+        "cancelLabel": { "$ref": "#/$defs/Text", "default": "Cancel", "description": "The cancel button's text." }
+      },
+      "examples": [{ "title": "Scale ${metadata.name}", "form": { "inputs": [{ "id": "replicas", "label": "Replicas", "type": "number", "min": 0 }] }, "submit": { "label": "Scale", "patch": { "body": "{'spec': {'replicas': input.replicas}}", "subresource": "scale" } } }]
+    },
+    "DialogForm": {
+      "type": "object", "description": "A dialog's inputs: a form without its own submit.", "required": ["inputs"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "The form's id." },
+        "inputs": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/$defs/Input" }, "description": "At most 40." },
+        "layout": { "enum": ["stack", "grid"], "default": "stack", "description": "Input layout." }
+      }
+    },
+    "DialogStep": {
+      "type": "object", "description": "One step of a flow.", "required": ["id", "title", "inputs"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/Id", "description": "Stable id." },
+        "title": { "$ref": "#/$defs/Text", "description": "The step's title." },
+        "inputs": { "type": "array", "maxItems": 40, "items": { "$ref": "#/$defs/Input" }, "description": "Its inputs." },
+        "blocks": { "$ref": "#/$defs/Blocks", "description": "Content above the inputs." },
+        "when": { "$ref": "#/$defs/CelBool", "description": "Skip the step." },
+        "validate": { "type": "array", "items": { "$ref": "#/$defs/ValidateRule" }, "description": "Checked on Next." }
+      }
+    }
+  }
+}
