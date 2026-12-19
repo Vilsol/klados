@@ -120,11 +120,18 @@ var (
 // own and kept the held read-only setting from applying (placement now
 // counts settings in config.json only); the others taught the model that a
 // context's own settings show instead of a held name's.
-var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876, 9, 170, 189, 219, 226, 248, 283}
+var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876, 9, 170, 189, 219, 226, 248, 283, 3443}
 
 // Sequences of the second generator (with R1's steps) that failed; they stay
-// as regression cases. 2500 sequences of it passed when it was added.
-var modelRegressionSeedsR1 = []uint64{}
+// as regression cases. 2500 sequences of it passed when it was added. 2882,
+// 3443 (also with the first generator) and 4341 failed at 5000 runs (review
+// N8), a gap of the model, not a fault: a namespace set by id on a context
+// that then ran under a held name stays the context's at the release (it is
+// session state of its own, kept by the per-file release), where the old
+// build shows the held entry's none. The model now takes the id's own value
+// over where the held entry had none (lacked). 4341 reached it only through
+// a half-written file handing the name on, which N1 removed.
+var modelRegressionSeedsR1 = []uint64{2882, 3443, 4341}
 
 // modelSeen counts what the sequences reached, so that a run that never
 // holds, releases, re-homes or crashes fails instead of passing vacuously.
@@ -233,6 +240,7 @@ type model struct {
 	ctxSeen    map[string]mEntry // each context's state at the last check it was loaded in, by key
 	released   map[string]bool   // holds that ended since the last check
 	ownKept    map[string]bool   // of those, the ones whose context kept state of its own or did not run under the held entry
+	lacked     map[string]mEntry // of the others, what the context had of its own where the held entry had nothing
 	attached   map[string]mEntry // legacy state attached since the last check
 	placed     map[string]string // the context each held name's state is in effect for
 
@@ -748,6 +756,15 @@ func (m *model) settle() {
 		// entry was in effect for no context: it takes over what the
 		// release leaves there.
 		m.ownKept[n] = m.placed[n] != id
+		// What the id has of its own where the held entry has nothing (a
+		// namespace set by id while another context ran under the name)
+		// stays the id's: it shows once the hold ends (review N8).
+		m.lacked[n] = mEntry{}
+		for f, v := range m.byKey[id] {
+			if _, has := e[f]; !has {
+				m.lacked[n][f] = v
+			}
+		}
 		kept := false
 		for f, v := range e {
 			own := sessOwn[id]
@@ -1014,6 +1031,18 @@ func (m *model) check() {
 			// left, as stored (checkStored), from here on.
 			m.old[n] = maps.Clone(effective)
 			delete(m.div, n)
+		} else if m.released[n] && !m.held[n] {
+			// It ran under the held entry, which moved in; where that had
+			// nothing, the id's own value shows.
+			for _, f := range slices.Sorted(maps.Keys(m.lacked[n])) {
+				v := m.lacked[n][f]
+				if fmt.Sprint(effective[f]) != fmt.Sprint(v) {
+					m.t.Fatalf("%s\n%s.%s: the released context shows %v, its own value was %v", m.trace(), n, f, effective[f], v)
+				}
+				set(m.old, n, f, v)
+				m.unmark(n, f)
+				modelSeen["own value shown where the held entry had none"]++
+			}
 		}
 		if changed && !m.released[n] {
 			// The name's new context shows its own state, as it had it.
@@ -1093,6 +1122,7 @@ func (m *model) check() {
 
 	clear(m.released)
 	clear(m.ownKept)
+	clear(m.lacked)
 	clear(m.attached)
 	snap, err := m.cfg.GetConfig()
 	testza.AssertNoError(m.t, err)
@@ -1857,7 +1887,7 @@ func runModel(t *testing.T, seed uint64, gen, steps int) {
 	canon, err := filepath.EvalSymlinks(dir)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "anchor.yaml"), []byte(multiContextKubeconfig("https://anchor.invalid:6443", "anchor")), 0o600))
-	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, visibleKey: map[string]string{}, released: map[string]bool{}, ownKept: map[string]bool{}, attached: map[string]mEntry{}, placed: map[string]string{}, connected: map[string]bool{}, lastEff: map[string]mEntry{}, lastOwn: map[string]bool{}, gen: gen, rng2: rand.New(rand.NewPCG(seed^0x51ed270b27, seed)), flapped: map[string]mFile{}}
+	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, visibleKey: map[string]string{}, released: map[string]bool{}, ownKept: map[string]bool{}, lacked: map[string]mEntry{}, attached: map[string]mEntry{}, placed: map[string]string{}, connected: map[string]bool{}, lastEff: map[string]mEntry{}, lastOwn: map[string]bool{}, gen: gen, rng2: rand.New(rand.NewPCG(seed^0x51ed270b27, seed)), flapped: map[string]mFile{}}
 	for _, s := range modelSlots {
 		m.files[s] = m.randFile()
 		m.writeSlot(s)
