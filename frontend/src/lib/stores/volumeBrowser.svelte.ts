@@ -18,6 +18,8 @@ import {type VolumeBrowserCollision, VolumeBrowserCollisionSchema} from "../../g
 const log = getLogger("volume-browser");
 
 export interface DialogState {
+  // The context the pod will be spawned in, for the dialog to name.
+  context: string;
   namespace: string;
   pvcName: string;
   initial: VolumeBrowserConfig;
@@ -111,7 +113,7 @@ class VolumeBrowserStore {
 
     let overrides: SpawnOverridesDTO | undefined;
     if (shouldPrompt) {
-      const result = await this.promptDialog(namespace, pvcName, prefs);
+      const result = await this.promptDialog(ctxName, namespace, pvcName, prefs);
       if (result == null) {
         return; // cancelled
       }
@@ -124,12 +126,14 @@ class VolumeBrowserStore {
   }
 
   private promptDialog(
+    context: string,
     namespace: string,
     pvcName: string,
     initial: VolumeBrowserConfig,
   ): Promise<SpawnOverridesDTO | null> {
     return new Promise((resolve) => {
       this.dialog = {
+        context,
         namespace,
         pvcName,
         initial: {...initial},

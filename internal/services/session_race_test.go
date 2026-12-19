@@ -27,6 +27,7 @@ func TestSession_ReadersRaceWriters(t *testing.T) {
 	appSvc := &AppService{clusterMgr: mgr, session: sess, ctx: context.Background()}
 	svc := &ClusterService{appService: appSvc, session: sess, ctx: context.Background()}
 
+	id := idOf(t, mgr, "test-context")
 	var wg sync.WaitGroup
 	for i := range 4 {
 		wg.Go(func() {
@@ -39,8 +40,8 @@ func TestSession_ReadersRaceWriters(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range 10 {
-			testza.AssertNoError(t, svc.Connect("test-context"))
-			testza.AssertNoError(t, svc.Disconnect("test-context"))
+			testza.AssertNoError(t, svc.Connect(id))
+			testza.AssertNoError(t, svc.Disconnect(id))
 		}
 	})
 	for range 4 {

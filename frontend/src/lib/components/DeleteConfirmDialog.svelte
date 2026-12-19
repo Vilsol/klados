@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   // The confirmation for deleting one object. Objects whose deletion takes
   // much more with it (a namespace, a CRD, a node, a PV) say what goes and
   // ask for the name to be typed; others get a plain confirmation.
@@ -56,7 +57,7 @@
             <span class="text-destructive font-medium">{consequence}</span>
           {/if}
           <span>
-            Deletes {namespace ? `${namespace}/` : ""}{name} in cluster {contextName}. This cannot be undone.
+            Deletes {namespace ? `${namespace}/` : ""}{name} in cluster {clusterStore.label(contextName)}. This cannot be undone.
           </span>
         </Dialog.Description>
         {#if consequence}

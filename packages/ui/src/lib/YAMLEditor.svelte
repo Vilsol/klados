@@ -31,6 +31,7 @@
     onSetEditorMode,
     onOpenUrl,
     onExport,
+    saveDisabledReason = '',
   }: {
     obj: Record<string, any>
     onupdate?: (updated: Record<string, any>) => void
@@ -49,6 +50,8 @@
     onSetEditorMode?: (mode: string) => void
     onOpenUrl?: (url: string) => void
     onExport?: (filename: string, text: string) => void
+    /** Why the host refuses a save now; editing stays open, Save is disabled. */
+    saveDisabledReason?: string
   } = $props()
 
   let container: HTMLDivElement
@@ -209,7 +212,7 @@
   }
 
   async function save() {
-    if (!view) return
+    if (!view || saveDisabledReason) return
     saving = true
     conflictError = null
     try {
@@ -317,7 +320,8 @@
     {:else}
       <button
         onclick={save}
-        disabled={saving}
+        disabled={saving || !!saveDisabledReason}
+        title={saveDisabledReason || undefined}
         class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
       >{saving ? 'Saving…' : 'Save'}</button>
       <button
@@ -332,6 +336,10 @@
         onclick={openDiff}
         class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors"
       >Review Changes</button>
+    {/if}
+
+    {#if saveDisabledReason}
+      <span class="text-xs text-destructive flex-1 min-w-0 truncate" data-yaml-save-blocked>{saveDisabledReason}</span>
     {/if}
 
     {#if conflictError}
@@ -399,7 +407,9 @@
         >Back to Edit</button>
         <button
           onclick={async () => { await save(); diffOpen = false }}
-          class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity"
+          disabled={!!saveDisabledReason}
+          title={saveDisabledReason || undefined}
+          class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >Apply</button>
       </div>
     </Dialog.Content>

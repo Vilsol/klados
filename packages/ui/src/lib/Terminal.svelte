@@ -11,7 +11,7 @@
   const HIGH_WATER = 512 * 1024
   const LOW_WATER = 128 * 1024
 
-  let { sessionID, streamingConfig, ondisconnect, useWebGL, onSetShortcutMode, fontSize = 13, onclear }: {
+  let { sessionID, streamingConfig, ondisconnect, useWebGL, onSetShortcutMode, fontSize = 13, onclear, inputBlocked = false }: {
     sessionID: string
     streamingConfig: StreamingConfig
     ondisconnect?: (info: { code: number; reason: string; receivedData: boolean }) => void
@@ -19,6 +19,8 @@
     onSetShortcutMode?: (mode: string) => void
     fontSize?: number
     onclear?: (fn: () => void) => void
+    /** Keystrokes are dropped, not sent to the session. */
+    inputBlocked?: boolean
   } = $props()
 
   let container: HTMLDivElement
@@ -159,7 +161,7 @@
     ws.onerror = () => term.writeln('\r\n[connection error]')
 
     term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws.readyState === WebSocket.OPEN && !inputBlocked) {
         ws.send(new TextEncoder().encode(data))
       }
     })

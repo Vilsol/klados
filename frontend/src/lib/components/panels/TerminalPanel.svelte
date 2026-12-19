@@ -7,6 +7,7 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {Terminal, Combobox} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
+  import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
 
   let {
     obj,
@@ -17,6 +18,7 @@
     tabKind = "terminal",
     managedId,
     initialContainer = "",
+    clusterGone = false,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -26,6 +28,8 @@
     tabKind?: PanelKind;
     managedId?: string;
     initialContainer?: string;
+    /** The context left the list: no shell is opened and no input is sent. */
+    clusterGone?: boolean;
   } = $props();
 
   // ---- terminal-pending (volume browser) lifecycle ----
@@ -175,6 +179,9 @@
   );
 
   async function connect() {
+    if (clusterGone) {
+      return;
+    }
     error = null;
     loading = true;
     try {
@@ -182,7 +189,7 @@
       sessions = [...sessions, {id, container: selectedContainer, shell: selectedShell}];
       activeIdx = sessions.length - 1;
     } catch (e: unknown) {
-      error = e instanceof Error ? e.message : String(e);
+      error = serverMessage(e);
     } finally {
       loading = false;
     }
@@ -233,7 +240,9 @@
   });
 </script>
 
-{#if tabKind === "terminal-pending"}
+{#if clusterGone && sessions.length === 0}
+  <p class="p-4 text-sm text-muted" data-terminal-cluster-gone>{CONTEXT_GONE_MESSAGE}: no shell is opened on it.</p>
+{:else if tabKind === "terminal-pending"}
   <div class="flex flex-col gap-4 p-4 overflow-auto h-full">
     {#if isStuck}
       <div class="flex flex-col gap-3 border border-destructive/50 bg-destructive/5 rounded p-3">
@@ -322,7 +331,7 @@
       <button
         type="button"
         onclick={connect}
-        disabled={loading || !selectedContainer}
+        disabled={loading || !selectedContainer || clusterGone}
         class="shrink-0 px-2 py-0.5 text-xs border border-border rounded hover:bg-surface-hover disabled:opacity-50 transition-colors"
         title="New session"
         aria-label="New terminal session"
@@ -360,6 +369,11 @@
       </div>
     </div>
 
+    {#if clusterGone}
+      <div role="status" class="shrink-0 px-3 py-1.5 text-xs border-b border-border bg-surface text-destructive" data-terminal-cluster-gone>
+        {CONTEXT_GONE_MESSAGE}: input is not sent.
+      </div>
+    {/if}
     <!-- Terminal layers: all mounted, active one visible -->
     <div class="relative flex-1 overflow-hidden">
       {#each sessions as session, i (session.id)}
@@ -374,6 +388,7 @@
               sessionID={session.id}
               streamingConfig={streamingStore.config}
               fontSize={sessionStore.terminalFontSize}
+              inputBlocked={clusterGone}
               onclear={(fn: () => void) => { sessions = sessions.map((s) => (s.id === session.id ? {...s, clearFn: fn} : s)) }}
               ondisconnect={(info: {code: number; reason: string; receivedData: boolean}) => markClosed(session.id, info)}
             />

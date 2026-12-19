@@ -17,6 +17,7 @@ import (
 // the subscription generation first.
 type pluginWatch struct {
 	id      int64
+	context string // the watched cluster's id
 	rt      *WasmRuntime
 	store   realtime.Store
 	release func()
@@ -48,7 +49,7 @@ func (h *hostAPI) watch(contextName, gvr, namespace string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	w := &pluginWatch{id: id, rt: h.rt, store: st, release: release}
+	w := &pluginWatch{id: id, context: contextName, rt: h.rt, store: st, release: release}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -131,7 +132,7 @@ func (w *pluginWatch) queue(gen uint64, key, typ string, rec *realtime.Record, d
 		live := !w.closed && w.gen == gen
 		w.mu.Unlock()
 		if live {
-			w.rt.deliverEvent(eventPayload{Name: "k8s.watch", Data: watchPayload(w.id, typ, rec, deletedUID)})
+			w.rt.deliverEvent(eventPayload{Name: "k8s.watch", Data: watchPayload(w.id, w.context, typ, rec, deletedUID), Context: w.context})
 		}
 	})
 }
@@ -185,10 +186,12 @@ func (l watchListener) OnChanges(changes []realtime.Change) {
 func (watchListener) OnStatus(realtime.Status) {}
 
 // watchPayload builds the k8s.watch event payload around the stored object
-// bytes without decoding them. A metadata object (load plans) is marked
-// partial on the envelope; its upgrade to the full object is a MODIFIED.
-func watchPayload(id int64, typ string, rec *realtime.Record, deletedUID string) []byte {
-	head := map[string]any{"watchId": id, "type": typ}
+// bytes without decoding them, with the watched cluster's id: a call the
+// callback makes without naming a cluster acts on it. A metadata object
+// (load plans) is marked partial on the envelope; its upgrade to the full
+// object is a MODIFIED.
+func watchPayload(id int64, contextID, typ string, rec *realtime.Record, deletedUID string) []byte {
+	head := map[string]any{"watchId": id, "context": contextID, "type": typ}
 	if rec != nil {
 		head["uid"], head["namespace"], head["name"] = rec.UID, rec.Namespace, rec.Name
 	}

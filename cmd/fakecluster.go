@@ -33,6 +33,8 @@ const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs,
 	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history; ` +
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
+	`twin_kubeconfig=true also lists work.yaml, which defines the same context again and ` + synthetic.TwinContext + `, both on a second fake API server with one pod more; ` +
+	`hold_full=<resource> holds its full lists and watches until POST /klados-fake/release-full; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
@@ -70,10 +72,56 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
 	xdg.Reload()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	api, stopAPI, err := serveFakeAPI(ctx, spec)
 	if err != nil {
 		cleanup()
 		return nil, err
+	}
+	stops := []func(){stopAPI}
+	stop = func() {
+		for _, s := range stops {
+			s()
+		}
+		cleanup()
+	}
+
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, api); err != nil {
+		stop()
+		return nil, err
+	}
+	twinAPI := ""
+	if spec.TwinKubeconfig {
+		// The twin's contexts are a cluster of their own, one pod more, so a
+		// view served from the wrong twin shows.
+		var stopTwin func()
+		twinAPI, stopTwin, err = serveFakeAPI(ctx, spec.Twin())
+		if err != nil {
+			stop()
+			return nil, err
+		}
+		stops = append(stops, stopTwin)
+		twin := filepath.Join(dir, "work.yaml")
+		if err := synthetic.WriteTwinKubeconfig(twin, FakeContext, twinAPI); err != nil {
+			stop()
+			return nil, err
+		}
+		kubeconfig += string(os.PathListSeparator) + twin
+	}
+	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
+		stop()
+		return nil, err
+	}
+	slox.Warn(ctx, "FAKE CLUSTER: serving synthetic objects; your kubeconfigs and settings are not used",
+		"context", FakeContext, "objects", spec.String(), "api", api, "twin_api", twinAPI, "dir", dir)
+	return stop, nil
+}
+
+// serveFakeAPI serves a synthetic cluster of spec on loopback until stop.
+func serveFakeAPI(ctx context.Context, spec synthetic.Config) (url string, stop func(), err error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
 	}
 	c := synthetic.New(spec)
 	srv := &http.Server{Handler: fakeClusterHandler(c), ReadHeaderTimeout: 10 * time.Second}
@@ -84,36 +132,27 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	}()
 	churnCtx, cancelChurn := context.WithCancel(ctx)
 	c.Start(churnCtx)
-	stop = func() {
+	return "http://" + ln.Addr().String(), func() {
 		cancelChurn()
 		_ = srv.Close()
-		cleanup()
-	}
-
-	kubeconfig := filepath.Join(dir, "kubeconfig")
-	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, "http://"+ln.Addr().String()); err != nil {
-		stop()
-		return nil, err
-	}
-	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
-		stop()
-		return nil, err
-	}
-	slox.Warn(ctx, "FAKE CLUSTER: serving synthetic objects; your kubeconfigs and settings are not used",
-		"context", FakeContext, "objects", spec.String(), "api", "http://"+ln.Addr().String(), "dir", dir)
-	return stop, nil
+	}, nil
 }
 
 // fakeClusterHandler is the fake API server plus POST
 // /klados-fake/{update,delete,delete-unseen,create}?gvr=&index=, which change the
-// synthetic objects at the source for tests, and GET /klados-fake/stats,
-// what the server served by request kind (synthetic.RequestStats).
+// synthetic objects at the source for tests, POST /klados-fake/release-full,
+// which ends hold_full, and GET /klados-fake/stats, what the server served by
+// request kind (synthetic.RequestStats).
 func fakeClusterHandler(c *synthetic.Cluster) http.Handler {
 	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /klados-fake/stats", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(c.Stats())
+	})
+	mux.HandleFunc("POST /klados-fake/release-full", func(w http.ResponseWriter, _ *http.Request) {
+		c.ReleaseFull()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /klados-fake/{op}", func(w http.ResponseWriter, r *http.Request) {
 		op, ok := ops[r.PathValue("op")]

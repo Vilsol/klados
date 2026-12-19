@@ -6,11 +6,11 @@ vi.mock("svelte-spa-router", () => ({push: vi.fn(), default: vi.fn()}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     contexts: [
-      {name: "connected-cluster", cluster: "a", user: "admin", namespace: "default"},
-      {name: "idle-cluster", cluster: "b", user: "admin", namespace: "default"},
+      {id: "kconnected", name: "connected-cluster", displayName: "connected-cluster", cluster: "a", user: "admin", namespace: "default"},
+      {id: "kidle", name: "idle-cluster", displayName: "idle-cluster", cluster: "b", user: "admin", namespace: "default"},
     ],
-    connectionStatus: {"connected-cluster": "connected"},
-    kubeconfigIssues: {errors: [], shadowed: []},
+    connectionStatus: {kconnected: "connected"},
+    kubeconfigIssues: {errors: []},
     loadContexts: vi.fn(),
     connect: vi.fn(),
     disconnect: vi.fn(),
@@ -59,6 +59,9 @@ vi.mock("@tanstack/svelte-virtual", () => ({
 }));
 
 import ClusterList from "../ClusterList.svelte";
+import {push} from "svelte-spa-router";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {fireEvent} from "@testing-library/svelte";
 
 function gridTemplate(el: HTMLElement): string {
   return el.getAttribute("style")?.match(/grid-template-columns:\s*([^;]+)/)?.[1].trim() ?? "";
@@ -83,5 +86,13 @@ describe("ClusterList actions column", () => {
     expect(templates.size).toBe(1);
     const track = Number(gridTemplate(cell.parentElement as HTMLElement).match(/(\d+(?:\.\d+)?)px$/)?.[1]);
     expect(track).toBeGreaterThanOrEqual(needed);
+  });
+
+  it("opens and connects the clicked cluster by its id", async () => {
+    render(ClusterList);
+    await fireEvent.click(await screen.findByText("idle-cluster"));
+    expect(clusterStore.connect).toHaveBeenCalledWith("kidle");
+    expect(push).toHaveBeenCalledWith("/c/kidle");
+    expect(push).not.toHaveBeenCalledWith("/c/idle-cluster");
   });
 });

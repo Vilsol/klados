@@ -18,6 +18,12 @@ vi.mock("codemirror-yaml-completion", () => ({
 
 import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
 import type {VolumeBrowserConfig} from "$lib/stores/preferences.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+
+clusterStore.contexts = [
+  {id: "ka", name: "prod", displayName: "prod · a.yaml"},
+  {id: "kb", name: "prod", displayName: "prod · b.yaml"},
+] as unknown as KubeContext[];
 
 function defaults(): VolumeBrowserConfig {
   return {
@@ -36,6 +42,7 @@ describe("VolumeBrowserDialog", () => {
     render(VolumeBrowserDialog, {
       props: {
         open: true,
+        context: "kb",
         namespace: "ns1",
         pvcName: "data-pvc",
         initial: defaults(),
@@ -48,6 +55,7 @@ describe("VolumeBrowserDialog", () => {
     const mount = screen.getByPlaceholderText("/mnt/volume") as HTMLInputElement;
     expect(mount.value).toBe("/mnt/volume");
     expect(screen.getByText(/ns1\/data-pvc/)).toBeTruthy();
+    expect(screen.getByRole("heading", {name: "Browse Volume in prod · b.yaml"})).toBeTruthy();
   });
 
   it("emits submit with overrides on Browse click", async () => {
@@ -55,6 +63,7 @@ describe("VolumeBrowserDialog", () => {
     render(VolumeBrowserDialog, {
       props: {
         open: true,
+        context: "kb",
         namespace: "ns1",
         pvcName: "data-pvc",
         initial: defaults(),
@@ -76,6 +85,7 @@ describe("VolumeBrowserDialog", () => {
     render(VolumeBrowserDialog, {
       props: {
         open: true,
+        context: "kb",
         namespace: "ns1",
         pvcName: "data-pvc",
         initial: defaults(),
@@ -95,6 +105,7 @@ describe("VolumeBrowserDialog", () => {
     render(VolumeBrowserDialog, {
       props: {
         open: true,
+        context: "kb",
         namespace: "ns1",
         pvcName: "data-pvc",
         initial: defaults(),

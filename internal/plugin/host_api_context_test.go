@@ -1,0 +1,371 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/Vilsol/slox"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/exec"
+	"github.com/Vilsol/klados/internal/logs"
+	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// fakeContexts is two loaded contexts named "prod" (ambiguous) and one named
+// "dev", by id.
+type fakeContexts struct {
+	mu       sync.Mutex
+	names    map[string]string
+	readOnly map[string]bool
+}
+
+func newFakeContexts() *fakeContexts {
+	return &fakeContexts{
+		names:    map[string]string{"kprod000001": "prod", "kprod000002": "prod", "kdev0000001": "dev"},
+		readOnly: map[string]bool{},
+	}
+}
+
+func (f *fakeContexts) Resolve(ref string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.names[ref]
+	return ref, ok
+}
+
+func (f *fakeContexts) ByName(name string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var ids []string
+	for _, id := range []string{"kprod000001", "kprod000002", "kdev0000001"} {
+		if f.names[id] == name {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (f *fakeContexts) Name(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.names[id]
+}
+
+func (f *fakeContexts) ReadOnly(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.readOnly[id]
+}
+
+func (f *fakeContexts) setReadOnly(id string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readOnly[id] = on
+}
+
+// recordingK8s records the context of every call and succeeds.
+type recordingK8s struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *recordingK8s) record(verb, c string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, verb+"@"+c)
+}
+
+func (r *recordingK8s) take() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.calls
+	r.calls = nil
+	return out
+}
+
+func (r *recordingK8s) ListRaw(_ context.Context, c, _, _ string) ([]map[string]any, error) {
+	r.record("list", c)
+	return nil, nil
+}
+
+func (r *recordingK8s) GetRaw(_ context.Context, c, _, _, _ string) (map[string]any, error) {
+	r.record("get", c)
+	return map[string]any{}, nil
+}
+
+func (r *recordingK8s) Create(_ context.Context, c, _, _ string, obj map[string]any) (map[string]any, error) {
+	r.record("create", c)
+	return obj, nil
+}
+
+func (r *recordingK8s) Update(_ context.Context, c, _, _ string, obj map[string]any) (map[string]any, error) {
+	r.record("update", c)
+	return obj, nil
+}
+
+func (r *recordingK8s) Delete(_ context.Context, c, _, _, _ string) error {
+	r.record("delete", c)
+	return nil
+}
+
+// connections serves exec and logs: every context of fakeContexts is
+// connected.
+type connections struct{ c *fakeContexts }
+
+func (p connections) GetConnection(ref string) (*cluster.Connection, error) {
+	if p.c.Name(ref) == "" {
+		return nil, fmt.Errorf("not connected to %q", ref)
+	}
+	return &cluster.Connection{Clientset: k8sfake.NewClientset()}, nil
+}
+
+// recordingStores records the key of k8s.watch and refuses it.
+type recordingStores struct {
+	realtime.Stores
+	mu   sync.Mutex
+	keys []realtime.SourceKey
+}
+
+func (s *recordingStores) Acquire(_ context.Context, key realtime.SourceKey) (realtime.Store, func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keys = append(s.keys, key)
+	return nil, nil, errors.New("recorded")
+}
+
+type hostFixture struct {
+	h        *hostAPI
+	contexts *fakeContexts
+	k8s      *recordingK8s
+	stores   *recordingStores
+	log      *bytes.Buffer
+	logMu    *sync.Mutex
+}
+
+type lockedBuffer struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (b lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func newHostFixture(t *testing.T) *hostFixture {
+	t.Helper()
+	f := &hostFixture{contexts: newFakeContexts(), k8s: &recordingK8s{}, stores: &recordingStores{}, log: &bytes.Buffer{}, logMu: &sync.Mutex{}}
+	ctx := slox.Into(t.Context(), slog.New(slog.NewJSONHandler(lockedBuffer{f.logMu, f.log}, nil)))
+	gvr := types.ResourcePermission{Group: "", Version: "v1", Resource: "configmaps", Verbs: []types.ResourcePermissionVerbsElem{"get", "list", "create", "update", "delete", "watch"}}
+	yes := true
+	perms := NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{gvr}, Exec: &yes, Logs: &yes})
+	conns := connections{f.contexts}
+	f.h = newHostAPI(ctx, &WasmRuntime{name: "test-plugin"}, perms, nil, HostAPIDeps{
+		K8s:         f.k8s,
+		ExecManager: exec.NewManager(conns, ctx),
+		LogStreamer: logs.NewStreamer(conns, ctx),
+		Stores:      f.stores,
+		Contexts:    f.contexts,
+	})
+	return f
+}
+
+func (f *hostFixture) call(t *testing.T, method string, req map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(req)
+	testza.AssertNoError(t, err)
+	var out map[string]any
+	testza.AssertNoError(t, json.Unmarshal(f.h.dispatch(t.Context(), method, b), &out))
+	return out
+}
+
+func (f *hostFixture) deprecationWarnings() int {
+	f.logMu.Lock()
+	defer f.logMu.Unlock()
+	return strings.Count(f.log.String(), `"msg":"plugin passed a cluster context name`)
+}
+
+func k8sReq(c string) map[string]any {
+	return map[string]any{"context": c, "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "object": map[string]any{"metadata": map[string]any{"name": "cm"}}}
+}
+
+var k8sMethods = []string{"k8s.list", "k8s.get", "k8s.create", "k8s.update", "k8s.delete"}
+
+func TestHostCallsActOnTheContextID(t *testing.T) {
+	f := newHostFixture(t)
+	for _, m := range k8sMethods {
+		out := f.call(t, m, k8sReq("kprod000002"))
+		testza.AssertNil(t, out["error"], m)
+	}
+	testza.AssertEqual(t, []string{"list@kprod000002", "get@kprod000002", "create@kprod000002", "update@kprod000002", "delete@kprod000002"}, f.k8s.take())
+	testza.AssertEqual(t, 0, f.deprecationWarnings())
+
+	f.call(t, "k8s.watch", map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps"})
+	testza.AssertEqual(t, "kprod000002", f.stores.keys[0].Context)
+}
+
+func TestAUniqueNameIsAcceptedWithARateLimitedWarning(t *testing.T) {
+	f := newHostFixture(t)
+	for range 20 {
+		out := f.call(t, "k8s.get", k8sReq("dev"))
+		testza.AssertNil(t, out["error"])
+	}
+	calls := f.k8s.take()
+	testza.AssertEqual(t, 20, len(calls))
+	testza.AssertEqual(t, "get@kdev0000001", calls[0])
+	testza.AssertEqual(t, 1, f.deprecationWarnings())
+	f.logMu.Lock()
+	logged := f.log.String()
+	f.logMu.Unlock()
+	testza.AssertContains(t, logged, `"plugin":"test-plugin"`)
+	testza.AssertContains(t, logged, `"contextName":"dev"`)
+
+	out := f.call(t, "logs.stream", map[string]any{"context": "dev", "pod": "p", "namespace": "default"})
+	testza.AssertNil(t, out["error"])
+	f.call(t, "k8s.watch", map[string]any{"context": "dev", "gvr": "core.v1.configmaps"})
+	testza.AssertEqual(t, "kdev0000001", f.stores.keys[0].Context)
+	testza.AssertEqual(t, 1, f.deprecationWarnings())
+}
+
+func TestAnAmbiguousOrUnknownReferenceIsAnError(t *testing.T) {
+	f := newHostFixture(t)
+	for _, m := range k8sMethods {
+		out := f.call(t, m, k8sReq("prod"))
+		testza.AssertEqual(t, `cluster context name "prod" is ambiguous: several kubeconfig files define it; pass the context id`, out["error"], m)
+		out = f.call(t, m, k8sReq("nope"))
+		testza.AssertEqual(t, `unknown cluster context "nope"`, out["error"], m)
+	}
+	for _, m := range []string{"logs.stream", "exec.open", "k8s.watch"} {
+		out := f.call(t, m, map[string]any{"context": "nope", "gvr": "core.v1.configmaps", "pod": "p", "namespace": "default"})
+		testza.AssertEqual(t, `unknown cluster context "nope"`, out["error"], m)
+	}
+	testza.AssertEqual(t, 0, len(f.k8s.take()))
+	testza.AssertEqual(t, 0, len(f.stores.keys))
+}
+
+// The scope (enricher, command or event) is the host's own reference, an id:
+// used without a warning. Without one, a call that names no cluster fails:
+// there is no cluster to guess.
+func TestHostReferencesResolveSilently(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.setScope("kdev0000001")
+	f.call(t, "k8s.get", k8sReq(""))
+	testza.AssertEqual(t, []string{"get@kdev0000001"}, f.k8s.take())
+	testza.AssertEqual(t, 0, f.deprecationWarnings())
+	f.h.setScope("")
+	for _, m := range k8sMethods {
+		testza.AssertEqual(t, `no cluster context: pass "context"`, f.call(t, m, k8sReq(""))["error"], m)
+	}
+	testza.AssertEqual(t, 0, len(f.k8s.take()))
+}
+
+func TestWritesToAReadOnlyClusterAreRefused(t *testing.T) {
+	f := newHostFixture(t)
+	f.contexts.setReadOnly("kprod000002", true)
+	for _, ref := range []string{"kprod000002", ""} {
+		if ref == "" {
+			f.h.setScope("kprod000002")
+		}
+		for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+			out := f.call(t, m, map[string]any{"context": ref, "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
+			testza.AssertEqual(t, fmt.Sprintf(`%s refused: cluster "prod" (kprod000002) is read-only`, m), out["error"], m, ref)
+		}
+		for _, m := range []string{"k8s.list", "k8s.get"} {
+			testza.AssertNil(t, f.call(t, m, k8sReq(ref))["error"], m)
+		}
+		testza.AssertNil(t, f.call(t, "logs.stream", map[string]any{"context": ref, "pod": "p", "namespace": "default"})["error"])
+	}
+	testza.AssertEqual(t, []string{"list@kprod000002", "get@kprod000002", "list@kprod000002", "get@kprod000002"}, f.k8s.take())
+
+	// The other cluster, and the same one once read-only is off.
+	f.h.setScope("")
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		testza.AssertNil(t, f.call(t, m, map[string]any{"context": "kprod000001", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})["error"], m)
+	}
+	f.contexts.setReadOnly("kprod000002", false)
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		testza.AssertNil(t, f.call(t, m, map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})["error"], m)
+	}
+	testza.AssertEqual(t, []string{"create@kprod000001", "update@kprod000001", "delete@kprod000001", "create@kprod000002", "update@kprod000002", "delete@kprod000002"}, f.k8s.take())
+}
+
+// Without a context directory nothing can say a cluster is writable.
+func TestWritesWithoutAContextDirectoryAreRefused(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.deps.Contexts = nil
+	f.h.methods = f.h.buildMethods()
+	out := f.call(t, "k8s.delete", k8sReq("kdev0000001"))
+	testza.AssertEqual(t, `k8s.delete refused: cannot check whether cluster "kdev0000001" is read-only`, out["error"])
+	testza.AssertEqual(t, 0, len(f.k8s.take()))
+}
+
+func TestEventPayloadsCarryIDAndName(t *testing.T) {
+	c := newFakeContexts()
+	cases := map[string]string{
+		`{"context":"kdev0000001","namespace":"kube-system"}`: `{"context":"kdev0000001","contextName":"dev","namespace":"kube-system"}`,
+		// The id and the name.
+		`{"context":"kprod000002","contextName":"prod"}`: `{"context":"kprod000002","contextName":"prod"}`,
+		// The id alone.
+		`{"context":"kprod000002"}`: `{"context":"kprod000002","contextName":"prod"}`,
+		// Gone from the kubeconfig (a removed file): kept as sent. A name
+		// is no id: nothing resolves it.
+		`{"context":"gone"}`:                          `{"context":"gone","contextName":"gone"}`,
+		`{"context":"dev"}`:                           `{"context":"dev","contextName":"dev"}`,
+		`{"context":"kgone000001","contextName":"x"}`: `{"context":"kgone000001","contextName":"x"}`,
+		// No context: unchanged.
+		`{"namespace":"a"}`: `{"namespace":"a"}`,
+		`not json`:          `not json`,
+	}
+	for in, want := range cases {
+		testza.AssertEqual(t, want, string(NormalizeEventPayload(c, []byte(in))), in)
+	}
+}
+
+// An event's payload sets the scope of the handler's calls only with the id
+// of a loaded context: a page script can emit any payload, and a name or an
+// unknown reference acts on no cluster (review R4).
+func TestEventScopeIsAContextIDOrNone(t *testing.T) {
+	f := newHostFixture(t)
+	testza.AssertEqual(t, "kprod000002", f.h.eventScope("kprod000002"))
+	for _, ref := range []string{"prod", "dev", "gone", ""} {
+		testza.AssertEqual(t, "", f.h.eventScope(ref), ref)
+	}
+}
+
+// A k8s.watch event names the watched cluster, which its callback's calls
+// act on (review R3).
+func TestWatchPayloadNamesItsCluster(t *testing.T) {
+	var got map[string]any
+	testza.AssertNoError(t, json.Unmarshal(watchPayload(7, "kdev0000001", "SNAPSHOT_BEGIN", nil, ""), &got))
+	testza.AssertEqual(t, "kdev0000001", got["context"])
+}
+
+// A command writes only to the cluster it was run on: a host call that names
+// another cluster is refused while the command runs, reads are not, and the
+// same call outside a command is allowed (review R6).
+func TestACommandWritesOnlyToItsCluster(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.setCommand("kprod000001")
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		out := f.call(t, m, map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
+		testza.AssertEqual(t, fmt.Sprintf(`%s refused: a command run on cluster "prod" (kprod000001) changes only that cluster, not "prod" (kprod000002)`, m), out["error"], m)
+	}
+	testza.AssertNil(t, f.call(t, "k8s.list", k8sReq("kprod000002"))["error"])
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000001"))["error"])
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq(""))["error"], "the command's own cluster by its scope")
+	f.h.setCommand("")
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000002"))["error"])
+	testza.AssertEqual(t, []string{"list@kprod000002", "create@kprod000001", "create@kprod000001", "create@kprod000002"}, f.k8s.take())
+}

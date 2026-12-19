@@ -52,7 +52,8 @@ contexts:
 
 	select {
 	case changed := <-changedCh:
-		testza.AssertEqual(t, []string{"ctx1"}, changed)
+		id := onlyID(t, m, "ctx1")
+		testza.AssertEqual(t, []string{string(id)}, changed)
 	case <-time.After(3 * time.Second):
 		t.Fatal("kubeconfig file change was not detected")
 	}
@@ -70,13 +71,14 @@ func TestReloadAfterFileChange_ContextMovedToAnotherFileIsDisconnected(t *testin
 
 	m := NewManager(func(string, any) {}, nil, context.Background())
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a, b}))
-	testza.AssertNoError(t, m.Connect(context.Background(), "shared"))
+	fromA := string(contextsNamed(m, "shared")[0].ID)
+	testza.AssertNoError(t, m.Connect(context.Background(), fromA))
 
 	var changed []string
 	m.reloadAfterFileChange([]string{b}, func(c []string) { changed = c })
 
 	testza.AssertLen(t, changed, 0)
-	_, err := m.GetConnection("shared")
+	_, err := m.GetConnection(fromA)
 	testza.AssertNotNil(t, err, "the connection made with file A's credentials must not survive")
 	testza.AssertEqual(t, b, contextByName(m.ListContexts(), "shared").SourcePath)
 }

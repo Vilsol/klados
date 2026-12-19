@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,7 +29,12 @@ import (
 
 // contextEntry is a context with the cluster and user it references.
 type contextEntry struct {
+	id   ContextID
+	name string
+	// source is the file's path as listed, canonical the path its id is
+	// derived from (canonicalSource).
 	source    string
+	canonical string
 	isDefault bool
 	// The files the cluster and user came from; equal to source unless
 	// borrowed from another file.
@@ -42,14 +47,6 @@ type contextEntry struct {
 	invalid string
 }
 
-// ShadowedContext is a context hidden because an earlier file defines a
-// context of the same name.
-type ShadowedContext struct {
-	Name       string `json:"name"`
-	SourcePath string `json:"sourcePath"`
-	HiddenBy   string `json:"hiddenBy"`
-}
-
 // SourceError is a kubeconfig file, or one context in it (Context set), that
 // cannot be used.
 type SourceError struct {
@@ -59,28 +56,36 @@ type SourceError struct {
 }
 
 type KubeconfigIssues struct {
-	Errors   []SourceError     `json:"errors"`
-	Shadowed []ShadowedContext `json:"shadowed"`
+	Errors []SourceError `json:"errors"`
 }
 
 type kubeconfigSource struct {
 	path      string
+	canonical string
 	isDefault bool
+	// optional: ~/.kube/config while $KUBECONFIG is unset, which may not
+	// exist.
+	optional bool
 }
 
 // kubeconfigSources lists the files to load in precedence order: the default
 // paths ($KUBECONFIG's list, else ~/.kube/config), then extraPaths. A file
-// listed twice loads once, at its first position.
+// listed twice, under any path that leads to it, loads once, at its first
+// position.
 func kubeconfigSources(extraPaths []string) []kubeconfigSource {
 	seen := map[string]bool{}
 	var out []kubeconfigSource
+	homeFile := os.Getenv(clientcmd.RecommendedConfigPathEnvVar) == ""
 	add := func(p string, isDefault bool) {
-		key := filepath.Clean(p)
-		if p == "" || seen[key] {
+		if p == "" {
+			return
+		}
+		key := canonicalSource(p)
+		if seen[key] {
 			return
 		}
 		seen[key] = true
-		out = append(out, kubeconfigSource{path: p, isDefault: isDefault})
+		out = append(out, kubeconfigSource{path: p, canonical: key, isDefault: isDefault, optional: isDefault && homeFile})
 	}
 	for _, p := range clientcmd.NewDefaultClientConfigLoadingRules().Precedence {
 		add(p, true)
@@ -152,7 +157,7 @@ func newContextEntry(name string, own loadedFile, files []loadedFile) *contextEn
 	cfg := clientcmdapi.NewConfig()
 	cfg.CurrentContext = name
 	cfg.Contexts[name] = kctx
-	e := &contextEntry{source: own.path, isDefault: own.isDefault, config: cfg}
+	e := &contextEntry{name: name, source: own.path, canonical: own.canonical, isDefault: own.isDefault, config: cfg}
 	c, src, problem := definitionFor("cluster", kctx.Cluster, own, files, func(c *clientcmdapi.Config) map[string]*clientcmdapi.Cluster { return c.Clusters })
 	if problem != "" {
 		e.invalid = problem
@@ -177,19 +182,19 @@ func newContextEntry(name string, own loadedFile, files []loadedFile) *contextEn
 
 // restConfig builds the client configuration from the entry alone. Refreshed
 // auth-provider tokens are written back to the file that defines the user.
-func (e *contextEntry) restConfig(name string) (*rest.Config, error) {
+func (e *contextEntry) restConfig() (*rest.Config, error) {
 	if e.invalid != "" {
-		return nil, e.unusable(name)
+		return nil, e.unusable()
 	}
-	return e.clientConfig(name, &clientcmd.ConfigOverrides{}).ClientConfig()
+	return e.clientConfig(&clientcmd.ConfigOverrides{}).ClientConfig()
 }
 
-func (e *contextEntry) clientConfig(name string, overrides *clientcmd.ConfigOverrides) clientcmd.ClientConfig {
+func (e *contextEntry) clientConfig(overrides *clientcmd.ConfigOverrides) clientcmd.ClientConfig {
 	access := &clientcmd.ClientConfigLoadingRules{ExplicitPath: e.userSource}
 	if e.userSource == "" {
 		access.ExplicitPath = e.source
 	}
-	return clientcmd.NewNonInteractiveClientConfig(*e.config, name, overrides, access)
+	return clientcmd.NewNonInteractiveClientConfig(*e.config, e.name, overrides, access)
 }
 
 // UnusableContextError is a context whose cluster or user cannot be resolved.
@@ -203,16 +208,19 @@ func (e *UnusableContextError) Error() string {
 	return fmt.Sprintf("context %q in %s: %s", e.Context, e.Path, e.Reason)
 }
 
-func (e *contextEntry) unusable(name string) error {
-	return &UnusableContextError{Context: name, Path: e.source, Reason: e.invalid}
+func (e *contextEntry) unusable() error {
+	return &UnusableContextError{Context: e.name, Path: e.source, Reason: e.invalid}
 }
 
 func (e *contextEntry) server() string {
-	kctx := e.config.Contexts[e.config.CurrentContext]
-	if c, ok := e.config.Clusters[kctx.Cluster]; ok {
+	if c, ok := e.config.Clusters[e.context().Cluster]; ok {
 		return c.Server
 	}
 	return ""
+}
+
+func (e *contextEntry) context() *clientcmdapi.Context {
+	return e.config.Contexts[e.name]
 }
 
 // sameFiles reports whether the context and its cluster and user still come
@@ -232,26 +240,75 @@ func (e *contextEntry) hash() string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// loadContextEntries reads every source. A file that cannot be read is an
-// error entry and the others still load; a context name defined again by a
-// later file stays with the earlier one and the later one is shadowed.
-func loadContextEntries(ctx context.Context, extraPaths []string) (map[string]*contextEntry, KubeconfigIssues) {
-	issues := KubeconfigIssues{Errors: []SourceError{}, Shadowed: []ShadowedContext{}}
+// FailedSource is a listed kubeconfig that did not load, or loaded empty
+// (no contexts, clusters or users) in the middle of a rewrite: while
+// contexts of it are remembered, or right after a load found it missing or
+// broken. It may define any context name. A missing ~/.kube/config while
+// $KUBECONFIG is unset is not one, nor is a file that is simply empty. Default: it comes
+// from $KUBECONFIG (or is ~/.kube/config), so the user cannot remove it in
+// the app.
+type FailedSource struct {
+	Path    string `json:"path"`
+	Default bool   `json:"default"`
+	Missing bool   `json:"missing"`
+	Empty   bool   `json:"empty"`
+}
+
+// listedSource is one source of a load, in load order; failed is set when
+// it did not load, empty when it loaded empty (a FailedSource only while
+// contexts of it are remembered).
+type listedSource struct {
+	canonical string
+	failed    *FailedSource
+	empty     *FailedSource
+}
+
+// sourceState says which canonical sources a load read (loaded) and which are
+// listed and present but could not be read (broken). Any other source is
+// gone: unlisted, or a file that does not exist. order lists every source in
+// load order.
+type sourceState struct {
+	loaded, broken map[string]bool
+	order          []listedSource
+}
+
+// loadContextEntries reads every source and returns its contexts in load
+// order: sources in precedence order, each file's contexts by name. A file
+// that cannot be read is an error entry and the others still load. Ids are
+// assigned by the caller.
+func loadContextEntries(ctx context.Context, extraPaths []string) ([]*contextEntry, []SourceError, sourceState) {
+	errs := []SourceError{}
+	state := sourceState{loaded: map[string]bool{}, broken: map[string]bool{}}
 	var files []loadedFile
 	for _, src := range kubeconfigSources(extraPaths) {
 		cfg, err := ReadKubeconfigFile(src.path)
 		if err != nil {
+			missing := errors.Is(err, fs.ErrNotExist)
+			if !missing {
+				state.broken[src.canonical] = true
+			}
+			listed := listedSource{canonical: src.canonical}
+			if !missing || !src.optional {
+				listed.failed = &FailedSource{Path: src.path, Default: src.isDefault, Missing: missing}
+			}
+			state.order = append(state.order, listed)
 			// Missing default files are normal (no ~/.kube/config yet).
-			if src.isDefault && errors.Is(err, fs.ErrNotExist) {
+			if src.isDefault && missing {
 				continue
 			}
-			issues.Errors = append(issues.Errors, SourceError{Path: src.path, Error: err.Error()})
+			errs = append(errs, SourceError{Path: src.path, Error: err.Error()})
 			continue
 		}
+		state.loaded[src.canonical] = true
+		listed := listedSource{canonical: src.canonical}
+		if len(cfg.Contexts) == 0 && len(cfg.Clusters) == 0 && len(cfg.AuthInfos) == 0 {
+			listed.empty = &FailedSource{Path: src.path, Default: src.isDefault, Empty: true}
+		}
+		state.order = append(state.order, listed)
 		files = append(files, loadedFile{kubeconfigSource: src, cfg: cfg})
 	}
 
-	entries := map[string]*contextEntry{}
+	var entries []*contextEntry
 	for _, f := range files {
 		names := make([]string, 0, len(f.cfg.Contexts))
 		for name := range f.cfg.Contexts {
@@ -259,23 +316,19 @@ func loadContextEntries(ctx context.Context, extraPaths []string) (map[string]*c
 		}
 		slices.Sort(names)
 		for _, name := range names {
-			if prev, ok := entries[name]; ok {
-				issues.Shadowed = append(issues.Shadowed, ShadowedContext{Name: name, SourcePath: f.path, HiddenBy: prev.source})
-				continue
-			}
 			e := newContextEntry(name, f, files)
 			if e.invalid != "" {
-				issues.Errors = append(issues.Errors, SourceError{Path: f.path, Context: name, Error: e.invalid})
+				errs = append(errs, SourceError{Path: f.path, Context: name, Error: e.invalid})
 			}
-			kctx := e.config.Contexts[name]
+			kctx := e.context()
 			if e.clusterSource != "" && e.clusterSource != f.path {
 				slox.Info(ctx, "kubeconfig context uses a cluster from another file", "context", name, "path", f.path, "cluster", kctx.Cluster, "from", e.clusterSource)
 			}
 			if e.userSource != "" && e.userSource != f.path {
 				slox.Info(ctx, "kubeconfig context uses a user from another file", "context", name, "path", f.path, "user", kctx.AuthInfo, "from", e.userSource)
 			}
-			entries[name] = e
+			entries = append(entries, e)
 		}
 	}
-	return entries, issues
+	return entries, errs, state
 }

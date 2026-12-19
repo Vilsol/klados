@@ -180,9 +180,17 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	// Cluster ignores them as some aggregated API servers do.
 	asked := r.Method == http.MethodGet && wantsMetadata(r.Header.Get("Accept"), verb == "list")
 	meta := asked && !c.cfg.IgnoreMetadata
-	if c.cfg.FailFull == k.resource && r.Method == http.MethodGet && !asked && verb != "get" && !strings.Contains(fields, "metadata.name=") {
+	full := r.Method == http.MethodGet && !asked && verb != "get" && !strings.Contains(fields, "metadata.name=")
+	if full && c.cfg.FailFull == k.resource {
 		writeStatus(w, errors.New("synthetic outage of full requests"))
 		return
+	}
+	if full && c.cfg.HoldFull == k.resource {
+		select {
+		case <-c.released:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	var ct *counter
 	if r.Method == http.MethodGet {

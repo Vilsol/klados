@@ -11,10 +11,23 @@
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
+  import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+  import {contextOfPath} from "$lib/stores/context-refs";
+  import {untrack} from "svelte";
 
   let {open = $bindable(false)}: {open: boolean} = $props();
 
   let query = $state("");
+  // The cluster plugin commands act on: the one on screen when the palette
+  // opened. The viewed cluster outlives its pages (the cluster list,
+  // settings, plugins), so it counts only while the route shows it.
+  let pinned = $state<string | null>(null);
+
+  function clusterOnScreen(): string | null {
+    const ctx = clusterStore.activeContext;
+    const route = contextOfPath(window.location.hash.replace(/^#/, ""));
+    return ctx && route?.prefix === "/c/" && route.ref === ctx ? ctx : null;
+  }
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
 
@@ -29,13 +42,14 @@
   function buildItems(): PaletteItem[] {
     const items: PaletteItem[] = [];
     const ctx = clusterStore.activeContext;
+    const ctxLabel = clusterStore.label(ctx);
 
     if (ctx) {
       for (const desc of descriptorRegistry.list()) {
         items.push({
           id: `nav:${ctx}:${desc.gvr}`,
           label: desc.kind || desc.resource,
-          subtitle: `${ctx} · ${desc.gvr}`,
+          subtitle: `${ctxLabel} · ${desc.gvr}`,
           category: "Navigate",
           action: () => {
             push(paths.list(ctx, desc.gvr));
@@ -52,7 +66,7 @@
         items.push({
           id: `nav-crd:${ctx}:${r.gvr}`,
           label: r.kind || parts.at(-1) || r.gvr,
-          subtitle: `${ctx} · ${groupLabel}/${version}`,
+          subtitle: `${ctxLabel} · ${groupLabel}/${version}`,
           category: "Custom Resources",
           action: () => {
             push(paths.list(ctx, r.gvr));
@@ -64,7 +78,7 @@
       items.push({
         id: `cluster:overview:${ctx}`,
         label: "Cluster Overview",
-        subtitle: ctx,
+        subtitle: ctxLabel,
         category: "Navigate",
         action: () => {
           push(paths.cluster(ctx));
@@ -75,7 +89,7 @@
       items.push({
         id: `events:${ctx}`,
         label: "Event Stream",
-        subtitle: ctx,
+        subtitle: ctxLabel,
         category: "Navigate",
         action: () => {
           push(paths.events(ctx));
@@ -90,7 +104,7 @@
         category: "Actions",
         action: () => {
           open = false;
-          createResourceStore.openDialog();
+          createResourceStore.openDialog({context: ctx});
         },
       });
 
@@ -101,7 +115,7 @@
         category: "Actions",
         action: () => {
           open = false;
-          applyManifestStore.openDialog();
+          applyManifestStore.openDialog({context: ctx});
         },
       });
 
@@ -129,31 +143,40 @@
     }
 
     for (const c of clusterStore.contexts) {
-      const status = clusterStore.connectionStatus[c.name] ?? "disconnected";
+      const status = clusterStore.connectionStatus[c.id] ?? "disconnected";
       if (status !== "connected") {
         items.push({
-          id: `connect:${c.name}`,
-          label: `Connect to ${c.name}`,
+          id: `connect:${c.id}`,
+          label: `Connect to ${c.displayName || c.name}`,
           category: "Clusters",
           action: async () => {
             open = false;
-            await clusterStore.connect(c.name);
+            await clusterStore.connect(c.id);
           },
         });
       }
     }
 
-    for (const cmd of slotRegistry.getCommands()) {
-      items.push({
-        id: `plugin:${cmd.pluginName}:${cmd.id}`,
-        label: cmd.label,
-        subtitle: cmd.pluginName,
-        category: "Plugins",
-        action: () => {
-          open = false;
-          cmd.action();
-        },
-      });
+    // A plugin command acts on the cluster on screen when the palette
+    // opened, named on its row; none is offered without one.
+    const target = pinned;
+    if (target) {
+      for (const cmd of slotRegistry.getCommands()) {
+        items.push({
+          id: `plugin:${cmd.pluginName}:${cmd.id}`,
+          label: cmd.label,
+          subtitle: `${cmd.pluginName} · ${clusterStore.label(target)}`,
+          category: "Plugins",
+          action: () => {
+            open = false;
+            if (!clusterStore.byId(target)) {
+              notificationStore.error(`Plugin "${cmd.pluginName}" did not run`, CONTEXT_GONE_MESSAGE);
+              return;
+            }
+            cmd.action(target);
+          },
+        });
+      }
     }
 
     return items;
@@ -170,6 +193,7 @@
 
   $effect(() => {
     if (open) {
+      pinned = untrack(clusterOnScreen);
       query = "";
       selectedIndex = 0;
       // Focus input after dialog opens

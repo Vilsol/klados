@@ -15,10 +15,10 @@
   import {LogFrontend, GetSession, SaveUIState} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import type {TabState} from "$api/github.com/Vilsol/klados/internal/session/models.js";
   import PanelWindow from "$lib/components/PanelWindow.svelte";
+  import ContextGate from "$lib/components/ContextGate.svelte";
   import StackTrace from "stacktrace-js";
-  import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
-  import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
+  import GlobalDialogs from "$lib/components/GlobalDialogs.svelte";
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ShortcutHelpDialog from "$lib/components/ShortcutHelpDialog.svelte";
@@ -100,8 +100,13 @@
     const removeReloadGuard = installReloadGuard(() => capabilitiesStore.mode === "desktop");
 
     (async () => {
+      // A pop-out shows one panel: it never restores or records the main
+      // window's session (tabs, the viewed and last active cluster).
+      if (panelId) {
+        clusterStore.enterPopout();
+      }
       try {
-        const sess = await GetSession();
+        const sess = panelId ? null : await GetSession();
         if (sess) {
           const tabs = (sess.openTabs ?? []).map((t: TabState) => ({
             clusterContext: t.clusterContext ?? "",
@@ -117,6 +122,8 @@
       }
 
       await clusterStore.loadContexts();
+      // Tabs stored before context ids, or under a held name, carry a name.
+      sessionStore.migrateTabContexts((ref) => clusterStore.migrateRef(ref));
       preferencesStore.subscribe();
       await preferencesStore.load(clusterStore.activeContext ?? "");
       await descriptorRegistry.load();
@@ -219,7 +226,12 @@
         description: "Create new resource",
         category: "Resources",
         action: () => {
-          createResourceStore.openDialog();
+          const context = clusterStore.activeContext;
+          if (!context) {
+            notificationStore.push("Open a cluster to create a resource in", "info");
+            return;
+          }
+          createResourceStore.openDialog({context});
         },
       });
 
@@ -229,7 +241,12 @@
         description: "Apply manifest",
         category: "Resources",
         action: () => {
-          applyManifestStore.openDialog();
+          const context = clusterStore.activeContext;
+          if (!context) {
+            notificationStore.push("Open a cluster to apply a manifest to", "info");
+            return;
+          }
+          applyManifestStore.openDialog({context});
         },
       });
 
@@ -329,6 +346,9 @@
   // Debounced so high-frequency changes (sidebar resize drag) don't flood Wails IPC.
   let saveUITimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
+    if (panelId) {
+      return;
+    }
     const tabs = sessionStore.tabs;
     const activeTab = sessionStore.activeTabIndex;
     const sidebarCollapsed = sessionStore.sidebarCollapsed;
@@ -361,20 +381,17 @@
 {#if panelId}
   <PanelWindow {panelId} />
 {:else}
-  <Layout> <Router {routes} /> </Layout>
+  <Layout>
+    <ContextGate><Router {routes} /></ContextGate>
+  </Layout>
   <CommandPalette bind:open={paletteOpen} />
-  <CreateResourceDialog
-    bind:open={createResourceStore.open}
-    ctxName={clusterStore.activeContext ?? ''}
-    gvr={createResourceStore.gvr}
-    onsuccess={createResourceStore.onsuccess}
-  />
-  <ApplyManifestDialog bind:open={applyManifestStore.open} ctxName={clusterStore.activeContext ?? ''} />
+  <GlobalDialogs />
   <ShortcutHelpDialog bind:open={shortcutsHelpOpen} />
   {#if volumeBrowserStore.dialog}
     {@const d = volumeBrowserStore.dialog}
     <VolumeBrowserDialog
       open={true}
+      context={d.context}
       namespace={d.namespace}
       pvcName={d.pvcName}
       initial={d.initial}

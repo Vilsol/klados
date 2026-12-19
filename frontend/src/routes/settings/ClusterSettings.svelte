@@ -39,6 +39,9 @@
   let newNamespace = $state<string>("");
   let info = $state<ClusterInfo | null>(null);
   let forgetConfirmOpen = $state(false);
+  // True once GetClusterPrefs answered (or failed): before, the fields show
+  // defaults, not this context's settings.
+  let loaded = $state(false);
   // "inherit" leaves the field unset, so the General settings apply.
   let metadataFirst = $state<"inherit" | "on" | "off">("inherit");
   let fullSweep = $state<"inherit" | FullSweep>("inherit");
@@ -118,11 +121,17 @@
       () => undefined,
     );
     (async () => {
-      const prefs = await GetClusterPrefs(ctxName);
-      if (prefs) {
-        saved = fromPrefs(prefs);
-        show(saved);
+      try {
+        const prefs = await GetClusterPrefs(ctxName);
+        if (prefs) {
+          saved = fromPrefs(prefs);
+          show(saved);
+        }
+      } catch (e) {
+        // CodeNotFound: the context left the list; its route says so.
+        notificationStore.error("Failed to load cluster settings", serverMessage(e));
       }
+      loaded = true;
       try {
         info = await GetClusterInfo(ctxName);
       } catch (e) {
@@ -143,8 +152,7 @@
   }
 
   const contextIssues = $derived({
-    errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === ctxName && e.path === info?.context.sourcePath),
-    shadowed: clusterStore.kubeconfigIssues.shadowed.filter((s) => s.name === ctxName),
+    errors: clusterStore.kubeconfigIssues.errors.filter((e) => e.context === info?.context.name && e.path === info?.context.sourcePath),
   });
   const canForget = $derived(Boolean(info && info.context.sourcePath && !info.context.isDefault));
   const isConnected = $derived(info?.context.status === ConnectionStatus.StatusConnected);
@@ -280,8 +288,8 @@
   }
 </script>
 
-<div class="max-w-2xl space-y-8">
-  <h2 class="text-base font-medium text-fg mb-4">Cluster: {ctxName}</h2>
+<div class="max-w-2xl space-y-8" data-settings-loaded={loaded}>
+  <h2 class="text-base font-medium text-fg mb-4">Cluster: {clusterStore.label(ctxName)}</h2>
 
   {#if info}
     <section class="space-y-2">
@@ -308,9 +316,6 @@
           {#each contextIssues.errors as e (e.path)}
             <div class="text-xs text-destructive">{e.error}</div>
           {/each}
-          {#each contextIssues.shadowed as s (s.sourcePath)}
-            <div class="text-xs text-muted">A context with the same name in {s.sourcePath} is hidden by this file.</div>
-          {/each}
         </dd>
         <dt class="text-muted">Status</dt><dd class="text-fg">{statusLabel(info.context.status)}</dd>
         <dt class="text-muted">metrics-server</dt><dd class="text-fg">{info.metricsServer}</dd>
@@ -335,7 +340,7 @@
         value={displayName}
         oninput={(e) => setDisplayName((e.target as HTMLInputElement).value)}
         onblur={flush}
-        placeholder={ctxName}
+        placeholder={clusterStore.byId(ctxName)?.name ?? ""}
         class="w-full px-3 py-1.5 rounded border border-border bg-surface text-fg text-sm"
       >
     </label>
@@ -518,7 +523,7 @@
             await Disconnect(ctxName);
             info = await GetClusterInfo(ctxName);
           } catch (e) {
-            console.warn("disconnect failed", e);
+            notificationStore.error("Failed to disconnect", serverMessage(e));
           }
         }}
         class="self-start px-3 py-1.5 text-sm rounded border border-border hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed"

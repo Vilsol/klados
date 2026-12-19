@@ -96,6 +96,10 @@ func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string,
 	if stores == nil {
 		return nil, realtime.Errorf(realtime.CodeUnimplemented, "object streams require the realtime list engine")
 	}
+	// The context comes from the app's frontend, not from the plugin: an id.
+	if _, ok := s.contexts().Resolve(key.Context); !ok {
+		return nil, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", key.Context)
+	}
 	return plugin.OpenObjectStream(ctx, stores, key, plugin.ObjectStreamLimit, notify)
 }
 
@@ -288,7 +292,7 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
 		Stores:           stores,
-		GetActiveContext: s.activeContext,
+		Contexts:         s.contexts(),
 	}
 	rt, err := plugin.NewWasmRuntime(s.ctx, wasmBytes, name, perms, stor, deps)
 	if err != nil {
@@ -376,30 +380,76 @@ func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
 	return p, nil
 }
 
-// activeContext is the cluster for Wasm calls that name none: commands and
-// events. InvokeCommand carries no context yet (audit H7), so this is the
-// first connected cluster.
-func (s *PluginService) activeContext() string {
-	for _, c := range s.appService.ClusterManager().ListContexts() {
-		if c.Status == cluster.StatusConnected {
-			return c.Name
-		}
-	}
-	return ""
-}
+// ErrNoCommandContext refuses a command without a target cluster: the
+// caller names it (the frontend pins the cluster on screen), the host never
+// guesses one.
+var ErrNoCommandContext = errors.New("a plugin command needs the cluster it acts on")
 
-// InvokeCommand dispatches a plugin command asynchronously.
-// Returns immediately; failures are logged and may degrade the plugin.
-func (s *PluginService) InvokeCommand(pluginName, commandID string) error {
-	contextName := s.activeContext()
-	if s.appService.Config().ResolveForCluster(contextName).ReadOnly {
-		return ErrReadOnly
+// InvokeCommand dispatches a plugin command on the cluster contextID
+// asynchronously. Returns immediately; failures are logged and may degrade
+// the plugin. A command runs on a read-only cluster too: the host API
+// refuses each of its writes there (docs/PLUGIN_ARCHITECTURE.md, "Read-only
+// clusters").
+func (s *PluginService) InvokeCommand(contextID, pluginName, commandID string) error {
+	if contextID == "" {
+		return ErrNoCommandContext
 	}
 	rt, ok := s.runtime(pluginName)
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(contextName, commandID)
+	return rt.Command(contextID, commandID)
+}
+
+// contexts is the plugin host's view of the kubeconfig contexts.
+func (s *PluginService) contexts() pluginContexts { return pluginContexts{app: s.appService} }
+
+// pluginContexts implements plugin.Contexts over the cluster manager and
+// the config, read the way the rest of the app reads them.
+type pluginContexts struct{ app *AppService }
+
+func (c pluginContexts) Resolve(ref string) (string, bool) {
+	mgr := c.app.ClusterManager()
+	if mgr == nil || ref == "" {
+		return ref, false
+	}
+	id, ok := mgr.Resolve(ref)
+	return string(id), ok
+}
+
+func (c pluginContexts) ByName(name string) []string {
+	mgr := c.app.ClusterManager()
+	if mgr == nil {
+		return nil
+	}
+	var ids []string
+	for _, kc := range mgr.ListContexts() {
+		if kc.Name == name {
+			ids = append(ids, string(kc.ID))
+		}
+	}
+	return ids
+}
+
+func (c pluginContexts) Name(id string) string {
+	mgr := c.app.ClusterManager()
+	if mgr == nil {
+		return ""
+	}
+	if kc, ok := mgr.LookupContext(cluster.ContextID(id)); ok {
+		return kc.Name
+	}
+	// Connected, but its kubeconfig entry is gone.
+	if conn, err := mgr.GetConnection(id); err == nil {
+		return conn.Name
+	}
+	return ""
+}
+
+// ReadOnly reads the setting through the state key, so a held name's
+// read-only flag is honoured (docs/KUBECONFIG_IDENTITY.md, "Held names").
+func (c pluginContexts) ReadOnly(id string) bool {
+	return c.app.ReadOnly(id)
 }
 
 func (s *PluginService) Shutdown() error {
@@ -631,6 +681,7 @@ func (s *PluginService) EmitClusterEvent(eventName string, payload []byte) {
 	if s.registry == nil {
 		return
 	}
+	payload = plugin.NormalizeEventPayload(s.contexts(), payload)
 
 	// Notify frontend plugin components.
 	var decoded interface{}

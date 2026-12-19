@@ -13,6 +13,8 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
+  import {Combobox} from "@klados/ui";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
 
   let theme = $state<string>("system");
   let fontSize = $state<number>(14);
@@ -89,6 +91,21 @@
     SetStartupBehavior(startupBehavior, cluster);
   }
 
+  // The stored startup cluster is an id, a held name, or a name typed before
+  // contexts had ids; the picker offers the listed contexts by id.
+  const startupId = $derived(startupCluster ? clusterStore.migrateRef(startupCluster) : "");
+  const startupOptions = $derived.by(() => {
+    const options = clusterStore.contexts.map((c) => ({value: c.id, label: c.displayName || c.name}));
+    if (startupId && !clusterStore.byId(startupId)) {
+      const ambiguous = clusterStore.match(startupId).kind === "ambiguous";
+      options.unshift({
+        value: startupId,
+        label: ambiguous ? `Several clusters are called “${startupId}”: pick one` : "A cluster that is not listed now",
+      });
+    }
+    return options;
+  });
+
   function setTerminalWebGL(enabled: boolean) {
     terminalWebGL = enabled;
     SetTerminalWebGL(enabled);
@@ -138,13 +155,16 @@
       {/each}
 
       {#if startupBehavior === 'specific'}
-        <input
-          type="text"
-          value={startupCluster}
-          oninput={(e) => setStartupCluster((e.target as HTMLInputElement).value)}
-          placeholder="Cluster context name"
-          class="mt-2 w-full px-3 py-1.5 rounded border border-border bg-surface text-fg text-sm"
-        >
+        <div class="mt-2 w-full" data-startup-cluster>
+          <Combobox
+            options={startupOptions}
+            value={startupId}
+            placeholder="Pick a cluster"
+            searchPlaceholder="Search clusters…"
+            size="sm"
+            onValueChange={setStartupCluster}
+          />
+        </div>
       {/if}
     </div>
   </div>

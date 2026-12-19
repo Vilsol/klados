@@ -172,6 +172,26 @@ func TestEventsReachTheGuest(t *testing.T) {
 	testza.AssertEqual(t, `{"context":"kind-a"}`, v)
 }
 
+// A host call made while handling a lifecycle event, naming no cluster,
+// acts on the event's cluster; outside an enricher, command or event there
+// is no cluster to guess, and such a call fails.
+func TestEventHandlersActOnTheEventsCluster(t *testing.T) {
+	st, err := plugin.NewPluginStorage("guest-echo")
+	testza.AssertNoError(t, err)
+	ps := perms(map[string][]string{"core.v1.configmaps": {"list"}}, func(p *types.Permissions) { p.Events, p.Storage = boolPtr(true), boolPtr(true) })
+	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{K8s: &writableK8s{}, Contexts: &oneContext{}}, plugin.Limits{}, st)
+	list := func(payload string) string {
+		st.Delete("event-list")
+		testza.AssertNoError(t, rt.CallOnEvent("cluster:connected", []byte(payload)))
+		waitFor(t, 5*time.Second, "the event's list", func() bool { _, ok := st.Get("event-list"); return ok })
+		v, _ := st.Get("event-list")
+		return v
+	}
+	testza.AssertEqual(t, "ok", list(`{"context":"kaaaaaaaaaa","contextName":"kind-a"}`))
+	testza.AssertContains(t, list(`{"namespace":"a"}`), "no cluster context")
+	testza.AssertContains(t, list(`{"context":"kind-a"}`), "no cluster context", "a name in a payload is no scope")
+}
+
 // Permissions are structural: without them the methods do not exist.
 func TestUndeclaredMethodsDoNotExist(t *testing.T) {
 	rt := newGuest(t, "probe", perms(nil, nil), plugin.HostAPIDeps{K8s: &fakeK8s{}}, plugin.Limits{}, nil)

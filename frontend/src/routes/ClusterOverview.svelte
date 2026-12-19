@@ -168,7 +168,7 @@
 
 <div class="p-6 flex flex-col gap-6">
   <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-semibold">Cluster: {ctxName}</h1>
+    <h1 class="text-2xl font-semibold">Cluster: {clusterStore.label(ctxName)}</h1>
 
     {#if namespaces.length > 0}
       <div class="w-48">

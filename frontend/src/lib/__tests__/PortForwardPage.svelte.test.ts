@@ -39,6 +39,7 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
     setActiveContext: vi.fn(),
     getSelectedNamespaces: vi.fn().mockReturnValue([]),
     canMutate: vi.fn().mockReturnValue(false),
+    label: vi.fn().mockReturnValue("prod"),
   },
 }));
 

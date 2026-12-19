@@ -1,6 +1,7 @@
 import {httpUrl} from "$lib/transport/base";
 import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {serverMessage} from "$lib/utils/errors";
 
 // Desktop webviews do not save anchor downloads, so on desktop (native
 // dialogs) the server asks where to save and writes the file itself; in a
@@ -113,7 +114,7 @@ export async function exportView(queryJson: string, format: ExportFormat): Promi
     ].filter(Boolean);
     notificationStore.success(`Saved to ${saved.path}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`);
   } catch (e) {
-    notificationStore.error("Export failed", e instanceof Error ? e.message : String(e));
+    notificationStore.error("Export failed", serverMessage(e));
   }
 }
 
@@ -128,6 +129,6 @@ export async function exportText(filename: string, text: string): Promise<void> 
       notificationStore.success(`Saved ${filename} to ${path}`);
     }
   } catch (e) {
-    notificationStore.error(`Failed to save ${filename}`, e instanceof Error ? e.message : String(e));
+    notificationStore.error(`Failed to save ${filename}`, serverMessage(e));
   }
 }

@@ -81,7 +81,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 (cd frontend && pnpm build)
-work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 (cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
@@ -92,6 +92,22 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
   PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
   KLADOS_E2E_CHROMIUM="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}" \
   node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" "$@"
+'''
+
+# The context-id migration end to end (e2e/migration_test.go): a headless
+# binary serves the fake cluster over a config.json and session.json in the
+# old format, in a throwaway state directory and HOME.
+[tasks."e2e:migration"]
+description = "Config and session migration to context ids against a built klados serve --fake-cluster (not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-migration-XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+go build -tags headless -o "$work/klados" .
+env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS KLADOS_E2E_BIN="$work/klados" \
+  go test -tags e2e -count=1 -timeout 5m ./e2e/
 '''
 
 # Not part of the gate: frame times of the new list in headless Chromium at a

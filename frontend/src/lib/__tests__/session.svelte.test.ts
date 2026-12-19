@@ -91,4 +91,17 @@ describe("sessionStore", () => {
     sessionStore.saveScrollPosition(0, 250);
     expect(sessionStore.tabs[0].scrollPosition).toBe(250);
   });
+  it("migrateTabContexts rewrites tab contexts stored by name, and keeps the tabs when none changes", () => {
+    sessionStore.tabs = [];
+    sessionStore.openTab({clusterContext: "dev", gvr: "v1/pods", namespace: "default", name: "p1"});
+    sessionStore.openTab({clusterContext: "prod", gvr: "v1/pods", namespace: "default", name: "p2"});
+    sessionStore.openTab({clusterContext: "", gvr: "v1/pods", namespace: "", name: "p3"});
+    const ids: Record<string, string> = {dev: "kd"};
+    sessionStore.migrateTabContexts((ref) => ids[ref] ?? ref);
+    expect(sessionStore.tabs.map((t) => t.clusterContext)).toEqual(["kd", "prod", ""]);
+
+    const before = sessionStore.tabs;
+    sessionStore.migrateTabContexts((ref) => ref);
+    expect(sessionStore.tabs).toBe(before);
+  });
 });

@@ -18,7 +18,7 @@ const watchManifest = {
 
 function pluginCtx() {
   return createPluginContext(watchManifest, {
-    clusterName: "kind",
+    contextId: "kind",
     clusterVersion: "",
     namespace: "",
     listResources: vi.fn(),

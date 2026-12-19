@@ -38,7 +38,10 @@
   {:else if wild === 'clusters'}
     <ClusterListSettings />
   {:else if wild.startsWith('clusters/')}
-    <ClusterSettings ctxName={wild.slice('clusters/'.length)} />
+    <!-- One instance per context: the page loads its settings once, on mount. -->
+    {#key wild}
+      <ClusterSettings ctxName={wild.slice('clusters/'.length)} />
+    {/key}
   {:else if wild === 'keybindings'}
     <KeybindingSettings />
   {:else if wild === 'filters'}

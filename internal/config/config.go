@@ -264,6 +264,9 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 }
 
 type Config struct {
+	// SchemaVersion is CurrentSchemaVersion once per-context state is keyed by
+	// context id (migrate.go); a file without one predates ids.
+	SchemaVersion         int                           `json:"schemaVersion"`
 	Theme                 string                        `json:"theme"`
 	KubeconfigPaths       []string                      `json:"kubeconfigPaths"`
 	TerminalWebGL         bool                          `json:"terminalWebGL"`
@@ -285,14 +288,34 @@ type Config struct {
 	VolumeBrowser         VolumeBrowserConfig           `json:"volumeBrowser,omitempty"`
 	ContainerStateColors  *ContainerStateColors         `json:"containerStateColors,omitempty"`
 	Realtime              RealtimeConfig                `json:"realtime,omitzero"`
+	// KnownContexts is the cluster Manager's id memory (cluster.KnownContext).
+	KnownContexts []KnownContext `json:"knownContexts,omitempty"`
+	// HeldContextNames are the context names that config.json and
+	// session.json still key state under, as before context ids: the
+	// migration could not tell which context they meant (ReleaseHeld). The
+	// one list for both files.
+	HeldContextNames []string `json:"heldContextNames,omitempty"`
+	// LegacyContexts is per-context state stored under a context name that no
+	// loaded context had when the file was migrated, by that name.
+	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
 
 	mu   deadlock.Mutex
 	path string
 	emit func(string, any)
+	// raw is the file as last read or written; saves keep what it has that
+	// this version does not declare (statefile.KeepUnknown).
+	raw []byte
+	// needsBackup: the file on disk is from before CurrentSchemaVersion and
+	// is copied aside before this process first rewrites it.
+	needsBackup bool
+	// writeBlocked, when set, refuses every save: the file is from a newer
+	// version, or its backup failed.
+	writeBlocked error
 }
 
 func DefaultConfig() *Config {
 	return &Config{
+		SchemaVersion:   CurrentSchemaVersion,
 		Theme:           "system",
 		KubeconfigPaths: []string{},
 		VolumeBrowser:   defaultVolumeBrowser(),
@@ -328,6 +351,9 @@ func Load() (*Config, error) {
 		}
 		slox.Error(context.Background(), "config file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
 		cfg = DefaultConfig()
+	} else {
+		cfg.raw = data
+		cfg.checkVersion(p)
 	}
 	cfg.path = p
 	slox.Debug(context.Background(), "config loaded", "path", p)
@@ -349,19 +375,27 @@ func (c *Config) saveLocked() error {
 		c.path = p
 	}
 
+	if c.writeBlocked != nil {
+		return c.writeBlocked
+	}
+
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return err
 	}
+	if err := c.backupLocked(); err != nil {
+		return err
+	}
 
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := c.currentLocked()
 	if err != nil {
 		return err
 	}
 
-	if err := statefile.Write(c.path, data, 0o644); err != nil {
+	if err := statefile.Write(c.path, data, statefile.Mode(c.path, 0o600)); err != nil {
 		slox.Error(context.Background(), "config save failed", "path", c.path, "error", err)
 		return err
 	}
+	c.raw = data
 	if c.emit != nil {
 		c.emit("config:updated", nil)
 	}

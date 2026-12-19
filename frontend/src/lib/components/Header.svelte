@@ -1,6 +1,7 @@
 <script lang="ts">
   import {Lock, LockOpen} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
   import {Combobox} from "@klados/ui";
   import {push} from "svelte-spa-router";
@@ -31,15 +32,24 @@
       return;
     }
 
-    ListActive(currentCtx).then((nodes: string[]) => {
-      activeDrains = nodes ?? [];
-    });
+    const load = () =>
+      ListActive(currentCtx).then(
+        (nodes: string[]) => {
+          // An answer for the context viewed before is not this one's.
+          if (clusterStore.activeContext === currentCtx) {
+            activeDrains = nodes ?? [];
+          }
+        },
+        () => {
+          // The context left the list; its route says so.
+          if (clusterStore.activeContext === currentCtx) {
+            activeDrains = [];
+          }
+        },
+      );
+    load();
 
-    const unsub = Events.On(`drain:${currentCtx}:updated`, () => {
-      ListActive(currentCtx).then((nodes: string[]) => {
-        activeDrains = nodes ?? [];
-      });
-    });
+    const unsub = Events.On(`drain:${currentCtx}:updated`, load);
     return unsub;
   });
 
@@ -59,8 +69,8 @@
 
   <div class="flex items-center gap-2 ml-4">
     {#if ctx}
-      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={ctx} />
-      <button type="button" onclick={() => push('/clusters')} class="text-sm font-medium hover:underline">{ctx}</button>
+      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={clusterStore.label(ctx)} />
+      <button type="button" onclick={() => push('/clusters')} class="text-sm font-medium hover:underline" data-active-context={ctx}>{clusterStore.label(ctx)}</button>
     {:else}
       <button type="button" onclick={() => push('/clusters')} class="text-sm text-muted hover:underline">No cluster selected</button>
     {/if}
@@ -99,6 +109,13 @@
   {/if}
 
   <div class="ml-auto flex items-center gap-2">
+    {#if ctx && preferencesStore.loadError && preferencesStore.forContext !== ctx}
+      <span
+        class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive"
+        title={`The cluster's settings (its read-only mode among them) did not load: ${preferencesStore.loadError}. Retrying.`}
+        data-prefs-unloaded
+      >Settings not loaded: changes are off</span>
+    {/if}
     <button
       type="button"
       onclick={() => clusterStore.setReadOnly(!clusterStore.isReadOnly)}

@@ -3,9 +3,11 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/tetratelabs/wazero"
@@ -38,9 +40,9 @@ type HostAPIDeps struct {
 	// Stores serve k8s.watch. Nil when the realtime engine is not running;
 	// k8s.watch then fails.
 	Stores realtime.Stores
-	// GetActiveContext names the cluster for calls made outside an enricher
-	// (commands, events) that do not name one.
-	GetActiveContext func() string
+	// Contexts resolves context references and holds the read-only setting.
+	// Without it references pass as they are and every write is refused.
+	Contexts Contexts
 }
 
 // lifecycleEvents are the only events plugins may subscribe to (audit H8:
@@ -66,21 +68,42 @@ type hostAPI struct {
 	// Executor only: the cluster context of the call in progress and the
 	// response the guest has not read yet.
 	scope       string
+	// command is the cluster of the command in progress: writes go only to it.
+	command string
 	pendingResp []byte
 
-	mu      sync.Mutex
-	watches map[int64]*pluginWatch
-	nextID  int64
-	closed  bool
+	mu          sync.Mutex
+	watches     map[int64]*pluginWatch
+	nextID      int64
+	closed      bool
+	namesWarned map[string]time.Time
 }
 
 func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps) *hostAPI {
-	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}}
+	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}, namesWarned: map[string]time.Time{}}
 	h.methods = h.buildMethods()
 	return h
 }
 
-func (h *hostAPI) setScope(contextName string) { h.scope = contextName }
+// setScope sets the context id of the enricher or command call in progress.
+func (h *hostAPI) setScope(id string) { h.scope = id }
+
+// setCommand sets the scope of a command, which also bounds its writes to
+// that cluster (refuseWrite); "" ends it.
+func (h *hostAPI) setCommand(id string) { h.scope, h.command = id, id }
+
+// eventScope is the cluster an event payload's "context" names, when it is
+// the id of a loaded or connected context; "" for a name or an unknown
+// reference, which then acts on no cluster.
+func (h *hostAPI) eventScope(ref string) string {
+	if ref == "" || h.deps.Contexts == nil {
+		return ref
+	}
+	if id, ok := h.deps.Contexts.Resolve(ref); ok {
+		return id
+	}
+	return ""
+}
 
 // Close ends every watch. Idempotent.
 func (h *hostAPI) Close() {
@@ -229,7 +252,7 @@ func (h *hostAPI) buildMethods() map[string]method {
 			}
 		}
 	}
-	k8s := func(name, verb string, fn func(ctx context.Context, contextName string, req request) any) {
+	k8s := func(name, verb string, fn func(ctx context.Context, id string, req request) any) {
 		if !verbs[verb] {
 			return
 		}
@@ -238,11 +261,16 @@ func (h *hostAPI) buildMethods() map[string]method {
 				slox.Warn(h.ctx, "plugin k8s call denied", "plugin", h.rt.name, "method", name, "gvr", req.GVR)
 				return errResp(fmt.Errorf("permission denied: %s on %s", verb, req.GVR))
 			}
-			contextName := h.contextFor(req)
-			if contextName == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			id, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
 			}
-			return fn(ctx, contextName, req)
+			if writeVerbs[verb] {
+				if err := h.refuseWrite(name, id); err != nil {
+					return errResp(err)
+				}
+			}
+			return fn(ctx, id, req)
 		}
 	}
 	if h.deps.K8s != nil {
@@ -307,9 +335,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 	}
 	if h.perms.AllowsLogs() && h.deps.LogStreamer != nil {
 		m["logs.stream"] = func(_ context.Context, req request) any {
-			c := h.contextFor(req)
-			if c == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			c, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
 			}
 			id, err := h.deps.LogStreamer.StartStream(c, req.Namespace, req.Pod, logs.LogOptions{
 				Container: req.Container, Follow: req.Follow, Previous: req.Previous, TailLines: req.TailLines,
@@ -322,9 +350,14 @@ func (h *hostAPI) buildMethods() map[string]method {
 	}
 	if h.perms.AllowsExec() && h.deps.ExecManager != nil {
 		m["exec.open"] = func(_ context.Context, req request) any {
-			c := h.contextFor(req)
-			if c == "" {
-				return errResp(fmt.Errorf("no cluster context"))
+			c, err := h.contextFor(req)
+			if err != nil {
+				return errResp(err)
+			}
+			// An exec session can change the pod: the UI offers no terminal on
+			// a read-only cluster either.
+			if err := h.refuseWrite("exec.open", c); err != nil {
+				return errResp(err)
 			}
 			shell := ""
 			if len(req.Command) > 0 {
@@ -383,19 +416,20 @@ func (h *hostAPI) buildMethods() map[string]method {
 	return m
 }
 
-// contextFor is the cluster a call acts on: the one it names, else the one
-// of the enricher or command in progress, else the active cluster.
-func (h *hostAPI) contextFor(req request) string {
+// writeVerbs change a cluster; the read-only setting refuses them.
+var writeVerbs = map[string]bool{"create": true, "update": true, "delete": true}
+
+// contextFor is the id of the cluster a call acts on: the one it names, else
+// the one of the enricher, command, event or watch callback in progress.
+// Outside those (plugin_init) there is none to guess.
+func (h *hostAPI) contextFor(req request) (string, error) {
 	if req.Context != "" {
-		return req.Context
+		return h.pluginContext(req.Context)
 	}
 	if h.scope != "" {
-		return h.scope
+		return h.scope, nil
 	}
-	if h.deps.GetActiveContext != nil {
-		return h.deps.GetActiveContext()
-	}
-	return ""
+	return "", errors.New(`no cluster context: pass "context"`)
 }
 
 func errResp(err error) map[string]string {

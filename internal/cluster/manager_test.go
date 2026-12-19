@@ -352,13 +352,14 @@ func TestManager_ConnectHookRunsOncePerConnection(t *testing.T) {
 	var got []string
 	m.OnConnect(func(name string) { got = append(got, name) })
 
-	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-	testza.AssertEqual(t, []string{"test-context"}, got)
+	id := onlyID(t, m, "test-context")
+	testza.AssertNoError(t, m.Connect(context.Background(), string(id)))
+	testza.AssertNoError(t, m.Connect(context.Background(), string(id)))
+	testza.AssertEqual(t, []string{string(id)}, got)
 
-	testza.AssertNoError(t, m.Disconnect("test-context"))
-	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-	testza.AssertEqual(t, []string{"test-context", "test-context"}, got)
+	testza.AssertNoError(t, m.Disconnect(string(id)))
+	testza.AssertNoError(t, m.Connect(context.Background(), string(id)))
+	testza.AssertEqual(t, []string{string(id), string(id)}, got)
 	testza.AssertNoError(t, m.DisconnectAll())
 }
 
@@ -366,6 +367,7 @@ func TestManager_ConcurrentConnectCreatesOneConnection(t *testing.T) {
 	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "test-context"))
 
 	var mu sync.Mutex
 	hooks := 0
@@ -382,8 +384,8 @@ func TestManager_ConcurrentConnectCreatesOneConnection(t *testing.T) {
 		for range 8 {
 			wg.Go(func() {
 				<-start
-				testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-				_, err := m.GetConnection("test-context")
+				testza.AssertNoError(t, m.Connect(context.Background(), id))
+				_, err := m.GetConnection(id)
 				testza.AssertNoError(t, err)
 			})
 		}
@@ -394,9 +396,9 @@ func TestManager_ConcurrentConnectCreatesOneConnection(t *testing.T) {
 		testza.AssertEqual(t, 1, hooks, "round %d", round)
 		mu.Unlock()
 
-		conn, err := m.GetConnection("test-context")
+		conn, err := m.GetConnection(id)
 		testza.AssertNoError(t, err)
-		testza.AssertNoError(t, m.Disconnect("test-context"))
+		testza.AssertNoError(t, m.Disconnect(id))
 		testza.AssertNotNil(t, conn.Context().Err())
 	}
 }
@@ -422,6 +424,7 @@ func TestManager_ConnectReadsConfigUnderLock(t *testing.T) {
 	cfg := config.DefaultConfig()
 	m := NewManager(func(string, any) {}, cfg, noopLogger())
 	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "test-context"))
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -431,8 +434,8 @@ func TestManager_ConnectReadsConfigUnderLock(t *testing.T) {
 	})
 	wg.Go(func() {
 		for range 20 {
-			testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
-			testza.AssertNoError(t, m.Disconnect("test-context"))
+			testza.AssertNoError(t, m.Connect(context.Background(), id))
+			testza.AssertNoError(t, m.Disconnect(id))
 		}
 	})
 	wg.Wait()

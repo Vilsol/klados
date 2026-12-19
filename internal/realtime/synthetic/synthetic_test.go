@@ -169,8 +169,8 @@ func TestManagerConnectsToTheHandler(t *testing.T) {
 	m := cluster.NewManager(func(string, any) {}, config.DefaultConfig(), ctx)
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{kubeconfig}))
 	testza.AssertTrue(t, slices.ContainsFunc(m.ListContexts(), func(k cluster.KubeContext) bool { return k.Name == "fake" }))
-	testza.AssertNoError(t, m.Connect(ctx, "fake"))
-	resources, err := m.DiscoverResources("fake")
+	testza.AssertNoError(t, m.Connect(ctx, fakeID(t, m)))
+	resources, err := m.DiscoverResources(fakeID(t, m))
 	testza.AssertNoError(t, err)
 	var gvrs []string
 	for _, r := range resources {
@@ -282,9 +282,17 @@ func TestHandlerPutReplacesTheObject(t *testing.T) {
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
-	conn, err := m.GetConnection("fake")
+	conn, err := m.GetConnection(fakeID(t, m))
 	testza.AssertNoError(t, err)
 	return conn
+}
+
+// fakeID is the id of the context "fake": a context name is no reference.
+func fakeID(t *testing.T, m *cluster.Manager) string {
+	t.Helper()
+	id, match := m.ResolveName("fake")
+	testza.AssertEqual(t, cluster.NameUnique, match)
+	return string(id)
 }
 
 // The --fake-cluster keys ttfb_ms and bytes_per_s model a slow remote API
@@ -388,4 +396,13 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 		}
 		s.Close()
 	}
+}
+
+func TestParseSpecTwinKubeconfig(t *testing.T) {
+	cfg, err := synthetic.ParseSpec("pods=10,twin_kubeconfig=true")
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, cfg.TwinKubeconfig)
+	testza.AssertContains(t, cfg.String(), "twin_kubeconfig=true")
+	_, err = synthetic.ParseSpec("pods=10,twin_kubeconfig=maybe")
+	testza.AssertNotNil(t, err)
 }

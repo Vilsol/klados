@@ -15,6 +15,9 @@ import (
 )
 
 type Session struct {
+	// SchemaVersion is CurrentSchemaVersion once per-context state is keyed by
+	// context id (migrate.go); a file without one predates ids.
+	SchemaVersion     int               `json:"schemaVersion"`
 	ConnectedClusters []string          `json:"connectedClusters"`
 	LastActiveContext string            `json:"lastActiveContext,omitempty"`
 	ActiveNamespaces  map[string]string `json:"activeNamespaces"`
@@ -24,6 +27,9 @@ type Session struct {
 	TerminalFontSize  int               `json:"terminalFontSize"`
 	SidebarWidth      int               `json:"sidebarWidth,omitempty"`
 	Window            WindowState       `json:"window"`
+	// LegacyContexts is per-context state stored under a context name that no
+	// loaded context had when the file was migrated, by that name.
+	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
 
 	mu deadlock.Mutex
 	// path is set only by Load; a Session built any other way lives in memory
@@ -31,6 +37,17 @@ type Session struct {
 	path     string
 	debounce *time.Timer
 	closed   bool
+	// debounced, when set (tests), runs after each debounced save.
+	debounced func()
+	// raw is the file as last read or written; saves keep what it has that
+	// this version does not declare (statefile.KeepUnknown).
+	raw []byte
+	// needsBackup: the file on disk is from before CurrentSchemaVersion and
+	// is copied aside before this process first rewrites it.
+	needsBackup bool
+	// writeBlocked, when set, refuses every save: the file is from a newer
+	// version, or its backup failed.
+	writeBlocked error
 }
 
 type TabState struct {
@@ -50,6 +67,7 @@ type WindowState struct {
 
 func defaultSession() *Session {
 	return &Session{
+		SchemaVersion:     CurrentSchemaVersion,
 		ConnectedClusters: []string{},
 		ActiveNamespaces:  map[string]string{},
 		OpenTabs:          []TabState{},
@@ -82,6 +100,8 @@ func Load() (*Session, error) {
 	}
 
 	s := defaultSession()
+	// A file without a schemaVersion predates it.
+	s.SchemaVersion = 0
 	if err := json.Unmarshal(data, s); err != nil {
 		aside, moveErr := statefile.SetAside(p)
 		if moveErr != nil {
@@ -89,6 +109,9 @@ func Load() (*Session, error) {
 		}
 		slox.Warn(context.Background(), "session file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
 		s = defaultSession()
+	} else {
+		s.raw = data
+		s.checkVersion(p)
 	}
 	s.path = p
 	slox.Debug(context.Background(), "session loaded", "path", p)
@@ -118,20 +141,27 @@ func (s *Session) saveLocked() error {
 	if s.path == "" {
 		return nil
 	}
+	if s.writeBlocked != nil {
+		return s.writeBlocked
+	}
 
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
+	if err := s.backupLocked(); err != nil {
+		return err
+	}
 
-	data, err := json.MarshalIndent(s, "", "  ")
+	data, err := s.currentLocked()
 	if err != nil {
 		return err
 	}
 
-	if err := statefile.Write(s.path, data, 0o644); err != nil {
+	if err := statefile.Write(s.path, data, statefile.Mode(s.path, 0o600)); err != nil {
 		slox.Error(context.Background(), "session save failed", "path", s.path, "error", err)
 		return err
 	}
+	s.raw = data
 	return nil
 }
 
@@ -188,4 +218,7 @@ func (s *Session) debouncedSave() {
 	}
 	slox.Debug(context.Background(), "session debounced save triggered")
 	_ = s.saveLocked()
+	if s.debounced != nil {
+		s.debounced()
+	}
 }

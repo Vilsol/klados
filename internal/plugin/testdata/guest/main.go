@@ -52,8 +52,33 @@ func init() {
 		raw, _ := json.Marshal(probeFS())
 		_ = sdk.Storage.Set("fs", string(raw))
 	})
+	sdk.OnCommand("write", func(req sdk.CommandRequest) {
+		res := map[string]string{"context": req.Context, "contextName": req.ContextName}
+		errText := func(err error) string {
+			if err == nil {
+				return ""
+			}
+			return err.Error()
+		}
+		obj := map[string]any{"metadata": map[string]any{"name": "cm", "namespace": "default"}}
+		_, err := sdk.K8s.List("core.v1.configmaps", "default")
+		res["list"] = errText(err)
+		_, err = sdk.K8s.Create("core.v1.configmaps", "default", obj)
+		res["create"] = errText(err)
+		_, err = sdk.K8s.Update("core.v1.configmaps", "default", obj)
+		res["update"] = errText(err)
+		res["delete"] = errText(sdk.K8s.Delete("core.v1.configmaps", "default", "cm"))
+		raw, _ := json.Marshal(res)
+		_ = sdk.Storage.Set("write", string(raw))
+	})
 	sdk.OnEvent("cluster:connected", func(payload []byte) {
 		_ = sdk.Storage.Set("event", string(payload))
+		// A call that names no cluster acts on the event's.
+		list := "ok"
+		if _, err := sdk.K8s.List("core.v1.configmaps", "default"); err != nil {
+			list = err.Error()
+		}
+		_ = sdk.Storage.Set("event-list", list)
 	})
 }
 

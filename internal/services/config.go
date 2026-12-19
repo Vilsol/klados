@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/config"
 )
@@ -105,7 +106,24 @@ func (c *ConfigService) SetRealtimeLoading(l config.LoadingConfig) error {
 }
 
 func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
-	return c.config.Snapshot()
+	snap, err := c.config.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	// The id memory holds kubeconfig paths and API server URLs, and legacy
+	// state is not the frontend's: neither leaves the backend.
+	snap.KnownContexts = nil
+	snap.LegacyContexts = nil
+	// The frontend reads a context's state under a held name only while
+	// that name's state is in effect for it (AppService.placeHeld): a held
+	// name in effect for no context is listed as no held name.
+	if c.appSvc != nil && c.appSvc.clusterMgr != nil {
+		snap.HeldContextNames = slices.DeleteFunc(snap.HeldContextNames, func(n string) bool {
+			_, ok := c.appSvc.heldContext(n)
+			return !ok
+		})
+	}
+	return snap, nil
 }
 
 func (c *ConfigService) Startup(_ context.Context) error {
@@ -120,7 +138,7 @@ func (c *ConfigService) Shutdown() error {
 }
 
 func (c *ConfigService) GetResolvedPrefs(ctxName string) config.ResolvedPrefs {
-	return c.config.ResolveForCluster(ctxName)
+	return c.config.ResolveForCluster(c.appSvc.stateKey(ctxName))
 }
 
 func (c *ConfigService) SetAccentColor(color string) error {
@@ -164,10 +182,22 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	default:
 		return fmt.Errorf("invalid startup behavior: %q", behavior)
 	}
-	return c.config.Update(func(cfg *config.Config) {
-		cfg.StartupBehavior = behavior
-		cfg.StartupCluster = cluster
+	// The settings page picks a listed context (its id); any other value
+	// (a context of a missing file, a hand-edited one) is stored as given,
+	// never refused. Nothing acts on the startup cluster today.
+	var err error
+	c.appSvc.inState(func() {
+		if cluster != "" {
+			if key, kerr := c.appSvc.writeKey(cluster); kerr == nil {
+				cluster = key
+			}
+		}
+		err = c.config.Update(func(cfg *config.Config) {
+			cfg.StartupBehavior = behavior
+			cfg.StartupCluster = cluster
+		})
 	})
+	return err
 }
 
 func (c *ConfigService) SetKeybinding(actionID string, keys string) error {
@@ -190,6 +220,7 @@ func (c *ConfigService) ResetKeybindings() error {
 }
 
 func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
+	ctxName = c.appSvc.stateKey(ctxName)
 	var result *config.ClusterPrefs
 	c.config.Read(func(cfg *config.Config) {
 		if cfg.Clusters != nil {
@@ -200,22 +231,31 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 }
 
 func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
-	return c.config.Update(func(cfg *config.Config) {
-		if cfg.Clusters == nil {
-			cfg.Clusters = make(map[string]*config.ClusterPrefs)
-		}
-		cfg.Clusters[ctxName] = prefs
+	return c.appSvc.writeState(ctxName, func(ctxName string) error {
+		return c.config.Update(func(cfg *config.Config) {
+			if cfg.Clusters == nil {
+				cfg.Clusters = make(map[string]*config.ClusterPrefs)
+			}
+			cfg.Clusters[ctxName] = prefs
+		})
 	})
 }
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
-	return c.config.UpdateClusterSettings(ctxName, patch)
+	return c.appSvc.writeState(ctxName, func(key string) error {
+		return c.config.UpdateClusterSettings(key, patch)
+	})
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
-	return c.config.Update(func(cfg *config.Config) {
-		delete(cfg.Clusters, ctxName)
+	var err error
+	c.appSvc.inState(func() {
+		key := c.appSvc.stateKey(ctxName)
+		err = c.config.Update(func(cfg *config.Config) {
+			delete(cfg.Clusters, key)
+		})
 	})
+	return err
 }
 
 func (c *ConfigService) GetSavedFilters(gvr string) []config.SavedFilter {
@@ -252,22 +292,24 @@ func (c *ConfigService) SetVolumeBrowser(vb *config.VolumeBrowserConfig) error {
 }
 
 func (c *ConfigService) SetClusterSavedFilters(ctxName string, gvr string, filters []config.SavedFilter) error {
-	return c.config.Update(func(cfg *config.Config) {
-		if cfg.Clusters == nil {
-			cfg.Clusters = make(map[string]*config.ClusterPrefs)
-		}
-		cp := cfg.Clusters[ctxName]
-		if cp == nil {
-			cp = &config.ClusterPrefs{}
-			cfg.Clusters[ctxName] = cp
-		}
-		if cp.SavedFilters == nil {
-			cp.SavedFilters = make(map[string][]config.SavedFilter)
-		}
-		if len(filters) == 0 {
-			delete(cp.SavedFilters, gvr)
-		} else {
-			cp.SavedFilters[gvr] = filters
-		}
+	return c.appSvc.writeState(ctxName, func(ctxName string) error {
+		return c.config.Update(func(cfg *config.Config) {
+			if cfg.Clusters == nil {
+				cfg.Clusters = make(map[string]*config.ClusterPrefs)
+			}
+			cp := cfg.Clusters[ctxName]
+			if cp == nil {
+				cp = &config.ClusterPrefs{}
+				cfg.Clusters[ctxName] = cp
+			}
+			if cp.SavedFilters == nil {
+				cp.SavedFilters = make(map[string][]config.SavedFilter)
+			}
+			if len(filters) == 0 {
+				delete(cp.SavedFilters, gvr)
+			} else {
+				cp.SavedFilters[gvr] = filters
+			}
+		})
 	})
 }

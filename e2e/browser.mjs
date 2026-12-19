@@ -3,12 +3,12 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -26,9 +26,12 @@ if (!args.bin || !args.wasm) {
   throw new Error("--bin and --wasm are required");
 }
 
+// The fake cluster's context name. Routes, RPCs and topics address a
+// context by its id, which each server's ListContexts gives (server.ctx).
 const CTX = "FAKE-synthetic-cluster";
+// With twin_kubeconfig=true a second kubeconfig defines CTX again and this.
+const SECOND = "FAKE-second-cluster";
 const PODS = "core.v1.pods";
-const LIST = `/c/${CTX}/${PODS}`;
 // Declared up here: the checks run from top-level code above their functions.
 const SLOW_CHECKS = [
   "a slow load shows its first rows early and a click on one during the load opens it",
@@ -101,8 +104,9 @@ async function startServer({spec, state, port = 0, env = {}}) {
       log += d.toString().replace(/\x1b\[[0-9;]*m/g, "");
       const addr = /server started addr=(\S+)/.exec(log)?.[1];
       const api = /FAKE CLUSTER.* api=(\S+)/.exec(log)?.[1];
+      const twinApi = /FAKE CLUSTER.* twin_api=(http\S+)/.exec(log)?.[1];
       if (addr && api) {
-        ok({addr, api});
+        ok({addr, api, twinApi});
       } else if (addr) {
         fail(new Error("server started without the fake cluster"));
       }
@@ -112,10 +116,17 @@ async function startServer({spec, state, port = 0, env = {}}) {
     exited.then(() => fail(new Error(`server exited early:\n${log}`)));
     setTimeout(() => fail(new Error(`server not ready after 60s:\n${log}`)), 60_000);
   });
-  const {addr, api} = await ready;
+  const {addr, api, twinApi} = await ready;
+  const contexts = await listContexts(addr);
+  const named = contexts.filter((c) => c.name === CTX);
   return {
     addr,
     api,
+    /** The twin kubeconfig's API server (twin_kubeconfig=true). */
+    twinApi,
+    contexts,
+    /** The id of the fake cluster's context while one context has its name. */
+    ctx: named.length === 1 ? named[0].id : undefined,
     /** Everything the server logged so far, without colours. */
     log: () => log,
     async stop() {
@@ -126,6 +137,20 @@ async function startServer({spec, state, port = 0, env = {}}) {
       started.delete(proc);
     },
   };
+}
+
+/** The contexts the server lists (ClusterService.ListContexts over Connect's JSON protocol). */
+async function listContexts(addr) {
+  const res = await fetch(`http://${addr}/klados.v1.ClusterService/ListContexts`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: "{}",
+  });
+  if (!res.ok) {
+    throw new Error(`ListContexts: ${res.status} ${await res.text()}`);
+  }
+  const {resultJson} = await res.json();
+  return JSON.parse(Buffer.from(resultJson ?? "", "base64").toString() || "[]");
 }
 
 async function source(server, op, index, gvr = PODS) {
@@ -265,22 +290,28 @@ async function cuttableProxy(addr) {
   };
 }
 
-async function newPage(browser, server, {addr} = {}) {
+// The context id each page works in.
+const pageContext = new WeakMap();
+
+/** Opens the cluster list and clicks the context (by default the fake cluster's) into its overview. */
+async function newPage(browser, server, {addr, ctx = server.ctx} = {}) {
+  if (!ctx) {
+    throw new Error("no context id to open: pass one when several contexts share the name");
+  }
   const context = await browser.newContext({viewport: {width: 1600, height: 1000}, acceptDownloads: true});
   const page = await context.newPage();
   currentPage = page;
+  pageContext.set(page, ctx);
   page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
   await page.goto(`http://${addr ?? server.addr}/#/`);
-  await page.getByText(CTX, {exact: true}).first().click();
-  await until("cluster connected", () => page.evaluate(() => location.hash.startsWith("#/c/")));
+  await page.locator(`[data-context-id="${ctx}"]`).click();
+  await until("cluster connected", () => page.evaluate((id) => location.hash === `#/c/${id}`, ctx));
   await page.waitForSelector("text=Pods", {timeout: 30_000});
   return page;
 }
 
 async function openPods(page) {
-  await page.evaluate((hash) => {
-    location.hash = hash;
-  }, LIST);
+  await openList(page, PODS);
 }
 
 const totalText = (page) => page.locator("[data-total]").textContent();
@@ -385,7 +416,7 @@ async function compileCell(dir) {
   writeFileSync(join(dir, "cell.js"), out.js.code);
 }
 
-async function installPlugin(state, name, {permissions, label}) {
+async function installPlugin(state, name, {permissions, label, commands}) {
   const dir = join(state, "data", "klados", "plugins", name);
   mkdirSync(dir, {recursive: true});
   writeFileSync(join(dir, "plugin.wasm"), readFileSync(args.wasm));
@@ -401,6 +432,7 @@ async function installPlugin(state, name, {permissions, label}) {
     extensions: {
       enrichers: {gvrs: [PODS], wasm: "plugin.wasm"},
       listColumns: [{id: "out", label, gvr: PODS, component: "cell.js", expr: `plugins.${key}.name`}],
+      ...(commands ? {commands} : {}),
     },
   }, null, 2));
 }
@@ -424,7 +456,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -756,8 +788,9 @@ async function configChecks(browser) {
         });
       };
       try {
+        pageContext.set(page, server.ctx);
         await page.goto(`http://${server.addr}/#/`);
-        await page.getByText(CTX, {exact: true}).first().click();
+        await page.locator(`[data-context-id="${server.ctx}"]`).click();
         await openPods(page);
         await focus();
         const out = {};
@@ -1236,7 +1269,7 @@ async function scrolledLoadChecks(browser) {
 async function openList(page, gvr) {
   await page.evaluate((hash) => {
     location.hash = hash;
-  }, `/c/${CTX}/${gvr}`);
+  }, `/c/${pageContext.get(page)}/${gvr}`);
 }
 
 /** What the fake API server served so far, by request kind ("secrets list metadata"). */
@@ -1764,19 +1797,32 @@ async function metadataFirstChecks(browser) {
   }
 }
 
-/** Metadata first, then a sort by a detail column while the full sweep runs. */
+/** Lets the fake cluster's full lists through (hold_full). */
+async function releaseFull(server) {
+  const res = await fetch(`${server.api}/klados-fake/release-full`, {method: "POST"});
+  assert(res.status === 204, `release-full: ${res.status} ${await res.text()}`);
+}
+
+/**
+ * Metadata first, then a sort by a detail column while the full sweep runs.
+ * The fake cluster holds full pods lists (hold_full) until the check has
+ * sorted, scrolled and hovered, so the details cannot complete before then.
+ */
 async function deferredSortChecks(browser) {
-  const server = await plansServer("deferred-sort", {metadataFirst: true});
+  const state = join(root, "state-deferred-sort");
+  writeConfig(state, {realtime: {loading: {metadataFirst: true}}});
+  const server = await startServer({spec: `${PLAN_SPEC},hold_full=pods`, state, env: {KLADOS_LOG_LEVEL: "debug"}});
   const page = await newPage(browser, server);
   try {
     await page.evaluate(recordFrames);
     await openPods(page);
     await check("a sort by Status during the full sweep stays in load order and applies once when the details are complete, with the hovered row staying put", async () => {
       const live = await untilFrame(page, "rows live, details loading", (f) => f.phase === "live", 120_000);
-      assert(live.details === "loading", "the details were complete when the rows went live; slow the fake cluster down");
+      assert(live.details === "loading", `the details were not loading when the rows went live: ${JSON.stringify(live.details)}`);
       await sortBy(page, "Status", false);
-      const marked = await untilFrame(page, "in load order", (f) => f.provisional || !f.details, 10_000);
-      assert(marked.provisional, "the details were complete before the sort showed load order; slow the fake cluster down");
+      // Not the empty syncing frame the sort shows for a moment, which has no details chip either.
+      const marked = await untilFrame(page, "in load order", (f) => f.provisional || (f.phase === "live" && !f.details), 10_000);
+      assert(marked.provisional, `the sort did not show load order while the details were held: ${JSON.stringify(marked.details)}`);
       // Into the middle, so the anchor can keep the row in place wherever the sort puts it.
       await page.evaluate(() => {
         const el = document.querySelector("[role=grid]");
@@ -1784,10 +1830,12 @@ async function deferredSortChecks(browser) {
         el.dispatchEvent(new Event("scroll"));
       });
       const mid = await untilFrame(page, "rows after scrolling", (f) => f.scroll >= 299 * 36 && f.rows.length > 5);
-      const from = (await allFrames(page)).length;
+      // From the frame on screen when the row is hovered: nothing changes until the release.
+      const from = (await allFrames(page)).length - 1;
       const hovered = await hoverRow(page, mid.rows[4][0]);
       const now = await untilFrame(page, "the last frame", () => true);
-      assert(now.details === "loading" && now.provisional, "the details were complete before a row was hovered; slow the fake cluster down");
+      assert(now.details === "loading" && now.provisional, `not loading in load order when a row was hovered: ${JSON.stringify({details: now.details, provisional: now.provisional})}`);
+      await releaseFull(server);
       // A sort shows an empty syncing frame for a moment; only a live frame counts as settled.
       await untilFrame(page, "details complete and sorted", (f) => f.phase === "live" && !f.details && !f.provisional, 120_000);
       // The sort cue and any last window land within a moment.
@@ -1924,16 +1972,22 @@ async function clusterLoadingSettingChecks(browser) {
     await check("metadata first turned on in a cluster's settings loads its next list metadata first and keeps its saved filters and column preferences", async () => {
       await page.evaluate((hash) => {
         location.hash = hash;
-      }, `/settings/clusters/${CTX}`);
+      }, `/settings/clusters/${server.ctx}`);
       await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
+      // config.json keeps cluster settings by context id: the file written
+      // above in the old format (by name) was moved to the id and backed up.
       const saved = await until("the override in the config file", () => {
         try {
-          const c = JSON.parse(readFileSync(configFile, "utf8")).clusters?.[CTX];
+          const file = JSON.parse(readFileSync(configFile, "utf8"));
+          const id = file.knownContexts?.find((k) => k.name === CTX)?.id;
+          const c = id === server.ctx && file.clusters?.[id];
           return c?.realtime?.loading?.metadataFirst === true && c;
         } catch {
           return false;
         }
       }, 10_000);
+      assert(JSON.parse(readFileSync(configFile, "utf8")).clusters?.[CTX] === undefined, "the settings are still under the context name");
+      assert(readFileSync(`${configFile}.bak`, "utf8") === JSON.stringify({clusters: {[CTX]: kept}}), "the old config was not backed up as it was");
       assert(saved.realtime.loading.fullSweep === undefined, `fullSweep saved as ${saved.realtime.loading.fullSweep}`);
       assert(isDeepStrictEqual(saved.columnPrefs, kept.columnPrefs), `column preferences now ${JSON.stringify(saved.columnPrefs)}`);
       assert(isDeepStrictEqual(saved.savedFilters, kept.savedFilters), `saved filters now ${JSON.stringify(saved.savedFilters)}`);
@@ -1948,6 +2002,376 @@ async function clusterLoadingSettingChecks(browser) {
     await page.context().close();
     await server.stop();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Context identity (docs/KUBECONFIG_IDENTITY.md): twin_kubeconfig=true lists
+// a second kubeconfig, work.yaml in the state directory, that defines CTX
+// again and SECOND, all on the same fake API server. Two list entries named
+// CTX, with their own ids, are what matters.
+
+async function identityChecks(browser) {
+  const state = join(root, "state-identity");
+  // The test guest's "write" command records the cluster it was given. It
+  // may only list ConfigMaps, so its writes are refused and change nothing.
+  await installPlugin(state, "guest-cmd", {
+    permissions: {resources: [{group: "", version: "v1", resource: "configmaps", verbs: ["list"]}], storage: true},
+    label: "Cmd",
+    commands: [{id: "write", label: "Record the cluster"}],
+  });
+  // The twin kubeconfig's contexts are on their own fake API server with one
+  // pod more (61): data served from the wrong twin shows.
+  const server = await startServer({spec: "pods=60,churn=0,twin_kubeconfig=true", state});
+  const twins = server.contexts.filter((c) => c.name === CTX);
+  const second = server.contexts.find((c) => c.name === SECOND);
+  const [a, b] = twins;
+  const twinAPI = {api: server.twinApi};
+  const onlyOnTwin = 60;
+  const ids = () => server.contexts.map((c) => c.id);
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const page = await context.newPage();
+  currentPage = page;
+  page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+  const go = (hash) => page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+  const hashIs = (want) => until(`location #${want}`, () => page.evaluate((w) => location.hash === `#${w}`, want));
+  const noIdShown = async (where) => {
+    const body = await page.locator("body").innerText();
+    const shown = ids().find((id) => body.includes(id));
+    assert(!shown, `${where} shows the id ${shown}`);
+  };
+  const statusOf = (c) => page.locator(`[data-context-id="${c.id}"]`).getAttribute("data-context-status");
+  try {
+    await page.goto(`http://${server.addr}/#/`);
+
+    await check("two kubeconfig files that define the same context name list both, told apart by their file, never by id", async () => {
+      assert(twins.length === 2 && a.id !== b.id && second, `want two ${CTX} contexts with their own ids and ${SECOND}: ${JSON.stringify(server.contexts)}`);
+      assert(server.twinApi && server.twinApi !== server.api, `the twin has no API server of its own: ${server.twinApi}`);
+      assert(a.displayName !== b.displayName && [a, b].every((c) => c.displayName.startsWith(`${CTX} · `)), `display names ${a.displayName} and ${b.displayName}`);
+      for (const c of [a, b, second]) {
+        const text = await until(`the row of ${c.displayName}`, () => page.locator(`[data-context-id="${c.id}"]`).innerText());
+        assert(text.trim() === c.displayName, `the row of ${c.id} says ${text}`);
+      }
+      await noIdShown("the cluster list");
+    });
+
+    await check("the command palette connects the twin picked by its display name, and only it", async () => {
+      const search = page.getByLabel("Command palette search");
+      // The shortcut exists once the app finished starting.
+      await until("the command palette", async () => {
+        if ((await search.count()) === 0) {
+          await page.keyboard.press("Control+k");
+        }
+        return (await search.count()) > 0;
+      });
+      await search.fill(`Connect to ${b.displayName}`);
+      await page.getByRole("option", {name: `Connect to ${b.displayName}`}).click();
+      await until("the palette closed", async () => (await search.count()) === 0);
+      await until(`${b.displayName} connected`, async () => (await statusOf(b)) === "connected", 30_000);
+      assert((await statusOf(a)) === "disconnected", `${a.displayName} is ${await statusOf(a)}`);
+    });
+
+    await check("each twin opens from the cluster list on its own URL and lists its own cluster's pods", async () => {
+      for (const [c, total] of [[b, 61], [a, 60]]) {
+        await go("/");
+        await page.locator(`[data-context-id="${c.id}"]`).click();
+        await hashIs(`/c/${c.id}`);
+        const header = page.locator("[data-active-context]");
+        await until(`the header on ${c.displayName}`, async () => (await header.getAttribute("data-active-context")) === c.id && (await header.innerText()).trim() === c.displayName);
+        pageContext.set(page, c.id);
+        await openPods(page);
+        await page.waitForSelector(ENGINE, {timeout: 60_000});
+        await waitTotal(page, total, 60_000);
+        await hashIs(`/c/${c.id}/${PODS}`);
+        await noIdShown(`the pod list of ${c.displayName}`);
+      }
+    });
+
+    await check("the twin's own pod opens in its drawer and on its detail page, named by display name, and is missing under the other", async () => {
+      const name = podName(onlyOnTwin);
+      const ns = `ns-${String(onlyOnTwin % 40).padStart(3, "0")}`;
+      const pod = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      assert(pod.metadata?.uid, `the twin's API server has no ${name}`);
+      assert((await apiStatus(server, name, onlyOnTwin)) === 404, `${name} exists on the first server too`);
+
+      pageContext.set(page, b.id);
+      await openPods(page);
+      await waitTotal(page, 61, 60_000);
+      await filter(page, name);
+      await until(`${name} in the window`, async () => (await windowRows(page)).rows.some((r) => r.name === name));
+      await (await rowByName(page, name)).click();
+      const drawer = page.locator("[data-live-detail]");
+      await drawer.waitFor({timeout: 20_000});
+      // The pod IP is the twin's pod's own: index 60 exists on no other cluster.
+      await until("the twin's pod in the drawer", async () => (await drawer.textContent()).includes(pod.status.podIP));
+      await noIdShown("the drawer");
+      await page.keyboard.press("Escape");
+
+      await go(`/c/${b.id}/${PODS}/${ns}/${name}`);
+      const crumb = page.locator("[data-breadcrumb-context]");
+      await until("the breadcrumb", async () => (await crumb.count()) > 0 && (await crumb.innerText()).trim() === b.displayName);
+      await page.locator("[data-live-detail]").waitFor({timeout: 20_000});
+      await until("the pod on its detail page", async () => (await page.locator("[data-live-detail]").textContent()).includes(pod.status.podIP));
+      await noIdShown("the detail page");
+
+      await go(`/c/${a.id}/${PODS}/${ns}/${name}`);
+      await page.locator("[data-detail-missing]").waitFor({timeout: 20_000});
+      assert((await crumb.innerText()).trim() === a.displayName, "the breadcrumb does not name the other twin");
+    });
+
+    await check("a delete from one twin's list removes the pod on that twin's cluster only", async () => {
+      const i = 7;
+      pageContext.set(page, b.id);
+      await openPods(page);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await clearFilter(page);
+      await waitTotal(page, 61, 60_000);
+      await filter(page, podName(i));
+      await until(`${podName(i)} in the window`, async () => (await windowRows(page)).rows.some((r) => r.name === podName(i)));
+      await page.getByRole("checkbox", {name: `Select ${podName(i)}`, exact: true}).click();
+      const dialog = page.locator("[data-bulk-dialog=delete]");
+      // Deleting waits for the twin's own prefs (read-only) to arrive.
+      await until("the bulk delete dialog", async () => {
+        if ((await dialog.count()) === 0) {
+          await page.keyboard.press("Delete");
+        }
+        return (await dialog.count()) > 0;
+      }, 10_000);
+      assert((await dialog.locator(`[data-dialog-context="${b.id}"]`).innerText()).includes(`Delete resources in ${b.displayName}`), "the bulk delete does not name the twin");
+      await dialog.getByRole("button", {name: "Delete", exact: true}).click();
+      await until(`${podName(i)} gone on the twin`, async () => (await apiStatus(twinAPI, podName(i), i)) === 404, 30_000);
+      assert((await apiStatus(server, podName(i), i)) === 200, "the pod went on the other twin's cluster too");
+      await page.keyboard.press("Escape");
+      // Back to 61, so the twins keep different counts.
+      await source(twinAPI, "create", i);
+    });
+
+    await check("a bottom-panel YAML tab names its twin, shows that twin's object, and says when the twin is gone", async () => {
+      const name = podName(onlyOnTwin);
+      const ns = `ns-${String(onlyOnTwin % 40).padStart(3, "0")}`;
+      const pod = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      pageContext.set(page, b.id);
+      await openPods(page);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await filter(page, name);
+      await until(`${name} in the window`, async () => (await windowRows(page)).rows.some((r) => r.name === name));
+      await (await rowByName(page, name)).click({button: "right"});
+      await page.getByRole("menuitem", {name: "View YAML"}).click();
+      const tab = page.locator(`[role=tab][data-panel-context="${b.id}"]`);
+      await tab.first().waitFor({timeout: 20_000});
+      assert((await tab.first().getAttribute("title"))?.endsWith(`on ${b.displayName}`), `tab tooltip: ${await tab.first().getAttribute("title")}`);
+      // Two clusters are connected and the name is shared: the label names it too.
+      await until("the tab's cluster label", async () => (await tab.first().locator("[data-panel-cluster-label]").innerText()).trim() === b.displayName);
+      const text = page.locator("[data-panel-tab] .cm-content");
+      await until("the twin's pod in the YAML", async () => (await text.count()) > 0 && (await text.first().innerText()).includes(pod.metadata.uid), 30_000);
+      await clearFilter(page);
+    });
+
+    await check("a YAML save refused on the server for a read-only twin shows the refusal, and the twin's pod is unchanged", async () => {
+      const name = podName(onlyOnTwin);
+      const ns = `ns-${String(onlyOnTwin % 40).padStart(3, "0")}`;
+      const before = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      // Read-only set on the server only: the open tab still offers its save.
+      await setReadOnly(page, b.id, true);
+      const tab = page.locator("[data-panel-tab]");
+      await tab.getByRole("button", {name: "Edit", exact: true}).click();
+      await tab.locator(".cm-line", {hasText: /^\s*name: /}).first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-edited");
+      await tab.getByRole("button", {name: "Save", exact: true}).click();
+      const refusal = `saving YAML refused: cluster "${b.displayName}" is read-only`;
+      const toast = page.getByText(refusal);
+      await toast.first().waitFor({timeout: 15_000});
+      const shown = await toast.first().innerText();
+      assert(!shown.includes("[") && !shown.includes(b.id), `toast: ${shown}`);
+      const after = await (await fetch(`${server.twinApi}/api/v1/namespaces/${ns}/pods/${name}`)).json();
+      assert(after.metadata.resourceVersion === before.metadata.resourceVersion && after.metadata.name === name, "the twin's pod changed");
+      await tab.getByRole("button", {name: "Cancel", exact: true}).click();
+      // The twin had no settings of its own: none again.
+      await clusterRPC(page, "ConfigService/DeleteClusterPrefs", {context: b.id});
+    });
+
+    await check("a plugin command from the palette acts on the twin on screen, not the first connected cluster, and names it", async () => {
+      // Both twins connected; the first comes first in load order: the old guess.
+      await clusterRPC(page, "ClusterService/Connect", {context: a.id});
+      await clusterRPC(page, "ClusterService/Connect", {context: b.id});
+      await go(`/c/${b.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await until("viewing the second twin", async () => (await page.locator("[data-active-context]").getAttribute("data-active-context")) === b.id);
+      const search = page.getByLabel("Command palette search");
+      await until("the command palette", async () => {
+        if ((await search.count()) === 0) {
+          await page.keyboard.press("Control+k");
+        }
+        return (await search.count()) > 0;
+      });
+      await search.fill("Record the cluster");
+      const option = page.getByRole("option", {name: /Record the cluster/});
+      assert((await option.innerText()).includes(b.displayName), `the command's row: ${await option.innerText()}`);
+      await option.click();
+      const got = await until("the command's report", async () => {
+        const {value} = await clusterRPC(page, "PluginService/GetPluginStorageKey", {pluginName: "guest-cmd", key: "write"});
+        return value && JSON.parse(value);
+      }, 20_000);
+      assert(got.context === b.id && got.contextName === CTX, `the command ran on ${JSON.stringify(got)}, not ${b.id}`);
+      assert(got.create && got.create !== "", `the command could write: ${JSON.stringify(got)}`);
+    });
+
+    await check("the events page of a twin shows no id", async () => {
+      await go(`/c/${b.id}/events`);
+      await page.getByRole("heading", {name: "Event Stream"}).waitFor({timeout: 20_000});
+      await noIdShown("the events page");
+    });
+
+    await check("a favourite namespace and read-only set on one of two same-named contexts stay off the other", async () => {
+      const configFile = join(state, "config", "klados", "config.json");
+      const loaded = page.locator('[data-settings-loaded="true"]');
+      await go(`/settings/clusters/${a.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${a.displayName}`}).waitFor({timeout: 20_000});
+      await loaded.waitFor({timeout: 20_000});
+      await page.getByPlaceholder("Namespace name").fill("ns-007");
+      await page.getByRole("button", {name: "Add", exact: true}).click();
+      await page.getByLabel("Override global default").first().check();
+      await page.getByLabel("Enable read-only mode for this cluster").check();
+      const file = await until("the settings of the first in config.json", () => {
+        const f = JSON.parse(readFileSync(configFile, "utf8"));
+        const c = f.clusters?.[a.id];
+        return c?.readOnly === true && c.favoriteNamespaces?.includes("ns-007") && f;
+      }, 10_000);
+      assert(file.clusters?.[b.id] === undefined && file.clusters?.[CTX] === undefined, `settings stored elsewhere too: ${JSON.stringify(Object.keys(file.clusters))}`);
+      await go(`/settings/clusters/${b.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${b.displayName}`}).waitFor({timeout: 20_000});
+      await loaded.waitFor({timeout: 20_000});
+      assert(await page.getByText("No favorite namespaces configured.").isVisible(), "the second shows favourite namespaces");
+      assert((await page.getByLabel("Enable read-only mode for this cluster").count()) === 0, "the second shows a read-only override");
+      await noIdShown("the settings page");
+      await go(`/settings/clusters/${a.id}`);
+      await page.getByRole("heading", {name: `Cluster: ${a.displayName}`}).waitFor({timeout: 20_000});
+      await loaded.waitFor({timeout: 20_000});
+      await page.locator("span", {hasText: /^ns-007\s*×$/}).waitFor({timeout: 10_000});
+      assert(await page.getByLabel("Enable read-only mode for this cluster").isChecked(), "the first lost its read-only mode");
+    });
+
+    await check("an old name URL redirects to the id when one listed context has that name", async () => {
+      await go(`/c/${SECOND}/${PODS}`);
+      await hashIs(`/c/${second.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await go(`/settings/clusters/${SECOND}`);
+      await hashIs(`/settings/clusters/${second.id}`);
+    });
+
+    await check("an old name URL that two contexts share offers both and opens neither until one is picked", async () => {
+      await go(`/c/${CTX}/${PODS}`);
+      // The gate decides once, from the loaded list: shown ambiguous, it has
+      // not redirected and will not.
+      const gate = page.locator('[data-context-gate="ambiguous"]');
+      await gate.waitFor({timeout: 20_000});
+      assert((await page.evaluate(() => location.hash)) === `#/c/${CTX}/${PODS}`, "the URL changed by itself");
+      assert((await page.locator(ENGINE).count()) === 0, "a list opened without a pick");
+      for (const c of [a, b]) {
+        assert((await gate.locator("button", {hasText: c.displayName}).count()) === 1, `no choice for ${c.displayName}`);
+      }
+      await gate.locator("button", {hasText: b.displayName}).click();
+      await hashIs(`/c/${b.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await clearFilter(page);
+      await waitTotal(page, 61, 60_000);
+    });
+
+    const rewriteTwin = (names) => {
+      const work = join(state, "work.yaml");
+      writeFileSync(`${work}.tmp`, JSON.stringify({
+        apiVersion: "v1",
+        kind: "Config",
+        clusters: names.map((n) => ({name: n, cluster: {server: server.twinApi}})),
+        users: names.map((n) => ({name: n, user: {}})),
+        contexts: names.map((n) => ({name: n, context: {cluster: n, user: n, namespace: "ns-000"}})),
+        "current-context": names[0],
+      }));
+      renameSync(`${work}.tmp`, work);
+    };
+
+    await check("an Apply Manifest dialog open on a twin that leaves the files refuses, and the app does not switch to the other twin", async () => {
+      // Both twins connected here, whatever earlier checks did; the second one viewed.
+      await clusterRPC(page, "ClusterService/Connect", {context: a.id});
+      await clusterRPC(page, "ClusterService/Connect", {context: b.id});
+      await go(`/c/${a.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await go(`/c/${b.id}/${PODS}`);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      await until("viewing the second twin", async () => (await page.locator("[data-active-context]").getAttribute("data-active-context")) === b.id);
+      await page.keyboard.press("Control+Shift+A");
+      const title = page.locator(`[data-dialog-context="${b.id}"]`);
+      await title.waitFor({timeout: 10_000});
+      assert((await title.innerText()).includes(`Apply Manifest to ${b.displayName}`), `dialog title: ${await title.innerText()}`);
+
+      const settled = () => page.locator("[data-contexts-settled]").getAttribute("data-contexts-settled").then(Number);
+      const before = await settled();
+      rewriteTwin([SECOND]);
+      await page.locator("[data-dialog-context-gone]").waitFor({timeout: 30_000});
+      const apply = page.getByRole("dialog").getByRole("button", {name: /^Apply/});
+      assert(await apply.isDisabled(), "Apply is still enabled");
+      // Nothing became the viewed cluster by itself, the other twin least of all:
+      // asserted once the context store has finished the load that dropped
+      // the twin, its tail (where a restore would happen) included, and the
+      // first twin is still connected.
+      await sleepUntilListed(page, b.id, false);
+      await until("the context store settled after the reload", async () =>
+        (await settled()) > before && (await page.locator("[data-contexts-loading]").getAttribute("data-contexts-loading")) === "0", 30_000);
+      const status = await clusterRPC(page, "ClusterService/GetStatus", {context: a.id});
+      assert(status.status === 2, `the first twin is not connected: ${JSON.stringify(status)}`);
+      const active = page.locator("[data-active-context]");
+      if ((await active.count()) > 0) {
+        throw new Error(`the app switched to ${await active.getAttribute("data-active-context")}`);
+      }
+      await page.keyboard.press("Escape");
+      await page.locator('[data-context-gate="unknown"]').waitFor({timeout: 10_000});
+      // The YAML tab opened on that twin says so and blocks its save.
+      await page.locator(`[role=tab][data-panel-context="${b.id}"][data-panel-cluster-gone]`).first().waitFor({timeout: 10_000});
+    });
+
+    await check("a context whose kubeconfig file drops it while its list is open says it is not listed", async () => {
+      pageContext.set(page, second.id);
+      await openPods(page);
+      await page.waitForSelector(ENGINE, {timeout: 60_000});
+      rewriteTwin(["FAKE-third-cluster"]);
+      await page.locator('[data-context-gate="unknown"]').waitFor({timeout: 30_000});
+      assert((await page.locator(ENGINE).count()) === 0, "the list is still open");
+      await page.getByRole("button", {name: "Go to the cluster list"}).click();
+      await hashIs("/clusters");
+      await until("the first twin still listed, the dropped contexts gone", async () =>
+        (await page.locator(`[data-context-id="${second.id}"]`).count()) === 0 && (await page.locator(`[data-context-id="${b.id}"]`).count()) === 0 && (await page.locator(`[data-context-id="${a.id}"]`).count()) === 1);
+    });
+  } finally {
+    await context.close();
+    await server.stop();
+  }
+}
+
+/** Calls an app RPC from the page (same origin, its auth) and returns the JSON answer; fails unless it succeeds. */
+async function clusterRPC(page, path, body) {
+  const {status, json} = await page.evaluate(async ([p, b]) => {
+    const res = await fetch(`/klados.v1.${p}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)});
+    return {status: res.status, json: await res.json()};
+  }, [path, body]);
+  assert(status === 200, `${path}: ${status} ${JSON.stringify(json)}`);
+  return json;
+}
+
+/** Sets a context's own read-only setting through the app's RPC, as the settings page does. */
+async function setReadOnly(page, id, readOnly) {
+  await clusterRPC(page, "ConfigService/UpdateClusterSettings", {context: id, patchJson: btoa(JSON.stringify({readOnly}))});
+}
+
+/** Waits until the cluster list in the page lists (or no longer lists) the context. */
+async function sleepUntilListed(page, id, listed) {
+  await until(`${id} ${listed ? "listed" : "gone"}`, () => page.evaluate(async ([want, l]) => {
+    const res = await fetch("/klados.v1.ClusterService/ListContexts", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    const {resultJson} = await res.json();
+    const contexts = JSON.parse(atob(resultJson ?? "") || "[]");
+    return contexts.some((c) => c.id === want) === l;
+  }, [id, listed]), 30_000);
 }
 
 // ---------------------------------------------------------------------------

@@ -170,7 +170,10 @@ func dtoToOverrides(dto *SpawnOverridesDTO) *volumebrowser.SpawnOverrides {
 // ---------------------------------------------------------------------------
 
 func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
-	resolved := s.cfg.ResolveForCluster(req.ContextName)
+	if s.readOnly(req.ContextName) {
+		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, "starting a volume browser")
+	}
+	resolved := s.cfg.ResolveForCluster(s.appService.stateKey(req.ContextName))
 
 	innerReq := volumebrowser.SpawnRequest{
 		ContextName: req.ContextName,
@@ -203,6 +206,11 @@ func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 	}, nil
 }
 
+// readOnly is AppService.ReadOnly over the service's config.
+func (s *VolumeBrowserService) readOnly(contextName string) bool {
+	return s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).ReadOnly
+}
+
 func (s *VolumeBrowserService) Stop(id string) error {
 	return s.manager.Stop(s.ctx, id)
 }
@@ -210,6 +218,9 @@ func (s *VolumeBrowserService) Stop(id string) error {
 // Replace stops the pod referenced by id (if any) and spawns a new one.
 // Used when the user changes overrides for an already-attached browser pod.
 func (s *VolumeBrowserService) Replace(id string, req SpawnRequestDTO) (SpawnResult, error) {
+	if s.readOnly(req.ContextName) {
+		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, "starting a volume browser")
+	}
 	if err := s.manager.Stop(s.ctx, id); err != nil {
 		return SpawnResult{}, fmt.Errorf("stopping existing pod: %w", err)
 	}
@@ -261,7 +272,12 @@ func (s *VolumeBrowserService) OnClusterConnected(contextName string) {
 		if err != nil {
 			return
 		}
-		if len(dtos) > 0 && s.emitEvent != nil {
+		if len(dtos) == 0 {
+			return
+		}
+		if s.appService != nil {
+			s.appService.emitContext(contextName, "volumebrowser:orphans:", "", dtos)
+		} else if s.emitEvent != nil {
 			s.emitEvent(fmt.Sprintf("volumebrowser:orphans:%s", contextName), dtos)
 		}
 	}()
@@ -291,12 +307,16 @@ func (s *VolumeBrowserService) TriggerOrphanScan(contextName string) ([]OrphanPo
 // orphan list. For "auto" mode dtos is empty and cleanupApplied is true. For
 // "ignore" mode the scan is skipped entirely and dtos is empty.
 func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO, bool, error) {
-	mode := s.cfg.ResolveForCluster(contextName).VolumeBrowser.OrphanCleanupOnStartup
+	mode := s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).VolumeBrowser.OrphanCleanupOnStartup
 	if mode == "" {
 		mode = "prompt"
 	}
 	if mode == "ignore" {
 		return nil, false, nil
+	}
+	if mode == "auto" && s.readOnly(contextName) {
+		// Never deleted on its own on a read-only cluster: listed instead.
+		mode = "prompt"
 	}
 
 	orphans, err := s.manager.ScanOrphans(s.ctx, contextName)

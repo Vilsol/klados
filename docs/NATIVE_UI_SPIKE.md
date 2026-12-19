@@ -1585,3 +1585,17 @@ What would change the answer:
   maximised, plus an hour in vim, htop and a long log.
 - **IME.**
 - **Accessibility**, as for the editor.
+
+### Owner's run on the real machine (2026-12-15, 4K Wayland, NVIDIA)
+
+The owner ran the terminal demo and the plugin UI demo by hand; no `TERMTEST`
+numbers were taken.
+
+- **Terminal and log view:** "looks good and smooth".
+- **One lag, minor:** selecting text in the log view and dragging rapidly up and
+  down lags slightly. Not investigated. A first place to look is the selection
+  redraw: a cached canvas still resends its text every frame (see the go-gui
+  gaps above), and a drag changes the selection on every pointer event.
+- **Plugin UI templates on go-gui** (`spikes/pluginui`): "look great and
+  smooth". The Svelte rendering of the same templates looks like today's app.
+- **Still untested:** IME, accessibility.

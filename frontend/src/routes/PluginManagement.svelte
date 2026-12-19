@@ -17,6 +17,7 @@
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {ConfirmDialog} from "@klados/ui";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
+  import {serverMessage} from "$lib/utils/errors";
 
   const OCI_PREFIX_RE = /^oci:\/\//;
 
@@ -96,7 +97,7 @@
     try {
       await fn();
     } catch (err) {
-      notificationStore.error(`Action failed for "${name}"`, err instanceof Error ? err.message : String(err));
+      notificationStore.error(`Action failed for "${name}"`, serverMessage(err));
     } finally {
       loadingActions[name] = false;
     }
@@ -198,7 +199,7 @@
       await InstallPlugin(path);
       notificationStore.success("Plugin installed", path.split("/").pop() ?? path);
     } catch (err) {
-      notificationStore.error("Install failed", err instanceof Error ? err.message : String(err));
+      notificationStore.error("Install failed", serverMessage(err));
     } finally {
       installing = false;
     }
@@ -216,7 +217,7 @@
       await InstallPluginArchive(data, file.name);
       notificationStore.success("Plugin installed", file.name);
     } catch (err) {
-      notificationStore.error("Install failed", err instanceof Error ? err.message : String(err));
+      notificationStore.error("Install failed", serverMessage(err));
     } finally {
       installing = false;
       input.value = "";

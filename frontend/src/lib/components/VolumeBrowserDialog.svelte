@@ -3,9 +3,11 @@
   import VolumeBrowserSettings from "../../routes/settings/VolumeBrowserSettings.svelte";
   import type {VolumeBrowserConfig} from "$lib/stores/preferences.svelte";
   import type {SpawnOverridesDTO} from "$api/github.com/Vilsol/klados/internal/services/models.js";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
 
   interface Props {
     open: boolean;
+    context: string;
     namespace: string;
     pvcName: string;
     initial: VolumeBrowserConfig;
@@ -13,7 +15,7 @@
     oncancel: () => void;
   }
 
-  let {open = $bindable(), namespace, pvcName, initial, onsubmit, oncancel}: Props = $props();
+  let {open = $bindable(), context, namespace, pvcName, initial, onsubmit, oncancel}: Props = $props();
 
   let value = $state<VolumeBrowserConfig>({} as VolumeBrowserConfig);
 
@@ -61,7 +63,7 @@
     <Dialog.Content
       class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-bg text-fg border border-border rounded-lg shadow-xl p-6 w-[560px] max-w-[92vw] max-h-[80vh] flex flex-col"
     >
-      <Dialog.Title class="text-base font-semibold mb-1">Browse Volume</Dialog.Title>
+      <Dialog.Title class="text-base font-semibold mb-1" data-dialog-context={context}>Browse Volume in {clusterStore.label(context)}</Dialog.Title>
       <Dialog.Description class="text-xs text-muted mb-4">
         {namespace}/{pvcName}
       </Dialog.Description>

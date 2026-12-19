@@ -3,8 +3,11 @@ package portforward
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -414,4 +417,106 @@ func TestConfigRoundTrip(t *testing.T) {
 	saved := NewManager(&fakeProvider{}, cfg2, nil, context.Background()).ListSavedForwards("ctx1")
 	testza.AssertLen(t, saved, 1)
 	testza.AssertEqual(t, 9090, saved[0].LocalPort)
+}
+
+// keyedProvider is a provider that, like cluster.Manager, knows the context
+// kprod, named prod. With held, prod's stored state is still keyed by the
+// name (a held name, see docs/KUBECONFIG_IDENTITY.md).
+type keyedProvider struct {
+	fakeProvider
+	held bool
+}
+
+func (p *keyedProvider) StateKey(ref string) string {
+	if ref == "kprod" && p.held {
+		return "prod"
+	}
+	return ref
+}
+
+func (p *keyedProvider) ContextOfStateKey(key string) (cluster.ContextID, bool) {
+	if key == "kprod" || key == "prod" && p.held {
+		return "kprod", true
+	}
+	return "", false
+}
+
+func (*keyedProvider) WriteState(write func() error) error { return write() }
+
+// The package keys forwards by context id; saved forwards live under the
+// context's state key, the id unless its name is held, and a forward is found
+// by its id under either.
+func TestSavedForwards_StoredByContextID(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		cfg := config.DefaultConfig()
+		m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}, held: held}, cfg, nil, context.Background())
+		testza.AssertNoError(t, m.SaveForward("kprod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", LocalPort: 9090, RemotePort: 80, Enabled: true}))
+
+		want := map[bool]string{false: "kprod", true: "prod"}[held]
+		cfg.Read(func(c *config.Config) {
+			testza.AssertEqual(t, []string{want}, slices.Collect(maps.Keys(c.PortForwards)))
+		})
+		testza.AssertLen(t, m.ListSavedForwards("kprod"), 1)
+		testza.AssertEqual(t, "kprod", m.ListForwards("kprod")[0].ContextName)
+		testza.AssertNoError(t, m.SetForwardEnabled("kprod", "f1", false))
+		testza.AssertFalse(t, m.ListSavedForwards("kprod")[0].Enabled)
+		testza.AssertNoError(t, m.SetForwardEnabled("kprod", "f1", true))
+		testza.AssertNoError(t, m.StopForward("f1"), "found by id, under its context's id")
+		testza.AssertFalse(t, m.ListSavedForwards("kprod")[0].Enabled)
+		testza.AssertNoError(t, m.RemoveSavedForward("kprod", "f1"))
+		cfg.Read(func(c *config.Config) { testza.AssertLen(t, c.PortForwards, 0) })
+	}
+}
+
+// Topics go out under the context id only, a held name's context too.
+func TestPublish_TopicsUnderID(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]any{}
+	emit := func(topic string, payload any) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[topic] = payload
+	}
+	m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}, held: true}, config.DefaultConfig(), emit, context.Background())
+	testza.AssertNoError(t, m.SaveForward("kprod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", RemotePort: 80, Enabled: true}))
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, topic := range []string{"portforward:kprod:f1", "portforward:kprod:updated"} {
+		testza.AssertTrue(t, got[topic] != nil, topic)
+	}
+	for _, topic := range []string{"portforward:prod:f1", "portforward:prod:updated"} {
+		testza.AssertNil(t, got[topic], topic)
+	}
+	testza.AssertEqual(t, "kprod", got["portforward:kprod:f1"].(ForwardSpec).ContextName)
+}
+
+// Stopping a held name's saved forward by its forward id publishes the
+// change under the context's id, where the frontend listens.
+func TestStopForward_HeldNamePublishesUnderID(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]any{}
+	emit := func(topic string, payload any) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[topic] = payload
+	}
+	m := NewManager(&keyedProvider{fakeProvider: fakeProvider{err: errors.New("offline")}, held: true}, config.DefaultConfig(), emit, context.Background())
+	testza.AssertNoError(t, m.SaveForward("kprod", config.SavedPortForward{ID: "f1", Namespace: "default", TargetKind: "pod", TargetName: "p", RemotePort: 80, Enabled: true}))
+	mu.Lock()
+	clear(got)
+	mu.Unlock()
+
+	testza.AssertNoError(t, m.StopForward("f1"))
+
+	mu.Lock()
+	defer mu.Unlock()
+	spec, ok := got["portforward:kprod:f1"].(ForwardSpec)
+	testza.AssertTrue(t, ok, "the stop is published under the id: %v", got)
+	testza.AssertFalse(t, spec.Enabled)
+	testza.AssertEqual(t, "kprod", spec.ContextName)
+	testza.AssertTrue(t, got["portforward:kprod:updated"] != nil)
+	for _, topic := range []string{"portforward:prod:f1", "portforward:prod:updated"} {
+		testza.AssertNil(t, got[topic], topic)
+	}
 }

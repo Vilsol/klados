@@ -9,6 +9,8 @@
     GetClusterPrefs,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import {SavedFilter as BindingSavedFilter} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+  import {notificationStore} from "$lib/stores/notification.svelte";
+  import {serverMessage} from "$lib/utils/errors";
 
   function toBindingFilters(filters: SavedFilter[]): BindingSavedFilter[] {
     return filters.map((f) => new BindingSavedFilter(f));
@@ -78,10 +80,15 @@
       existing.push(newFilter);
     }
 
-    if (saveScope === "cluster") {
-      await SetClusterSavedFilters(contextName, gvr, toBindingFilters(existing));
-    } else {
-      await SetSavedFilters(gvr, toBindingFilters(existing));
+    try {
+      if (saveScope === "cluster") {
+        await SetClusterSavedFilters(contextName, gvr, toBindingFilters(existing));
+      } else {
+        await SetSavedFilters(gvr, toBindingFilters(existing));
+      }
+    } catch (e) {
+      notificationStore.error("Failed to save the filter", serverMessage(e));
+      return;
     }
 
     showSaveForm = false;
@@ -97,11 +104,15 @@
       await SetSavedFilters(gvr, globalUpdated);
     }
 
-    const clusterPrefs = await GetClusterPrefs(contextName);
-    const clusterFilters = (clusterPrefs as {savedFilters?: Record<string, {name?: string}[]>})?.savedFilters?.[gvr] ?? [];
-    const clusterUpdated = clusterFilters.filter((f: {name?: string}) => f.name !== name);
-    if (clusterUpdated.length !== clusterFilters.length) {
-      await SetClusterSavedFilters(contextName, gvr, toBindingFilters(clusterUpdated.filter((f): f is SavedFilter => typeof f.name === "string")));
+    try {
+      const clusterPrefs = await GetClusterPrefs(contextName);
+      const clusterFilters = (clusterPrefs as {savedFilters?: Record<string, {name?: string}[]>})?.savedFilters?.[gvr] ?? [];
+      const clusterUpdated = clusterFilters.filter((f: {name?: string}) => f.name !== name);
+      if (clusterUpdated.length !== clusterFilters.length) {
+        await SetClusterSavedFilters(contextName, gvr, toBindingFilters(clusterUpdated.filter((f): f is SavedFilter => typeof f.name === "string")));
+      }
+    } catch (e) {
+      notificationStore.error("Failed to delete the filter", serverMessage(e));
     }
   }
 

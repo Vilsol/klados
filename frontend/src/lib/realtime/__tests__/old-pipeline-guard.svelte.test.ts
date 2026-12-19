@@ -6,6 +6,7 @@
 
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import type {Transport} from "@connectrpc/connect";
+import type {Component} from "svelte";
 import {Events} from "@wailsio/runtime";
 import {beforeAll, describe, expect, it, vi} from "vitest";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
@@ -66,9 +67,15 @@ const {descriptorRegistry} = await import("$lib/registry/index");
 const {setRegistryLoaded} = await import("$lib/registry/loaded.svelte");
 const {routes} = await import("../../../routes/routes");
 const {routePatterns} = await import("$lib/paths");
-const ListRoute = routes[routePatterns.list];
-const DetailRoute = routes[routePatterns.detail];
-const EventsRoute = routes[routePatterns.events];
+// A context page's route is wrapped (svelte-spa-router wrap()): render what the router renders.
+async function routePage(route: unknown) {
+  const w = route as {component: () => Promise<Component<Record<string, unknown>>>; props: Record<string, unknown>};
+  const Page = await w.component();
+  return (params: Record<string, string>) => render(Page, {props: {...w.props, params}});
+}
+const renderList = await routePage(routes[routePatterns.list]);
+const renderDetail = await routePage(routes[routePatterns.detail]);
+const renderEvents = await routePage(routes[routePatterns.events]);
 const {default: BottomPanel} = await import("$lib/components/BottomPanel.svelte");
 
 for (const [gvr, kind, resource, group] of [
@@ -135,7 +142,7 @@ describe("no consumer reaches the old pipeline", () => {
 
   it("list page and its drawer", async () => {
     const before = session.of("openView").length;
-    const {container, unmount} = render(ListRoute, {params: {ctx: "kind", gvr: "core.v1.pods"}});
+    const {container, unmount} = renderList({ctx: "kind", gvr: "core.v1.pods"});
     await session.waitFor("openView", before + 1);
     const open = session.of("openView").at(-1);
     expect(open?.query?.gvr).toBe("core.v1.pods");
@@ -156,7 +163,7 @@ describe("no consumer reaches the old pipeline", () => {
   it("detail page with its events and related tabs", async () => {
     const watches = session.of("watchObject").length;
     const views = session.of("openView").length;
-    const {unmount} = render(DetailRoute, {params: {ctx: "kind", gvr: "apps.v1.deployments", ns: "default", name: "web"}});
+    const {unmount} = renderDetail({ctx: "kind", gvr: "apps.v1.deployments", ns: "default", name: "web"});
     await session.waitFor("watchObject", watches + 1);
     const id = session.of("watchObject").at(-1)?.watchId ?? 0;
     sendObject(session, id, {object: {apiVersion: "apps/v1", kind: "Deployment", metadata: {uid: "d1", name: "web", namespace: "default"}}});
@@ -173,7 +180,7 @@ describe("no consumer reaches the old pipeline", () => {
 
   it("event stream page", async () => {
     const views = session.of("openView").length;
-    const {unmount} = render(EventsRoute, {params: {ctx: "kind"}});
+    const {unmount} = renderEvents({ctx: "kind"});
     await session.waitFor("openView", views + 1);
     expect(session.of("openView").at(-1)?.query?.gvr).toBe("core.v1.events");
     unmount();
@@ -201,7 +208,7 @@ describe("no consumer reaches the old pipeline", () => {
       minHostVersion: "",
       permissions: {resources: [{group: "", version: "v1", resource: "pods", verbs: ["watch"]}]},
     } as unknown as PluginManifest;
-    const ctx = createPluginContext(manifest, {clusterName: "kind", clusterVersion: "", namespace: "", listResources: vi.fn(), getResource: vi.fn()});
+    const ctx = createPluginContext(manifest, {contextId: "kind", clusterVersion: "", namespace: "", listResources: vi.fn(), getResource: vi.fn()});
     const streams = session.of("watchObjects").length;
     const stop = ctx.k8s?.watch("core.v1.pods", "default", vi.fn());
     await session.waitFor("watchObjects", streams + 1);

@@ -36,6 +36,30 @@ describe("Sidebar", () => {
     clusterStore.connectionStatus = {};
   });
 
+  // Discovery asked for the cluster viewed before must not land on the one
+  // viewed now (mutant N17).
+  it("drops a late discovery answer for the cluster viewed before", async () => {
+    const {clusterStore} = await import("$lib/stores/cluster.svelte");
+    const {ListAPIResources} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
+    let answerA: (r: unknown) => void = () => {};
+    vi.mocked(ListAPIResources).mockImplementation((ctx: string) =>
+      ctx === "ka" ? new Promise((resolve) => (answerA = resolve)) : Promise.resolve([]),
+    );
+    const applied = vi.spyOn(clusterStore, "setDiscoveryResources");
+    clusterStore.activeContext = "ka";
+    const {unmount} = render(Sidebar);
+    await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("ka"));
+    clusterStore.activeContext = "kb";
+    await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("kb"));
+    answerA([{gvr: "a.example.com.v1.widgets", kind: "Widget"}]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(applied).not.toHaveBeenCalled();
+    unmount();
+    applied.mockRestore();
+    vi.mocked(ListAPIResources).mockResolvedValue([]);
+    clusterStore.activeContext = null;
+  });
+
   it("renders resource groups", () => {
     render(Sidebar);
 

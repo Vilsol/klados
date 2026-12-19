@@ -1,6 +1,7 @@
 import {Events} from "@wailsio/runtime";
 import {ListForwards} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import {getLogger} from "$lib/logger";
 import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
@@ -9,7 +10,7 @@ export type {ForwardSpec} from "$lib/utils/portforward";
 const log = getLogger("portforward-store");
 
 class PortForwardStore {
-  // Live state of every enabled forward, keyed by context name.
+  // Live state of every enabled forward, keyed by context id.
   byContext = $state<Record<string, ForwardSpec[]>>({});
 
   private subscriptions = new Map<string, () => void>();
@@ -92,7 +93,7 @@ class PortForwardStore {
       for (const f of list) {
         if (isTerminal(f.status) && before.get(f.id) !== f.status) {
           const what = f.status === "target-gone" ? "its target is gone" : "it failed";
-          notificationStore.error(`Port forward ${targetLabel(f)} stopped: ${what}`, f.error);
+          notificationStore.error(`Port forward ${targetLabel(f)} on ${clusterStore.label(ctxName)} stopped: ${what}`, f.error);
         }
       }
     }

@@ -21,6 +21,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     canMutate: () => true,
+    label: () => "kind",
     setActiveContext: vi.fn(),
     getSelectedNamespaces: () => ["default"],
     resolveOwnerGVR: () => undefined,

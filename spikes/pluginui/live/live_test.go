@@ -8,13 +8,13 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/logging"
-	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/spikes/pluginui/tmpl"
 )
 
@@ -188,7 +188,16 @@ func TestRenewHonoursReadOnly(t *testing.T) {
 	a, _ := renewAction(v)
 	testza.AssertEqual(t, tmpl.ReadOnlyReason, a.DisabledReason)
 	testza.AssertTrue(t, errors.Is(tab.Run(a), ErrDisabled))
-	testza.AssertTrue(t, errors.Is(tab.Force(a), services.ErrReadOnly), "the server refuses a forced command")
+	// A forced command runs, and the host refuses its write: commands have
+	// no result channel, so the plugin records the refusal in its storage.
+	testza.AssertNoError(t, tab.Force(a))
+	var result string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if result, _ = eng.Deps.Plugin.GetPluginStorageKey(tab.T.Plugin, "renew:result"); strings.Contains(result, "read-only") {
+			break
+		}
+	}
+	testza.AssertContains(t, result, "read-only", "the server refuses a forced command's write")
 	time.Sleep(time.Second)
 	obj, _ := eng.CRD.Get(Certificates.Resource, "shop", "shop-tls")
 	testza.AssertFalse(t, hasIssuing(obj))

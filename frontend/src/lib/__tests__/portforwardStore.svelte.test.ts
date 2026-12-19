@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {Events} from "@wailsio/runtime";
+import {Code, ConnectError} from "@connectrpc/connect";
 import type {ForwardSpec} from "$lib/utils/portforward";
 
 const {mockListForwards, notifyError} = vi.hoisted(() => ({
@@ -13,6 +14,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/portforwardservice.js",
 
 vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {error: notifyError, push: vi.fn()},
+}));
+
+vi.mock("$lib/stores/cluster.svelte", () => ({
+  clusterStore: {label: (id: string) => (id === "ctx" ? "prod · a.yaml" : "Unlisted cluster")},
 }));
 
 import {portForwardStore} from "$lib/stores/portforward.svelte";
@@ -65,7 +70,7 @@ describe("portForwardStore", () => {
     handler?.({data: [gone]});
 
     expect(notifyError).toHaveBeenCalledTimes(1);
-    expect(notifyError.mock.calls[0][0]).toContain("pods/api-7f9c-x2");
+    expect(notifyError.mock.calls[0][0]).toBe("Port forward pods/api-7f9c-x2 on prod · a.yaml stopped: its target is gone");
     expect(notifyError.mock.calls[0][1]).toBe("pod api-7f9c-x2 no longer exists");
     release();
   });
@@ -86,6 +91,20 @@ describe("portForwardStore", () => {
     expect(notifyError).not.toHaveBeenCalled();
     release();
     expect(portForwardStore.byContext.ctx).toBeUndefined();
+  });
+
+  it("keeps an empty list when the context is no longer loaded", async () => {
+    mockListForwards.mockRejectedValue(new ConnectError('context "kgone" is not loaded', Code.NotFound));
+    const release = await portForwardStore.subscribe("kgone");
+    expect(portForwardStore.byContext.kgone).toBeUndefined();
+
+    handler?.({});
+    await portForwardStore.reload("kgone");
+
+    expect(mockListForwards).toHaveBeenCalledTimes(3);
+    expect(portForwardStore.byContext.kgone).toBeUndefined();
+    expect(notifyError).not.toHaveBeenCalled();
+    release();
   });
 
   it("re-lists when the event carries no snapshot", async () => {

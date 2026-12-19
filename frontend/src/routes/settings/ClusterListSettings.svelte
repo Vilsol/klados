@@ -11,13 +11,13 @@
     <p class="text-sm text-muted-foreground">No clusters found. Add kubeconfig paths to discover clusters.</p>
   {:else}
     <div class="border border-border rounded overflow-hidden divide-y divide-border">
-      {#each clusterStore.contexts as ctx}
+      {#each clusterStore.contexts as ctx (ctx.id)}
         <button
           type="button"
           class="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface-hover transition-colors"
-          onclick={() => push(paths.clusterSettings(ctx.name))}
+          onclick={() => push(paths.clusterSettings(ctx.id))}
         >
-          <span class="text-sm text-fg">{ctx.name}</span>
+          <span class="text-sm text-fg">{ctx.displayName || ctx.name}</span>
           <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
           </svg>

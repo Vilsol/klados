@@ -3,8 +3,8 @@
 
 import { plugin, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
 
-export function InvokeCommand(pluginName, commandID) {
-    return plugin.invokeCommand({ pluginName, commandId: commandID }).then(() => undefined);
+export function InvokeCommand(context, pluginName, commandID) {
+    return plugin.invokeCommand({ context, pluginName, commandId: commandID }).then(() => undefined);
 }
 
 export function ReloadPlugin(name) {

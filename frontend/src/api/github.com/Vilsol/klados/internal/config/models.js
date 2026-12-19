@@ -266,6 +266,14 @@ export class Config {
         }
         if (/** @type {any} */(false)) {
             /**
+             * Context names whose state stays keyed by the name (a listed kubeconfig that comes before the name's first definer does not load). Such a name's state applies to the first listed context of that name.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["heldContextNames"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * @member
              * @type {string | undefined}
              */

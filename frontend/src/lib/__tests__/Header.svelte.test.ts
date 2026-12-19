@@ -1,7 +1,11 @@
 import {describe, it, expect, beforeEach, vi} from "vitest";
-import {render, screen} from "@testing-library/svelte";
+import {render, screen, waitFor} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
-import {clusterStore} from "$lib/stores/cluster.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {Events} from "@wailsio/runtime";
+import {Code, ConnectError} from "@connectrpc/connect";
+import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+import {preferencesStore} from "$lib/stores/preferences.svelte";
 
 // Mock the bindings used transitively
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice", () => ({
@@ -30,12 +34,30 @@ describe("Header", () => {
     expect(screen.getByText("No cluster selected")).toBeTruthy();
   });
 
-  it("shows cluster name when active", () => {
-    clusterStore.activeContext = "my-cluster";
-    clusterStore.connectionStatus["my-cluster"] = "connected";
+  it("shows the active cluster's display name, not its id", () => {
+    clusterStore.contexts = [
+      {id: "kmy", name: "my-cluster", displayName: "my-cluster · work.yaml"},
+      {id: "kother", name: "my-cluster", displayName: "my-cluster · home.yaml"},
+    ] as unknown as KubeContext[];
+    clusterStore.activeContext = "kmy";
+    clusterStore.connectionStatus.kmy = "connected";
 
     render(Header);
-    expect(screen.getByText("my-cluster")).toBeTruthy();
+    expect(screen.getByText("my-cluster · work.yaml")).toBeTruthy();
+    expect(screen.queryByText("kmy")).toBeNull();
+    clusterStore.contexts = [];
+  });
+
+  // Writes stay off while the viewed cluster's settings are unknown; the
+  // header says why instead of leaving the actions silently disabled.
+  it("says why changes are off while the cluster's settings did not load", () => {
+    clusterStore.activeContext = "kc";
+    preferencesStore.forContext = null;
+    preferencesStore.loadError = "connection reset";
+    render(Header);
+    const note = screen.getByText("Settings not loaded: changes are off");
+    expect(note.closest("[data-prefs-unloaded]")?.getAttribute("title")).toContain("connection reset");
+    preferencesStore.loadError = null;
   });
 
   it("shows namespace combobox when connected with namespaces", () => {
@@ -45,5 +67,39 @@ describe("Header", () => {
 
     render(Header);
     expect(screen.getByText("default")).toBeTruthy();
+  });
+
+  it("clears the drains badge when the context is no longer loaded", async () => {
+    const handlers = new Map<string, () => void>();
+    vi.mocked(Events.On).mockImplementation(((name: string, cb: () => void) => {
+      handlers.set(name, cb);
+      return vi.fn();
+    }) as unknown as typeof Events.On);
+    vi.mocked(ListActive).mockResolvedValueOnce(["node-a"]);
+    clusterStore.activeContext = "kgone";
+
+    render(Header);
+    expect(await screen.findByText(/Draining 1 node/)).toBeTruthy();
+
+    vi.mocked(ListActive).mockRejectedValueOnce(new ConnectError('context "kgone" is not loaded', Code.NotFound));
+    handlers.get("drain:kgone:updated")?.();
+
+    await waitFor(() => expect(screen.queryByText(/Draining/)).toBeNull());
+    expect(ListActive).toHaveBeenLastCalledWith("kgone");
+    vi.mocked(Events.On).mockReturnValue(vi.fn());
+  });
+
+  it("does not show the drains of the cluster viewed before", async () => {
+    let answerA: (nodes: string[]) => void = () => {};
+    vi.mocked(ListActive).mockImplementationOnce(() => new Promise((r) => (answerA = r)) as never);
+    vi.mocked(ListActive).mockResolvedValueOnce([]);
+    clusterStore.activeContext = "ka";
+    render(Header);
+    await waitFor(() => expect(ListActive).toHaveBeenCalledWith("ka"));
+    clusterStore.activeContext = "kb";
+    await waitFor(() => expect(ListActive).toHaveBeenCalledWith("kb"));
+    answerA(["node-of-a"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Draining/)).toBeNull();
   });
 });

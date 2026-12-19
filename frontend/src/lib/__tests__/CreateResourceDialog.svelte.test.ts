@@ -21,6 +21,13 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 }));
 
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+
+const listed = [
+  {id: "test-ctx", name: "prod", displayName: "prod · a.yaml"},
+  {id: "twin-ctx", name: "prod", displayName: "prod · b.yaml"},
+] as unknown as KubeContext[];
+clusterStore.contexts = listed;
 
 describe("CreateResourceDialog", () => {
   beforeEach(() => {
@@ -62,5 +69,18 @@ describe("CreateResourceDialog", () => {
     await waitFor(() => {
       expect(screen.getByText("Template")).toBeTruthy();
     });
+  });
+
+  it("names the cluster it creates in, and refuses once that cluster left the list", async () => {
+    render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+    await tick();
+    expect(screen.getByRole("heading", {name: /^Create Resource in prod · a\.yaml/})).toBeTruthy();
+    const create = () => screen.getAllByRole("button").find((b) => b.textContent?.trim() === "Create") as HTMLButtonElement;
+    expect(create().disabled).toBe(false);
+    clusterStore.contexts = listed.filter((c) => c.id !== "test-ctx");
+    await tick();
+    expect(screen.getByText("This cluster is no longer listed")).toBeTruthy();
+    expect(create().disabled).toBe(true);
+    clusterStore.contexts = listed;
   });
 });

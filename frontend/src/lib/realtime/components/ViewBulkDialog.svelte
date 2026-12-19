@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import {untrack} from "svelte";
   import {Dialog} from "bits-ui";
   import {KeyValuePairEditor} from "@klados/ui";
@@ -132,7 +133,7 @@
       class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-surface border border-border rounded-lg shadow-xl p-6 w-[560px] max-w-[90vw] max-h-[80vh] flex flex-col"
       data-bulk-dialog={op}
     >
-      <Dialog.Title class="text-base font-semibold mb-1">{titles[op]}</Dialog.Title>
+      <Dialog.Title class="text-base font-semibold mb-1" data-dialog-context={contextName}>{titles[op]} in {clusterStore.label(contextName)}</Dialog.Title>
       <Dialog.Description class="text-sm text-muted mb-4" data-bulk-count>
         {#if freezeError}
           <span class="text-destructive">{freezeError}</span>
@@ -178,7 +179,7 @@
 
         {#if typedDelete && !finished}
           <p class="text-sm text-destructive font-medium" data-bulk-delete-warning>
-            {bulkDeleteConsequence(gvr, keys?.length ?? 0, contextName)}
+            {bulkDeleteConsequence(gvr, keys?.length ?? 0, clusterStore.label(contextName))}
           </p>
           <TypedConfirm expected={String(keys?.length)} bind:value={typedCount} disabled={running} />
         {/if}

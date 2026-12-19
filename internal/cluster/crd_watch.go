@@ -17,7 +17,7 @@ var crdRediscoverDebounce = 2 * time.Second
 
 // watchCRDs keeps resource discovery current while a connection stays healthy:
 // without it, CRDs installed at runtime only appear after a reconnect.
-func (m *Manager) watchCRDs(ctx context.Context, contextName string, conn *Connection) {
+func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 	crdGVR := schema.GroupVersionResource{
 		Group:    "apiextensions.k8s.io",
 		Version:  "v1",
@@ -34,7 +34,7 @@ func (m *Manager) watchCRDs(ctx context.Context, contextName string, conn *Conne
 		list, err := conn.Dynamic.Resource(crdGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			if k8serrors.IsForbidden(err) {
-				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", contextName)
+				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
 				return
 			}
 			select {
@@ -51,7 +51,7 @@ func (m *Manager) watchCRDs(ctx context.Context, contextName string, conn *Conne
 		})
 		if err != nil {
 			if k8serrors.IsForbidden(err) {
-				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", contextName)
+				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
 				return
 			}
 			select {
@@ -70,7 +70,7 @@ func (m *Manager) watchCRDs(ctx context.Context, contextName string, conn *Conne
 				debounce.Stop()
 			}
 			debounce = time.AfterFunc(crdRediscoverDebounce, func() {
-				m.emitDiscovery(ctx, contextName)
+				m.emitDiscovery(ctx, conn.ID)
 			})
 		}
 		wi.Stop()

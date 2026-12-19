@@ -25,9 +25,10 @@ func TestConnectSetsSharedRateLimits(t *testing.T) {
 	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
-	testza.AssertNoError(t, m.Connect(context.Background(), "test-context"))
+	id := string(onlyID(t, m, "test-context"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
 	defer func() { _ = m.DisconnectAll() }()
-	conn, err := m.GetConnection("test-context")
+	conn, err := m.GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, float32(DefaultQPS), conn.Config.QPS)
 	testza.AssertEqual(t, DefaultBurst, conn.Config.Burst)
@@ -86,7 +87,7 @@ func TestRealtimeInfoDiscovered(t *testing.T) {
 	m := NewManager(func(string, any) {}, nil, noopLogger())
 	disc := &preferredDiscovery{
 		FakeDiscovery: &discoveryfake.FakeDiscovery{Fake: &k8stesting.Fake{}},
-		lists: []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}}}},
+		lists:         []*metav1.APIResourceList{{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true}}}},
 		err: &discovery.ErrGroupDiscoveryFailed{Groups: map[schema.GroupVersion]error{
 			{Group: "metrics.k8s.io", Version: "v1beta1"}: errors.New("service unavailable"),
 		}},

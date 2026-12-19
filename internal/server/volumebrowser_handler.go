@@ -13,17 +13,32 @@ import (
 )
 
 type VolumeBrowserHandler struct {
-	svc *services.VolumeBrowserService
+	svc      *services.VolumeBrowserService
+	contexts contextIDs
 }
 
-func NewVolumeBrowserHandler(svc *services.VolumeBrowserService) *VolumeBrowserHandler {
-	return &VolumeBrowserHandler{svc: svc}
+func NewVolumeBrowserHandler(svc *services.VolumeBrowserService, contexts contextIDs) *VolumeBrowserHandler {
+	return &VolumeBrowserHandler{svc: svc, contexts: contexts}
 }
 
 func decodeSpawnRequest(data []byte) (services.SpawnRequestDTO, error) {
 	var req services.SpawnRequestDTO
 	err := json.Unmarshal(data, &req)
 	return req, err
+}
+
+// spawnRequest decodes a spawn request and resolves its context to the id.
+func (h *VolumeBrowserHandler) spawnRequest(data []byte) (services.SpawnRequestDTO, error) {
+	dto, err := decodeSpawnRequest(data)
+	if err != nil {
+		return dto, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	id, ok := h.contexts.resolve(dto.ContextName)
+	if !ok {
+		return dto, contextNotFound(dto.ContextName)
+	}
+	dto.ContextName = id
+	return dto, nil
 }
 
 // spawnError carries a CollisionError as a VolumeBrowserCollision detail so
@@ -40,13 +55,16 @@ func spawnError(err error) error {
 		}
 		return connect.NewError(connect.CodeAlreadyExists, collision.Error()).WithCause(err).WithDetail(detail)
 	}
+	if _, ok := errors.AsType[*services.ReadOnlyError](err); ok {
+		return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
+	}
 	return connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 }
 
 func (h *VolumeBrowserHandler) Spawn(ctx context.Context, req *kladosv1.VolumeBrowserSpawnRequest) (*kladosv1.JsonResponse, error) {
-	dto, err := decodeSpawnRequest(req.GetRequestJson())
+	dto, err := h.spawnRequest(req.GetRequestJson())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, err
 	}
 	result, err := h.svc.Spawn(dto)
 	if err != nil {
@@ -60,9 +78,9 @@ func (h *VolumeBrowserHandler) Stop(ctx context.Context, req *kladosv1.VolumeBro
 }
 
 func (h *VolumeBrowserHandler) Replace(ctx context.Context, req *kladosv1.VolumeBrowserReplaceRequest) (*kladosv1.JsonResponse, error) {
-	dto, err := decodeSpawnRequest(req.GetRequestJson())
+	dto, err := h.spawnRequest(req.GetRequestJson())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, err
 	}
 	result, err := h.svc.Replace(req.GetId(), dto)
 	if err != nil {

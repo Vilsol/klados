@@ -37,18 +37,19 @@ func TestHelmHandler_UnusableContextIsFailedPrecondition(t *testing.T) {
 	srv := bootstrapServer(t)
 	client := newRPCClients(connect.NewClient(connectinprocess.New(srv.connectServer())))
 	ctx := context.Background()
+	id := firstID(t, srv.deps.App.ClusterManager(), "split")
 
 	calls := map[string]func() error{
 		"rollback": func() error {
-			_, err := client.helm.Rollback(ctx, &kladosv1.HelmRollbackRequest{Context: "split", Namespace: "ns", ReleaseName: "rel", Revision: 1})
+			_, err := client.helm.Rollback(ctx, &kladosv1.HelmRollbackRequest{Context: id, Namespace: "ns", ReleaseName: "rel", Revision: 1})
 			return err
 		},
 		"values": func() error {
-			_, err := client.helm.GetValues(ctx, &kladosv1.HelmGetValuesRequest{Context: "split", Namespace: "ns", ReleaseName: "rel"})
+			_, err := client.helm.GetValues(ctx, &kladosv1.HelmGetValuesRequest{Context: id, Namespace: "ns", ReleaseName: "rel"})
 			return err
 		},
 		"history": func() error {
-			_, err := client.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: "split", Namespace: "ns", ReleaseName: "rel"})
+			_, err := client.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: id, Namespace: "ns", ReleaseName: "rel"})
 			return err
 		},
 	}

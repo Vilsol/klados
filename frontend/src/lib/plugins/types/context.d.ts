@@ -10,7 +10,18 @@
  */
 export interface PluginContext {
   cluster: {
+    /**
+     * Context id: the stable key of the cluster; empty while the context is not listed
+     */
+    id: string;
+    /**
+     * Kubeconfig context name, for display; two contexts may share one
+     */
     name: string;
+    /**
+     * How klados names the cluster: the context name, with its kubeconfig file when another listed context has the same name; empty while the context is not listed
+     */
+    displayName: string;
     version: string;
   };
   namespace: string;
@@ -25,7 +36,7 @@ export interface PluginContext {
  * Only present if permissions.events: true
  */
 export interface EventsContext {
-  /** Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed), returns unsubscribe function */
+  /** Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function */
   subscribe: (eventName: string, callback: (payload: unknown) => void) => () => void;
   [k: string]: unknown;
 }

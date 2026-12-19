@@ -64,6 +64,15 @@ func setupClusterService(t *testing.T) (*ClusterService, *session.Session) {
 	return svc, sess
 }
 
+// idOf is the id of the only loaded context named name: config and session
+// state is stored under it.
+func idOf(t *testing.T, mgr *cluster.Manager, name string) string {
+	t.Helper()
+	id, match := mgr.ResolveName(name)
+	testza.AssertEqual(t, cluster.NameUnique, match, name)
+	return string(id)
+}
+
 func TestClusterService_ListContexts(t *testing.T) {
 	svc, _ := setupClusterService(t)
 
@@ -74,25 +83,27 @@ func TestClusterService_ListContexts(t *testing.T) {
 
 func TestClusterService_SwitchNamespace(t *testing.T) {
 	svc, sess := setupClusterService(t)
+	id := idOf(t, svc.manager(), "test-context")
 
-	testza.AssertNoError(t, svc.SwitchNamespace("test-context", "kube-system"))
+	testza.AssertNoError(t, svc.SwitchNamespace(id, "kube-system"))
 
-	testza.AssertEqual(t, "kube-system", sess.ActiveNamespaces["test-context"])
+	testza.AssertEqual(t, "kube-system", sess.ActiveNamespaces[id])
+	testza.AssertEqual(t, "kube-system", svc.GetActiveNamespace(id))
 }
 
 func TestClusterService_GetStatusDisconnected(t *testing.T) {
 	svc, _ := setupClusterService(t)
 
-	status := svc.GetStatus("test-context")
+	status := svc.GetStatus(idOf(t, svc.manager(), "test-context"))
 	testza.AssertEqual(t, cluster.StatusDisconnected, status)
 }
 
 func TestClusterService_DisconnectUpdatesSession(t *testing.T) {
 	svc, sess := setupClusterService(t)
 
-	sess.ConnectedClusters = []string{"test-context", "other"}
+	sess.ConnectedClusters = []string{idOf(t, svc.manager(), "test-context"), "other"}
 
-	testza.AssertNoError(t, svc.Disconnect("test-context"))
+	testza.AssertNoError(t, svc.Disconnect(idOf(t, svc.manager(), "test-context")))
 
 	testza.AssertEqual(t, []string{"other"}, sess.ConnectedClusters)
 }
@@ -205,18 +216,19 @@ func TestRemoveKubeconfigPath_PrunesClusterPrefs(t *testing.T) {
 	_, err := svc.AddKubeconfigPath(second)
 	testza.AssertNoError(t, err)
 
+	id := idOf(t, svc.manager(), "second-context")
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
 		if c.Clusters == nil {
 			c.Clusters = make(map[string]*config.ClusterPrefs)
 		}
-		c.Clusters["second-context"] = &config.ClusterPrefs{}
+		c.Clusters[id] = &config.ClusterPrefs{}
 	}))
 
 	_, err = svc.RemoveKubeconfigPath(second)
 	testza.AssertNoError(t, err)
 
 	cfg.Read(func(c *config.Config) {
-		_, exists := c.Clusters["second-context"]
+		_, exists := c.Clusters[id]
 		testza.AssertFalse(t, exists)
 	})
 }
@@ -298,8 +310,9 @@ func TestImportKubeconfigContent_ReplacesSupersededImport(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, countImportedPaths(cfg.KubeconfigPaths, importDir))
 
-	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "imported-ctx"))
-	conn, err := svc.manager().GetConnection("imported-ctx")
+	id := idOf(t, svc.manager(), "imported-ctx")
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), id))
+	conn, err := svc.manager().GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, conn.Config.BearerToken == "rotated", "the re-imported credentials are used")
 }
@@ -315,8 +328,9 @@ func TestImportKubeconfigContent_ReconnectsConnectedContext(t *testing.T) {
 	_, err := svc.ImportKubeconfigContent(v1)
 	testza.AssertNoError(t, err)
 
-	testza.AssertNoError(t, svc.manager().Connect(context.Background(), "imported-ctx"))
-	conn, err := svc.manager().GetConnection("imported-ctx")
+	id := idOf(t, svc.manager(), "imported-ctx")
+	testza.AssertNoError(t, svc.manager().Connect(context.Background(), id))
+	conn, err := svc.manager().GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://127.0.0.1:6443", conn.Config.Host)
 
@@ -324,7 +338,7 @@ func TestImportKubeconfigContent_ReconnectsConnectedContext(t *testing.T) {
 	_, err = svc.ImportKubeconfigContent(v2)
 	testza.AssertNoError(t, err)
 
-	conn2, err := svc.manager().GetConnection("imported-ctx")
+	conn2, err := svc.manager().GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, conn2 != conn, "the connection was rebuilt")
 	testza.AssertTrue(t, conn2.Config.BearerToken == "rotated", "the reconnect uses the re-imported credentials")
@@ -333,7 +347,7 @@ func TestImportKubeconfigContent_ReconnectsConnectedContext(t *testing.T) {
 func TestGetClusterInfo_Disconnected(t *testing.T) {
 	svc, _ := setupClusterServiceWithConfig(t)
 
-	info, err := svc.GetClusterInfo("test-context")
+	info, err := svc.GetClusterInfo(idOf(t, svc.manager(), "test-context"))
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "test-context", info.Context.Name)
 	testza.AssertEqual(t, "https://127.0.0.1:6443", info.ServerURL)
@@ -348,10 +362,10 @@ func TestGetClusterInfo_ConfiguredPrometheus(t *testing.T) {
 		if c.Metrics == nil {
 			c.Metrics = make(map[string]*config.MetricsConfig)
 		}
-		c.Metrics["test-context"] = &config.MetricsConfig{PrometheusURL: "http://prometheus.example.com"}
+		c.Metrics[idOf(t, svc.manager(), "test-context")] = &config.MetricsConfig{PrometheusURL: "http://prometheus.example.com"}
 	}))
 
-	info, err := svc.GetClusterInfo("test-context")
+	info, err := svc.GetClusterInfo(idOf(t, svc.manager(), "test-context"))
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "http://prometheus.example.com", info.PrometheusURL)
 	testza.AssertEqual(t, "configured", info.PrometheusSource)

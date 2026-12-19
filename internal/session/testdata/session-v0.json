@@ -1,0 +1,57 @@
+{
+  "connectedClusters": [
+    "arn:aws:eks:eu-west-1:123456789012:cluster/prod",
+    "team/dev",
+    "gone-context",
+    "shared"
+  ],
+  "lastActiveContext": "gone-context",
+  "activeNamespaces": {
+    "arn:aws:eks:eu-west-1:123456789012:cluster/prod": "payments",
+    "team/dev": "default",
+    "gone-context": "legacy-ns",
+    "生产-クラスター": "生产",
+    "in-cluster": "klados"
+  },
+  "openTabs": [
+    {
+      "clusterContext": "arn:aws:eks:eu-west-1:123456789012:cluster/prod",
+      "gvr": "core.v1.pods",
+      "namespace": "payments",
+      "name": "",
+      "scrollPosition": 120.5
+    },
+    {
+      "clusterContext": "gone-context",
+      "gvr": "apps.v1.deployments",
+      "namespace": "",
+      "name": ""
+    },
+    {
+      "clusterContext": "my cluster",
+      "gvr": "core.v1.pods",
+      "namespace": "default",
+      "name": "web-0",
+      "futureTabField": true
+    },
+    {
+      "clusterContext": "admin@kind-kind",
+      "gvr": "core.v1.services",
+      "namespace": "default",
+      "name": ""
+    }
+  ],
+  "activeTab": 2,
+  "sidebarCollapsed": true,
+  "terminalFontSize": 14,
+  "sidebarWidth": 260,
+  "window": {
+    "x": 10,
+    "y": 20,
+    "width": 1600,
+    "height": 900
+  },
+  "futureSessionField": {
+    "kept": true
+  }
+}

@@ -26,7 +26,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({DeleteResource: vi.fn()}));
 const access = vi.hoisted(() => ({mutate: true}));
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind"},
+  clusterStore: {canMutate: () => access.mutate, setNamespaces: vi.fn(), resolveOwnerGVR: () => undefined, activeContext: "kind", label: (id: string) => ({kfirst: "kind · home.yaml", kind: "kind · work.yaml"})[id] ?? "Unlisted cluster", contexts: [{id: "kfirst", name: "kind", displayName: "kind · home.yaml"}, {id: "kind", name: "kind", displayName: "kind · work.yaml"}]},
 }));
 
 beforeAll(() => {
@@ -295,6 +295,9 @@ describe("stronger delete confirmations", () => {
       throw new Error("no confirm button");
     }
     expect(confirm.disabled).toBe(true);
+    const dialogText = document.querySelector("[data-bulk-dialog=delete]")?.textContent ?? "";
+    expect(dialogText).toContain("in cluster kind · work.yaml");
+    expect(dialogText).toContain("Delete resources in kind · work.yaml");
     const typed = screen.getByLabelText("Type 12 to confirm");
     await fireEvent.input(typed, {target: {value: "11"}});
     expect(confirm.disabled).toBe(true);

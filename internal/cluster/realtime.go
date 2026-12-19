@@ -22,7 +22,8 @@ type VirtualResource struct {
 
 // RealtimeInfo is the realtime.ClusterInfo over the Manager's caches: the
 // discovery result of each context and the permissions fetched on activation.
-// It never calls the API server.
+// It never calls the API server. Its context arguments are context ids;
+// changes are delivered under the id.
 type RealtimeInfo struct {
 	m       *Manager
 	virtual map[string]VirtualResource
@@ -40,14 +41,14 @@ var _ realtime.ClusterInfo = (*RealtimeInfo)(nil)
 // it registers with the Manager.
 func (m *Manager) RealtimeInfo(virtual map[string]VirtualResource) *RealtimeInfo {
 	ri := &RealtimeInfo{m: m, virtual: virtual, subs: map[int]func(string){}, pending: map[string]bool{}}
-	m.OnInfoChange(ri.changed)
+	m.addHook(&m.onInfoChange, ri.changed)
 	return ri
 }
 
 func (ri *RealtimeInfo) resource(context, gvr string) (APIResource, bool) {
 	ri.m.mu.RLock()
 	defer ri.m.mu.RUnlock()
-	for _, r := range ri.m.discoveredResources[context] {
+	for _, r := range ri.m.discoveredResources[ContextID(context)] {
 		if r.GVR == gvr {
 			return r, true
 		}
@@ -85,9 +86,10 @@ func (ri *RealtimeInfo) Discovered(context, gvr string) bool {
 	}
 	ri.m.mu.RLock()
 	defer ri.m.mu.RUnlock()
-	failed, done := ri.m.discoveryFailed[context]
+	id := ContextID(context)
+	failed, done := ri.m.discoveryFailed[id]
 	if !done {
-		return !ri.m.knowsLocked(context)
+		return !ri.m.knowsIDLocked(id)
 	}
 	return !failed[groupVersionKey(gv.Group, gv.Version)]
 }
@@ -107,7 +109,7 @@ func (ri *RealtimeInfo) ListAccess(context, gvr string) realtime.ListAccess {
 		gvr = v.Backing
 	}
 	ri.m.mu.RLock()
-	conn := ri.m.connections[context]
+	conn := ri.m.connections[ContextID(context)]
 	var perms PermissionSet
 	var fetched bool
 	var defaultNS string
@@ -177,9 +179,9 @@ func (ri *RealtimeInfo) OnChange(fn func(context string)) func() {
 
 // changed is the Manager's hook. Subscribers run one at a time on a goroutine
 // of their own, so the Manager never waits for them.
-func (ri *RealtimeInfo) changed(context string) {
+func (ri *RealtimeInfo) changed(id ContextID) {
 	ri.mu.Lock()
-	ri.pending[context] = true
+	ri.pending[string(id)] = true
 	if ri.running {
 		ri.mu.Unlock()
 		return
@@ -220,7 +222,7 @@ type RealtimeConnector struct {
 
 	mu      sync.Mutex
 	apis    map[*Connection]map[realtime.SourceKey]*source.RESTAPI
-	changed map[string]chan struct{}
+	changed map[ContextID]chan struct{}
 }
 
 var _ source.Connector = (*RealtimeConnector)(nil)
@@ -228,10 +230,10 @@ var _ source.Connector = (*RealtimeConnector)(nil)
 // RealtimeConnector builds the Connector of the realtime engine's Sources.
 // Call it once; it registers with the Manager.
 func (m *Manager) RealtimeConnector() *RealtimeConnector {
-	c := &RealtimeConnector{m: m, apis: map[*Connection]map[realtime.SourceKey]*source.RESTAPI{}, changed: map[string]chan struct{}{}}
-	m.OnConnect(c.signal)
-	m.OnDisconnect(c.signal)
-	m.OnRecovery(c.signal)
+	c := &RealtimeConnector{m: m, apis: map[*Connection]map[realtime.SourceKey]*source.RESTAPI{}, changed: map[ContextID]chan struct{}{}}
+	m.addHook(&m.onConnect, c.signal)
+	m.addHook(&m.onDisconnect, c.signal)
+	m.addHook(&m.onRecovery, c.signal)
 	return c
 }
 
@@ -265,42 +267,40 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 	return api, nil
 }
 
+// Changed is closed when the context now connects, disconnects or recovers.
 func (c *RealtimeConnector) Changed(context string) <-chan struct{} {
+	id := ContextID(context)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ch := c.changed[context]
+	ch := c.changed[id]
 	if ch == nil {
 		ch = make(chan struct{})
-		c.changed[context] = ch
+		c.changed[id] = ch
 	}
 	return ch
 }
 
-func (c *RealtimeConnector) signal(context string) {
+func (c *RealtimeConnector) signal(id ContextID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ch := c.changed[context]; ch != nil {
+	if ch := c.changed[id]; ch != nil {
 		close(ch)
-		delete(c.changed, context)
+		delete(c.changed, id)
 	}
 	for conn := range c.apis {
-		if conn.Name == context {
+		if conn.ID == id {
 			delete(c.apis, conn)
 		}
 	}
 }
 
-// knowsLocked reports whether context is connected or in the loaded
-// kubeconfigs. Callers hold mu.
-func (m *Manager) knowsLocked(context string) bool {
-	if _, ok := m.connections[context]; ok {
-		return true
-	}
-	return slices.ContainsFunc(m.contexts, func(kc KubeContext) bool { return kc.Name == context })
+// knowsIDLocked reports whether id is connected or loaded. Callers hold mu.
+func (m *Manager) knowsIDLocked(id ContextID) bool {
+	return m.byID[id] != nil || m.connections[id] != nil || m.isInClusterLocked(id)
 }
 
 func (m *Manager) resources(context string) []APIResource {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.discoveredResources[context]
+	return m.discoveredResources[ContextID(context)]
 }

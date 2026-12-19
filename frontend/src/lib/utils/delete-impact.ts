@@ -33,8 +33,8 @@ export function bulkDeleteNeedsTyping(gvr: string, count: number): boolean {
   return count > BULK_DELETE_TYPED_THRESHOLD || gvr in consequences;
 }
 
-export function bulkDeleteConsequence(gvr: string, count: number, contextName: string): string {
-  const what = `Deletes ${count.toLocaleString()} ${count === 1 ? "object" : "objects"} in cluster ${contextName}. This cannot be undone.`;
+export function bulkDeleteConsequence(gvr: string, count: number, clusterLabel: string): string {
+  const what = `Deletes ${count.toLocaleString()} ${count === 1 ? "object" : "objects"} in cluster ${clusterLabel}. This cannot be undone.`;
   const extra = bulkConsequences[gvr];
   return extra ? `${extra} ${what}` : what;
 }

@@ -7,6 +7,7 @@
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
   import type {PanelKind} from "$lib/stores/bottom-panel.svelte";
+  import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel} from "$lib/stores/panel-cluster";
 
   let {panelId}: {panelId: string} = $props();
 
@@ -15,6 +16,8 @@
     resourceKind: string;
     resourceName: string;
     ctxName: string;
+    /** The cluster's display name when the tab was handed over. */
+    ctxLabel?: string;
     gvr: string;
     namespace: string;
     name: string;
@@ -23,6 +26,16 @@
   }
 
   let panelData = $state<PanelData | null>(null);
+
+  const clusterGone = $derived(panelData ? panelClusterGone(panelData.ctxName) : false);
+
+  // The window's own title names the cluster: a browser pop-out loads
+  // index.html, whose title replaces the one its opener set.
+  $effect(() => {
+    if (panelData) {
+      document.title = `${panelData.resourceKind}: ${panelData.resourceName} on ${panelClusterLabel(panelData.ctxName, panelData.ctxLabel)}`;
+    }
+  });
 
   onMount(() => {
     const unsub = Events.On(`panel:init:${panelId}`, (event: {data: PanelData}) => {
@@ -59,7 +72,11 @@
   }
 </script>
 
-<div class="flex flex-col h-screen bg-bg text-fg">
+<div
+  class="flex flex-col h-screen bg-bg text-fg"
+  data-panel-context={panelData?.ctxName}
+  data-panel-cluster-gone={clusterGone ? "" : undefined}
+>
   <!-- Mini toolbar -->
   <div class="flex items-center gap-2 px-2 py-1 border-b border-border bg-surface shrink-0">
     <button
@@ -72,7 +89,12 @@
       <span>Pop in</span>
     </button>
     {#if panelData}
-      <span class="text-xs text-muted truncate">{panelData.resourceKind}: {panelData.resourceName}</span>
+      <span class="text-xs text-muted truncate">
+        {panelData.resourceKind}: {panelData.resourceName} on <span class="text-fg" data-panel-cluster-label>{panelClusterLabel(panelData.ctxName, panelData.ctxLabel)}</span>
+        {#if clusterGone}
+          <span class="text-destructive">· <span data-panel-cluster-gone-text>{CLUSTER_GONE_TEXT}</span></span>
+        {/if}
+      </span>
     {/if}
   </div>
 
@@ -80,11 +102,11 @@
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
       {#if panelData.kind === 'logs' || panelData.kind === 'terminal'}
-        <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} />
+        <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
       {:else if panelData.kind === 'aggregate-logs'}
-        <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} />
+        <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
       {:else if panelData.kind === 'yaml'}
-        <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} />
+        <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
       {/if}
     {:else}
       <div class="flex items-center justify-center h-full text-sm text-muted">Loading panel...</div>

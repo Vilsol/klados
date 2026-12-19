@@ -38,7 +38,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () =>
 }));
 
 vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {canMutate: () => true},
+  clusterStore: {canMutate: () => true, label: () => "kind"},
 }));
 
 vi.mock("$lib/stores/notification.svelte", () => ({

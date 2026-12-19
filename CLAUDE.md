@@ -126,9 +126,9 @@ API same-origin.
 | Package | Responsibility |
 |---|---|
 | `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. |
-| `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json` |
+| `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json`; per-context entries keyed by context id (see "Context ids") |
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
-| `cluster/` | `Manager`: kubeconfig loading, connect/disconnect, health monitor (15s), `DiscoverResources()` emits `discovery:{ctx}:resources` on connect |
+| `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, health monitor (15s), `DiscoverResources()` emits `discovery:{ctx}:resources` on connect (`{ctx}` is the context id) |
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
 | `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans); `api.go` is the contract |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
@@ -155,13 +155,17 @@ Adding a new resource type requires: a `Descriptor` in `internal/resource/builti
 
 Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias resolves that to `src/lib/transport/wails-runtime.ts`, which backs `Events.On(topic)` with one Connect server-stream per subscription (auto-reconnect with backoff) and `Events.Emit` with `EventService.Publish`. Callbacks receive `{ name, data }` — always unwrap with `wailsEvent.data`. `Events.On()` returns an unsubscribe function. On the server these topics go through `server.Hub` (coalesces bursts, ~75ms); they are small UI events (`status:`, `cluster:`, `discovery:`, `portforward:`, `config:updated`, ...), never list data.
 
+### Context ids
+
+Every kubeconfig context has an opaque id (`k` + 10 hex digits of sha256(file, name), `cluster.ContextID`; spec and decisions in `docs/KUBECONFIG_IDENTITY.md`), and the kubeconfig name is for display only: two files may both define `prod` (shown as `prod · work.yaml`, `KubeContext.displayName`). Every context reference is an id: RPC `context` fields, Manager methods, routes (`/c/<id>/…`), topics (`status:<id>:connection`, `portforward:<id>:…`, …), realtime views, `config.json` and `session.json` keys. A context name is no reference (`CodeNotFound`). Exceptions: a **held name** (a listed kubeconfig that did not load comes before the name's first context) keeps its state under the name in both files (`heldContextNames`; `Manager.StateKey`/`ContextOfStateKey` translate), in effect for the name's first context only while that context has no settings of its own (`AppService.placeHeld`), and a reload that leaves a connected context less protected than it was connected under disconnects it; plugins may pass an unambiguous name for one release, with a warning; an old `/c/<name>/…` URL redirects while one listed context has the name. User-facing errors name a context by its display name (`Manager.DisplayName`).
+
 ### Bindings facade
 
 `frontend/src/api/.../services/*.js` (imported as `$api/...`) keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
 
 ### Connect handlers
 
-`internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`.
+`internal/server/*_handler.go` implement the generated `kladosv1connect.*ServiceHandler` interfaces on plain messages (`func(ctx, *kladosv1.XRequest) (*kladosv1.XResponse, error)`). `Server.connectServer()` registers them all on one `*connect.Server`, which `connecthttp.Mount` puts on the mux behind the middleware. Only a `*connect.Error` the handler creates sends its message to the client; any other error arrives as a bare code, so wrap service errors as `connect.NewError(code, err.Error()).WithCause(err)` (the frontend shows that text in toasts). Handler tests drive `connectServer()` through `connectinprocess` and over HTTP; see `internal/server/connect_test.go`. Every RPC must be classified in `internal/server/readonly.go` as a cluster write (refused by the interceptor on a read-only cluster, `PermissionDenied`) or read-only safe; `TestReadOnly_EveryProcedureIsClassified` fails for a new RPC until it is. Turning read-only on also stops work in progress: a long operation reads `AppService.ReadOnly` again as it goes (shells through `exec.Manager`'s guard, bulk per item, drains per eviction); see "Turning read-only on stops work in progress" in `docs/KUBECONFIG_IDENTITY.md`.
 
 ### Load plans (realtime engine)
 
@@ -171,13 +175,13 @@ Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias r
 
 | Path | Responsibility |
 |---|---|
-| `lib/stores/cluster.svelte.ts` | `clusterStore` singleton: contexts, `activeContext`, `selectedNamespaces[]` (empty = all namespaces), namespace list |
+| `lib/stores/cluster.svelte.ts` | `clusterStore` singleton: contexts, `activeContext` (an id; `label(id)` for display), `selectedNamespaces[]` (empty = all namespaces), namespace list, `stateKey(id)` for snapshot lookups |
 | `lib/stores/session.svelte.ts` | Sidebar collapsed state, tab list |
 | `lib/stores/notification.svelte.ts` | Toast queue (5s auto-dismiss) |
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |
 | `lib/realtime/` | Session client, view/object/topic stores, `ViewListPage`, `ViewEventStreamPage`, `LiveResourceDetailPage` and the drawer |
-| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage` |
+| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`; `:ctx` is the context id (`ContextGate`) |
 
 ### Namespace selection
 

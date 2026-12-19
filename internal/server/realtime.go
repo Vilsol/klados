@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -27,8 +28,8 @@ const viewGrace = 30 * time.Second
 // desktop shell and klados serve and by every window.
 type Realtime struct {
 	*engine.Engine
-	// The Stores' load plans, refreshed on config:updated and
-	// plugins:loaded.
+	// The Stores' load plans, refreshed on config:updated, plugins:loaded
+	// and every kubeconfig load.
 	Plans *engine.Plans
 	stop  func()
 }
@@ -52,6 +53,21 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	info := mgr.RealtimeInfo(virtual)
 	conn := mgr.RealtimeConnector()
 	settings := cfg.RealtimeSettings()
+	// config.json keeps per-cluster loading settings by context id, and
+	// views reach the plans by id. A held name keeps its override under the
+	// name (contextkeys), in effect for the first context of the name: it
+	// goes under that id, over an entry the id itself may have. Which context
+	// a name means changes with kubeconfig loads, so every load refreshes the
+	// plans (below).
+	loading := func() config.LoadingSettings {
+		s := cfg.LoadingSettings()
+		for key, l := range maps.Clone(s.Clusters) {
+			if id, ok := mgr.ContextOfStateKey(key); ok && string(id) != key {
+				s.Clusters[string(id)] = l
+			}
+		}
+		return s
+	}
 	opts := source.DefaultOptions()
 	opts.WatchList = settings.WatchList
 	sources := source.NewFactory(conn, opts, map[string]realtime.SourceFactory{
@@ -73,7 +89,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
 		_, ok := virtual[gvr]
 		return ok
-	}, cfg.LoadingSettings())
+	}, loading())
 	eng := engine.New(ctx, engine.Config{
 		Info:          info,
 		Sources:       sources,
@@ -118,6 +134,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		}
 	}
 	cancels := []func(){cancelDiscovery, hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
+	mgr.OnLoad(func() { poke(nil) })
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for {
@@ -128,7 +145,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 			}
 			eng.Cache.SetBudget(cfg.RealtimeSettings().CacheBudgetBytes)
 			eng.Projector.Invalidate()
-			plans.Refresh(cfg.LoadingSettings())
+			plans.Refresh(loading())
 		}
 	})
 	stop := sync.OnceFunc(func() {
@@ -161,7 +178,9 @@ func userColumns(cols []config.UserColumn) []resource.Column {
 
 // pluginStreams serves frontend plugins' object streams from the plugin
 // service, which checks the plugin's permission and applies the cap.
-type pluginStreams struct{ svc *services.PluginService }
+type pluginStreams struct {
+	svc *services.PluginService
+}
 
 func (p pluginStreams) Open(ctx context.Context, pluginName string, key realtime.SourceKey, notify func()) (realtime.ObjectStream, error) {
 	st, err := p.svc.OpenObjectStream(ctx, pluginName, key, notify)

@@ -22,9 +22,13 @@ vi.mock("$lib/stores/capabilities.svelte.js", () => ({
   capabilitiesStore: {portForwarding: true, loaded: true},
 }));
 
-vi.mock("$lib/stores/cluster.svelte", () => ({
-  clusterStore: {activeContext: "ctx", getSelectedNamespaces: vi.fn().mockReturnValue([])},
+const cluster = vi.hoisted(() => ({
+  activeContext: "ctx" as string | null,
+  getSelectedNamespaces: () => [] as string[],
+  label: (id: string) => ({ctx: "prod · a.yaml", k2: "prod · b.yaml"})[id] ?? "Unlisted cluster",
 }));
+
+vi.mock("$lib/stores/cluster.svelte", () => ({clusterStore: cluster}));
 
 vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {error: notifyError, push: vi.fn()},
@@ -47,6 +51,7 @@ function renderQuick() {
 describe("PortForwardDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cluster.activeContext = "ctx";
     mockStart.mockResolvedValue({...base, status: "connecting"});
   });
 
@@ -82,5 +87,33 @@ describe("PortForwardDialog", () => {
 
     await waitFor(() => expect(notifyError).toHaveBeenCalled());
     expect(onclose).not.toHaveBeenCalled();
+  });
+
+  async function fillFullMode() {
+    await fireEvent.input(screen.getByLabelText("Pod name"), {target: {value: "api-x"}});
+    await fireEvent.input(screen.getByLabelText("Remote port"), {target: {value: "80"}});
+  }
+
+  it("full mode forwards on the cluster it was opened for, whatever is active at submit", async () => {
+    mockList.mockResolvedValue([]);
+    render(PortForwardDialog, {props: {onclose: vi.fn()}});
+    expect(screen.getByTestId("pf-cluster").textContent).toBe("prod · a.yaml");
+
+    cluster.activeContext = "k2";
+    await fillFullMode();
+    await fireEvent.click(screen.getByText("Start"));
+
+    expect(mockStart).toHaveBeenCalledWith("ctx", "default", "pod", "api-x", "", 0, 80);
+  });
+
+  it("full mode uses prefillContext over the active context", async () => {
+    mockList.mockResolvedValue([]);
+    render(PortForwardDialog, {props: {onclose: vi.fn(), prefillContext: "k2"}});
+    expect(screen.getByTestId("pf-cluster").textContent).toBe("prod · b.yaml");
+
+    await fillFullMode();
+    await fireEvent.click(screen.getByText("Start"));
+
+    expect(mockStart).toHaveBeenCalledWith("k2", "default", "pod", "api-x", "", 0, 80);
   });
 });

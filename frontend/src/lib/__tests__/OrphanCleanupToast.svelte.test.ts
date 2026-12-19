@@ -12,6 +12,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js
   CleanupOrphans: (...args: unknown[]) => cleanupMock(...args),
 }));
 
+const prefsMock = vi.fn();
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetResolvedPrefs: (...args: unknown[]) => prefsMock(...args),
+}));
+
 vi.mock("$api/github.com/Vilsol/klados/internal/cluster/models.js", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -29,7 +34,10 @@ vi.mock("$api/github.com/Vilsol/klados/internal/cluster/models.js", async (impor
 // transitive imports from other components). vi.mock is hoisted, so use a
 // top-level-safe shared object.
 vi.mock("$lib/stores/cluster.svelte", () => {
-  const state: {contexts: Array<Record<string, unknown>>} = {contexts: []};
+  const state: {contexts: Array<Record<string, unknown>>; label: (id: string) => string} = {
+    contexts: [],
+    label: (id: string) => `${id.replace(/^k-/, "")} (label)`,
+  };
   return {
     clusterStore: state,
     // Expose the underlying state for tests to mutate.
@@ -50,11 +58,15 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 
 import OrphanCleanupToast from "$lib/components/OrphanCleanupToast.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
+import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+import {Code, ConnectError} from "@connectrpc/connect";
 
 const fakeCluster = clusterStore as unknown as {contexts: Array<Record<string, unknown>>};
 
-function connectedCtx(name: string) {
-  return {name, cluster: "", user: "", namespace: "", status: 2};
+// Contexts are addressed by id; the name only labels them.
+function connectedCtx(id: string) {
+  return {id, name: `name of ${id}`, cluster: "", user: "", namespace: "", status: 2};
 }
 
 describe("OrphanCleanupToast", () => {
@@ -63,7 +75,26 @@ describe("OrphanCleanupToast", () => {
     cleanupMock.mockReset();
     pushMock.mockReset();
     dismissMock.mockReset();
+    prefsMock.mockReset();
+    prefsMock.mockResolvedValue({readOnly: false});
     fakeCluster.contexts = [];
+  });
+
+  it("offers no clean-up on a read-only cluster, which would refuse it", async () => {
+    triggerMock.mockResolvedValue([
+      {contextName: "ctx-ro", namespace: "ns", podName: "p-ro-1", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"},
+    ]);
+    prefsMock.mockResolvedValue({readOnly: true});
+    fakeCluster.contexts = [connectedCtx("ctx-ro")];
+
+    render(OrphanCleanupToast);
+    await tick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(prefsMock).toHaveBeenCalledWith("ctx-ro");
+    const actions = (pushMock.mock.calls[0][2] as {actions: Array<{label: string}>}).actions;
+    expect(actions.map((a) => a.label)).toEqual(["Dismiss"]);
+    expect(pushMock.mock.calls[0][2].details).toMatch(/read-only/);
   });
 
   it("calls TriggerOrphanScan on mount for each connected context", async () => {
@@ -91,12 +122,30 @@ describe("OrphanCleanupToast", () => {
 
     expect(pushMock).toHaveBeenCalledTimes(1);
     expect(pushMock.mock.calls[0][0]).toMatch(/leftover volume browser/);
+    expect(pushMock.mock.calls[0][0]).toMatch(/on ctx-a \(label\)$/);
+  });
+
+  it("never shows a context id when the clean-up fails", async () => {
+    triggerMock.mockResolvedValue([
+      {contextName: "k-gone", namespace: "ns", podName: "p-gone-1", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"},
+    ]);
+    cleanupMock.mockRejectedValue(new ConnectError('context "k-gone" is not loaded', Code.NotFound));
+    fakeCluster.contexts = [connectedCtx("k-gone")];
+
+    render(OrphanCleanupToast);
+    await tick();
+    await new Promise((r) => setTimeout(r, 10));
+    const actions = (pushMock.mock.calls[0][2] as {actions: Array<{label: string; onClick: () => void}>}).actions;
+    actions.find((a) => a.label === "Clean up")?.onClick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(notificationStore.error).toHaveBeenCalledWith("Failed to clean up orphans on gone (label)", CONTEXT_GONE_MESSAGE);
   });
 
   it("skips contexts that are not connected", async () => {
     triggerMock.mockResolvedValue([]);
     fakeCluster.contexts = [
-      {name: "ctx-disc", cluster: "", user: "", namespace: "", status: 0},
+      {id: "ctx-disc", name: "ctx-disc", cluster: "", user: "", namespace: "", status: 0},
       connectedCtx("ctx-ok"),
     ];
 

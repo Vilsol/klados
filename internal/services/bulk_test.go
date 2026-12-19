@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -267,6 +268,45 @@ func TestBulk_ReadOnlyRefused(t *testing.T) {
 	testza.AssertTrue(t, errors.Is(err, services.ErrReadOnly))
 	testza.AssertLen(t, s.Actions(), 0)
 	testza.AssertNotNil(t, s.exists(t, podsGVR, "ns", "p1"))
+}
+
+// Read-only turned on while a bulk action runs stops it before its next
+// item: what ran is reported done, every other target refused with the
+// cluster named, and nothing more reaches the API.
+func TestBulk_ReadOnlyTurnedOnMidRunStopsBeforeTheNextItem(t *testing.T) {
+	var objs []runtime.Object
+	var targets []services.BulkTarget
+	for i := range 40 {
+		name := fmt.Sprintf("p%d", i)
+		objs = append(objs, bulkObj("v1", "Pod", "ns", name, "u"+name, nil))
+		targets = append(targets, services.BulkTarget{UID: "u" + name, Namespace: "ns", Name: name})
+	}
+	s := newAPIServer(objs...)
+	var readOnly atomic.Bool
+	var deletes atomic.Int32
+	s.PrependReactor("delete", "*", func(clienttesting.Action) (bool, runtime.Object, error) {
+		deletes.Add(1)
+		readOnly.Store(true)
+		return false, nil, nil
+	})
+	bulk := services.NewBulk(slox.Into(context.Background(), slog.Default()),
+		func(string) (dynamic.Interface, error) { return s, nil },
+		func(string) bool { return readOnly.Load() })
+	results, err := bulk.Run(context.Background(), services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: targets})
+	testza.AssertNoError(t, err)
+	done := 0
+	for _, r := range results {
+		switch r.Status {
+		case services.BulkOK:
+			done++
+		case services.BulkError:
+			testza.AssertEqual(t, `deleting refused: cluster "c" is read-only`, r.Error)
+		default:
+			t.Fatalf("unexpected status %q", r.Status)
+		}
+	}
+	testza.AssertTrue(t, done >= 1 && done <= 8, done)
+	testza.AssertEqual(t, int32(done), deletes.Load(), "only the items reported done reached the API")
 }
 
 func TestBulk_InvalidRequests(t *testing.T) {

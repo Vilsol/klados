@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
@@ -31,10 +33,13 @@ type Conn interface {
 	SetWriteDeadline(t time.Time) error
 }
 
-// RFC 6455 opcodes, matching the constants of both websocket libraries.
+// RFC 6455 opcodes, matching the constants of both websocket libraries, and
+// the close code of a session its guard ended.
 const (
-	textMessage   = 1
-	binaryMessage = 2
+	textMessage          = 1
+	binaryMessage        = 2
+	closeMessage         = 8
+	closePolicyViolation = 1008
 )
 
 var scheme = runtime.NewScheme()
@@ -52,6 +57,25 @@ type execSession struct {
 	shell     string
 	ctx       context.Context
 	cancel    context.CancelFunc
+
+	mu     sync.Mutex
+	reason string // why the guard ended the session
+}
+
+// end cancels the session for reason; the first reason stays.
+func (s *execSession) end(reason string) {
+	s.mu.Lock()
+	if s.reason == "" {
+		s.reason = reason
+	}
+	s.mu.Unlock()
+	s.cancel()
+}
+
+func (s *execSession) endReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason
 }
 
 // controlMsg is a text frame from the client: a resize, or pause and resume
@@ -156,6 +180,25 @@ type Manager struct {
 
 	// newExecutor is replaced in tests by an executor that needs no cluster.
 	newExecutor func(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error)
+
+	// guard (SetGuard) and how often a running session asks it.
+	guard        func(ctxName string) string
+	pollInterval time.Duration
+}
+
+// SetGuard sets the check a session's cluster must pass while the session
+// lives: before it attaches, before each input it sends, and every
+// pollInterval while it runs. A non-empty answer ends the session, with
+// that reason in the websocket's close frame. Call before sessions open.
+func (m *Manager) SetGuard(guard func(ctxName string) string) {
+	m.guard = guard
+}
+
+func (m *Manager) refused(ctxName string) string {
+	if m.guard == nil {
+		return ""
+	}
+	return m.guard(ctxName)
 }
 
 func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
@@ -165,6 +208,7 @@ func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
 		ctx:          ctx,
 		writeTimeout: defaultWriteTimeout,
 		newExecutor:  spdyExecutor,
+		pollInterval: defaultPollInterval,
 	}
 }
 
@@ -232,6 +276,12 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		m.CloseSession(sessionID)
 	}()
 
+	if reason := m.refused(session.ctxName); reason != "" {
+		slox.Info(m.ctx, "exec session refused on attach", "id", sessionID, "reason", reason)
+		closeWithReason(conn, reason)
+		return
+	}
+
 	kconn, err := m.connMgr.GetConnection(session.ctxName)
 	if err != nil {
 		slox.Warn(m.ctx, "exec session lost connection", "id", sessionID, "error", err)
@@ -265,6 +315,10 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 			}
 			switch mt {
 			case binaryMessage:
+				if reason := m.refused(session.ctxName); reason != "" {
+					session.end(reason)
+					return
+				}
 				stdin.Write(msg)
 			case textMessage:
 				var cm controlMsg
@@ -283,6 +337,24 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		}
 	}()
 
+	if m.guard != nil {
+		go func() {
+			tick := time.NewTicker(m.pollInterval)
+			defer tick.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+					if reason := m.refused(session.ctxName); reason != "" {
+						session.end(reason)
+						return
+					}
+				}
+			}
+		}()
+	}
+
 	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdin:             stdin,
 		Stdout:            out,
@@ -294,6 +366,28 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	if err != nil && ctx.Err() == nil {
 		slox.Warn(m.ctx, "exec stream ended with error", "id", sessionID, "error", err)
 	}
+	if reason := session.endReason(); reason != "" {
+		slox.Info(m.ctx, "exec session ended by its guard", "id", sessionID, "reason", reason)
+		closeWithReason(conn, reason)
+	}
+}
+
+// closeWithReason sends a websocket close frame carrying reason (the
+// terminal shows it), when conn can send control frames.
+func closeWithReason(conn Conn, reason string) {
+	c, ok := conn.(interface {
+		WriteControl(messageType int, data []byte, deadline time.Time) error
+	})
+	if !ok {
+		return
+	}
+	// A close frame's payload is at most 125 bytes: the code and the reason.
+	for len(reason) > 123 {
+		_, size := utf8.DecodeLastRuneInString(reason)
+		reason = reason[:len(reason)-size]
+	}
+	payload := binary.BigEndian.AppendUint16(nil, closePolicyViolation)
+	_ = c.WriteControl(closeMessage, append(payload, reason...), time.Now().Add(time.Second))
 }
 
 func (m *Manager) CloseSession(sessionID string) {
@@ -323,6 +417,7 @@ func (m *Manager) StopAll() {
 const (
 	execBufSize         = 256
 	defaultWriteTimeout = 60 * time.Second
+	defaultPollInterval = 500 * time.Millisecond
 )
 
 // wsWriter carries the stream's output to the websocket in order and never

@@ -10,21 +10,31 @@ import {
   DeletePluginStorageKey,
 } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import {type ObjectStreamEvent, watchObjects} from "./object-stream.js";
 
 const log = getLogger("plugins");
 
 export interface HostServices {
-  clusterName: string;
+  // The id of the cluster's context.
+  contextId: string;
   clusterVersion: string;
   namespace: string;
   listResources(gvr: string, ns?: string): Promise<unknown[]>;
   getResource(gvr: string, ns: string, name: string): Promise<unknown>;
 }
 
+// clusterIdentity is the listed context with this id; every field is ""
+// while the context is not listed.
+function clusterIdentity(id: string): {id: string; name: string; displayName: string} {
+  const match = clusterStore.byId(id);
+  return match ? {id: match.id, name: match.name, displayName: clusterStore.label(id)} : {id: "", name: "", displayName: ""};
+}
+
 export function createPluginContext(manifest: PluginManifest, host: HostServices): Readonly<PluginContext> {
+  const {id, name, displayName} = clusterIdentity(host.contextId);
   const ctx: Record<string, unknown> = {
-    cluster: Object.freeze({name: host.clusterName, version: host.clusterVersion}),
+    cluster: Object.freeze({id, name, displayName, version: host.clusterVersion}),
     namespace: host.namespace,
   };
 
@@ -41,7 +51,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
       watch: (gvr: string, ns: string, callback: (event: ObjectStreamEvent) => void, onError?: (err: Error) => void) => {
         assertGVRPermission(manifest, gvr, "watch");
         return watchObjects(
-          {context: host.clusterName, gvr, namespace: ns ?? "", plugin: manifest.name},
+          {context: host.contextId, gvr, namespace: ns ?? "", plugin: manifest.name},
           callback,
           onError ?? ((err) => log.warn("Plugin watch failed", {plugin: manifest.name, gvr, error: err.message})),
         );
@@ -64,7 +74,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
   if (manifest.permissions?.logs) {
     ctx.logs = Object.freeze({
       stream: (pod: string, ns: string, container: string, opts?: {follow?: boolean; previous?: boolean; tailLines?: number}) =>
-        StartLogStream(host.clusterName, ns, pod, {
+        StartLogStream(host.contextId, ns, pod, {
           container,
           follow: opts?.follow ?? false,
           previous: opts?.previous ?? false,
@@ -78,7 +88,7 @@ export function createPluginContext(manifest: PluginManifest, host: HostServices
   if (manifest.permissions?.exec) {
     ctx.exec = Object.freeze({
       open: (pod: string, ns: string, container: string, shell?: string) =>
-        OpenExecSession(host.clusterName, ns, pod, container, shell ?? "/bin/sh"),
+        OpenExecSession(host.contextId, ns, pod, container, shell ?? "/bin/sh"),
       close: (sessionID: string) => CloseExecSession(sessionID),
     });
   }

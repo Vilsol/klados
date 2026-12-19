@@ -149,6 +149,9 @@ type WasmRuntime struct {
 type eventPayload struct {
 	Name string
 	Data []byte
+	// Context, when set, is the cluster the event is about (a watch's),
+	// so Data need not be read for it.
+	Context string
 }
 
 type syncCall struct {
@@ -342,8 +345,9 @@ func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 }
 
 // Command runs plugin_command on the executor and returns without waiting
-// for it; failures are logged and may open the breaker.
-func (r *WasmRuntime) Command(contextName, id string) error {
+// for it; failures are logged and may open the breaker. contextRef is the
+// id of the cluster it acts on; the plugin gets the id and its name.
+func (r *WasmRuntime) Command(contextRef, id string) error {
 	if r.command == nil {
 		return fmt.Errorf("plugin %s does not export plugin_command", r.name)
 	}
@@ -354,9 +358,9 @@ func (r *WasmRuntime) Command(contextName, id string) error {
 		ctx, cancel := context.WithTimeout(r.ctx, r.limits.CommandTimeout+r.limits.CallTimeout)
 		defer cancel()
 		err := r.do(ctx, func() error {
-			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextName})
-			r.hapi.setScope(contextName)
-			defer r.hapi.setScope("")
+			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextRef, "contextName": r.hapi.contextName(contextRef)})
+			r.hapi.setCommand(contextRef)
+			defer r.hapi.setCommand("")
 			_, err := r.invoke(r.limits.CommandTimeout, "plugin_command", r.command, payload, false)
 			return err
 		})
@@ -541,6 +545,19 @@ func (r *WasmRuntime) deliverEvent(ev eventPayload) {
 		data = []byte("null")
 	}
 	payload, _ := json.Marshal(map[string]any{"event": ev.Name, "payload": json.RawMessage(data)})
+	// A call the handler makes without naming a cluster acts on the event's:
+	// a watch's own, else the "context" of the payload, when it is the id of
+	// a loaded context (a page script can emit any payload).
+	scope := ev.Context
+	if scope == "" {
+		var about struct {
+			Context string `json:"context"`
+		}
+		_ = json.Unmarshal(data, &about)
+		scope = r.hapi.eventScope(about.Context)
+	}
+	r.hapi.setScope(scope)
+	defer r.hapi.setScope("")
 	if _, err := r.invoke(r.limits.CallTimeout, "plugin_on_event", r.onEvent, payload, false); err != nil {
 		slox.Warn(r.ctx, "plugin event delivery failed", "plugin", r.name, "event", ev.Name, "error", err)
 	}
@@ -569,8 +586,8 @@ func (r *WasmRuntime) callEnrich(contextName, gvr string, object []byte) ([]byte
 
 // enrichRequest builds {"context":..,"gvr":..,"object":<object>} around the
 // stored object bytes without decoding them.
-func enrichRequest(contextName, gvr string, object []byte) []byte {
-	c, _ := json.Marshal(contextName)
+func enrichRequest(contextID, gvr string, object []byte) []byte {
+	c, _ := json.Marshal(contextID)
 	g, _ := json.Marshal(gvr)
 	buf := make([]byte, 0, len(object)+len(c)+len(g)+32)
 	buf = append(buf, `{"context":`...)

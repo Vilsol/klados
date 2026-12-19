@@ -18,8 +18,10 @@ vi.mock("svelte-spa-router", () => ({
   push: mockPush,
 }));
 
+const pluginAction = vi.hoisted(() => vi.fn());
+
 vi.mock("$lib/plugins/slots.svelte.js", () => ({
-  slotRegistry: {getCommands: vi.fn().mockReturnValue([])},
+  slotRegistry: {getCommands: vi.fn().mockReturnValue([{pluginName: "certs", id: "renew", label: "Renew Certificates", perms: {}, action: pluginAction}])},
 }));
 
 vi.mock("$lib/stores/createResource.svelte", () => ({
@@ -35,7 +37,7 @@ vi.mock("$lib/stores/volumeBrowser.svelte", () => ({
 }));
 
 vi.mock("$lib/stores/notification.svelte", () => ({
-  notificationStore: {push: vi.fn()},
+  notificationStore: {push: vi.fn(), error: vi.fn()},
 }));
 
 vi.mock("$lib/utils/focusedPVC", () => ({
@@ -44,14 +46,18 @@ vi.mock("$lib/utils/focusedPVC", () => ({
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   ListContexts: vi.fn().mockResolvedValue([]),
-  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: [], shadowed: []}),
+  ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: []}),
   Connect: vi.fn().mockResolvedValue(undefined),
   Disconnect: vi.fn().mockResolvedValue(undefined),
   ListNamespaces: vi.fn().mockResolvedValue([]),
 }));
 
-import {clusterStore} from "$lib/stores/cluster.svelte";
+import {clusterStore, ConnectionStatus, type KubeContext} from "$lib/stores/cluster.svelte";
 import CommandPalette from "$lib/components/CommandPalette.svelte";
+import {Connect} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
+import {createResourceStore} from "$lib/stores/createResource.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
 
 const fakePod = {
   group: "",
@@ -124,5 +130,113 @@ describe("CommandPalette", () => {
     await fireEvent.click(btn);
 
     expect(mockPush).toHaveBeenCalledWith("/c/test-cluster/networking.istio.io.v1.virtualservices");
+  });
+
+  it("connects the context picked by its display name, by id", async () => {
+    clusterStore.contexts = [
+      {id: "ka", name: "prod", displayName: "prod · a.yaml", status: 0},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml", status: 0},
+    ] as unknown as KubeContext[];
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Connect to"}});
+    const btn = (await screen.findByText("Connect to prod · b.yaml")).closest("button") as HTMLButtonElement;
+    await fireEvent.click(btn);
+    await waitFor(() => expect(Connect).toHaveBeenCalledWith("kb"));
+    expect(Connect).not.toHaveBeenCalledWith("prod");
+  });
+
+  it("opens Apply Manifest and Create Resource pinned to the cluster viewed when the palette opened", async () => {
+    // A twin of the same name: the pin is the id, never the name.
+    clusterStore.contexts = [
+      {id: "test-cluster", name: "prod", displayName: "prod · a.yaml", status: 0},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml", status: 0},
+    ] as unknown as KubeContext[];
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Apply Manifest"}});
+    await fireEvent.click((await screen.findByText("Apply Manifest")).closest("button") as HTMLButtonElement);
+    expect(applyManifestStore.openDialog).toHaveBeenCalledWith({context: "test-cluster"});
+    cleanup();
+    render(CommandPalette, {props: {open: true}});
+    await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Create Resource"}});
+    await fireEvent.click((await screen.findByText("Create Resource")).closest("button") as HTMLButtonElement);
+    expect(createResourceStore.openDialog).toHaveBeenCalledWith({context: "test-cluster"});
+  });
+
+  // A plugin command acts on the cluster viewed when the palette opened,
+  // named on its row, even if another becomes active meanwhile; it is
+  // refused once that cluster is no longer listed.
+  describe("plugin commands", () => {
+    const twins = [
+      {id: "ka", name: "prod", displayName: "prod · a.yaml", status: 0},
+      {id: "kb", name: "prod", displayName: "prod · b.yaml", status: 0},
+    ] as unknown as KubeContext[];
+
+    const openCommand = async () => {
+      await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+      return (await screen.findByText("Renew Certificates")).closest("button") as HTMLButtonElement;
+    };
+
+    it("runs on the cluster viewed when the palette opened, naming it", async () => {
+      clusterStore.contexts = twins;
+      clusterStore.activeContext = "kb";
+      window.location.hash = "#/c/kb/core.v1.pods";
+      render(CommandPalette, {props: {open: true}});
+      const btn = await openCommand();
+      expect(btn.textContent).toContain("prod · b.yaml");
+      clusterStore.activeContext = "ka";
+      await tick();
+      await fireEvent.click((await screen.findByText("Renew Certificates")).closest("button") as HTMLButtonElement);
+      expect(pluginAction).toHaveBeenCalledWith("kb");
+    });
+
+    it("is refused once its cluster is no longer listed", async () => {
+      clusterStore.contexts = twins;
+      clusterStore.activeContext = "kb";
+      window.location.hash = "#/c/kb/core.v1.pods";
+      render(CommandPalette, {props: {open: true}});
+      const btn = await openCommand();
+      clusterStore.contexts = [twins[0]];
+      await tick();
+      await fireEvent.click(btn);
+      expect(pluginAction).not.toHaveBeenCalled();
+      expect(notificationStore.error).toHaveBeenCalledWith('Plugin "certs" did not run', "This cluster is no longer in your kubeconfig files");
+    });
+
+    it("is not offered on a page that shows no cluster, though one was viewed before", async () => {
+      clusterStore.contexts = twins;
+      clusterStore.activeContext = "kb";
+      for (const page of ["#/", "#/settings", "#/settings/clusters/kb", "#/plugins"]) {
+        window.location.hash = page;
+        const {unmount} = render(CommandPalette, {props: {open: true}});
+        await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+        await tick();
+        expect(screen.queryByText("Renew Certificates"), page).toBeNull();
+        unmount();
+      }
+    });
+
+    it("is not offered without a cluster on screen", async () => {
+      clusterStore.activeContext = null;
+      render(CommandPalette, {props: {open: true}});
+      await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+      await tick();
+      expect(screen.queryByText("Renew Certificates")).toBeNull();
+    });
+
+    it("is not offered without a cluster on screen, even with clusters connected", async () => {
+      // Connected in every form a status takes: the API's enum, the store's
+      // string, and the string a context's status was once compared with.
+      clusterStore.contexts = [
+        {id: "ka", name: "prod", displayName: "prod · a.yaml", status: ConnectionStatus.StatusConnected},
+        {id: "kb", name: "prod", displayName: "prod · b.yaml", status: "connected"},
+      ] as unknown as KubeContext[];
+      clusterStore.connectionStatus = {ka: "connected", kb: "connected"};
+      clusterStore.activeContext = null;
+      render(CommandPalette, {props: {open: true}});
+      await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+      await tick();
+      expect(screen.queryByText("Renew Certificates")).toBeNull();
+      expect(pluginAction).not.toHaveBeenCalled();
+    });
   });
 });

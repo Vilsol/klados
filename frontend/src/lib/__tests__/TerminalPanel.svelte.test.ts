@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
+import {Code, ConnectError} from "@connectrpc/connect";
 
 const {mockOpenExecSession, mockCloseExecSession, mockStop, mockReplace, mockSpawn, mockAttachTab} = vi.hoisted(() => ({
   mockOpenExecSession: vi.fn().mockResolvedValue("session-id-abc"),
@@ -32,6 +33,7 @@ vi.mock("@klados/ui", () => ({
 }));
 
 import TerminalPanel from "$lib/components/panels/TerminalPanel.svelte";
+import PodPanelGoneHarness from "./PodPanelGoneHarness.svelte";
 
 const podObj = {
   spec: {
@@ -80,6 +82,32 @@ describe("TerminalPanel", () => {
     });
   }
 
+  it("opens no shell on a context no longer listed, and says so", async () => {
+    render(TerminalPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod", clusterGone: true},
+    });
+    expect(screen.queryByText("Connect")).toBeNull();
+    expect(screen.getByText(/This cluster is no longer in your kubeconfig files/)).toBeTruthy();
+    expect(mockOpenExecSession).not.toHaveBeenCalled();
+  });
+
+  it("stops sending input to an open shell once its context leaves the list", async () => {
+    const {Terminal} = await import("@klados/ui");
+    const terminal = Terminal as unknown as ReturnType<typeof vi.fn>;
+    terminal.mockClear();
+    const {rerender} = render(PodPanelGoneHarness, {props: {panel: "terminal", obj: podObj, clusterGone: false}});
+    await fireEvent.click(await getConnectBtn());
+    await waitFor(() => expect(terminal).toHaveBeenCalled());
+    const props = terminal.mock.calls.at(-1)?.[1] as {inputBlocked?: boolean};
+    expect(props.inputBlocked).toBe(false);
+
+    await rerender({panel: "terminal", obj: podObj, clusterGone: true});
+    expect(props.inputBlocked).toBe(true);
+    expect(screen.getByText(/This cluster is no longer in your kubeconfig files/)).toBeTruthy();
+    expect((screen.getByLabelText("New terminal session") as HTMLButtonElement).disabled).toBe(true);
+    expect(mockCloseExecSession).not.toHaveBeenCalled();
+  });
+
   it("calls OpenExecSession with correct args on Connect click", async () => {
     render(TerminalPanel, {
       props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
@@ -96,6 +124,21 @@ describe("TerminalPanel", () => {
     });
     await fireEvent.click(await getConnectBtn());
     await waitFor(() => expect(screen.getByText("pod not found")).toBeTruthy());
+  });
+
+  // The server refuses a shell on a read-only cluster; the panel shows its
+  // message as sent, without connect's "[code]" prefix.
+  it("shows the server's read-only refusal", async () => {
+    mockOpenExecSession.mockRejectedValueOnce(
+      new ConnectError('opening a shell refused: cluster "prod · b.yaml" is read-only', Code.PermissionDenied),
+    );
+    render(TerminalPanel, {
+      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
+    });
+    await fireEvent.click(await getConnectBtn());
+    await waitFor(() =>
+      expect(screen.getByText('opening a shell refused: cluster "prod · b.yaml" is read-only')).toBeTruthy(),
+    );
   });
 
   it("changes shell when clicking different shell button", async () => {

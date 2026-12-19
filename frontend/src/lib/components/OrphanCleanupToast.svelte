@@ -7,9 +7,11 @@
     CleanupOrphans,
     TriggerOrphanScan,
   } from "$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js";
+  import {GetResolvedPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {OrphanPodDTO} from "$api/github.com/Vilsol/klados/internal/services/models.js";
   import {ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
   import {getLogger} from "$lib/logger";
+  import {serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("volumebrowser.orphans");
 
@@ -28,8 +30,12 @@
     return true;
   }
 
-  function showOrphanToast(ctxName: string, orphans: OrphanPodDTO[]) {
+  async function showOrphanToast(ctxName: string, orphans: OrphanPodDTO[]) {
     if (orphans.length === 0) return;
+    // A read-only cluster refuses the clean-up: it is not offered there.
+    const readOnly = await GetResolvedPrefs(ctxName)
+      .then((p) => p?.readOnly === true)
+      .catch(() => false);
 
     const names = orphans.map((o) => o.podName);
     const prev = lastShown.get(ctxName);
@@ -40,31 +46,30 @@
     }
     lastShown.set(ctxName, {names: new Set(names), at: now});
 
-    const details = orphans.map((o) => `${o.namespace}/${o.podName} (pvc ${o.pvcName})`).join("\n");
+    let details = orphans.map((o) => `${o.namespace}/${o.podName} (pvc ${o.pvcName})`).join("\n");
+    if (readOnly) {
+      details += "\nThe cluster is read-only: turn read-only off to clean them up.";
+    }
     let toastId = "";
-    toastId = notificationStore.push(
-      `Found ${orphans.length} leftover volume browser pod${orphans.length === 1 ? "" : "s"} on ${ctxName}`,
-      "info",
-      {
-        details,
-        actions: [
-          {
-            label: "Clean up",
-            onClick: () => {
-              CleanupOrphans(ctxName).catch((err: unknown) => {
-                log.error("CleanupOrphans failed", err);
-                notificationStore.error(`Failed to clean up orphans on ${ctxName}`, String(err));
-              });
-            },
-          },
-          {
-            label: "Dismiss",
-            onClick: () => {
-              notificationStore.dismiss(toastId);
-            },
-          },
-        ],
+    const cleanUp = {
+      label: "Clean up",
+      onClick: () => {
+        CleanupOrphans(ctxName).catch((err: unknown) => {
+          log.error("CleanupOrphans failed", err);
+          notificationStore.error(`Failed to clean up orphans on ${clusterStore.label(ctxName)}`, serverMessage(err));
+        });
       },
+    };
+    const dismiss = {
+      label: "Dismiss",
+      onClick: () => {
+        notificationStore.dismiss(toastId);
+      },
+    };
+    toastId = notificationStore.push(
+      `Found ${orphans.length} leftover volume browser pod${orphans.length === 1 ? "" : "s"} on ${clusterStore.label(ctxName)}`,
+      "info",
+      {details, actions: readOnly ? [dismiss] : [cleanUp, dismiss]},
     );
   }
 
@@ -74,7 +79,7 @@
     }
     const unsub = Events.On(`volumebrowser:orphans:${ctxName}`, (wailsEvent: {data?: OrphanPodDTO[]}) => {
       const orphans = wailsEvent.data ?? [];
-      showOrphanToast(ctxName, orphans);
+      void showOrphanToast(ctxName, orphans);
     });
     subscriptions.set(ctxName, unsub);
   }
@@ -83,12 +88,12 @@
     for (const ctx of clusterStore.contexts) {
       if (ctx.status !== ConnectionStatus.StatusConnected) continue;
       try {
-        const orphans = (await TriggerOrphanScan(ctx.name)) as OrphanPodDTO[];
+        const orphans = (await TriggerOrphanScan(ctx.id)) as OrphanPodDTO[];
         if (orphans && orphans.length > 0) {
-          showOrphanToast(ctx.name, orphans);
+          void showOrphanToast(ctx.id, orphans);
         }
       } catch (err) {
-        log.error("TriggerOrphanScan failed", {ctxName: ctx.name, err: String(err)});
+        log.error("TriggerOrphanScan failed", {ctxName: ctx.id, err: String(err)});
       }
     }
   }
@@ -107,7 +112,7 @@
 
   $effect(() => {
     for (const ctx of clusterStore.contexts) {
-      subscribe(ctx.name);
+      subscribe(ctx.id);
     }
   });
 </script>

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -39,6 +40,18 @@ type AppService struct {
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
+	// held is the set of context names whose state is still keyed by name
+	// (refreshHeld).
+	held atomic.Pointer[map[string]bool]
+	// heldFor is, per held name, the context its state is in effect for
+	// (placeHeld), decided after every load.
+	heldFor atomic.Pointer[map[string]cluster.ContextID]
+	// clusterSvc, when set, disconnects a context whose guard a kubeconfig
+	// reload lowered (settleContextState).
+	clusterSvc *ClusterService
+	// afterRelease, when set (tests), runs inside ChangeHeldState between
+	// the release of held state and the refresh of the held set.
+	afterRelease func()
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -79,6 +92,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 	a.clusterMgr = cluster.NewManager(a.Emit, a.config, a.ctx)
 	a.logStreamer = logs.NewStreamer(a.clusterMgr, a.ctx)
 	a.execManager = exec.NewManager(a.clusterMgr, a.ctx)
+	a.execManager.SetGuard(a.execGuard)
 	if !a.noPortForwarding {
 		a.portForwardManager = portforward.NewManager(a.clusterMgr, a.config, a.Emit, a.ctx)
 		a.clusterMgr.OnConnect(a.portForwardManager.ConnectContext)
@@ -92,9 +106,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
 		return p
 	}
-	if err := a.clusterMgr.LoadKubeconfigs(extraPaths()); err != nil {
-		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
-	}
+	a.wireContextState(extraPaths())
 
 	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {
@@ -108,34 +120,48 @@ func (a *AppService) Startup(ctx context.Context) error {
 		known = slices.Contains(s.ConnectedClusters, last)
 	})
 	if last != "" && known {
-		go func(name string) {
-			backoff := 2 * time.Second
-			for attempt := 1; ; attempt++ {
-				err := a.clusterMgr.Connect(a.ctx, name)
-				if err == nil {
-					break
-				}
-				slox.Warn(a.ctx, "startup reconnect failed", "context", name, "attempt", attempt, "error", err)
-				if attempt >= 5 {
-					return
-				}
-				select {
-				case <-a.ctx.Done():
-					return
-				case <-time.After(backoff):
-				}
-				backoff *= 2
+		go a.reconnectLast(last, func(d time.Duration) bool {
+			select {
+			case <-a.ctx.Done():
+				return false
+			case <-time.After(d):
+				return true
 			}
-			if err := a.clusterMgr.Activate(a.ctx, name); err != nil {
-				slox.Warn(a.ctx, "failed to activate cluster on startup", "context", name, "error", err)
-			}
-			if a.volumeBrowserSvc != nil {
-				a.volumeBrowserSvc.OnClusterConnected(name)
-			}
-		}(last)
+		})
 	}
 
 	return nil
+}
+
+// reconnectLast connects the context that was active when klados last ran,
+// by its stored key: an id, which a kubeconfig reload between two attempts
+// never makes mean another context, or a held name, which means the first
+// context of the name, as before ids. wait sleeps between attempts and says
+// whether to go on.
+func (a *AppService) reconnectLast(key string, wait func(time.Duration) bool) {
+	backoff := 2 * time.Second
+	var id string
+	for attempt := 1; ; attempt++ {
+		id = key
+		if cid, ok := a.clusterMgr.ContextOfStateKey(key); ok {
+			id = string(cid)
+		}
+		err := a.clusterMgr.Connect(a.ctx, id)
+		if err == nil {
+			break
+		}
+		slox.Warn(a.ctx, "startup reconnect failed", "context", key, "attempt", attempt, "error", err)
+		if attempt >= 5 || !wait(backoff) {
+			return
+		}
+		backoff *= 2
+	}
+	if err := a.clusterMgr.Activate(a.ctx, id); err != nil {
+		slox.Warn(a.ctx, "failed to activate cluster on startup", "id", id, "error", err)
+	}
+	if a.volumeBrowserSvc != nil {
+		a.volumeBrowserSvc.OnClusterConnected(id)
+	}
 }
 
 func (a *AppService) Shutdown() error {
@@ -203,16 +229,27 @@ func (a *AppService) PluginService() *PluginService {
 }
 
 func (a *AppService) GetSession() (*session.Snapshot, error) {
-	return a.session.Snapshot()
+	snap, err := a.session.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return snap, nil
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
-	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
-		s.SidebarCollapsed = sidebarCollapsed
-		s.TerminalFontSize = terminalFontSize
-		s.SidebarWidth = sidebarWidth
+	a.inState(func() {
+		for i := range openTabs {
+			if ref := openTabs[i].ClusterContext; ref != "" {
+				openTabs[i].ClusterContext = a.stateKey(ref)
+			}
+		}
+		a.session.Update(func(s *session.Session) {
+			s.OpenTabs = openTabs
+			s.ActiveTab = activeTab
+			s.SidebarCollapsed = sidebarCollapsed
+			s.TerminalFontSize = terminalFontSize
+			s.SidebarWidth = sidebarWidth
+		})
 	})
 }
 
@@ -245,17 +282,24 @@ func (a *AppService) SetReadOnly(ctx context.Context, enabled bool) error {
 	})
 }
 
-func (a *AppService) SetLastActiveContext(name string) {
+func (a *AppService) SetLastActiveContext(name string) error {
 	if a.session == nil {
-		return
+		return nil
 	}
-	a.session.Update(func(s *session.Session) { s.LastActiveContext = name })
+	if name == "" {
+		a.session.Update(func(s *session.Session) { s.LastActiveContext = "" })
+		return nil
+	}
+	return a.writeState(name, func(key string) error {
+		a.session.Update(func(s *session.Session) { s.LastActiveContext = key })
+		return nil
+	})
 }
 
 func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (cluster.ClusterHealth, error) {
 	conn, err := a.clusterMgr.GetConnection(connCtx)
 	if err != nil {
-		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", connCtx)
+		return cluster.ClusterHealth{}, fmt.Errorf("not connected to %q", a.clusterMgr.DisplayName(connCtx))
 	}
 	return cluster.CheckHealth(ctx, conn), nil
 }

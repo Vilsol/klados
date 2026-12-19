@@ -2,10 +2,16 @@ import {describe, it, expect, vi} from "vitest";
 import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
 import {bulkDeleteNeedsTyping, deleteConsequence} from "$lib/utils/delete-impact";
+import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+
+clusterStore.contexts = [
+  {id: "ka", name: "prod", displayName: "prod · a.yaml"},
+  {id: "kb", name: "prod", displayName: "prod · b.yaml"},
+] as unknown as KubeContext[];
 
 function open(gvr: string, name: string, namespace = "") {
   const onconfirm = vi.fn();
-  render(DeleteConfirmDialog, {props: {open: true, gvr, contextName: "prod", namespace, name, onconfirm}});
+  render(DeleteConfirmDialog, {props: {open: true, gvr, contextName: "kb", namespace, name, onconfirm}});
   return onconfirm;
 }
 
@@ -28,7 +34,7 @@ describe("DeleteConfirmDialog", () => {
   it("is a plain confirmation for a pod", async () => {
     const onconfirm = open("core.v1.pods", "web-1", "shop");
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("shop/web-1 in cluster prod");
+    expect(dialog.textContent).toContain("shop/web-1 in cluster prod · b.yaml");
     expect(screen.queryByRole("textbox")).toBeNull();
     await fireEvent.click(deleteButton());
     expect(onconfirm).toHaveBeenCalledOnce();

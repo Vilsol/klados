@@ -33,7 +33,7 @@ const abiVersion = 2
 
 // EnrichRequest is one object handed to an enricher.
 type EnrichRequest struct {
-	// Cluster context the object comes from.
+	// Id of the cluster context the object comes from.
 	Context string `json:"context"`
 	// Dot-separated GVR, e.g. "core.v1.pods".
 	GVR    string         `json:"gvr"`
@@ -57,8 +57,20 @@ func RegisterEnricher(gvr string, fn Enricher) {
 // CommandRequest is one command invocation.
 type CommandRequest struct {
 	ID string `json:"id"`
-	// Cluster context the user invoked the command in; may be empty.
+	// Id of the cluster context the command acts on; may be empty.
 	Context string `json:"context"`
+	// Its kubeconfig context name, for display; two contexts may share one.
+	ContextName string `json:"contextName"`
+}
+
+// ClusterEvent is the payload of the lifecycle events.
+type ClusterEvent struct {
+	// Id of the cluster context.
+	Context string `json:"context"`
+	// Its kubeconfig context name, for display.
+	ContextName string `json:"contextName"`
+	// The selected namespace; namespace:changed only.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 var commandHandlers = map[string]func(CommandRequest){}
@@ -72,7 +84,8 @@ var eventHandlers = map[string][]func(payload []byte){}
 
 // OnEvent registers a callback for a lifecycle event (cluster:connected,
 // cluster:disconnected, cluster:activated, cluster:deactivated,
-// namespace:changed). Requires the events permission.
+// namespace:changed); the payload decodes into ClusterEvent. Requires the
+// events permission.
 func OnEvent(event string, fn func(payload []byte)) {
 	eventHandlers[event] = append(eventHandlers[event], fn)
 }
@@ -91,8 +104,10 @@ var K8s = &k8sClient{}
 
 type k8sClient struct{}
 
-// Ref selects the cluster context of a K8s call. Empty means the context of
-// the enricher or command being handled.
+// Ref selects the cluster context of a K8s call by its id. Empty means the
+// context of the enricher or command being handled. A context name is still
+// accepted for one release when exactly one loaded context has it (the host
+// logs a deprecation warning); an unknown or ambiguous reference is an error.
 type Ref struct {
 	Context string
 }

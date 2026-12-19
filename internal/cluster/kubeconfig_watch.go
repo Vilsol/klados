@@ -17,7 +17,7 @@ var kubeconfigDebounce = 500 * time.Millisecond
 // WatchKubeconfigs watches every kubeconfig source (default precedence paths,
 // current extra paths, and importsDir for klados-managed imports) and reloads
 // contexts when any of them change on disk — e.g. a cloud CLI rotating certs.
-// onChanged receives the names of contexts whose connection-relevant config
+// onChanged receives the ids of contexts whose connection-relevant config
 // changed, so the caller can reconnect them.
 func (m *Manager) WatchKubeconfigs(ctx context.Context, importsDir string, extraPaths func() []string, onChanged func(changed []string)) error {
 	w, err := fsnotify.NewWatcher()
@@ -100,12 +100,13 @@ func (m *Manager) reloadAfterFileChange(extras []string, onChanged func([]string
 }
 
 // ReloadKubeconfigs loads the kubeconfigs again. A connected context that can
-// no longer use what it connected with is disconnected: it is gone, cannot
-// resolve its cluster or user any more (a borrowed definition was removed or
-// became ambiguous), or now takes its context, cluster or user from another
-// file (another cluster under the same name). It returns the contexts whose
-// definitions changed in their same files, which a caller reconnects to pick
-// up new credentials.
+// no longer use what it connected with is disconnected: its id is gone (the
+// context was removed or renamed, or its file is gone), it cannot resolve its
+// cluster or user any more (a borrowed definition was removed or became
+// ambiguous), or it now takes its context, cluster or user from another file
+// (a re-homed id, a borrowed definition that moved). It returns the ids of
+// the contexts whose definitions changed in their same files, which a caller
+// reconnects to pick up new credentials.
 func (m *Manager) ReloadKubeconfigs(extras []string) []string {
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
@@ -113,39 +114,5 @@ func (m *Manager) ReloadKubeconfigs(extras []string) []string {
 }
 
 func (m *Manager) reloadLocked(extras []string) []string {
-	m.mu.RLock()
-	old := m.entries
-	m.mu.RUnlock()
-
-	_ = m.LoadKubeconfigs(extras)
-
-	m.mu.RLock()
-	cur := m.entries
-	m.mu.RUnlock()
-	var changed []string
-	for name, prev := range old {
-		e, ok := cur[name]
-		var reason string
-		switch {
-		case !ok:
-			reason = "no longer defined"
-		case e.invalid != "":
-			reason = e.invalid
-		case !e.sameFiles(prev):
-			reason = "now defined by another file"
-		case e.hash() != prev.hash():
-			changed = append(changed, name)
-			continue
-		default:
-			continue
-		}
-		if _, err := m.GetConnection(name); err != nil {
-			continue
-		}
-		slox.Info(m.ctx, "disconnecting context after kubeconfig change", "context", name, "reason", reason)
-		if err := m.Disconnect(name); err != nil {
-			slox.Warn(m.ctx, "disconnecting context after kubeconfig change failed", "context", name, "error", err)
-		}
-	}
-	return changed
+	return m.load(extras)
 }

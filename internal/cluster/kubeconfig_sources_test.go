@@ -55,24 +55,29 @@ func TestConnect_SameClusterAndUserNamesInTwoFiles_UsesOwnFile(t *testing.T) {
 	mgr := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, b}))
 
-	testza.AssertNoError(t, mgr.Connect(context.Background(), "ctx-b"))
-	conn, err := mgr.GetConnection("ctx-b")
+	id := string(onlyID(t, mgr, "ctx-b"))
+	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
+	conn, err := mgr.GetConnection(id)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://b.invalid:6443", conn.Config.Host)
 	testza.AssertTrue(t, conn.Config.BearerToken == "token-b", "ctx-b must use file B's credentials")
-	testza.AssertNoError(t, mgr.Disconnect("ctx-b"))
+	testza.AssertNoError(t, mgr.Disconnect(id))
 }
 
 // restConfigFor resolves a context exactly as dial does, without building
-// clients.
-func (m *Manager) restConfigFor(name string) (*rest.Config, error) {
+// clients. ref is an id or, for the tests' convenience, the name of the
+// first context of that name in load order.
+func (m *Manager) restConfigFor(ref string) (*rest.Config, error) {
 	m.mu.RLock()
-	e, ok := m.entries[name]
+	e := m.byID[ContextID(ref)]
+	if e == nil {
+		e = m.byName[ref]
+	}
 	m.mu.RUnlock()
-	if !ok {
+	if e == nil {
 		return nil, errors.New("context not found")
 	}
-	return e.restConfig(name)
+	return e.restConfig()
 }
 
 func contextByName(contexts []KubeContext, name string) *KubeContext {
@@ -120,7 +125,6 @@ func TestLoadKubeconfigs_PerFileResolution(t *testing.T) {
 					testza.AssertNoError(t, err)
 					testza.AssertTrue(t, cfg.BearerToken == token, ctx+" must use its own file's token")
 				}
-				testza.AssertLen(t, e.mgr.Issues().Shadowed, 0)
 			},
 		},
 		{
@@ -135,12 +139,12 @@ func TestLoadKubeconfigs_PerFileResolution(t *testing.T) {
 					cfg, err := e.mgr.restConfigFor(ctx)
 					testza.AssertNoError(t, err)
 					testza.AssertEqual(t, host, cfg.Host)
-					testza.AssertEqual(t, host, e.mgr.ServerURL(ctx))
+					testza.AssertEqual(t, host, e.mgr.ServerURL(string(contextByName(e.mgr.ListContexts(), ctx).ID)))
 				}
 			},
 		},
 		{
-			name: "same context name: first file wins, the other is reported",
+			name: "same context name: both listed, each with its own file",
 			setup: func(t *testing.T, dir string) (string, []string) {
 				a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "default", "https://a.invalid:6443", "admin", "token-a"))
 				b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "default", "https://b.invalid:6443", "admin", "token-b"))
@@ -153,12 +157,15 @@ func TestLoadKubeconfigs_PerFileResolution(t *testing.T) {
 				cfg, err := e.mgr.restConfigFor("shared")
 				testza.AssertNoError(t, err)
 				testza.AssertEqual(t, "https://a.invalid:6443", cfg.Host)
-				testza.AssertTrue(t, cfg.BearerToken == "token-a", "the visible context keeps its own file's token")
-				testza.AssertEqual(t, []ShadowedContext{{
-					Name:       "shared",
-					SourcePath: filepath.Join(e.dir, "b.yaml"),
-					HiddenBy:   filepath.Join(e.dir, "a.yaml"),
-				}}, e.mgr.Issues().Shadowed)
+				testza.AssertTrue(t, cfg.BearerToken == "token-a", "the first context keeps its own file's token")
+				for _, kc := range e.mgr.ListContexts() {
+					if kc.SourcePath == filepath.Join(e.dir, "b.yaml") {
+						cfg, err := e.mgr.restConfigFor(string(kc.ID))
+						testza.AssertNoError(t, err)
+						testza.AssertTrue(t, cfg.BearerToken == "token-b", "the second keeps its own")
+					}
+				}
+				testza.AssertLen(t, e.mgr.Issues().Errors, 0)
 			},
 		},
 		{
@@ -264,11 +271,7 @@ func TestLoadKubeconfigs_PerFileResolution(t *testing.T) {
 				cfg, err := e.mgr.restConfigFor("ctx-b")
 				testza.AssertNoError(t, err)
 				testza.AssertEqual(t, "https://b.invalid:6443", cfg.Host)
-				testza.AssertEqual(t, []ShadowedContext{{
-					Name:       "ctx-a",
-					SourcePath: filepath.Join(e.dir, "x.yaml"),
-					HiddenBy:   filepath.Join(e.dir, "a.yaml"),
-				}}, e.mgr.Issues().Shadowed)
+				testza.AssertLen(t, e.mgr.ListContexts(), 3, "x.yaml's ctx-a is listed too")
 			},
 		},
 		{

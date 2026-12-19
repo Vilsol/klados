@@ -91,7 +91,7 @@ func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name str
 		return provider.QueryInstant(s.ctx, gvr, namespace, name)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", clusterCtx)
+	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 }
 
 func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, rangeMinutes int) (*metrics.MetricsResponse, error) {
@@ -188,7 +188,7 @@ func (s *MetricsService) GetListMetrics(clusterCtx, gvr, namespace string) (map[
 		return nil, fmt.Errorf("unsupported GVR for metrics-server sparklines: %s", gvr)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", clusterCtx)
+	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 }
 
 func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
@@ -243,14 +243,16 @@ func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name strin
 
 func (s *MetricsService) SetPrometheusEndpoint(clusterCtx, url string) error {
 	cfg := s.appService.Config()
-	if err := cfg.Update(func(c *config.Config) {
-		if c.Metrics == nil {
-			c.Metrics = make(map[string]*config.MetricsConfig)
-		}
-		if c.Metrics[clusterCtx] == nil {
-			c.Metrics[clusterCtx] = &config.MetricsConfig{}
-		}
-		c.Metrics[clusterCtx].PrometheusURL = url
+	if err := s.appService.writeState(clusterCtx, func(key string) error {
+		return cfg.Update(func(c *config.Config) {
+			if c.Metrics == nil {
+				c.Metrics = make(map[string]*config.MetricsConfig)
+			}
+			if c.Metrics[key] == nil {
+				c.Metrics[key] = &config.MetricsConfig{}
+			}
+			c.Metrics[key].PrometheusURL = url
+		})
 	}); err != nil {
 		return fmt.Errorf("saving prometheus endpoint: %w", err)
 	}
@@ -276,8 +278,9 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	}
 
 	var manualURL string
+	key := s.appService.stateKey(clusterCtx)
 	s.appService.Config().Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[clusterCtx]; ok && mc != nil {
+		if mc, ok := c.Metrics[key]; ok && mc != nil {
 			manualURL = mc.PrometheusURL
 		}
 	})
@@ -298,7 +301,7 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 
 	s.appService.ClusterManager().SetMetricsCapability(clusterCtx, cap)
 
-	s.appService.Emit(fmt.Sprintf("metrics:%s:capabilities", clusterCtx), cap)
+	s.appService.emitContext(clusterCtx, "metrics:", ":capabilities", cap)
 
 	return &cap, nil
 }
@@ -530,7 +533,7 @@ func (s *MetricsService) collectAnnotations(ctx context.Context, clusterCtx stri
 func (s *MetricsService) getPrometheusProvider(clusterCtx string) (*metrics.PrometheusProvider, error) {
 	cap := s.GetCapabilities(clusterCtx)
 	if !cap.HasPrometheus || cap.PrometheusURL == "" {
-		return nil, fmt.Errorf("prometheus not available on %q", clusterCtx)
+		return nil, fmt.Errorf("prometheus not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
 
 	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
@@ -547,7 +550,7 @@ func (s *MetricsService) getMetricsServerProvider(clusterCtx string) (*metrics.M
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
 	if !conn.MetricsCapability.HasMetricsServer {
-		return nil, fmt.Errorf("metrics-server not available on %q", clusterCtx)
+		return nil, fmt.Errorf("metrics-server not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
 	mc, err := metricsClientset.NewForConfig(conn.Config)
 	if err != nil {

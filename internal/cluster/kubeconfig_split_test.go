@@ -90,7 +90,7 @@ contexts:
 
 	mgr := NewManager(func(string, any) {}, nil, noopLogger())
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
-	testza.AssertEqual(t, KubeconfigIssues{Errors: []SourceError{}, Shadowed: []ShadowedContext{}}, mgr.Issues())
+	testza.AssertEqual(t, KubeconfigIssues{Errors: []SourceError{}}, mgr.Issues())
 
 	for _, name := range []string{"token", "cert", "exec"} {
 		cfg, err := mgr.restConfigFor(name)
@@ -169,12 +169,13 @@ func TestReload_BorrowedDefinitionGoneOrAmbiguous(t *testing.T) {
 			b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("ctx-b", "cluster-b", "https://b.invalid:6443", "admin", "token-b"))
 			mgr := NewManager(func(string, any) {}, nil, noopLogger())
 			testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, b}))
-			testza.AssertNoError(t, mgr.Connect(context.Background(), "split"))
+			id := string(onlyID(t, mgr, "split"))
+			testza.AssertNoError(t, mgr.Connect(context.Background(), id))
 
 			changed := mgr.ReloadKubeconfigs(tc.change(t, dir, a, b))
 
 			testza.AssertFalse(t, strings.Contains(strings.Join(changed, ","), "split"), "not handed back for a reconnect")
-			_, err := mgr.GetConnection("split")
+			_, err := mgr.GetConnection(id)
 			testza.AssertNotNil(t, err, "the connection is closed")
 			testza.AssertNotNil(t, contextByName(mgr.ListContexts(), "split"), "the context stays listed")
 			var found bool

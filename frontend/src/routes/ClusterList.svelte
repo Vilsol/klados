@@ -114,9 +114,9 @@
   }
 
   function getCellValue(ctx: KubeContext, colName: string): string {
-    const status = clusterStore.connectionStatus[ctx.name] ?? "disconnected";
+    const status = clusterStore.connectionStatus[ctx.id] ?? "disconnected";
     switch (colName) {
-      case "Name": return ctx.name;
+      case "Name": return ctx.displayName || ctx.name;
       case "Cluster": return ctx.cluster;
       case "User": return ctx.user;
       case "Namespace": return ctx.namespace;
@@ -151,11 +151,11 @@
   });
 
   async function handleRowClick(ctx: KubeContext) {
-    const status = clusterStore.connectionStatus[ctx.name] ?? "disconnected";
+    const status = clusterStore.connectionStatus[ctx.id] ?? "disconnected";
     if (status !== "connected" && status !== "connecting") {
-      clusterStore.connect(ctx.name);
+      clusterStore.connect(ctx.id);
     }
-    push(paths.cluster(ctx.name));
+    push(paths.cluster(ctx.id));
   }
 
   onMount(() => {
@@ -231,30 +231,32 @@
     {@const value = getCellValue(ctx, column.name)}
     {#if column.name === "Status"}
       <span class="px-1.5 py-0.5 text-xs rounded border {statusBadgeClass(value)}">{value}</span>
+    {:else if column.name === "Name"}
+      <span title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
     {:else}
       <span>{value}</span>
     {/if}
   {/snippet}
 
   {#snippet rowSuffix({ item: ctx })}
-    {@const status = clusterStore.connectionStatus[ctx.name] ?? "disconnected"}
+    {@const status = clusterStore.connectionStatus[ctx.id] ?? "disconnected"}
     <div class="flex items-center justify-end gap-1">
       <button
         type="button"
-        onclick={(e) => { e.stopPropagation(); push(paths.clusterSettings(ctx.name)) }}
+        onclick={(e) => { e.stopPropagation(); push(paths.clusterSettings(ctx.id)) }}
         class="p-1 rounded text-muted hover:text-fg hover:bg-surface-hover transition-colors"
         title="Cluster settings"
-        aria-label="Settings for {ctx.name}"
+        aria-label="Settings for {ctx.displayName || ctx.name}"
       >
         <Settings size={13} />
       </button>
       {#if status !== "disconnected"}
         <button
           type="button"
-          onclick={(e) => { e.stopPropagation(); clusterStore.disconnect(ctx.name) }}
+          onclick={(e) => { e.stopPropagation(); clusterStore.disconnect(ctx.id) }}
           class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
           title="Disconnect"
-          aria-label="Disconnect {ctx.name}"
+          aria-label="Disconnect {ctx.displayName || ctx.name}"
         >
           <Unplug size={13} />
         </button>

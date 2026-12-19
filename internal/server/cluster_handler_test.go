@@ -41,5 +41,34 @@ func TestClusterHandler_KubeconfigErrorsAndIssues(t *testing.T) {
 	testza.AssertNoError(t, err)
 	var issues cluster.KubeconfigIssues
 	testza.AssertNoError(t, json.Unmarshal(res.GetResultJson(), &issues))
-	testza.AssertEqual(t, cluster.KubeconfigIssues{Errors: []cluster.SourceError{}, Shadowed: []cluster.ShadowedContext{}}, issues)
+	testza.AssertEqual(t, cluster.KubeconfigIssues{Errors: []cluster.SourceError{}}, issues)
+}
+
+// A per-cluster write for a context that is not loaded is refused as
+// NotFound, with nothing stored under the reference.
+func TestPerClusterWritesForUnknownContextAreNotFound(t *testing.T) {
+	ctx := context.Background()
+	srv := bootstrapServer(t)
+	c := newRPCClients(connect.NewClient(connectinprocess.New(srv.connectServer())))
+	for name, call := range map[string]func() error{
+		"SwitchNamespace": func() error {
+			_, err := c.cluster.SwitchNamespace(ctx, &kladosv1.SwitchNamespaceRequest{Context: "not-loaded", Namespace: "ns"})
+			return err
+		},
+		"SetLastActiveContext": func() error {
+			_, err := c.app.SetLastActiveContext(ctx, &kladosv1.ContextRequest{Context: "not-loaded"})
+			return err
+		},
+		"UpdateClusterSettings": func() error {
+			_, err := c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: "not-loaded", PatchJson: []byte(`{"readOnly": true}`)})
+			return err
+		},
+	} {
+		cerr, ok := errors.AsType[*connect.Error](call())
+		testza.AssertTrue(t, ok, name)
+		testza.AssertEqual(t, connect.CodeNotFound, cerr.Code(), name)
+		testza.AssertEqual(t, `context "not-loaded" is not loaded`, cerr.Message(), name)
+	}
+	_, err := c.app.SetLastActiveContext(ctx, &kladosv1.ContextRequest{Context: ""})
+	testza.AssertNoError(t, err, "clearing the last active context needs no context")
 }

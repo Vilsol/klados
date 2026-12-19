@@ -66,12 +66,22 @@ func TestEmptyStateDefaults(t *testing.T) {
 
 func TestDebouncedSaveWritesOnce(t *testing.T) {
 	s := tempSession(t)
+	saves := make(chan struct{}, 10)
+	s.debounced = func() { saves <- struct{}{} }
 
 	for range 5 {
 		s.Update(func(s *Session) { s.ConnectedClusters = []string{"a"} })
 	}
 
-	time.Sleep(700 * time.Millisecond)
+	// However long the machine takes to fire the timer.
+	select {
+	case <-saves:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no debounced save")
+	}
+	s.mu.Lock()
+	testza.AssertLen(t, saves, 0, "five updates, one save")
+	s.mu.Unlock()
 
 	_, err := os.Stat(s.path)
 	testza.AssertNoError(t, err)
@@ -297,4 +307,21 @@ func TestSave_WithoutLoad_WritesNothing(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 0, len(entries))
+}
+
+// A rewrite keeps the mode the user gave the file; a new file is 0600.
+func TestSave_FileMode(t *testing.T) {
+	s, p := loadFile(t, nil)
+	testza.AssertNoError(t, s.Close())
+	fi, err := os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o600), fi.Mode().Perm())
+
+	s, p = loadFile(t, []byte(`{"schemaVersion": 1}`))
+	testza.AssertNoError(t, os.Chmod(p, 0o640))
+	s.Update(func(s *Session) { s.LastActiveContext = "k1" })
+	testza.AssertNoError(t, s.Close())
+	fi, err = os.Stat(p)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o640), fi.Mode().Perm())
 }

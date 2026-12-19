@@ -132,7 +132,7 @@ func (t *Tab) env(rec *realtime.Record, ro bool) *tmpl.Env {
 			obj["plugins"] = map[string]any{plugin.PluginKey(t.T.Plugin): v}
 		}
 	}
-	env := &tmpl.Env{Object: obj, Host: tmpl.Host{Cluster: t.eng.Context, ReadOnly: ro, Now: time.Now(), Plugin: t.T.Plugin, Version: "0.1.0"}}
+	env := &tmpl.Env{Object: obj, Host: tmpl.Host{Cluster: FakeContext, ReadOnly: ro, Now: time.Now(), Plugin: t.T.Plugin, Version: "0.1.0"}}
 	if t.mode == ModeCells {
 		env.Cells = map[string]any{}
 		for _, expr := range t.T.ObjectExprs() {
@@ -243,5 +243,5 @@ func (t *Tab) Force(a tmpl.VAction) error {
 	if err := t.eng.Deps.Plugin.SetPluginStorageKey(t.T.Plugin, "renew:target", string(target)); err != nil {
 		return err
 	}
-	return t.eng.Deps.Plugin.InvokeCommand(t.T.Plugin, a.Command)
+	return t.eng.Deps.Plugin.InvokeCommand(t.ref.Context, t.T.Plugin, a.Command)
 }

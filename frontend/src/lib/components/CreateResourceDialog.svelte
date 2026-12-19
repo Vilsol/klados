@@ -18,6 +18,8 @@
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {serverMessage} from "$lib/utils/errors";
   import {getLogger} from "$lib/logger";
 
   const log = getLogger("resources");
@@ -227,8 +229,12 @@
     }
   }
 
+  // The dialog is pinned to the context it was opened for; once that
+  // context leaves the list it refuses instead of creating elsewhere.
+  const gone = $derived(!clusterStore.byId(ctxName));
+
   async function apply() {
-    if (!view) {
+    if (!view || gone) {
       return;
     }
     saving = true;
@@ -246,7 +252,7 @@
       open = false;
       onsuccess?.();
     } catch (e: unknown) {
-      notificationStore.push((e as {message?: string})?.message ?? "Create failed", "error");
+      notificationStore.push(`Create failed: ${serverMessage(e)}`, "error");
     } finally {
       saving = false;
     }
@@ -257,7 +263,7 @@
       return;
     }
     return onShortcutAction("confirmDialog", () => {
-      if (!saving) {
+      if (!saving && !gone) {
         apply();
       }
     });
@@ -272,7 +278,10 @@
       style="width: min(800px, 92vw); height: min(640px, 85vh);"
     >
       <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
-        <Dialog.Title class="text-sm font-semibold flex-1">Create Resource</Dialog.Title>
+        <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
+          Create Resource in {clusterStore.label(ctxName)}
+          {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
+        </Dialog.Title>
         <button
           type="button"
           onclick={importFromClipboard}
@@ -286,7 +295,7 @@
         <button
           type="button"
           onclick={apply}
-          disabled={saving}
+          disabled={saving || gone}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {saving ? 'Creating…' : 'Create'}
