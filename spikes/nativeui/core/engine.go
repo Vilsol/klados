@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -40,6 +41,8 @@ type Engine struct {
 	Cluster *synthetic.Cluster
 	ctx     context.Context
 	deps    server.Deps
+	cfg     *config.Config
+	sess    *session.Session
 	reg     *resource.Registry
 	stop    []func()
 }
@@ -60,6 +63,11 @@ type Options struct {
 	// spike adds exec and logs with podstreams.Wrap); home is a directory
 	// in the engine's temporary tree.
 	Wrap func(next http.Handler, home string) http.Handler
+	// Kubeconfigs, when set, writes more kubeconfig files into dir (the
+	// engine's temporary tree) and returns their paths; KUBECONFIG lists
+	// them after the fake context's file. url is the fake cluster's API
+	// server, so a second context can point at the same cluster.
+	Kubeconfigs func(dir, url string) ([]string, error)
 }
 
 // StartWith is Start with Options.
@@ -112,7 +120,15 @@ func StartWith(ctx context.Context, spec string, opt Options) (*Engine, error) {
 	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, "http://"+ln.Addr().String()); err != nil {
 		return fail(err)
 	}
-	if err := os.Setenv("KUBECONFIG", kubeconfig); err != nil {
+	paths := []string{kubeconfig}
+	if opt.Kubeconfigs != nil {
+		more, err := opt.Kubeconfigs(dir, "http://"+ln.Addr().String())
+		if err != nil {
+			return fail(err)
+		}
+		paths = append(paths, more...)
+	}
+	if err := os.Setenv("KUBECONFIG", strings.Join(paths, string(os.PathListSeparator))); err != nil {
 		return fail(err)
 	}
 
@@ -128,7 +144,7 @@ func StartWith(ctx context.Context, spec string, opt Options) (*Engine, error) {
 	if err != nil {
 		return fail(err)
 	}
-	e.deps = deps
+	e.deps, e.cfg, e.sess = deps, cfg, sess
 	e.stop = append(e.stop, deps.Shutdown)
 	// Contexts are addressed by id; the kubeconfig name is for display.
 	for _, kc := range deps.Cluster.ListContexts() {
@@ -152,6 +168,12 @@ func StartWith(ctx context.Context, spec string, opt Options) (*Engine, error) {
 // Deps is klados' service graph, for calling services in process (the
 // editor demo reads and saves objects and fetches schemas through it).
 func (e *Engine) Deps() server.Deps { return e.deps }
+
+// Config is klados' config.json (in the engine's temporary tree).
+func (e *Engine) Config() *config.Config { return e.cfg }
+
+// Session is klados' session.json (in the engine's temporary tree).
+func (e *Engine) Session() *session.Session { return e.sess }
 
 // Ctx is the engine's context.
 func (e *Engine) Ctx() context.Context { return e.ctx }
