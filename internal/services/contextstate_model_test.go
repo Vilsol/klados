@@ -1601,6 +1601,12 @@ func (m *model) stepReset() bool {
 	m.logf("reset %s/%s", c[0], c[1])
 	m.stepKind = "write"
 	modelSeen["settings reset"]++
+	placedBefore := fmt.Sprint(m.placed)
+	defer func() {
+		if fmt.Sprint(m.placed) != placedBefore {
+			modelSeen["held state placed again by a write"]++
+		}
+	}()
 	// Two writes: the first may put the held state in effect for the
 	// context at once (N3), and the second then removes the held forward.
 	for _, f := range []string{"ro", "fwd"} {
