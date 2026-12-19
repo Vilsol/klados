@@ -1,7 +1,8 @@
 # Plugin UI as data
 
-Status: **proposed, 2026-12-15. Not approved.** Nothing here is built. The
-decisions for the owner are at the end (section 15).
+Status: **approved by the owner on 2026-12-19, "all plugin decisions as
+recommended"** (the seven decisions of section 15). Nothing here is built yet;
+the first task is the tracer T0 (14.2).
 
 This document specifies how plugins describe their UI: as templates the host
 evaluates and each frontend draws. It is written for two readers. Implementers
@@ -3052,6 +3053,15 @@ An element enters a release only when all its cases pass (2.5).
 ---
 
 ## 15. Decisions for the owner
+
+**Owner's answer, 2026-12-19: all seven as recommended.** That is: 1 (a)
+templates, external links and the sanitised picture, Svelte modules only
+behind a time-boxed "trusted UI" switch, the sandboxed iframe deferred; 2 (a)
+contract parity until a native renderer exists; 3 (a) same-origin Svelte
+components stop loading two releases after `ui/1.0`; 4 yes, host-performed
+`patch`, `apply` and `delete`; 5 yes, template data limited to declared
+kinds; 6 all six new slots; 7 (b) the app's own simple panels become
+templates gradually.
 
 1. **The escape hatch.**
    - (a) A and D from wave 1 and E in wave 2; B only for migration; C
