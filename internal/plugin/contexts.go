@@ -78,9 +78,8 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 	if c == nil {
 		return fmt.Errorf("%s refused: cannot check whether cluster %q is read-only", method, id)
 	}
-	// The user ran a command on one cluster: it changes no other (R6).
-	if h.command != "" && id != h.command {
-		return fmt.Errorf("%s refused: a command run on cluster %s changes only that cluster, not %s", method, labelOf(c, h.command), labelOf(c, id))
+	if err := h.bound.refuse(c, method, id); err != nil {
+		return err
 	}
 	if !c.ReadOnly(id) {
 		return nil
@@ -89,6 +88,26 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 		return fmt.Errorf("%s refused: cluster %q (%s) is read-only", method, name, id)
 	}
 	return fmt.Errorf("%s refused: cluster %q is read-only", method, id)
+}
+
+// writeBinding bounds the writes of the call in progress. command is the
+// cluster of the command it comes from: the command itself (R6), or the
+// command that started the watch whose event it handles. watch is the
+// watched cluster of a k8s.watch handler. A command the user ran on one
+// cluster changes no other, also through the watches it starts, and a
+// watch handler changes only the cluster it watches (review N6).
+type writeBinding struct{ command, watch string }
+
+func (b writeBinding) refuse(c Contexts, method, id string) error {
+	switch {
+	case b.watch != "" && b.command != "" && b.command != b.watch:
+		return fmt.Errorf("%s refused: a handler of a watch on cluster %s that a command run on cluster %s started changes no cluster", method, labelOf(c, b.watch), labelOf(c, b.command))
+	case b.watch != "" && id != b.watch:
+		return fmt.Errorf("%s refused: a handler of a watch on cluster %s changes only that cluster, not %s", method, labelOf(c, b.watch), labelOf(c, id))
+	case b.watch == "" && b.command != "" && id != b.command:
+		return fmt.Errorf("%s refused: a command run on cluster %s changes only that cluster, not %s", method, labelOf(c, b.command), labelOf(c, id))
+	}
+	return nil
 }
 
 // labelOf names a cluster in a refusal: "name" (id), or "id".

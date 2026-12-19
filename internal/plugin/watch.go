@@ -18,6 +18,9 @@ import (
 type pluginWatch struct {
 	id      int64
 	context string // the watched cluster's id
+	// command is the cluster of the command that started the watch, if one
+	// did: its handlers write only there (writeBinding).
+	command string
 	rt      *WasmRuntime
 	store   realtime.Store
 	release func()
@@ -49,7 +52,7 @@ func (h *hostAPI) watch(contextName, gvr, namespace string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	w := &pluginWatch{id: id, context: contextName, rt: h.rt, store: st, release: release}
+	w := &pluginWatch{id: id, context: contextName, command: h.bound.command, rt: h.rt, store: st, release: release}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -132,7 +135,7 @@ func (w *pluginWatch) queue(gen uint64, key, typ string, rec *realtime.Record, d
 		live := !w.closed && w.gen == gen
 		w.mu.Unlock()
 		if live {
-			w.rt.deliverEvent(eventPayload{Name: "k8s.watch", Data: watchPayload(w.id, w.context, typ, rec, deletedUID), Context: w.context})
+			w.rt.deliverEvent(eventPayload{Name: "k8s.watch", Data: watchPayload(w.id, w.context, typ, rec, deletedUID), Context: w.context, Command: w.command})
 		}
 	})
 }
