@@ -332,3 +332,40 @@ func TestEventPayloadsCarryIDAndName(t *testing.T) {
 		testza.AssertEqual(t, want, string(NormalizeEventPayload(c, []byte(in))), in)
 	}
 }
+
+// An event's payload sets the scope of the handler's calls only with the id
+// of a loaded context: a page script can emit any payload, and a name or an
+// unknown reference acts on no cluster (review R4).
+func TestEventScopeIsAContextIDOrNone(t *testing.T) {
+	f := newHostFixture(t)
+	testza.AssertEqual(t, "kprod000002", f.h.eventScope("kprod000002"))
+	for _, ref := range []string{"prod", "dev", "gone", ""} {
+		testza.AssertEqual(t, "", f.h.eventScope(ref), ref)
+	}
+}
+
+// A k8s.watch event names the watched cluster, which its callback's calls
+// act on (review R3).
+func TestWatchPayloadNamesItsCluster(t *testing.T) {
+	var got map[string]any
+	testza.AssertNoError(t, json.Unmarshal(watchPayload(7, "kdev0000001", "SNAPSHOT_BEGIN", nil, ""), &got))
+	testza.AssertEqual(t, "kdev0000001", got["context"])
+}
+
+// A command writes only to the cluster it was run on: a host call that names
+// another cluster is refused while the command runs, reads are not, and the
+// same call outside a command is allowed (review R6).
+func TestACommandWritesOnlyToItsCluster(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.setCommand("kprod000001")
+	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+		out := f.call(t, m, map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
+		testza.AssertEqual(t, fmt.Sprintf(`%s refused: a command run on cluster "prod" (kprod000001) changes only that cluster, not "prod" (kprod000002)`, m), out["error"], m)
+	}
+	testza.AssertNil(t, f.call(t, "k8s.list", k8sReq("kprod000002"))["error"])
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000001"))["error"])
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq(""))["error"], "the command's own cluster by its scope")
+	f.h.setCommand("")
+	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000002"))["error"])
+	testza.AssertEqual(t, []string{"list@kprod000002", "create@kprod000001", "create@kprod000001", "create@kprod000002"}, f.k8s.take())
+}

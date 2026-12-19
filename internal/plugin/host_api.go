@@ -68,6 +68,8 @@ type hostAPI struct {
 	// Executor only: the cluster context of the call in progress and the
 	// response the guest has not read yet.
 	scope       string
+	// command is the cluster of the command in progress: writes go only to it.
+	command string
 	pendingResp []byte
 
 	mu          sync.Mutex
@@ -85,6 +87,23 @@ func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, stora
 
 // setScope sets the context id of the enricher or command call in progress.
 func (h *hostAPI) setScope(id string) { h.scope = id }
+
+// setCommand sets the scope of a command, which also bounds its writes to
+// that cluster (refuseWrite); "" ends it.
+func (h *hostAPI) setCommand(id string) { h.scope, h.command = id, id }
+
+// eventScope is the cluster an event payload's "context" names, when it is
+// the id of a loaded or connected context; "" for a name or an unknown
+// reference, which then acts on no cluster.
+func (h *hostAPI) eventScope(ref string) string {
+	if ref == "" || h.deps.Contexts == nil {
+		return ref
+	}
+	if id, ok := h.deps.Contexts.Resolve(ref); ok {
+		return id
+	}
+	return ""
+}
 
 // Close ends every watch. Idempotent.
 func (h *hostAPI) Close() {
@@ -401,8 +420,8 @@ func (h *hostAPI) buildMethods() map[string]method {
 var writeVerbs = map[string]bool{"create": true, "update": true, "delete": true}
 
 // contextFor is the id of the cluster a call acts on: the one it names, else
-// the one of the enricher, command or event in progress. Outside those
-// (plugin_init, a watch callback after its command) there is none to guess.
+// the one of the enricher, command, event or watch callback in progress.
+// Outside those (plugin_init) there is none to guess.
 func (h *hostAPI) contextFor(req request) (string, error) {
 	if req.Context != "" {
 		return h.pluginContext(req.Context)

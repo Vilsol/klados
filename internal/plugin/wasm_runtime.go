@@ -149,6 +149,9 @@ type WasmRuntime struct {
 type eventPayload struct {
 	Name string
 	Data []byte
+	// Context, when set, is the cluster the event is about (a watch's),
+	// so Data need not be read for it.
+	Context string
 }
 
 type syncCall struct {
@@ -356,8 +359,8 @@ func (r *WasmRuntime) Command(contextRef, id string) error {
 		defer cancel()
 		err := r.do(ctx, func() error {
 			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextRef, "contextName": r.hapi.contextName(contextRef)})
-			r.hapi.setScope(contextRef)
-			defer r.hapi.setScope("")
+			r.hapi.setCommand(contextRef)
+			defer r.hapi.setCommand("")
 			_, err := r.invoke(r.limits.CommandTimeout, "plugin_command", r.command, payload, false)
 			return err
 		})
@@ -542,12 +545,18 @@ func (r *WasmRuntime) deliverEvent(ev eventPayload) {
 		data = []byte("null")
 	}
 	payload, _ := json.Marshal(map[string]any{"event": ev.Name, "payload": json.RawMessage(data)})
-	// A call the handler makes without naming a cluster acts on the event's.
-	var about struct {
-		Context string `json:"context"`
+	// A call the handler makes without naming a cluster acts on the event's:
+	// a watch's own, else the "context" of the payload, when it is the id of
+	// a loaded context (a page script can emit any payload).
+	scope := ev.Context
+	if scope == "" {
+		var about struct {
+			Context string `json:"context"`
+		}
+		_ = json.Unmarshal(data, &about)
+		scope = r.hapi.eventScope(about.Context)
 	}
-	_ = json.Unmarshal(data, &about)
-	r.hapi.setScope(about.Context)
+	r.hapi.setScope(scope)
 	defer r.hapi.setScope("")
 	if _, err := r.invoke(r.limits.CallTimeout, "plugin_on_event", r.onEvent, payload, false); err != nil {
 		slox.Warn(r.ctx, "plugin event delivery failed", "plugin", r.name, "event", ev.Name, "error", err)

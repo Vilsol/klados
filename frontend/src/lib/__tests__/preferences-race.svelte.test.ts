@@ -66,6 +66,29 @@ describe("resolved prefs of the viewed context", () => {
     }
   });
 
+  // A new context's first retry waits the first delay, not where the
+  // previous context's backoff had got to.
+  it("starts the backoff again for another context", async () => {
+    vi.useFakeTimers();
+    try {
+      const {GetResolvedPrefs} = await import("$api/github.com/Vilsol/klados/internal/services/configservice.js");
+      const mocked = vi.mocked(GetResolvedPrefs);
+      mocked.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down"));
+      await preferencesStore.load("kp");
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
+      mocked.mockRejectedValueOnce(new Error("down"));
+      await preferencesStore.load("kq");
+      mocked.mockClear();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(GetResolvedPrefs).toHaveBeenCalledWith("kq");
+      answers.get("kq")?.({readOnly: false});
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops a pending retry once another context is loaded", async () => {
     vi.useFakeTimers();
     try {

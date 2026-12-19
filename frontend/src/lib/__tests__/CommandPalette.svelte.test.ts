@@ -179,6 +179,7 @@ describe("CommandPalette", () => {
     it("runs on the cluster viewed when the palette opened, naming it", async () => {
       clusterStore.contexts = twins;
       clusterStore.activeContext = "kb";
+      window.location.hash = "#/c/kb/core.v1.pods";
       render(CommandPalette, {props: {open: true}});
       const btn = await openCommand();
       expect(btn.textContent).toContain("prod · b.yaml");
@@ -191,6 +192,7 @@ describe("CommandPalette", () => {
     it("is refused once its cluster is no longer listed", async () => {
       clusterStore.contexts = twins;
       clusterStore.activeContext = "kb";
+      window.location.hash = "#/c/kb/core.v1.pods";
       render(CommandPalette, {props: {open: true}});
       const btn = await openCommand();
       clusterStore.contexts = [twins[0]];
@@ -198,6 +200,19 @@ describe("CommandPalette", () => {
       await fireEvent.click(btn);
       expect(pluginAction).not.toHaveBeenCalled();
       expect(notificationStore.error).toHaveBeenCalledWith('Plugin "certs" did not run', "This cluster is no longer in your kubeconfig files");
+    });
+
+    it("is not offered on a page that shows no cluster, though one was viewed before", async () => {
+      clusterStore.contexts = twins;
+      clusterStore.activeContext = "kb";
+      for (const page of ["#/", "#/settings", "#/settings/clusters/kb", "#/plugins"]) {
+        window.location.hash = page;
+        const {unmount} = render(CommandPalette, {props: {open: true}});
+        await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+        await tick();
+        expect(screen.queryByText("Renew Certificates"), page).toBeNull();
+        unmount();
+      }
     });
 
     it("is not offered without a cluster on screen", async () => {

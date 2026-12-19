@@ -12,13 +12,22 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
   import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
+  import {contextOfPath} from "$lib/stores/context-refs";
   import {untrack} from "svelte";
 
   let {open = $bindable(false)}: {open: boolean} = $props();
 
   let query = $state("");
-  // The cluster plugin commands act on: the one viewed when the palette opened.
+  // The cluster plugin commands act on: the one on screen when the palette
+  // opened. The viewed cluster outlives its pages (the cluster list,
+  // settings, plugins), so it counts only while the route shows it.
   let pinned = $state<string | null>(null);
+
+  function clusterOnScreen(): string | null {
+    const ctx = clusterStore.activeContext;
+    const route = contextOfPath(window.location.hash.replace(/^#/, ""));
+    return ctx && route?.prefix === "/c/" && route.ref === ctx ? ctx : null;
+  }
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
 
@@ -148,8 +157,8 @@
       }
     }
 
-    // A plugin command acts on the cluster viewed when the palette opened,
-    // named on its row; none is offered without one.
+    // A plugin command acts on the cluster on screen when the palette
+    // opened, named on its row; none is offered without one.
     const target = pinned;
     if (target) {
       for (const cmd of slotRegistry.getCommands()) {
@@ -184,7 +193,7 @@
 
   $effect(() => {
     if (open) {
-      pinned = untrack(() => clusterStore.activeContext);
+      pinned = untrack(clusterOnScreen);
       query = "";
       selectedIndex = 0;
       // Focus input after dialog opens

@@ -64,6 +64,7 @@ describe("CommandPalette plugin command target", () => {
 
   it("invokes the command on the pinned cluster, not the one viewed at submit", async () => {
     clusterStore.activeContext = "kb";
+    window.location.hash = "#/c/kb";
     render(CommandPalette, {props: {open: true}});
     await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
     await screen.findByText("Renew Certificates");

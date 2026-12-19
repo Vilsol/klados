@@ -84,6 +84,9 @@ class PreferencesStore {
   private retryDelay = RETRY_FIRST_MS;
 
   async load(ctxName: string) {
+    if (ctxName !== this.activeContext) {
+      this.retryDelay = RETRY_FIRST_MS;
+    }
     this.activeContext = ctxName;
     const seq = ++this.loadSeq;
     clearTimeout(this.retryTimer);

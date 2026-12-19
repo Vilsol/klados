@@ -12,6 +12,11 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js
   CleanupOrphans: (...args: unknown[]) => cleanupMock(...args),
 }));
 
+const prefsMock = vi.fn();
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetResolvedPrefs: (...args: unknown[]) => prefsMock(...args),
+}));
+
 vi.mock("$api/github.com/Vilsol/klados/internal/cluster/models.js", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -70,7 +75,26 @@ describe("OrphanCleanupToast", () => {
     cleanupMock.mockReset();
     pushMock.mockReset();
     dismissMock.mockReset();
+    prefsMock.mockReset();
+    prefsMock.mockResolvedValue({readOnly: false});
     fakeCluster.contexts = [];
+  });
+
+  it("offers no clean-up on a read-only cluster, which would refuse it", async () => {
+    triggerMock.mockResolvedValue([
+      {contextName: "ctx-ro", namespace: "ns", podName: "p-ro-1", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"},
+    ]);
+    prefsMock.mockResolvedValue({readOnly: true});
+    fakeCluster.contexts = [connectedCtx("ctx-ro")];
+
+    render(OrphanCleanupToast);
+    await tick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(prefsMock).toHaveBeenCalledWith("ctx-ro");
+    const actions = (pushMock.mock.calls[0][2] as {actions: Array<{label: string}>}).actions;
+    expect(actions.map((a) => a.label)).toEqual(["Dismiss"]);
+    expect(pushMock.mock.calls[0][2].details).toMatch(/read-only/);
   });
 
   it("calls TriggerOrphanScan on mount for each connected context", async () => {

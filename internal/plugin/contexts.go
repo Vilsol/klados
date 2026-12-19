@@ -71,12 +71,16 @@ func (h *hostAPI) contextName(id string) string {
 	return ""
 }
 
-// refuseWrite is the read-only guard of every host method that can change a
+// refuseWrite is the guard of every host method that can change a
 // cluster or a pod. Without a directory nothing says the cluster is writable.
 func (h *hostAPI) refuseWrite(method, id string) error {
 	c := h.deps.Contexts
 	if c == nil {
 		return fmt.Errorf("%s refused: cannot check whether cluster %q is read-only", method, id)
+	}
+	// The user ran a command on one cluster: it changes no other (R6).
+	if h.command != "" && id != h.command {
+		return fmt.Errorf("%s refused: a command run on cluster %s changes only that cluster, not %s", method, labelOf(c, h.command), labelOf(c, id))
 	}
 	if !c.ReadOnly(id) {
 		return nil
@@ -85,6 +89,14 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 		return fmt.Errorf("%s refused: cluster %q (%s) is read-only", method, name, id)
 	}
 	return fmt.Errorf("%s refused: cluster %q is read-only", method, id)
+}
+
+// labelOf names a cluster in a refusal: "name" (id), or "id".
+func labelOf(c Contexts, id string) string {
+	if name := c.Name(id); name != "" && name != id {
+		return fmt.Sprintf("%q (%s)", name, id)
+	}
+	return fmt.Sprintf("%q", id)
 }
 
 // NormalizeEventPayload fills a lifecycle event's payload "contextName" (the

@@ -189,6 +189,7 @@ func TestEventHandlersActOnTheEventsCluster(t *testing.T) {
 	}
 	testza.AssertEqual(t, "ok", list(`{"context":"kaaaaaaaaaa","contextName":"kind-a"}`))
 	testza.AssertContains(t, list(`{"namespace":"a"}`), "no cluster context")
+	testza.AssertContains(t, list(`{"context":"kind-a"}`), "no cluster context", "a name in a payload is no scope")
 }
 
 // Permissions are structural: without them the methods do not exist.
