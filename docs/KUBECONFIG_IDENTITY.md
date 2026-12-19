@@ -533,23 +533,37 @@ defines).
   before each of their writes (`statefile.SetBeforeWrite`,
   `TestCrash_EveryWriteOfTheFirstStartAndARelease`) and with a config
   directory that cannot be written (`TestF2_*`).
-- In effect by name: `Manager.StateKey` (given the held set through
-  `Manager.SetHeldNames`, a lock-free set the services keep) returns the
-  name, not the id, for the context the name resolves to (its id; the held
-  name itself passes as it is). So every reader sees the held entry for that
-  context, as the old build did: the read-only guard of bulk, plugin, exec
-  and volume-browser writes (`ResolveForCluster(stateKey)`),
-  `GetResolvedPrefs`, `GetConfig` and `GetSession` (the name passes out as
-  itself), saved port-forwards (the port-forward manager keys by `StateKey`
-  and maps back with `ContextOfStateKey`), the Prometheus URL
-  (`Manager.Activate` reads by `StateKey`), loading overrides and the
-  startup reconnect (the session's last context is the name, which connects
-  the name's context through `ContextOfStateKey`). No setting is less protective during a hold
-  than in the old build. Every write for that context goes to the held
-  entry (`writeKey` returns the name), so an edit made during the hold is
-  part of what moves when it ends, in whichever file it lands. An entry
-  under the context's id, if one exists, goes out under the id and never
-  shadows the held one.
+- In effect by name: `Manager.StateKey` (given, through
+  `Manager.SetHeldNames`, the context each held name's state is in effect
+  for, a lock-free map the services keep, `AppService.placeHeld`) returns
+  the name, not the id, for that context (the held name itself passes as it
+  is). After every load the services place each held name on the first
+  context of the name in load order, the one the name meant before ids,
+  **unless that context has settings of its own under its id** in
+  `config.json` (cluster preferences, a Prometheus URL, saved forwards, the
+  startup cluster): a context the user configured on its own keeps its own
+  settings whatever a held name comes to mean (review R1). Before that fix
+  a held name moving onto a connected context (a file before it caught
+  half-written, or no longer defining the name) shadowed the context's own
+  read-only setting under a live connection. Session state (namespace,
+  connection) does not count as settings of its own: a release a crash cut
+  between the two files leaves the session's part under the id, and the
+  held settings, read-only included, must still apply. A held name placed
+  on no context is in effect for none: its state waits for the release.
+  Where it is placed, every reader sees the held entry for that context, as
+  the old build did: the read-only guard of bulk, plugin, exec and
+  volume-browser writes (`ResolveForCluster(stateKey)`), `GetResolvedPrefs`,
+  `GetConfig` and `GetSession` (the name passes out as itself;
+  `heldContextNames` in `GetConfig` lists only the held names placed on a
+  context, so the frontend reads the same entry the guards do), saved
+  port-forwards (the port-forward manager keys by `StateKey` and maps back
+  with `ContextOfStateKey`), the Prometheus URL (`Manager.Activate` reads by
+  `StateKey`), loading overrides and the startup reconnect (the session's
+  last context is the name, which connects the name's context through
+  `ContextOfStateKey`). Every write for that context goes to the held entry
+  (`writeKey` returns the name), so an edit made during the hold is part of
+  what moves when it ends, in whichever file it lands; a context with
+  settings of its own is written by id.
 - Serialised: every state write computes its key and writes under it inside
   `Manager.WriteState` (the services' `writeState` and `inState`, the
   port-forward manager's saved forwards), and the end of a hold (both files
@@ -558,31 +572,41 @@ defines).
   move and the held set's change (review R4). Lock order: the state lock,
   then a file's lock; never the reverse.
 - When it ends: after every load, a held name that nothing blocks any more
-  (its earlier failed files load, or the user removes the path) moves by the
-  migration's full rule (`ReleaseHeld`): to the first context of the name
-  in load order, startup cluster, connection, last active context, tabs and
-  enabled forwards included. The held entry was the one in effect during
-  the hold, so it wins over an entry the id has meanwhile (from an older
-  build's run, say), which is kept as legacy state under the name: nothing
-  protective is lost (review S-c; the migration of a file from before ids
-  still keeps the id's entry, see above). A name no file defines becomes
-  legacy state. Its name leaves `heldContextNames` (once: a released name is
-  never moved again). Each name ends on its own, when its own blockers
-  clear.
-- A connection never outlives the held state it ran under (review X1).
-  After every load the services record, per held name, the context its
-  state is in effect for (`AppService.heldOwners`); a connected context
-  whose held state now means another context (the name resolves elsewhere,
-  or a release moved the state to another context or to legacy state) is
-  disconnected, as the old build disconnected a context whose name moved to
-  another file. Without that, a context connected under a held read-only
-  guard stayed connected and writable once the hold ended in favour of the
-  context the name meant before ids. A release to the context itself keeps
-  its connection. It reconnects on request, under its own state. Test:
-  `TestHold_ConnectedContextLosingTheHeldStateDisconnects`.
+  (its earlier failed files load, or the user removes the path) is released
+  (`releaseHeld`) to the first context of the name in load order, file by
+  file. In a file where that context has no state of its own, the held
+  entry moves in by the migration's full rule: startup cluster, connection,
+  last active context, tabs and enabled forwards included (it ran under the
+  held entry during the hold). In a file where it has state of its own, it
+  keeps its own and the held entry becomes legacy state under the name,
+  which attaches by decision 4 (only into what the id lacks, forwards
+  disabled, never a startup cluster or a connection); the held entry's
+  read-only flag carries over first (`config.CarryReadOnly`), so nothing
+  protective is lost (review S-c). Before R1 the held entry always won and
+  the id's went to legacy state, which could turn a context's own read-only
+  setting off. Per file, so that a release a crash cut between the two
+  files completes at the next start. A name no file defines becomes legacy
+  state. Its name leaves `heldContextNames` (once: a released name is never
+  moved again). Each name ends on its own, when its own blockers clear.
+- A connection never outlives the guard it was made under (review X1, made
+  symmetric for R1). After every load, `settleContextState` compares, for
+  every connected context, the read-only guard before the load's changes to
+  what is held with the guard after them (and after legacy attachment); a
+  context that was read-only and no longer is (a held read-only state now
+  applies to another context, a writable held state came to apply to it,
+  legacy state attached a writable setting) is disconnected through
+  `ClusterService.Disconnect` (session, klados's volume browser pod,
+  plugins' `cluster:disconnected`), with a warning log and an `app:notice`
+  event the frontend shows as a toast naming the cluster. A context the
+  load made read-only stays connected. It reconnects on
+  request, under the state that applies now. Tests:
+  `TestHold_ConnectedContextLosingTheHeldStateDisconnects`,
+  `TestHeld_ReloadThatLowersTheGuardDisconnects` (both directions),
+  `TestHeld_OwnStateIsNeverShadowed`, `TestHeld_OwnWritableStateIsNotTakenOver`,
+  `TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly`.
 - Removing a file in the app (`RemoveKubeconfigPath`) deletes, besides its
   contexts' state by id, the held state of a name that means one of its
-  contexts (`StateKey(id)` is the name), from both files and the list, as
+  contexts (the name's first context, placed or not), from both files and the list, as
   the old build deleted the name's settings: it never passes to the next
   context of that name (review R2).
 - A hold can last forever (a stale `$KUBECONFIG` entry or added path ahead
@@ -633,7 +657,19 @@ defines).
   empty-file rule, the settings page against the guards, and the issues
   report against the held names. 300 sequences in every test run (about
   80 s), `-model.runs=N` for more (2000 pass); failing seeds stay as
-  regression cases. It does not generate tabs, `connectedClusters` and
+  regression cases. Since R1 a second generator (every random sequence;
+  the older regression seeds keep the first, `-model.seed=N` runs one) also
+  connects contexts and makes the first file of a held name that another
+  file defines fail to load or drop the name and come back, in either
+  order, and asserts the promise directly after every kubeconfig change: a
+  connected context is never left writable when it was connected
+  read-only, a notice names only such a context, and a context with
+  settings of its own keeps them (read-only may only turn on, an enabled
+  forward never attaches). 2500 sequences pass. It found one fault of the
+  first R1 rule, which counted session state as a context's own: after a
+  release a crash cut between the two files, the session's part under the
+  id kept the held read-only setting from applying (seed 843); placement
+  now counts settings in `config.json` only. It does not generate tabs, `connectedClusters` and
   `lastActiveContext`, `~/.kube/config` and the in-cluster context,
   imports, symlinks and a file listed twice, a newer `schemaVersion`, an
   unwritable config.json (unit tests), or writes racing a reload

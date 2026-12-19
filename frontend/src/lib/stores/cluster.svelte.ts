@@ -24,6 +24,7 @@ const log = getLogger("cluster");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
 import {type KubeContext, ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
 import {buildKindGVRMap, resolveGVR} from "$lib/utils/relationships";
+import {notificationStore} from "./notification.svelte";
 import {contextLabel, contextOfStateKey, matchContextRef, migrateContextRef, stateKeyOf, type ContextRefMatch} from "./context-refs";
 import {descriptorRegistry} from "$lib/registry";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
@@ -76,6 +77,7 @@ class ClusterStore {
   private metaUnsubs: Array<() => void> = [];
   private permUnsubs: Array<() => void> = [];
   private kubeconfigsUnsub: (() => void) | null = null;
+  private noticeUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
@@ -249,6 +251,16 @@ class ClusterStore {
     if (!this.kubeconfigsUnsub) {
       this.kubeconfigsUnsub = Events.On("kubeconfigs:updated", () => {
         this.loadContexts();
+      });
+    }
+    if (!this.noticeUnsub) {
+      // The backend tells why it disconnected a cluster on its own (a
+      // kubeconfig reload left it less protected than it was connected under).
+      this.noticeUnsub = Events.On("app:notice", (wailsEvent: unknown) => {
+        const data = (wailsEvent as {data?: {level?: string; message?: string}})?.data;
+        if (data?.message) {
+          notificationStore.push(data.message, data.level === "warning" ? "error" : "info");
+        }
       });
     }
     void this.loadKubeconfigIssues();

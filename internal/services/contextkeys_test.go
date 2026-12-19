@@ -260,8 +260,10 @@ func startApp(t *testing.T) (*AppService, *ClusterService) {
 	var paths []string
 	cfg.Read(func(c *config.Config) { paths = slices.Clone(c.KubeconfigPaths) })
 	app := &AppService{clusterMgr: mgr, config: cfg, session: sess, ctx: ctx}
+	svc := &ClusterService{appService: app, session: sess, ctx: ctx}
+	app.clusterSvc = svc
 	app.wireContextState(paths)
-	return app, &ClusterService{appService: app, session: sess, ctx: ctx}
+	return app, svc
 }
 
 // heldState writes the state of the B1 review finding: an old config and
@@ -591,10 +593,11 @@ func TestHold_RemovingTheHeldDefinerForgetsItsState(t *testing.T) {
 }
 
 // When the context's id has an entry of its own at release (written by an
-// older build, say), the held entry, the one in effect during the hold, wins
-// and the other is kept as legacy state: the read-only guard stays (review
-// S-c).
-func TestHold_HeldEntryWinsOverTheIDsAtRelease(t *testing.T) {
+// older build, say), the context keeps it and the held entry is kept as
+// legacy state; the held entry's read-only flag carries over, so the guard
+// it ran under stays (review S-c, and R1: a context's own state is never
+// replaced by a held name's).
+func TestHold_IDsEntryKeptAtReleaseReadOnlyCarries(t *testing.T) {
 	dir := heldState(t, "a.yaml", "b.yaml")
 	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 	app, _ := startApp(t)
@@ -604,8 +607,8 @@ func TestHold_HeldEntryWinsOverTheIDsAtRelease(t *testing.T) {
 	testza.AssertNoError(t, err)
 	app.config.Read(func(c *config.Config) {
 		testza.AssertTrue(t, *c.Clusters[bID].ReadOnly)
-		testza.AssertEqual(t, "A cluster", *c.Clusters[bID].DisplayName)
-		testza.AssertEqual(t, `{"displayName":"by id"}`, string(c.LegacyContexts["prod"].Cluster))
+		testza.AssertEqual(t, "by id", *c.Clusters[bID].DisplayName)
+		testza.AssertEqual(t, `{"readOnly":true,"displayName":"A cluster"}`, string(c.LegacyContexts["prod"].Cluster))
 	})
 }
 

@@ -33,10 +33,12 @@ type ClusterService struct {
 }
 
 func NewClusterService(appSvc *AppService, sess *session.Session) *ClusterService {
-	return &ClusterService{
+	c := &ClusterService{
 		appService: appSvc,
 		session:    sess,
 	}
+	appSvc.clusterSvc = c
+	return c
 }
 
 //wails:ignore
@@ -523,7 +525,8 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 // forgetContexts drops what klados keeps about the contexts of a removed
 // kubeconfig, by id: their connection, settings (cluster preferences,
 // metrics, saved port-forwards, startup cluster) and session state. A held
-// name that means one of them loses its held state too, as removing the file
+// name that means one of them (its first context in load order, whether or
+// not its state is in effect for it) loses its held state too, as removing the file
 // deleted the name's settings before context ids: it must not pass to the
 // next context of that name. Open tabs are the frontend's and stay; a tab of
 // a gone context shows an error.
@@ -542,9 +545,9 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 	}
 	c.manager().ChangeHeldState(func() {
 		var held []string
-		for _, id := range ids {
-			if key := c.manager().StateKey(string(id)); key != string(id) {
-				held = append(held, key)
+		for _, name := range c.appService.heldNames() {
+			if id, match := c.manager().ResolveName(name); match != cluster.NameUnknown && slices.Contains(ids, id) {
+				held = append(held, name)
 			}
 		}
 		if err := c.appService.Config().Update(func(cfg *config.Config) {

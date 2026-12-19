@@ -137,9 +137,9 @@ type Manager struct {
 	issues KubeconfigIssues
 	// order is every source of the last load, in load order.
 	order []listedSource
-	// held says which context names still key their state by name
-	// (SetHeldNames).
-	held func(name string) bool
+	// held is, for a context name that still keys its state by name, the
+	// context that state is in effect for (SetHeldNames).
+	held func(name string) (ContextID, bool)
 	// stateMu: WriteState and ChangeHeldState.
 	stateMu deadlock.RWMutex
 	// afterDial, when set (tests), runs between a dial and its check.
@@ -294,10 +294,12 @@ func (m *Manager) Blockers(name string) []FailedSource {
 
 // SetHeldNames tells the Manager which context names still key their stored
 // state by name, as before context ids (a migration that could not tell
-// which context a name meant): StateKey gives the name, not the id, for the
-// context such a name resolves to. held must not take locks; call before the
-// first LoadKubeconfigs.
-func (m *Manager) SetHeldNames(held func(name string) bool) {
+// which context a name meant), and which context each such name's state is
+// in effect for: held reports it for a held name, false for any other name
+// and for a held name in effect for no context. StateKey gives the name, not
+// the id, for that context. held must not take locks; call before the first
+// LoadKubeconfigs.
+func (m *Manager) SetHeldNames(held func(name string) (ContextID, bool)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.held = held
@@ -329,30 +331,33 @@ func (m *Manager) isInClusterLocked(id ContextID) bool {
 }
 
 // StateKey is the key a context's stored state (config.json, session.json)
-// is under: its id, or its name while that name is held (SetHeldNames) and
-// the context is the first of the name in load order, the one the name meant
-// before context ids. Any other reference, a held name included, comes back
-// as it is.
+// is under: its id, or its name while that name is held and its state is in
+// effect for the context (SetHeldNames). Any other reference, a held name
+// included, comes back as it is.
 func (m *Manager) StateKey(ref string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if e := m.byID[ContextID(ref)]; e != nil && m.byName[e.name] == e && m.held != nil && m.held(e.name) {
-		return e.name
+	if e := m.byID[ContextID(ref)]; e != nil && m.held != nil {
+		if id, ok := m.held(e.name); ok && id == e.id {
+			return e.name
+		}
 	}
 	return ref
 }
 
 // ContextOfStateKey is the reverse of StateKey: the loaded or connected
 // context a stored key is in effect for. A context id is itself; a held name
-// is the first context of the name in load order.
+// is the context SetHeldNames says.
 func (m *Manager) ContextOfStateKey(key string) (ContextID, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.knowsIDLocked(ContextID(key)) {
 		return ContextID(key), true
 	}
-	if e := m.byName[key]; e != nil && m.held != nil && m.held(key) {
-		return e.id, true
+	if m.held != nil {
+		if id, ok := m.held(key); ok && m.byID[id] != nil && m.byID[id].name == key {
+			return id, true
+		}
 	}
 	return "", false
 }

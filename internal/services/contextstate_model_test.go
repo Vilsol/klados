@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -81,8 +82,20 @@ const (
 	// again when the hold ends; a crash cannot cause this, since a release
 	// writes config.json first.
 	diffOlderConfig = "session state moved before the config was restored"
+	// A context with state of its own keeps it at the end of a hold; the
+	// held entry becomes legacy state, its startup cluster dropped (R1).
+	diffOwn = "a context's own state is never shadowed by a held name"
 )
 
+// The second generator (R1) adds connections, and the first file of a held
+// name that another file also defines failing to load or dropping the name
+// and coming back, in either order, so that a held name comes to mean a
+// context that may have settings of its own. After every step that changes
+// kubeconfig files or their list, the promise is asserted directly
+// (afterStep): a connected context is never left writable when it was
+// connected read-only, a notice names only such a context, and a context
+// with settings of its own keeps them.
+//
 // What it cannot generate: tabs, connectedClusters and lastActiveContext
 // (session state other than the namespace), ~/.kube/config and the
 // in-cluster context, imports, symlinks and a file listed twice, a newer
@@ -90,7 +103,10 @@ const (
 // reload (TestHold_WriteDuringTheReleaseWaits covers those), and more than
 // four files or three names.
 
-var modelRuns = flag.Int("model.runs", 300, "random sequences of the context-state model check")
+var (
+	modelRuns = flag.Int("model.runs", 300, "random sequences of the context-state model check")
+	modelSeed = flag.Uint64("model.seed", 0, "run only this sequence of the context-state model check")
+)
 
 // Seeds that failed against the code before the fourth review's fixes
 // (state left under a name no list holds: 5, 181, 243), that the stronger
@@ -98,7 +114,17 @@ var modelRuns = flag.Int("model.runs", 300, "random sequences of the context-sta
 // state: 18, 50, 193), or that showed the model a difference it had to
 // learn (the rest; 355 to 1876 with the stronger oracle: legacy state
 // attaching to a name's new context, and a hold's end lost in a crash).
-var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876}
+// The R1 fix added seeds 9, 170, 189, 219, 226, 248 and 283 (and failed 258,
+// 843, 861 again): 843 found that a release a crash cut between the files
+// left the context the session's part, which then counted as state of its
+// own and kept the held read-only setting from applying (placement now
+// counts settings in config.json only); the others taught the model that a
+// context's own settings show instead of a held name's.
+var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876, 9, 170, 189, 219, 226, 248, 283}
+
+// Sequences of the second generator (with R1's steps) that failed; they stay
+// as regression cases. 2500 sequences of it passed when it was added.
+var modelRegressionSeedsR1 = []uint64{}
 
 // modelSeen counts what the sequences reached, so that a run that never
 // holds, releases, re-homes or crashes fails instead of passing vacuously.
@@ -203,10 +229,29 @@ type model struct {
 	divStartup string
 	visible    map[string]string // the context each name meant at the last check
 	visibleID  map[string]string // and its id
+	visibleKey map[string]string // and the key it read its state under
 	ctxSeen    map[string]mEntry // each context's state at the last check it was loaded in, by key
 	released   map[string]bool   // holds that ended since the last check
-	rebased    map[string]mEntry // old's fields a hold's end set, and what they were
+	ownKept    map[string]bool   // of those, the ones whose context kept state of its own or did not run under the held entry
 	attached   map[string]mEntry // legacy state attached since the last check
+	placed     map[string]string // the context each held name's state is in effect for
+
+	// The promise, checked directly: the contexts connected, what each
+	// context showed by id at the last check, and whether it had state of
+	// its own then.
+	connected map[string]bool
+	lastEff   map[string]mEntry
+	lastOwn   map[string]bool
+	stepKind  string
+	notices   []string // the contexts of the app:notice events since the step began
+
+	// gen is the generator: 1 is the one the regression seeds before R1
+	// were found with; 2 adds the steps of R1 (rng2): connecting contexts,
+	// and the first file of a held name failing or dropping the name and
+	// coming back, in any order.
+	gen     int
+	rng2    *rand.Rand
+	flapped map[string]mFile
 
 	app *AppService
 	svc *ClusterService
@@ -352,6 +397,22 @@ func (m *model) derive(slot, name string, n int) string {
 }
 
 func (m *model) hasState(id string) bool { return len(m.byKey[id]) > 0 || m.startup == id }
+
+// cfgOwn and sessOwn: state of the context's own under its id, in
+// config.json and in session.json (AppService.ownState).
+func (m *model) cfgOwn(id string) bool {
+	for _, f := range modelFields {
+		if _, ok := m.byKey[id][f]; ok && configField(f) {
+			return true
+		}
+	}
+	return m.startup == id
+}
+
+func (m *model) sessOwn(id string) bool {
+	_, ok := m.byKey[id]["ns"]
+	return ok
+}
 
 // assign is the model of the id memory at a load (assignContextIDs): what
 // keeps its id, what re-homes, what is derived, lengthened, kept, retired
@@ -529,6 +590,12 @@ func (m *model) start(stored map[string]mEntry) {
 	m.wasFailed = map[string]bool{}
 	app, svc := startApp(m.t)
 	m.app, m.svc = app, svc
+	m.connected = map[string]bool{}
+	app.emit = func(name string, data any) {
+		if d, ok := data.(map[string]string); ok && name == "app:notice" {
+			m.notices = append(m.notices, d["context"])
+		}
+	}
 	m.cfg = NewConfigService(app.ctx, app.config)
 	m.cfg.SetAppService(app)
 	m.met = &MetricsService{appService: app, ctx: app.ctx}
@@ -607,14 +674,20 @@ func (m *model) migrate(stored map[string]mEntry) {
 
 // settle is the reference of what follows every load: state under a key
 // that is no id and no held name is held; held names nothing blocks move to
-// their context (the held entry wins) or become legacy state; legacy state
-// attaches to the one unblocked context of its name, forwards disabled.
+// their context, file by file where it has no state of its own there (else
+// legacy state, read-only carried over), or become legacy state; held names
+// are placed; legacy state attaches to the one unblocked context of its
+// name, forwards disabled.
 func (m *model) settle() {
 	for _, k := range slices.Sorted(maps.Keys(m.byKey)) {
 		if !m.held[k] && !m.isStateKey(k) {
 			m.held[k] = true
 			modelSeen["stray state held"]++
 		}
+	}
+	cfgOwn, sessOwn := map[string]bool{}, map[string]bool{}
+	for _, id := range m.ids {
+		cfgOwn[id], sessOwn[id] = m.cfgOwn(id), m.sessOwn(id)
 	}
 	for _, n := range slices.Sorted(maps.Keys(m.held)) {
 		if len(m.blockers(n)) > 0 {
@@ -637,34 +710,49 @@ func (m *model) settle() {
 			}
 			continue
 		}
+		// Each file on its own: a context with state of its own in a file
+		// keeps it, the held entry's part goes to legacy state (read-only
+		// carries over first); else the held entry moves in.
 		id := m.id(fd, n)
 		m.released[n] = true
-		for f, v := range m.byKey[id] {
-			if _, ok := e[f]; !ok {
-				// State the context got by id while another context had
-				// its name shows once the hold ends.
-				if _, marked := m.div[n][f]; !marked {
-					if m.rebased[n] == nil {
-						m.rebased[n] = mEntry{}
-					}
-					if _, again := m.rebased[n][f]; !again {
-						m.rebased[n][f] = m.old[n][f]
-					}
-					set(m.old, n, f, v)
-				}
-			}
-		}
+		delete(m.ctxSeen, id)
+		// The oracle followed the context's own state while the held
+		// entry was in effect for no context: it takes over what the
+		// release leaves there.
+		m.ownKept[n] = m.placed[n] != id
+		kept := false
 		for f, v := range e {
-			if old, ok := m.byKey[id][f]; ok {
-				set(m.legacy, n, f, old)
-				modelSeen["held entry won over the id's"]++
+			own := sessOwn[id]
+			if configField(f) {
+				own = cfgOwn[id]
 			}
-			set(m.byKey, id, f, v)
+			if !own {
+				set(m.byKey, id, f, v)
+				continue
+			}
+			kept = true
+			if f == "ro" && v == true && m.byKey[id]["ro"] != true {
+				set(m.byKey, id, "ro", true)
+				modelSeen["read-only carried at a release"]++
+			}
+			set(m.legacy, n, f, v)
 		}
 		if m.startup == n {
-			m.startup = id
+			if cfgOwn[id] {
+				m.legacyS[n] = true
+				m.startup = ""
+				kept = true
+				m.divStartup = diffOwn
+			} else {
+				m.startup = id
+			}
+		}
+		if kept {
+			m.ownKept[n] = true
+			modelSeen["own state kept at a release"]++
 		}
 	}
+	m.place()
 	for _, n := range slices.Sorted(maps.Keys(m.legacy)) {
 		fd := m.firstDefiner(n)
 		if fd == "" || m.definers(n) != 1 || len(m.blockers(n)) > 0 {
@@ -684,6 +772,7 @@ func (m *model) settle() {
 			}
 			set(m.byKey, id, f, v)
 			del(m.legacy, n, f)
+			delete(m.ctxSeen, id)
 			modelSeen["legacy state attached"]++
 			// The name's one context shows what attached (a forward
 			// disabled): asserted from here on, instead of the old build's.
@@ -702,12 +791,28 @@ func (m *model) settle() {
 }
 
 // stateKey is where state for the loaded context (slot, name) is: the held
-// name while it means that context, else its id.
+// name while its state is in effect for that context (place), else its id.
 func (m *model) stateKey(slot, n string) string {
-	if m.held[n] && m.firstDefiner(n) == slot {
+	if id := m.id(slot, n); m.held[n] && m.placed[n] == id {
 		return n
 	}
 	return m.id(slot, n)
+}
+
+// place is the reference of AppService.placeHeld: a held name's state is in
+// effect for the first context of the name, unless that context has
+// settings of its own in config.json (review R1).
+func (m *model) place() {
+	m.placed = map[string]string{}
+	for n := range m.held {
+		if fd := m.firstDefiner(n); fd != "" {
+			if id := m.id(fd, n); !m.cfgOwn(id) {
+				m.placed[n] = id
+			} else {
+				modelSeen["held state shadowed by own state"]++
+			}
+		}
+	}
 }
 
 // mark records a deliberate difference; the first reason stays.
@@ -797,6 +902,9 @@ func (m *model) observe(n string) (view, effective mEntry) {
 // what the frontend observes, with the old build.
 func (m *model) check() {
 	m.t.Helper()
+	if os.Getenv("MODEL_DEBUG") != "" {
+		m.t.Logf("after %q: byKey %v held %v placed %v legacy %v old %v", m.log[len(m.log)-1], m.byKey, m.held, m.placed, m.legacy, m.old)
+	}
 
 	prevSeen := m.ctxSeen
 	m.ctxSeen = map[string]mEntry{}
@@ -809,13 +917,21 @@ func (m *model) check() {
 	for _, n := range modelNames {
 		fd := m.firstDefiner(n)
 		prev, ok := m.visible[n]
-		changed := ok && prev != fd && !m.held[n]
+		prevKey := m.visibleKey[n]
+		curKey := ""
+		if fd != "" {
+			curKey = m.stateKey(fd, n)
+		}
+		// The held entry follows the name, as the old build's state did;
+		// any other change of the key the name's context reads is a
+		// context's own state showing (decision 1, R1).
+		changed := ok && (prev != fd || prevKey != curKey) && !(prevKey == n && curKey == n)
 		if changed && m.oldStartup == n {
 			m.divStartup = diffIdentity
 		}
 		prevID := m.visibleID[n]
-		m.visible[n], m.visibleID[n] = fd, ""
-		if changed && prev != "" && !m.released[n] {
+		m.visible[n], m.visibleID[n], m.visibleKey[n] = fd, "", curKey
+		if changed && prev != "" && prev != fd && !m.released[n] {
 			// The previous context keeps its own state.
 			if id, loaded := m.ids[[2]string{prev, n}]; loaded && id == prevID {
 				if before, seen := prevSeen[id]; seen && before.String() != m.ctxSeen[id].String() {
@@ -832,9 +948,16 @@ func (m *model) check() {
 		if view.String() != effective.String() {
 			m.t.Fatalf("%s\n%s: the settings page shows %s, the backend acts on %s", m.trace(), n, view, effective)
 		}
+		if m.released[n] && m.ownKept[n] && !m.held[n] {
+			// The context kept state of its own at the end of the hold, or
+			// had not run under the held entry: it shows what the release
+			// left, as stored (checkStored), from here on.
+			m.old[n] = maps.Clone(effective)
+			delete(m.div, n)
+		}
 		if changed && !m.released[n] {
 			// The name's new context shows its own state, as it had it.
-			before, seen := prevSeen[m.id(fd, n)]
+			before, seen := prevSeen[curKey]
 			for _, f := range modelFields {
 				if _, marked := m.div[n][f]; marked {
 					continue
@@ -844,7 +967,7 @@ func (m *model) check() {
 				}
 				if seen {
 					if fmt.Sprint(before[f]) != fmt.Sprint(effective[f]) {
-						m.t.Fatalf("%s\n%s.%s: %s/%s, which %s now means, had %v and shows %v", m.trace(), n, f, fd, n, n, before[f], effective[f])
+						m.t.Fatalf("%s\n%s.%s: %s/%s, which %s now means, had %v under %s and shows %v", m.trace(), n, f, fd, n, n, before[f], curKey, effective[f])
 					}
 					modelSeen["state followed its context"]++
 				} else {
@@ -890,7 +1013,7 @@ func (m *model) check() {
 	}
 
 	clear(m.released)
-	clear(m.rebased)
+	clear(m.ownKept)
 	clear(m.attached)
 	snap, err := m.cfg.GetConfig()
 	testza.AssertNoError(m.t, err)
@@ -991,6 +1114,7 @@ func (m *model) checkStored() {
 	if startup != m.startup {
 		m.t.Fatalf("%s\nstartup cluster: real %q model %q", m.trace(), startup, m.startup)
 	}
+	m.lastEff, m.lastOwn = map[string]mEntry{}, map[string]bool{}
 	for k, e := range m.ids {
 		key := m.stateKey(k[0], k[1])
 		got := mEntry{}
@@ -1012,12 +1136,14 @@ func (m *model) checkStored() {
 		if got.String() != mEntry(m.byKey[key]).String() {
 			m.t.Fatalf("%s\n%s/%s by id: the backend acts on %s, stored %s", m.trace(), k[0], k[1], got, m.byKey[key])
 		}
-		// A context's own state, by its id; while its name is held it shows
-		// the held entry, and its own is not observed.
+		m.lastEff[e], m.lastOwn[e] = got, m.cfgOwn(e)
+		// A context's own state, by its id; while a held name's state is in
+		// effect for it, it shows the held entry, observed under the name.
 		if key == e {
 			m.ctxSeen[e] = got
 		} else {
 			delete(m.ctxSeen, e)
+			m.ctxSeen[key] = got
 		}
 	}
 }
@@ -1082,6 +1208,10 @@ func (m *model) logf(format string, args ...any) { m.log = append(m.log, fmt.Spr
 // step runs one random operation; it returns false when the operation does
 // not apply to the current state.
 func (m *model) step(allowCrash bool) bool {
+	m.stepKind = "reload"
+	if m.gen >= 2 && m.rng2.IntN(100) < 15 {
+		return m.stepR1()
+	}
 	switch r := m.rng.IntN(100); {
 	case r < 22:
 		slot := modelSlots[m.rng.IntN(len(modelSlots))]
@@ -1155,16 +1285,19 @@ func (m *model) step(allowCrash bool) bool {
 		m.logf("restart")
 		testza.AssertNoError(m.t, m.app.session.Close())
 		m.start(nil)
+		m.stepKind = "restart"
 	case r < 52:
 		if !allowCrash {
 			return false
 		}
 		m.crash()
+		m.stepKind = "crash"
 	case r < 57:
 		if !allowCrash {
 			return false
 		}
 		m.downgrade()
+		m.stepKind = "downgrade"
 	case r < 80:
 		n := modelNames[m.rng.IntN(len(modelNames))]
 		field := modelFields[m.rng.IntN(len(modelFields))]
@@ -1181,6 +1314,7 @@ func (m *model) step(allowCrash bool) bool {
 			ref = m.id(fd, n)
 		}
 		m.logf("write %s.%s=%v for the name", n, field, v)
+		m.stepKind = "write"
 		if m.held[n] {
 			modelSeen["write to a held name"]++
 		}
@@ -1189,6 +1323,8 @@ func (m *model) step(allowCrash bool) bool {
 		if fd != "" {
 			key = m.stateKey(fd, n)
 		}
+		// A key written since it was last observed shows what was written.
+		delete(m.ctxSeen, key)
 		set(m.byKey, key, field, v)
 		set(m.old, n, field, v)
 		m.unmark(n, field)
@@ -1204,6 +1340,7 @@ func (m *model) step(allowCrash bool) bool {
 		}
 		c := ctxs[m.rng.IntN(len(ctxs))]
 		visible := m.firstDefiner(c[1]) == c[0]
+		m.stepKind = "write"
 		if m.rng.IntN(4) == 0 {
 			m.logf("startup %s/%s", c[0], c[1])
 			testza.AssertNoError(m.t, m.cfg.SetStartupBehavior("specific", m.id(c[0], c[1])))
@@ -1226,6 +1363,140 @@ func (m *model) step(allowCrash bool) bool {
 		}
 	}
 	return true
+}
+
+// stepR1 is one step of the second generator: a connection, or the first
+// file of a held name that another file also defines failing to load or
+// dropping the name (a tool rewriting it, caught half-written, or an edit),
+// or such a file coming back. A held name then comes to mean a context
+// that may have settings of its own, and back, in any order.
+func (m *model) stepR1() bool {
+	switch r := m.rng2.IntN(100); {
+	case r < 35:
+		var ids []string
+		for _, id := range m.ids {
+			if !m.connected[id] {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			return false
+		}
+		slices.Sort(ids)
+		id := ids[m.rng2.IntN(len(ids))]
+		m.logf("connect %s", id)
+		m.stepKind = "connect"
+		testza.AssertNoError(m.t, m.app.clusterMgr.Connect(context.Background(), id))
+		m.connected[id] = true
+		modelSeen["connected"]++
+	case r < 70:
+		var slots []string
+		for _, n := range slices.Sorted(maps.Keys(m.held)) {
+			if _, out := m.flapped[m.firstDefiner(n)]; !out && m.firstDefiner(n) != "" && m.definers(n) > 1 {
+				fd := m.firstDefiner(n)
+				slots = append(slots, fd+" "+n)
+			}
+		}
+		if len(slots) == 0 {
+			return false
+		}
+		pick := strings.Fields(slots[m.rng2.IntN(len(slots))])
+		slot, n := pick[0], pick[1]
+		m.flapped[slot] = m.files[slot]
+		f := m.files[slot]
+		if m.rng2.IntN(2) == 0 {
+			f = mFile{present: true, broken: true}
+		} else {
+			f.names = slices.DeleteFunc(slices.Clone(f.names), func(x string) bool { return x == n })
+		}
+		m.files[slot] = f
+		m.writeSlot(slot)
+		m.logf("flap %s=%s (held %s)", slot, f, n)
+		modelSeen["held name came to mean another context"]++
+		m.reload()
+	default:
+		if len(m.flapped) == 0 {
+			return false
+		}
+		slots := slices.Sorted(maps.Keys(m.flapped))
+		slot := slots[m.rng2.IntN(len(slots))]
+		m.files[slot] = m.flapped[slot]
+		delete(m.flapped, slot)
+		m.writeSlot(slot)
+		m.logf("back %s=%s", slot, m.files[slot])
+		modelSeen["flapped file came back"]++
+		m.reload()
+	}
+	return true
+}
+
+// promise is what a step starts from, for afterStep.
+type promise struct {
+	readOnly map[string]bool // connected contexts: read-only?
+	eff      map[string]mEntry
+	own      map[string]bool
+}
+
+func (m *model) beforeStep() promise {
+	p := promise{readOnly: map[string]bool{}, eff: m.lastEff, own: m.lastOwn}
+	for id := range m.connected {
+		if _, err := m.app.clusterMgr.GetConnection(id); err == nil {
+			p.readOnly[id] = m.app.ReadOnly(id)
+		}
+	}
+	m.notices = nil
+	return p
+}
+
+// afterStep asserts the promise directly, after a step that changed
+// kubeconfig files or their list: no setting of a context is less
+// protective than it was, and nothing is started on a context the user
+// configured on its own. A connected context is never left writable when it
+// was connected read-only (it is disconnected, with a notice naming it, and
+// a notice names only such a context); a context with settings of its own
+// keeps them (read-only may only turn on, a field it lacked may attach, a
+// forward never attaches enabled).
+func (m *model) afterStep(p promise) {
+	if m.stepKind != "reload" {
+		return
+	}
+	lowered := map[string]bool{}
+	for id, ro := range p.readOnly {
+		_, err := m.app.clusterMgr.GetConnection(id)
+		now := m.app.ReadOnly(id)
+		if ro && !now {
+			lowered[id] = true
+			if err == nil {
+				m.t.Fatalf("%s\n%s stays connected, writable after a reload, though it was connected read-only", m.trace(), id)
+			}
+			modelSeen["promise: a lowered guard disconnected"]++
+		} else if ro {
+			modelSeen["promise: a connected read-only context kept its guard"]++
+		}
+	}
+	for _, id := range m.notices {
+		if !lowered[id] {
+			m.t.Fatalf("%s\na notice disconnected %s, whose guard the reload did not lower", m.trace(), id)
+		}
+	}
+	for id, was := range p.eff {
+		now, loaded := m.lastEff[id]
+		if !loaded || !p.own[id] {
+			continue
+		}
+		modelSeen["promise: own settings across a reload"]++
+		for _, f := range modelFields {
+			before, had := was[f]
+			after, has := now[f]
+			switch {
+			case f == "ro" && after == true:
+			case had && fmt.Sprint(before) != fmt.Sprint(after):
+				m.t.Fatalf("%s\n%s had its own %s=%v and shows %v after a reload", m.trace(), id, f, before, after)
+			case !had && has && f == "fwd" && after == true:
+				m.t.Fatalf("%s\nan enabled forward came to %s, which has settings of its own, in a reload", m.trace(), id)
+			}
+		}
+	}
 }
 
 // removeInModel is path removal in the app, in both builds: the old one
@@ -1262,6 +1533,16 @@ func (m *model) removeInModel(s string) {
 		}
 	}
 	m.listed = slices.DeleteFunc(m.listed, func(x string) bool { return x == s })
+}
+
+// forgetHeldSeen drops what was observed under held names: a step that
+// loses or rewrites stored state by name leaves it unknown.
+func (m *model) forgetHeldSeen() {
+	for k := range m.ctxSeen {
+		if !m.isStateKey(k) {
+			delete(m.ctxSeen, k)
+		}
+	}
 }
 
 // snapshot is the model's state and both state files, for a crash.
@@ -1303,6 +1584,7 @@ func (m *model) crash() {
 	lose := stateFiles()[m.rng.IntN(2)]
 	isConfig := strings.HasSuffix(lose, "config.json")
 	m.logf("crash: %s loses that step", filepath.Base(lose))
+	m.forgetHeldSeen()
 	modelSeen["crash"]++
 	if data, ok := before.files[lose]; ok {
 		testza.AssertNoError(m.t, os.WriteFile(lose, data, 0o600))
@@ -1346,24 +1628,7 @@ func (m *model) crash() {
 		m.legacyS, m.held, m.startup, m.known, m.listed = before.legacyS, before.held, before.startup, before.known, before.listed
 		m.oldStartup, m.divStartup = before.oldStartup, before.divStartup
 	}
-	// A hold that ended in the lost step and is back shows the held entry
-	// again: what its end took over from the id goes back too.
-	inner := m.rebased
-	m.rebased = map[string]mEntry{}
 	m.start(nil)
-	for n, fields := range inner {
-		if !m.held[n] {
-			continue
-		}
-		delete(m.released, n)
-		for f, v := range fields {
-			if v == nil {
-				del(m.old, n, f)
-			} else {
-				set(m.old, n, f, v)
-			}
-		}
-	}
 	if isConfig {
 		for n := range m.held {
 			_, had := before.byKey[n]["ns"]
@@ -1383,6 +1648,7 @@ func (m *model) downgrade() {
 	field := modelFields[m.rng.IntN(len(modelFields))]
 	v := m.randValue(field)
 	m.logf("downgrade, older build writes %s.%s=%v", n, field, v)
+	m.forgetHeldSeen()
 	modelSeen["downgrade"]++
 	testza.AssertNoError(m.t, m.app.session.Close())
 	rewrite := func(p string, edit func(map[string]any)) {
@@ -1468,8 +1734,15 @@ func (m *model) downgrade() {
 			continue
 		}
 		// This build shows the id's state again, where the older build
-		// had nothing under the name; a held name's, the name's.
+		// had nothing under the name; a held name's, the name's, while it
+		// is in effect for the context; else the context's own (R1).
+		if m.stateKey(fd, name) == name {
+			continue
+		}
 		if m.held[name] {
+			m.old[name] = maps.Clone(m.byKey[m.id(fd, name)])
+			delete(m.div, name)
+			modelSeen["an older build's edit of a held name yields to the id's state"]++
 			continue
 		}
 		for f, v := range stored[before[name]] {
@@ -1480,13 +1753,13 @@ func (m *model) downgrade() {
 	}
 }
 
-func runModel(t *testing.T, seed uint64, steps int) {
+func runModel(t *testing.T, seed uint64, gen, steps int) {
 	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	dir := t.TempDir()
 	canon, err := filepath.EvalSymlinks(dir)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "anchor.yaml"), []byte(multiContextKubeconfig("https://anchor.invalid:6443", "anchor")), 0o600))
-	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, released: map[string]bool{}, rebased: map[string]mEntry{}, attached: map[string]mEntry{}}
+	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, visibleKey: map[string]string{}, released: map[string]bool{}, ownKept: map[string]bool{}, attached: map[string]mEntry{}, placed: map[string]string{}, connected: map[string]bool{}, lastEff: map[string]mEntry{}, lastOwn: map[string]bool{}, gen: gen, rng2: rand.New(rand.NewPCG(seed^0x51ed270b27, seed)), flapped: map[string]mFile{}}
 	for _, s := range modelSlots {
 		m.files[s] = m.randFile()
 		m.writeSlot(s)
@@ -1545,20 +1818,36 @@ func runModel(t *testing.T, seed uint64, steps int) {
 	m.start(initial)
 	m.check()
 	for range steps {
+		p := m.beforeStep()
 		for !m.step(true) {
 		}
 		m.check()
+		m.afterStep(p)
 	}
 }
 
 func TestContextStateModel(t *testing.T) {
-	seeds := slices.Clone(modelRegressionSeeds)
-	for i := range *modelRuns {
-		seeds = append(seeds, uint64(i)+1)
+	type run struct {
+		seed uint64
+		gen  int
 	}
+	var runs []run
+	for _, seed := range modelRegressionSeeds {
+		runs = append(runs, run{seed, 1})
+	}
+	for _, seed := range modelRegressionSeedsR1 {
+		runs = append(runs, run{seed, 2})
+	}
+	for i := range *modelRuns {
+		runs = append(runs, run{uint64(i) + 1, 2})
+	}
+	if *modelSeed != 0 {
+		runs = []run{{*modelSeed, 1}, {*modelSeed, 2}}
+	}
+	seeds := runs
 	clear(modelSeen)
-	for _, seed := range seeds {
-		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) { runModel(t, seed, 16) })
+	for _, r := range runs {
+		t.Run(fmt.Sprintf("seed %d gen %d", r.seed, r.gen), func(t *testing.T) { runModel(t, r.seed, r.gen, 16) })
 	}
 	skipped := 0
 	for k, n := range modelSeen {
@@ -1574,10 +1863,10 @@ func TestContextStateModel(t *testing.T) {
 			t.Logf("%s: %d", k, modelSeen[k])
 		}
 	}
-	for _, what := range []string{"held at a migration", "hold ended", "held entry won over the id's", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
+	for _, what := range []string{"connected", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
 		t.Logf("%s: %d", what, modelSeen[what])
 		// Rare paths are asserted on long runs only; each has a unit test.
-		rare := what == "held entry won over the id's" || what == "stray state held"
+		rare := what == "read-only carried at a release" || what == "stray state held"
 		if len(seeds) >= 100 && (!rare || len(seeds) >= 1000) {
 			testza.AssertTrue(t, modelSeen[what] > 0, "no sequence reached: "+what)
 		}

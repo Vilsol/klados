@@ -607,8 +607,8 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 }
 
 // The state key of a context is its id, or its name while the name is held
-// and the context is the first of the name; and the load hook that attaches
-// legacy state.
+// and its state is in effect for the context; and the load hook that
+// attaches legacy state.
 func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
@@ -636,10 +636,10 @@ func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 	_, ok := m.ContextOfStateKey("shared")
 	testza.AssertFalse(t, ok, "a name that is not held means no context")
 
-	held := map[string]bool{"shared": true}
-	m.SetHeldNames(func(name string) bool { return held[name] })
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromA)), "held: the first context of the name")
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "held: the name means the other context")
+	held := map[string]ContextID{"shared": fromA}
+	m.SetHeldNames(func(name string) (ContextID, bool) { id, ok := held[name]; return id, ok })
+	testza.AssertEqual(t, "shared", m.StateKey(string(fromA)), "held: the context its state is in effect for")
+	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "held: in effect for the other context")
 	testza.AssertEqual(t, "shared", m.StateKey("shared"))
 	got, ok := m.ContextOfStateKey("shared")
 	testza.AssertTrue(t, ok)
@@ -652,7 +652,14 @@ func TestContextID_StateKeysAndOnLoad(t *testing.T) {
 
 	m.ReloadKubeconfigs([]string{b})
 	testza.AssertEqual(t, 1, loads)
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromB)), "the name now means the remaining context")
+	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "a load alone moves no held state: the services place it")
+	_, ok = m.ContextOfStateKey("shared")
+	testza.AssertFalse(t, ok, "in effect for a context that is no longer loaded")
+	held["shared"] = fromB
+	testza.AssertEqual(t, "shared", m.StateKey(string(fromB)))
+	got, ok = m.ContextOfStateKey("shared")
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, fromB, got)
 }
 
 // A tool rewriting the file (truncate, then write) can be read empty in
@@ -1053,9 +1060,11 @@ func TestPrometheusURL_HeldName(t *testing.T) {
 	cfg.Metrics = map[string]*config.MetricsConfig{"prod": {PrometheusURL: "http://held.invalid"}}
 	m := NewManager(func(string, any) {}, cfg, noopLogger())
 	held := true
-	m.SetHeldNames(func(name string) bool { return held && name == "prod" })
+	var placed ContextID
+	m.SetHeldNames(func(name string) (ContextID, bool) { return placed, held && name == "prod" })
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
 	id := onlyID(t, m, "prod")
+	placed = id
 	testza.AssertEqual(t, "http://held.invalid", m.prometheusURL(id))
 	cfg.Metrics[string(id)] = &config.MetricsConfig{PrometheusURL: "http://id.invalid"}
 	held = false

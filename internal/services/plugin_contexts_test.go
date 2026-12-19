@@ -45,15 +45,19 @@ func pluginServiceWithContexts(t *testing.T, held ...string) (*PluginService, *c
 	testza.AssertNoError(t, os.WriteFile(b, []byte(kubeconfigB), 0o600))
 	t.Setenv("KUBECONFIG", a+string(os.PathListSeparator)+b)
 	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
-	mgr.SetHeldNames(func(name string) bool {
-		for _, h := range held {
-			if h == name {
-				return true
-			}
-		}
-		return false
+	placed := map[string]cluster.ContextID{}
+	mgr.SetHeldNames(func(name string) (cluster.ContextID, bool) {
+		id, ok := placed[name]
+		return id, ok
 	})
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
+	// In effect for the first context of each name, as AppService.placeHeld
+	// places it for a context without state of its own.
+	for _, h := range held {
+		if id, match := mgr.ResolveName(h); match != cluster.NameUnknown {
+			placed[h] = id
+		}
+	}
 	svc.appService.clusterMgr = mgr
 	return svc, cfg, mgr
 }

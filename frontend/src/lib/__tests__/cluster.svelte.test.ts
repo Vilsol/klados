@@ -114,6 +114,19 @@ describe("clusterStore", () => {
     expect(clusterStore.label("gone")).not.toContain("gone");
   });
 
+  it("shows the backend's notice of a cluster it disconnected as a toast", async () => {
+    (clusterStore as unknown as {noticeUnsub: unknown}).noticeUnsub = null;
+    mockedListContexts.mockResolvedValue([] as never);
+    await clusterStore.loadContexts();
+    const call = mockedEventsOn.mock.calls.find((c) => c[0] === "app:notice");
+    expect(call).toBeDefined();
+    const {notificationStore} = await import("$lib/stores/notification.svelte");
+    const push = vi.spyOn(notificationStore, "push");
+    (call?.[1] as (e: unknown) => void)({name: "app:notice", data: {level: "warning", context: "k1", message: "Disconnected prod · a.yaml: after a kubeconfig change it is no longer read-only"}});
+    expect(push).toHaveBeenCalledWith("Disconnected prod · a.yaml: after a kubeconfig change it is no longer read-only", "error");
+    push.mockRestore();
+  });
+
   it("a context that leaves the list stops being the active one", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "k1", name: "prod", displayName: "prod", status: ConnectionStatus.StatusConnected},

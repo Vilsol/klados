@@ -290,6 +290,30 @@ func (c *Config) ReleaseHeld(ids map[string]string, legacy []string) error {
 	return nil
 }
 
+// CarryReadOnly makes the context id read-only when the held name's entry
+// is: at the end of a hold whose state the context does not take (it has
+// state of its own), the held entry's read-only flag carries over, so that
+// nothing protective is lost. Writes only when that changes something.
+func (c *Config) CarryReadOnly(name, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held := c.Clusters[name]
+	if held == nil || held.ReadOnly == nil || !*held.ReadOnly {
+		return nil
+	}
+	if own := c.Clusters[id]; own != nil && own.ReadOnly != nil && *own.ReadOnly {
+		return nil
+	}
+	if c.Clusters == nil {
+		c.Clusters = map[string]*ClusterPrefs{}
+	}
+	if c.Clusters[id] == nil {
+		c.Clusters[id] = &ClusterPrefs{}
+	}
+	c.Clusters[id].ReadOnly = new(true)
+	return c.saveLocked()
+}
+
 // ForgetHeld deletes the state of held names and drops them from
 // HeldContextNames, as removing their file deleted a name's settings before
 // context ids.

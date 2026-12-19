@@ -144,7 +144,7 @@ func (m configMemory) StoredIDs() map[cluster.ContextID]bool {
 func (a *AppService) wireContextState(extraPaths []string) {
 	a.clusterMgr.SetContextMemory(configMemory{cfg: a.config, sess: a.session})
 	a.refreshHeld()
-	a.clusterMgr.SetHeldNames(a.isHeld)
+	a.clusterMgr.SetHeldNames(a.heldContext)
 	if err := a.clusterMgr.LoadKubeconfigs(extraPaths); err != nil {
 		slox.Warn(a.ctx, "failed to load kubeconfigs", "error", err)
 	}
@@ -251,33 +251,21 @@ func (a *AppService) isStateKey(key string) bool {
 // nor a held name (left by an interrupted start, a file restored from a
 // backup or an older copy, a write that failed) becomes held, so that it is
 // never ignored; then the normal rule applies to it. A held name that
-// nothing blocks any more moves by the migration's rule (to the first
-// context of the name in load order; none: legacy state), config.json first
-// and session.json only after it. Then legacy state attaches by decision 4:
+// nothing blocks any more is released (releaseHeld), config.json first and
+// session.json only after it, and every held name is placed on the context
+// it is in effect for (placeHeld). Then legacy state attaches by decision 4:
 // only to the one loaded context of its name, and only while no listed file
 // that did not load comes before it. Tabs only at startup: a running
-// frontend saves its own tabs.
+// frontend saves its own tabs. Last, a connected context the load left less
+// protected than it was connected under is disconnected (dropUnguarded).
 func (a *AppService) settleContextState(withTabs bool) {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
-	var lost []cluster.ContextID
+	var before map[cluster.ContextID]bool
 	mgr.ChangeHeldState(func() {
-		release := a.releaseHeld()
-		lost = a.moveHeldOwners(release)
+		before = a.connectedReadOnly()
+		a.releaseHeld()
+		a.placeHeld()
 	})
-	// A context that ran under a held name's state while that state now
-	// means another context (or none) loses the guard it was used under:
-	// disconnected, as the old build disconnected a context whose name moved
-	// to another file (review X1). Outside the state lock: disconnect hooks
-	// write state.
-	for _, id := range lost {
-		if _, err := mgr.GetConnection(string(id)); err != nil {
-			continue
-		}
-		slox.Warn(a.ctx, "disconnecting context: the settings it ran under, held by name, now belong to another context", "context", mgr.DisplayName(string(id)), "id", id)
-		if err := mgr.Disconnect(string(id)); err != nil {
-			slox.Warn(a.ctx, "disconnecting context failed", "id", id, "error", err)
-		}
-	}
 
 	names := map[string]bool{}
 	for _, n := range slices.Concat(cfg.LegacyNames(), sess.LegacyNames()) {
@@ -289,46 +277,122 @@ func (a *AppService) settleContextState(withTabs bool) {
 			ids[name] = string(id)
 		}
 	}
-	if len(ids) == 0 {
-		return
+	if len(ids) > 0 {
+		if err := cfg.AttachLegacy(ids); err != nil {
+			slox.Warn(a.ctx, "config: attaching legacy context settings failed", "error", err)
+		}
+		if err := sess.AttachLegacy(ids, withTabs); err != nil {
+			slox.Warn(a.ctx, "session: attaching legacy context state failed", "error", err)
+		}
 	}
-	if err := cfg.AttachLegacy(ids); err != nil {
-		slox.Warn(a.ctx, "config: attaching legacy context settings failed", "error", err)
-	}
-	if err := sess.AttachLegacy(ids, withTabs); err != nil {
-		slox.Warn(a.ctx, "session: attaching legacy context state failed", "error", err)
+
+	// Outside the state lock: disconnect hooks write state.
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		if before[id] && !a.ReadOnly(string(id)) {
+			a.dropUnguarded(id)
+		}
 	}
 }
 
-// moveHeldOwners records, per held name, the context its state is in effect
-// for now, and returns the contexts it was in effect for after the last load
-// that it no longer is: the name means another context, or its state moved
-// by release to another context or to legacy state. Inside ChangeHeldState.
-func (a *AppService) moveHeldOwners(release map[string]string) []cluster.ContextID {
-	owners := map[string]cluster.ContextID{}
+// connectedReadOnly is, for every connected context, whether it is
+// read-only now. Inside ChangeHeldState, before the load's changes to what
+// is held: the guard each connection runs under.
+func (a *AppService) connectedReadOnly() map[cluster.ContextID]bool {
+	out := map[cluster.ContextID]bool{}
+	for _, kc := range a.clusterMgr.ListContexts() {
+		if _, err := a.clusterMgr.GetConnection(string(kc.ID)); err == nil {
+			out[kc.ID] = a.ReadOnly(string(kc.ID))
+		}
+	}
+	return out
+}
+
+// dropUnguarded disconnects a context that a kubeconfig load left writable
+// while it was connected read-only: a held name's read-only state came to
+// apply to another context, or a writable one to it. A connection never
+// outlives the guard it was made under (review X1, made symmetric for R1);
+// the user reconnects it, under the state that applies now. Through the
+// cluster service, so that the session, klados's volume browser pod and
+// plugins learn of it, with a notice that says why.
+func (a *AppService) dropUnguarded(id cluster.ContextID) {
+	name := a.clusterMgr.DisplayName(string(id))
+	slox.Warn(a.ctx, "disconnecting context: after a kubeconfig change it is no longer read-only, as it was when connected", "context", name, "id", id)
+	var err error
+	if a.clusterSvc != nil {
+		err = a.clusterSvc.Disconnect(string(id))
+	} else {
+		err = a.clusterMgr.Disconnect(string(id))
+	}
+	if err != nil {
+		slox.Warn(a.ctx, "disconnecting context failed", "id", id, "error", err)
+		return
+	}
+	a.Emit("app:notice", map[string]string{
+		"level":   "warning",
+		"context": string(id),
+		"message": fmt.Sprintf("Disconnected %s: after a kubeconfig change it is no longer read-only, as it was when you connected. Connect again to use it as it is set now.", name),
+	})
+}
+
+// heldContext is the context a held name's state is in effect for
+// (Manager.SetHeldNames); false for a name that is not held, and for a held
+// name in effect for no context.
+func (a *AppService) heldContext(name string) (cluster.ContextID, bool) {
+	placed := a.heldFor.Load()
+	if placed == nil || !a.isHeld(name) {
+		return "", false
+	}
+	id, ok := (*placed)[name]
+	return id, ok
+}
+
+// ownState is the set of keys state is stored under in config.json (the
+// per-context maps and the startup cluster) and in session.json
+// (activeNamespaces, connectedClusters, lastActiveContext). A context whose
+// id is in either has state of its own.
+func (a *AppService) ownState() (cfgOwn, sessOwn map[string]bool) {
+	cfgOwn, sessOwn = map[string]bool{}, map[string]bool{}
+	for _, k := range a.config.ContextKeys() {
+		cfgOwn[k] = true
+	}
+	a.config.Read(func(c *config.Config) {
+		if c.StartupCluster != "" {
+			cfgOwn[c.StartupCluster] = true
+		}
+	})
+	for _, k := range a.session.ContextKeys() {
+		sessOwn[k] = true
+	}
+	return cfgOwn, sessOwn
+}
+
+// placeHeld decides, after every load, which context each held name's state
+// is in effect for: the first context of the name in load order, the one
+// the name meant before ids, unless that context has settings of its own
+// under its id in config.json (cluster preferences, a Prometheus URL, saved
+// forwards, the startup cluster): a context the user configured on its own.
+// Its own settings are never shadowed by a held name (review R1): they were
+// set for that cluster, and a held name coming to mean it (a file before it
+// failing to load, or no longer defining the name) must change neither its
+// guard nor what it starts, in either direction. Session state (namespace,
+// connection) does not count: a release cut by a crash between the two
+// files leaves the context the session's part, and the held settings,
+// read-only included, must still apply to it. Inside ChangeHeldState.
+func (a *AppService) placeHeld() {
+	cfgOwn, _ := a.ownState()
+	placed := map[string]cluster.ContextID{}
 	for _, name := range a.heldNames() {
-		if id, ok := a.clusterMgr.ContextOfStateKey(name); ok {
-			owners[name] = id
+		if id, match := a.clusterMgr.ResolveName(name); match != cluster.NameUnknown && !cfgOwn[string(id)] {
+			placed[name] = id
 		}
 	}
-	var lost []cluster.ContextID
-	for name, prev := range a.heldOwners {
-		now, ok := owners[name]
-		if to, released := release[name]; released {
-			now, ok = cluster.ContextID(to), true
-		}
-		if !ok || now != prev {
-			lost = append(lost, prev)
-		}
-	}
-	a.heldOwners = owners
-	return lost
+	a.heldFor.Store(&placed)
 }
 
 // releaseHeld is the first part of settleContextState, inside
 // ChangeHeldState: strays become held, held names nothing blocks any more
-// are released. It returns the released names and the ids they moved to.
-func (a *AppService) releaseHeld() map[string]string {
+// are released to the first context of the name (none: legacy state).
+func (a *AppService) releaseHeld() {
 	mgr, cfg, sess := a.clusterMgr, a.config, a.session
 	// Beside a config.json of a newer version nothing can be held
 	// (HoldNames records nothing there): the strays are left alone.
@@ -348,31 +412,53 @@ func (a *AppService) releaseHeld() map[string]string {
 		a.refreshHeld()
 	}
 
-	release := map[string]string{}
-	var toLegacy []string
+	// Each file on its own: a context that has state of its own in a file
+	// keeps it there, and the held entry of that file becomes legacy state,
+	// which attaches by decision 4 (only into what the id lacks, forwards
+	// disabled, never a startup cluster or a connection); the read-only flag
+	// carries over first, so that nothing protective is lost. A context
+	// without state in a file takes the held entry there, as it ran under it
+	// during the hold. Per file, so that a release a crash cut between the
+	// two files completes at the next start.
+	cfgOwn, sessOwn := a.ownState()
+	cfgIDs, sessIDs := map[string]string{}, map[string]string{}
+	var cfgLegacy, sessLegacy []string
 	for _, name := range a.heldNames() {
 		if len(mgr.Blockers(name)) > 0 {
 			continue
 		}
-		if id, match := mgr.ResolveName(name); match != cluster.NameUnknown {
-			release[name] = string(id)
+		id, match := mgr.ResolveName(name)
+		if match == cluster.NameUnknown {
+			cfgLegacy, sessLegacy = append(cfgLegacy, name), append(sessLegacy, name)
+			continue
+		}
+		if cfgOwn[string(id)] {
+			if err := cfg.CarryReadOnly(name, string(id)); err != nil {
+				slox.Warn(a.ctx, "config: carrying a held read-only setting over failed; the name stays held", "context", name, "error", err)
+				continue
+			}
+			cfgLegacy = append(cfgLegacy, name)
 		} else {
-			toLegacy = append(toLegacy, name)
+			cfgIDs[name] = string(id)
+		}
+		if sessOwn[string(id)] {
+			sessLegacy = append(sessLegacy, name)
+		} else {
+			sessIDs[name] = string(id)
 		}
 	}
-	if len(release) == 0 && len(toLegacy) == 0 {
-		return release
+	if len(cfgIDs)+len(cfgLegacy) == 0 {
+		return
 	}
 	// Both files move and the held set changes with no state write in
 	// between: a write keyed by the name before, or by the id after.
-	if err := cfg.ReleaseHeld(release, toLegacy); err != nil {
+	if err := cfg.ReleaseHeld(cfgIDs, cfgLegacy); err != nil {
 		slox.Warn(a.ctx, "config: moving held context settings failed", "error", err)
-	} else if err := sess.ReleaseHeld(release, toLegacy); err != nil {
+	} else if err := sess.ReleaseHeld(sessIDs, sessLegacy); err != nil {
 		slox.Warn(a.ctx, "session: moving held context state failed", "error", err)
 	}
 	if a.afterRelease != nil {
 		a.afterRelease()
 	}
 	a.refreshHeld()
-	return release
 }

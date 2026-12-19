@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/config"
 )
@@ -113,6 +114,15 @@ func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 	// state is not the frontend's: neither leaves the backend.
 	snap.KnownContexts = nil
 	snap.LegacyContexts = nil
+	// The frontend reads a context's state under a held name only while
+	// that name's state is in effect for it (AppService.placeHeld): a held
+	// name in effect for no context is listed as no held name.
+	if c.appSvc != nil && c.appSvc.clusterMgr != nil {
+		snap.HeldContextNames = slices.DeleteFunc(snap.HeldContextNames, func(n string) bool {
+			_, ok := c.appSvc.heldContext(n)
+			return !ok
+		})
+	}
 	return snap, nil
 }
 
