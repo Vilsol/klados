@@ -1,0 +1,82 @@
+import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
+import {render, cleanup} from "@testing-library/svelte";
+import {tick} from "svelte";
+
+// A pop-out window shows one panel: it never restores the main window's
+// session (GetSession) and never records its own over it (SaveUIState).
+
+const api = vi.hoisted(() => ({
+  GetSession: vi.fn(),
+  SaveUIState: vi.fn(),
+  LogFrontend: vi.fn(),
+}));
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...api,
+  GetCapabilities: vi.fn().mockResolvedValue({}),
+}));
+vi.mock("../../routes/routes", () => ({routes: {}}));
+vi.mock("$lib/components/PanelWindow.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/Layout.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/ContextGate.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/CommandPalette.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/GlobalDialogs.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/ShortcutHelpDialog.svelte", async () => import("./stubs/EmptyStub.svelte"));
+vi.mock("$lib/components/OrphanCleanupToast.svelte", async () => import("./stubs/EmptyStub.svelte"));
+
+import App from "../../App.svelte";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {sessionStore} from "$lib/stores/session.svelte";
+import {preferencesStore} from "$lib/stores/preferences.svelte";
+import {descriptorRegistry} from "$lib/registry/index";
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await tick();
+    await Promise.resolve();
+  }
+};
+
+describe("App session restore and save", () => {
+  beforeEach(() => {
+    api.GetSession.mockReset().mockResolvedValue({openTabs: [], activeTab: 0});
+    api.SaveUIState.mockReset().mockResolvedValue(undefined);
+    api.LogFrontend.mockReset().mockResolvedValue(undefined);
+    vi.spyOn(clusterStore, "loadContexts").mockResolvedValue(undefined);
+    vi.spyOn(preferencesStore, "load").mockResolvedValue(undefined);
+    vi.spyOn(preferencesStore, "subscribe").mockImplementation(() => {});
+    vi.spyOn(preferencesStore, "destroy").mockImplementation(() => {});
+    vi.spyOn(descriptorRegistry, "load").mockResolvedValue(undefined);
+    (clusterStore as unknown as {popout: boolean}).popout = false;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+    (clusterStore as unknown as {popout: boolean}).popout = false;
+  });
+
+  async function mountAndChangeSession(search: string) {
+    window.history.replaceState(null, "", `/${search}`);
+    render(App);
+    await settle();
+    sessionStore.toggleSidebar();
+    await settle();
+    // SaveUIState is debounced by 150ms.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  it("a pop-out neither restores nor saves the session", async () => {
+    await mountAndChangeSession("?panel=p1");
+    expect(api.GetSession).not.toHaveBeenCalled();
+    expect(api.SaveUIState).not.toHaveBeenCalled();
+  });
+
+  it("the main window restores and saves it", async () => {
+    await mountAndChangeSession("");
+    expect(api.GetSession).toHaveBeenCalled();
+    expect(api.SaveUIState).toHaveBeenCalled();
+  });
+});

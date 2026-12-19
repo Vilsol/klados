@@ -52,7 +52,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () 
   ListNamespaces: vi.fn().mockResolvedValue([]),
 }));
 
-import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {clusterStore, ConnectionStatus, type KubeContext} from "$lib/stores/cluster.svelte";
 import CommandPalette from "$lib/components/CommandPalette.svelte";
 import {Connect} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
@@ -206,6 +206,22 @@ describe("CommandPalette", () => {
       await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
       await tick();
       expect(screen.queryByText("Renew Certificates")).toBeNull();
+    });
+
+    it("is not offered without a cluster on screen, even with clusters connected", async () => {
+      // Connected in every form a status takes: the API's enum, the store's
+      // string, and the string a context's status was once compared with.
+      clusterStore.contexts = [
+        {id: "ka", name: "prod", displayName: "prod · a.yaml", status: ConnectionStatus.StatusConnected},
+        {id: "kb", name: "prod", displayName: "prod · b.yaml", status: "connected"},
+      ] as unknown as KubeContext[];
+      clusterStore.connectionStatus = {ka: "connected", kb: "connected"};
+      clusterStore.activeContext = null;
+      render(CommandPalette, {props: {open: true}});
+      await fireEvent.input(screen.getByLabelText("Command palette search"), {target: {value: "Renew"}});
+      await tick();
+      expect(screen.queryByText("Renew Certificates")).toBeNull();
+      expect(pluginAction).not.toHaveBeenCalled();
     });
   });
 });
