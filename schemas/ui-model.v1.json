@@ -1,0 +1,609 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://klados.dev/schemas/ui-model.v1.json",
+  "title": "PanelModel",
+  "description": "The resolved view model of a klados plugin UI panel. Exactly one content field is set, by slot: blocks, value (with onClick for statusBar and headerWidget), action or actions, entry, or dialog for a dialog panel or a createForm flow; readOnly is set when the target cluster is in read-only mode (docs/PLUGIN_UI.md, section 3.8): what the host's evaluator produces from a template and renderers draw. Renderers evaluate nothing. Every node has t (its type) and k, a key stable across updates (optional on values, which their parent positions). Elements whose when is false are absent. A node that could not be computed carries state and, for errors, error. Actions never carry patches or command arguments; those stay on the server.",
+  "x-since": "1.0",
+  "type": "object",
+  "required": ["model", "slot", "template"],
+  "additionalProperties": false,
+  "properties": {
+    "model": { "type": "string", "pattern": "^model/1\\.(0|[1-9][0-9]*)$", "description": "The model version, model/1.N (section 9.1)." },
+    "slot": { "type": "string", "description": "The template's slot." },
+    "template": { "type": "string", "description": "The template id; for a dialog, the template id and the dialog id joined by #." },
+    "label": { "type": "string", "description": "The resolved label." },
+    "readOnly": { "$ref": "#/$defs/ReadOnly" },
+    "notices": { "type": "array", "items": { "type": "string" }, "description": "Notices the host adds, such as content cut at the model's limits (section 5.6)." },
+    "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "description": "Block slots: the blocks." },
+    "value": { "$ref": "#/$defs/Value" },
+    "onClick": { "$ref": "#/$defs/Action" },
+    "action": { "$ref": "#/$defs/Action" },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "contextMenu: a submenu." },
+    "entry": { "$ref": "#/$defs/SidebarEntry" },
+    "dialog": { "$ref": "#/$defs/Dialog" }
+  },
+  "examples": [
+    { "model": "model/1.0", "slot": "statusBar", "template": "node-annotator-status", "value": { "t": "text", "text": "Node Annotator v1.0.0", "tone": "neutral" } }
+  ],
+  "$defs": {
+    "Key": { "type": "string", "description": "A key that stays the same across updates; renderers keep focus, scroll and expanded state by it." },
+    "State": {
+      "enum": ["pending", "error", "unavailable", "stale", "empty"],
+      "description": "Why a node is not drawn normally (section 4.2). pending: no result yet (values shimmer; blocks draw a skeleton after 150 ms). error: an expression or source failed; see error. unavailable: plugin degraded or kind not served; see error for why. stale: plugin output older than 2 s; draw the value with an updating marker. empty: null, \"\" or an empty list; draw the empty text."
+    },
+    "ErrorText": { "type": "string", "description": "The first line of the failure, for state error or unavailable." },
+    "Tone": { "enum": ["neutral", "ok", "warn", "error", "info"], "description": "A semantic colour." },
+    "Sort": { "type": ["string", "number", "boolean", "null"], "description": "A typed sort key, for rows tables the renderer sorts itself." },
+    "Ref": {
+      "type": "object",
+      "description": "An object. gvr is empty when only group and kind are known; the host resolves them when the link is opened.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "gvr": { "type": "string", "description": "group.version.resource." },
+        "group": { "type": "string", "description": "API group." },
+        "kind": { "type": "string", "description": "Kind." },
+        "namespace": { "type": "string", "description": "Namespace; empty for cluster-scoped objects." },
+        "name": { "type": "string", "description": "Name." },
+        "text": { "type": "string", "description": "Display text." },
+        "served": { "type": "boolean", "description": "false when the cluster does not serve the kind; draw plain text." }
+      }
+    },
+    "ReadOnly": {
+      "type": "object",
+      "description": "The target cluster is in read-only mode: mutating actions are disabled and forms that mutate show a callout and disable their inputs.",
+      "required": ["reason"],
+      "additionalProperties": false,
+      "properties": {
+        "cluster": { "type": "string", "description": "The cluster's display name." },
+        "reason": { "type": "string", "description": "\"Read-only mode is on for <cluster>\"." }
+      }
+    },
+
+    "Value": {
+      "description": "A resolved value; t names its type.",
+      "oneOf": [
+        { "$ref": "#/$defs/ValueText" }, { "$ref": "#/$defs/ValueBadge" }, { "$ref": "#/$defs/ValueTime" }, { "$ref": "#/$defs/ValueDuration" },
+        { "$ref": "#/$defs/ValueNumber" }, { "$ref": "#/$defs/ValueQuantity" }, { "$ref": "#/$defs/ValueBool" }, { "$ref": "#/$defs/ValueProgress" },
+        { "$ref": "#/$defs/ValueMeter" }, { "$ref": "#/$defs/ValueRef" }, { "$ref": "#/$defs/ValueLink" }, { "$ref": "#/$defs/ValueChips" },
+        { "$ref": "#/$defs/ValueLabels" }, { "$ref": "#/$defs/ValueIcon" }, { "$ref": "#/$defs/ValueImage" }, { "$ref": "#/$defs/ValueSecret" },
+        { "$ref": "#/$defs/ValueSparkline" }
+      ]
+    },
+    "ValueText": {
+      "type": "object", "description": "Text, formatted on the host.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "text" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string", "description": "The text the copy button copies." }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "text": { "type": "string" }, "mono": { "type": "boolean" }, "maxLines": { "type": "integer", "minimum": 0 }
+      },
+      "examples": [{ "t": "text", "text": "ghcr.io/fluxcd/kustomize-controller:v1.4.0", "mono": true }, { "t": "text", "state": "empty", "empty": "—" }]
+    },
+    "ValueBadge": {
+      "type": "object", "description": "A status word.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "badge" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "text": { "type": "string" }, "variant": { "enum": ["pill", "dot"] }
+      },
+      "examples": [{ "t": "badge", "text": "Ready", "tone": "ok", "tooltip": "Certificate is up to date" }]
+    },
+    "ValueTime": {
+      "type": "object", "description": "A time; the renderer formats it from its clock.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "time" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "at": { "type": "string", "format": "date-time", "description": "RFC 3339." },
+        "format": { "enum": ["relative", "absolute", "date", "both"] }
+      },
+      "examples": [{ "t": "time", "at": "2027-03-01T10:00:00Z", "format": "relative" }]
+    },
+    "ValueDuration": {
+      "type": "object", "description": "A fixed duration (seconds and its host-formatted text), or a live one the renderer counts from since or until.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "duration" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "seconds": { "type": "number" }, "text": { "type": "string" },
+        "since": { "type": "string", "format": "date-time" }, "until": { "type": "string", "format": "date-time" },
+        "precision": { "type": "integer", "minimum": 1, "maximum": 3 }
+      },
+      "examples": [{ "t": "duration", "seconds": 600, "text": "10m" }, { "t": "duration", "since": "2026-12-20T10:00:00Z", "precision": 2 }]
+    },
+    "ValueNumber": {
+      "type": "object", "description": "A number and its host-formatted text.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "number" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "value": { "type": "number" }, "text": { "type": "string" }
+      },
+      "examples": [{ "t": "number", "value": 0.42, "text": "42%" }]
+    },
+    "ValueQuantity": {
+      "type": "object", "description": "A quantity: text formatted on the host, raw for the tooltip, value in base units for sorting.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "quantity" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "value": { "type": "number" }, "text": { "type": "string" }, "raw": { "type": "string" }, "of": { "type": "string", "description": "The raw total, when given." }
+      },
+      "examples": [{ "t": "quantity", "value": 67324928000, "text": "62.7 GiB", "raw": "65747000Ki" }]
+    },
+    "ValueBool": {
+      "type": "object", "description": "A flag and its word.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "bool" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "value": { "type": "boolean" }, "text": { "type": "string" }
+      },
+      "examples": [{ "t": "bool", "value": true, "text": "Yes" }]
+    },
+    "ValueProgress": {
+      "type": "object", "description": "A fraction, or a time range whose elapsed part the renderer computes from its clock.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "progress" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "timeRange": { "$ref": "#/$defs/TimeRange" },
+        "label": { "type": "string" }, "indeterminate": { "type": "boolean" }
+      },
+      "examples": [{ "t": "progress", "timeRange": { "start": "2026-12-01T00:00:00Z", "end": "2027-03-01T00:00:00Z" }, "tone": "ok" }]
+    },
+    "TimeRange": {
+      "type": "object", "description": "A time range.", "required": ["start", "end"], "additionalProperties": false,
+      "properties": { "start": { "type": "string", "format": "date-time" }, "end": { "type": "string", "format": "date-time" } }
+    },
+    "ValueMeter": {
+      "type": "object", "description": "A level against a capacity; markers and thresholds as fractions.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "meter" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "value": { "type": "number" }, "min": { "type": "number" }, "max": { "type": "number" }, "fraction": { "type": "number" },
+        "label": { "type": "string" },
+        "thresholds": { "type": "array", "items": { "type": "object", "required": ["at", "tone"], "additionalProperties": false, "properties": { "at": { "type": "number" }, "tone": { "$ref": "#/$defs/Tone" } } } },
+        "markers": { "type": "array", "items": { "type": "object", "required": ["at", "label"], "additionalProperties": false, "properties": { "at": { "type": "number", "description": "A fraction." }, "label": { "type": "string" } } } }
+      },
+      "examples": [{ "t": "meter", "value": 3, "min": 1, "max": 10, "fraction": 0.22, "label": "3 / 10", "markers": [{ "at": 0.44, "label": "desired" }] }]
+    },
+    "ValueRef": {
+      "type": "object", "description": "A link to an object.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "ref" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "ref": { "$ref": "#/$defs/Ref" }, "text": { "type": "string" }, "showKind": { "type": "boolean" }
+      },
+      "examples": [{ "t": "ref", "ref": { "group": "source.toolkit.fluxcd.io", "kind": "GitRepository", "namespace": "flux-system", "name": "infra" }, "text": "infra", "showKind": true }]
+    },
+    "ValueLink": {
+      "type": "object", "description": "An external URL; safe is false for any scheme but http(s), which draws plain text.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "link" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "url": { "type": "string" }, "text": { "type": "string" }, "safe": { "type": "boolean" }
+      },
+      "examples": [{ "t": "link", "url": "https://example.com/docs", "text": "example.com/docs", "safe": true }]
+    },
+    "ValueChips": {
+      "type": "object", "description": "Chips; more counts the items past max.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "chips" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/Chip" } }, "more": { "type": "integer", "minimum": 0 }, "variant": { "enum": ["chip", "square"] }
+      },
+      "examples": [{ "t": "chips", "items": [{ "text": "dedicated:NoSchedule", "tone": "warn" }] }]
+    },
+    "Chip": {
+      "type": "object", "description": "One chip.", "required": ["text"], "additionalProperties": false,
+      "properties": { "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } }
+    },
+    "ValueLabels": {
+      "type": "object", "description": "key=value chips; filterLink with gvr makes each a list filter.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "labels" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["key", "value"], "additionalProperties": false, "properties": { "key": { "type": "string" }, "value": { "type": "string" } } } },
+        "more": { "type": "integer", "minimum": 0 }, "filterLink": { "type": "boolean" }, "gvr": { "type": "string" }
+      },
+      "examples": [{ "t": "labels", "items": [{ "key": "app", "value": "web" }], "filterLink": true, "gvr": "core.v1.pods" }]
+    },
+    "ValueIcon": {
+      "type": "object", "description": "An icon with an accessible name.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "icon" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "icon": { "type": "string" }, "label": { "type": "string" }
+      },
+      "examples": [{ "t": "icon", "icon": "lock", "label": "Read-only" }]
+    },
+    "ValueImage": {
+      "type": "object", "description": "An image from the plugin's assets, same origin.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "image" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "src": { "type": "string", "description": "/plugins/<name>/assets/…" }, "alt": { "type": "string" }, "size": { "enum": ["s", "m", "l"] }
+      },
+      "examples": [{ "t": "image", "src": "/plugins/flux-ui/assets/logo.svg", "alt": "Flux", "size": "m" }]
+    },
+    "ValueSecret": {
+      "type": "object", "description": "A masked Secret value: never the value itself; Reveal fetches it.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "secret" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "key": { "type": "string" }, "name": { "type": "string" }, "namespace": { "type": "string" }, "decode": { "enum": ["text", "hex", "auto"] }
+      },
+      "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto" }]
+    },
+    "ValueSparkline": {
+      "type": "object", "description": "A trend: the renderer's own usage sparkline for ref, or points.", "required": ["t"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "sparkline" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
+        "usage": { "enum": ["cpu", "memory"] }, "ref": { "$ref": "#/$defs/Ref" }, "points": { "type": "array", "items": { "type": "number" } }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] }
+      },
+      "examples": [{ "t": "sparkline", "points": [1, 3, 2, 5], "unit": "count" }]
+    },
+
+    "Block": {
+      "description": "A resolved block; t names its type.",
+      "oneOf": [
+        { "$ref": "#/$defs/BlockText" }, { "$ref": "#/$defs/BlockMarkdown" }, { "$ref": "#/$defs/BlockCallout" }, { "$ref": "#/$defs/BlockEmptyState" },
+        { "$ref": "#/$defs/BlockFields" }, { "$ref": "#/$defs/BlockStats" }, { "$ref": "#/$defs/BlockCode" }, { "$ref": "#/$defs/BlockDiff" },
+        { "$ref": "#/$defs/BlockSection" }, { "$ref": "#/$defs/BlockGroup" }, { "$ref": "#/$defs/BlockTabs" }, { "$ref": "#/$defs/BlockColumns" },
+        { "$ref": "#/$defs/BlockGrid" }, { "$ref": "#/$defs/BlockCard" }, { "$ref": "#/$defs/BlockRepeat" },
+        { "$ref": "#/$defs/BlockTable" }, { "$ref": "#/$defs/BlockList" }, { "$ref": "#/$defs/BlockTree" }, { "$ref": "#/$defs/BlockConditions" },
+        { "$ref": "#/$defs/BlockTimeline" }, { "$ref": "#/$defs/BlockSteps" },
+        { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" },
+        { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockYaml" },
+        { "$ref": "#/$defs/BlockForm" }, { "$ref": "#/$defs/BlockActions" }
+      ]
+    },
+    "Empty": {
+      "description": "What an empty collection shows: text, or an emptyState block.",
+      "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/BlockEmptyState" }]
+    },
+    "BlockText": {
+      "type": "object", "description": "A paragraph.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "text" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" } },
+      "examples": [{ "t": "text", "k": "b1", "text": "Issuing: a new certificate is being issued", "tone": "info" }]
+    },
+    "BlockMarkdown": {
+      "type": "object", "description": "Rich text parsed on the host.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "markdown" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "doc": { "$ref": "#/$defs/RichText" }, "truncated": { "type": "boolean" } },
+      "examples": [{ "t": "markdown", "k": "b2", "doc": { "blocks": [{ "kind": "paragraph", "inlines": [{ "kind": "text", "text": "Hello " }, { "kind": "text", "text": "world", "strong": true }] }] } }]
+    },
+    "RichText": {
+      "type": "object", "description": "A rich-text document: renderers draw it and never parse Markdown.", "required": ["blocks"], "additionalProperties": false,
+      "properties": { "blocks": { "type": "array", "items": { "$ref": "#/$defs/RichBlock" } } }
+    },
+    "RichBlock": {
+      "type": "object", "description": "A paragraph, heading (level 4 to 6), list, code block, quote, rule or table.", "required": ["kind"], "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["paragraph", "heading", "list", "code", "quote", "rule", "table"] },
+        "level": { "type": "integer", "minimum": 4, "maximum": 6 },
+        "inlines": { "type": "array", "items": { "$ref": "#/$defs/RichInline" } },
+        "ordered": { "type": "boolean" },
+        "items": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/RichBlock" } }, "description": "list: each item's blocks." },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/RichBlock" }, "description": "quote: its blocks." },
+        "text": { "type": "string", "description": "code: the text." },
+        "language": { "type": "string" },
+        "header": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/RichInline" } } },
+        "rows": { "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/RichInline" } } } }
+      }
+    },
+    "RichInline": {
+      "type": "object", "description": "Inline text, code, a link (safe false draws plain text) or a line break.", "required": ["kind"], "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["text", "code", "link", "break"] },
+        "text": { "type": "string" }, "em": { "type": "boolean" }, "strong": { "type": "boolean" },
+        "href": { "type": "string" }, "safe": { "type": "boolean" },
+        "inlines": { "type": "array", "items": { "$ref": "#/$defs/RichInline" }, "description": "link: its content." }
+      }
+    },
+    "BlockCallout": {
+      "type": "object", "description": "A banner; body is text or rich text.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "callout" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "title": { "type": "string" }, "body": { "type": "string" }, "bodyRich": { "$ref": "#/$defs/RichText" }, "tone": { "$ref": "#/$defs/Tone" }, "icon": { "type": "string" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "live": { "type": "boolean" }
+      },
+      "examples": [{ "t": "callout", "k": "b3", "title": "Reconciliation failed", "body": "kustomize build failed", "tone": "error" }]
+    },
+    "BlockEmptyState": {
+      "type": "object", "description": "An empty state.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "emptyState" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "icon": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "action": { "$ref": "#/$defs/Action" }
+      },
+      "examples": [{ "t": "emptyState", "k": "e", "icon": "check", "title": "Nothing is failing" }]
+    },
+    "BlockFields": {
+      "type": "object", "description": "Label and value pairs.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "fields" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "layout": { "enum": ["grid", "stack", "inline"] },
+        "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "help": { "type": "string" } } } }
+      }
+    },
+    "BlockStats": {
+      "type": "object", "description": "Stat tiles.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "stats" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "sub": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "sparkline": { "$ref": "#/$defs/ValueSparkline" }, "onClick": { "$ref": "#/$defs/Action" } } } }
+      },
+      "examples": [{ "t": "stats", "k": "s", "items": [{ "label": "Ready", "value": { "t": "number", "value": 12, "text": "12" }, "sub": "of 14" }] }]
+    },
+    "BlockCode": {
+      "type": "object", "description": "Read-only code; truncated when cut at 1 MiB.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "code" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "text": { "type": "string" }, "language": { "type": "string" }, "maxLines": { "type": "integer" }, "wrap": { "type": "boolean" }, "truncated": { "type": "boolean" }, "source": { "$ref": "#/$defs/Ref" }
+      },
+      "examples": [{ "t": "code", "k": "c", "text": "replicas: 3\n", "language": "yaml", "maxLines": 30 }]
+    },
+    "BlockDiff": {
+      "type": "object", "description": "Two texts.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "diff" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "left": { "type": "string" }, "right": { "type": "string" }, "leftLabel": { "type": "string" }, "rightLabel": { "type": "string" },
+        "mode": { "enum": ["split", "unified"] }, "language": { "type": "string" }, "truncated": { "type": "boolean" }
+      }
+    },
+    "BlockSection": {
+      "type": "object", "description": "A titled region.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "section" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "title": { "type": "string" }, "description": { "type": "string" }, "collapsible": { "type": "boolean" }, "collapsed": { "type": "boolean", "description": "The initial state." },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }
+      }
+    },
+    "BlockGroup": {
+      "type": "object", "description": "No visual: draw the blocks in place.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "group" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } }
+    },
+    "BlockTabs": {
+      "type": "object", "description": "Tabs; a tab whose blocks are absent is not evaluated yet (state pending).", "required": ["t", "k", "tabs"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "tabs" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "tabs": { "type": "array", "items": { "type": "object", "required": ["id", "label"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "badge": { "$ref": "#/$defs/Value" }, "state": { "$ref": "#/$defs/State" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } }
+      }
+    },
+    "BlockColumns": {
+      "type": "object", "description": "Side-by-side columns.", "required": ["t", "k", "columns"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "columns" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "columns": { "type": "array", "items": { "type": "object", "required": ["width", "blocks"], "additionalProperties": false, "properties": { "width": { "type": "integer", "minimum": 1, "maximum": 4 }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } }
+      }
+    },
+    "BlockGrid": {
+      "type": "object", "description": "Auto-filled cells.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "grid" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "minWidth": { "enum": ["s", "m", "l"] }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } }
+    },
+    "BlockCard": {
+      "type": "object", "description": "A card.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "card" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "title": { "type": "string" }, "subtitle": { "type": "string" }, "icon": { "type": "string" }, "badge": { "$ref": "#/$defs/Value" }, "onClick": { "$ref": "#/$defs/Action" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }
+      }
+    },
+    "BlockRepeat": {
+      "type": "object", "description": "One group of blocks per item, keyed; more counts the items past max.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "repeat" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["k", "blocks"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } },
+        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "empty": { "$ref": "#/$defs/Empty" }
+      }
+    },
+    "BlockTable": {
+      "type": "object",
+      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView; its columns are cel: column ids.",
+      "required": ["t", "k", "source", "columns"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "table" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "source": { "enum": ["rows", "paged", "view"] },
+        "title": { "type": "string" }, "footer": { "type": "string" }, "total": { "type": "integer", "minimum": 0 },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/TableColumn" } },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" } },
+        "window": { "type": "object", "required": ["offset", "count"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are." },
+        "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "The view column id of each table column, in order." } } },
+        "defaultSort": { "type": "object", "required": ["column"], "additionalProperties": false, "properties": { "column": { "type": "string" }, "desc": { "type": "boolean" } } },
+        "search": { "type": "boolean" }, "select": { "enum": ["none", "single", "multi"] },
+        "empty": { "$ref": "#/$defs/Empty" },
+        "onRowClick": { "$ref": "#/$defs/Action" },
+        "rowActions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions for each row; the host resolves them per row on RunAction." },
+        "bulkActions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
+      },
+      "examples": [{ "t": "table", "k": "t", "source": "rows", "total": 1, "columns": [{ "id": "type", "label": "Type" }], "rows": [{ "k": "0", "cells": [{ "t": "text", "text": "Ready", "sort": "Ready" }] }] }]
+    },
+    "TableColumn": {
+      "type": "object", "description": "A table column.", "required": ["id", "label"], "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" }, "sortable": { "type": "boolean" } }
+    },
+    "TableRow": {
+      "type": "object", "description": "A row of a rows or paged table.", "required": ["k", "cells"], "additionalProperties": false,
+      "properties": {
+        "k": { "$ref": "#/$defs/Key" }, "cells": { "type": "array", "items": { "$ref": "#/$defs/Value" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "This row's resolved row actions." },
+        "expandable": { "type": "boolean" }, "expanded": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "description": "The expand blocks, once the row is open." }
+      }
+    },
+    "BlockList": {
+      "type": "object", "description": "A compact list.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "list" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["k", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "title": { "type": "string" }, "subtitle": { "type": "string" }, "icon": { "type": "string" }, "accessories": { "type": "array", "items": { "$ref": "#/$defs/Value" } }, "ref": { "$ref": "#/$defs/Ref" }, "onClick": { "$ref": "#/$defs/Action" }, "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } } } } },
+        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "empty": { "$ref": "#/$defs/Empty" }
+      }
+    },
+    "BlockTree": {
+      "type": "object", "description": "A tree; truncated when cut at maxNodes.", "required": ["t", "k", "nodes"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "tree" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } }, "expandDepth": { "type": "integer", "minimum": 0 }, "truncated": { "type": "boolean" }, "empty": { "$ref": "#/$defs/Empty" }
+      }
+    },
+    "TreeNode": {
+      "type": "object", "description": "A tree node.", "required": ["k", "label"], "additionalProperties": false,
+      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } } }
+    },
+    "BlockConditions": {
+      "type": "object", "description": "Conditions with their tones; drawn as a table.", "required": ["t", "k", "rows"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "conditions" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "columns": { "type": "array", "items": { "enum": ["type", "status", "reason", "message", "lastTransitionTime", "lastUpdateTime", "observedGeneration"] } },
+        "rows": { "type": "array", "items": { "type": "object", "required": ["type", "status"], "additionalProperties": false, "properties": { "type": { "type": "string" }, "status": { "type": "string" }, "reason": { "type": "string" }, "message": { "type": "string" }, "lastTransitionTime": { "type": "string" }, "lastUpdateTime": { "type": "string" }, "observedGeneration": { "type": "integer" }, "tone": { "$ref": "#/$defs/Tone" } } } }
+      }
+    },
+    "BlockTimeline": {
+      "type": "object", "description": "Ordered history.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "timeline" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["k", "time", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "time": { "type": "string", "format": "date-time" }, "title": { "type": "string" }, "body": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } } } },
+        "order": { "enum": ["desc", "asc"] }, "more": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "BlockSteps": {
+      "type": "object", "description": "Steps, each with its resolved state.", "required": ["t", "k", "steps"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "steps" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "steps": { "type": "array", "items": { "type": "object", "required": ["label", "state"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "detail": { "type": "string" }, "state": { "enum": ["done", "current", "pending", "failed", "skipped"] } } } },
+        "orientation": { "enum": ["horizontal", "vertical"] }
+      }
+    },
+    "BlockEvents": {
+      "type": "object", "description": "The host's events list for an object.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "events" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "limit": { "type": "integer" }, "compact": { "type": "boolean" } }
+    },
+    "BlockLogs": {
+      "type": "object", "description": "The host's log viewer.", "required": ["t", "k"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "logs" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "pod": { "$ref": "#/$defs/Ref" },
+        "selector": { "type": "object", "required": ["namespace", "labels"], "additionalProperties": false, "properties": { "namespace": { "type": "string" }, "labels": { "type": "object", "additionalProperties": { "type": "string" } } } },
+        "container": { "type": "string" }, "follow": { "type": "boolean" }, "previous": { "type": "boolean" }, "timestamps": { "type": "boolean" }, "tail": { "type": "integer" }
+      }
+    },
+    "BlockChart": {
+      "type": "object", "description": "A chart; series carry points or ask for the object's usage.", "required": ["t", "k", "series"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "chart" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "kind": { "enum": ["line", "area", "stackedArea", "bar"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"] }, "range": { "enum": ["15m", "1h", "6h", "24h", "7d"] }, "min": { "enum": ["zero", "auto"] }, "height": { "enum": ["s", "m", "l"] },
+        "series": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "unit": { "type": "string" }, "usage": { "enum": ["cpu", "memory"] }, "ref": { "$ref": "#/$defs/Ref" }, "points": { "type": "array", "items": { "type": "object", "required": ["t", "v"], "additionalProperties": false, "properties": { "t": { "type": "string", "format": "date-time" }, "v": { "type": "number" } } } }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" } } } },
+        "markers": { "type": "array", "items": { "type": "object", "required": ["value", "label"], "additionalProperties": false, "properties": { "value": { "type": "number" }, "label": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" } } } }
+      }
+    },
+    "BlockTerminal": {
+      "type": "object", "description": "A shell, connected on a click.", "required": ["t", "k", "pod"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "terminal" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "pod": { "$ref": "#/$defs/Ref" }, "container": { "type": "string" }, "command": { "type": "array", "items": { "type": "string" } }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
+    },
+    "BlockRelated": {
+      "type": "object", "description": "The host's related panel.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "related" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
+    },
+    "BlockMetadata": {
+      "type": "object", "description": "The host's metadata view.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "metadata" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
+    },
+    "BlockYaml": {
+      "type": "object", "description": "The host's YAML view; readOnly disables editing.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "yaml" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "editable": { "type": "boolean" }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
+    },
+    "BlockForm": {
+      "type": "object", "description": "A form; readOnly when its submit mutates on a read-only cluster (a callout at the top, inputs disabled).", "required": ["t", "k", "id", "inputs"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "form" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "id": { "type": "string" }, "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" } },
+        "submit": { "$ref": "#/$defs/Action" }, "live": { "type": "boolean" }, "layout": { "enum": ["stack", "grid"] },
+        "readOnly": { "$ref": "#/$defs/ReadOnly" },
+        "inputRev": { "type": "integer", "minimum": 0, "description": "The input revision the values and errors were computed from." },
+        "errors": { "type": "array", "items": { "type": "string" }, "description": "Errors not tied to one input." }
+      }
+    },
+    "BlockActions": {
+      "type": "object", "description": "A row of buttons.", "required": ["t", "k", "actions"], "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "actions" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "align": { "enum": ["start", "end"] } }
+    },
+
+    "Action": {
+      "type": "object",
+      "description": "A resolved action. open carries ref and in. Client-side kinds (open, navigate, copy, external, refresh, dialog, openPanel) carry what the renderer needs; the rest run through RunAction and carry nothing of their effect. A disabled action stays visible with disabledReason; readOnly is set when read-only mode disabled it.",
+      "required": ["t", "k", "id", "label", "kind", "mutates"],
+      "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "action" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "id": { "type": "string" }, "label": { "type": "string" },
+        "kind": { "enum": ["open", "navigate", "copy", "external", "download", "refresh", "dialog", "openPanel", "command", "patch", "apply", "delete", "saveSettings"] },
+        "intent": { "enum": ["default", "primary", "danger"] }, "icon": { "type": "string" },
+        "mutates": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" }, "readOnly": { "type": "boolean" },
+        "confirm": { "$ref": "#/$defs/Confirm" },
+        "undo": { "type": "boolean", "description": "The host offers Undo after success." },
+        "target": { "$ref": "#/$defs/Ref" },
+        "ref": { "$ref": "#/$defs/Ref" },
+        "in": { "enum": ["drawer", "page"], "description": "open: where." },
+        "navigate": { "type": "object", "required": ["to"], "additionalProperties": false, "description": "navigate: the resolved place.", "properties": { "to": { "enum": ["list", "page", "overview", "events", "tab"] }, "gvr": { "type": "string" }, "namespaces": { "type": "array", "items": { "type": "string" } }, "labelSelector": { "type": "string" }, "search": { "type": "string" }, "page": { "type": "string" }, "params": { "type": "object" }, "tab": { "type": "string" } } },
+        "text": { "type": "string", "description": "copy: the text." },
+        "url": { "type": "string", "description": "external: the URL." },
+        "safe": { "type": "boolean", "description": "external: false for any scheme but http(s); draw it disabled." },
+        "filename": { "type": "string", "description": "download: the suggested name; the content comes from RunAction." },
+        "mime": { "type": "string", "description": "download: its media type." },
+        "refresh": { "type": "array", "items": { "type": "string" }, "description": "refresh: the sources; empty means all." },
+        "dialog": { "type": "string", "description": "dialog: the dialog id." },
+        "params": { "type": "object", "description": "dialog: its resolved params." },
+        "panel": { "enum": ["logs", "terminal", "portForward", "yaml", "edit"], "description": "openPanel: the host panel." },
+        "container": { "type": "string", "description": "openPanel: the container." }
+      },
+      "examples": [{ "t": "action", "k": "a0", "id": "reconcile-now", "label": "Reconcile now", "kind": "patch", "intent": "primary", "mutates": true, "disabled": true, "disabledReason": "Read-only mode is on for test", "readOnly": true }]
+    },
+    "Confirm": {
+      "type": "object", "description": "A resolved confirmation; the host's dialog names the plugin.", "required": ["title"], "additionalProperties": false,
+      "properties": { "title": { "type": "string" }, "body": { "type": "string" }, "confirmLabel": { "type": "string" }, "typeToConfirm": { "type": "string" }, "preview": { "type": "boolean", "description": "Ask RunAction for the preview before confirming." } }
+    },
+
+    "Input": {
+      "type": "object",
+      "description": "A resolved input: its current value, constraints the renderer checks before submit, and the host's field error.",
+      "required": ["t", "k", "id", "type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "input" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" },
+        "id": { "type": "string" },
+        "type": { "enum": ["text", "textarea", "number", "quantity", "duration", "datetime", "select", "multiSelect", "toggle", "resourcePicker", "namespacePicker", "keyValue", "stringList", "code", "file"] },
+        "label": { "type": "string" }, "help": { "type": "string" }, "placeholder": { "type": "string" },
+        "value": { "description": "The current value; absent for sensitive inputs the host does not echo." },
+        "required": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" },
+        "error": { "type": "string", "description": "The field error from validate or the action." },
+        "sensitive": { "type": "boolean" },
+        "minLength": { "type": "integer" }, "maxLength": { "type": "integer" }, "pattern": { "type": "string" }, "format": { "type": "string" },
+        "rows": { "type": "integer" },
+        "min": { "description": "A number, quantity, duration or RFC 3339 string, by type." }, "max": { "description": "As min." },
+        "step": { "type": "number" }, "integer": { "type": "boolean" }, "unit": { "type": "string" }, "dateOnly": { "type": "boolean" },
+        "options": { "type": "array", "items": { "type": "object", "required": ["value"], "additionalProperties": false, "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "description": { "type": "string" } } } },
+        "style": { "type": "string" }, "allowCustom": { "type": "boolean" }, "minItems": { "type": "integer" }, "maxItems": { "type": "integer" },
+        "gvr": { "type": "string" }, "view": { "type": "object", "description": "resourcePicker: the ViewQuery to open, in protobuf JSON." }, "multi": { "type": "boolean" },
+        "keyFormat": { "type": "string" }, "valueFormat": { "type": "string" }, "maxEntries": { "type": "integer" }, "itemFormat": { "type": "string" },
+        "language": { "type": "string" }, "schema": { "description": "code: a GVR or an inline JSON Schema." },
+        "accept": { "type": "array", "items": { "type": "string" } }, "maxSize": { "type": "integer" }, "as": { "enum": ["text", "base64"] }
+      },
+      "examples": [{ "t": "input", "k": "i0", "id": "name", "type": "text", "label": "Name", "value": "manual-2026-12-20", "required": true, "format": "dns1123Subdomain", "maxLength": 1024 }]
+    },
+    "Dialog": {
+      "type": "object", "description": "A resolved dialog or flow; step is the current step's index.", "required": ["t", "k", "title"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "dialog" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "title": { "type": "string" }, "size": { "enum": ["s", "m", "l"] },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" }, "description": "A single-form dialog's inputs." },
+        "steps": { "type": "array", "items": { "type": "object", "required": ["id", "title"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" } }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }, "errors": { "type": "array", "items": { "type": "string" } } } } },
+        "step": { "type": "integer", "minimum": 0 },
+        "submit": { "$ref": "#/$defs/Action" }, "submitLabel": { "type": "string" }, "cancelLabel": { "type": "string" },
+        "readOnly": { "$ref": "#/$defs/ReadOnly" }, "inputRev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SidebarEntry": {
+      "type": "object", "description": "A resolved sidebar entry.", "required": ["category", "label", "to"], "additionalProperties": false,
+      "properties": {
+        "category": { "type": "string" }, "label": { "type": "string" }, "icon": { "type": "string" },
+        "to": { "type": "object", "additionalProperties": false, "properties": { "gvr": { "type": "string" }, "page": { "type": "string" } } },
+        "badge": { "$ref": "#/$defs/Value" }
+      }
+    }
+  }
+}
