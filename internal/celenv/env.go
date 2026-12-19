@@ -91,12 +91,14 @@ func coreOptions() []cel.EnvOption {
 	}
 }
 
-// fullOptions are the libraries section 5.2 adds. ext libraries take their
-// latest version at the pinned cel-go (v0.27.0).
+// fullOptions are the libraries section 5.2 adds and the klados helpers
+// (5.3). ext libraries take their latest version at the pinned cel-go
+// (v0.27.0).
 func fullOptions() []cel.EnvOption {
 	return []cel.EnvOption{
 		ext.Lists(), ext.Math(), ext.Sets(), ext.Encoders(), ext.TwoVarComprehensions(), ext.Regex(),
 		library.Quantity(), library.URLs(), library.Format(), library.SemverLib(),
+		cel.Lib(helperLib{}),
 	}
 }
 

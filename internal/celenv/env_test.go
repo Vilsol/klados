@@ -252,3 +252,36 @@ func BenchmarkNew(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkCompile is one expression's compile as the Projector does it, in
+// each layer: what a cell (core) and a template expression (full) cost.
+func BenchmarkCompile(b *testing.B) {
+	for _, bc := range []struct{ name, expr string }{
+		{"core", "status.?conditions.orValue([]).exists(c, c.type == 'Ready' && c.status == 'True')"},
+		{"full", "isTrue(self, 'Ready')"},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			for b.Loop() {
+				p, err := Default().Parse(bc.expr)
+				if err != nil {
+					b.Fatal(err)
+				}
+				opts := make([]cel.EnvOption, len(p.Free))
+				for i, name := range p.Free {
+					opts[i] = cel.Variable(name, cel.DynType)
+				}
+				env, err := p.Env.Extend(opts...)
+				if err != nil {
+					b.Fatal(err)
+				}
+				checked, iss := env.Check(p.Ast)
+				if iss != nil && iss.Err() != nil {
+					b.Fatal(iss.Err())
+				}
+				if _, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(CellCostLimit)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
