@@ -2936,6 +2936,211 @@ the list's normal first-load time; a second window adds no backfill. The
 output is a short report and the measurements. The code is thrown away.
 That is 1 to 2 tasks.
 
+#### 14.2.1 T0 result (2026-12-19)
+
+**Verdict.** A second window passes. The tab's own fields pass when warm
+and are marginal cold. View tables fail on a warm Store: every new
+template column costs a full backfill of the kind at tab open, and again
+at every reopen. A second finding is worse: cells mode for a per-object
+tab backfills the whole kind too. T11 and T12 change, T9 and T10 gain a
+point each, T13 and T14 stay as they are.
+
+Markers: **[T0]** measured by the tracer; **[inferred]** reasoning, not
+measured.
+
+**Method.** The tracer is a Go test (`spikes/pluginui/tracer/`, throwaway,
+see the end of this section). It builds the engine as the load tests do:
+the synthetic cluster served over HTTP on loopback through the real REST
+client, the realtime engine, and the `examples/plugin-node-annotator`
+Wasm enricher for nodes, through the real `plugin.Enrichment`. The client
+uses the real Session handler over the real WebSocket transport
+(`internal/realtime/transport`). The client is Go, not the Svelte
+frontend. The minimal `OpenPanel` is a `WatchObject` whose gvr is
+`x-panel/<plugin>/<template>/<mode>`. A wrapper around `Objects` answers it
+with a panel: the spike's evaluator as it is, over the real object watch,
+with the resolved model as one JSON cell. So it rides the Session as an
+`ObjectState` in place of `PanelState`. The panel is shared between
+windows (3.7). While it is open, it calls `Projector.Require` with its view
+tables' column expressions as `cel:` ids (T12 would have the View do
+that; the Projector cost is the same [inferred from `projector.go`]). The
+client opens each table as an ordinary `OpenView` with those ids as
+`column_ids`.
+
+Two templates were used. The first is node-annotator's tab with a
+`Revision` field added and a table of all pods with two template
+columns: a ready count with `filter`, and the image tag with `split`. The
+second is a pod tab with 9 object expressions. A Projector wrapper counts
+`Project` calls: a pass over n objects is n calls.
+
+**Conditions.** AMD Ryzen 5 7600X (6 cores, 12 threads), Go 1.26.11,
+`GOMAXPROCS=6`, pinned with `taskset -c 6-11`. Those are the SMT siblings
+of CPUs 0 to 5, and the owner and another agent were using the machine,
+so CPU seconds rise when a sibling is busy. Each run had a scrubbed
+environment: `env -i`, HOME and TMPDIR inside the worktree, no
+KUBECONFIG, no display. 100,000 pods have 1,000 nodes; the cache budget
+is 1 GiB (default form, not rows-only). 1,000,000 pods have a 2 GiB budget
+(the Store goes rows-only) and 5,000 nodes.
+
+Runs:
+
+- 100k: 4 full runs, 3 runs with the pods Store cold, 3 runs of the
+  rough prototype;
+- 10k: 3 full runs, 3 cold runs;
+- 1M: 1 run without the direct passes.
+
+Figures are min / median / max over the runs.
+
+**Reliable and not.** Three kinds of figure are deterministic, the same in
+every run: counts (`Project` calls, allocations, bytes allocated, ids in
+the column set, bytes freed), the 50 ms floors (below), and the second
+window's zero. Wall time and CPU seconds of a pass varied up to 3 times
+with machine load; the minimum is the best estimate of the uncontended
+cost. The 1M figures are single runs: treat them as orders of magnitude.
+
+**Why so many figures sit at 50 or 100 ms.** The Session flushes at most
+every 50 ms (`session.Config.Tick`). A subscription whose state is not
+ready when its open message is handled waits for the next tick. Plugin
+output arrives as a second update, which waits for a second tick [T0, from
+`session/handler.go`].
+
+| # | Measurement (100k pods unless named) | Result [T0] |
+|---|---|---|
+| 1 | Node tab's own fields, cold: no nodes Store, ids new, pods Store warm | 55 / 108 / 129 ms (10k: 56 / 60 / 114; 1M: 107). The first model, values pending, came at 4 to 55 ms |
+| 1 | Same, with the pods Store also cold (tab and list opened together) | 105 / 112 / 113 ms (10k: 56 / 59 / 62) |
+| 1 | Node tab, warm: another node, same template, Store warm | 2.7 / 52 / 53 ms |
+| 1 | Node tab reopened after the last close | 802 / 1,144 / 1,428 ms (1M: 2,217). The plugin enriched all 1,000 nodes again (5,000 at 1M), and the tab's node waited its turn in the queue |
+| 1 | Pod tab, cells mode (9 `cel:` ids on the object watch), warm Store | 710 / 2,307 / 5,604 ms, with a full pass of 100,000 objects (10.9 to 19.1 s CPU). 1M: a relist of 1M pods, 61 s, 335 s CPU |
+| 1 | Pod tab, evaluate mode | 3.9 / 53 / 54 ms; no pass |
+| 2 | Baseline: pod list, cold, same run | First rows 52 / 54 / 56 ms; LIVE 4.4 / 9.8 / 10.6 s; 22 to 24 s CPU. 1M: 52 ms; 59 s; 305 s |
+| 2 | Baseline: pod list, warm Store | Same query (shared View) 0.9 / 1.6 / 1.9 ms; a new sort 59 / 133 / 200 ms |
+| 2 | Pod table with 2 template columns, warm Store | Names 6.6 / 56 / 60 ms. Template values 1,729 / 4,339 / 5,348 ms (10k: 189 / 226 / 285 ms) |
+| 2 | Same, pods Store cold (opened together with the list) | Rows with values 6.6 / 53 / 58 ms against the list's 52 / 53 / 58 ms; LIVE equal; no extra pass (100,000 calls in all; sync 24 to 35 s CPU, the list alone 22 to 24 s) |
+| 3 | Backfill at tab open (2 columns, one `Require`), warm 100k Store | 100,000 calls. 1.8 / 4.4 / 5.3 s wall. 10.3 / 17.2 / 18.0 s CPU (about 105 µs per object at best; 6.3 predicted 7 s). 105 M allocations. 6.1 GiB allocated. Peak heap 1.21 / 1.32 / 1.38 GiB above a 684 MiB heap |
+| 3 | A third column alone; a fourth alone | Each a full pass: 2.0 / 2.1 / 2.1 s and 1.9 / 2.0 / 2.9 s wall; 11.7 to 11.9 s and 10.7 to 15.3 s CPU. The cost does not depend on the expression: a pass decodes every object, runs the enrichers and recomputes every cell |
+| 3 | Two columns in one `Require`; two `Require`s back to back | One pass each (100,000 calls). Back to back coalesces only because the second call came before the pass started [inferred: a later one restarts the pass, `store.go` `bfPending`] |
+| 3 | Memory of the template cells | 12.3 MiB for 2 columns at 100k, about 64 bytes per cell; fully freed at release |
+| 3 | 10k; 1M rows-only | 10k: 0.18 to 0.24 s wall, 1.0 to 1.3 s CPU, peak +145 to 155 MiB. 1M: no stored bytes, so a new column relists 1M pods: 67 s wall, 365 s CPU, 110 GiB allocated, peak +3.2 GiB |
+| 4 | Rollout, about 1,000 pod changes/s (1,075 change events/s; a replaced pod counts twice), 10 s per probe, about 57 to 66 probes per run | Tab's Revision field: p50 53 / 55 / 61 ms, p99 102 / 107 / 117 ms. Each change gave 2 evaluations: the object, then the plugin's output. Template cells: p50 51 / 52 / 52, p99 53 / 55 / 57 ms. List alone (same probe, template columns released): p50 51 / 51 / 52, p99 52 / 54 / 56 ms |
+| 4 | CPU during the rollout | With the tab and tables open 0.36 to 0.56 cores; list alone 0.32 to 0.56. No measurable difference. 1M: p99 103 ms (tab) and 66 ms (cells) |
+| 5 | Second window, same tab and tables | 0 `Project` calls on pods and nodes. 0.07 s CPU. +0.14 MiB heap. Fields after 0.3 to 0.7 ms, pod cells after 2.1 to 2.9 ms |
+| 6 | Last close | The `cel:` ids leave the set (16 ids back to 14). The shrink pass remaps cells without decoding: 0 calls, 0.7 to 1.3 s CPU, +130 to 150 MiB transient. 15 MiB freed (1M: 6.6 s CPU, 86 MiB freed) |
+| 6 | Reopen | A full pass again: 2.0 / 4.1 / 4.1 s to the template values, 11.3 to 17.7 s CPU, peak +1.30 to 1.39 GiB |
+
+**Pass or fail.**
+
+- **The tab's own fields within 100 ms.**
+  - Warm: **pass** (2.7 to 53 ms).
+  - Cold: **marginal fail**, median 108 ms. The cause is two Session ticks: the
+    object, then the plugin's output.
+  - Reopened: **fail**, 0.8 to 1.4 s at 100k. The cause is the plugin queue.
+  - Pod tab in cells mode: **fail**, 0.7 to 5.6 s.
+  - Pod tab in evaluate mode: **pass**.
+- **View rows within the list's normal first-load time.**
+  - Pods Store cold: **pass**. The values come with the first rows, and no
+    extra pass runs.
+  - Pods Store warm: **fail** for the values. They take 1.7 to 5.3 s, against
+    1 to 200 ms for the same list on the same Store. The names pass (56 ms).
+    The values beat a cold list's LIVE time (4.4 to 10.6 s) but not its
+    first rows (52 ms).
+  - 1M rows-only: **fail**. A relist takes 67 s.
+- **A second window adds no backfill: pass**. It made 0 `Project` calls.
+
+**Why.** There are two facts in the engine [T0, from the code and the
+counts]:
+
+1. `Projector.Require` is per GVR. One new id changes the column set of
+   every Store of that kind, in every namespace and every connected
+   context. Each of those Stores then reprojects every object: it decodes
+   the object, runs the enrichers, and computes every cell, not only the
+   new one. `Objects.Watch` requires its `cel:` ids the same way. So a
+   per-object tab in cells mode pays for the whole kind.
+2. A release removes the ids. So every close and reopen pays again.
+
+**The alternatives, with numbers.**
+
+- **(a) A template-scoped column set.** A plugin's view-table column
+  expressions join the GVR's column set when the plugin loads, deduplicated
+  by expression, as plugin list columns already join it. Ingest computes
+  them, so opening, closing and reopening a tab costs nothing.
+  - Costs:
+    - about 6 MiB per column per 100,000 objects, held while the plugin is
+      loaded [T0: 12.3 MiB for 2];
+    - a few µs per column per change [inferred from 6.1's 3 to 5 µs for 10
+      columns];
+    - one pass per warm Store when the plugin loads or reloads: 10 to 18 s
+      CPU and +1.2 to 1.4 GiB transient at 100k; a relist at 1M rows-only. It runs
+      when the plugin changes, never when a tab opens.
+  - Facets on cells (T13) keep working.
+- **(b) Evaluate-on-window.** Compute template cells only for the rows in a
+  window, from the stored bytes.
+  - Cost: 4.5 to 4.7 ms CPU per 100-row window [T0, rough prototype: decode
+    and two expressions], no pass, no memory.
+  - Limits: it cannot sort, filter or facet on a template column without
+    cells everywhere. A rows-only Store has no bytes.
+  - So it needs (a) or an on-demand pass for those, as `fullSweep:
+    onDemand` does.
+- **(c) Incremental backfill, an engine change useful in any design.** The
+  pass decodes and evaluates only the new ids and keeps the old cells.
+  - Cost at 100k: 1.1 s wall, 6.2 to 6.4 s CPU, 3.5 GiB allocated, peak +739
+    to 806 MiB [T0, rough prototype]. That is about half of today's pass.
+    Decoding is most of what is left.
+
+**Recommendation: (a), plus (c) as an engine task.** It keeps T12's shape
+(view tables are Views whose columns are cells) and T13's facets. It moves
+the only pass to plugin load. (b) is cheaper per tab, but it gives up sort
+and facets on template columns, which section 4.6.1 promises.
+
+**What changes in the plan.**
+
+- **T9:** keep plugin output per UID after a Store is released, and enrich
+  objects that have an open panel first. Today a reopened tab waits behind
+  the kind's whole queue: 0.8 to 1.4 s at 1,000 nodes, 2.2 s at 5,000.
+- **T10:** the protocol is unchanged. The Session should send a new
+  subscription's first state without waiting out the tick. With that, a
+  cold tab is one tick plus the plugin, about 55 ms [inferred from the
+  first-model times].
+- **T11:** drop "cells mode over `WatchObject`". Per-object panels evaluate
+  the watched object (evaluate mode). The spike measured 140 µs per update
+  for evaluate mode and 55 µs for cells mode. Here a panel update took 58
+  to 94 µs, including decoding the object, and the pod tab showed its
+  fields in 4 to 54 ms with no pass. Plugin output
+  (`plugins.<key>`) must reach the panel from the `Enrichment`'s per-UID
+  output (T9), not as a `cel:plugins.<key>` cell, because that cell is a
+  `Require` on the GVR too.
+- **T12:** template column ids are no longer required per panel. They
+  belong to the GVR's column set from the plugin's load, by (a). The loader
+  (T6) hands them to the Projector, as `plugin/columns.go` does for list
+  columns. Views still need `cel:` ids among `column_ids` and sort keys.
+- **T13 and T14:** unchanged.
+- **Engine, outside this plan:** an incremental backfill (c); and bound a
+  pass's transient heap, which went 1.2 to 1.4 GiB above a 684 MiB cache at
+  100k, outside the 1 GiB budget.
+
+**Not measured.**
+
+- **The real frontend.** The client was Go over the real WebSocket, so the
+  Svelte renderer's cost is not included.
+- **The real panel protocol.** There was no `PanelState` proto, no 50 ms
+  panel coalescing and no `Welcome.features`.
+- **Views requiring `cel:` ids themselves.** The panel called `Require` for
+  them.
+- **Sort, filter and facets on a template column.** Views cannot sort by a
+  `cel:` id today.
+- **Plugin output changes at the source.** The synthetic node's readiness
+  never changes; the spike measured 52 ms.
+- **The backfill of other contexts' Stores** [inferred only].
+- **The app's `Bootstrap` wiring.** The engine was assembled as the load
+  tests assemble it.
+- **Data sources, and a pod enricher in Wasm.**
+- **At 1M:** the direct third and fourth column passes, and repeat runs.
+  Its template values appeared within 0.2 s only because the relist
+  returns pods in name order, which is the table's sort.
+
+**The tracer** is the throwaway commit 55807f9 on the local branch
+`spike/t0-tracer`, not to be merged. It holds the code, the templates, the
+runner and the result JSON. Run it with
+`spikes/pluginui/tracer/run.sh <pods> <tag> [-coldpods|-proto|-passes=false]`.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
