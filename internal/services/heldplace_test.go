@@ -2,10 +2,15 @@ package services
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/adrg/xdg"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -181,7 +186,7 @@ func TestHeld_ReloadThatLowersTheGuardDisconnects(t *testing.T) {
 		p := newTwoProds(t, `"clusters":{"prod":{"readOnly":false}}`, `,"readOnly":true`)
 		testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.cID))
 		testza.AssertTrue(t, p.app.ReadOnly(p.cID), "the global setting")
-		p.breakB(t, "half-written")
+		p.breakB(t, "no longer defines prod")
 		testza.AssertFalse(t, p.app.ReadOnly(p.cID), "prod's explicit setting applies to c now")
 		testza.AssertFalse(t, p.connected(p.cID), "less protected than it ran under: disconnected")
 		testza.AssertEqual(t, 1, p.noticeCount())
@@ -235,4 +240,78 @@ func TestExecGuard_FollowsTheEffectiveSetting(t *testing.T) {
 	no := false
 	testza.AssertNoError(t, cs.UpdateClusterSettings(p.cID, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: &no}}))
 	testza.AssertEqual(t, "", p.app.execGuard(p.cID))
+}
+
+const heldEnabledForward = `"portForwards":{"prod":[{"id":"pf-b","namespace":"db","resource":"svc","targetKind":"Service","targetName":"pg","localPort":5432,"remotePort":5432,"enabled":true}]}`
+
+// A held name is pinned to the context of the first listed file known to
+// define it. When that file is caught half-written or goes missing, the name
+// does not move on to the next file that defines it: c, connected, never
+// starts b's enabled forward, never runs under b's read-only flag, and the
+// frontend reads c under its id. When b is back, the name applies to b again
+// (review N1).
+func TestHeld_PinnedToItsFile(t *testing.T) {
+	for _, how := range []string{"half-written", "missing"} {
+		t.Run(how, func(t *testing.T) {
+			p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}},`+heldEnabledForward, ``)
+			pf := portforward.NewManager(p.app.clusterMgr, p.app.config, func(string, any) {}, p.app.ctx)
+			p.app.clusterMgr.OnConnect(pf.ConnectContext)
+			testza.AssertEqual(t, "prod", p.app.clusterMgr.StateKey(p.bID))
+			testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+
+			if how == "missing" {
+				testza.AssertNoError(t, os.Remove(p.b))
+				p.reload()
+			} else {
+				p.breakB(t, how)
+			}
+			testza.AssertEqual(t, []string{"prod"}, p.app.heldNames())
+			pin, loaded, ok := p.app.clusterMgr.Pin("prod")
+			testza.AssertTrue(t, ok)
+			testza.AssertFalse(t, loaded)
+			testza.AssertEqual(t, p.bID, string(pin), "still b's")
+			testza.AssertEqual(t, p.cID, p.app.clusterMgr.StateKey(p.cID))
+			_, onAny := p.app.clusterMgr.ContextOfStateKey("prod")
+			testza.AssertFalse(t, onAny, "in effect for no context")
+			testza.AssertFalse(t, p.app.ReadOnly(p.cID), "c runs under its own settings")
+
+			testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.cID))
+			testza.AssertLen(t, pf.ListSavedForwards(p.cID), 0, "b's forward is not c's")
+			testza.AssertLen(t, pf.ListForwards(p.cID), 0, "and does not start against c")
+			cs := NewConfigService(p.app.ctx, p.app.config)
+			cs.SetAppService(p.app)
+			snap, err := cs.GetConfig()
+			testza.AssertNoError(t, err)
+			testza.AssertFalse(t, slices.Contains(snap.HeldContextNames, "prod"), "the frontend reads c under its id")
+
+			prodFile(t, p.dir, "b.yaml", "https://b.invalid:6443")
+			p.reload()
+			testza.AssertEqual(t, "prod", p.app.clusterMgr.StateKey(p.bID), "b's again")
+			testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+			testza.AssertEqual(t, p.cID, p.app.clusterMgr.StateKey(p.cID))
+			testza.AssertTrue(t, p.connected(p.cID), "nothing c ran under changed")
+			testza.AssertEqual(t, 0, p.noticeCount())
+		})
+	}
+}
+
+// The startup reconnect of a held name connects only the context the name
+// is pinned to: with b.yaml half-written at the start, it connects nothing,
+// not c; with b.yaml whole, it connects b.
+func TestHeld_StartupReconnectOnlyToThePinnedContext(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	testza.AssertNoError(t, p.app.session.Close())
+	writeFile(t, p.dir, "b.yaml", "apiVersion: v1\nclusters: [::: half")
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(xdg.StateHome, "klados", "session.json"), []byte(`{"schemaVersion":1,"connectedClusters":["prod"],"lastActiveContext":"prod"}`), 0o600))
+	p.app, p.svc = startApp(t)
+	attempts := 0
+	p.app.reconnectLast("prod", func(time.Duration) bool { attempts++; return attempts < 3 })
+	testza.AssertFalse(t, p.connected(p.cID), "never c")
+	testza.AssertEqual(t, 3, attempts, "every attempt refused")
+
+	prodFile(t, p.dir, "b.yaml", "https://b.invalid:6443")
+	p.reload()
+	p.app.reconnectLast("prod", func(time.Duration) bool { return false })
+	testza.AssertTrue(t, p.connected(p.bID))
+	testza.AssertFalse(t, p.connected(p.cID))
 }

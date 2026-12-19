@@ -245,7 +245,10 @@ Evaluated on every load: the first `LoadKubeconfigs`, and every
   forgotten when nothing is stored under its id and the id is the one its own
   (source, name) derives (if that file comes back, it derives the same id;
   nothing is lost). Orphans with stored state, and re-homed or lengthened
-  ones, never expire.
+  ones, never expire. While a name is held, every remembered context of that
+  name counts as having stored state (`StoredIDs`), so that a missing file's
+  context of the name stays remembered and the name stays pinned to it
+  (review N1, "Held names").
 - **Risk (decision 2, approved).** Re-homing matches by name, server URL and
   user entry name, which distinct clusters can share: every k3s and Rancher
   Desktop install is `https://127.0.0.1:6443` with user `default` and context
@@ -282,6 +285,7 @@ func (m *Manager) ForgetSource(path string)           // retires the file's cont
 func (m *Manager) SourceContexts(path string) []ContextID
 func (m *Manager) Remembers(id ContextID) bool
 func (m *Manager) Blockers(name string) []FailedSource // failed listed files before name's first definer
+func (m *Manager) Pin(name string) (id ContextID, loaded, ok bool) // the context a held name belongs to
 func (m *Manager) SetHeldNames(held func(name string) bool)
 func KubeconfigListed(path string, extraPaths []string) bool
 ```
@@ -302,9 +306,9 @@ which live in `config.json`; kept together, a copied or restored
 other way), so it declares `config.KnownContext` with the same JSON;
 `services.configMemory` (`internal/services/contextkeys.go`) adapts it to
 `cluster.ContextMemory` (`SaveKnownContexts` through `Config.Update`;
-`StoredIDs` from `clusters`, `metrics`, `portForwards`, `startupCluster` and
+`StoredIDs` from `clusters`, `metrics`, `portForwards`, `startupCluster`,
 the session's `connectedClusters`, `lastActiveContext`, `activeNamespaces`
-and tab contexts), set in `AppService.Startup` before `LoadKubeconfigs` (task
+and tab contexts, and the remembered contexts of every held name), set in `AppService.Startup` before `LoadKubeconfigs` (task
 3). `GetConfig` never returns `knownContexts` or `legacyContexts`: they hold
 kubeconfig paths and API server URLs and are not the frontend's.
 
@@ -533,23 +537,41 @@ defines).
   before each of their writes (`statefile.SetBeforeWrite`,
   `TestCrash_EveryWriteOfTheFirstStartAndARelease`) and with a config
   directory that cannot be written (`TestF2_*`).
+- Pinned (review N1): a held name belongs to one context, the one it is
+  **pinned** to (`Manager.Pin`): the name's context in the first listed file
+  known to define it, a file that loads by what it defines now, a file that
+  failed (missing, broken, emptied mid-rewrite) by the id memory, which keeps
+  every remembered context of a held name (above, "Re-homing"). A failed
+  file the memory knows nothing of (never loaded by this build) is passed
+  over, as before. So a file caught half-written, missing or empty never
+  hands the name on to the next file that defines it: before this fix
+  `[a.yaml missing, b.yaml prod, c.yaml prod]` with b.yaml caught
+  half-written placed prod's held state on c, and prod's enabled forward,
+  set up for b's cluster, started against c when c connected. Now the name
+  waits, pinned to b's context, which is not loaded, and is in effect for
+  no context until b loads again or the hold ends. The pin moves only when
+  what is listed changes: an earlier file loads and defines the name (then
+  the hold ends), a file loads without it, or the list is reordered or
+  edited; each is a kubeconfig change, which the disconnect rule below
+  covers. When nothing blocks the name any more, the pin is the name's first
+  context in load order, so the release goes to the context the name was
+  pinned to.
 - In effect by name: `Manager.StateKey` (given, through
   `Manager.SetHeldNames`, the context each held name's state is in effect
   for, a lock-free map the services keep, `AppService.placeHeld`) returns
   the name, not the id, for that context (the held name itself passes as it
-  is). After every load the services place each held name on the first
-  context of the name in load order, the one the name meant before ids,
-  **unless that context has settings of its own under its id** in
-  `config.json` (cluster preferences, a Prometheus URL, saved forwards, the
-  startup cluster): a context the user configured on its own keeps its own
-  settings whatever a held name comes to mean (review R1). Before that fix
-  a held name moving onto a connected context (a file before it caught
-  half-written, or no longer defining the name) shadowed the context's own
-  read-only setting under a live connection. Session state (namespace,
-  connection) does not count as settings of its own: a release a crash cut
-  between the two files leaves the session's part under the id, and the
-  held settings, read-only included, must still apply. A held name placed
-  on no context is in effect for none: its state waits for the release.
+  is). After every load the services place each held name on the context
+  it is pinned to, while that context is loaded and **unless it has settings
+  of its own under its id** in `config.json` (cluster preferences, a
+  Prometheus URL, saved forwards, the startup cluster): a context the user
+  configured on its own keeps its own settings (review R1). Session state
+  (namespace, connection) does not count as settings of its own: a release
+  a crash cut between the two files leaves the session's part under the id,
+  and the held settings, read-only included, must still apply. A held name
+  placed on no context is in effect for none: its state waits for the
+  release, and nothing starts from it: no saved forward, no startup
+  reconnect (it connects only the context the name is placed on, else
+  fails), no startup cluster (nothing acts on that one).
   Where it is placed, every reader sees the held entry for that context, as
   the old build did: the read-only guard of bulk, plugin, exec and
   volume-browser writes (`ResolveForCluster(stateKey)`), `GetResolvedPrefs`,

@@ -46,6 +46,9 @@ type AppService struct {
 	// heldFor is, per held name, the context its state is in effect for
 	// (placeHeld), decided after every load.
 	heldFor atomic.Pointer[map[string]cluster.ContextID]
+	// heldPin is, per held name, the loaded context it is pinned to
+	// (placeHeld), placed there or not: its read-only flag guards it.
+	heldPin atomic.Pointer[map[string]cluster.ContextID]
 	// clusterSvc, when set, disconnects a context whose guard a kubeconfig
 	// reload lowered (settleContextState).
 	clusterSvc *ClusterService

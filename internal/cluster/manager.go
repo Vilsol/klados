@@ -292,6 +292,33 @@ func (m *Manager) Blockers(name string) []FailedSource {
 	return out
 }
 
+// Pin is the context a held name's state belongs to: the name's context in
+// the first listed file known to define it, a file that loaded by what it
+// defines now, a file that failed (FailedSource) by the id memory. loaded
+// says whether that context is loaded; ok is false when no listed file is
+// known to define the name. Unlike ResolveName, a file that failed never
+// hands the name on to the next file that defines it.
+func (m *Manager) Pin(name string) (id ContextID, loaded, ok bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.order {
+		if s.failed == nil {
+			for _, e := range m.entries {
+				if e.canonical == s.canonical && e.name == name {
+					return e.id, true, true
+				}
+			}
+			continue
+		}
+		for _, k := range m.known {
+			if k.Source == s.canonical && k.Name == name && !k.Retired {
+				return k.ID, false, true
+			}
+		}
+	}
+	return "", false, false
+}
+
 // SetHeldNames tells the Manager which context names still key their stored
 // state by name, as before context ids (a migration that could not tell
 // which context a name meant), and which context each such name's state is

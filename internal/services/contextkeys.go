@@ -123,6 +123,14 @@ func (m configMemory) StoredIDs() map[cluster.ContextID]bool {
 		add(slices.Collect(maps.Keys(c.Metrics))...)
 		add(slices.Collect(maps.Keys(c.PortForwards))...)
 		add(c.StartupCluster)
+		// A held name's state may be any context's of that name: the memory
+		// keeps them all while it is held, a missing file's included, so
+		// that the name stays pinned to its file (AppService.placeHeld).
+		for _, k := range c.KnownContexts {
+			if slices.Contains(c.HeldContextNames, k.Name) {
+				add(k.ID)
+			}
+		}
 	})
 	if m.sess != nil {
 		m.sess.Read(func(s *session.Session) {
@@ -366,27 +374,48 @@ func (a *AppService) ownState() (cfgOwn, sessOwn map[string]bool) {
 	return cfgOwn, sessOwn
 }
 
-// placeHeld decides, after every load, which context each held name's state
-// is in effect for: the first context of the name in load order, the one
-// the name meant before ids, unless that context has settings of its own
-// under its id in config.json (cluster preferences, a Prometheus URL, saved
-// forwards, the startup cluster): a context the user configured on its own.
-// Its own settings are never shadowed by a held name (review R1): they were
-// set for that cluster, and a held name coming to mean it (a file before it
-// failing to load, or no longer defining the name) must change neither its
-// guard nor what it starts, in either direction. Session state (namespace,
-// connection) does not count: a release cut by a crash between the two
-// files leaves the context the session's part, and the held settings,
-// read-only included, must still apply to it. Inside ChangeHeldState.
+// placeHeld decides which context each held name's state is in effect for,
+// after every load and every state write. A held name is pinned to one
+// context (Manager.Pin): the name's context in the first listed file known
+// to define it, a file that failed to load by the id memory. A file caught
+// half-written, missing or empty never hands the name on to the next file
+// that defines it (review N1): the name then waits, pinned to a context that
+// is not loaded, and is in effect for none. Where the pinned context is
+// loaded, the held state is in effect for it unless it has settings of its
+// own under its id in config.json (cluster preferences, a Prometheus URL,
+// saved forwards, the startup cluster): those are never shadowed (review
+// R1). Session state (namespace, connection) does not count: a release cut
+// by a crash between the two files leaves the context the session's part,
+// and the held settings must still apply to it. Either way the held entry's
+// read-only setting guards the pinned context (ReadOnly). Inside
+// ChangeHeldState.
 func (a *AppService) placeHeld() {
 	cfgOwn, _ := a.ownState()
-	placed := map[string]cluster.ContextID{}
+	placed, pinned := map[string]cluster.ContextID{}, map[string]cluster.ContextID{}
 	for _, name := range a.heldNames() {
-		if id, match := a.clusterMgr.ResolveName(name); match != cluster.NameUnknown && !cfgOwn[string(id)] {
-			placed[name] = id
+		if id, loaded, ok := a.clusterMgr.Pin(name); ok && loaded {
+			pinned[name] = id
+			if !cfgOwn[string(id)] {
+				placed[name] = id
+			}
 		}
 	}
+	a.heldPin.Store(&pinned)
 	a.heldFor.Store(&placed)
+}
+
+// pinnedHeld is the held name pinned to the loaded context ref, if any.
+func (a *AppService) pinnedHeld(ref string) (string, bool) {
+	pinned := a.heldPin.Load()
+	if pinned == nil || len(*pinned) == 0 || a.clusterMgr == nil {
+		return "", false
+	}
+	name := a.clusterMgr.NameOf(ref)
+	id, ok := (*pinned)[name]
+	if !ok || string(id) != ref || !a.isHeld(name) {
+		return "", false
+	}
+	return name, true
 }
 
 // releaseHeld is the first part of settleContextState, inside

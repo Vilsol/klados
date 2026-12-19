@@ -248,7 +248,8 @@ type model struct {
 	// gen is the generator: 1 is the one the regression seeds before R1
 	// were found with; 2 adds the steps of R1 (rng2): connecting contexts,
 	// and the first file of a held name failing or dropping the name and
-	// coming back, in any order.
+	// coming back, in any order; 3 (every random sequence since the third
+	// review) also lets that file go missing or empty.
 	gen     int
 	rng2    *rand.Rand
 	flapped map[string]mFile
@@ -396,7 +397,34 @@ func (m *model) derive(slot, name string, n int) string {
 	return "k" + hex.EncodeToString(sum[:])[:n]
 }
 
-func (m *model) hasState(id string) bool { return len(m.byKey[id]) > 0 || m.startup == id }
+// hasState is the id memory's hasState (configMemory.StoredIDs): state
+// stored under the id, or the id remembered for a name that is held.
+func (m *model) hasState(id string) bool {
+	if len(m.byKey[id]) > 0 || m.startup == id {
+		return true
+	}
+	return slices.ContainsFunc(m.known, func(k mKnown) bool { return k.id == id && m.held[k.name] })
+}
+
+// pin is the reference of Manager.Pin: the context of held name n in the
+// first listed file known to define it, a file that loads by its names, a
+// failed one by the id memory. loaded says whether that context is loaded.
+func (m *model) pin(n string) (id string, loaded bool) {
+	for _, s := range m.order() {
+		if m.curFailed[s] {
+			for _, k := range m.known {
+				if k.slot == s && k.name == n && !k.retired {
+					return k.id, false
+				}
+			}
+			continue
+		}
+		if slices.Contains(m.names(s), n) {
+			return m.id(s, n), true
+		}
+	}
+	return "", false
+}
 
 // cfgOwn and sessOwn: state of the context's own under its id, in
 // config.json and in session.json (AppService.ownState).
@@ -800,17 +828,23 @@ func (m *model) stateKey(slot, n string) string {
 }
 
 // place is the reference of AppService.placeHeld: a held name's state is in
-// effect for the first context of the name, unless that context has
-// settings of its own in config.json (review R1).
+// effect for the context it is pinned to (pin), while that context is
+// loaded (review N1) and has no settings of its own in config.json (review
+// R1).
 func (m *model) place() {
 	m.placed = map[string]string{}
 	for n := range m.held {
-		if fd := m.firstDefiner(n); fd != "" {
-			if id := m.id(fd, n); !m.cfgOwn(id) {
-				m.placed[n] = id
-			} else {
-				modelSeen["held state shadowed by own state"]++
-			}
+		id, loaded := m.pin(n)
+		if fd := m.firstDefiner(n); fd != "" && (!loaded || id != m.id(fd, n)) {
+			modelSeen["held name pinned past its first loaded context"]++
+		}
+		if !loaded {
+			continue
+		}
+		if !m.cfgOwn(id) {
+			m.placed[n] = id
+		} else {
+			modelSeen["held state shadowed by own state"]++
 		}
 	}
 }
@@ -999,6 +1033,25 @@ func (m *model) check() {
 			}
 		}
 	}
+	// Held state acts only on the context its name is pinned to (review
+	// N1): no other context reads it, and a held name addresses no other.
+	for k, id := range m.ids {
+		pin, loaded := m.pin(k[1])
+		if key := m.app.clusterMgr.StateKey(id); key != id {
+			if !m.held[k[1]] || !loaded || pin != id {
+				m.t.Fatalf("%s\n%s/%s reads the state held under %q, pinned to %v (loaded: %v)", m.trace(), k[0], k[1], key, pin, loaded)
+			}
+			modelSeen["promise: held state only on its pinned context"]++
+		}
+	}
+	for n := range m.held {
+		if id, ok := m.app.clusterMgr.ContextOfStateKey(n); ok {
+			if pin, loaded := m.pin(n); !loaded || string(id) != pin {
+				m.t.Fatalf("%s\nheld %s addresses %s, pinned to %v (loaded: %v)", m.trace(), n, id, pin, loaded)
+			}
+		}
+	}
+
 	for s := range failed {
 		blocks := false
 		for n := range m.held {
@@ -1404,10 +1457,20 @@ func (m *model) stepR1() bool {
 		slot, n := pick[0], pick[1]
 		m.flapped[slot] = m.files[slot]
 		f := m.files[slot]
-		if m.rng2.IntN(2) == 0 {
+		// The third generator also lets the file go missing or empty.
+		kinds := 2
+		if m.gen >= 3 {
+			kinds = 4
+		}
+		switch m.rng2.IntN(kinds) {
+		case 0:
 			f = mFile{present: true, broken: true}
-		} else {
+		case 1:
 			f.names = slices.DeleteFunc(slices.Clone(f.names), func(x string) bool { return x == n })
+		case 2:
+			f = mFile{}
+		default:
+			f = mFile{present: true, empty: true}
 		}
 		m.files[slot] = f
 		m.writeSlot(slot)
@@ -1839,10 +1902,10 @@ func TestContextStateModel(t *testing.T) {
 		runs = append(runs, run{seed, 2})
 	}
 	for i := range *modelRuns {
-		runs = append(runs, run{uint64(i) + 1, 2})
+		runs = append(runs, run{uint64(i) + 1, 3})
 	}
 	if *modelSeed != 0 {
-		runs = []run{{*modelSeed, 1}, {*modelSeed, 2}}
+		runs = []run{{*modelSeed, 1}, {*modelSeed, 2}, {*modelSeed, 3}}
 	}
 	seeds := runs
 	clear(modelSeen)
@@ -1863,7 +1926,7 @@ func TestContextStateModel(t *testing.T) {
 			t.Logf("%s: %d", k, modelSeen[k])
 		}
 	}
-	for _, what := range []string{"connected", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
+	for _, what := range []string{"connected", "held name pinned past its first loaded context", "promise: held state only on its pinned context", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
 		t.Logf("%s: %d", what, modelSeen[what])
 		// Rare paths are asserted on long runs only; each has a unit test.
 		rare := what == "read-only carried at a release" || what == "stray state held"
