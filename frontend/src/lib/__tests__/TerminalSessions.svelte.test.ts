@@ -143,6 +143,17 @@ describe("TerminalPanel sessions", () => {
     expect(screen.getByRole("status").textContent).toMatch(/session ended/i);
   });
 
+  it("a shell the server closed because its cluster turned read-only says so", async () => {
+    await openTwoSessions();
+    socketFor("A").receive("$ ");
+
+    socketFor("A").serverClose(1008, 'shell closed: cluster "prod" is read-only');
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(screen.getByRole("status").textContent).toContain('shell closed: cluster "prod" is read-only');
+    expect(exec.CloseExecSession).toHaveBeenCalledWith("A");
+  });
+
   it("a session that closes before any output explains the likely cause instead of vanishing", async () => {
     exec.OpenExecSession.mockReset();
     exec.OpenExecSession.mockResolvedValueOnce("A");

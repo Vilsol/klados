@@ -10,9 +10,11 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	kfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -137,4 +139,83 @@ func TestDrainWriter_ConcurrentWrites(t *testing.T) {
 	for _, line := range lines {
 		testza.AssertTrue(t, strings.HasPrefix(line, "writer ") && strings.Count(line, "line") == 1, line)
 	}
+}
+
+// Read-only turned on while a drain runs stops it before its next eviction
+// (here the retry of an eviction a disruption budget refused), and the drain
+// reports what was and was not evicted.
+func TestDrainService_ReadOnlyStopsBeforeTheNextEviction(t *testing.T) {
+	controller := true
+	pod := func(name string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID("uid-" + name), OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "rs", Controller: &controller},
+			}},
+			Spec: corev1.PodSpec{NodeName: "node1"},
+		}
+	}
+	cs := kfake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}}, pod("a"), pod("b"))
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods/eviction", Kind: "Eviction", Group: "policy", Version: "v1"}}},
+	}
+	cfg := config.DefaultConfig()
+	var mu sync.Mutex
+	attempts := map[string]int{}
+	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		create := action.(k8stesting.CreateAction)
+		if create.GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		eviction := create.GetObject().(*policyv1.Eviction)
+		mu.Lock()
+		attempts[eviction.Name]++
+		mu.Unlock()
+		if eviction.Name == "b" {
+			// The user turns read-only on while the budget holds b back.
+			cfg.Read(func(c *config.Config) { c.ReadOnly = true })
+			return true, nil, apierrors.NewTooManyRequests("disruption budget", 0)
+		}
+		return true, nil, cs.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("pods"), eviction.Namespace, eviction.Name)
+	})
+
+	done := make(chan struct{})
+	var events []map[string]string
+	emit := func(name string, data any) {
+		if name != "drain:ctx:node1" {
+			return
+		}
+		ev := data.(map[string]string)
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+			close(done)
+		}
+	}
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit, config: cfg})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("drain did not stop")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	testza.AssertEqual(t, 1, attempts["b"], "b's eviction is not tried again on a read-only cluster")
+	var report string
+	for _, ev := range events {
+		if ev["type"] == "error" {
+			report = ev["message"]
+		}
+	}
+	testza.AssertContains(t, report, `draining refused: cluster "ctx" is read-only`)
+	// a may or may not have been evicted before b's refusal turned
+	// read-only on: the evictions start concurrently.
+	notEvicted := report[strings.Index(report, "Not evicted: "):]
+	testza.AssertContains(t, notEvicted, "default/b")
+	testza.AssertEqual(t, "complete", events[len(events)-1]["type"])
 }

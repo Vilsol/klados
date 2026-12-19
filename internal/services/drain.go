@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sasha-s/go-deadlock"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/kubectl/pkg/drain"
 )
 
@@ -98,6 +101,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 	go func() {
 		emit := func(data map[string]string) { s.emit(contextName, ":"+nodeName, data) }
 		defer func() {
+			cancel()
 			s.mu.Lock()
 			delete(s.sessions, key)
 			s.mu.Unlock()
@@ -123,6 +127,17 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			emit(map[string]string{"type": "log", "message": msg})
 		}}
 
+		// Read-only turned on (settings, the header, or a kubeconfig reload)
+		// stops the drain before its next eviction: checked as each eviction
+		// starts, and every drainPollInterval while it waits.
+		guard := &drainGuard{check: func() error {
+			if !s.appService.ReadOnly(contextName) {
+				return nil
+			}
+			return s.appService.readOnlyError(contextName, "draining")
+		}, cancel: cancel}
+		go guard.poll(ctx)
+
 		helper := &drain.Helper{
 			Ctx:                 ctx,
 			Client:              conn.Clientset,
@@ -132,9 +147,33 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			Timeout:             5 * time.Minute,
 			Out:                 writer,
 			ErrOut:              writer,
+			OnPodDeletionOrEvictionStarted: func(*corev1.Pod, bool) {
+				guard.stopIfRefused()
+			},
+			OnPodDeletionOrEvictionFinished: func(pod *corev1.Pod, _ bool, err error) {
+				if err == nil {
+					guard.evicted(pod.Namespace + "/" + pod.Name)
+				}
+			},
 		}
 
+		stopped := func(pods []corev1.Pod) bool {
+			reason := guard.reason()
+			if reason == nil {
+				return false
+			}
+			emit(map[string]string{"type": "error", "message": guard.report(reason, pods)})
+			emit(map[string]string{"type": "complete"})
+			return true
+		}
+
+		if guard.stopIfRefused() && stopped(nil) {
+			return
+		}
 		if err := drain.RunCordonOrUncordon(helper, node, true); err != nil {
+			if stopped(nil) {
+				return
+			}
 			if ctx.Err() != nil {
 				emit(map[string]string{"type": "cancelled"})
 				return
@@ -144,18 +183,111 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			return
 		}
 
-		if err := drain.RunNodeDrain(helper, nodeName); err != nil {
+		// drain.RunNodeDrain, with the pod list kept for the report.
+		list, errs := helper.GetPodsForDeletion(nodeName)
+		if errs != nil {
+			emit(map[string]string{"type": "error", "message": utilerrors.NewAggregate(errs).Error()})
+			emit(map[string]string{"type": "complete"})
+			return
+		}
+		if warnings := list.Warnings(); warnings != "" {
+			_, _ = fmt.Fprintf(writer, "WARNING: %s\n", warnings)
+		}
+		if err := helper.DeleteOrEvictPods(list.Pods()); err != nil {
+			if stopped(list.Pods()) {
+				return
+			}
 			if ctx.Err() != nil {
 				emit(map[string]string{"type": "cancelled"})
 				return
 			}
 			emit(map[string]string{"type": "error", "message": err.Error()})
+		} else if stopped(list.Pods()) {
+			return
 		}
 
 		emit(map[string]string{"type": "complete"})
 	}()
 
 	return nil
+}
+
+const drainPollInterval = 500 * time.Millisecond
+
+// drainGuard stops a drain once its cluster is read-only, and keeps what it
+// evicted for the report.
+type drainGuard struct {
+	check  func() error
+	cancel context.CancelFunc
+
+	mu      deadlock.Mutex
+	refusal error
+	done    []string
+}
+
+func (g *drainGuard) poll(ctx context.Context) {
+	tick := time.NewTicker(drainPollInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if g.stopIfRefused() {
+				return
+			}
+		}
+	}
+}
+
+// stopIfRefused cancels the drain when the cluster is read-only now.
+func (g *drainGuard) stopIfRefused() bool {
+	err := g.check()
+	if err == nil {
+		return false
+	}
+	g.mu.Lock()
+	if g.refusal == nil {
+		g.refusal = err
+	}
+	g.mu.Unlock()
+	g.cancel()
+	return true
+}
+
+func (g *drainGuard) reason() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.refusal
+}
+
+func (g *drainGuard) evicted(pod string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.done = append(g.done, pod)
+}
+
+// report says why the drain stopped, which pods it evicted and which not.
+func (g *drainGuard) report(reason error, pods []corev1.Pod) string {
+	g.mu.Lock()
+	evicted := slices.Sorted(slices.Values(g.done))
+	g.mu.Unlock()
+	var rest []string
+	for _, p := range pods {
+		if name := p.Namespace + "/" + p.Name; !slices.Contains(evicted, name) {
+			rest = append(rest, name)
+		}
+	}
+	list := func(names []string) string {
+		if len(names) == 0 {
+			return "none"
+		}
+		return strings.Join(names, ", ")
+	}
+	if pods == nil {
+		return fmt.Sprintf("Drain stopped before cordoning the node: %s. Nothing was evicted.", reason)
+	}
+	return fmt.Sprintf("Drain stopped before its next eviction: %s. The node stays cordoned. Evicted: %s. Not evicted: %s.", reason, list(evicted), list(rest))
 }
 
 func (s *DrainService) CancelDrain(contextName, nodeName string) error {

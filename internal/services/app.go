@@ -92,6 +92,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 	a.clusterMgr = cluster.NewManager(a.Emit, a.config, a.ctx)
 	a.logStreamer = logs.NewStreamer(a.clusterMgr, a.ctx)
 	a.execManager = exec.NewManager(a.clusterMgr, a.ctx)
+	a.execManager.SetGuard(a.execGuard)
 	if !a.noPortForwarding {
 		a.portForwardManager = portforward.NewManager(a.clusterMgr, a.config, a.Emit, a.ctx)
 		a.clusterMgr.OnConnect(a.portForwardManager.ConnectContext)

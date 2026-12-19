@@ -598,7 +598,8 @@ defines).
   `ClusterService.Disconnect` (session, klados's volume browser pod,
   plugins' `cluster:disconnected`), with a warning log and an `app:notice`
   event the frontend shows as a toast naming the cluster. A context the
-  load made read-only stays connected. It reconnects on
+  load made read-only stays connected, and work in progress on it stops
+  (below, "Turning read-only on stops work in progress"). It reconnects on
   request, under the state that applies now. Tests:
   `TestHold_ConnectedContextLosingTheHeldStateDisconnects`,
   `TestHeld_ReloadThatLowersTheGuardDisconnects` (both directions),
@@ -1040,14 +1041,50 @@ terminal.
   uncordon; exec; Helm rollback, uninstall, test, release-secret delete and
   test-pod cleanup (klados has no Helm install or upgrade); volume browser
   start and replace (their context is in JSON: the service checks it) and
-  orphan cleanup; `POST /bulk/{op}` (403, as before). A volume browser's
+  orphan cleanup; `POST /bulk/{op}` (403, naming the cluster like every
+  other refusal). A volume browser's
   orphan auto-cleanup lists the orphans instead on a read-only cluster.
 - Allowed on purpose: port-forwards (a tunnel to a pod, no object changes;
   `docs/HEALTH_READONLY_SPEC.md` exempts them, and a read-only cluster's
   dashboards stay reachable), plugin commands (the host refuses each of
   their writes), stopping klados's own volume browser pod, cancelling a
-  drain, klados's own settings and state, every read. A drain or Helm
-  operation already running when the cluster becomes read-only runs on.
+  drain, klados's own settings and state, every read.
+- Turning read-only on stops work in progress (review R2). "On" means the
+  effective setting, whatever turned it on: the cluster settings, the
+  header's lock, or a kubeconfig reload that made a held read-only state
+  apply to the context. Each long operation reads `AppService.ReadOnly`
+  again as it goes, so nothing has to be told:
+  - Shells (the terminal, UI plugins' `ctx.exec.open`, Wasm plugins'
+    `exec.open`): `exec.Manager`'s guard (`AppService.execGuard`) is asked
+    when the websocket attaches, before every input frame reaches the shell,
+    and every 500 ms while it runs. A refusal ends the session (it is
+    removed, so it cannot be attached again) and closes the websocket with
+    code 1008 and the reason `shell closed: cluster "<name>" is read-only`,
+    which the terminal shows on the session's status line. Input typed after
+    the setting turned on never reaches the shell.
+  - Bulk actions: the setting is read again before every item; the items
+    not started get `error` with the refusal, those already sent report
+    how they ended, and the next chunk is refused whole (403).
+  - Drains: checked as each eviction (and each retry of one a disruption
+    budget refused) starts, and every 500 ms; the drain stops there and
+    reports `Drain stopped before its next eviction: ... Evicted: ... Not
+    evicted: ...`; the node stays cordoned. A drain on a cluster without the
+    eviction API deletes pods directly, all at once, so there is no next
+    item to stop before.
+  - Plugin commands and event or watch handlers in flight: every host call
+    that writes is checked when it is made, so the next write is refused.
+  - Not stopped, on purpose: Helm rollback, uninstall and test (one Helm
+    action each; stopping one between its steps would leave the release
+    half-changed, and each was allowed when it started), rollout restart,
+    pause, resume and rollback and every other single request (nothing is
+    left to stop), klados's volume browser pod (klados's own; its shell
+    ends like any other, the pod stays until closed), saved and running
+    port-forwards (exempt, above).
+  Tests: `internal/exec/guard_test.go`, `TestBulk_ReadOnlyTurnedOnMidRunStopsBeforeTheNextItem`,
+  `TestDrainService_ReadOnlyStopsBeforeTheNextEviction`,
+  `TestExecGuard_FollowsTheEffectiveSetting`, and the terminal's
+  `TerminalSessions.svelte.test.ts`. The fake cluster has no exec, so no
+  browser check covers the shell.
 - Tests: `TestReadOnly_EveryProcedureIsClassified`,
   `TestReadOnly_EveryClusterWriteIsRefused` (each write by the read-only
   twin's id, the writable twin's not refused, the global setting),

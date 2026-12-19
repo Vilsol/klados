@@ -221,3 +221,18 @@ func TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly(t *testing.T) {
 	_, err = app.clusterMgr.GetConnection(bID)
 	testza.AssertNoError(t, err, "more protected: stays connected")
 }
+
+// An open shell ends once its cluster's effective read-only setting is on,
+// whether a settings change or a kubeconfig reload (a held read-only state
+// coming to apply) turned it on.
+func TestExecGuard_FollowsTheEffectiveSetting(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	testza.AssertEqual(t, "", p.app.execGuard(p.cID))
+	p.breakB(t, "no longer defines prod")
+	testza.AssertEqual(t, `shell closed: cluster "prod" is read-only`, p.app.execGuard(p.cID))
+	cs := NewConfigService(p.app.ctx, p.app.config)
+	cs.SetAppService(p.app)
+	no := false
+	testza.AssertNoError(t, cs.UpdateClusterSettings(p.cID, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: &no}}))
+	testza.AssertEqual(t, "", p.app.execGuard(p.cID))
+}
