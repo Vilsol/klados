@@ -2,11 +2,14 @@ import {create, type MessageInitShape} from "@bufbuild/protobuf";
 import {render} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
 import {type CellSchema, CellSchema as Schema, CellState} from "../../../gen/klados/v1/realtime_pb";
+import {absoluteTime, relativeWords} from "$lib/plugins/ui/values/format";
 import ViewCell from "../components/ViewCell.svelte";
 import type {ViewColumn} from "../view-columns.svelte";
 
 // The DOM of a representative set of list cells, pinned so a change to the
 // shared value components cannot alter how lists draw without showing up here.
+// An age's tooltip and accessible name are in the user's time zone and
+// language, so they are pinned as placeholders.
 
 const cell = (init: MessageInitShape<typeof CellSchema>) => create(Schema, init);
 const str = (value: string) => cell({v: {case: "s", value}});
@@ -52,11 +55,22 @@ const CASES: Case[] = [
   ],
 ];
 
+function localeFree(container: HTMLElement): string {
+  let html = container.innerHTML;
+  for (const time of container.querySelectorAll("time")) {
+    const at = time.getAttribute("datetime") ?? "";
+    html = html
+      .replace(`title="${absoluteTime(at)}"`, 'title="{absoluteTime}"')
+      .replace(`aria-label="${relativeWords(at, NOW)}"`, 'aria-label="{relativeWords}"');
+  }
+  return html;
+}
+
 describe("ViewCell DOM", () => {
   for (const [name, props] of CASES) {
     it(name, () => {
       const {container, unmount} = render(ViewCell, {now: NOW, ...props} as never);
-      expect(container.innerHTML).toMatchSnapshot();
+      expect(localeFree(container)).toMatchSnapshot();
       unmount();
     });
   }
