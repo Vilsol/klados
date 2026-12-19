@@ -1,4 +1,4 @@
-package projection
+package celenv
 
 import (
 	"github.com/google/cel-go/common/types"
@@ -20,7 +20,7 @@ var (
 // health(status) is computeHealth() as {level, reason}, or null where that
 // says "unknown" (the list shows no dot then).
 func health(v ref.Val) ref.Val {
-	status, ok := v.Value().(map[string]any)
+	status, ok := asMap(v)
 	if !ok {
 		return types.NullValue
 	}
