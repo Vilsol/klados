@@ -1132,12 +1132,23 @@ terminal.
   - Bulk actions: the setting is read again before every item; the items
     not started get `error` with the refusal, those already sent report
     how they ended, and the next chunk is refused whole (403).
-  - Drains: checked as each eviction (and each retry of one a disruption
-    budget refused) starts, and every 500 ms; the drain stops there and
-    reports `Drain stopped before its next eviction: ... Evicted: ... Not
-    evicted: ...`; the node stays cordoned. A drain on a cluster without the
-    eviction API deletes pods directly, all at once, so there is no next
-    item to stop before.
+  - Drains: kubectl sends every pod's eviction at once, each in its own
+    goroutine, so a stop cannot hold back evictions already sent; it
+    prevents those not sent yet and every retry of one a disruption budget
+    refused. Checked as each eviction (and each retry) is about to be sent,
+    and every 500 ms; the drain stops there; the node stays cordoned. The
+    report (review N5) says what became of each pod: `Evicted and gone`
+    (kubectl saw it go, it is not there any more, or another pod has its
+    name), `Eviction accepted, still terminating` (the API server accepted
+    its eviction, recorded by the drain's client, or the pod is marked for
+    deletion), `Not evicted` (never sent before the stop, or refused). On a
+    real node with ordinary grace periods nearly every pod is in the second
+    list. A drain on a cluster without the eviction API deletes pods
+    directly, all at once: the pods' state sorts them the same way. Bulk
+    actions were checked for the same mistake and have none: an item is
+    reported as the API server answered it (a delete accepted is `ok`, the
+    object may still be terminating, as for any delete), and only items
+    never sent carry the refusal.
   - Plugin commands and event or watch handlers in flight: every host call
     that writes is checked when it is made, so the next write is refused.
   - Not stopped, on purpose: Helm rollback, uninstall and test (one Helm
@@ -1149,6 +1160,7 @@ terminal.
     port-forwards (exempt, above).
   Tests: `internal/exec/guard_test.go`, `TestBulk_ReadOnlyTurnedOnMidRunStopsBeforeTheNextItem`,
   `TestDrainService_ReadOnlyStopsBeforeTheNextEviction`,
+  `TestDrainService_StopReportTellsTerminatingFromNotEvicted`,
   `TestExecGuard_FollowsTheEffectiveSetting`, and the terminal's
   `TerminalSessions.svelte.test.ts`. The fake cluster has no exec, so no
   browser check covers the shell.
