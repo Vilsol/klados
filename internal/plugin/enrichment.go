@@ -25,43 +25,73 @@ import (
 //     of every plugin that enriches its GVR and holds get on it. Metadata
 //     Records (load plans) are not queued: plugins only see full objects.
 //   - The executor reads the stored object bytes when it picks the key up,
-//     calls plugin_enrich, and keeps the output per (plugin, GVR, UID).
-//   - Output is announced in batches through OnReproject (of the Projector
-//     WrapProjector returns), so Stores recompute those Records.
+//     calls plugin_enrich, and keeps the output per (plugin, context id,
+//     GVR, UID) in the output cache (output_cache.go): the last output of
+//     each object, kept after the Stores holding it are released, within
+//     the cache's limits.
+//   - Output is announced through OnReproject (of the Projector
+//     WrapProjector returns), so Stores recompute those Records: at once
+//     after a quiet period, then in batches of FlushInterval, so a backfill
+//     reprojects in batches rather than per object.
 //   - WrapProjector's Project puts the outputs into the object as the
 //     "plugins" variable before the real Projector evaluates the columns, and
 //     turns a plugin column's cell into CellPending until the plugin has run
 //     for the object, CellUnavailable while the plugin is degraded, and
-//     CellError when the plugin failed for that object.
+//     CellError when the plugin failed for that object. A changed object
+//     keeps its previous output until the new one replaces it.
+//   - Output, WatchOutput and Focus serve consumers of one object's output
+//     (output_read.go), which are enriched before the rest of the queue.
 //
 // Built-in cells never wait for a plugin, and a plugin only ever delays its
 // own cells: each plugin has its own executor and queue.
 type Enrichment struct {
 	ctx context.Context
 
-	// mu guards plugins, byGVR and attached. Never held while calling a
-	// Store or a callback.
-	mu       sync.RWMutex
+	// mu guards plugins, byGVR, attached and byKind. Never held while
+	// calling a Store or a callback.
+	mu       rwMutex
 	plugins  map[string]*enrichedPlugin
 	byGVR    map[string][]*enrichedPlugin
 	attached map[realtime.Store]*attachment
+	byKind   map[kindKey][]*attachment
+
+	// Lock order: cache.mu, then mu, then an attachment's mu.
+	cache *outputCache
+
+	focusMu mutex
+	focus   map[objectID]int
+
+	watchMu  mutex
+	watchers map[objectID][]*outputWatcher
+	nwatch   atomic.Int32
+
+	callHook atomic.Pointer[func(plugin string, id ObjectID)]
 
 	reproject fanout[reprojectEvent]
 
-	pendMu  sync.Mutex
-	pending map[string]map[string]realtime.ObjectKey
+	pendMu  mutex
+	pending map[kindKey]map[string]realtime.ObjectKey
 	kick    chan struct{}
+	now     chan struct{}
 	stop    chan struct{}
 	done    chan struct{}
 }
 
 type reprojectEvent struct {
-	gvr  string
-	keys []realtime.ObjectKey
+	ctx, gvr string
+	keys     []realtime.ObjectKey
+}
+
+// objectID is one object of one context.
+type objectID struct {
+	kind kindKey
+	uid  string
 }
 
 // FlushInterval is how long Enrichment collects outputs before announcing
-// them, so a backfill reprojects in batches rather than per object.
+// them while outputs keep coming, so a backfill reprojects in batches rather
+// than per object. The first output after a quiet period is announced at
+// once.
 const FlushInterval = 50 * time.Millisecond
 
 func NewEnrichment(ctx context.Context) *Enrichment {
@@ -70,8 +100,13 @@ func NewEnrichment(ctx context.Context) *Enrichment {
 		plugins:  map[string]*enrichedPlugin{},
 		byGVR:    map[string][]*enrichedPlugin{},
 		attached: map[realtime.Store]*attachment{},
-		pending:  map[string]map[string]realtime.ObjectKey{},
+		byKind:   map[kindKey][]*attachment{},
+		cache:    newOutputCache(),
+		focus:    map[objectID]int{},
+		watchers: map[objectID][]*outputWatcher{},
+		pending:  map[kindKey]map[string]realtime.ObjectKey{},
 		kick:     make(chan struct{}, 1),
+		now:      make(chan struct{}, 1),
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
@@ -95,44 +130,16 @@ type enrichedPlugin struct {
 	gvrs      map[string]bool
 	degraded  atomic.Bool
 
-	mu    sync.RWMutex
-	out   map[string]map[string]output
-	calls map[string]*atomic.Int64
-}
+	callsMu mutex
+	calls   map[string]*atomic.Int64
 
-type output struct {
-	rv     string
-	value  any
-	failed bool
-}
-
-func (p *enrichedPlugin) get(gvr, uid string) (output, bool) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	o, ok := p.out[gvr][uid]
-	return o, ok
-}
-
-func (p *enrichedPlugin) set(gvr, uid string, o output) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	m := p.out[gvr]
-	if m == nil {
-		m = map[string]output{}
-		p.out[gvr] = m
-	}
-	m[uid] = o
-}
-
-func (p *enrichedPlugin) drop(gvr, uid string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.out[gvr], uid)
+	// Guarded by Enrichment.cache.mu.
+	cache pluginOutputs
 }
 
 func (p *enrichedPlugin) counter(gvr string) *atomic.Int64 {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.callsMu.Lock()
+	defer p.callsMu.Unlock()
 	c := p.calls[gvr]
 	if c == nil {
 		c = &atomic.Int64{}
@@ -144,9 +151,11 @@ func (p *enrichedPlugin) counter(gvr string) *atomic.Int64 {
 // SetPlugin starts enriching gvrs with rt for every attached Store. Only
 // GVRs the plugin holds get permission for are enriched: a plugin never
 // receives objects of a kind it may not read. A plugin of the same name is
-// replaced. It returns the GVRs that were refused.
+// replaced, its outputs dropped (a new version or new permissions may
+// compute them differently). It returns the GVRs that were refused.
 func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perms PermissionSet) (refused []string) {
-	p := &enrichedPlugin{name: name, key: PluginKey(name), rt: rt, gvrs: map[string]bool{}, out: map[string]map[string]output{}, calls: map[string]*atomic.Int64{}}
+	p := &enrichedPlugin{name: name, key: PluginKey(name), rt: rt, gvrs: map[string]bool{}, calls: map[string]*atomic.Int64{},
+		cache: pluginOutputs{out: map[kindKey]map[string]*entry{}}}
 	for _, gvr := range gvrs {
 		if perms.AllowsResource(gvr, "get") {
 			p.gvrs[gvr] = true
@@ -164,8 +173,10 @@ func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perm
 	rt.OnDegrade(func(string) {
 		p.degraded.Store(true)
 		e.announceAll(p)
+		e.notifyPlugin(p.key)
 	})
 
+	e.cache.add(p)
 	e.mu.Lock()
 	e.plugins[name] = p
 	var targets []*attachment
@@ -181,6 +192,7 @@ func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perm
 	for _, a := range targets {
 		a.queueAll(p)
 	}
+	e.notifyPlugin(p.key)
 	return refused
 }
 
@@ -198,7 +210,9 @@ func (e *Enrichment) RemovePlugin(name string) {
 		e.byGVR[gvr] = slices.DeleteFunc(slices.Clone(e.byGVR[gvr]), func(q *enrichedPlugin) bool { return q == p })
 	}
 	e.mu.Unlock()
+	e.cache.remove(p)
 	e.announceAll(p)
+	e.notifyPlugin(p.key)
 }
 
 // Calls reports how many times plugin was called for gvr.
@@ -218,23 +232,46 @@ func (e *Enrichment) pluginsFor(gvr string) []*enrichedPlugin {
 	return e.byGVR[gvr]
 }
 
-func (e *Enrichment) plugin(name string) *enrichedPlugin {
+// current reports whether p is still the registered plugin of its name.
+func (e *Enrichment) current(p *enrichedPlugin) bool {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	return e.plugins[name]
+	return e.plugins[p.name] == p
 }
 
-func (e *Enrichment) announce(gvr string, key realtime.ObjectKey) {
+// held returns the newest Record of uid among the attached Stores of k, and
+// the attachment holding it; nil when none holds it.
+func (e *Enrichment) held(k kindKey, uid string) (*attachment, *realtime.Record) {
+	e.mu.RLock()
+	atts := e.byKind[k]
+	e.mu.RUnlock()
+	var best *attachment
+	var rec *realtime.Record
+	for _, a := range atts {
+		if r := a.current(uid); r != nil && (rec == nil || r.Version > rec.Version) {
+			best, rec = a, r
+		}
+	}
+	return best, rec
+}
+
+// announce collects key for the next flush; urgent (someone looks at the
+// object) flushes without waiting for the interval.
+func (e *Enrichment) announce(k kindKey, key realtime.ObjectKey, urgent bool) {
 	e.pendMu.Lock()
-	m := e.pending[gvr]
+	m := e.pending[k]
 	if m == nil {
 		m = map[string]realtime.ObjectKey{}
-		e.pending[gvr] = m
+		e.pending[k] = m
 	}
 	m[key.UID] = key
 	e.pendMu.Unlock()
+	ch := e.kick
+	if urgent {
+		ch = e.now
+	}
 	select {
-	case e.kick <- struct{}{}:
+	case ch <- struct{}{}:
 	default:
 	}
 }
@@ -245,32 +282,39 @@ func (e *Enrichment) announceAll(p *enrichedPlugin) {
 	}
 }
 
-// flushLoop publishes collected outputs at most once per FlushInterval. It is
-// the only publisher of output announcements, so they reach subscribers one
-// at a time and in order.
+// flushLoop publishes collected outputs: the first after a quiet period and
+// those of focused objects at once, the rest at most once per FlushInterval.
+// It is the only publisher of output announcements, so they reach
+// subscribers one at a time and in order.
 func (e *Enrichment) flushLoop() {
 	defer close(e.done)
+	var last time.Time
 	for {
 		select {
 		case <-e.kick:
+			if wait := FlushInterval - time.Since(last); wait > 0 {
+				select {
+				case <-time.After(wait):
+				case <-e.now:
+				case <-e.stop:
+					return
+				}
+			}
+		case <-e.now:
 		case <-e.stop:
 			return
 		}
-		select {
-		case <-time.After(FlushInterval):
-		case <-e.stop:
-			return
-		}
+		last = time.Now()
 		e.pendMu.Lock()
 		pending := e.pending
-		e.pending = map[string]map[string]realtime.ObjectKey{}
+		e.pending = map[kindKey]map[string]realtime.ObjectKey{}
 		e.pendMu.Unlock()
-		for gvr, m := range pending {
+		for k, m := range pending {
 			keys := make([]realtime.ObjectKey, 0, len(m))
-			for _, k := range m {
-				keys = append(keys, k)
+			for _, key := range m {
+				keys = append(keys, key)
 			}
-			e.reproject.Publish(reprojectEvent{gvr: gvr, keys: keys})
+			e.reproject.Publish(reprojectEvent{ctx: k.ctx, gvr: k.gvr, keys: keys})
 		}
 	}
 }
@@ -298,11 +342,11 @@ func (p *enrichedProjector) OnColumnsChanged(fn func(gvr string)) func() {
 	return p.inner.OnColumnsChanged(fn)
 }
 
-// Plugin output is keyed by kind and uid, not by cluster, so a plugin's
-// reprojection is announced for every context ("").
+// Output is announced for the context it was computed in; a plugin's
+// removal or degradation for every context ("").
 func (p *enrichedProjector) OnReproject(fn func(contextName, gvr string, keys []realtime.ObjectKey)) func() {
 	a := p.inner.OnReproject(fn)
-	b := p.e.reproject.Subscribe(func(ev reprojectEvent) { fn("", ev.gvr, ev.keys) })
+	b := p.e.reproject.Subscribe(func(ev reprojectEvent) { fn(ev.ctx, ev.gvr, ev.keys) })
 	return func() { a(); b() }
 }
 
@@ -312,7 +356,7 @@ func (p *enrichedProjector) Project(contextName, gvr string, cols *realtime.Colu
 	if partial != nil {
 		return p.inner.Project(contextName, gvr, cols, obj, partial)
 	}
-	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+	return p.e.project(contextName, gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 		return p.inner.Project(contextName, gvr, cols, obj, partial)
 	})
 }
@@ -327,41 +371,62 @@ func (p *enrichedProjector) ProjectWithStats(contextName, gvr string, cols *real
 	if partial != nil {
 		return sp.ProjectWithStats(contextName, gvr, cols, obj, partial, st)
 	}
-	return p.e.project(gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
+	return p.e.project(contextName, gvr, cols, obj, func(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured) []realtime.Cell {
 		return sp.ProjectWithStats(contextName, gvr, cols, obj, partial, st)
 	})
 }
 
-func (e *Enrichment) project(gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, inner func(string, *realtime.ColumnSet, *unstructured.Unstructured) []realtime.Cell) []realtime.Cell {
+// project binds each plugin's output for obj and fixes up its columns'
+// cells. What a cell shows, by the entry of (contextName, gvr, uid):
+//
+//   - none: CellPending (never computed, evicted, or dropped);
+//   - computed for obj's resourceVersion: the output;
+//   - computed for an older resourceVersion while a Store followed the
+//     object: the output, until the new one replaces it (PLUGIN_UI.md 3.10:
+//     list cells carry no staleness marker);
+//   - kept while no Store followed the object, which has changed since:
+//     CellPending, as if none. That output may be arbitrarily old, and a
+//     list cell cannot say so;
+//   - failed: CellError. Degraded plugin: CellUnavailable.
+func (e *Enrichment) project(contextName, gvr string, cols *realtime.ColumnSet, obj *unstructured.Unstructured, inner func(string, *realtime.ColumnSet, *unstructured.Unstructured) []realtime.Cell) []realtime.Cell {
 	plugins := e.pluginsFor(gvr)
-	uid := string(obj.GetUID())
-	if len(plugins) > 0 {
-		vars := make(map[string]any, len(plugins))
-		for _, p := range plugins {
-			if o, ok := p.get(gvr, uid); ok && !o.failed && o.value != nil {
-				vars[p.key] = o.value
+	if len(plugins) == 0 {
+		return inner(gvr, cols, obj)
+	}
+	k := kindKey{contextName, gvr}
+	uid, rv := string(obj.GetUID()), obj.GetResourceVersion()
+	shown := make([]realtime.CellKind, len(plugins))
+	vars := make(map[string]any, len(plugins))
+	e.cache.mu.RLock()
+	for i, p := range plugins {
+		switch en := p.cache.get(k, uid); {
+		case en == nil || en.unconfirmed(rv):
+			shown[i] = realtime.CellPending
+		case en.fail != failNone:
+			shown[i] = realtime.CellError
+		default:
+			if en.value != nil {
+				vars[p.key] = en.value
 			}
 		}
-		obj.Object[PluginsField] = vars
 	}
+	e.cache.mu.RUnlock()
+	obj.Object[PluginsField] = vars
 	cells := inner(gvr, cols, obj)
 	for i, id := range cols.IDs {
 		name, ok := PluginOfCell(id)
 		if !ok || i >= len(cells) {
 			continue
 		}
-		p := e.plugin(name)
-		if p == nil || !p.gvrs[gvr] {
+		j := slices.IndexFunc(plugins, func(p *enrichedPlugin) bool { return p.name == name })
+		if j < 0 {
 			continue
 		}
-		o, done := p.get(gvr, uid)
 		switch {
-		case p.degraded.Load():
+		case plugins[j].degraded.Load():
 			cells[i] = realtime.StateCell(realtime.CellUnavailable)
-		case !done:
-			cells[i] = realtime.StateCell(realtime.CellPending)
-		case o.failed:
-			cells[i] = realtime.StateCell(realtime.CellError)
+		case shown[j] != realtime.CellNull:
+			cells[i] = realtime.StateCell(shown[j])
 		}
 	}
 	return cells
@@ -493,9 +558,10 @@ type attachment struct {
 	e     *Enrichment
 	store realtime.Store
 	key   realtime.SourceKey
+	kind  kindKey
 	refs  int
 
-	mu       sync.Mutex
+	mu       mutex
 	recs     map[string]*realtime.Record
 	cancel   func()
 	closed   bool
@@ -509,8 +575,11 @@ func (e *Enrichment) attach(st realtime.Store) {
 		e.mu.Unlock()
 		return
 	}
-	a := &attachment{e: e, store: st, key: st.Key(), refs: 1, recs: map[string]*realtime.Record{}, overflow: map[*enrichedPlugin]bool{}}
+	key := st.Key()
+	k := kindKey{key.Context, key.GVR}
+	a := &attachment{e: e, store: st, key: key, kind: k, refs: 1, recs: map[string]*realtime.Record{}, overflow: map[*enrichedPlugin]bool{}}
 	e.attached[st] = a
+	e.byKind[k] = append(slices.Clone(e.byKind[k]), a)
 	e.mu.Unlock()
 
 	snapshot, cancel := st.Subscribe(a)
@@ -527,8 +596,35 @@ func (e *Enrichment) attach(st realtime.Store) {
 		}
 	}
 	a.mu.Unlock()
-	for _, p := range e.pluginsFor(a.key.GVR) {
+	plugins := e.pluginsFor(k.gvr)
+	e.follow(plugins, k, snapshot)
+	for _, p := range plugins {
 		a.queueAll(p)
+	}
+	e.notifyKind(k)
+}
+
+// cacheChunk bounds how many objects one hold of the cache lock covers when a
+// whole Store is attached or detached, so projection is never blocked long.
+const cacheChunk = 1024
+
+// follow marks the outputs of recs as followed again: off the retained LRU,
+// and stale where the object has changed since its output was computed.
+func (e *Enrichment) follow(plugins []*enrichedPlugin, k kindKey, recs []*realtime.Record) {
+	if len(plugins) == 0 {
+		return
+	}
+	now := nowNanos()
+	for chunk := range slices.Chunk(recs, cacheChunk) {
+		e.cache.mu.Lock()
+		for _, p := range plugins {
+			for _, rec := range chunk {
+				if en := p.cache.get(k, rec.UID); en != nil {
+					e.cache.follow(&p.cache, en, rec.ResourceVersion, now)
+				}
+			}
+		}
+		e.cache.mu.Unlock()
 	}
 }
 
@@ -545,11 +641,11 @@ func (e *Enrichment) detach(st realtime.Store) {
 		return
 	}
 	delete(e.attached, st)
-	var others []*attachment
-	for _, o := range e.attached {
-		if o.key.GVR == a.key.GVR {
-			others = append(others, o)
-		}
+	others := slices.DeleteFunc(slices.Clone(e.byKind[a.kind]), func(o *attachment) bool { return o == a })
+	if len(others) == 0 {
+		delete(e.byKind, a.kind)
+	} else {
+		e.byKind[a.kind] = others
 	}
 	plugins := e.byGVR[a.key.GVR]
 	e.mu.Unlock()
@@ -563,16 +659,71 @@ func (e *Enrichment) detach(st realtime.Store) {
 	if cancel != nil {
 		cancel()
 	}
-	// Output for objects no other attached Store holds would never see their
-	// delete; drop it.
+	// Outputs of objects no other attached Store holds are no longer
+	// followed: kept as retained (Secrets: dropped), and their deletes are
+	// no longer seen.
+	var gone []string
 	for uid := range recs {
-		if slices.ContainsFunc(others, func(o *attachment) bool { return o.current(uid) != nil }) {
-			continue
-		}
-		for _, p := range plugins {
-			p.drop(a.key.GVR, uid)
+		if !slices.ContainsFunc(others, func(o *attachment) bool { return o.current(uid) != nil }) {
+			gone = append(gone, uid)
 		}
 	}
+	e.unfollow(plugins, a.kind, gone)
+	e.notifyKind(a.kind)
+}
+
+// unfollow keeps the outputs of uids as retained, or drops them for kinds
+// whose output is never retained, then evicts down to the limits.
+func (e *Enrichment) unfollow(plugins []*enrichedPlugin, k kindKey, uids []string) {
+	if len(plugins) == 0 || len(uids) == 0 {
+		return
+	}
+	keep := retainable(k.gvr)
+	now := nowNanos()
+	var dropped []*entry
+	for chunk := range slices.Chunk(uids, cacheChunk) {
+		e.cache.mu.Lock()
+		for _, p := range plugins {
+			po := &p.cache
+			for _, uid := range chunk {
+				en := po.get(k, uid)
+				switch {
+				case en == nil || po.removed:
+				case keep:
+					e.cache.retain(po, en, now)
+				default:
+					e.cache.unlink(po, en)
+				}
+			}
+			ev, _ := e.cache.evict(p, 0)
+			dropped = append(dropped, ev...)
+		}
+		e.cache.mu.Unlock()
+	}
+	e.notifyEntries(dropped)
+}
+
+// retainable reports whether outputs of gvr are kept once no Store follows
+// the object. A plugin may put anything in its output, including what it
+// read about a Secret; those outputs live only as long as a Store shows the
+// Secret.
+func retainable(gvr string) bool { return gvr != "core.v1.secrets" }
+
+// drop deletes the outputs of uids of k: the objects were deleted.
+func (e *Enrichment) drop(k kindKey, uids []string) {
+	plugins := e.pluginsFor(k.gvr)
+	if len(plugins) == 0 || len(uids) == 0 {
+		return
+	}
+	e.cache.mu.Lock()
+	for _, p := range plugins {
+		for _, uid := range uids {
+			if en := p.cache.get(k, uid); en != nil && !p.cache.removed {
+				e.cache.unlink(&p.cache, en)
+			}
+		}
+	}
+	e.cache.mu.Unlock()
 }
 
 func (a *attachment) current(uid string) *realtime.Record {
@@ -599,38 +750,90 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 		}
 		if c.Old != nil && c.Old.UID != c.New.UID {
 			delete(a.recs, c.Old.UID)
+			deleted = append(deleted, c.Old.UID)
 		}
 		a.recs[c.New.UID] = c.New
 		changed = append(changed, c.New)
 	}
 	a.mu.Unlock()
 
-	plugins := a.e.pluginsFor(a.key.GVR)
-	for _, p := range plugins {
+	e := a.e
+	if len(deleted) > 0 {
+		e.mu.RLock()
+		others := slices.DeleteFunc(slices.Clone(e.byKind[a.kind]), func(o *attachment) bool { return o == a })
+		e.mu.RUnlock()
+		gone := slices.DeleteFunc(deleted, func(uid string) bool {
+			return slices.ContainsFunc(others, func(o *attachment) bool { return o.current(uid) != nil })
+		})
+		e.drop(a.kind, gone)
+	}
+	plugins := e.pluginsFor(a.key.GVR)
+	var todo [][]string
+	if len(plugins) > 0 && len(changed) > 0 {
+		todo = e.observe(plugins, a.kind, changed)
+	}
+	// Watchers learn of the change (Stale) before the new output can come.
+	if e.nwatch.Load() > 0 {
+		ids := make([]objectID, 0, len(changed)+len(deleted))
 		for _, uid := range deleted {
-			p.drop(a.key.GVR, uid)
+			ids = append(ids, objectID{a.kind, uid})
 		}
 		for _, rec := range changed {
-			if !enrichable(rec) {
-				continue
-			}
-			if o, ok := p.get(a.key.GVR, rec.UID); ok && o.rv == rec.ResourceVersion {
-				continue
-			}
-			if !a.queue(p, rec.UID) {
+			ids = append(ids, objectID{a.kind, rec.UID})
+		}
+		e.notify(ids...)
+	}
+	for i, p := range plugins {
+		if todo == nil {
+			break
+		}
+		for _, uid := range todo[i] {
+			if !a.queue(p, uid) {
 				break
 			}
 		}
 	}
 }
 
+// observe follows the outputs of changed Records and returns, per plugin,
+// the UIDs whose output is not for their current resourceVersion.
+func (e *Enrichment) observe(plugins []*enrichedPlugin, k kindKey, changed []*realtime.Record) [][]string {
+	todo := make([][]string, len(plugins))
+	now := nowNanos()
+	e.cache.mu.Lock()
+	defer e.cache.mu.Unlock()
+	for i, p := range plugins {
+		for _, rec := range changed {
+			if !enrichable(rec) {
+				continue
+			}
+			if en := p.cache.get(k, rec.UID); en != nil {
+				e.cache.follow(&p.cache, en, rec.ResourceVersion, now)
+				if en.rv == rec.ResourceVersion {
+					continue
+				}
+			}
+			todo[i] = append(todo[i], rec.UID)
+		}
+	}
+	return todo
+}
+
 func (a *attachment) OnStatus(realtime.Status) {}
 
-// queue schedules uid on p's executor. On overflow it asks for a requeue of
-// everything once the queue has room, and returns false.
+// queue schedules uid on p's executor: ahead of the queue while someone looks
+// at the object (Focus). On overflow it asks for a requeue of everything
+// once the queue has room, and returns false.
 func (a *attachment) queue(p *enrichedPlugin, uid string) bool {
-	gvr := a.key.GVR
-	ok := p.rt.Enqueue(gvr+"/"+uid, func() { a.run(p, uid) })
+	e := a.e
+	key := a.kind.ctx + "/" + a.kind.gvr + "/" + uid
+	job := func() { e.run(p, a.kind, uid) }
+	var ok bool
+	if e.focused(objectID{a.kind, uid}) {
+		ok = p.rt.EnqueueFirst(key, job)
+	} else {
+		ok = p.rt.Enqueue(key, job)
+	}
 	if ok {
 		return true
 	}
@@ -652,6 +855,8 @@ func (a *attachment) queue(p *enrichedPlugin, uid string) bool {
 	return false
 }
 
+// queueAll queues every Record whose output is not for its current
+// resourceVersion.
 func (a *attachment) queueAll(p *enrichedPlugin) {
 	a.mu.Lock()
 	if a.closed {
@@ -663,14 +868,21 @@ func (a *attachment) queueAll(p *enrichedPlugin) {
 		recs = append(recs, rec)
 	}
 	a.mu.Unlock()
+	var todo []string
+	e := a.e
+	e.cache.mu.RLock()
 	for _, rec := range recs {
 		if !enrichable(rec) {
 			continue
 		}
-		if o, ok := p.get(a.key.GVR, rec.UID); ok && o.rv == rec.ResourceVersion {
+		if en := p.cache.get(a.kind, rec.UID); en != nil && en.rv == rec.ResourceVersion {
 			continue
 		}
-		if !a.queue(p, rec.UID) {
+		todo = append(todo, rec.UID)
+	}
+	e.cache.mu.RUnlock()
+	for _, uid := range todo {
+		if !a.queue(p, uid) {
 			return
 		}
 	}
@@ -678,38 +890,62 @@ func (a *attachment) queueAll(p *enrichedPlugin) {
 
 // enrichable reports whether plugins are called for rec: never for a
 // metadata Record (load plans), whose plugin cells stay pending or
-// unavailable; it is queued when the full Record commits, as a change.
-func enrichable(rec *realtime.Record) bool { return !rec.MetadataOnly }
+// unavailable; it is queued when the full Record commits, as a change. Nor
+// for a Record without object bytes (a rows-only Store): there is nothing to
+// hand the plugin, and no entry is kept for it (Output reports the reason).
+func enrichable(rec *realtime.Record) bool { return !rec.MetadataOnly && rec.Object != nil }
 
-// run enriches the newest Record of uid. Executor only.
-func (a *attachment) run(p *enrichedPlugin, uid string) {
-	rec := a.current(uid)
-	gvr := a.key.GVR
-	if rec == nil || !enrichable(rec) || p.degraded.Load() {
+// run enriches the newest Record of uid among the attached Stores of k.
+// Executor only.
+func (e *Enrichment) run(p *enrichedPlugin, k kindKey, uid string) {
+	if p.degraded.Load() || !e.current(p) {
 		return
 	}
-	if o, ok := p.get(gvr, uid); ok && o.rv == rec.ResourceVersion {
+	_, rec := e.held(k, uid)
+	if rec == nil || !enrichable(rec) {
 		return
 	}
-	o := output{rv: rec.ResourceVersion}
-	if rec.Object == nil {
-		o.failed = true
-	} else {
-		p.counter(gvr).Add(1)
-		out, err := p.rt.callEnrich(a.key.Context, gvr, rec.Object)
-		if errors.Is(err, ErrDegraded) {
-			return
-		}
-		if err == nil {
-			o.value, err = decodeOutput(out)
-		}
-		if err != nil {
-			slox.Debug(a.e.ctx, "plugin enricher failed for an object", "plugin", p.name, "gvr", gvr, "uid", uid, "error", err)
-			o.failed = true
-		}
+	e.cache.mu.RLock()
+	en := p.cache.get(k, uid)
+	done := en != nil && en.rv == rec.ResourceVersion
+	e.cache.mu.RUnlock()
+	if done {
+		return
 	}
-	p.set(gvr, uid, o)
-	a.e.announce(gvr, realtime.ObjectKey{UID: uid, Namespace: rec.Namespace, Name: rec.Name})
+	if hook := e.callHook.Load(); hook != nil {
+		(*hook)(p.name, ObjectID{Context: k.ctx, GVR: k.gvr, UID: uid})
+	}
+	fail := failNone
+	p.counter(k.gvr).Add(1)
+	out, err := p.rt.callEnrich(k.ctx, k.gvr, rec.Object)
+	if errors.Is(err, ErrDegraded) {
+		return
+	}
+	var value any
+	if err == nil {
+		value, err = decodeOutput(out)
+	}
+	if err != nil {
+		slox.Debug(e.ctx, "plugin enricher failed for an object", "plugin", p.name, "context", k.ctx, "gvr", k.gvr, "uid", uid, "error", err)
+		value, fail = nil, failEnrich
+	}
+	// The object may have been deleted, changed or released meanwhile: the
+	// output is stored for the version it was computed from, as followed
+	// only if a Store still holds the object.
+	e.cache.mu.Lock()
+	_, cur := e.held(k, uid)
+	var stored bool
+	var dropped []*entry
+	if cur != nil || retainable(k.gvr) {
+		dropped, stored = e.cache.put(e.ctx, p, k, uid, rec.ResourceVersion, value, fail, cur, nowNanos())
+	}
+	e.cache.mu.Unlock()
+	if !stored {
+		return
+	}
+	e.announce(k, realtime.ObjectKey{UID: uid, Namespace: rec.Namespace, Name: rec.Name}, e.focused(objectID{k, uid}))
+	e.notify(objectID{k, uid})
+	e.notifyEntries(dropped)
 }
 
 // fanout delivers values to subscribers one Publish at a time. Subscribe's

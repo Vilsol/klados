@@ -20,6 +20,7 @@ var (
 	events  []sdk.WatchEvent
 	stopper func()
 	sink    uint64
+	calls   uint64
 )
 
 func init() {
@@ -186,6 +187,23 @@ func enricher(mode string) sdk.Enricher {
 				sink += i ^ (sink >> 3)
 			}
 			return echo(req)
+		}
+	case "rv":
+		return func(req sdk.EnrichRequest) (any, error) {
+			m, _ := req.Object["metadata"].(map[string]any)
+			return map[string]any{"rv": m["resourceVersion"], "context": req.Context}, nil
+		}
+	case "huge":
+		return func(req sdk.EnrichRequest) (any, error) {
+			uid, _, _ := meta(req.Object)
+			return map[string]any{"uid": uid, "blob": strings.Repeat("h", 64<<10)}, nil
+		}
+	case "churn":
+		// Different output on every call, whatever the object.
+		return func(req sdk.EnrichRequest) (any, error) {
+			calls++
+			uid, _, _ := meta(req.Object)
+			return map[string]any{"uid": uid, "n": calls, "blob": strings.Repeat("c", 1024+int(calls%512))}, nil
 		}
 	}
 	return echo
