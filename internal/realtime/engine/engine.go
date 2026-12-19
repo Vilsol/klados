@@ -21,10 +21,11 @@ type Config struct {
 	Descriptor  func(gvr string) *resource.Descriptor
 	UserColumns func(gvr string) []resource.Column
 	Enrichers   *resource.EnricherRegistry
-	// Optional layers over the Projector and the Stores (plugin
-	// enrichment). Every other part is given the wrapped ones.
+	// Optional layers over the Projector, the Stores and the object watches
+	// (plugin enrichment). Every other part is given the wrapped ones.
 	WrapProjector func(realtime.Projector) realtime.Projector
 	WrapStores    func(realtime.Stores) realtime.Stores
+	WrapObjects   func(realtime.Objects) realtime.Objects
 	// Zero values take the store package's defaults.
 	Budget int64
 	Grace  time.Duration
@@ -49,7 +50,7 @@ type Engine struct {
 	Cache   *store.Stores
 	Stores  realtime.Stores
 	Views   *view.Views
-	Objects *store.Objects
+	Objects realtime.Objects
 }
 
 // New starts the engine; ctx carries the logger. Close stops it.
@@ -77,13 +78,17 @@ func New(ctx context.Context, cfg Config) *Engine {
 	if cfg.WrapStores != nil {
 		stores = cfg.WrapStores(cache)
 	}
+	var objects realtime.Objects = store.NewObjects(stores, columns)
+	if cfg.WrapObjects != nil {
+		objects = cfg.WrapObjects(objects)
+	}
 	return &Engine{
 		Projector: proj,
 		Columns:   columns,
 		Cache:     cache,
 		Stores:    stores,
 		Views:     view.NewWithOptions(ctx, stores, columns, view.Options{Grace: cfg.ViewGrace}),
-		Objects:   store.NewObjects(stores, columns),
+		Objects:   objects,
 	}
 }
 
