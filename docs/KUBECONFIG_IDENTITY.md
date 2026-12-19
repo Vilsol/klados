@@ -657,7 +657,12 @@ defines).
   `TestHold_ConnectedContextLosingTheHeldStateDisconnects`,
   `TestHeld_ReloadThatLowersTheGuardDisconnects` (both directions),
   `TestHeld_OwnStateIsNeverShadowed`, `TestHeld_OwnWritableStateIsNotTakenOver`,
-  `TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly`.
+  `TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly`,
+  `TestHeld_DisconnectGoesThroughTheClusterService`; the pin, the guard and
+  the placement after writes: `TestHeld_PinnedToItsFile` (half-written and
+  missing), `TestHeld_StartupReconnectOnlyToThePinnedContext`,
+  `TestHeld_ReadOnlyIsOwnOrHeld`, `TestHeld_ResetPlacesTheHeldStateAtOnce`,
+  `TestIssues_LegacyStateOfANameTwoFilesDefine`.
 - Removing a file in the app (`RemoveKubeconfigPath`) deletes, besides its
   contexts' state by id, the held state of a name that means one of its
   contexts (the name's first context, placed or not), from both files and the list, as
@@ -711,8 +716,8 @@ defines).
   empty-file rule, the settings page against the guards, and the issues
   report against the held names. 300 sequences in every test run (about
   80 s), `-model.runs=N` for more (2000 pass); failing seeds stay as
-  regression cases. Since R1 a second generator (every random sequence;
-  the older regression seeds keep the first, `-model.seed=N` runs one) also
+  regression cases. Since R1 a second generator (its regression seeds;
+  the older ones keep the first, `-model.seed=N` runs one with each) also
   connects contexts and makes the first file of a held name that another
   file defines fail to load or drop the name and come back, in either
   order, and asserts the promise directly after every kubeconfig change: a
@@ -723,7 +728,29 @@ defines).
   first R1 rule, which counted session state as a context's own: after a
   release a crash cut between the two files, the session's part under the
   id kept the held read-only setting from applying (seed 843); placement
-  now counts settings in `config.json` only. It does not generate tabs, `connectedClusters` and
+  now counts settings in `config.json` only. Since the third review a third
+  generator (every random sequence; the second's regression seeds keep the
+  second) also lets that file go missing or empty and resets a context's
+  settings and forward (preferring a context a held name is pinned to but
+  not in effect for), and the model mirrors the pin (N1), places held names
+  again after every write (N3), and asserts after every step, by
+  construction: only the context a held name is pinned to reads held state,
+  a held name addresses no other context, and every context's guard is its
+  own setting or, for the pinned context, the held entry's too (N2). The
+  old-build comparison of read-only then leaves out the pinned flag, which
+  is asserted on its own. Seeds 2882, 3443 and 4341, which failed at 5000
+  runs, were a gap of the model, not a fault (N8): a namespace set by id on
+  a context that then ran under a held name is the context's own session
+  state, which the per-file release keeps, while the old build shows the
+  held entry's none; the model now asserts that a released context shows
+  its own values where the held entry had none, and continues from them.
+  4341 reached that only through a half-written file handing the name on,
+  which the pin removed. Seeds 1 to 10000 of the third generator (`-model.from` splits a
+  run across processes) then failed nine sequences, all at a reset: its
+  first write can put the held state in effect for the context at once, so
+  its second removes the held forward, which the model's step did not
+  follow (a gap of the model; the nine are regressions now). After that
+  fix, 10000 sequences ran with no sequence failing. It does not generate tabs, `connectedClusters` and
   `lastActiveContext`, `~/.kube/config` and the in-cluster context,
   imports, symlinks and a file listed twice, a newer `schemaVersion`, an
   unwritable config.json (unit tests), or writes racing a reload
