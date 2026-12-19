@@ -133,6 +133,10 @@ var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94
 // a half-written file handing the name on, which N1 removed.
 var modelRegressionSeedsR1 = []uint64{2882, 3443, 4341}
 
+// Sequences of the third generator (missing and empty flaps, resets) that
+// failed; 30 found the same gap of the model as N8, through a reset.
+var modelRegressionSeedsN = []uint64{30}
+
 // modelSeen counts what the sequences reached, so that a run that never
 // holds, releases, re-homes or crashes fails instead of passing vacuously.
 var modelSeen = map[string]int{}
@@ -1327,6 +1331,9 @@ func (m *model) logf(format string, args ...any) { m.log = append(m.log, fmt.Spr
 // not apply to the current state.
 func (m *model) step(allowCrash bool) bool {
 	m.stepKind = "reload"
+	if m.gen >= 3 && m.rng2.IntN(100) < 5 {
+		return m.stepReset()
+	}
 	if m.gen >= 2 && m.rng2.IntN(100) < 15 {
 		return m.stepR1()
 	}
@@ -1554,6 +1561,51 @@ func (m *model) stepR1() bool {
 		m.logf("back %s=%s", slot, m.files[slot])
 		modelSeen["flapped file came back"]++
 		m.reload()
+	}
+	return true
+}
+
+// stepReset is a step of the third generator: the user resets a context's
+// cluster settings (DeleteClusterPrefs) and removes its saved forward,
+// which delete them under its state key. A context a held name is pinned to may lose its last setting
+// of its own and so come under the held state, at once (review N3).
+func (m *model) stepReset() bool {
+	var ctxs [][2]string
+	for _, s := range m.order() {
+		for _, n := range m.names(s) {
+			ctxs = append(ctxs, [2]string{s, n})
+		}
+	}
+	if len(ctxs) == 0 {
+		return false
+	}
+	// Half of the time, a context a held name is pinned to but not in
+	// effect for, when there is one.
+	var pinned [][2]string
+	for _, c := range ctxs {
+		if id := m.id(c[0], c[1]); m.held[c[1]] && m.placed[c[1]] != id {
+			if pin, loaded := m.pin(c[1]); loaded && pin == id {
+				pinned = append(pinned, c)
+			}
+		}
+	}
+	if len(pinned) > 0 && m.rng2.IntN(2) == 0 {
+		ctxs = pinned
+	}
+	c := ctxs[m.rng2.IntN(len(ctxs))]
+	key := m.stateKey(c[0], c[1])
+	m.logf("reset %s/%s", c[0], c[1])
+	m.stepKind = "write"
+	testza.AssertNoError(m.t, m.cfg.DeleteClusterPrefs(m.id(c[0], c[1])))
+	testza.AssertNoError(m.t, m.pf.RemoveSavedForward(m.id(c[0], c[1]), "pf"))
+	modelSeen["settings reset"]++
+	delete(m.ctxSeen, key)
+	for _, f := range []string{"ro", "fwd"} {
+		del(m.byKey, key, f)
+		if m.firstDefiner(c[1]) == c[0] {
+			del(m.old, c[1], f)
+			m.unmark(c[1], f)
+		}
 	}
 	return true
 }
@@ -1949,6 +2001,14 @@ func runModel(t *testing.T, seed uint64, gen, steps int) {
 		p := m.beforeStep()
 		for !m.step(true) {
 		}
+		if m.stepKind == "write" {
+			// A state write places the held names again (review N3).
+			before := fmt.Sprint(m.placed)
+			m.place()
+			if fmt.Sprint(m.placed) != before {
+				modelSeen["held state placed again by a write"]++
+			}
+		}
 		m.check()
 		m.afterStep(p)
 	}
@@ -1965,6 +2025,9 @@ func TestContextStateModel(t *testing.T) {
 	}
 	for _, seed := range modelRegressionSeedsR1 {
 		runs = append(runs, run{seed, 2})
+	}
+	for _, seed := range modelRegressionSeedsN {
+		runs = append(runs, run{seed, 3})
 	}
 	for i := range *modelRuns {
 		runs = append(runs, run{uint64(i) + 1, 3})
@@ -1991,7 +2054,7 @@ func TestContextStateModel(t *testing.T) {
 			t.Logf("%s: %d", k, modelSeen[k])
 		}
 	}
-	for _, what := range []string{"connected", "held name pinned past its first loaded context", "promise: held state only on its pinned context", "promise: a pinned held read-only flag guards", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
+	for _, what := range []string{"connected", "held name pinned past its first loaded context", "promise: held state only on its pinned context", "promise: a pinned held read-only flag guards", "settings reset", "held state placed again by a write", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
 		t.Logf("%s: %d", what, modelSeen[what])
 		// Rare paths are asserted on long runs only; each has a unit test.
 		rare := what == "read-only carried at a release" || what == "stray state held"

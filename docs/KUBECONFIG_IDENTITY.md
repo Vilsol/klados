@@ -585,6 +585,16 @@ defines).
   (`writeKey` returns the name), so an edit made during the hold is part of
   what moves when it ends, in whichever file it lands; a context with
   settings of its own is written by id.
+- Placed at once (review N3): the services place the held names again
+  after every state write (`Manager.OnStateWrite`, which runs after
+  `WriteState` and outside its lock, `AppService.replaceHeld`), not only
+  after a load. So when the user resets the settings of the context a held
+  name is pinned to (`DeleteClusterPrefs`, removing its last saved
+  forward), the held state is in effect for it from that moment, and never
+  at some later, unrelated kubeconfig reload, which before this fix also
+  disconnected it with a notice blaming the kubeconfig. Placing changes no
+  guard (next point), so nothing is disconnected and no notice is sent;
+  nothing starts either (saved forwards start on connect).
 - The guard during a hold (review N2): **the context a held name is pinned
   to is read-only whenever its own settings or the held entry resolve to
   read-only; every other context follows its own settings alone.**

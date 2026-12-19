@@ -158,6 +158,19 @@ func (a *AppService) wireContextState(extraPaths []string) {
 	}
 	a.migrateContextState()
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
+	a.clusterMgr.OnStateWrite(a.replaceHeld)
+}
+
+// replaceHeld places the held names again after a state write: settings of
+// its own that the context a held name is pinned to gains or loses (a reset)
+// decide at once whether the held state is in effect for it, never at some
+// later, unrelated reload (review N3). Its guard does not change with that
+// (ReadOnly is own or held either way), so nothing is disconnected.
+func (a *AppService) replaceHeld() {
+	if len(a.heldNames()) == 0 {
+		return
+	}
+	a.clusterMgr.ChangeHeldState(a.placeHeld)
 }
 
 // refreshHeld reads the held names (config.json lists them for both files)

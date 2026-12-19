@@ -356,3 +356,29 @@ func TestHeld_ReadOnlyIsOwnOrHeld(t *testing.T) {
 		})
 	}
 }
+
+// Resetting the settings of the context a held name is pinned to puts the
+// held state in effect for it at once, not at some later unrelated reload,
+// and changes nothing it runs under: its guard is own or held either way, so
+// it stays read-only and connected, with no notice (review N3).
+func TestHeld_ResetPlacesTheHeldStateAtOnce(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":false}},`+heldEnabledForward, `,"readOnly":true`)
+	p.setOwn(t, p.bID, &config.ClusterPrefs{CompactRows: new(true)})
+	p.reload()
+	testza.AssertEqual(t, p.bID, p.app.clusterMgr.StateKey(p.bID), "b keeps its own")
+	testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.bID))
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+
+	cs := NewConfigService(p.app.ctx, p.app.config)
+	cs.SetAppService(p.app)
+	testza.AssertNoError(t, cs.DeleteClusterPrefs(p.bID))
+	testza.AssertEqual(t, "prod", p.app.clusterMgr.StateKey(p.bID), "in effect for b at once")
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID), "the global setting still guards b")
+	testza.AssertTrue(t, p.connected(p.bID))
+
+	p.reload()
+	testza.AssertEqual(t, "prod", p.app.clusterMgr.StateKey(p.bID), "an unrelated reload changes nothing")
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+	testza.AssertTrue(t, p.connected(p.bID))
+	testza.AssertEqual(t, 0, p.noticeCount())
+}

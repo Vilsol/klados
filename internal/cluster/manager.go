@@ -160,6 +160,7 @@ type Manager struct {
 	onRecovery        []contextHook
 	onInfoChange      []contextHook
 	onLoad            []func()
+	onStateWrite      []func()
 	qps               float32
 	burst             int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
@@ -253,10 +254,28 @@ func (m *Manager) prometheusURL(id ContextID) string {
 // WriteState runs write, a write of per-context state keyed by StateKey,
 // so that it never interleaves with a change of what is held
 // (ChangeHeldState): the key it computes is still the key when it writes.
+// Then, outside that lock, the functions OnStateWrite registered.
 func (m *Manager) WriteState(write func() error) error {
-	m.stateMu.RLock()
-	defer m.stateMu.RUnlock()
-	return write()
+	err := func() error {
+		m.stateMu.RLock()
+		defer m.stateMu.RUnlock()
+		return write()
+	}()
+	m.mu.RLock()
+	hooks := slices.Clone(m.onStateWrite)
+	m.mu.RUnlock()
+	for _, fn := range hooks {
+		fn()
+	}
+	return err
+}
+
+// OnStateWrite registers fn to run after every WriteState, outside its
+// lock: fn may call ChangeHeldState. WriteState must not be nested.
+func (m *Manager) OnStateWrite(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onStateWrite = append(m.onStateWrite, fn)
 }
 
 // ChangeHeldState runs change, which moves held state and changes what
