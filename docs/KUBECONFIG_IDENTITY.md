@@ -767,6 +767,20 @@ missing `$KUBECONFIG` entry after every definer is never reported. The
 cluster list's issues badge shows it with no frontend change. Removing the
 path reloads, and the reload ends the hold.
 
+Legacy state of a name that two or more loaded files define never attaches
+(decision 4 attaches to one context of the name only): held state that a
+release turned into legacy state (the context had settings of its own),
+or state of a name no file defined at the migration that two files define
+now. `ListKubeconfigIssues` reports each such name (review N4) as an issue
+of its first definer's file with the name as its context: "settings kept
+for it from before context ids are applied to no context, since 2
+kubeconfig files define "prod" (prod · b.yaml, prod · c.yaml). Keep the
+name in one file only (rename the context in the others, or remove a file
+from the list): they then apply to that context where it has no settings
+of its own, with saved port-forwards turned off". Nothing is deleted
+meanwhile; the read-only flag of a released held entry has already carried
+over.
+
 **Backups and failures.**
 
 - Before this process first rewrites a version-0 file, by the migration or by

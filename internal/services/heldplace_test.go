@@ -382,3 +382,35 @@ func TestHeld_ResetPlacesTheHeldStateAtOnce(t *testing.T) {
 	testza.AssertTrue(t, p.connected(p.bID))
 	testza.AssertEqual(t, 0, p.noticeCount())
 }
+
+// Held state that goes to legacy state at a release, where two files define
+// the name, can never attach (decision 4 attaches to one context of the name
+// only): the issues report says so, names the files, and says what the user
+// can do (review N4). Once the name is in one file only, it attaches and
+// the report says nothing more.
+func TestIssues_LegacyStateOfANameTwoFilesDefine(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true,"favoriteNamespaces":["db"]}},`+heldEnabledForward, ``)
+	p.setOwn(t, p.bID, &config.ClusterPrefs{DisplayName: new("B")})
+	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	p.reload()
+	testza.AssertLen(t, p.app.heldNames(), 0, "released")
+	testza.AssertContains(t, p.app.config.LegacyNames(), "prod")
+
+	issue := func() string {
+		for _, e := range p.svc.ListKubeconfigIssues().Errors {
+			if e.Context == "prod" {
+				return e.Path + ": " + e.Error
+			}
+		}
+		return ""
+	}
+	got := issue()
+	testza.AssertContains(t, got, p.b+": ")
+	testza.AssertContains(t, got, "applied to no context")
+	testza.AssertContains(t, got, "prod · b.yaml, prod · c.yaml")
+	testza.AssertContains(t, got, "Keep the name in one file only")
+
+	writeFile(t, p.dir, "c.yaml", multiContextKubeconfig("https://c.invalid:6443", "staging"))
+	p.reload()
+	testza.AssertEqual(t, "", issue(), "one file defines prod: it attaches")
+}

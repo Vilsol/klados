@@ -261,6 +261,26 @@ func (c *ClusterService) ListKubeconfigIssues() cluster.KubeconfigIssues {
 		}
 		issues.Errors[i].Error += ". " + holdNote(f, held[path], waiting[path])
 	}
+	// Legacy state of a name that several loaded files define never
+	// attaches (decision 4): it would sit in config.json unseen (review N4).
+	for _, name := range c.legacyNames() {
+		if _, match := mgr.ResolveName(name); match != cluster.NameAmbiguous {
+			continue
+		}
+		var path string
+		var labels []string
+		for _, kc := range mgr.ListContexts() {
+			if kc.Name == name {
+				if path == "" {
+					path = kc.SourcePath
+				}
+				labels = append(labels, kc.DisplayName)
+			}
+		}
+		issues.Errors = append(issues.Errors, cluster.SourceError{Path: path, Context: name, Error: fmt.Sprintf(
+			"settings kept for it from before context ids are applied to no context, since %d kubeconfig files define %q (%s). Keep the name in one file only (rename the context in the others, or remove a file from the list): they then apply to that context where it has no settings of its own, with saved port-forwards turned off",
+			len(labels), name, strings.Join(labels, ", "))})
+	}
 	return issues
 }
 
