@@ -127,6 +127,21 @@ describe("clusterStore", () => {
     push.mockRestore();
   });
 
+  it("shows that notice in the main window only, never in a pop-out", async () => {
+    (clusterStore as unknown as {noticeUnsub: unknown}).noticeUnsub = null;
+    mockedEventsOn.mockClear();
+    clusterStore.enterPopout();
+    mockedListContexts.mockResolvedValue([] as never);
+    await clusterStore.loadContexts();
+    const {notificationStore} = await import("$lib/stores/notification.svelte");
+    const push = vi.spyOn(notificationStore, "push");
+    for (const call of mockedEventsOn.mock.calls.filter((c) => c[0] === "app:notice")) {
+      (call[1] as (e: unknown) => void)({name: "app:notice", data: {level: "warning", context: "k1", message: "Disconnected prod"}});
+    }
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+  });
+
   it("a context that leaves the list stops being the active one", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "k1", name: "prod", displayName: "prod", status: ConnectionStatus.StatusConnected},

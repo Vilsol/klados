@@ -256,7 +256,12 @@ class ClusterStore {
     if (!this.noticeUnsub) {
       // The backend tells why it disconnected a cluster on its own (a
       // kubeconfig reload left it less protected than it was connected under).
+      // The main window shows it; a pop-out, which loads the contexts too,
+      // does not repeat it.
       this.noticeUnsub = Events.On("app:notice", (wailsEvent: unknown) => {
+        if (this.popout) {
+          return;
+        }
         const data = (wailsEvent as {data?: {level?: string; message?: string}})?.data;
         if (data?.message) {
           notificationStore.push(data.message, data.level === "warning" ? "error" : "info");
