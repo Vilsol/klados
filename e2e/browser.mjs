@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -31,6 +31,9 @@ if (!args.bin || !args.wasm) {
 const CTX = "FAKE-synthetic-cluster";
 // With twin_kubeconfig=true a second kubeconfig defines CTX again and this.
 const SECOND = "FAKE-second-cluster";
+// The context name the held group's state from before context ids keeps
+// settings under.
+const HELD = "held-ctx";
 const PODS = "core.v1.pods";
 // Declared up here: the checks run from top-level code above their functions.
 const SLOW_CHECKS = [
@@ -456,7 +459,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -2357,6 +2360,93 @@ async function clusterRPC(page, path, body) {
   }, [path, body]);
   assert(status === 200, `${path}: ${status} ${JSON.stringify(json)}`);
   return json;
+}
+
+// ---------------------------------------------------------------------------
+// A held name end to end (docs/KUBECONFIG_IDENTITY.md, "Held names"): a
+// config.json from before context ids keeps HELD's settings by name, and a
+// listed kubeconfig that is missing comes before the two files that define
+// HELD. Its settings are parked: they apply to neither context and start
+// nothing, but make both read-only, until the user applies them to one.
+
+async function heldChecks(browser) {
+  const state = join(root, "state-held");
+  mkdirSync(state, {recursive: true});
+  const file = (name) => join(state, name);
+  const defines = (server) => `apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster: {server: "${server}"}\nusers:\n- name: u\n  user: {token: t}\ncontexts:\n- name: ${HELD}\n  context: {cluster: c, user: u}\n`;
+  writeFileSync(file("held-a.yaml"), defines("https://held-a.invalid:6443"));
+  writeFileSync(file("held-b.yaml"), defines("https://held-b.invalid:6443"));
+  writeConfig(state, {
+    kubeconfigPaths: [file("missing.yaml"), file("held-a.yaml"), file("held-b.yaml")],
+    clusters: {[HELD]: {readOnly: true, displayName: "Kept"}},
+    portForwards: {[HELD]: [{id: "pf-held", namespace: "db", resource: "svc", targetKind: "Service", targetName: "pg", localPort: 15432, remotePort: 5432, enabled: true}]},
+  });
+  mkdirSync(join(state, "state", "klados"), {recursive: true});
+  writeFileSync(join(state, "state", "klados", "session.json"), JSON.stringify({connectedClusters: [HELD], lastActiveContext: HELD, activeNamespaces: {[HELD]: "db"}}));
+  const server = await startServer({spec: "pods=10,churn=0", state});
+  const [a, b] = server.contexts.filter((c) => c.name === HELD);
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const page = await context.newPage();
+  currentPage = page;
+  page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
+  const rpc = (path, body) => page.evaluate(async ([p, bd]) => {
+    const res = await fetch(`/klados.v1.${p}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(bd)});
+    return {status: res.status, json: await res.json()};
+  }, [path, body]);
+  const decoded = (json) => JSON.parse(Buffer.from(json.resultJson ?? "", "base64").toString() || "null");
+  const prefs = async (c) => decoded(await clusterRPC(page, "ConfigService/GetResolvedPrefs", {context: c.id}));
+  try {
+    await page.goto(`http://${server.addr}/#/`);
+
+    await check("a held name's settings apply to neither of its contexts and start nothing, but make both read-only", async () => {
+      assert(a && b && a.id !== b.id, `want two ${HELD} contexts: ${JSON.stringify(server.contexts)}`);
+      for (const c of [a, b]) {
+        const p = await prefs(c);
+        assert(p.readOnly && p.heldReadOnly, `${c.displayName}: ${JSON.stringify(p)}`);
+        const refused = await rpc("ResourceService/DeleteResource", {context: c.id, gvr: PODS, namespace: "db", name: "x"});
+        assert(refused.status === 403 && JSON.stringify(refused.json).includes("read-only"), `a write to ${c.displayName}: ${refused.status} ${JSON.stringify(refused.json)}`);
+        const row = await until(`the row of ${c.displayName}`, () => page.locator(`[data-context-id="${c.id}"]`).innerText());
+        assert(!row.includes("Kept"), `the parked display name shows on ${c.displayName}: ${row}`);
+        assert((await page.locator(`[data-context-id="${c.id}"]`).getAttribute("data-context-status")) === "disconnected", `${c.displayName} was connected`);
+      }
+      const cfg = decoded(await clusterRPC(page, "ConfigService/GetConfig", {}));
+      assert(Object.keys(cfg.portForwards ?? {}).length === 0 && Object.keys(cfg.clusters ?? {}).length === 0 && !cfg.startupCluster, `settings the frontend sees: ${JSON.stringify(cfg)}`);
+    });
+
+    await check("the cluster settings page says why the held twin is read-only and offers no switch that would do nothing", async () => {
+      await page.evaluate((id) => {
+        location.hash = `/settings/clusters/${id}`;
+      }, b.id);
+      const note = page.getByTestId("held-read-only");
+      await note.waitFor({timeout: 20_000});
+      assert((await note.innerText()).includes(`settings kept for "${HELD}" from before context ids`), await note.innerText());
+      assert(await page.getByRole("checkbox", {name: "Override global default"}).first().isDisabled(), "the read-only switch is enabled");
+      await note.getByRole("button", {name: "Open kubeconfig problems"}).click();
+      await until("the cluster list", () => page.evaluate(() => location.hash === "#/"));
+    });
+
+    await check("the kubeconfig problems panel lists what is kept and applies it to the context picked", async () => {
+      const section = page.getByRole("region", {name: `Settings kept for ${HELD}`});
+      await section.waitFor({timeout: 20_000});
+      const text = await section.innerText();
+      assert(text.includes(`every context named ${HELD} is read-only`) && text.includes("Kept: read-only, a cluster setting, a saved port-forward, a namespace, a connection."), text);
+      assert(!text.includes("Kept\n") && !text.includes("15432"), `values shown: ${text}`);
+      await section.getByRole("combobox").selectOption(b.id);
+      await section.getByRole("button", {name: "Apply"}).click();
+      await until("the kept settings gone from the panel", async () => (await page.getByRole("region", {name: `Settings kept for ${HELD}`}).count()) === 0);
+      const pa = await prefs(a);
+      const pb = await prefs(b);
+      assert(!pa.readOnly && !pa.heldReadOnly, `${a.displayName} after the apply: ${JSON.stringify(pa)}`);
+      assert(pb.readOnly && !pb.heldReadOnly, `${b.displayName} after the apply: ${JSON.stringify(pb)}`);
+      const own = decoded(await clusterRPC(page, "ConfigService/GetClusterPrefs", {context: b.id}));
+      assert(own?.displayName === "Kept" && own?.readOnly === true, `${b.displayName}'s own settings: ${JSON.stringify(own)}`);
+      const cfg = decoded(await clusterRPC(page, "ConfigService/GetConfig", {}));
+      assert(cfg.portForwards?.[b.id]?.[0]?.enabled === false, `the forward joined enabled: ${JSON.stringify(cfg.portForwards)}`);
+    });
+  } finally {
+    await context.close();
+    await server.stop();
+  }
 }
 
 /** Sets a context's own read-only setting through the app's RPC, as the settings page does. */
