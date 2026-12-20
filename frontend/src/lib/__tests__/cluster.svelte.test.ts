@@ -90,7 +90,6 @@ describe("clusterStore", () => {
     clusterStore.selectedNamespaces = {};
     clusterStore.namespaces = {};
     clusterStore.connectionStatus = {};
-    clusterStore.heldNames = [];
     (clusterStore as unknown as {autoRestore: boolean}).autoRestore = true;
     (clusterStore as unknown as {popout: boolean}).popout = false;
   });
@@ -114,7 +113,7 @@ describe("clusterStore", () => {
     expect(clusterStore.label("gone")).not.toContain("gone");
   });
 
-  it("shows the backend's notice of a cluster it disconnected as a toast", async () => {
+  it("shows the backend's notice of kept settings applied by themselves, with the way to the kubeconfig problems, in the main window only", async () => {
     (clusterStore as unknown as {noticeUnsub: unknown}).noticeUnsub = null;
     mockedListContexts.mockResolvedValue([] as never);
     await clusterStore.loadContexts();
@@ -122,8 +121,22 @@ describe("clusterStore", () => {
     expect(call).toBeDefined();
     const {notificationStore} = await import("$lib/stores/notification.svelte");
     const push = vi.spyOn(notificationStore, "push");
-    (call?.[1] as (e: unknown) => void)({name: "app:notice", data: {level: "warning", context: "k1", message: "Disconnected prod · a.yaml: after a kubeconfig change it is no longer read-only"}});
-    expect(push).toHaveBeenCalledWith("Disconnected prod · a.yaml: after a kubeconfig change it is no longer read-only", "error");
+    const notice = (call?.[1] as (e: unknown) => void);
+    notice({name: "app:notice", data: {level: "info", kind: "other", message: "x"}});
+    expect(push).not.toHaveBeenCalled();
+    notice({name: "app:notice", data: {level: "info", kind: "parked", message: "Settings kept for \"prod\" from before context ids. Into prod · b.yaml: read-only."}});
+    expect(push).toHaveBeenCalledTimes(1);
+    const [message, type, opts] = push.mock.calls[0] as [string, string, {actions: Array<{label: string; onClick: () => void}>}];
+    expect(message).toContain("Into prod · b.yaml");
+    expect(type).toBe("info");
+    expect(opts.actions[0].label).toBe("Kubeconfig problems");
+    clusterStore.issuesOpen = false;
+    opts.actions[0].onClick();
+    expect(clusterStore.issuesOpen).toBe(true);
+    clusterStore.issuesOpen = false;
+    clusterStore.enterPopout();
+    notice({name: "app:notice", data: {level: "info", kind: "parked", message: "again"}});
+    expect(push).toHaveBeenCalledTimes(1);
     push.mockRestore();
   });
 
@@ -244,21 +257,20 @@ describe("clusterStore", () => {
     expect(mockedSetLastActive).not.toHaveBeenCalledWith("kB");
   });
 
-  it("reads held names from the config and keys their state by name", async () => {
-    vi.mocked(GetConfig).mockResolvedValueOnce({readOnly: false, heldContextNames: ["prod"]} as never);
+  it("names the held parked settings that make a context read-only", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected},
       {id: "k2", name: "prod", status: ConnectionStatus.StatusDisconnected},
       {id: "k3", name: "dev", status: ConnectionStatus.StatusDisconnected},
     ] as never);
+    const held = {name: "prod", held: true, readOnly: true, reason: "", settings: {}, session: {}, contexts: []};
+    vi.mocked(ListKubeconfigIssues).mockResolvedValueOnce({errors: [], parked: [held, {...held, name: "dev", readOnly: false}]} as never);
     await clusterStore.loadContexts();
 
-    expect(clusterStore.heldNames).toEqual(["prod"]);
-    expect(clusterStore.stateKey("k1")).toBe("prod");
-    expect(clusterStore.stateKey("k2")).toBe("k2");
-    expect(clusterStore.stateKey("k3")).toBe("k3");
-    expect(clusterStore.contextOfStateKey("prod")?.id).toBe("k1");
-    expect(clusterStore.migrateRef("prod")).toBe("k1");
+    await vi.waitFor(() => expect(clusterStore.heldReadOnly("k2")?.name).toBe("prod"));
+    expect(clusterStore.heldReadOnly("k1")?.name).toBe("prod");
+    expect(clusterStore.heldReadOnly("k3")).toBeUndefined();
+    expect(clusterStore.migrateRef("prod")).toBe("prod");
     expect(clusterStore.migrateRef("dev")).toBe("k3");
   });
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"slices"
 
 	"github.com/Vilsol/klados/internal/config"
 )
@@ -110,19 +109,12 @@ func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The id memory holds kubeconfig paths and API server URLs, and legacy
-	// state is not the frontend's: neither leaves the backend.
+	// The id memory holds kubeconfig paths and API server URLs, and parked
+	// state applies to no context (ListKubeconfigIssues describes it):
+	// neither leaves the backend.
 	snap.KnownContexts = nil
 	snap.LegacyContexts = nil
-	// The frontend reads a context's state under a held name only while
-	// that name's state is in effect for it (AppService.placeHeld): a held
-	// name in effect for no context is listed as no held name.
-	if c.appSvc != nil && c.appSvc.clusterMgr != nil {
-		snap.HeldContextNames = slices.DeleteFunc(snap.HeldContextNames, func(n string) bool {
-			_, ok := c.appSvc.heldContext(n)
-			return !ok
-		})
-	}
+	snap.HeldContextNames = nil
 	return snap, nil
 }
 
@@ -137,8 +129,16 @@ func (c *ConfigService) Shutdown() error {
 	return nil
 }
 
+// GetResolvedPrefs is the context's settings as they apply; ReadOnly is
+// the guard the backend enforces (AppService.ReadOnly), and HeldReadOnly
+// says whether a held name's parked settings make it so.
 func (c *ConfigService) GetResolvedPrefs(ctxName string) config.ResolvedPrefs {
-	return c.config.ResolveForCluster(c.appSvc.stateKey(ctxName))
+	resolved := c.config.ResolveForCluster(ctxName)
+	if c.appSvc != nil && c.appSvc.clusterMgr != nil {
+		resolved.HeldReadOnly = c.config.HeldReadOnly(c.appSvc.clusterMgr.NameOf(ctxName))
+	}
+	resolved.ReadOnly = resolved.ReadOnly || resolved.HeldReadOnly
+	return resolved
 }
 
 func (c *ConfigService) SetAccentColor(color string) error {
@@ -185,19 +185,10 @@ func (c *ConfigService) SetStartupBehavior(behavior string, cluster string) erro
 	// The settings page picks a listed context (its id); any other value
 	// (a context of a missing file, a hand-edited one) is stored as given,
 	// never refused. Nothing acts on the startup cluster today.
-	var err error
-	c.appSvc.inState(func() {
-		if cluster != "" {
-			if key, kerr := c.appSvc.writeKey(cluster); kerr == nil {
-				cluster = key
-			}
-		}
-		err = c.config.Update(func(cfg *config.Config) {
-			cfg.StartupBehavior = behavior
-			cfg.StartupCluster = cluster
-		})
+	return c.config.Update(func(cfg *config.Config) {
+		cfg.StartupBehavior = behavior
+		cfg.StartupCluster = cluster
 	})
-	return err
 }
 
 func (c *ConfigService) SetKeybinding(actionID string, keys string) error {
@@ -220,7 +211,6 @@ func (c *ConfigService) ResetKeybindings() error {
 }
 
 func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
-	ctxName = c.appSvc.stateKey(ctxName)
 	var result *config.ClusterPrefs
 	c.config.Read(func(cfg *config.Config) {
 		if cfg.Clusters != nil {
@@ -248,14 +238,9 @@ func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.Clust
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
-	var err error
-	c.appSvc.inState(func() {
-		key := c.appSvc.stateKey(ctxName)
-		err = c.config.Update(func(cfg *config.Config) {
-			delete(cfg.Clusters, key)
-		})
+	return c.config.Update(func(cfg *config.Config) {
+		delete(cfg.Clusters, ctxName)
 	})
-	return err
 }
 
 func (c *ConfigService) GetSavedFilters(gvr string) []config.SavedFilter {

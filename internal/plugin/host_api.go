@@ -67,9 +67,9 @@ type hostAPI struct {
 
 	// Executor only: the cluster context of the call in progress and the
 	// response the guest has not read yet.
-	scope       string
-	// command is the cluster of the command in progress: writes go only to it.
-	command string
+	scope string
+	// bound limits the writes of the command or watch handler in progress.
+	bound       writeBinding
 	pendingResp []byte
 
 	mu          sync.Mutex
@@ -90,7 +90,25 @@ func (h *hostAPI) setScope(id string) { h.scope = id }
 
 // setCommand sets the scope of a command, which also bounds its writes to
 // that cluster (refuseWrite); "" ends it.
-func (h *hostAPI) setCommand(id string) { h.scope, h.command = id, id }
+func (h *hostAPI) setCommand(id string) { h.scope, h.bound = id, writeBinding{command: id} }
+
+// enterEvent sets the scope of an event handler: a k8s.watch event's
+// watched cluster (ev.Context), which also bounds its writes (review N6),
+// else the "context" of the payload when it is the id of a loaded context
+// (a page script can emit any payload). leaveEvent ends it.
+func (h *hostAPI) enterEvent(ev eventPayload) {
+	if ev.Context != "" {
+		h.scope, h.bound = ev.Context, writeBinding{command: ev.Command, watch: ev.Context}
+		return
+	}
+	var about struct {
+		Context string `json:"context"`
+	}
+	_ = json.Unmarshal(ev.Data, &about)
+	h.scope, h.bound = h.eventScope(about.Context), writeBinding{}
+}
+
+func (h *hostAPI) leaveEvent() { h.scope, h.bound = "", writeBinding{} }
 
 // eventScope is the cluster an event payload's "context" names, when it is
 // the id of a loaded or connected context; "" for a name or an unknown

@@ -1,11 +1,7 @@
 package services
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -16,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -24,1851 +20,1570 @@ import (
 	"github.com/Vilsol/klados/internal/session"
 )
 
-// A randomized model check of per-context state. Seeded sequences drive the
-// real services through kubeconfig files appearing, disappearing, emptied,
-// broken, reordered, moved (re-homed) and gaining or losing context names,
-// in added paths and in $KUBECONFIG; restarts; restarts after one state
-// file lost its last write (a crash); writes for a name's visible context
-// and for any context, by id (read-only, Prometheus URL, saved forward,
-// namespace, startup cluster), and by a held name itself; path removal in
-// the app; and older-build runs that write by name.
+// A randomized model check of the promise about state kept under context
+// names (parked state, docs/KUBECONFIG_IDENTITY.md). Seeded sequences drive
+// the real services through kubeconfig files failing, returning, moving
+// (with the old path still listed or not), reordered, emptied, gaining and
+// losing names, two and three files defining one name, paths added and
+// removed in the app, restarts, restarts with one state file's writes of
+// the step dropped, the id memory lost or put back from an older copy,
+// name-keyed entries an older build writes, user edits by id (read-only,
+// display name, Prometheus URL, forwards, namespace, connection, startup
+// cluster, a reset), the global read-only switch, Apply to… and Discard.
 //
-// The oracle is the old name-keyed build: plain maps by context name, where
-// a name means the first context of that name in load order. After every
-// step, what the frontend observes for each name's visible context (the
-// first listed context of the name, addressed by its id; GetConfig and
-// GetSession read under the key the frontend reads, the held name or the
-// id; and the effective read-only, Prometheus URL, forward and namespace the
-// backend acts on) must equal what the old
-// build shows, except where one of the deliberate differences below applies;
-// any other divergence fails. Besides, the stored state is compared exactly
-// with a reference of the design, ids with their derivation (re-homing and
-// lengthening included), the failed sources with the model's own empty-file
-// rule, and the issues report with the held names.
+// The reference is the model's own and knows nothing of how the code walks
+// lists: it knows what each file holds and whether it is missing, broken or
+// empty, and from that alone (load order, a name's first file, the files
+// before it that did not load) what the rule allows. Where that is not
+// determined (only an emptied file comes before the name's first file,
+// which blocks while the id memory remembers it), it accepts either answer
+// and goes on from what it observes. Every value it puts in a state file is
+// unique, so it can find where each one went. After every step it asserts:
 //
-// State belongs to its context once migrated (decision 1): when a name
-// comes to mean another context, the old build shows the name's state, this
-// one the new context's own. That is no skipped difference but an
-// assertion: the name's new context shows exactly the state it had when it
-// was last observed (each context's state is recorded at every check, under
-// its key: ctxSeen), the previous context keeps its own, and the oracle
-// then continues from what the new context shows. The same at the end of a
-// hold: the fields the held entry lacks show the id's own values.
+//	P1 no connection, last active context, startup cluster or enabled
+//	   forward comes from parked state (only from the user's writes by id
+//	   and from the migration's moves);
+//	P2 every loaded context is read-only exactly when its own settings
+//	   (the model's record of the user's writes and of merges) or a held
+//	   parked entry of its name say so; a reload makes no context writable
+//	   unless its name's hold ended; GetResolvedPrefs says when the hold is
+//	   the reason, and the issues panel lists what is parked;
+//	P3 every parked value is parked under its name, merged into exactly one
+//	   context of that name by the conservative rule, or gone because the
+//	   user discarded it, removed the file of the context it was recorded
+//	   for with nothing in doubt, or the context had its own value; by
+//	   itself a held name's state reaches only that recorded context, which
+//	   the model derives from the scenario (the first file defining the name
+//	   when it was parked, the files that did not load before it in doubt,
+//	   kept by re-homing, forgotten when its file is removed in doubt), and
+//	   the issues panel names it;
+//	P4 every context's own state is what the user wrote by id and what
+//	   merged into it, whatever the files do;
+//	P5 nothing is stored under a context name outside the park.
 //
-// Deliberate differences from the old build, each recorded on the name and
-// field where it starts (div); a write for the name, which both builds
-// store the same way, ends it:
-const (
-	// The startup cluster is a context, not a name: when the name comes to
-	// mean another context, it stays with the old one (decision 1).
-	diffIdentity = "the startup cluster follows its context, not the name"
-	// State under a name no file defined at the migration is legacy state
-	// that attaches only to the one context of its name, never on ambiguity,
-	// with forwards disabled and no startup cluster (decision 4, M9).
-	diffLegacy = "legacy state attaches conservatively"
-	// An older build's edit under a name whose context's id already has an
-	// entry goes to legacy state at the next start (documented downgrade).
-	diffDowngrade = "an older build's edit yields to the id's entry"
-	// An older build drops the id memory, so ids are derived from paths
-	// again: a context whose id was re-homed or lengthened gets another,
-	// and the context at its old path may get its old one (documented
-	// under "Downgrade"). What an older build cannot see (state by id) is
-	// no difference once this build runs again: it shows the id's state
-	// again, which the oracle takes over field by field.
-	diffOlderBuild = "an older build re-derived the context's id"
-	// A config.json older than session.json (its last write lost, or a
-	// copy restored) can hold a name again whose session state already
-	// moved to the context's id: that state is kept under the id and shows
-	// again when the hold ends; a crash cannot cause this, since a release
-	// writes config.json first.
-	diffOlderConfig = "session state moved before the config was restored"
-	// A context with state of its own keeps it at the end of a hold; the
-	// held entry becomes legacy state, its startup cluster dropped (R1).
-	diffOwn = "a context's own state is never shadowed by a held name"
-)
-
-// The second generator (R1) adds connections, and the first file of a held
-// name that another file also defines failing to load or dropping the name
-// and coming back, in either order, so that a held name comes to mean a
-// context that may have settings of its own. After every step that changes
-// kubeconfig files or their list, the promise is asserted directly
-// (afterStep): a connected context is never left writable when it was
-// connected read-only, a notice names only such a context, and a context
-// with settings of its own keeps them.
-//
-// What it cannot generate: tabs, connectedClusters and lastActiveContext
-// (session state other than the namespace), ~/.kube/config and the
-// in-cluster context, imports, symlinks and a file listed twice, a newer
-// schemaVersion, a config.json that cannot be written, writes that race a
-// reload (TestHold_WriteDuringTheReleaseWaits covers those), and more than
-// four files or three names.
+// What it does not generate: ~/.kube/config and the in-cluster context,
+// imports, symlinks and a file listed twice, a config.json that cannot be
+// written or newer than this build, config.json put back from its .bak
+// (TestF2_ConfigRestoredOrOlder), and frontend tab saves.
 
 var (
 	modelRuns = flag.Int("model.runs", 300, "random sequences of the context-state model check")
 	modelSeed = flag.Uint64("model.seed", 0, "run only this sequence of the context-state model check")
+	modelFrom = flag.Uint64("model.from", 1, "the seed of the first random sequence (runs split across processes)")
 )
 
-// Seeds that failed against the code before the fourth review's fixes
-// (state left under a name no list holds: 5, 181, 243), that the stronger
-// oracle fails without the D1 fix (an id the memory lost becoming legacy
-// state: 18, 50, 193), or that showed the model a difference it had to
-// learn (the rest; 355 to 1876 with the stronger oracle: legacy state
-// attaching to a name's new context, and a hold's end lost in a crash).
-// The R1 fix added seeds 9, 170, 189, 219, 226, 248 and 283 (and failed 258,
-// 843, 861 again): 843 found that a release a crash cut between the files
-// left the context the session's part, which then counted as state of its
-// own and kept the held read-only setting from applying (placement now
-// counts settings in config.json only); the others taught the model that a
-// context's own settings show instead of a held name's.
-var modelRegressionSeeds = []uint64{5, 181, 243, 18, 50, 193, 12, 49, 54, 71, 94, 191, 258, 843, 861, 1310, 355, 382, 647, 748, 1035, 1103, 1138, 1178, 1876, 9, 170, 189, 219, 226, 248, 283}
+// modelRegressionSeeds are sequences that once failed. 465, 2623, 5071
+// and 7504 found a gap of the model (an edit that would leave a file
+// without names changed the model's record of the file but not the file);
+// 1708 found that an older build's writable entry for a held name lowered
+// its guard (parked twice, read-only now resolves under the global
+// setting). Contexts are picked by slot and name since 1708, so a seed
+// means the same sequence in every run; earlier ones ran other sequences
+// then. 714 catches a merge into the name's current first context instead
+// of the recorded one, which the default run missed (review).
+var modelRegressionSeeds = []uint64{465, 2623, 5071, 7504, 1708, 714}
 
-// Sequences of the second generator (with R1's steps) that failed; they stay
-// as regression cases. 2500 sequences of it passed when it was added.
-var modelRegressionSeedsR1 = []uint64{}
-
-// modelSeen counts what the sequences reached, so that a run that never
-// holds, releases, re-homes or crashes fails instead of passing vacuously.
+// modelSeen counts what the sequences reached, so that a long run that
+// never holds, ends a hold, applies or discards fails instead of passing
+// vacuously.
 var modelSeen = map[string]int{}
 
 var (
-	modelSlots  = []string{"f0", "f1", "f2", "f3"}
-	modelNames  = []string{"n0", "n1", "n2"}
-	modelFields = []string{"ro", "prom", "fwd", "ns"}
+	modelSlots = []string{"f0", "f1", "f2", "f3"}
+	modelNames = []string{"n0", "n1", "n2"}
 )
 
-// mEntry is what is kept under one key, by field: ro (bool), prom
-// (string), fwd (bool), ns (string).
-type mEntry map[string]any
-
-func (e mEntry) String() string {
-	var parts []string
-	for _, f := range modelFields {
-		if v, ok := e[f]; ok {
-			parts = append(parts, fmt.Sprintf("%s:%v", f, v))
-		}
-	}
-	return "{" + strings.Join(parts, " ") + "}"
-}
-
-func cloneEntries(m map[string]mEntry) map[string]mEntry {
-	out := map[string]mEntry{}
-	for k, e := range m {
-		out[k] = maps.Clone(e)
-	}
-	return out
-}
-
-func set(m map[string]mEntry, key, field string, v any) {
-	if m[key] == nil {
-		m[key] = mEntry{}
-	}
-	m[key][field] = v
-}
-
-func del(m map[string]mEntry, key, field string) {
-	delete(m[key], field)
-	if len(m[key]) == 0 {
-		delete(m, key)
-	}
-}
-
-func configField(f string) bool { return f != "ns" }
-
-// mFile is a kubeconfig file: absent, empty, broken, or the names it
-// defines, with servers from the content's origin (a moved file keeps its
-// origin, so its contexts match their old selves for re-homing).
 type mFile struct {
-	present, empty, broken bool
-	names                  []string
-	origin                 int
+	exists, broken bool
+	names          []string
+	origin         int
 }
 
-func (f mFile) String() string {
+func (f *mFile) String() string {
 	switch {
-	case !f.present:
-		return "absent"
-	case f.empty:
-		return "empty"
+	case !f.exists:
+		return "missing"
 	case f.broken:
 		return "broken"
+	case len(f.names) == 0:
+		return "empty"
 	}
-	return fmt.Sprintf("o%d%v", f.origin, f.names)
+	return fmt.Sprintf("%v@%d", f.names, f.origin)
 }
 
-// mKnown is the id memory's entry for a context (cluster.KnownContext).
-type mKnown struct {
-	id, slot, name, server string
-	retired, emptied       bool
+// mOwn is a context's own state, as the user wrote it by id and merges
+// filled it.
+type mOwn struct {
+	ro   *bool
+	dn   string
+	prom string
+	fwd  map[string]bool
+	ns   string
+}
+
+// mParked is what is parked under a name, per file.
+type mParked struct {
+	ro                    *bool
+	roSet                 bool // config.json keeps a cluster entry (ro may still be nil)
+	dn, prom              string
+	fwds                  []string
+	startup               bool
+	ns                    string
+	tabs                  []string
+	connected             bool
+	superseded            map[string]bool
+	cfgParked, sessParked bool
+	// Held only: the one context the state may reach by itself (empty:
+	// none, the user decides), the slots in doubt, and whether a doubtful
+	// slot turned out to define the name too.
+	target    string
+	doubt     []string
+	contested bool
 }
 
 type model struct {
 	t      *testing.T
-	rng    *rand.Rand
+	rnd    *rand.Rand
 	dir    string
-	canon  string
-	files  map[string]mFile
-	env    []string // $KUBECONFIG, "anchor" included
-	listed []string // kubeconfigPaths
+	files  map[string]*mFile
+	list   []string
 	origin int
-
-	// The design's reference.
-	byKey     map[string]mEntry
-	legacy    map[string]mEntry
-	legacyS   map[string]bool
-	held      map[string]bool
-	startup   string
-	known     []mKnown
-	ids       map[[2]string]string // loaded contexts
-	wasFailed map[string]bool
-	curFailed map[string]bool // the failed sources of the last load
-
-	// The old build.
-	old        map[string]mEntry
-	oldStartup string
-	div        map[string]map[string]string
-	divStartup string
-	visible    map[string]string // the context each name meant at the last check
-	visibleID  map[string]string // and its id
-	visibleKey map[string]string // and the key it read its state under
-	ctxSeen    map[string]mEntry // each context's state at the last check it was loaded in, by key
-	released   map[string]bool   // holds that ended since the last check
-	ownKept    map[string]bool   // of those, the ones whose context kept state of its own or did not run under the held entry
-	attached   map[string]mEntry // legacy state attached since the last check
-	placed     map[string]string // the context each held name's state is in effect for
-
-	// The promise, checked directly: the contexts connected, what each
-	// context showed by id at the last check, and whether it had state of
-	// its own then.
-	connected map[string]bool
-	lastEff   map[string]mEntry
-	lastOwn   map[string]bool
-	stepKind  string
-	notices   []string // the contexts of the app:notice events since the step began
-
-	// gen is the generator: 1 is the one the regression seeds before R1
-	// were found with; 2 adds the steps of R1 (rng2): connecting contexts,
-	// and the first file of a held name failing or dropping the name and
-	// coming back, in any order.
-	gen     int
-	rng2    *rand.Rand
-	flapped map[string]mFile
+	k      int
 
 	app *AppService
 	svc *ClusterService
-	cfg *ConfigService
-	met *MetricsService
+	cs  *ConfigService
+	ms  *MetricsService
 	pf  *portforward.Manager
+
+	global bool
+	own    map[string]*mOwn
+	parked map[string]*mParked
+	held   map[string]bool
+
+	ids         map[string]string // slot/name -> id, at the last load
+	name        map[string]string // id -> name, every id seen
+	everDefined map[string]map[string]bool
+	connected   map[string]bool
+
+	allowFwd     map[string]bool // id/forward
+	allowConn    map[string]bool
+	allowStartup map[string]bool
+	memories     [][]byte
+	guards       map[string]bool
+	// slotOf is the slot each id was last loaded from; memEpoch counts id
+	// memory losses and restores, seenEpoch the epoch an id was last loaded
+	// in (a memory event since leaves where its file is unknown).
+	slotOf    map[string]string
+	memEpoch  int
+	seenEpoch map[string]int
+
 	log []string
 }
 
-func (m *model) path(slot string) string {
-	if slot == "anchor" {
-		return filepath.Join(m.dir, "anchor.yaml")
-	}
-	return filepath.Join(m.dir, slot+".yaml")
+func (m *model) logf(format string, args ...any) {
+	m.log = append(m.log, fmt.Sprintf(format, args...))
 }
 
-func (m *model) server(origin int, name string) string {
-	return fmt.Sprintf("https://o%d-%s.invalid:6443", origin, name)
+func (m *model) fail(format string, args ...any) {
+	m.t.Helper()
+	if os.Getenv("MODEL_DUMP") != "" {
+		m.t.Logf("model: files=%v list=%v held=%v ids=%v", m.files, m.list, m.held, m.ids)
+		for _, p := range stateFiles() {
+			data, _ := os.ReadFile(p)
+			m.t.Logf("%s: %s", p, data)
+		}
+	}
+	m.t.Fatalf("%s\ntrace: %s", fmt.Sprintf(format, args...), strings.Join(m.log, " | "))
 }
+
+func (m *model) marker(prefix string) string {
+	m.k++
+	return fmt.Sprintf("%s%d", prefix, m.k)
+}
+
+func (m *model) path(slot string) string { return filepath.Join(m.dir, slot+".yaml") }
 
 func (m *model) writeSlot(slot string) {
-	p := m.path(slot)
 	f := m.files[slot]
+	p := m.path(slot)
 	switch {
-	case !f.present:
+	case !f.exists:
 		_ = os.Remove(p)
-	case f.empty:
-		testza.AssertNoError(m.t, os.WriteFile(p, nil, 0o600))
 	case f.broken:
-		testza.AssertNoError(m.t, os.WriteFile(p, []byte("apiVersion: v1\nclusters: [::: oops\n"), 0o600))
+		writeFile(m.t, m.dir, slot+".yaml", "apiVersion: v1\nclusters: [::: half")
+	case len(f.names) == 0:
+		writeFile(m.t, m.dir, slot+".yaml", "")
 	default:
-		var b strings.Builder
-		b.WriteString("apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user: {token: tok}\n")
-		if len(f.names) > 0 {
-			b.WriteString("clusters:\n")
-			for _, n := range f.names {
-				fmt.Fprintf(&b, "- name: %s\n  cluster: {server: %q}\n", n, m.server(f.origin, n))
-			}
-			b.WriteString("contexts:\n")
-			for _, n := range f.names {
-				fmt.Fprintf(&b, "- name: %s\n  context: {cluster: %s, user: u}\n", n, n)
-			}
-		}
-		testza.AssertNoError(m.t, os.WriteFile(p, []byte(b.String()), 0o600))
+		writeFile(m.t, m.dir, slot+".yaml", multiContextKubeconfig(fmt.Sprintf("https://o%d.invalid:6443", f.origin), f.names...))
 	}
 }
 
-func (m *model) setKubeconfigEnv() {
-	var paths []string
-	for _, s := range m.env {
-		paths = append(paths, m.path(s))
-	}
-	m.t.Setenv("KUBECONFIG", strings.Join(paths, string(os.PathListSeparator)))
-}
-
-func (m *model) listedPaths() []string {
-	out := make([]string, len(m.listed))
-	for i, s := range m.listed {
-		out[i] = m.path(s)
+func (m *model) paths() []string {
+	var out []string
+	for _, s := range m.list {
+		out = append(out, m.path(s))
 	}
 	return out
 }
-
-// order is the load order: $KUBECONFIG's entries, then the added paths.
-func (m *model) order() []string { return slices.Concat(m.env, m.listed) }
 
 func (m *model) loaded(slot string) bool {
-	if slot == "anchor" {
-		return true
-	}
 	f := m.files[slot]
-	return f.present && !f.broken
+	return f.exists && !f.broken
 }
 
-func (m *model) names(slot string) []string {
-	if slot == "anchor" || !m.loaded(slot) {
-		return nil
-	}
-	return m.files[slot].names
-}
-
-// firstDefiner is the slot whose context a name means: the first in load
-// order that loads and defines it.
-func (m *model) firstDefiner(n string) string {
-	for _, s := range m.order() {
-		if slices.Contains(m.names(s), n) {
-			return s
-		}
-	}
-	return ""
-}
-
-func (m *model) definers(n string) int {
-	c := 0
-	for _, s := range m.order() {
-		if slices.Contains(m.names(s), n) {
-			c++
-		}
-	}
-	return c
-}
-
-// failed is the model's own rule: a listed file that is missing or broken,
-// or empty while contexts of it are remembered or right after the previous
-// load of this process found it missing or broken.
-func (m *model) failed() map[string]bool {
-	out := map[string]bool{}
-	for _, s := range m.order() {
-		if s == "anchor" {
-			continue
-		}
-		f := m.files[s]
-		switch {
-		case !f.present || f.broken:
-			out[s] = true
-		case f.empty:
-			if m.wasFailed[s] || slices.ContainsFunc(m.known, func(k mKnown) bool { return k.slot == s && !k.retired }) {
-				out[s] = true
+// firstDefiner is the first listed file in load order that loads and
+// defines n; definers counts them.
+func (m *model) firstDefiner(n string) (string, int) {
+	first, count := "", 0
+	for _, s := range m.list {
+		if m.loaded(s) && slices.Contains(m.files[s].names, n) {
+			if first == "" {
+				first = s
 			}
+			count++
 		}
 	}
-	return out
+	return first, count
 }
 
-func (m *model) blockers(n string) []string {
-	failed := m.curFailed
-	fd := m.firstDefiner(n)
-	var out []string
-	for _, s := range m.order() {
-		if s == fd {
+// blocked: a listed file that did not load comes before n's first file
+// (any file, when none defines n). definite counts missing and broken
+// files; possible also empty ones, which block while the id memory
+// remembers what they held.
+func (m *model) blocked(n string) (definite, possible bool) {
+	first, _ := m.firstDefiner(n)
+	for _, s := range m.list {
+		if s == first {
 			break
 		}
-		if failed[s] {
-			out = append(out, s)
+		f := m.files[s]
+		if !f.exists || f.broken {
+			definite = true
+		}
+		if f.exists && !f.broken && len(f.names) == 0 {
+			possible = true
 		}
 	}
-	return out
+	return definite, definite || possible
 }
 
-func (m *model) derive(slot, name string, n int) string {
-	sum := sha256.Sum256([]byte(filepath.Join(m.canon, slot+".yaml") + "\x00" + name))
-	return "k" + hex.EncodeToString(sum[:])[:n]
+type expect struct {
+	stay    bool
+	merge   string
+	unhold  bool
+	discard bool
 }
 
-func (m *model) hasState(id string) bool { return len(m.byKey[id]) > 0 || m.startup == id }
-
-// cfgOwn and sessOwn: state of the context's own under its id, in
-// config.json and in session.json (AppService.ownState).
-func (m *model) cfgOwn(id string) bool {
-	for _, f := range modelFields {
-		if _, ok := m.byKey[id][f]; ok && configField(f) {
-			return true
-		}
+// settleExpect is what the end of a load may do to n's parked state.
+func (m *model) settleExpect(n string) expect {
+	first, defs := m.firstDefiner(n)
+	def, pos := m.blocked(n)
+	id := ""
+	if first != "" {
+		id = m.ids[first+"/"+n]
 	}
-	return m.startup == id
+	if m.held[n] {
+		// Only ever into the context recorded when the name was parked,
+		// once it is loaded and nothing is in doubt; else it waits.
+		p := m.parked[n]
+		m.resolveDoubt(n, p)
+		if t := p.target; t != "" && !p.contested && len(p.doubt) == 0 && slices.Contains(m.loadedIDs(), t) {
+			return expect{merge: t}
+		}
+		return expect{stay: true}
+	}
+	switch {
+	case !pos && defs == 1:
+		return expect{merge: id}
+	case def || defs != 1:
+		return expect{stay: true}
+	}
+	return expect{stay: true, merge: id}
 }
 
-func (m *model) sessOwn(id string) bool {
-	_, ok := m.byKey[id]["ns"]
-	return ok
-}
-
-// assign is the model of the id memory at a load (assignContextIDs): what
-// keeps its id, what re-homes, what is derived, lengthened, kept, retired
-// or forgotten.
-func (m *model) assign() {
-	type ctx struct{ slot, name, server string }
-	var in []ctx
-	for _, s := range m.order() {
-		if s == "anchor" {
-			continue
-		}
-		for _, n := range slices.Sorted(slices.Values(m.names(s))) {
-			in = append(in, ctx{s, n, m.server(m.files[s].origin, n)})
-		}
-	}
-	loaded, broken := map[string]bool{}, map[string]bool{}
-	for _, s := range m.order() {
-		if s == "anchor" {
-			continue
-		}
-		if m.loaded(s) {
-			loaded[s] = true
-		} else if m.files[s].present {
-			broken[s] = true
-		}
-	}
-	remembered := map[[2]string]string{}
-	for _, k := range m.known {
-		if _, dup := remembered[[2]string{k.slot, k.name}]; !dup {
-			remembered[[2]string{k.slot, k.name}] = k.id
-		}
-	}
-	ids := make([]string, len(in))
-	taken, claimed := map[string]bool{}, map[[2]string]bool{}
-	for i, c := range in {
-		if id, ok := remembered[[2]string{c.slot, c.name}]; ok && !taken[id] {
-			ids[i], taken[id], claimed[[2]string{c.slot, c.name}] = id, true, true
-		}
-	}
-	held := maps.Clone(broken)
-	live, anyClaimed := map[string]bool{}, map[string]bool{}
-	for _, k := range m.known {
-		if loaded[k.slot] {
-			live[k.slot] = live[k.slot] || !k.retired
-			anyClaimed[k.slot] = anyClaimed[k.slot] || claimed[[2]string{k.slot, k.name}]
-		}
-	}
-	for s := range live {
-		if live[s] && !anyClaimed[s] {
-			held[s] = true
-		}
-	}
-	var orphans, kept []mKnown
-	for _, k := range m.known {
+// resolveDoubt drops from p's doubt each slot that is listed and loaded
+// now; one that defines n makes the state contested. A slot just written
+// empty may count as not loaded yet (the id memory decides): then the
+// product's record says.
+func (m *model) resolveDoubt(n string, p *mParked) {
+	var doubt []string
+	for _, slot := range p.doubt {
+		f := m.files[slot]
 		switch {
-		case claimed[[2]string{k.slot, k.name}] || taken[k.id]:
-		case held[k.slot]:
-			if loaded[k.slot] {
-				k.emptied = true
+		case !slices.Contains(m.list, slot), !f.exists, f.broken:
+			doubt = append(doubt, slot)
+		case len(f.names) == 0:
+			rec, _ := m.app.config.Held(n)
+			if slices.ContainsFunc(rec.Doubt, func(path string) bool { return filepath.Base(path) == slot+".yaml" }) {
+				doubt = append(doubt, slot)
 			}
-			kept, taken[k.id] = append(kept, k), true
-		case k.retired || k.emptied || loaded[k.slot]:
-			if m.hasState(k.id) {
-				k.retired = true
-				kept, taken[k.id] = append(kept, k), true
-			}
+			modelSeen["doubt: an empty file"]++
+		case slices.Contains(f.names, n):
+			p.contested = true
+			modelSeen["contested"]++
 		default:
-			orphans, taken[k.id] = append(orphans, k), true
+			modelSeen["doubt resolved"]++
 		}
 	}
-	cands, matched := make([][]int, len(orphans)), map[int]int{}
-	for o, k := range orphans {
-		for i, c := range in {
-			if ids[i] == "" && c.name == k.name && c.server == k.server {
-				cands[o] = append(cands[o], i)
-				matched[i]++
-			}
-		}
-	}
-	var unclaimed []mKnown
-	for o, k := range orphans {
-		if len(cands[o]) == 1 && matched[cands[o][0]] == 1 {
-			ids[cands[o][0]] = k.id
-			modelSeen["re-homed"]++
-			continue
-		}
-		if !m.hasState(k.id) && k.id == m.derive(k.slot, k.name, 10) {
-			delete(taken, k.id)
-			continue
-		}
-		unclaimed = append(unclaimed, k)
-	}
-	for i, c := range in {
-		if ids[i] != "" {
-			continue
-		}
-		id := m.derive(c.slot, c.name, 10)
-		for n := 16; taken[id] && n <= 70; n += 6 {
-			id = m.derive(c.slot, c.name, min(n, 64))
-		}
-		ids[i], taken[id] = id, true
-	}
-	m.known = nil
-	m.ids = map[[2]string]string{}
-	for i, c := range in {
-		m.known = append(m.known, mKnown{id: ids[i], slot: c.slot, name: c.name, server: c.server})
-		m.ids[[2]string{c.slot, c.name}] = ids[i]
-	}
-	m.known = append(m.known, kept...)
-	m.known = append(m.known, unclaimed...)
+	p.doubt = doubt
 }
 
-// load is the model of one kubeconfig load in step with the real one: ids,
-// then the failed sources (whose empty-file rule needs this load's memory
-// and the previous load's failures).
-func (m *model) load() {
-	m.assign()
-	failed := m.failed()
-	m.curFailed = failed
-	real := map[string]bool{}
-	for _, fs := range m.app.clusterMgr.Blockers("no-such-context") {
-		real[strings.TrimSuffix(filepath.Base(fs.Path), ".yaml")] = true
-	}
-	if fmt.Sprint(slices.Sorted(maps.Keys(real))) != fmt.Sprint(slices.Sorted(maps.Keys(failed))) {
-		m.t.Fatalf("%s\nfailed sources: real %v model %v", m.trace(), slices.Sorted(maps.Keys(real)), slices.Sorted(maps.Keys(failed)))
-	}
-	m.wasFailed = map[string]bool{}
-	for _, s := range m.order() {
-		if s != "anchor" && (!m.files[s].present || m.files[s].broken) {
-			m.wasFailed[s] = true
-		}
-	}
-	m.checkIDs()
-}
-
-func (m *model) id(slot, name string) string {
-	id, ok := m.ids[[2]string{slot, name}]
-	if !ok {
-		m.t.Fatalf("%s: %s/%s is not loaded", m.trace(), slot, name)
-	}
-	return id
-}
-
-func (m *model) checkIDs() {
-	seen := map[string]bool{}
-	got := map[[2]string]string{}
-	for _, kc := range m.app.clusterMgr.ListContexts() {
-		slot := strings.TrimSuffix(filepath.Base(kc.SourcePath), ".yaml")
-		if slot == "anchor" {
-			continue
-		}
-		if seen[string(kc.ID)] {
-			m.t.Fatalf("%s: two contexts have id %s", m.trace(), kc.ID)
-		}
-		seen[string(kc.ID)] = true
-		got[[2]string{slot, kc.Name}] = string(kc.ID)
-	}
-	if fmt.Sprint(got) != fmt.Sprint(m.ids) {
-		m.t.Fatalf("%s\nids: real %v model %v", m.trace(), got, m.ids)
-	}
-}
-
-func (m *model) trace() string { return strings.Join(m.log, " | ") }
-
-// isStateKey is what the services take for a context id: a loaded or
-// remembered context's, or any key of an id's form.
-func (m *model) isStateKey(k string) bool {
-	return cluster.LooksLikeID(k) || slices.ContainsFunc(m.known, func(e mKnown) bool { return e.id == k })
-}
-
-// start is a start of the real services over the files, in step with the
-// model: the first load, then the migration of files from before ids
-// (when stored is not nil), then what follows every load.
-func (m *model) start(stored map[string]mEntry) {
-	m.wasFailed = map[string]bool{}
-	app, svc := startApp(m.t)
-	m.app, m.svc = app, svc
+func (m *model) start() {
+	m.app, m.svc = startApp(m.t)
+	m.cs = NewConfigService(m.app.ctx, m.app.config)
+	m.cs.SetAppService(m.app)
+	m.ms = &MetricsService{appService: m.app, ctx: m.app.ctx}
+	m.pf = portforward.NewManager(m.app.clusterMgr, m.app.config, func(string, any) {}, m.app.ctx)
+	m.app.clusterMgr.OnConnect(m.pf.ConnectContext)
+	m.app.clusterMgr.OnDisconnect(m.pf.DisconnectContext)
 	m.connected = map[string]bool{}
-	app.emit = func(name string, data any) {
-		if d, ok := data.(map[string]string); ok && name == "app:notice" {
-			m.notices = append(m.notices, d["context"])
-		}
+	m.observe()
+}
+
+func (m *model) stop() {
+	if err := m.app.session.Close(); err != nil {
+		m.fail("closing the session: %v", err)
 	}
-	m.cfg = NewConfigService(app.ctx, app.config)
-	m.cfg.SetAppService(app)
-	m.met = &MetricsService{appService: app, ctx: app.ctx}
-	m.pf = portforward.NewManager(app.clusterMgr, app.config, func(string, any) {}, app.ctx)
-	m.load()
-	if stored != nil {
-		m.migrate(stored)
-	}
-	m.settle()
+	_ = m.app.clusterMgr.DisconnectAll()
 }
 
 func (m *model) reload() {
-	m.app.clusterMgr.ReloadKubeconfigs(m.listedPaths())
-	m.load()
-	m.settle()
+	m.app.clusterMgr.ReloadKubeconfigs(m.paths())
+	m.observe()
 }
 
-// migrate is the reference migration of files from before ids.
-func (m *model) migrate(stored map[string]mEntry) {
-	loadedID := map[string]bool{}
-	for _, id := range m.ids {
-		loadedID[id] = true
-	}
-	m.byKey = map[string]mEntry{}
-	for _, field := range modelFields {
-		for k, e := range stored {
-			if v, ok := e[field]; ok && loadedID[k] {
-				set(m.byKey, k, field, v)
+// observe reads the ids of the loaded contexts.
+func (m *model) observe() {
+	m.ids = map[string]string{}
+	for _, kc := range m.app.clusterMgr.ListContexts() {
+		slot := strings.TrimSuffix(filepath.Base(kc.SourcePath), ".yaml")
+		m.ids[slot+"/"+kc.Name] = string(kc.ID)
+		m.name[string(kc.ID)] = kc.Name
+		m.slotOf[string(kc.ID)] = slot
+		m.seenEpoch[string(kc.ID)] = m.memEpoch
+		if slices.Contains(modelNames, kc.Name) {
+			if m.everDefined[kc.Name] == nil {
+				m.everDefined[kc.Name] = map[string]bool{}
 			}
+			m.everDefined[kc.Name][slot] = true
 		}
-		for _, k := range slices.Sorted(maps.Keys(stored)) {
-			v, ok := stored[k][field]
-			if !ok || loadedID[k] {
-				continue
-			}
-			fd := m.firstDefiner(k)
-			switch {
-			case fd == "" && cluster.LooksLikeID(k):
-				// An id no context has now (an older build dropped the
-				// memory): it stays (review D1).
-				set(m.byKey, k, field, v)
-			case fd == "":
-				set(m.legacy, k, field, v)
-				m.mark(k, field, diffLegacy)
-			case len(m.blockers(k)) > 0:
-				m.held[k] = true
-				set(m.byKey, k, field, v)
-			default:
-				id := m.id(fd, k)
-				if _, taken := m.byKey[id][field]; taken {
-					set(m.legacy, k, field, v)
-					m.mark(k, field, diffDowngrade)
-					continue
+	}
+}
+
+// loadedIDs lists the loaded contexts' ids by slot and name, so that a
+// seed picks the same contexts whatever the ids are.
+func (m *model) loadedIDs() []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m.ids)) {
+		if !strings.HasPrefix(k, "u/") && !slices.Contains(out, m.ids[k]) {
+			out = append(out, m.ids[k])
+		}
+	}
+	return out
+}
+
+func (m *model) ownOf(id string) *mOwn {
+	if m.own[id] == nil {
+		m.own[id] = &mOwn{fwd: map[string]bool{}}
+	}
+	return m.own[id]
+}
+
+func resolve(ro *bool, global bool) bool {
+	if ro != nil {
+		return *ro
+	}
+	return global
+}
+
+// initial writes the files and the state of a build from before ids and
+// starts: the migration.
+func (m *model) initial() {
+	m.files = map[string]*mFile{}
+	for _, s := range modelSlots {
+		f := &mFile{}
+		if m.rnd.IntN(4) > 0 {
+			f.exists = true
+			m.origin++
+			f.origin = m.origin
+			for _, n := range modelNames {
+				if m.rnd.IntN(2) == 0 {
+					f.names = append(f.names, n)
 				}
-				set(m.byKey, id, field, v)
+			}
+			if len(f.names) == 0 || m.rnd.IntN(6) == 0 {
+				f.broken = true
 			}
 		}
+		m.files[s] = f
+		m.writeSlot(s)
 	}
-	if s := m.startup; s != "" && !loadedID[s] {
-		switch fd := m.firstDefiner(s); {
-		case fd == "" && cluster.LooksLikeID(s):
-		case fd == "":
-			m.legacyS[s] = true
-			m.startup = ""
-			m.divStartup = diffLegacy
-		case len(m.blockers(s)) > 0:
-			m.held[s] = true
-		default:
-			m.startup = m.id(fd, s)
+	m.list = slices.Clone(modelSlots[:2+m.rnd.IntN(3)])
+	m.rnd.Shuffle(len(m.list), func(i, j int) { m.list[i], m.list[j] = m.list[j], m.list[i] })
+	for _, s := range modelSlots {
+		if !slices.Contains(m.list, s) {
+			m.files[s] = &mFile{}
+			m.writeSlot(s)
 		}
-	}
-	if len(m.held) > 0 {
-		modelSeen["held at a migration"]++
-	}
-}
-
-// settle is the reference of what follows every load: state under a key
-// that is no id and no held name is held; held names nothing blocks move to
-// their context, file by file where it has no state of its own there (else
-// legacy state, read-only carried over), or become legacy state; held names
-// are placed; legacy state attaches to the one unblocked context of its
-// name, forwards disabled.
-func (m *model) settle() {
-	for _, k := range slices.Sorted(maps.Keys(m.byKey)) {
-		if !m.held[k] && !m.isStateKey(k) {
-			m.held[k] = true
-			modelSeen["stray state held"]++
-		}
-	}
-	cfgOwn, sessOwn := map[string]bool{}, map[string]bool{}
-	for _, id := range m.ids {
-		cfgOwn[id], sessOwn[id] = m.cfgOwn(id), m.sessOwn(id)
-	}
-	for _, n := range slices.Sorted(maps.Keys(m.held)) {
-		if len(m.blockers(n)) > 0 {
-			continue
-		}
-		delete(m.held, n)
-		e := m.byKey[n]
-		delete(m.byKey, n)
-		modelSeen["hold ended"]++
-		fd := m.firstDefiner(n)
-		if fd == "" {
-			for f, v := range e {
-				set(m.legacy, n, f, v)
-				m.mark(n, f, diffLegacy)
-			}
-			if m.startup == n {
-				m.legacyS[n] = true
-				m.startup = ""
-				m.divStartup = diffLegacy
-			}
-			continue
-		}
-		// Each file on its own: a context with state of its own in a file
-		// keeps it, the held entry's part goes to legacy state (read-only
-		// carries over first); else the held entry moves in.
-		id := m.id(fd, n)
-		m.released[n] = true
-		delete(m.ctxSeen, id)
-		// The oracle followed the context's own state while the held
-		// entry was in effect for no context: it takes over what the
-		// release leaves there.
-		m.ownKept[n] = m.placed[n] != id
-		kept := false
-		for f, v := range e {
-			own := sessOwn[id]
-			if configField(f) {
-				own = cfgOwn[id]
-			}
-			if !own {
-				set(m.byKey, id, f, v)
-				continue
-			}
-			kept = true
-			if f == "ro" && v == true && m.byKey[id]["ro"] != true {
-				set(m.byKey, id, "ro", true)
-				modelSeen["read-only carried at a release"]++
-			}
-			set(m.legacy, n, f, v)
-		}
-		if m.startup == n {
-			if cfgOwn[id] {
-				m.legacyS[n] = true
-				m.startup = ""
-				kept = true
-				m.divStartup = diffOwn
-			} else {
-				m.startup = id
-			}
-		}
-		if kept {
-			m.ownKept[n] = true
-			modelSeen["own state kept at a release"]++
-		}
-	}
-	m.place()
-	for _, n := range slices.Sorted(maps.Keys(m.legacy)) {
-		fd := m.firstDefiner(n)
-		if fd == "" || m.definers(n) != 1 || len(m.blockers(n)) > 0 {
-			continue
-		}
-		id := m.id(fd, n)
-		for _, f := range modelFields {
-			v, ok := m.legacy[n][f]
-			if !ok {
-				continue
-			}
-			if _, taken := m.byKey[id][f]; taken {
-				continue
-			}
-			if f == "fwd" {
-				v = false
-			}
-			set(m.byKey, id, f, v)
-			del(m.legacy, n, f)
-			delete(m.ctxSeen, id)
-			modelSeen["legacy state attached"]++
-			// The name's one context shows what attached (a forward
-			// disabled): asserted from here on, instead of the old build's.
-			if !m.held[n] {
-				set(m.old, n, f, v)
-				m.unmark(n, f)
-				set(m.attached, n, f, v)
-			}
-		}
-	}
-	for _, n := range slices.Sorted(maps.Keys(m.legacyS)) {
-		if fd := m.firstDefiner(n); fd != "" && m.definers(n) == 1 && len(m.blockers(n)) == 0 {
-			delete(m.legacyS, n)
-		}
-	}
-}
-
-// stateKey is where state for the loaded context (slot, name) is: the held
-// name while its state is in effect for that context (place), else its id.
-func (m *model) stateKey(slot, n string) string {
-	if id := m.id(slot, n); m.held[n] && m.placed[n] == id {
-		return n
-	}
-	return m.id(slot, n)
-}
-
-// place is the reference of AppService.placeHeld: a held name's state is in
-// effect for the first context of the name, unless that context has
-// settings of its own in config.json (review R1).
-func (m *model) place() {
-	m.placed = map[string]string{}
-	for n := range m.held {
-		if fd := m.firstDefiner(n); fd != "" {
-			if id := m.id(fd, n); !m.cfgOwn(id) {
-				m.placed[n] = id
-			} else {
-				modelSeen["held state shadowed by own state"]++
-			}
-		}
-	}
-}
-
-// mark records a deliberate difference; the first reason stays.
-func (m *model) mark(n, field, why string) {
-	if m.div[n] == nil {
-		m.div[n] = map[string]string{}
-	}
-	if _, ok := m.div[n][field]; !ok {
-		m.div[n][field] = why
-	}
-}
-
-func (m *model) unmark(n, field string) { delete(m.div[n], field) }
-
-// clientKey is the id of name n's visible context, the first listed context
-// of that name (the one a name-keyed client meant), and the key the
-// frontend reads that context's state under in GetConfig and GetSession
-// (stateKey in frontend/src/lib/stores/cluster.svelte.ts): the name while
-// heldContextNames lists it, else the id.
-func (m *model) clientKey(snap *config.Snapshot, n string) (id, key string) {
-	for _, kc := range m.svc.ListContexts() {
-		if kc.Name != n {
-			continue
-		}
-		if slices.Contains(snap.HeldContextNames, n) {
-			return string(kc.ID), n
-		}
-		return string(kc.ID), string(kc.ID)
-	}
-	return "", ""
-}
-
-// clientName is the name the frontend shows for a stored context key: the
-// name of the listed context with that id, else the key as it is (a held
-// name, free text).
-func (m *model) clientName(key string) string {
-	for _, kc := range m.svc.ListContexts() {
-		if string(kc.ID) == key {
-			return kc.Name
-		}
-	}
-	return key
-}
-
-// observe is what the frontend, picking name n's visible context from the
-// list (the first of that name, the one a name-keyed client meant), and the
-// backend's guards see for that context. The frontend reads the snapshots
-// by clientKey and addresses the context by its id.
-func (m *model) observe(n string) (view, effective mEntry) {
-	view, effective = mEntry{}, mEntry{}
-	snap, err := m.cfg.GetConfig()
-	testza.AssertNoError(m.t, err)
-	id, key := m.clientKey(snap, n)
-	if p := snap.Clusters[key]; p != nil && p.ReadOnly != nil {
-		view["ro"] = *p.ReadOnly
-	}
-	if mc := snap.Metrics[key]; mc != nil && mc.PrometheusURL != "" {
-		view["prom"] = mc.PrometheusURL
-	}
-	if f := snap.PortForwards[key]; len(f) > 0 {
-		view["fwd"] = f[0].Enabled
-	}
-	sess, err := m.app.GetSession()
-	testza.AssertNoError(m.t, err)
-	if ns, ok := sess.ActiveNamespaces[key]; ok {
-		view["ns"] = ns
-	}
-	resolved := m.cfg.GetResolvedPrefs(id)
-	if resolved.ReadOnly {
-		effective["ro"] = true
-	} else if _, ok := view["ro"]; ok {
-		effective["ro"] = false
-	}
-	if resolved.Metrics != nil && resolved.Metrics.PrometheusURL != "" {
-		effective["prom"] = resolved.Metrics.PrometheusURL
-	}
-	if saved := m.pf.ListSavedForwards(id); len(saved) > 0 {
-		effective["fwd"] = saved[0].Enabled
-	}
-	if ns := m.svc.GetActiveNamespace(id); ns != "" {
-		effective["ns"] = ns
-	}
-	return view, effective
-}
-
-// check compares the real services with the design's reference and, through
-// what the frontend observes, with the old build.
-func (m *model) check() {
-	m.t.Helper()
-	if os.Getenv("MODEL_DEBUG") != "" {
-		m.t.Logf("after %q: byKey %v held %v placed %v legacy %v old %v", m.log[len(m.log)-1], m.byKey, m.held, m.placed, m.legacy, m.old)
 	}
 
-	prevSeen := m.ctxSeen
-	m.ctxSeen = map[string]mEntry{}
-	for k, e := range prevSeen {
-		m.ctxSeen[k] = e
+	cfg := map[string]any{"kubeconfigPaths": m.paths()}
+	clusters, metrics, forwards := map[string]any{}, map[string]any{}, map[string]any{}
+	sess := map[string]any{}
+	namespaces := map[string]any{}
+	var connected []string
+	var tabs []any
+	type v0 struct {
+		ro                *bool
+		dn, prom, fwd, ns string
+		tab               string
+		connected         bool
 	}
-	m.checkStored()
-
-	failed := m.curFailed
+	values := map[string]*v0{}
 	for _, n := range modelNames {
-		fd := m.firstDefiner(n)
-		prev, ok := m.visible[n]
-		prevKey := m.visibleKey[n]
-		curKey := ""
-		if fd != "" {
-			curKey = m.stateKey(fd, n)
-		}
-		// The held entry follows the name, as the old build's state did;
-		// any other change of the key the name's context reads is a
-		// context's own state showing (decision 1, R1).
-		changed := ok && (prev != fd || prevKey != curKey) && !(prevKey == n && curKey == n)
-		if changed && m.oldStartup == n {
-			m.divStartup = diffIdentity
-		}
-		prevID := m.visibleID[n]
-		m.visible[n], m.visibleID[n], m.visibleKey[n] = fd, "", curKey
-		if changed && prev != "" && prev != fd && !m.released[n] {
-			// The previous context keeps its own state.
-			if id, loaded := m.ids[[2]string{prev, n}]; loaded && id == prevID {
-				if before, seen := prevSeen[id]; seen && before.String() != m.ctxSeen[id].String() {
-					m.t.Fatalf("%s\n%s/%s, no longer what %s means, had %s and now shows %s", m.trace(), prev, n, n, before, m.ctxSeen[id])
-				}
-				modelSeen["previous context kept its state"]++
-			}
-		}
-		if fd == "" {
+		if m.rnd.IntN(4) == 0 {
 			continue
 		}
-		m.visibleID[n] = m.id(fd, n)
-		view, effective := m.observe(n)
-		if view.String() != effective.String() {
-			m.t.Fatalf("%s\n%s: the settings page shows %s, the backend acts on %s", m.trace(), n, view, effective)
+		v := &v0{}
+		values[n] = v
+		if m.rnd.IntN(3) > 0 {
+			v.ro = new(m.rnd.IntN(2) == 0)
 		}
-		if m.released[n] && m.ownKept[n] && !m.held[n] {
-			// The context kept state of its own at the end of the hold, or
-			// had not run under the held entry: it shows what the release
-			// left, as stored (checkStored), from here on.
-			m.old[n] = maps.Clone(effective)
-			delete(m.div, n)
+		v.dn = m.marker("dn")
+		entry := map[string]any{"displayName": v.dn}
+		if v.ro != nil {
+			entry["readOnly"] = *v.ro
 		}
-		if changed && !m.released[n] {
-			// The name's new context shows its own state, as it had it.
-			before, seen := prevSeen[curKey]
-			for _, f := range modelFields {
-				if _, marked := m.div[n][f]; marked {
-					continue
-				}
-				if _, attached := m.attached[n][f]; attached {
-					continue
-				}
-				if seen {
-					if fmt.Sprint(before[f]) != fmt.Sprint(effective[f]) {
-						m.t.Fatalf("%s\n%s.%s: %s/%s, which %s now means, had %v under %s and shows %v", m.trace(), n, f, fd, n, n, before[f], curKey, effective[f])
-					}
-					modelSeen["state followed its context"]++
-				} else {
-					modelSeen["a new context's own state"]++
-				}
-				if v, has := effective[f]; has {
-					set(m.old, n, f, v)
-				} else {
-					del(m.old, n, f)
-				}
+		clusters[n] = entry
+		if m.rnd.IntN(2) == 0 {
+			v.prom = "http://" + m.marker("p") + ".invalid"
+			metrics[n] = map[string]any{"prometheusUrl": v.prom}
+		}
+		if m.rnd.IntN(2) == 0 {
+			v.fwd = m.marker("pf")
+			forwards[n] = []any{map[string]any{"id": v.fwd, "namespace": "db", "resource": "svc", "targetKind": "Service", "targetName": "pg", "localPort": 5432, "remotePort": 5432, "enabled": true}}
+		}
+		if m.rnd.IntN(2) == 0 {
+			v.ns = m.marker("ns")
+			namespaces[n] = v.ns
+		}
+		if m.rnd.IntN(3) == 0 {
+			v.tab = m.marker("tab")
+			tabs = append(tabs, map[string]any{"clusterContext": n, "gvr": v.tab})
+		}
+		if m.rnd.IntN(2) == 0 {
+			v.connected = true
+			connected = append(connected, n)
+		}
+	}
+	startup := ""
+	if len(values) > 0 && m.rnd.IntN(2) == 0 {
+		startup = slices.Sorted(maps.Keys(values))[0]
+		cfg["startupBehavior"] = "specific"
+		cfg["startupCluster"] = startup
+	}
+	cfg["clusters"], cfg["metrics"], cfg["portForwards"] = clusters, metrics, forwards
+	sess["activeNamespaces"], sess["connectedClusters"], sess["openTabs"] = namespaces, connected, tabs
+	if len(connected) > 0 {
+		sess["lastActiveContext"] = connected[0]
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	sessJSON, _ := json.Marshal(sess)
+	writeStateFiles(m.t, string(cfgJSON), string(sessJSON))
+	m.logf("start files=%v list=%v state=%s", m.files, m.list, cfgJSON)
+
+	m.start()
+	// The migration: a name blocked by a file that did not load is held
+	// and parked; a name no file defines is parked; any other moves to its
+	// first context, all of it.
+	for _, n := range slices.Sorted(maps.Keys(values)) {
+		v := values[n]
+		first, _ := m.firstDefiner(n)
+		def, _ := m.blocked(n)
+		if first != "" && !def {
+			id := m.ids[first+"/"+n]
+			o := m.ownOf(id)
+			o.ro, o.dn, o.prom, o.ns = v.ro, v.dn, v.prom, v.ns
+			if v.fwd != "" {
+				o.fwd[v.fwd] = true
+				m.allowFwd[id+"/"+v.fwd] = true
 			}
-		}
-		for _, f := range modelFields {
-			if why, ok := m.div[n][f]; ok {
-				modelSeen["divergence: "+why]++
-				continue
+			if v.connected {
+				m.allowConn[id] = true
 			}
-			modelSeen["compared with the old build"]++
-			want, got := m.old[n][f], effective[f]
-			if fmt.Sprint(want) != fmt.Sprint(got) {
-				m.t.Fatalf("%s\n%s.%s: the old build shows %v, this one %v, and no deliberate difference applies", m.trace(), n, f, want, got)
+			if startup == n {
+				m.allowStartup[id] = true
+			}
+			continue
+		}
+		p := &mParked{ro: v.ro, roSet: true, dn: v.dn, prom: v.prom, ns: v.ns, connected: v.connected, startup: startup == n, superseded: map[string]bool{}, cfgParked: true}
+		if v.fwd != "" {
+			p.fwds = []string{v.fwd}
+		}
+		if v.tab != "" {
+			p.tabs = []string{v.tab}
+		}
+		p.sessParked = p.ns != "" || len(p.tabs) > 0 || p.connected
+		m.parked[n] = p
+		m.held[n] = first != ""
+		if m.held[n] {
+			p.target = m.ids[first+"/"+n]
+			for _, s := range m.list {
+				if s == first {
+					break
+				}
+				if f := m.files[s]; !f.exists || f.broken {
+					p.doubt = append(p.doubt, s)
+				}
 			}
 		}
 		if m.held[n] {
-			for _, s := range m.blockers(n) {
-				if !strings.Contains(noteFor(m.svc, m.path(s)), n) {
-					m.t.Fatalf("%s\nthe issues report does not say that %s holds %s back", m.trace(), s, n)
-				}
-			}
+			modelSeen["held at the migration"]++
 		}
 	}
-	for s := range failed {
-		blocks := false
-		for n := range m.held {
-			blocks = blocks || slices.Contains(m.blockers(n), s)
-		}
-		for _, n := range slices.Concat(slices.Collect(maps.Keys(m.legacy)), slices.Collect(maps.Keys(m.legacyS))) {
-			blocks = blocks || (m.definers(n) == 1 && slices.Contains(m.blockers(n), s))
-		}
-		if note := noteFor(m.svc, m.path(s)); blocks != strings.Contains(note, "To end this") {
-			m.t.Fatalf("%s\nissue note for %s: %q, holds something back: %v", m.trace(), s, note, blocks)
-		}
-	}
-
-	clear(m.released)
-	clear(m.ownKept)
-	clear(m.attached)
-	snap, err := m.cfg.GetConfig()
-	testza.AssertNoError(m.t, err)
-	if m.divStartup == "" {
-		if want, got := m.oldStartup, m.clientName(snap.StartupCluster); got != want {
-			m.t.Fatalf("%s\nstartup cluster: the old build shows %q, this one %q", m.trace(), want, got)
-		}
-	}
+	m.settled("start", nil, true)
 }
 
-// checkStored compares the stored state exactly with the design's
-// reference: no key outside ids, held names and legacy state.
-func (m *model) checkStored() {
-	m.t.Helper()
-	real, realLegacy, realLegacyS := map[string]mEntry{}, map[string]mEntry{}, map[string]bool{}
-	var startup string
-	var held []string
+// where finds every location of every value the model put in a file:
+// "parked:<name>" or "id:<id>" (tabs: "tab:<id>").
+func (m *model) where() map[string][]string {
+	out := map[string][]string{}
+	add := func(v, loc string) {
+		if v != "" {
+			out[v] = append(out[v], loc)
+		}
+	}
 	m.app.config.Read(func(c *config.Config) {
 		for k, p := range c.Clusters {
-			if p != nil && p.ReadOnly != nil {
-				set(real, k, "ro", *p.ReadOnly)
+			if p != nil && p.DisplayName != nil {
+				add(*p.DisplayName, "id:"+k)
 			}
 		}
 		for k, mc := range c.Metrics {
-			if mc != nil && mc.PrometheusURL != "" {
-				set(real, k, "prom", mc.PrometheusURL)
+			if mc != nil {
+				add(mc.PrometheusURL, "id:"+k)
 			}
 		}
-		for k, f := range c.PortForwards {
-			if len(f) > 0 {
-				set(real, k, "fwd", f[0].Enabled)
+		for k, fs := range c.PortForwards {
+			for _, f := range fs {
+				add(f.ID, "id:"+k)
 			}
 		}
 		for n, l := range c.LegacyContexts {
-			if l == nil {
-				continue
-			}
-			if len(l.Cluster) > 0 {
-				var p config.ClusterPrefs
-				testza.AssertNoError(m.t, json.Unmarshal(l.Cluster, &p))
-				if p.ReadOnly != nil {
-					set(realLegacy, n, "ro", *p.ReadOnly)
-				}
-			}
-			if len(l.Metrics) > 0 {
-				var mc config.MetricsConfig
-				testza.AssertNoError(m.t, json.Unmarshal(l.Metrics, &mc))
-				set(realLegacy, n, "prom", mc.PrometheusURL)
-			}
-			if len(l.PortForwards) > 0 {
-				var f []config.SavedPortForward
-				testza.AssertNoError(m.t, json.Unmarshal(l.PortForwards, &f))
-				set(realLegacy, n, "fwd", f[0].Enabled)
-			}
-			if l.StartupCluster {
-				realLegacyS[n] = true
+			var cl struct{ DisplayName string }
+			_ = json.Unmarshal(l.Cluster, &cl)
+			add(cl.DisplayName, "parked:"+n)
+			var mc config.MetricsConfig
+			_ = json.Unmarshal(l.Metrics, &mc)
+			add(mc.PrometheusURL, "parked:"+n)
+			var fs []config.SavedPortForward
+			_ = json.Unmarshal(l.PortForwards, &fs)
+			for _, f := range fs {
+				add(f.ID, "parked:"+n)
 			}
 		}
-		startup = c.StartupCluster
-		held = slices.Sorted(slices.Values(c.HeldContextNames))
 	})
 	m.app.session.Read(func(s *session.Session) {
 		for k, ns := range s.ActiveNamespaces {
-			set(real, k, "ns", ns)
+			add(ns, "id:"+k)
+		}
+		for _, tab := range slices.Concat(s.OpenTabs, s.PendingTabs) {
+			add(tab.GVR, "tab:"+tab.ClusterContext)
 		}
 		for n, l := range s.LegacyContexts {
-			if l != nil && len(l.ActiveNamespace) > 0 {
-				var ns string
-				testza.AssertNoError(m.t, json.Unmarshal(l.ActiveNamespace, &ns))
-				set(realLegacy, n, "ns", ns)
+			var ns string
+			_ = json.Unmarshal(l.ActiveNamespace, &ns)
+			add(ns, "parked:"+n)
+			for _, raw := range l.OpenTabs {
+				var tab session.TabState
+				_ = json.Unmarshal(raw, &tab)
+				add(tab.GVR, "parked:"+n)
 			}
 		}
 	})
-	show := func(e map[string]mEntry) string {
-		var parts []string
-		for _, k := range slices.Sorted(maps.Keys(e)) {
-			parts = append(parts, k+"="+e[k].String())
-		}
-		return strings.Join(parts, " ")
-	}
-	for k := range real {
-		if !m.isStateKey(k) && !slices.Contains(held, k) {
-			m.t.Fatalf("%s\nstate stored under %q, neither a context id nor a held name", m.trace(), k)
-		}
-	}
-	if show(real) != show(m.byKey) {
-		m.t.Fatalf("%s\nstored state:\n  real  %s\n  model %s", m.trace(), show(real), show(m.byKey))
-	}
-	if show(realLegacy) != show(m.legacy) {
-		m.t.Fatalf("%s\nlegacy state:\n  real  %s\n  model %s", m.trace(), show(realLegacy), show(m.legacy))
-	}
-	if fmt.Sprint(slices.Sorted(maps.Keys(realLegacyS))) != fmt.Sprint(slices.Sorted(maps.Keys(m.legacyS))) {
-		m.t.Fatalf("%s\nlegacy startup: real %v model %v", m.trace(), realLegacyS, m.legacyS)
-	}
-	if fmt.Sprint(held) != fmt.Sprint(slices.Sorted(maps.Keys(m.held))) {
-		m.t.Fatalf("%s\nheld: real %v model %v", m.trace(), held, slices.Sorted(maps.Keys(m.held)))
-	}
-	if startup != m.startup {
-		m.t.Fatalf("%s\nstartup cluster: real %q model %q", m.trace(), startup, m.startup)
-	}
-	m.lastEff, m.lastOwn = map[string]mEntry{}, map[string]bool{}
-	for k, e := range m.ids {
-		key := m.stateKey(k[0], k[1])
-		got := mEntry{}
-		resolved := m.app.config.ResolveForCluster(m.app.stateKey(e))
-		if resolved.ReadOnly {
-			got["ro"] = true
-		} else if _, ok := m.byKey[key]["ro"]; ok {
-			got["ro"] = false
-		}
-		if resolved.Metrics != nil && resolved.Metrics.PrometheusURL != "" {
-			got["prom"] = resolved.Metrics.PrometheusURL
-		}
-		if saved := m.pf.ListSavedForwards(e); len(saved) > 0 {
-			got["fwd"] = saved[0].Enabled
-		}
-		if ns := m.svc.GetActiveNamespace(e); ns != "" {
-			got["ns"] = ns
-		}
-		if got.String() != mEntry(m.byKey[key]).String() {
-			m.t.Fatalf("%s\n%s/%s by id: the backend acts on %s, stored %s", m.trace(), k[0], k[1], got, m.byKey[key])
-		}
-		m.lastEff[e], m.lastOwn[e] = got, m.cfgOwn(e)
-		// A context's own state, by its id; while a held name's state is in
-		// effect for it, it shows the held entry, observed under the name.
-		if key == e {
-			m.ctxSeen[e] = got
-		} else {
-			delete(m.ctxSeen, e)
-			m.ctxSeen[key] = got
-		}
-	}
+	return out
 }
 
-func (m *model) randFile() mFile {
-	switch r := m.rng.IntN(10); {
-	case r < 2:
-		return mFile{}
-	case r == 2:
-		return mFile{present: true, empty: true}
-	case r == 3:
-		return mFile{present: true, broken: true}
-	default:
-		var names []string
-		for _, n := range modelNames {
-			if m.rng.IntN(2) == 0 {
-				names = append(names, n)
-			}
+// settled checks a step and moves the model on. ex says what the step may
+// do to a parked name; for the others, a load (load) may do what the end
+// of a load may, and any other step nothing.
+func (m *model) settled(step string, ex map[string]expect, load bool) {
+	m.t.Helper()
+	m.logf("%s", step)
+	loc := m.where()
+	var cfgParked, sessParked map[string]bool
+	var heldList []string
+	m.app.config.Read(func(c *config.Config) {
+		cfgParked = map[string]bool{}
+		for n := range c.LegacyContexts {
+			cfgParked[n] = true
 		}
-		m.origin++
-		return mFile{present: true, names: names, origin: m.origin}
-	}
-}
-
-func (m *model) randValue(field string) any {
-	switch field {
-	case "ns":
-		return fmt.Sprint("ns-", m.rng.IntN(4))
-	case "prom":
-		return fmt.Sprintf("http://p%d.invalid", m.rng.IntN(4))
-	}
-	return m.rng.IntN(2) == 0
-}
-
-// write performs a per-cluster write through the real services.
-func (m *model) write(ref, field string, v any) {
-	var err error
-	switch field {
-	case "ro":
-		b := v.(bool)
-		err = m.cfg.UpdateClusterSettings(ref, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: &b}})
-	case "prom":
-		// Saved, then the sources are detected again, which needs a
-		// connection: an error after the save.
-		if err = m.met.SetPrometheusEndpoint(ref, v.(string)); err != nil {
-			var unknown *UnknownContextError
-			if errors.As(err, &unknown) {
-				m.t.Fatalf("%s: %v", m.trace(), err)
-			}
-			err = nil
+		heldList = slices.Clone(c.HeldContextNames)
+	})
+	m.app.session.Read(func(s *session.Session) {
+		sessParked = map[string]bool{}
+		for n := range s.LegacyContexts {
+			sessParked[n] = true
 		}
-	case "fwd":
-		err = m.pf.SaveForward(ref, config.SavedPortForward{ID: "pf", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5432, RemotePort: 5432, Enabled: v.(bool)})
-	default:
-		err = m.svc.SwitchNamespace(ref, v.(string))
-	}
-	testza.AssertNoError(m.t, err, m.trace())
-}
-
-func (m *model) logf(format string, args ...any) { m.log = append(m.log, fmt.Sprintf(format, args...)) }
-
-// step runs one random operation; it returns false when the operation does
-// not apply to the current state.
-func (m *model) step(allowCrash bool) bool {
-	m.stepKind = "reload"
-	if m.gen >= 2 && m.rng2.IntN(100) < 15 {
-		return m.stepR1()
-	}
-	switch r := m.rng.IntN(100); {
-	case r < 22:
-		slot := modelSlots[m.rng.IntN(len(modelSlots))]
-		m.files[slot] = m.randFile()
-		m.writeSlot(slot)
-		m.logf("file %s=%s", slot, m.files[slot])
-		m.reload()
-	case r < 28:
-		var from, to []string
-		for _, s := range m.order() {
-			if s == "anchor" {
-				continue
-			}
-			if len(m.names(s)) > 0 {
-				from = append(from, s)
-			}
-			if !m.files[s].present {
-				to = append(to, s)
-			}
-		}
-		if len(from) == 0 || len(to) == 0 {
-			return false
-		}
-		a, b := from[m.rng.IntN(len(from))], to[m.rng.IntN(len(to))]
-		m.files[b], m.files[a] = m.files[a], mFile{}
-		m.writeSlot(b)
-		m.writeSlot(a)
-		m.logf("move %s->%s", a, b)
-		modelSeen["file moved"]++
-		m.reload()
-	case r < 33:
-		m.rng.Shuffle(len(m.listed), func(i, j int) { m.listed[i], m.listed[j] = m.listed[j], m.listed[i] })
-		m.rng.Shuffle(len(m.env), func(i, j int) { m.env[i], m.env[j] = m.env[j], m.env[i] })
-		m.logf("order env %v listed %v", m.env, m.listed)
-		m.setKubeconfigEnv()
-		paths := m.listedPaths()
-		testza.AssertNoError(m.t, m.app.config.Update(func(c *config.Config) { c.KubeconfigPaths = paths }))
-		m.reload()
-	case r < 38:
-		if len(m.listed) == 0 {
-			return false
-		}
-		s := m.listed[m.rng.IntN(len(m.listed))]
-		m.logf("remove %s", s)
-		m.removeInModel(s)
-		_, err := m.svc.RemoveKubeconfigPath(m.path(s))
-		testza.AssertNoError(m.t, err)
-		m.load()
-		m.settle()
-	case r < 42:
-		var unlisted []string
-		for _, s := range modelSlots {
-			if !slices.Contains(m.order(), s) && len(m.names(s)) > 0 {
-				unlisted = append(unlisted, s)
-			}
-		}
-		if len(unlisted) == 0 {
-			return false
-		}
-		s := unlisted[m.rng.IntN(len(unlisted))]
-		m.logf("add %s", s)
-		m.listed = append(m.listed, s)
-		_, err := m.svc.AddKubeconfigPath(m.path(s))
-		testza.AssertNoError(m.t, err)
-		m.load()
-		m.settle()
-	case r < 46:
-		if !allowCrash {
-			return false
-		}
-		m.logf("restart")
-		testza.AssertNoError(m.t, m.app.session.Close())
-		m.start(nil)
-		m.stepKind = "restart"
-	case r < 52:
-		if !allowCrash {
-			return false
-		}
-		m.crash()
-		m.stepKind = "crash"
-	case r < 57:
-		if !allowCrash {
-			return false
-		}
-		m.downgrade()
-		m.stepKind = "downgrade"
-	case r < 80:
-		n := modelNames[m.rng.IntN(len(modelNames))]
-		field := modelFields[m.rng.IntN(len(modelFields))]
-		v := m.randValue(field)
-		fd := m.firstDefiner(n)
-		if fd == "" && !m.held[n] {
-			return false
-		}
-		// What the old build wrote by name, the frontend writes for the
-		// name's visible context, by its id; a held name no loaded file
-		// defines has no context to pick, and is written as itself.
-		ref := n
-		if fd != "" {
-			ref = m.id(fd, n)
-		}
-		m.logf("write %s.%s=%v for the name", n, field, v)
-		m.stepKind = "write"
-		if m.held[n] {
-			modelSeen["write to a held name"]++
-		}
-		m.write(ref, field, v)
-		key := n
-		if fd != "" {
-			key = m.stateKey(fd, n)
-		}
-		// A key written since it was last observed shows what was written.
-		delete(m.ctxSeen, key)
-		set(m.byKey, key, field, v)
-		set(m.old, n, field, v)
-		m.unmark(n, field)
-	default:
-		var ctxs [][2]string
-		for _, s := range m.order() {
-			for _, n := range m.names(s) {
-				ctxs = append(ctxs, [2]string{s, n})
-			}
-		}
-		if len(ctxs) == 0 {
-			return false
-		}
-		c := ctxs[m.rng.IntN(len(ctxs))]
-		visible := m.firstDefiner(c[1]) == c[0]
-		m.stepKind = "write"
-		if m.rng.IntN(4) == 0 {
-			m.logf("startup %s/%s", c[0], c[1])
-			testza.AssertNoError(m.t, m.cfg.SetStartupBehavior("specific", m.id(c[0], c[1])))
-			m.startup = m.stateKey(c[0], c[1])
-			if visible {
-				m.oldStartup, m.divStartup = c[1], ""
-			} else {
-				m.divStartup = diffIdentity
-			}
-			return true
-		}
-		field := modelFields[m.rng.IntN(len(modelFields))]
-		v := m.randValue(field)
-		m.logf("write %s/%s.%s=%v by id", c[0], c[1], field, v)
-		m.write(m.id(c[0], c[1]), field, v)
-		set(m.byKey, m.stateKey(c[0], c[1]), field, v)
-		if visible {
-			set(m.old, c[1], field, v)
-			m.unmark(c[1], field)
+	})
+	for n := range cfgParked {
+		if m.parked[n] == nil || !m.parked[n].cfgParked {
+			m.fail("%s: parked settings appeared under %s", step, n)
 		}
 	}
-	return true
-}
-
-// stepR1 is one step of the second generator: a connection, or the first
-// file of a held name that another file also defines failing to load or
-// dropping the name (a tool rewriting it, caught half-written, or an edit),
-// or such a file coming back. A held name then comes to mean a context
-// that may have settings of its own, and back, in any order.
-func (m *model) stepR1() bool {
-	switch r := m.rng2.IntN(100); {
-	case r < 35:
-		var ids []string
-		for _, id := range m.ids {
-			if !m.connected[id] {
-				ids = append(ids, id)
-			}
-		}
-		if len(ids) == 0 {
-			return false
-		}
-		slices.Sort(ids)
-		id := ids[m.rng2.IntN(len(ids))]
-		m.logf("connect %s", id)
-		m.stepKind = "connect"
-		testza.AssertNoError(m.t, m.app.clusterMgr.Connect(context.Background(), id))
-		m.connected[id] = true
-		modelSeen["connected"]++
-	case r < 70:
-		var slots []string
-		for _, n := range slices.Sorted(maps.Keys(m.held)) {
-			if _, out := m.flapped[m.firstDefiner(n)]; !out && m.firstDefiner(n) != "" && m.definers(n) > 1 {
-				fd := m.firstDefiner(n)
-				slots = append(slots, fd+" "+n)
-			}
-		}
-		if len(slots) == 0 {
-			return false
-		}
-		pick := strings.Fields(slots[m.rng2.IntN(len(slots))])
-		slot, n := pick[0], pick[1]
-		m.flapped[slot] = m.files[slot]
-		f := m.files[slot]
-		if m.rng2.IntN(2) == 0 {
-			f = mFile{present: true, broken: true}
-		} else {
-			f.names = slices.DeleteFunc(slices.Clone(f.names), func(x string) bool { return x == n })
-		}
-		m.files[slot] = f
-		m.writeSlot(slot)
-		m.logf("flap %s=%s (held %s)", slot, f, n)
-		modelSeen["held name came to mean another context"]++
-		m.reload()
-	default:
-		if len(m.flapped) == 0 {
-			return false
-		}
-		slots := slices.Sorted(maps.Keys(m.flapped))
-		slot := slots[m.rng2.IntN(len(slots))]
-		m.files[slot] = m.flapped[slot]
-		delete(m.flapped, slot)
-		m.writeSlot(slot)
-		m.logf("back %s=%s", slot, m.files[slot])
-		modelSeen["flapped file came back"]++
-		m.reload()
-	}
-	return true
-}
-
-// promise is what a step starts from, for afterStep.
-type promise struct {
-	readOnly map[string]bool // connected contexts: read-only?
-	eff      map[string]mEntry
-	own      map[string]bool
-}
-
-func (m *model) beforeStep() promise {
-	p := promise{readOnly: map[string]bool{}, eff: m.lastEff, own: m.lastOwn}
-	for id := range m.connected {
-		if _, err := m.app.clusterMgr.GetConnection(id); err == nil {
-			p.readOnly[id] = m.app.ReadOnly(id)
+	for n := range sessParked {
+		if m.parked[n] == nil || !m.parked[n].sessParked {
+			m.fail("%s: parked session state appeared under %s", step, n)
 		}
 	}
-	m.notices = nil
-	return p
+	for _, n := range heldList {
+		if !m.held[n] {
+			m.fail("%s: %s became held", step, n)
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(m.parked)) {
+		e, ok := ex[n]
+		switch {
+		case !ok && load:
+			e = m.settleExpect(n)
+		case !ok:
+			e = expect{stay: true}
+		}
+		m.transition(step, n, m.parked[n], e, loc, cfgParked[n], sessParked[n], slices.Contains(heldList, n))
+	}
+	m.check(step)
 }
 
-// afterStep asserts the promise directly, after a step that changed
-// kubeconfig files or their list: no setting of a context is less
-// protective than it was, and nothing is started on a context the user
-// configured on its own. A connected context is never left writable when it
-// was connected read-only (it is disconnected, with a notice naming it, and
-// a notice names only such a context); a context with settings of its own
-// keeps them (read-only may only turn on, a field it lacked may attach, a
-// forward never attaches enabled).
-func (m *model) afterStep(p promise) {
-	if m.stepKind != "reload" {
+// transition checks where n's parked state went and moves the model on.
+func (m *model) transition(step, n string, p *mParked, e expect, loc map[string][]string, cfgNow, sessNow, heldNow bool) {
+	m.t.Helper()
+	cfgItems := slices.DeleteFunc(slices.Concat([]string{p.dn, p.prom}, p.fwds), func(s string) bool { return s == "" })
+	sessItems := slices.DeleteFunc(slices.Concat([]string{p.ns}, p.tabs), func(s string) bool { return s == "" })
+	for _, it := range slices.Concat(cfgItems, sessItems) {
+		if len(loc[it]) > 1 {
+			m.fail("%s: %s of %s is in %d places: %v (P3)", step, it, n, len(loc[it]), loc[it])
+		}
+	}
+	cfgMerged := p.cfgParked && !cfgNow
+	sessMerged := p.sessParked && !sessNow
+	stillParked := func(items []string) {
+		for _, it := range items {
+			if !slices.Equal(loc[it], []string{"parked:" + n}) {
+				m.fail("%s: %s of %s, still parked, is at %v (P3)", step, it, n, loc[it])
+			}
+		}
+	}
+	if p.cfgParked && !cfgMerged {
+		stillParked(cfgItems)
+	}
+	if p.sessParked && !sessMerged {
+		stillParked(sessItems)
+	}
+	if !cfgMerged && !sessMerged {
+		if !e.stay && !e.unhold {
+			m.fail("%s: %s stayed parked; the rule says %+v", step, n, e)
+		}
+		switch {
+		case m.held[n] && !heldNow && !e.unhold:
+			m.fail("%s: %s's hold ended with its state parked; the rule says %+v", step, n, e)
+		case m.held[n] && heldNow && !e.stay:
+			m.fail("%s: %s stays held; the rule says %+v", step, n, e)
+		case m.held[n] && !heldNow:
+			modelSeen["hold ended, no file defines the name"]++
+		}
+		m.held[n] = heldNow
 		return
 	}
-	lowered := map[string]bool{}
-	for id, ro := range p.readOnly {
-		_, err := m.app.clusterMgr.GetConnection(id)
-		now := m.app.ReadOnly(id)
-		if ro && !now {
-			lowered[id] = true
-			if err == nil {
-				m.t.Fatalf("%s\n%s stays connected, writable after a reload, though it was connected read-only", m.trace(), id)
-			}
-			modelSeen["promise: a lowered guard disconnected"]++
-		} else if ro {
-			modelSeen["promise: a connected read-only context kept its guard"]++
-		}
-	}
-	for _, id := range m.notices {
-		if !lowered[id] {
-			m.t.Fatalf("%s\na notice disconnected %s, whose guard the reload did not lower", m.trace(), id)
-		}
-	}
-	for id, was := range p.eff {
-		now, loaded := m.lastEff[id]
-		if !loaded || !p.own[id] {
+
+	// Some of it left the park: merged into one context, or gone.
+	target := ""
+	for _, it := range slices.Concat(cfgItems, sessItems) {
+		if len(loc[it]) == 0 || loc[it][0] == "parked:"+n {
 			continue
 		}
-		modelSeen["promise: own settings across a reload"]++
-		for _, f := range modelFields {
-			before, had := was[f]
-			after, has := now[f]
-			switch {
-			case f == "ro" && after == true:
-			case had && fmt.Sprint(before) != fmt.Sprint(after):
-				m.t.Fatalf("%s\n%s had its own %s=%v and shows %v after a reload", m.trace(), id, f, before, after)
-			case !had && has && f == "fwd" && after == true:
-				m.t.Fatalf("%s\nan enabled forward came to %s, which has settings of its own, in a reload", m.trace(), id)
+		l := loc[it][0]
+		id := l[strings.Index(l, ":")+1:]
+		if target != "" && target != id {
+			m.fail("%s: %s merged into two contexts, %s and %s (P3)", step, n, target, id)
+		}
+		target = id
+	}
+	partial := p.cfgParked && p.sessParked && cfgMerged != sessMerged
+	if partial && !strings.HasPrefix(step, "crash") {
+		m.fail("%s: %s left the park in one file only (config %v, session %v)", step, n, cfgMerged, sessMerged)
+	}
+	discarded := false
+	switch {
+	case target != "":
+	case e.discard && e.merge != "" && m.mergeLeavesNothing(p, e.merge):
+		// Gone either way: the context's own read-only tells a merge.
+		o := m.ownOf(e.merge)
+		var stored *bool
+		m.app.config.Read(func(c *config.Config) {
+			if cp := c.Clusters[e.merge]; cp != nil {
+				stored = cp.ReadOnly
+			}
+		})
+		discarded = fmtBool(stored) == fmtBool(o.ro)
+		target = e.merge
+	case e.discard:
+		discarded = true
+	default:
+		target = e.merge
+	}
+	if heldNow && !partial {
+		m.fail("%s: %s left the park but stays held", step, n)
+	}
+	if discarded {
+		for _, it := range slices.Concat(cfgItems, sessItems) {
+			if len(loc[it]) > 0 {
+				m.fail("%s: %s discarded, but %s is still at %v (P3)", step, n, it, loc[it])
 			}
 		}
-	}
-}
-
-// removeInModel is path removal in the app, in both builds: the old one
-// deletes the state of the names the file's contexts are visible under;
-// this one the state of the file's contexts by id, and of a held name that
-// means one of them.
-func (m *model) removeInModel(s string) {
-	for _, n := range m.names(s) {
-		id := m.id(s, n)
-		delete(m.byKey, id)
-		delete(m.ctxSeen, id)
-		if m.startup == id {
-			m.startup = ""
-		}
-		if m.firstDefiner(n) == s {
-			delete(m.old, n)
-			delete(m.div, n)
-			if m.oldStartup == n {
-				m.oldStartup = ""
-			}
-			if m.held[n] {
-				modelSeen["held state forgotten with its file"]++
-				delete(m.held, n)
-				delete(m.byKey, n)
-				if m.startup == n {
-					m.startup = ""
-				}
-			}
-		}
-	}
-	for i := range m.known {
-		if m.known[i].slot == s {
-			m.known[i].retired = true
-		}
-	}
-	m.listed = slices.DeleteFunc(m.listed, func(x string) bool { return x == s })
-}
-
-// forgetHeldSeen drops what was observed under held names: a step that
-// loses or rewrites stored state by name leaves it unknown.
-func (m *model) forgetHeldSeen() {
-	for k := range m.ctxSeen {
-		if !m.isStateKey(k) {
-			delete(m.ctxSeen, k)
-		}
-	}
-}
-
-// snapshot is the model's state and both state files, for a crash.
-type snapshot struct {
-	files               map[string][]byte
-	byKey, legacy, old  map[string]mEntry
-	legacyS, held       map[string]bool
-	startup, oldStartup string
-	divStartup          string
-	known               []mKnown
-	listed              []string
-	div                 map[string]map[string]string
-}
-
-func (m *model) snapshot() snapshot {
-	s := snapshot{files: map[string][]byte{}, byKey: cloneEntries(m.byKey), legacy: cloneEntries(m.legacy), old: cloneEntries(m.old), legacyS: maps.Clone(m.legacyS), held: maps.Clone(m.held), startup: m.startup, oldStartup: m.oldStartup, divStartup: m.divStartup, known: slices.Clone(m.known), listed: slices.Clone(m.listed), div: map[string]map[string]string{}}
-	for n, d := range m.div {
-		s.div[n] = maps.Clone(d)
-	}
-	for _, p := range stateFiles() {
-		if data, err := os.ReadFile(p); err == nil {
-			s.files[p] = data
-		}
-	}
-	return s
-}
-
-// crash runs one more step, then loses the last writes of one state file,
-// as a crash between the two files' writes would, and starts again.
-func (m *model) crash() {
-	// Session saves are debounced; a clean restart first, so that the
-	// files hold what the model holds when the step starts.
-	testza.AssertNoError(m.t, m.app.session.Close())
-	m.start(nil)
-	before := m.snapshot()
-	for !m.step(false) {
-	}
-	testza.AssertNoError(m.t, m.app.session.Close())
-	lose := stateFiles()[m.rng.IntN(2)]
-	isConfig := strings.HasSuffix(lose, "config.json")
-	m.logf("crash: %s loses that step", filepath.Base(lose))
-	m.forgetHeldSeen()
-	modelSeen["crash"]++
-	if data, ok := before.files[lose]; ok {
-		testza.AssertNoError(m.t, os.WriteFile(lose, data, 0o600))
+		modelSeen["discarded"]++
 	} else {
-		_ = os.Remove(lose)
-	}
-	// Each file's part of both builds' state goes back.
-	keep := func(f string) bool { return configField(f) != isConfig }
-	revert := func(now, then map[string]mEntry) {
-		for k, e := range now {
-			for f := range e {
-				if !keep(f) {
-					del(now, k, f)
-				}
-			}
+		if e.merge == "" || target != e.merge {
+			m.fail("%s: %s merged into %q; the rule allows %+v (P3)", step, n, target, e)
 		}
-		for k, e := range then {
-			for f, v := range e {
-				if !keep(f) {
-					set(now, k, f, v)
-				}
-			}
+		if m.name[target] != n {
+			m.fail("%s: %s merged into %s, a context called %s (P3)", step, n, target, m.name[target])
+		}
+		if cfgMerged {
+			m.mergeConfig(step, n, p, target, loc)
+		}
+		if sessMerged {
+			m.mergeSession(step, n, p, target, loc)
+		}
+		modelSeen["merged"]++
+		if m.held[n] {
+			modelSeen["hold ended by merging"]++
 		}
 	}
-	revert(m.byKey, before.byKey)
-	revert(m.legacy, before.legacy)
-	revert(m.old, before.old)
-	for _, n := range modelNames {
-		for _, f := range modelFields {
-			if keep(f) {
-				continue
-			}
-			if why, ok := before.div[n][f]; ok {
-				m.mark(n, f, why)
-			} else {
-				m.unmark(n, f)
-			}
-		}
-	}
-	if isConfig {
-		m.legacyS, m.held, m.startup, m.known, m.listed = before.legacyS, before.held, before.startup, before.known, before.listed
-		m.oldStartup, m.divStartup = before.oldStartup, before.divStartup
-	}
-	m.start(nil)
-	if isConfig {
-		for n := range m.held {
-			_, had := before.byKey[n]["ns"]
-			_, has := m.byKey[n]["ns"]
-			if had && !has {
-				m.mark(n, "ns", diffOlderConfig)
-			}
-		}
-	}
-}
-
-// downgrade runs "an older build": it drops what it does not know
-// (schemaVersion, the id memory, legacy state, the held list), sees only
-// state stored by name, and writes by name; then this build starts again.
-func (m *model) downgrade() {
-	n := modelNames[m.rng.IntN(len(modelNames))]
-	field := modelFields[m.rng.IntN(len(modelFields))]
-	v := m.randValue(field)
-	m.logf("downgrade, older build writes %s.%s=%v", n, field, v)
-	m.forgetHeldSeen()
-	modelSeen["downgrade"]++
-	testza.AssertNoError(m.t, m.app.session.Close())
-	rewrite := func(p string, edit func(map[string]any)) {
-		data, err := os.ReadFile(p)
-		if os.IsNotExist(err) {
-			data = []byte("{}")
+	if partial {
+		// A crash between the files: what stays parked stays, held only
+		// while config.json still holds it.
+		if cfgMerged {
+			p.cfgParked, p.ro, p.roSet, p.dn, p.prom, p.fwds, p.startup = false, nil, false, "", "", nil, false
 		} else {
-			testza.AssertNoError(m.t, err)
+			p.sessParked, p.ns, p.tabs, p.connected = false, "", nil, false
 		}
-		var doc map[string]any
-		testza.AssertNoError(m.t, json.Unmarshal(data, &doc))
-		for _, k := range []string{"schemaVersion", "knownContexts", "legacyContexts", "heldContextNames"} {
-			delete(doc, k)
-		}
-		edit(doc)
-		out, err := json.Marshal(doc)
-		testza.AssertNoError(m.t, err)
-		testza.AssertNoError(m.t, os.WriteFile(p, out, 0o600))
+		m.held[n] = heldNow
+		modelSeen["crash between the merge's files"]++
+		return
 	}
-	sub := func(doc map[string]any, key string) map[string]any {
-		if s, ok := doc[key].(map[string]any); ok {
-			return s
-		}
-		s := map[string]any{}
-		doc[key] = s
-		return s
-	}
-	files := stateFiles()
-	rewrite(files[0], func(doc map[string]any) {
-		switch field {
-		case "ro":
-			c, _ := sub(doc, "clusters")[n].(map[string]any)
-			if c == nil {
-				c = map[string]any{}
-			}
-			c["readOnly"] = v
-			sub(doc, "clusters")[n] = c
-		case "prom":
-			sub(doc, "metrics")[n] = map[string]any{"prometheusUrl": v}
-		case "fwd":
-			sub(doc, "portForwards")[n] = []any{map[string]any{"id": "pf", "namespace": "db", "resource": "svc", "targetKind": "Service", "targetName": "pg", "localPort": 5432, "remotePort": 5432, "enabled": v}}
-		}
-	})
-	rewrite(files[1], func(doc map[string]any) {
-		if field == "ns" {
-			sub(doc, "activeNamespaces")[n] = v
-		}
-	})
+	delete(m.parked, n)
+	delete(m.held, n)
+}
 
-	stored := cloneEntries(m.byKey)
-	set(stored, n, field, v)
-	// The older build saw only what is stored by name.
-	m.old, m.div = map[string]mEntry{}, map[string]map[string]string{}
-	for _, name := range modelNames {
-		if e, ok := stored[name]; ok {
-			m.old[name] = maps.Clone(e)
+// mergeLeavesNothing: merging n into id would leave nothing to see (the
+// context has its own value of everything parked).
+func (m *model) mergeLeavesNothing(p *mParked, id string) bool {
+	o := m.ownOf(id)
+	return len(p.fwds) == 0 && len(p.tabs) == 0 && (p.dn == "" || o.dn != "") && (p.prom == "" || o.prom != "") && (p.ns == "" || o.ns != "")
+}
+
+// mergeConfig applies the conservative merge of n's config.json part to
+// the model's record of id, and checks where the values went.
+func (m *model) mergeConfig(step, n string, p *mParked, id string, loc map[string][]string) {
+	o := m.ownOf(id)
+	expectAt := func(item string, fills bool) {
+		if item == "" {
+			return
+		}
+		got := loc[item]
+		if fills && !slices.Equal(got, []string{"id:" + id}) {
+			m.fail("%s: %s of %s should fill %s, is at %v", step, item, n, id, got)
+		}
+		if !fills && len(got) > 0 {
+			m.fail("%s: %s of %s should yield to %s's own value, is at %v", step, item, n, id, got)
 		}
 	}
-	m.oldStartup, m.divStartup = "", ""
-	if slices.Contains(modelNames, m.startup) {
-		m.oldStartup = m.startup
-	} else if m.startup != "" {
-		m.divStartup = diffOlderBuild
+	expectAt(p.dn, o.dn == "")
+	expectAt(p.prom, o.prom == "")
+	if o.dn == "" {
+		o.dn = p.dn
 	}
-	m.legacy, m.legacyS, m.held, m.known = map[string]mEntry{}, map[string]bool{}, map[string]bool{}, nil
-	before := map[string]string{}
-	for _, name := range modelNames {
-		if fd := m.firstDefiner(name); fd != "" {
-			before[name] = m.id(fd, name)
+	if o.prom == "" {
+		o.prom = p.prom
+	}
+	for _, f := range p.fwds {
+		expectAt(f, true)
+		o.fwd[f] = false
+	}
+	switch {
+	case p.ro != nil && *p.ro && (o.ro == nil || !*o.ro):
+		o.ro = new(true)
+	case p.ro == nil && m.global && o.ro != nil && !*o.ro:
+		o.ro = new(true)
+	}
+}
+
+func (m *model) mergeSession(step, n string, p *mParked, id string, loc map[string][]string) {
+	o := m.ownOf(id)
+	if p.ns != "" {
+		got := loc[p.ns]
+		if o.ns == "" && !slices.Equal(got, []string{"id:" + id}) {
+			m.fail("%s: namespace %s of %s should go to %s, is at %v", step, p.ns, n, id, got)
+		}
+		if o.ns != "" && len(got) > 0 {
+			m.fail("%s: namespace %s of %s should yield to %s's own, is at %v", step, p.ns, n, id, got)
+		}
+		if o.ns == "" {
+			o.ns = p.ns
 		}
 	}
-	m.start(stored)
-	for _, name := range modelNames {
-		fd := m.firstDefiner(name)
-		if fd == "" {
-			continue
-		}
-		if m.id(fd, name) != before[name] {
-			for _, f := range modelFields {
-				m.mark(name, f, diffOlderBuild)
-			}
-			modelSeen["id re-derived after an older build"]++
-			continue
-		}
-		// This build shows the id's state again, where the older build
-		// had nothing under the name; a held name's, the name's, while it
-		// is in effect for the context; else the context's own (R1).
-		if m.stateKey(fd, name) == name {
-			continue
-		}
-		if m.held[name] {
-			m.old[name] = maps.Clone(m.byKey[m.id(fd, name)])
-			delete(m.div, name)
-			modelSeen["an older build's edit of a held name yields to the id's state"]++
-			continue
-		}
-		for f, v := range stored[before[name]] {
-			if _, byName := m.old[name][f]; !byName {
-				set(m.old, name, f, v)
-			}
+	for _, tab := range p.tabs {
+		if got := loc[tab]; !slices.Equal(got, []string{"tab:" + id}) {
+			m.fail("%s: tab %s of %s should reopen on %s, is at %v", step, tab, n, id, got)
 		}
 	}
 }
 
-func runModel(t *testing.T, seed uint64, gen, steps int) {
-	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
-	dir := t.TempDir()
-	canon, err := filepath.EvalSymlinks(dir)
-	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "anchor.yaml"), []byte(multiContextKubeconfig("https://anchor.invalid:6443", "anchor")), 0o600))
-	m := &model{t: t, rng: rng, dir: dir, canon: canon, files: map[string]mFile{}, byKey: map[string]mEntry{}, legacy: map[string]mEntry{}, legacyS: map[string]bool{}, held: map[string]bool{}, old: map[string]mEntry{}, div: map[string]map[string]string{}, visible: map[string]string{}, visibleID: map[string]string{}, ctxSeen: map[string]mEntry{}, visibleKey: map[string]string{}, released: map[string]bool{}, ownKept: map[string]bool{}, attached: map[string]mEntry{}, placed: map[string]string{}, connected: map[string]bool{}, lastEff: map[string]mEntry{}, lastOwn: map[string]bool{}, gen: gen, rng2: rand.New(rand.NewPCG(seed^0x51ed270b27, seed)), flapped: map[string]mFile{}}
+// check asserts P1, P2, P4 and P5 after a step.
+func (m *model) check(step string) {
+	m.t.Helper()
+	isKey := func(k string) bool { return cluster.LooksLikeID(k) }
+	m.app.config.Read(func(c *config.Config) {
+		if c.ReadOnly != m.global {
+			m.fail("%s: global read-only %v, the user set %v", step, c.ReadOnly, m.global)
+		}
+		for _, k := range slices.Concat(slices.Collect(maps.Keys(c.Clusters)), slices.Collect(maps.Keys(c.Metrics)), slices.Collect(maps.Keys(c.PortForwards))) {
+			if !isKey(k) {
+				m.fail("%s: state stored under %q (P5)", step, k)
+			}
+		}
+		if c.StartupCluster != "" && !m.allowStartup[c.StartupCluster] {
+			m.fail("%s: startup cluster %q comes from parked state (P1)", step, c.StartupCluster)
+		}
+		for k, fs := range c.PortForwards {
+			for _, f := range fs {
+				if f.Enabled && !m.allowFwd[k+"/"+f.ID] {
+					m.fail("%s: forward %s enabled on %s from parked state (P1)", step, f.ID, k)
+				}
+			}
+		}
+		ids := map[string]bool{}
+		for k := range c.Clusters {
+			ids[k] = true
+		}
+		for k := range c.Metrics {
+			ids[k] = true
+		}
+		for k := range c.PortForwards {
+			ids[k] = true
+		}
+		for id := range m.own {
+			ids[id] = true
+		}
+		for id := range ids {
+			o := m.own[id]
+			if o == nil {
+				o = &mOwn{fwd: map[string]bool{}}
+			}
+			var ro *bool
+			dn := ""
+			if p := c.Clusters[id]; p != nil {
+				ro = p.ReadOnly
+				if p.DisplayName != nil {
+					dn = *p.DisplayName
+				}
+			}
+			prom := ""
+			if mc := c.Metrics[id]; mc != nil {
+				prom = mc.PrometheusURL
+			}
+			fwd := map[string]bool{}
+			for _, f := range c.PortForwards[id] {
+				fwd[f.ID] = f.Enabled
+			}
+			if fmt.Sprint(ro != nil && *ro, ro == nil) != fmt.Sprint(o.ro != nil && *o.ro, o.ro == nil) || dn != o.dn || prom != o.prom || !maps.Equal(fwd, o.fwd) {
+				m.fail("%s: %s stores ro=%v dn=%q prom=%q fwd=%v; its own state is ro=%v dn=%q prom=%q fwd=%v (P4)", step, id, fmtBool(ro), dn, prom, fwd, fmtBool(o.ro), o.dn, o.prom, o.fwd)
+			}
+		}
+	})
+	m.app.session.Read(func(s *session.Session) {
+		for _, k := range slices.Concat(slices.Collect(maps.Keys(s.ActiveNamespaces)), s.ConnectedClusters) {
+			if !isKey(k) {
+				m.fail("%s: session state stored under %q (P5)", step, k)
+			}
+		}
+		for _, k := range s.ConnectedClusters {
+			if !m.allowConn[k] {
+				m.fail("%s: %s connected from parked state (P1)", step, k)
+			}
+		}
+		if s.LastActiveContext != "" && !m.allowConn[s.LastActiveContext] {
+			m.fail("%s: last active context %s from parked state (P1)", step, s.LastActiveContext)
+		}
+		for id, o := range m.own {
+			if s.ActiveNamespaces[id] != o.ns {
+				m.fail("%s: %s's namespace is %q; its own is %q (P4)", step, id, s.ActiveNamespaces[id], o.ns)
+			}
+		}
+		for k := range s.ActiveNamespaces {
+			if m.own[k] == nil || m.own[k].ns == "" {
+				m.fail("%s: a namespace %q is stored for %s (P4)", step, s.ActiveNamespaces[k], k)
+			}
+		}
+	})
+
+	held := func(n string) bool {
+		p := m.parked[n]
+		if !m.held[n] {
+			return false
+		}
+		if p == nil || p.ro == nil {
+			return m.global
+		}
+		return *p.ro
+	}
+	for _, id := range m.loadedIDs() {
+		n := m.name[id]
+		want := resolve(m.ownOf(id).ro, m.global) || held(n)
+		if got := m.app.ReadOnly(id); got != want {
+			m.fail("%s: %s (%s) read-only %v; own %v, held %v (P2)", step, id, n, got, fmtBool(m.ownOf(id).ro), held(n))
+		}
+		if got := m.cs.GetResolvedPrefs(id); got.ReadOnly != want || got.HeldReadOnly != held(n) {
+			m.fail("%s: %s's settings say read-only %v (held %v), want %v (held %v)", step, id, got.ReadOnly, got.HeldReadOnly, want, held(n))
+		}
+		if held(n) && !resolve(m.ownOf(id).ro, m.global) {
+			modelSeen["guarded by a held name only"]++
+		}
+	}
+	issues := m.svc.ListKubeconfigIssues().Parked
+	var listed []string
+	for _, p := range issues {
+		listed = append(listed, p.Name)
+		if p.Held != m.held[p.Name] || p.ReadOnly != held(p.Name) {
+			m.fail("%s: the issues panel says %s held %v read-only %v", step, p.Name, p.Held, p.ReadOnly)
+		}
+		if mp := m.parked[p.Name]; mp != nil && m.held[p.Name] {
+			got := ""
+			if p.Target != nil {
+				got = p.Target.ID
+			}
+			if got != mp.target {
+				m.fail("%s: %s's state is recorded for %q; the context it belongs to is %q", step, p.Name, got, mp.target)
+			}
+		}
+	}
+	var want []string
+	for n := range m.parked {
+		want = append(want, n)
+	}
+	for n := range m.held {
+		want = append(want, n)
+	}
+	slices.Sort(want)
+	if want = slices.Compact(want); !slices.Equal(listed, want) {
+		m.fail("%s: the issues panel lists %v, parked are %v", step, listed, want)
+	}
+	m.guards = map[string]bool{}
+	for _, id := range m.loadedIDs() {
+		m.guards[id] = m.app.ReadOnly(id)
+	}
+}
+
+// guardsBefore checks, after a load, that no context became writable
+// unless its name's hold ended (P2).
+func (m *model) guardsBefore(before map[string]bool, heldBefore map[string]bool, step string) {
+	for _, id := range m.loadedIDs() {
+		if before[id] && !m.app.ReadOnly(id) && !(heldBefore[m.name[id]] && !m.held[m.name[id]]) {
+			m.fail("%s: %s became writable at a load though no hold ended (P2)", step, id)
+		}
+	}
+}
+
+func fmtBool(b *bool) string {
+	if b == nil {
+		return "unset"
+	}
+	return fmt.Sprint(*b)
+}
+
+func (m *model) pick(list []string) string {
+	if len(list) == 0 {
+		return ""
+	}
+	return list[m.rnd.IntN(len(list))]
+}
+
+func (m *model) parkedNames() []string { return slices.Sorted(maps.Keys(m.parked)) }
+
+// step runs one random step.
+func (m *model) step() {
+	before := maps.Clone(m.guards)
+	heldBefore := maps.Clone(m.held)
+	switch r := m.rnd.IntN(100); {
+	case r < 30:
+		m.fileStep()
+		m.guardsBefore(before, heldBefore, "file")
+	case r < 34:
+		m.removePath()
+		m.guardsBefore(before, heldBefore, "remove")
+	case r < 37:
+		m.addPath()
+	case r < 62:
+		m.userWrite()
+	case r < 66:
+		m.global = !m.global
+		if err := m.app.SetReadOnly(m.app.ctx, m.global); err != nil {
+			m.fail("global read-only: %v", err)
+		}
+		m.settled(fmt.Sprintf("global read-only %v", m.global), nil, false)
+	case r < 73:
+		m.apply()
+	case r < 77:
+		m.discard()
+	default:
+		m.restart()
+		m.guardsBefore(before, heldBefore, "restart")
+	}
+}
+
+func (m *model) fileStep() {
+	slot := m.pick(modelSlots)
+	f := m.files[slot]
+	var what string
+	switch m.rnd.IntN(8) {
+	case 0, 1:
+		m.origin++
+		*f = mFile{exists: true, origin: m.origin}
+		for _, n := range modelNames {
+			if m.rnd.IntN(2) == 0 {
+				f.names = append(f.names, n)
+			}
+		}
+		if len(f.names) == 0 {
+			f.names = []string{m.pick(modelNames)}
+		}
+		what = "written"
+	case 2:
+		if !f.exists || f.broken || len(f.names) == 0 {
+			return
+		}
+		n := m.pick(modelNames)
+		names := append(slices.Clone(f.names), n)
+		if slices.Contains(f.names, n) {
+			names = slices.DeleteFunc(slices.Clone(f.names), func(x string) bool { return x == n })
+		}
+		if len(names) == 0 {
+			return
+		}
+		slices.Sort(names)
+		f.names = names
+		what = "edited"
+	case 3:
+		f.exists, f.broken = true, true
+		what = "broken"
+	case 4:
+		f.exists, f.broken = false, false
+		what = "missing"
+	case 5:
+		if !f.exists {
+			return
+		}
+		f.broken, f.names = false, nil
+		what = "emptied"
+		modelSeen["emptied"]++
+	case 6:
+		m.rnd.Shuffle(len(m.list), func(i, j int) { m.list[i], m.list[j] = m.list[j], m.list[i] })
+		m.reloadAndSettle(fmt.Sprintf("reordered %v", m.list))
+		return
+	case 7:
+		m.move(slot)
+		return
+	}
+	m.writeSlot(slot)
+	m.reloadAndSettle(fmt.Sprintf("%s %s %s", slot, what, f))
+}
+
+// move renames slot's file to a free slot; the old path stays listed
+// (missing) or is replaced in the list.
+func (m *model) move(slot string) {
+	var free []string
 	for _, s := range modelSlots {
-		m.files[s] = m.randFile()
-		m.writeSlot(s)
+		if !m.files[s].exists && !slices.Contains(m.list, s) {
+			free = append(free, s)
+		}
 	}
-	slots := slices.Clone(modelSlots)
-	rng.Shuffle(len(slots), func(i, j int) { slots[i], slots[j] = slots[j], slots[i] })
-	inEnv := rng.IntN(3)
-	m.env = append([]string{"anchor"}, slots[:inEnv]...)
-	m.listed = slots[inEnv:]
-	rng.Shuffle(len(m.env), func(i, j int) { m.env[i], m.env[j] = m.env[j], m.env[i] })
-	m.setKubeconfigEnv()
+	to := m.pick(free)
+	if to == "" || !m.loaded(slot) || len(m.files[slot].names) == 0 || !slices.Contains(m.list, slot) {
+		return
+	}
+	if err := os.Rename(m.path(slot), m.path(to)); err != nil {
+		m.fail("move: %v", err)
+	}
+	m.files[to] = &mFile{exists: true, names: m.files[slot].names, origin: m.files[slot].origin}
+	m.files[slot] = &mFile{}
+	keep := m.rnd.IntN(2) == 0
+	if keep {
+		m.list = append(m.list, to)
+	} else {
+		m.list[slices.Index(m.list, slot)] = to
+	}
+	modelSeen["moved"]++
+	m.reloadAndSettle(fmt.Sprintf("moved %s to %s, old path kept listed %v", slot, to, keep))
+}
 
-	// The older build's files: state by name.
-	initial := map[string]mEntry{}
-	clusters, metrics, forwards, namespaces := map[string]any{}, map[string]any{}, map[string]any{}, map[string]any{}
+// reloadAndSettle reloads the listed files, as the file watcher does; the
+// list itself is in config.json, as an edit of the list would leave it.
+func (m *model) reloadAndSettle(step string) {
+	if err := m.app.config.Update(func(c *config.Config) { c.KubeconfigPaths = m.paths() }); err != nil {
+		m.fail("saving the list: %v", err)
+	}
+	m.reload()
+	m.countDefiners()
+	m.settled(step, nil, true)
+}
+
+func (m *model) countDefiners() {
 	for _, n := range modelNames {
-		if rng.IntN(2) == 0 {
-			v := rng.IntN(2) == 0
-			set(initial, n, "ro", v)
-			clusters[n] = map[string]any{"readOnly": v}
-		}
-		if rng.IntN(4) == 0 {
-			v := fmt.Sprintf("http://p%d.invalid", rng.IntN(4))
-			set(initial, n, "prom", v)
-			metrics[n] = map[string]any{"prometheusUrl": v}
-		}
-		if rng.IntN(3) == 0 {
-			v := rng.IntN(2) == 0
-			set(initial, n, "fwd", v)
-			forwards[n] = []any{map[string]any{"id": "pf", "namespace": "db", "resource": "svc", "targetKind": "Service", "targetName": "pg", "localPort": 5432, "remotePort": 5432, "enabled": v}}
-		}
-		if rng.IntN(2) == 0 {
-			v := fmt.Sprint("ns-", rng.IntN(4))
-			set(initial, n, "ns", v)
-			namespaces[n] = v
+		if _, d := m.firstDefiner(n); d >= 2 {
+			modelSeen[fmt.Sprintf("%d files define a name", d)]++
 		}
 	}
-	if rng.IntN(2) == 0 {
-		m.startup = modelNames[rng.IntN(len(modelNames))]
-		m.oldStartup = m.startup
-	}
-	cfgDoc := map[string]any{"kubeconfigPaths": m.listedPaths(), "clusters": clusters, "metrics": metrics, "portForwards": forwards}
-	if m.startup != "" {
-		cfgDoc["startupCluster"] = m.startup
-	}
-	cfgJSON, _ := json.Marshal(cfgDoc)
-	sessJSON, _ := json.Marshal(map[string]any{"activeNamespaces": namespaces})
-	writeStateFiles(t, string(cfgJSON), string(sessJSON))
-	m.old = cloneEntries(initial)
-	files := map[string]string{}
-	for s, f := range m.files {
-		files[s] = f.String()
-	}
-	m.logf("seed %d: files %v env %v listed %v state %v startup %q", seed, files, m.env, m.listed, initial, m.startup)
+}
 
-	m.start(initial)
-	m.check()
-	for range steps {
-		p := m.beforeStep()
-		for !m.step(true) {
-		}
-		m.check()
-		m.afterStep(p)
+func (m *model) removePath() {
+	slot := m.pick(m.list)
+	if slot == "" || len(m.list) < 2 {
+		return
 	}
+	var forget []string
+	for k, id := range m.ids {
+		if strings.HasPrefix(k, slot+"/") {
+			forget = append(forget, id)
+		}
+	}
+	// Rule 3c: removing the file of the recorded context discards the
+	// state when nothing is in doubt, and forgets the context when
+	// something is. Where the file of a context not loaded now is unknown
+	// (the id memory changed since), either may happen.
+	ex := map[string]expect{}
+	forgets := map[string]bool{}
+	unsure := map[string]bool{}
+	for n, p := range m.parked {
+		if !m.held[n] || p.target == "" {
+			continue
+		}
+		loaded := slices.Contains(m.loadedIDs(), p.target)
+		if !loaded && m.seenEpoch[p.target] != m.memEpoch {
+			unsure[n] = true
+			ex[n] = expect{discard: len(p.doubt) == 0 && !p.contested, stay: true}
+			continue
+		}
+		if m.slotOf[p.target] != slot {
+			continue
+		}
+		if len(p.doubt) == 0 && !p.contested {
+			ex[n] = expect{discard: true}
+			modelSeen["discarded by removing its context's file"]++
+		} else {
+			ex[n] = expect{stay: true}
+			forgets[n] = true
+			modelSeen["recorded context forgotten at a removal"]++
+		}
+	}
+	if _, err := m.svc.RemoveKubeconfigPath(m.path(slot)); err != nil {
+		m.fail("remove %s: %v", slot, err)
+	}
+	m.list = slices.DeleteFunc(m.list, func(s string) bool { return s == slot })
+	for _, id := range forget {
+		o := m.ownOf(id)
+		o.ro, o.dn, o.prom, o.fwd = nil, "", "", map[string]bool{}
+		o.ns = ""
+		delete(m.connected, id)
+	}
+	m.observe()
+	for n := range forgets {
+		m.parked[n].target = ""
+	}
+	for n := range unsure {
+		if rec, ok := m.app.config.Held(n); ok && rec.ID == "" {
+			m.parked[n].target = ""
+		}
+	}
+	before := len(m.parked)
+	m.settled("removed "+slot+" in the app", ex, true)
+	if len(m.parked) < before {
+		modelSeen["parked state left at a removal"]++
+	}
+}
+
+func (m *model) addPath() {
+	var free []string
+	for _, s := range modelSlots {
+		if !slices.Contains(m.list, s) {
+			free = append(free, s)
+		}
+	}
+	slot := m.pick(free)
+	if slot == "" {
+		return
+	}
+	f := m.files[slot]
+	m.origin++
+	*f = mFile{exists: true, origin: m.origin, names: []string{m.pick(modelNames)}}
+	m.writeSlot(slot)
+	if _, err := m.svc.AddKubeconfigPath(m.path(slot)); err != nil {
+		m.fail("add %s: %v", slot, err)
+	}
+	m.list = append(m.list, slot)
+	m.observe()
+	m.settled("added "+slot+" "+f.String(), nil, true)
+}
+
+func (m *model) userWrite() {
+	id := m.pick(m.loadedIDs())
+	if id == "" {
+		return
+	}
+	o := m.ownOf(id)
+	var what string
+	switch m.rnd.IntN(9) {
+	case 0:
+		var v *bool
+		if m.rnd.IntN(3) > 0 {
+			v = new(m.rnd.IntN(2) == 0)
+		}
+		if err := m.cs.UpdateClusterSettings(id, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: v}}); err != nil {
+			m.fail("ro: %v", err)
+		}
+		o.ro = v
+		what = "ro=" + fmtBool(v)
+	case 1:
+		v := m.marker("dn")
+		if err := m.cs.UpdateClusterSettings(id, config.ClusterSettingsPatch{DisplayName: config.Optional[string]{Set: true, Value: &v}}); err != nil {
+			m.fail("dn: %v", err)
+		}
+		o.dn = v
+		what = "dn=" + v
+	case 2:
+		if m.connected[id] {
+			return
+		}
+		v := "http://" + m.marker("p") + ".invalid"
+		_ = m.ms.SetPrometheusEndpoint(id, v)
+		o.prom = v
+		what = "prom=" + v
+	case 3:
+		v := m.marker("u")
+		on := m.rnd.IntN(2) == 0
+		if err := m.pf.SaveForward(id, config.SavedPortForward{ID: v, Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 6000 + m.k, RemotePort: 5432, Enabled: on}); err != nil {
+			m.fail("forward: %v", err)
+		}
+		o.fwd[v] = on
+		m.allowFwd[id+"/"+v] = on
+		what = fmt.Sprintf("fwd %s %v", v, on)
+	case 4:
+		f := m.pick(slices.Sorted(maps.Keys(o.fwd)))
+		if f == "" {
+			return
+		}
+		on := !o.fwd[f]
+		if err := m.pf.SetForwardEnabled(id, f, on); err != nil {
+			m.fail("forward toggle: %v", err)
+		}
+		o.fwd[f] = on
+		m.allowFwd[id+"/"+f] = on
+		what = fmt.Sprintf("fwd %s %v", f, on)
+	case 5:
+		v := m.marker("ns")
+		if err := m.svc.SwitchNamespace(id, v); err != nil {
+			m.fail("namespace: %v", err)
+		}
+		o.ns = v
+		what = "ns=" + v
+	case 6:
+		if err := m.svc.Connect(id); err != nil {
+			m.fail("connect: %v", err)
+		}
+		m.connected[id] = true
+		m.allowConn[id] = true
+		if err := m.app.SetLastActiveContext(id); err != nil {
+			m.fail("last active: %v", err)
+		}
+		what = "connect"
+	case 7:
+		if err := m.cs.SetStartupBehavior("specific", id); err != nil {
+			m.fail("startup: %v", err)
+		}
+		m.allowStartup[id] = true
+		what = "startup"
+	case 8:
+		if err := m.cs.DeleteClusterPrefs(id); err != nil {
+			m.fail("reset: %v", err)
+		}
+		o.ro, o.dn = nil, ""
+		what = "reset"
+	}
+	m.settled(fmt.Sprintf("write %s (%s) %s", id, m.name[id], what), nil, false)
+}
+
+func (m *model) apply() {
+	n := m.pick(m.parkedNames())
+	if n == "" {
+		return
+	}
+	var targets []string
+	for _, id := range m.loadedIDs() {
+		if m.name[id] == n {
+			targets = append(targets, id)
+		}
+	}
+	id := m.pick(targets)
+	if id == "" {
+		return
+	}
+	if err := m.svc.ApplyParkedState(n, id); err != nil {
+		m.fail("apply %s to %s: %v", n, id, err)
+	}
+	modelSeen["applied"]++
+	m.settled(fmt.Sprintf("apply %s to %s", n, id), map[string]expect{n: {merge: id}}, false)
+}
+
+func (m *model) discard() {
+	n := m.pick(m.parkedNames())
+	if n == "" {
+		return
+	}
+	if err := m.svc.DiscardParkedState(n); err != nil {
+		m.fail("discard %s: %v", n, err)
+	}
+	modelSeen["discarded by the user"]++
+	m.settled("discard "+n, map[string]expect{n: {discard: true}}, false)
+}
+
+// restart stops and starts again, sometimes after losing the id memory,
+// putting an older one back, an older build writing state by name, or one
+// state file losing the writes of the step before (a crash).
+func (m *model) restart() {
+	cfgPath := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	sessPath := filepath.Join(xdg.StateHome, "klados", "session.json")
+	switch m.rnd.IntN(6) {
+	case 0:
+		m.crash(cfgPath, sessPath)
+		return
+	case 1:
+		m.stop()
+		m.editJSON(cfgPath, func(doc map[string]any) {
+			if old, ok := doc["knownContexts"]; ok {
+				data, _ := json.Marshal(old)
+				m.memories = append(m.memories, data)
+			}
+			delete(doc, "knownContexts")
+		})
+		modelSeen["id memory lost"]++
+		m.memEpoch++
+		m.start()
+		m.settled("restart, the id memory lost", nil, true)
+	case 2:
+		if len(m.memories) == 0 {
+			break
+		}
+		m.stop()
+		old := m.memories[m.rnd.IntN(len(m.memories))]
+		m.editJSON(cfgPath, func(doc map[string]any) { doc["knownContexts"] = json.RawMessage(old) })
+		modelSeen["id memory restored"]++
+		m.memEpoch++
+		m.start()
+		m.settled("restart, an older id memory", nil, true)
+	case 3:
+		m.stop()
+		m.stray(cfgPath, sessPath)
+		return
+	}
+	m.stop()
+	m.start()
+	m.settled("restart", nil, true)
+}
+
+func (m *model) editJSON(path string, edit func(map[string]any)) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		m.fail("read %s: %v", path, err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		m.fail("parse %s: %v", path, err)
+	}
+	edit(doc)
+	out, _ := json.Marshal(doc)
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		m.fail("write %s: %v", path, err)
+	}
+}
+
+// stray is what an older build writes: state by name.
+func (m *model) stray(cfgPath, sessPath string) {
+	n := m.pick(modelNames)
+	// Held when a loaded file defines the name, for that file's context. A
+	// failed file before it (any, when none defines it) might be known to
+	// the id memory and change that: such a write is not generated unless
+	// the name is held already (its record stays).
+	first, _ := m.firstDefiner(n)
+	alreadyHeld := m.held[n]
+	if !alreadyHeld {
+		for _, s := range m.list {
+			if s == first {
+				break
+			}
+			if f := m.files[s]; !f.exists || f.broken || len(f.names) == 0 {
+				m.start()
+				m.settled("restart", nil, true)
+				return
+			}
+		}
+	}
+	p := m.parked[n]
+	if p == nil {
+		p = &mParked{superseded: map[string]bool{}}
+	}
+	dn := m.marker("dn")
+	ro := m.rnd.IntN(2) == 0
+	m.editJSON(cfgPath, func(doc map[string]any) {
+		cl, _ := doc["clusters"].(map[string]any)
+		if cl == nil {
+			cl = map[string]any{}
+		}
+		cl[n] = map[string]any{"displayName": dn, "readOnly": ro}
+		doc["clusters"] = cl
+	})
+	ns := ""
+	if m.rnd.IntN(2) == 0 {
+		ns = m.marker("ns")
+		m.editJSON(sessPath, func(doc map[string]any) {
+			a, _ := doc["activeNamespaces"].(map[string]any)
+			if a == nil {
+				a = map[string]any{}
+			}
+			a[n] = ns
+			doc["activeNamespaces"] = a
+		})
+	}
+	// Parked under the name: the new value wins, the earlier fills; read-
+	// only is the more protective, an unset earlier one resolving to the
+	// global setting.
+	if p.dn != "" {
+		p.superseded[p.dn] = true
+	}
+	p.dn = dn
+	if !ro && ((p.ro != nil && *p.ro) || (p.roSet && p.ro == nil && m.global)) {
+		ro = true
+	}
+	p.ro, p.roSet, p.cfgParked = new(ro), true, true
+	if ns != "" {
+		if p.ns != "" {
+			p.superseded[p.ns] = true
+		}
+		p.ns, p.sessParked = ns, true
+	}
+	m.parked[n] = p
+	modelSeen["stray name-keyed state"]++
+	m.start()
+	if !alreadyHeld && first != "" {
+		m.held[n] = true
+		p.target, p.doubt, p.contested = m.ids[first+"/"+n], nil, false
+	}
+	m.dropSuperseded(p)
+	m.settled("restart after an older build wrote "+n+" by name", nil, true)
+}
+
+// dropSuperseded forgets values an older build's write replaced.
+func (m *model) dropSuperseded(p *mParked) {
+	for v := range p.superseded {
+		if len(m.where()[v]) > 0 {
+			m.fail("a superseded value %s is still stored", v)
+		}
+	}
+	p.superseded = map[string]bool{}
+}
+
+// crash runs a load, then puts one state file back as it was before it
+// (all its writes of the step lost) and starts again: the step and the
+// restart are checked as one.
+func (m *model) crash(cfgPath, sessPath string) {
+	// What the steps before wrote is on disk (session saves are debounced).
+	if err := m.app.session.Save(); err != nil {
+		m.fail("saving the session: %v", err)
+	}
+	cfgBefore, _ := os.ReadFile(cfgPath)
+	sessBefore, _ := os.ReadFile(sessPath)
+	slot := m.pick(m.list)
+	f := m.files[slot]
+	switch m.rnd.IntN(3) {
+	case 0:
+		f.exists, f.broken = true, true
+	case 1:
+		m.origin++
+		*f = mFile{exists: true, origin: m.origin, names: []string{m.pick(modelNames)}}
+	default:
+		f.exists, f.broken = false, false
+	}
+	m.writeSlot(slot)
+	m.reload()
+	m.stop()
+	dropped := "config.json"
+	if m.rnd.IntN(2) == 0 {
+		dropped = "session.json"
+		_ = os.WriteFile(sessPath, sessBefore, 0o600)
+	} else {
+		_ = os.WriteFile(cfgPath, cfgBefore, 0o600)
+		m.memEpoch++
+	}
+	// A crash undoes nothing the user wrote: no user write ran in the step.
+	modelSeen["crash"]++
+	m.start()
+	m.settled(fmt.Sprintf("crash after %s %s, %s lost", slot, f, dropped), nil, true)
+}
+
+func runModel(t *testing.T, seed uint64, steps int) {
+	m := &model{
+		t:            t,
+		rnd:          rand.New(rand.NewPCG(seed, seed^0x5bd1e995)),
+		dir:          t.TempDir(),
+		own:          map[string]*mOwn{},
+		parked:       map[string]*mParked{},
+		held:         map[string]bool{},
+		name:         map[string]string{},
+		everDefined:  map[string]map[string]bool{},
+		allowFwd:     map[string]bool{},
+		allowConn:    map[string]bool{},
+		allowStartup: map[string]bool{},
+		slotOf:       map[string]string{},
+		seenEpoch:    map[string]int{},
+	}
+	t.Setenv("KUBECONFIG", writeFile(t, m.dir, "u.yaml", multiContextKubeconfig("https://u.invalid:6443", "u0")))
+	m.initial()
+	for range steps {
+		m.step()
+	}
+	m.stop()
 }
 
 func TestContextStateModel(t *testing.T) {
-	type run struct {
-		seed uint64
-		gen  int
-	}
-	var runs []run
-	for _, seed := range modelRegressionSeeds {
-		runs = append(runs, run{seed, 1})
-	}
-	for _, seed := range modelRegressionSeedsR1 {
-		runs = append(runs, run{seed, 2})
-	}
-	for i := range *modelRuns {
-		runs = append(runs, run{uint64(i) + 1, 2})
-	}
 	if *modelSeed != 0 {
-		runs = []run{{*modelSeed, 1}, {*modelSeed, 2}}
+		runModel(t, *modelSeed, 24)
+		return
 	}
-	seeds := runs
-	clear(modelSeen)
-	for _, r := range runs {
-		t.Run(fmt.Sprintf("seed %d gen %d", r.seed, r.gen), func(t *testing.T) { runModel(t, r.seed, r.gen, 16) })
+	seeds := slices.Clone(modelRegressionSeeds)
+	for i := range uint64(*modelRuns) {
+		seeds = append(seeds, *modelFrom+i)
 	}
-	skipped := 0
-	for k, n := range modelSeen {
-		if strings.HasPrefix(k, "divergence: ") {
-			skipped += n
+	for _, seed := range seeds {
+		if !t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) { runModel(t, seed, 24) }) {
+			t.Logf("rerun with -model.seed=%d", seed)
+			return
 		}
 	}
-	if total := skipped + modelSeen["compared with the old build"]; total > 0 {
-		t.Logf("old-build comparisons skipped: %d of %d (%.1f%%)", skipped, total, 100*float64(skipped)/float64(total))
-	}
-	for _, k := range slices.Sorted(maps.Keys(modelSeen)) {
-		if strings.HasPrefix(k, "divergence: ") {
-			t.Logf("%s: %d", k, modelSeen[k])
-		}
-	}
-	for _, what := range []string{"connected", "held name came to mean another context", "flapped file came back", "promise: a lowered guard disconnected", "promise: a connected read-only context kept its guard", "promise: own settings across a reload", "held at a migration", "hold ended", "own state kept at a release", "read-only carried at a release", "held state shadowed by own state", "legacy state attached", "held state forgotten with its file", "write to a held name", "downgrade", "crash", "file moved", "re-homed", "stray state held", "state followed its context", "previous context kept its state", "divergence: " + diffLegacy} {
-		t.Logf("%s: %d", what, modelSeen[what])
-		// Rare paths are asserted on long runs only; each has a unit test.
-		rare := what == "read-only carried at a release" || what == "stray state held"
-		if len(seeds) >= 100 && (!rare || len(seeds) >= 1000) {
-			testza.AssertTrue(t, modelSeen[what] > 0, "no sequence reached: "+what)
+	t.Logf("reached: %v", modelSeen)
+	if *modelRuns >= 200 {
+		for _, what := range []string{"held at the migration", "hold ended by merging", "merged", "applied", "discarded by the user", "crash", "stray name-keyed state", "moved", "guarded by a held name only", "contested", "doubt resolved", "recorded context forgotten at a removal"} {
+			if modelSeen[what] == 0 {
+				t.Errorf("no sequence reached %q", what)
+			}
 		}
 	}
 }

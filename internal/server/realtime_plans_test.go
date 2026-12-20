@@ -142,9 +142,9 @@ func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
 }
 
 // A held name's loading override (a listed file that did not load comes
-// before its context) is the one its views get, never shadowed by an entry
-// under the context's id.
-func TestRealtimePlansHeldNameOverride(t *testing.T) {
+// before its context) is parked: its views get the global setting, and an
+// override under the context's id applies.
+func TestRealtimePlansIgnoreParkedOverride(t *testing.T) {
 	freshState(t)
 	dir := t.TempDir()
 	files := writeKubeconfigs(t, []string{"prod", "dev"}, "https://b.invalid:6443")
@@ -156,18 +156,13 @@ func TestRealtimePlansHeldNameOverride(t *testing.T) {
 	_, cfg, deps := bootstrapDeps(t)
 	plans := deps.Realtime.Plans
 	id := firstID(t, deps.App.ClusterManager(), "prod")
-	realtimetest.Eventually(t, "the held override", func() bool { return plans.Plan(id, "core.v1.pods").First == nil })
+	testza.AssertEqual(t, []string{"prod"}, cfg.HeldNames())
+	testza.AssertNotNil(t, plans.Plan(id, "core.v1.pods").First, "the global setting")
 
-	devID := firstID(t, deps.App.ClusterManager(), "dev")
-	override := func(on bool) *config.ClusterPrefs {
-		return &config.ClusterPrefs{Realtime: &config.ClusterRealtimeConfig{Loading: &config.LoadingConfig{MetadataFirst: new(on)}}}
-	}
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
-		c.Clusters[id] = override(true)
-		c.Clusters[devID] = override(false)
+		c.Clusters = map[string]*config.ClusterPrefs{id: {Realtime: &config.ClusterRealtimeConfig{Loading: &config.LoadingConfig{MetadataFirst: new(false)}}}}
 	}))
-	realtimetest.Eventually(t, "the plans refreshed", func() bool { return plans.Plan(devID, "core.v1.pods").First == nil })
-	testza.AssertNil(t, plans.Plan(id, "core.v1.pods").First, "the id's override does not shadow the held one")
+	realtimetest.Eventually(t, "the id's override", func() bool { return plans.Plan(id, "core.v1.pods").First == nil })
 }
 
 // A descriptor change reaches the plans on plugins:loaded, which is when the

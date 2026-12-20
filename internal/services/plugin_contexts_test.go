@@ -35,8 +35,8 @@ contexts: [{name: prod, context: {cluster: c, user: u}}]
 `
 
 // pluginServiceWithContexts loads two kubeconfig files that both define
-// "prod" (and the first "dev"); held names are held before the load.
-func pluginServiceWithContexts(t *testing.T, held ...string) (*PluginService, *config.Config, *cluster.Manager) {
+// "prod" (and the first "dev").
+func pluginServiceWithContexts(t *testing.T) (*PluginService, *config.Config, *cluster.Manager) {
 	t.Helper()
 	svc, cfg := newTestPluginService(t)
 	dir := t.TempDir()
@@ -45,19 +45,7 @@ func pluginServiceWithContexts(t *testing.T, held ...string) (*PluginService, *c
 	testza.AssertNoError(t, os.WriteFile(b, []byte(kubeconfigB), 0o600))
 	t.Setenv("KUBECONFIG", a+string(os.PathListSeparator)+b)
 	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
-	placed := map[string]cluster.ContextID{}
-	mgr.SetHeldNames(func(name string) (cluster.ContextID, bool) {
-		id, ok := placed[name]
-		return id, ok
-	})
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
-	// In effect for the first context of each name, as AppService.placeHeld
-	// places it for a context without state of its own.
-	for _, h := range held {
-		if id, match := mgr.ResolveName(h); match != cluster.NameUnknown {
-			placed[h] = id
-		}
-	}
 	svc.appService.clusterMgr = mgr
 	return svc, cfg, mgr
 }
@@ -120,17 +108,26 @@ func TestPluginContexts_ReadOnlyIsTheEffectiveSetting(t *testing.T) {
 	testza.AssertFalse(t, c.ReadOnly(prods[1]))
 }
 
-// A held name keeps its state under the name; its read-only flag protects
-// the context the name resolves to, however it is referenced.
+// A held name's parked read-only setting protects every context of the
+// name from plugin writes; a name-keyed entry that is not held protects
+// nothing (it is no context's).
 func TestPluginContexts_HeldNameReadOnlyIsHonoured(t *testing.T) {
-	svc, cfg, mgr := pluginServiceWithContexts(t, "dev")
+	svc, cfg, mgr := pluginServiceWithContexts(t)
 	c := svc.contexts()
-	dev := idOf(t, mgr, "dev")
-	on := true
+	prods := contextIDs(t, mgr, "prod")
 	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
-		cf.Clusters = map[string]*config.ClusterPrefs{"dev": {ReadOnly: &on}}
+		cf.Clusters = map[string]*config.ClusterPrefs{"prod": {ReadOnly: new(true)}}
 	}))
-	testza.AssertTrue(t, c.ReadOnly(dev))
+	testza.AssertFalse(t, c.ReadOnly(prods[0]))
+	testza.AssertNoError(t, cfg.Update(func(cf *config.Config) {
+		cf.Clusters = nil
+		cf.HeldContextNames = []string{"prod"}
+		cf.LegacyContexts = map[string]*config.LegacyContext{"prod": {Cluster: []byte(`{"readOnly":true}`)}}
+	}))
+	for _, id := range prods {
+		testza.AssertTrue(t, c.ReadOnly(id))
+	}
+	testza.AssertFalse(t, c.ReadOnly(idOf(t, mgr, "dev")))
 }
 
 // startGuest installs the test guest as name, with storage, and starts the
