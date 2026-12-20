@@ -1,0 +1,1 @@
+ui/tab.yaml:8:32: /blocks/0/fields/items/0/value: the expression nests deeper than 32 levels; split it with let or a helper

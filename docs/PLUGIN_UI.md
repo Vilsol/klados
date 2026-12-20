@@ -545,6 +545,107 @@ declared `params`. A template uses it as a block:
 | Commands have no target or result, and a refused write reports success | Section 6.2 |
 | `ViewCell` drags RPC code into any importer | The renderer's value components become leaf modules with no imports from `plugins/` or `realtime/`. `ViewCell` uses them, not the reverse (task T21) |
 
+### 3.11 Protocol notes (T10, as built)
+
+Code: `proto/klados/v1/realtime.proto` (its comments are normative and win
+over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
+`internal/server/panels.go`, `frontend/src/lib/realtime/client.ts` and
+`panel-store.svelte.ts`. Decisions where 3.6 was silent or differs:
+
+- **Messages.** `OpenPanel` (client 18) carries `slot` and `template_id` as
+  two fields, `target {gvr, namespace, name}`, `params_json` and
+  `caps {model, missing}`; `ClosePanel` (19); `PanelState` (server 15)
+  carries `revision`, `status`, `message`, `model_json`. Per window:
+  `Limits.max_panels` 128 and `max_panels_per_plugin` 32.
+- **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
+  recovers by itself. What can never be served as asked is a `SubError`
+  (kind `PANEL`), after which the server holds nothing: unknown context,
+  plugin or template `NOT_FOUND`, disabled plugin `PERMISSION_DENIED`,
+  context not connected or plugin failed to load `UNAVAILABLE`, a malformed
+  request or a target that does not fit `INVALID_ARGUMENT`. An open panel
+  ends the same way when its context is disconnected (`UNAVAILABLE`) or
+  leaves the kubeconfig files, or its plugin or template goes away
+  (`NOT_FOUND`, `PERMISSION_DENIED`); the client does not reopen it.
+  "Unavailable" (an older server) is a client-side state only.
+- **The model travels as JSON bytes**, like every structured payload here.
+  Both renderers read it with the types generated from
+  `schemas/ui-model.v1.json`; proto messages for the recursive vocabulary
+  would be a third definition to keep in step, and unknown nodes (9.2) are
+  simplest in JSON. The Session only copies the bytes.
+- **Whole models, not patches.** Measured with `BenchmarkPanelUpdate`
+  (`internal/realtime/session`) on the experiment's resolved models and the
+  example of 3.8, one changed value per update:
+
+  | Model | Whole `PanelState` | Session CPU | RFC 6902 patch | Diff and encode |
+  |---|---|---|---|---|
+  | status bar, 3.8 example | 194 to 333 B | 0.5 to 1.4 µs | 73 to 97 B | 6 to 18 µs |
+  | detail tabs (4 models) | 1,588 to 3,162 B | 1.4 to 7 µs | 96 to 121 B | 72 to 135 µs |
+  | 200-row `rows` table (Flux inventory) | 57,752 B | 33 µs | 104 B | 3.3 ms |
+
+  With every tenth value changed, patches of the tabs grow to 590 to 1,045
+  B, and of the table to 27 KB. At the Session's ceiling of one state per
+  tick (20 per second), a tab costs a window at most 64 KB/s and its CPU
+  stays in microseconds. A patch must be relative to what that window last
+  applied; latest-wins delivery (a slow window skips states) and reconnects
+  then need per-window model state on the server and a resync path in both
+  renderers, for bytes that do not matter at these sizes. The one case
+  that matters is an unpaged 200-row table under a fast rollout: about
+  1.1 MB/s at the ceiling, which flow control caps to what the window
+  acks. Paged rows (T14) keep larger tables out of the model; should serve
+  mode over a slow link need more, the additive form is replacing blocks by
+  their `k`, behind a feature of its own.
+- **Revision** belongs to the server's panel, which windows share; a window
+  may see gaps, and it restarts at 1 when the panel is created anew. RunAction
+  (T15) names it.
+- **Negotiation.** `Welcome.features` lists "panels" with "model/1.N" (the
+  newest minor of each model major the host produces) and "ui/1.N" (the
+  template vocabulary). Clients announce nothing: opening a panel is the
+  announcement, so a client that never opens one is never sent a panel
+  message. `caps.model` is required; a major the host does not list is
+  refused, a newer minor is accepted (the host substitutes, 9.2). The client
+  checks `Welcome` before sending: no "panels", or no listed major, makes the
+  panel unavailable with the reason, because an older server ignores
+  unknown messages and the panel would wait forever. It is opened on a later
+  Session that offers it.
+- **First state at once.** A panel is fresh until the window has been sent a
+  state that is not `LOADING`. While it is, its notifications flush the
+  Session at once instead of at the next tick, so a cold tab costs the
+  evaluation, not the evaluation plus up to 50 ms. Every flush runs the same
+  code, and flushes already happen after any client message (acks, pongs),
+  so an extra one cannot reorder anything; a test checks that a view's LIVE
+  still follows its rows. The extra flushes are bounded by the fresh
+  panel's own notifications. Views and object watches keep the tick: safe
+  by the same argument, but a view's first notification is usually the first
+  batch of a cold Store, so an early flush would split its first page into
+  two states and two renders. Object watches are the candidate if the
+  drawer's cold open matters.
+- **Flow control.** `PanelState` is a data message. The Session keeps no
+  model: it reads the panel's newest state when it may send and skips a
+  revision the window has seen. A slow window costs an id, a revision and
+  two flags per panel, and receives only the newest state once it acks. An
+  ended panel is closed and reported (a control message) in every flush,
+  out of credit too, so it frees its evaluation at once.
+- **Provider.** The panel manager (T11) implements `realtime.Panels`
+  (`Versions`, `Open(ctx, req, notify)` returning `Current` and `Close`) and
+  is wired as `server.Deps.Panels`; until then it is nil and the Session has
+  no "panels". The server puts `panelGate` in front: the plugin is installed
+  and active, `(slot, id)` is a template it declares (not `listColumn`), the
+  target fits the template's `gvr` (`*` any kind; a global template takes at
+  most a `gvr`, for `host.gvr`), and the context is known and connected. It
+  ends panels on a disconnect and re-checks them on kubeconfig loads and
+  `plugins:loaded`. Tests and the contract server use
+  `realtimetest.Panels`, a scripted provider that shares panels as the
+  manager will.
+- **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
+  client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
+  across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
+  `PanelActionResult`, only if an action's outcome must reach the window
+  rather than RunAction's caller (T15, T19).
+- **Trust.** The frontend store parses `model_json` with `JSON.parse` into
+  plain data and checks it names its model version, slot and template; a
+  model that does not parse is an error, not drawn. No field is markup or
+  code.
+
 ---
 
 ## 4. The vocabulary
@@ -2695,6 +2796,93 @@ ui/testdata/kustomization-status/
 - **Recipes.** Each UI in section 12 becomes a recipe with its full
   template. The ten spike UIs already exist as files.
 
+### 10.8 Loader notes
+
+Decisions tasks T5 and T6 took where sections 3 to 10 were open, ambiguous
+or in conflict [code: `internal/plugin/ui/`]. The corpus of broken
+templates, one mistake each with the exact message, is
+`testdata/ui-conformance/problems/`.
+
+- **`let` is a CEL keyword.** CEL reserves `let`, so `let.p` does not parse.
+  The loader rewrites a `let` that starts a name (not a field, not in a
+  string) to the variable `__let__` (`ui.LetVariable`) before parsing and
+  maps positions back; the evaluator binds that variable. Moving the
+  rewrite into `celenv.Env.Parse` would share it with every caller.
+- **Files.** A listed directory contributes the `*.yaml` directly in it,
+  not its subdirectories (fixtures live in `ui/testdata/`). `*.yml` is
+  ignored with a warning. Fragments are `fragments/*.yaml` beside the
+  template (beside a listed file), and include fragments of the same
+  directory. Every file is read through `os.Root` on the plugin directory:
+  a link that leaves it is refused, one inside it is followed.
+- **YAML.** Plain scalars are YAML 1.1, as kubectl reads them. Anchors,
+  aliases and merge keys are refused (fragments are the reuse mechanism,
+  and no alias bomb can expand); so are duplicate keys, more than one
+  document, nesting past 64 levels and bytes that are not UTF-8.
+- **Scopes.** A template's `when` and `label` read the object, `host` and
+  `params`; data sources and a view's `namespaces`, `labelSelector`,
+  `ownerUid` and `names` the same. A `let` entry reads the entries written
+  before it. A view table's columns, `rowKey`, `filter` and `facets` are
+  cells: `self` and `row` are the row object, bare names its fields, plus
+  `plugins.<own>`; nothing else, so `let` on a view table is an error. Its
+  row actions are panel expressions with `row` bound to the object.
+  `total` is also bound in `bulkActions` (the rows a run acts on; the
+  example in 4.6.1). `input` is bound in a form, a dialog, `createForm`
+  steps and their submit, and in every block of a panel that holds a live
+  form; `input.<id>` must name one of its inputs. `contextMenu` and
+  `objectAction` are per-object; a `command` with `target: picker` reads
+  the picked object. A listColumn declares no `data`, `views` or `let`.
+- **`host.now`** needs `tick` only where an expression is evaluated on
+  update. Action effects (`patch`, `apply`, `args`, `params`, `copy`,
+  `open`, `target`, `onSuccess` …) and an input's `default` are evaluated
+  when the action runs or the form opens.
+- **Fragments** expand per include site, in that site's scope, so a scope
+  mistake is reported for each use; their expressions are kept under
+  `<site>/@<fragment>`. Arguments are checked against the declared
+  parameters: unknown, missing required ones, and types where the
+  argument's type is known. An unused fragment is a warning; a broken one
+  refuses every template that includes it.
+- **Permissions (decision 5).** The template's own kind needs no verb.
+  Views, `lookupAll` and `resourcePicker` need `list` and `watch`; a
+  lookup and a YAML or code view of another object `get`; a `secret` value
+  `get` on `core.v1.secrets`; another object's events `list` and `watch`
+  on `core.v1.events`; editable YAML `update`. A `patch` or `delete` needs
+  its verb on the target's kind: the object, a view row, or a `target`
+  whose kind is constant (`ref('<gvr>', …)`, a map with a constant `gvr`).
+  `apply` needs constant `apiVersion` and `kind`; the resource is
+  Kubernetes' guess from the kind. `gvr: "*"` templates declare no views
+  or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
+  `command` actions and `fn` sources need a Wasm module; a command's id is
+  the module's business and is not checked.
+- **PromQL.** `${}` may stand in a single- or double-quoted string inside
+  `{…}` (3.4 uses single quotes, 4.7.3 says double); the host must escape
+  both quote characters there (T25).
+- **Places and slots.** A value's, card's, list item's or stat's `onClick`
+  takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
+  `onRowClick` and a status bar's or header widget's `onClick` take
+  anything that changes nothing; `onSuccess.navigate` takes `open`,
+  `navigate` or `external`; a form's or dialog's submit `patch`, `apply`,
+  `command` or `saveSettings`. The "Allowed" column of 4.11 is checked for
+  a template's top-level blocks and its `value`.
+- **Versions.** A file that declares a newer `ui/1.N` than the host has
+  its unknown blocks replaced by their `fallback`; what remains unknown is
+  one problem, as 9.2 words it. A major other than 1 is refused. No element
+  is newer than 1.0 yet, so `x-since` is not compared with the declared
+  version.
+- **Limits.** The 1,000 expressions of a template count every `${}` part,
+  after fragments. A plugin compiles at most 10,000 distinct expressions
+  (identical ones compile once), so many small templates cannot make a
+  reload slow. A template's cost limit follows its place (cells 1,000;
+  lists 100,000; paged rows 1,000,000; the rest 10,000); the static
+  estimate assumes 100 items and 1,024 characters and only warns. An image
+  is at most 512 KiB; sanitising SVG is T46's.
+- **Outcome.** A template with an error is refused; warnings (a word that
+  is no word of its field but reads as a field name; a high static cost)
+  do not refuse it. The plugin stays active with its other templates and
+  extensions; the plugin settings page lists every problem, and the log
+  has them once per load (ERROR, or WARN for warnings only). Guards are
+  not folded at load: every expression lists the `when`s around it for
+  the evaluator (3.10, T7).
+
 ---
 
 ## 11. Theming, density, i18n and accessibility
@@ -3334,6 +3522,60 @@ and facets on template columns, which section 4.6.1 promises.
 runner and the result JSON. Run it with
 `spikes/pluginui/tracer/run.sh <pods> <tag> [-coldpods|-proto|-passes=false]`.
 
+#### 14.2.2 T9 as built (2026-12-20)
+
+Code: `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go`;
+`EnqueueFirst` in `wasm_runtime.go`; `engine.Config.WrapObjects` and the
+server's wiring. Reference: `PLUGIN_ARCHITECTURE.md`, "Retained output" and
+"Reading one object's output".
+
+- **No blank, and the second update comes at once.** The engine never
+  blanked a changed object's plugin value: it kept the previous output per
+  UID, and the spike's "blank" was that stale value, shown as current for
+  the 50 ms flush. A change still gives a consumer two updates, the object
+  (previous output) and then the new output, but the output is now
+  announced at once when it is the first after a quiet period or the object
+  is focused (only batches wait the 50 ms), so both usually reach a client
+  in one Session tick. Object change to new output in a list: 51 ms before,
+  0.2 to 0.5 ms after (`TestChangedObjectKeepsItsOutputUntilTheNewOne`).
+  The direct read sees `stale` (previous value), then `fresh`: two
+  notifications, never `pending` between them.
+- **What list cells show.** As before, except: an output kept while no
+  Store followed its object, whose object has changed since, is `PENDING`
+  in a list, not the old value (it may be arbitrarily old and a list cell
+  has no marker); unchanged objects show their kept output at once in a
+  Store loaded again (its grace period over) or recomputed (a new column),
+  where they were `PENDING` until every object of the kind had been
+  enriched again. Panels get the outdated output as `stale`.
+- **Retained output**, bounds and invalidation: `PLUGIN_ARCHITECTURE.md`.
+  Defaults: 128 MiB of values per plugin, 384 MiB in all; 100,000 retained
+  entries per plugin, 250,000 in all; about 600 bytes per entry of a
+  typical output (measured: 603 to 4,667 bytes for four output shapes,
+  charged 1.01 to 1.14 times that). Output is now keyed by context id too:
+  two contexts on one cluster used to share it.
+- **For T11.** `Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})`
+  gives `plugins.<key>` and its state without a column requirement
+  (`TestOutputReadAddsNoColumnRequirement`: no `Project` or `Require`
+  call); `WatchOutput(ref, fn)` notifies and focuses; `Focus(ObjectID)`
+  puts an object ahead of every plugin's queue while held. A panel marks a
+  `stale` value once `StaleSince` is 2 s old (3.10).
+
+Measured with the T0 method (synthetic cluster over loopback HTTP, the real
+engine, node-annotator in Wasm), `taskset -c 6-11`, `GOMAXPROCS=6`, three
+processes of three reopens each, min / median / max; the harness is
+`internal/plugin/measure_test.go` (`KLADOS_T9_NODES`, `KLADOS_T9_PODS`):
+
+| Measurement | Before | After |
+|---|---|---|
+| Node tab reopened, 1,000 nodes: time to the plugin value as a `cel:` cell | 258 / 563 / 609 ms; 1,000 plugin calls | 5.8 / 7.4 / 16.7 ms; 0 calls |
+| Same, 5,000 nodes | 158 / 2,324 / 4,382 ms; 1,736 to 5,000 calls | 21 / 37 / 72 ms; 0 calls |
+| Same, through `Output` (T11's way, no `cel:` cell) | not available | 0.7 to 0.9 ms (1,000), 3.0 to 5.6 ms (5,000), from opening the Store and watch |
+| Node tab cold: first plugin value | 53 to 58 ms | 6.4 to 7.1 ms |
+| 100,000 pods, the test guest's echo enricher (4 short strings): heap of the outputs (after enriching every pod, minus before) | 85.4 MiB, 895 B per pod (all 3 runs) | 94.4 MiB, 990 B per pod (all 3); the cache charges 54.4 MB of values |
+| Same, update path under a rollout (about 1,150 changes/s for 10 s, every pod change enriched): CPU | 14.09 / 14.33 / 14.33 s | 13.75 / 14.06 / 14.10 s |
+The remaining `cel:` cell time after is the pass its `Require` costs over
+the kind; T11 reads the output directly instead.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
@@ -3349,7 +3591,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T6 | Loader passes 4 and 5; problems on the plugin page; one-pass reporting | `internal/plugin/ui/`, `internal/plugin/loader.go`, `registry.go`, `frontend/src/routes/settings/` | T5 |
 | T7 | Evaluator core: values, blocks, `let`, guard folding (from `spikes/pluginui/tmpl/eval.go`) | `internal/plugin/ui/eval.go` | T2, T5 |
 | T8 | Evaluator limits and budgets; data sources `lookup`, `lookupAll`, `const` | `internal/plugin/ui/` | T7 |
-| T9 | Keep the last plugin output per UID; stale marking | `internal/plugin/enrichment.go` | none |
+| T9 | Keep the last plugin output per UID; stale marking. **Done** (14.2.2): retained after release, bounded; focus; direct read | `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go` | none |
 | T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
 | T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
 | T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |

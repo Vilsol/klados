@@ -16,6 +16,8 @@ import {
   type ObjectEvents,
   type ObjectKey,
   type ObjectState,
+  type OpenPanelSchema,
+  type PanelState,
   RealtimeService,
   type ServerMessage,
   type SubError,
@@ -97,6 +99,24 @@ export interface ObjectStreamHandlers {
   error?(error: SubError): void;
 }
 
+export type OpenPanelInit = Omit<MessageInitShape<typeof OpenPanelSchema>, "panelId" | "$typeName">;
+
+/** A plugin UI panel (Welcome feature "panels"; docs/PLUGIN_UI.md 3.6 and 3.11). */
+export interface PanelHandlers {
+  /** A new Session opens the panel again; its next state is a full one. */
+  reset?(): void;
+  /** The panel's whole current state; latest wins. */
+  state?(state: PanelState): void;
+  /** The server refused the panel or ended it (context, plugin or template gone); the handle is dead. */
+  error?(error: SubError): void;
+  /**
+   * The server cannot show panels this window draws (an older klados, or
+   * another model major). Nothing is sent; a later Session that can is
+   * opened as usual.
+   */
+  unavailable?(reason: string): void;
+}
+
 export interface WatchHandlers {
   reset?(): void;
   state?(state: ObjectState): void;
@@ -140,6 +160,9 @@ interface Subscription {
   reset(): void;
   dispatch(msg: Msg): void;
   fail(error: SubError): void;
+  /** Why a server with these Welcome.features cannot serve it; undefined when it can. */
+  unsupported?(features: readonly string[]): string | undefined;
+  unavailable?(reason: string): void;
 }
 
 interface PendingRequest {
@@ -349,6 +372,13 @@ export class RealtimeClient {
     return stream;
   }
 
+  /** Opens a plugin UI panel; without the "panels" feature it reports unavailable instead of waiting. */
+  openPanel(target: OpenPanelInit, handlers: PanelHandlers): PanelHandle {
+    const panel = new PanelHandle(this, ++this.nextId, target, handlers);
+    this.add(panel);
+    return panel;
+  }
+
   watchObject(target: WatchObjectInit, handlers: WatchHandlers): WatchHandle {
     const watch = new WatchHandle(this, ++this.nextId, target, handlers);
     this.add(watch);
@@ -437,7 +467,20 @@ export class RealtimeClient {
   private add(sub: Subscription): void {
     this.checkSize(sub.open());
     this.subs.set(`${sub.kind}:${sub.id}`, sub);
+    if (this.conn?.live && this.refuses(sub)) {
+      return;
+    }
     this.send(sub.open());
+  }
+
+  /** Tells sub, and returns true, when the live Session's server cannot serve it. */
+  private refuses(sub: Subscription): boolean {
+    const reason = sub.unsupported?.(this.welcome?.features ?? []);
+    if (reason === undefined) {
+      return false;
+    }
+    sub.unavailable?.(reason);
+    return true;
   }
 
   /** @internal Rejects every pending request of a view that closed. */
@@ -655,7 +698,9 @@ export class RealtimeClient {
         this.setState("live");
         for (const sub of this.subs.values()) {
           sub.reset();
-          conn.outbox.push(sub.open());
+          if (!this.refuses(sub)) {
+            conn.outbox.push(sub.open());
+          }
         }
         return;
       }
@@ -673,6 +718,9 @@ export class RealtimeClient {
         return;
       case "objectEvents":
         this.subs.get(`${SubKind.OBJECT_STREAM}:${m.value.streamId}`)?.dispatch(m);
+        return;
+      case "panelState":
+        this.subs.get(`${SubKind.PANEL}:${m.value.panelId}`)?.dispatch(m);
         return;
       case "topicsSubscribed":
       case "topicEvents":
@@ -936,6 +984,71 @@ export class TopicSubscription implements Subscription {
     if (msg.case === "topicOverflow") {
       safely(this.handlers.overflow);
       this.client.onFrame(() => this.setTopics(this.topics));
+    }
+  }
+
+  fail(error: SubError): void {
+    this.closed = true;
+    safely(this.handlers.error, error);
+  }
+}
+
+const MODEL_VERSION = /^model\/([1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+
+/** The major of "model/<major>.<minor>"; undefined for anything else. */
+export function modelMajor(version: string): number | undefined {
+  const m = MODEL_VERSION.exec(version);
+  return m ? Number(m[1]) : undefined;
+}
+
+export class PanelHandle implements Subscription {
+  readonly kind = SubKind.PANEL;
+  private closed = false;
+
+  constructor(
+    private readonly client: RealtimeClient,
+    readonly id: number,
+    private readonly target: OpenPanelInit,
+    private readonly handlers: PanelHandlers,
+  ) {}
+
+  close(): void {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.client.remove(this.kind, this.id);
+    this.client.send(clientMessage({case: "closePanel", value: {panelId: this.id}}));
+  }
+
+  open(): ClientMessage {
+    return clientMessage({case: "openPanel", value: {...this.target, panelId: this.id}});
+  }
+
+  unsupported(features: readonly string[]): string | undefined {
+    if (!features.includes("panels")) {
+      return "This klados is too old to show plugin panels; update it";
+    }
+    const model = this.target.caps?.model ?? "";
+    const major = modelMajor(model);
+    if (major === undefined || !features.some((f) => modelMajor(f) === major)) {
+      const produced = features.filter((f) => modelMajor(f) !== undefined).join(", ");
+      return `This window draws ${model || "no model version"}; this klados produces ${produced || "none"}`;
+    }
+    return;
+  }
+
+  unavailable(reason: string): void {
+    safely(this.handlers.unavailable, reason);
+  }
+
+  reset(): void {
+    safely(this.handlers.reset);
+  }
+
+  dispatch(msg: Msg): void {
+    if (msg.case === "panelState") {
+      safely(this.handlers.state, msg.value);
     }
   }
 

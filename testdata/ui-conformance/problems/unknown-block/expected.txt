@@ -1,0 +1,1 @@
+ui/tab.yaml:6:5: /blocks/0/tabel: `tabel` is not a field of a block, nor a block type; did you mean table?

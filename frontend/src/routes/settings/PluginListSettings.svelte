@@ -11,6 +11,9 @@
     name: string;
     displayName: string;
     hasSettings: boolean;
+    // Problems the template loader found (internal/plugin/ui).
+    templateProblems: number;
+    hasTemplates: boolean;
   }
 
   let plugins = $state<PluginEntry[]>([]);
@@ -34,6 +37,8 @@
             name: p.name,
             displayName: p.displayName || p.name,
             hasSettings,
+            templateProblems: p.ui?.problems?.length ?? 0,
+            hasTemplates: Boolean(p.ui),
           });
         }
         plugins = entries;
@@ -45,7 +50,7 @@
     })();
   });
 
-  let pluginsWithSettings = $derived(plugins.filter((p) => p.hasSettings));
+  let pluginsWithSettings = $derived(plugins.filter((p) => p.hasSettings || p.hasTemplates));
 </script>
 
 <div class="max-w-2xl space-y-6">
@@ -63,7 +68,14 @@
           class="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface-hover transition-colors"
           onclick={() => push(paths.pluginSettings(plugin.name))}
         >
-          <span class="text-sm text-fg">{plugin.displayName}</span>
+          <span class="text-sm text-fg">
+            {plugin.displayName}
+            {#if plugin.templateProblems > 0}
+              <span class="ml-2 text-xs text-destructive">
+                {plugin.templateProblems} template {plugin.templateProblems === 1 ? "problem" : "problems"}
+              </span>
+            {/if}
+          </span>
           <svg aria-hidden="true" class="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
           </svg>

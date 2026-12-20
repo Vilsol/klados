@@ -1,0 +1,1 @@
+{"model":"model/1.0","slot":"detailTab","template":"certificate-status","blocks":[{"t":"fields","k":"b0","items":[{"label":"State","value":{"t":"badge","text":"Ready","tone":"ok","tooltip":"Certificate is up to date"}},{"label":"Expires","value":{"t":"time","at":"2027-03-01T10:00:00Z","format":"relative"}}]}]}

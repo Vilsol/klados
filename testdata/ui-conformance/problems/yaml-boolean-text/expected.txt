@@ -1,0 +1,1 @@
+ui/tab.yaml:8:19: /blocks/0/fields/items/0/label: `no` is read as the boolean false (YAML 1.1), but this field takes text; quote it: label: "no"

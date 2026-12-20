@@ -1,0 +1,1 @@
+ui/tab.yaml:7:11: /blocks/0/when: `yes` is read as the boolean true (YAML 1.1), but this field takes an expression, which is text; quote it: when: "yes"

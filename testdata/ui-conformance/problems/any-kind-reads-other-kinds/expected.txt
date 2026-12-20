@@ -1,0 +1,1 @@
+ui/tab.yaml:6:10: /data/owner: a lookup is not allowed in a template for every kind (gvr: "*"): such a template may show only its own object; give the template one kind

@@ -1,0 +1,1 @@
+ui/tab.yaml:7:12: /blocks/0/when: needs a bool, but this expression gives a string; compare it (x == 'Ready'), test it with has(x), or convert it

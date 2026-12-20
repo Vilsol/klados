@@ -9,8 +9,10 @@ set -euo pipefail
 bin=$1 name=$2 libs=$3
 shift 3
 out="$(cd "$(dirname "$0")/.." && pwd)/screenshots"
-sb="$(mktemp -d)"
-run="$sb/run"
+# Short names: a Wayland socket path must fit in 108 bytes (SPIKE_TMP may
+# be a long directory).
+sb="$(mktemp -d "${SPIKE_TMP:-${TMPDIR:-/tmp}}/w.XXX")"
+run="$sb/r"
 mkdir -p "$run" && chmod 700 "$run"
 spike=
 weston=
@@ -24,12 +26,12 @@ trap cleanup EXIT
 
 base() { env -i PATH="$PATH" HOME="$sb" XDG_RUNTIME_DIR="$run" "$@"; }
 env -i PATH="$PATH" HOME="$sb" XDG_RUNTIME_DIR="$run" weston --backend=headless --renderer=pixman --width="${WESTON_W:-1600}" --height="${WESTON_H:-1000}" \
-	--scale="${WESTON_SCALE:-1}" --socket=spike-wl --shell=kiosk --debug >"$sb/weston.log" 2>&1 &
+	--scale="${WESTON_SCALE:-1}" --socket=wl --shell=kiosk --debug >"$sb/weston.log" 2>&1 &
 weston=$!
-for _ in $(seq 50); do [ -e "$run/spike-wl" ] && break; sleep 0.1; done
-[ -e "$run/spike-wl" ] || { cat "$sb/weston.log"; exit 1; }
+for _ in $(seq 50); do [ -e "$run/wl" ] && break; sleep 0.1; done
+[ -e "$run/wl" ] || { cat "$sb/weston.log"; exit 1; }
 
-env -i PATH="$PATH" HOME="$sb" TMPDIR="$sb" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=spike-wl \
+env -i PATH="$PATH" HOME="$sb" TMPDIR="$sb" XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=wl \
 	XDG_CONFIG_HOME="$sb/config" XDG_DATA_HOME="$sb/data" XDG_STATE_HOME="$sb/state" XDG_CACHE_HOME="$sb/cache" \
 	DBUS_SESSION_BUS_ADDRESS="unix:path=$sb/no-bus" XDG_DATA_DIRS="$SPIKE_FONTS_SHARE" \
 	LD_LIBRARY_PATH="$libs:$MESA_LIB" \
@@ -37,8 +39,8 @@ env -i PATH="$PATH" HOME="$sb" TMPDIR="$sb" XDG_RUNTIME_DIR="$run" WAYLAND_DISPL
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe KLADOS_LOG_LEVEL=warn ${SPIKE_ENV:-} \
 	timeout 120 "$bin" "$@" >"$out/$name-wayland-run.log" 2>&1 &
 spike=$!
-sleep 35
-(cd "$sb" && base WAYLAND_DISPLAY=spike-wl weston-screenshooter >/dev/null 2>&1 || true)
+sleep "${WESTON_WAIT:-35}"
+(cd "$sb" && base WAYLAND_DISPLAY=wl weston-screenshooter >/dev/null 2>&1 || true)
 shotfile=$(ls "$sb"/wayland-screenshot-*.png 2>/dev/null | head -1 || true)
 if [ -n "$shotfile" ]; then
 	cp "$shotfile" "$out/$name-wayland.png"

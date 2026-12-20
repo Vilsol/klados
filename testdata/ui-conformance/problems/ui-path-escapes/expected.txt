@@ -1,0 +1,1 @@
+manifest.json:24:7: /extensions/ui/0: ../elsewhere/ leaves the plugin directory; name a file or directory inside the plugin, as ui/

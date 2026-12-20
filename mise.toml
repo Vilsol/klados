@@ -464,3 +464,81 @@ fonts=$(nix build --no-link --print-out-paths --inputs-from "path:$PWD" nixpkgs#
 SPIKE_EXTRA_FONTS="$fonts" nix shell --inputs-from "path:$PWD" nixpkgs#vim nixpkgs#htop nixpkgs#less nixpkgs#coreutils nixpkgs#gnused \
   -c nix develop "path:$PWD#verify" -c ./verify/terminal-xvfb.sh "$(realpath ../../bin/klados-terminal-demo)" terminal
 '''
+
+# The app shell on go-gui (spikes/nativeui/shell, README there): a
+# toolkit-agnostic client core (state, router, commands), the go-gui shell,
+# and a demo hosting the list, editor, terminal, log view and a plugin tab
+# over klados in process. Not part of the gate.
+[tasks."spike:shell:test"]
+description = "Test the native shell: client core, go-gui shell in go-gui's test window, the klados backend over real services and the portal client on a private bus (race detector, sandboxed, half the cores)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/shell"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+sb="$PWD/sandbox.sh"
+flags=(-race -p 6 -timeout 600s ${TESTFLAGS:-})
+for m in ${SHELL_MODULES:-. gogui demo}; do
+  echo "== $m"
+  if [ "$m" = demo ]; then
+    # The demo builds against the patched go-gui copy (build.sh).
+    (cd demo && ./build.sh --modfile-only && "$sb" go test -modfile "$(./build.sh --print-modfile)" "${flags[@]}" ./...)
+  else
+    (cd "$m" && "$sb" go test "${flags[@]}" ./...)
+  fi
+done
+'''
+
+[tasks."spike:shell:build"]
+description = "Build the native shell demo into bin/klados-shell-demo (no cgo, gogui/patches and shell/patches applied)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/shell/demo"
+run = "./build.sh"
+
+[tasks."spike:shell"]
+description = "Run the native shell demo against the fake cluster (SPIKE_SHELL_ARGS adds demo flags; SHELLTEST=1 runs the scripted SHELLTEST measurements and exits)"
+depends = ["spike:shell:build"]
+dir = "spikes/nativeui/shell/demo"
+run = '''
+#!/usr/bin/env bash
+nix develop "path:$PWD/../..#gogui" -c ../../../../bin/klados-shell-demo --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,deployments=200,churn=1000}" ${SPIKE_SHELL_ARGS:-}
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "klados-shell-demo exited with status $rc. If it printed a Wayland protocol error (Error 71, wp_linux_drm_syncobj), run it again with __NV_DISABLE_EXPLICIT_SYNC=1; GOGUI_WAYLAND=0 takes Wayland out of the picture." >&2
+fi
+exit "$rc"
+'''
+
+[tasks."spike:shell:verify"]
+description = "Walk through the shell demo under Xvfb with software rendering (never the session's display or bus) into spikes/nativeui/screenshots/shell-*.png; SHELLTEST=1 runs the measurements there instead"
+depends = ["spike:shell:build"]
+dir = "spikes/nativeui"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p ../../bin/tmp
+fonts=$(nix build --no-link --print-out-paths --inputs-from "path:$PWD" nixpkgs#noto-fonts-cjk-sans nixpkgs#noto-fonts-color-emoji | sed 's|$|/share|' | paste -sd:)
+if [ "${SHELLTEST:-}" = 1 ]; then
+  SPIKE_EXTRA_FONTS="$fonts" SPIKE_TMP="$(realpath ../../bin/tmp)" SPIKE_ENV="SHELLTEST=1" SHELL_TIMEOUT=500 \
+    nix develop "path:$PWD#verify" -c ./verify/shell-xvfb.sh "$(realpath ../../bin/klados-shell-demo)" shell-test "$PWD/verify/shell-test-steps.sh"
+else
+  SPIKE_EXTRA_FONTS="$fonts" SPIKE_TMP="$(realpath ../../bin/tmp)" \
+    nix develop "path:$PWD#verify" -c ./verify/shell-xvfb.sh "$(realpath ../../bin/klados-shell-demo)" shell "" --fake-cluster pods=100000,deployments=200,churn=200
+fi
+'''
+
+[tasks."spike:shell:a11y"]
+description = "What a screen reader sees of the shell: a private D-Bus with a stand-in AT-SPI registry (REGISTRYD=1 runs the real at-spi2-registryd instead) and the demo under Xvfb; report in spikes/nativeui/screenshots/shell-a11y-*.txt"
+depends = ["spike:shell:build"]
+dir = "spikes/nativeui"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p ../../bin/tmp
+(cd shell/demo && go build -o ../../../../bin/a11yprobe ./cmd/a11yprobe)
+reg=
+if [ "${REGISTRYD:-}" = 1 ]; then
+  reg="$(nix build --no-link --print-out-paths --inputs-from "path:$PWD" nixpkgs#at-spi2-core)/libexec/at-spi2-registryd"
+fi
+REGISTRYD="$reg" SPIKE_TMP="$(realpath ../../bin/tmp)" nix develop "path:$PWD#verify" -c ./verify/shell-a11y.sh "$(realpath ../../bin/a11yprobe)" "$(realpath ../../bin/klados-shell-demo)"
+'''

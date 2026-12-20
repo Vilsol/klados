@@ -1,0 +1,1 @@
+ui/tab.yaml:7:34: /blocks/0/actions/0/dialog: there is no dialog detials; did you mean details?

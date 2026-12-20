@@ -1,0 +1,1 @@
+ui/status.yaml:4:8: /value: a chips value does not belong in a statusBar template; it takes text, badge, number, icon, time

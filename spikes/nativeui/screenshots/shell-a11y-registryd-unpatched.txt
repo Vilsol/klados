@@ -1,0 +1,4 @@
+go-gui v0.101.0 unpatched: Socket.Embed sent as av, at-spi2-registryd answered org.freedesktop.DBus.Error.Failed "Invalid arguments" and the bridge closed its connection.
+names on the accessibility bus: [org.freedesktop.DBus org.a11y.Bus :1.4 :1.0 org.a11y.atspi.Registry :1.1]
+registry root ChildCount: 0 (err <nil>)
+registry root GetChildren: [] (err <nil>)

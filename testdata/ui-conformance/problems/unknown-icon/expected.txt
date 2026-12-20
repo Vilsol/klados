@@ -1,0 +1,1 @@
+ui/tab.yaml:5:7: /icon: `rocket-ship` is not one of the words icon takes; write one of: activity, archive, arrow-down, arrow-left, arrow-right, arrow-up, …, wrench, x, zap

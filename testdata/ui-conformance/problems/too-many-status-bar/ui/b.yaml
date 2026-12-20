@@ -1,0 +1,4 @@
+schema: ui/1.0
+slot: statusBar
+id: b
+value: "'b'"

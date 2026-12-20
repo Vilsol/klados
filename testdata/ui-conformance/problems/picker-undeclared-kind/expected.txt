@@ -1,0 +1,1 @@
+ui/tab.yaml:10:62: /dialogs/move/form/inputs/0/gvr: core.v1.nodes is not in permissions.resources (a resourcePicker needs list and watch); add {"group": "", "version": "v1", "resource": "nodes", "verbs": ["list", "watch"]} to permissions.resources

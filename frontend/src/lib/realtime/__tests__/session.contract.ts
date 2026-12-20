@@ -21,6 +21,7 @@ import {
 import {type ConnectionState, RealtimeClient, type Scheduler} from "../client";
 import {createRealtimeTransport} from "../transport";
 import {ObjectStore} from "../object-store.svelte";
+import {PanelStore} from "../panel-store.svelte";
 import {ViewObjects} from "../view-objects.svelte";
 import {ViewStore} from "../view-store.svelte";
 import {type ApplyResult, WindowModel} from "../window-model";
@@ -526,6 +527,43 @@ describe("object stream contract", () => {
     }
     await until(() => error !== undefined);
     expect(error?.code).toBe(ErrorCode.RESOURCE_EXHAUSTED);
+  }, 20_000);
+});
+
+async function panels(op: string): Promise<number> {
+  const res = await fetch(`${controlUrl}/panel/${op}`, {method: "POST"});
+  expect(res.ok).toBe(true);
+  return Number(await res.text());
+}
+
+describe("panel contract", () => {
+  it("opens a panel, gets its first model at once, follows it through a drop and learns when it ends", async () => {
+    const frames = new ManualFrames();
+    const {client} = connect(frames);
+    await until(() => client.state === "live");
+    expect(client.hasFeature("panels")).toBe(true);
+    expect(client.hasFeature("model/1.0")).toBe(true);
+    const store = new PanelStore(client);
+    store.open({plugin: "p", slot: "detailTab", templateId: "t", context: "k1", object: {gvr: "core.v1.nodes", name: "worker-a"}});
+    await until(() => store.status.phase === "loading");
+    expect(await panels("echo")).toBe(1);
+    await until(() => store.status.phase === "live");
+    expect(JSON.stringify(store.model)).toContain("worker-a #2");
+
+    // The new Session opens the panel again and gets a full state.
+    await control("drop");
+    await until(() => store.status.phase === "reconnecting");
+    expect(store.model).toBeDefined();
+    await until(() => client.state === "live" && store.state !== undefined);
+    const reopened = store.state?.revision ?? 0n;
+    await panels("echo");
+    await until(() => (store.state?.revision ?? 0n) > reopened && store.status.phase === "live");
+    expect(JSON.stringify(store.model)).toContain(`worker-a #${store.state?.revision}`);
+
+    expect(await panels("end?message=cluster%20k1%20was%20disconnected")).toBe(1);
+    await until(() => store.status.phase === "failed");
+    expect(store.status.message).toBe("cluster k1 was disconnected");
+    store.close();
   }, 20_000);
 });
 

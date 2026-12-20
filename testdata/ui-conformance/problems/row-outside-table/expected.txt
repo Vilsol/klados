@@ -1,0 +1,1 @@
+ui/tab.yaml:8:32: /blocks/0/fields/items/0/value: row is only bound in a table's columns, row actions, let, rowKey and expand; outside a table, read the object or an item
