@@ -1,0 +1,5 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+blocks:
+  - text: hi

@@ -1,0 +1,5 @@
+schema: ui/1.0
+slot: page
+id: overview
+blocks:
+  - text: "Name: ${metadata.name}"

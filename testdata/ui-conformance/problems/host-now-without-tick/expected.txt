@@ -1,0 +1,1 @@
+ui/tab.yaml:8:43: /blocks/0/fields/items/0/value/duration: host.now is read, but the template declares no tick, so the value would never change; add tick: 1m (at least 5s), or let the renderer keep time with time (format: relative), duration (since) or progress.timeRange

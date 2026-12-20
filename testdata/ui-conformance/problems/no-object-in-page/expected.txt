@@ -1,0 +1,1 @@
+ui/overview.yaml:5:20: /blocks/0/text: `metadata` is not bound in a page template, which has no object, so it is not a field either; read host, data, views, let or params; a global slot shows no object

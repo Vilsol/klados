@@ -1,0 +1,1 @@
+ui/tab.yaml:8:33: /blocks/0/fields/items/0/value: truncate does not take (any, string); it takes truncate(string, int)

@@ -1,0 +1,8 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - fields:
+      items:
+        - {label: Age, value: {duration: "host.now - t(metadata.creationTimestamp)"}}
