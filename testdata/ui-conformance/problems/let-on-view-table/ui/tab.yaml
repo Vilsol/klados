@@ -1,0 +1,10 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - table:
+      view: {gvr: apps.v1.deployments}
+      let: {short: "metadata.name.split('.')[0]"}
+      columns:
+        - {label: Name, value: {text: metadata.name}}

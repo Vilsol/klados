@@ -184,9 +184,6 @@ func (w *tw) checkTable(n *node, path []string, sc scope) {
 	if name, ok := v.str(); ok && w.views[name] == "" {
 		w.problem(v, -1, append(slices.Clone(path), "view"), 4, SeverityError, fmt.Sprintf("there is no view %s", name), orHint(didYouMean(name, sortedKeys(w.views)), "declare it under views:"))
 	}
-	if v != nil && n.has("let") {
-		w.keyProblem(n, "let", path, 4, SeverityError, "a view table's columns are cells computed for each object, so they cannot read let", "write the expression in each column, or use a rows table")
-	}
 	cols := n.get("columns")
 	var ids []string
 	if cols != nil {

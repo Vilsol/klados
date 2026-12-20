@@ -2701,7 +2701,8 @@ templates, one mistake each with the exact message, is
   `ownerUid` and `names` the same. A `let` entry reads the entries written
   before it. A view table's columns, `rowKey`, `filter` and `facets` are
   cells: `self` and `row` are the row object, bare names its fields, plus
-  `plugins.<own>`; nothing else, so `let` on a view table is an error. Its
+  `plugins.<own>`; nothing else, so `let` on a view table is an error (the
+  schema says so: `TableSpec.dependentSchemas.let`). Its
   row actions are panel expressions with `row` bound to the object.
   `total` is also bound in `bulkActions` (the rows a run acts on; the
   example in 4.6.1). `input` is bound in a form, a dialog, `createForm`
