@@ -1,0 +1,23 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Image",
+          "value": {
+            "t": "text",
+            "text": "ghcr.io/fluxcd/kustomize-controller:v1.4.0",
+            "mono": true,
+            "copy": "ghcr.io/fluxcd/kustomize-controller:v1.4.0"
+          }
+        }
+      ]
+    }
+  ]
+}

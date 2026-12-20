@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -125,13 +126,41 @@ func (l boundsLib) CompileOptions() []cel.EnvOption {
 	return opts
 }
 
+// ProgramOptions installs the environment's cost estimator, once, from the
+// core layer, which the full layer extends.
 func (l boundsLib) ProgramOptions() []cel.ProgramOption {
-	var trackers []interpreter.CostTrackerOption
-	for _, g := range l.guards {
-		trackers = append(trackers, interpreter.OverloadCostTracker(g.id, sizeCost))
+	if l.rangeBound {
+		return nil
 	}
-	return []cel.ProgramOption{cel.CostTrackerOptions(trackers...)}
+	return []cel.ProgramOption{cel.CostTracking(costs())}
 }
+
+// estimator charges the actual cost of every klados helper and guarded
+// overload. One shared estimator, not cost tracker options: cel-go builds a
+// tracker for each evaluation and applies its options to a fresh map, which
+// cost a template panel about a quarter of its time with one option per
+// helper overload.
+type estimator map[string]interpreter.FunctionTracker
+
+func (e estimator) CallCost(_, overloadID string, args []ref.Val, result ref.Val) *uint64 {
+	if f, ok := e[overloadID]; ok {
+		return f(args, result)
+	}
+	return nil
+}
+
+var costs = sync.OnceValue(func() estimator {
+	e := estimator{}
+	for _, h := range helpers() {
+		for _, o := range h.overloads {
+			e[o.id] = o.cost.actual
+		}
+	}
+	for _, g := range append(append([]guard(nil), coreGuards...), fullGuards...) {
+		e[g.id] = sizeCost
+	}
+	return e
+})
 
 func callOf(u func(ref.Val) ref.Val, b func(ref.Val, ref.Val) ref.Val, f func(...ref.Val) ref.Val) func(args ...ref.Val) ref.Val {
 	switch {
@@ -256,43 +285,20 @@ func quoteBound(args []ref.Val) int64 {
 	return total
 }
 
+// regexReplaceBound assumes a match at every position: counting the real
+// matches would cost a regexp call per match, which the cost tracker does
+// not see. A group reference copies at most its match, and matches do not
+// overlap, so each reference adds at most len(s) over all matches.
 func regexReplaceBound(args []ref.Val) int64 {
-	s, pattern, repl := strArg(args[0]), strArg(args[1]), strArg(args[2])
-	// A group reference copies at most its match, and the matches do not
-	// overlap, so each reference adds at most len(s) over all matches.
-	base := int64(len(s)) + int64(strings.Count(repl, "\\"))*int64(len(s))
-	per := int64(len(repl))
-	if base+(int64(len(s))+1)*per <= MaxStringBytes {
-		return base
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return 0 // the original reports the error
-	}
-	limit := int64(-1)
+	s, repl := strArg(args[0]), strArg(args[2])
+	matches := int64(len(s)) + 1
 	if len(args) > 3 {
-		if c, ok := args[3].(types.Int); ok && c >= 0 {
-			limit = int64(c)
+		if n, ok := args[3].(types.Int); ok && n >= 0 && int64(n) < matches {
+			matches = int64(n)
 		}
 	}
-	// Count the matches, stopping as soon as the result would be too long.
-	total := base
-	for pos, n := 0, int64(0); pos <= len(s) && n != limit; n++ {
-		loc := re.FindStringIndex(s[pos:])
-		if loc == nil {
-			break
-		}
-		if total += per; total > MaxStringBytes {
-			return total
-		}
-		next := pos + loc[1]
-		if loc[1] == loc[0] {
-			_, size := utf8.DecodeRuneInString(s[next:])
-			next += max(size, 1)
-		}
-		pos = next
-	}
-	return total
+	refs := int64(strings.Count(repl, "\\"))
+	return int64(len(s)) + matches*int64(len(repl)) + refs*int64(len(s))
 }
 
 func base64Bound(args []ref.Val) int64 {

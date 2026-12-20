@@ -41,6 +41,12 @@ type Expr struct {
 	// Guards are the pointers of the enclosing when expressions, outermost
 	// first: the evaluator folds them (section 3.10).
 	Guards []string `json:"guards,omitempty"`
+	// Data, Lets and Views name the data sources, let names and views the
+	// expression reads (data.<name>, let.<name>, views.<name>); "" means
+	// one chosen at run time (data[x]), that is any of them.
+	Data  []string `json:"data,omitempty"`
+	Lets  []string `json:"lets,omitempty"`
+	Views []string `json:"views,omitempty"`
 }
 
 // envs is the template environment (celenv with the template limits).

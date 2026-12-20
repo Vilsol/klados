@@ -1,0 +1,45 @@
+{
+ "apiVersion": "v1",
+ "kind": "Node",
+ "metadata": {
+  "name": "infra-1",
+  "uid": "a0000000-0000-4000-8000-000000000004",
+  "creationTimestamp": "2026-10-01T00:00:00Z",
+  "labels": {
+   "kubernetes.io/hostname": "infra-1"
+  }
+ },
+ "spec": {
+  "taints": [
+   {
+    "key": "dedicated",
+    "value": "infra",
+    "effect": "NoSchedule"
+   }
+  ]
+ },
+ "status": {
+  "conditions": [
+   {
+    "type": "MemoryPressure",
+    "status": "False"
+   },
+   {
+    "type": "DiskPressure",
+    "status": "False"
+   },
+   {
+    "type": "Ready",
+    "status": "True",
+    "lastTransitionTime": "2026-12-14T08:00:00Z"
+   }
+  ]
+ },
+ "plugins": {
+  "nodeAnnotator": {
+   "taintCount": 1,
+   "readinessSummary": "Ready",
+   "annotationPrefix": "klados.io"
+  }
+ }
+}

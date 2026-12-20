@@ -1,0 +1,115 @@
+{
+  "model": "model/1.0",
+  "slot": "command",
+  "template": "node-annotator-cluster-health#health",
+  "label": "Cluster Node Health",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:health",
+    "title": "Cluster Node Health",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "fields",
+        "k": "dialog:health.0",
+        "layout": "inline",
+        "items": [
+          {
+            "label": "Nodes Ready",
+            "value": {
+              "t": "text",
+              "state": "error",
+              "error": "ui/cluster-health.yaml:25:24: data source health failed: k8s.list nodes: forbidden"
+            }
+          },
+          {
+            "label": "Unique Taint Keys",
+            "value": {
+              "t": "number",
+              "state": "error",
+              "error": "ui/cluster-health.yaml:28:32: data source health failed: k8s.list nodes: forbidden"
+            }
+          },
+          {
+            "label": "Cluster",
+            "value": {
+              "t": "text",
+              "text": "test",
+              "copy": "test"
+            }
+          }
+        ]
+      },
+      {
+        "t": "section",
+        "k": "dialog:health.1",
+        "title": "Nodes",
+        "blocks": [
+          {
+            "t": "table",
+            "k": "dialog:health.1.0",
+            "source": "view",
+            "columns": [
+              {
+                "id": "name",
+                "label": "Name",
+                "align": "start",
+                "width": "auto"
+              },
+              {
+                "id": "readiness",
+                "label": "Readiness",
+                "align": "start",
+                "width": "auto"
+              },
+              {
+                "id": "taints",
+                "label": "Taints",
+                "align": "end",
+                "width": "auto"
+              }
+            ],
+            "view": {
+              "query": {
+                "columnIds": [
+                  "cel:metadata.name",
+                  "cel:plugins.nodeAnnotator.readinessSummary",
+                  "cel:plugins.nodeAnnotator.taintCount"
+                ],
+                "context": "k0a1b2c3d4e",
+                "gvr": "core.v1.nodes"
+              },
+              "columnIds": [
+                "cel:metadata.name",
+                "cel:plugins.nodeAnnotator.readinessSummary",
+                "cel:plugins.nodeAnnotator.taintCount"
+              ]
+            },
+            "defaultSort": {
+              "column": "name"
+            },
+            "search": true,
+            "select": "none",
+            "empty": "Nothing to show",
+            "onRowClick": {
+              "t": "action",
+              "k": "dialog:health.1.0:onRowClick",
+              "id": "open",
+              "label": "Open",
+              "kind": "open",
+              "mutates": false
+            }
+          }
+        ]
+      },
+      {
+        "t": "section",
+        "k": "dialog:health.2",
+        "state": "error",
+        "error": "ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden"
+      }
+    ],
+    "submitLabel": "Apply",
+    "cancelLabel": "Cancel"
+  }
+}

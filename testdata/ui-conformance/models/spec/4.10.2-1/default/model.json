@@ -1,0 +1,50 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:suspend",
+          "id": "suspend",
+          "label": "Suspend",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Suspend apps?",
+            "body": "Flux stops applying changes until it is resumed.",
+            "preview": true
+          },
+          "undo": true,
+          "target": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          }
+        },
+        {
+          "t": "action",
+          "k": "0:reconcile-now",
+          "id": "reconcile-now",
+          "label": "Reconcile now",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "target": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          }
+        }
+      ]
+    }
+  ]
+}

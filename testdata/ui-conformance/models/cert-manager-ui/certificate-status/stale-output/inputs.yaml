@@ -1,0 +1,5 @@
+# The object changed 5 s ago and the enricher has not caught up: the values
+# that read plugins.certManagerUi are drawn stale.
+object: certificate.yaml
+output: stale
+staleFor: 5s

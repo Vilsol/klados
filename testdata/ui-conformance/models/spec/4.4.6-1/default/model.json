@@ -1,0 +1,31 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "0",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "number",
+            "text": "12",
+            "value": 12
+          },
+          "sub": "of 14"
+        },
+        {
+          "label": "Cordoned",
+          "value": {
+            "t": "number",
+            "text": "1",
+            "value": 1
+          },
+          "tone": "warn"
+        }
+      ]
+    }
+  ]
+}

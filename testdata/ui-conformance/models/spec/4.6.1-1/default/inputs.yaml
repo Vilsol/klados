@@ -1,0 +1,4 @@
+views:
+  nodes: {count: 14, state: live, facets: {ready: {"True": 12, "False": 2}}}
+tables:
+  "0": {total: 14}

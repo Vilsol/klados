@@ -1,0 +1,11 @@
+{
+  "model": "model/1.0",
+  "slot": "listColumn",
+  "template": "taints",
+  "label": "Taints",
+  "value": {
+    "t": "badge",
+    "state": "unavailable",
+    "error": "plugin node-annotator is unavailable for this kind"
+  }
+}

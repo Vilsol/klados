@@ -1,0 +1,5 @@
+object: kustomization.yaml
+patch:
+  status:
+    conditions:
+      - {type: Ready, status: "False", reason: BuildFailed, message: "kustomize build failed: accumulating resources: missing file ./apps/web", lastTransitionTime: "2026-12-20T11:58:00Z"}

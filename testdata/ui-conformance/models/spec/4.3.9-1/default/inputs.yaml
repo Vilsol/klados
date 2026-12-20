@@ -1,0 +1,2 @@
+object: pod.yaml
+patch: {spec: {minReplicas: 1, maxReplicas: 10}}

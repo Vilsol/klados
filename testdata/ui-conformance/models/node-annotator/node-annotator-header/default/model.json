@@ -1,0 +1,12 @@
+{
+  "model": "model/1.0",
+  "slot": "headerWidget",
+  "template": "node-annotator-header",
+  "label": "Node Annotator",
+  "value": {
+    "t": "text",
+    "text": "◈ Annotator",
+    "tone": "neutral",
+    "tooltip": "Node Annotator plugin active"
+  }
+}

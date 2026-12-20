@@ -1,0 +1,2 @@
+object: pod.yaml
+patch: {spec: {rules: [{host: shop.example.com, http: {paths: [{path: /, backend: {service: {name: web}}}, {path: /api, backend: {service: {name: api}}}]}}, {http: {paths: [{path: /, backend: {service: {name: fallback}}}]}}]}}

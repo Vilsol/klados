@@ -1,0 +1,11 @@
+{
+  "model": "model/1.0",
+  "slot": "overviewField",
+  "template": "node-taint-overview",
+  "label": "Taints",
+  "value": {
+    "t": "badge",
+    "text": "0 taints",
+    "tone": "neutral"
+  }
+}

@@ -545,6 +545,123 @@ declared `params`. A template uses it as a block:
 | Commands have no target or result, and a refused write reports success | Section 6.2 |
 | `ViewCell` drags RPC code into any importer | The renderer's value components become leaf modules with no imports from `plugins/` or `realtime/`. `ViewCell` uses them, not the reverse (task T21) |
 
+### 3.11 Evaluator notes
+
+Decisions task T7 took where sections 3 to 5 were open or ambiguous [code:
+`internal/plugin/ui/eval*.go`]. The models of every conformance template
+and spec example are goldens in `testdata/ui-conformance/models/`
+(`<plugin>/<template>/<case>/inputs.yaml` and `model.json`; fixtures in
+`testdata/ui-conformance/fixtures/`).
+
+- **Purity.** `ui.Evaluate(ctx, template, bindings)` reads no clock
+  (`Host.Now` is an input), does no I/O and keeps no state; the same inputs
+  give the same model byte for byte. `ctx` only carries the time budget.
+  Data sources, views, table windows, the selected tab and form values are
+  inputs (`Bindings`); `EvaluateDialog` evaluates a dialog as its own panel.
+- **Nodes.** The evaluator builds its own node structs, one per kind, with
+  `t` and `k` first in JSON; every model is validated against
+  `schemas/ui-model.v1.json` in the tests. The generated `model` types stay
+  the renderers' contract.
+- **Keys** are positions: `2.0` is the first block of the third; tabs
+  `<k>/<tab id>.<i>`, columns `<k>.c<i>.<j>`, repeat items `<k>[<item
+  key>].<i>`, actions `<parent>:<id>`, inputs `<form>:<id>`. A block's `key`
+  replaces its own segment. Duplicate item and row keys get `~2`, `~3`.
+- **States.** An element takes the worst state of its expressions: error,
+  then unavailable, then pending. A pending optional attribute (tooltip,
+  title, subtitle, sub, help, a progress label) is left out until it
+  resolves; errors always show. An error reads `<file>:<line>:<col>:
+  <message>` at the failing expression; a failed input (a let name, a data
+  source, plugin output) is reported at the expression that reads it.
+  Each failure is in `Result.Diagnostics` once per place and kind.
+- **Missing fields.** "No such key" and "no such attribute" are null, so
+  empty, as in the Projector; a field of something that is not a map is an
+  error. null, `""`, `[]` and `{}` are empty; `0` and `false` are values.
+- **when** that is false removes the element (a field row too); one that
+  is pending or fails puts the element in that state. Guard folding is
+  evaluation order: nothing inside a false `when` runs, so a guarded
+  expression never fails in evaluate mode. A template `when` that is pending
+  or fails is the panel's status.
+- **let** names are evaluated in the order written, kept as CEL values; a
+  failing name fails the expressions that read it (`let.x: …`). A table's
+  `let` runs once per row.
+- **Plugin output** binds when fresh or stale; values that read it are
+  `stale` once `Host.Now - StaleSince` is 2 s. Pending output makes them
+  pending, failed output an error, an unavailable plugin unavailable; values
+  that do not read `plugins` are unaffected. Data results work the same
+  (`DataResult.Since`), a source without a result is pending, a source
+  whose `when` is false is null. A declared view without a summary is
+  pending for the expressions that read it.
+- **Words or CEL.** A tone (and a time or number format, an intent) given
+  as CEL must give one of its words; null gives none; anything else is the
+  element's error. A badge without a tone takes `toneOf(text)`.
+- **Formatting.** Numbers are grouped by `host.locale` (default `en`):
+  `integer` for ints, `decimal` (2 places) for doubles, `percent` (0
+  places), `compact` (`humanize`); a unit follows a thin space. Text values
+  and `${}` format numbers the same way. Durations and quantities use the
+  helpers `formatDuration` and `formatQuantity`; a quantity with no suffix
+  or `m` is CPU (`250m`, `1.5 cores`), `of` shares the unit (`1.5 / 4 GiB`).
+  A time is a timestamp, an RFC 3339 string (an offset becomes UTC) or Unix
+  seconds; anything else is an error. `copy: true` copies the text shown;
+  a time copies its RFC 3339 form, a link its URL; collections, bars,
+  icons, images, secrets and sparklines have no default copy.
+- **Refs.** A ref is a map (4.1) or an object (`self`, a looked-up object):
+  an object refers to itself, and the panel's object keeps the template's
+  GVR. With discovery (`Bindings.Kinds`) an unserved kind is `served:
+  false` with the tooltip of 4.3.10. A link of another scheme than http(s)
+  is `safe: false`, drawn as text, and listed in the diagnostics.
+- **Tables.** A rows table draws at most 200 rows, with `total` the
+  source's length and a notice; rows carry typed sort keys (`sortBy` wins),
+  their resolved row actions and `onClick` (`TableRow.onClick` is new in the
+  model schema). A paged table keeps at most 10,000 rows and draws the
+  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows);
+  sort and search on the host are T14's. A view table carries its
+  `ViewQuery` (context, gvr, namespaces defaulting to `host.namespaces`,
+  `FIELD_LABEL` terms for equality selectors, `FIELD_OWNER_UID`,
+  `filter.cel`, `fieldSelector`) and each column's main expression as a
+  `cel:` id; view `names` and set-based selectors have no engine term yet
+  and make the table unavailable (T12). Its `total` comes from
+  `Bindings.Tables[k].Total`; a title or footer that reads `total` is left
+  out until it is known. Its row and bulk actions come without the `when`,
+  `disabledWhen` and confirmation that read the row or `total`: RunAction
+  resolves those. Column defaults: id from the label, align by value type,
+  width `auto`; `defaultSort` is the first column.
+- **Containers.** Only the selected tab (`Bindings.Tabs[k]`, else the first
+  visible) is evaluated; the others are `pending` without blocks. An
+  `include` is a `group` node holding the fragment's blocks, with `params`
+  from its arguments and the fragment's defaults. A fields, stats or actions
+  block with nothing visible is absent.
+- **Caps.** chips and labels 20 by default, list and timeline 50, repeat 50
+  (at most 200), conditions and steps 200, tree 500 nodes (at most 2,000)
+  and 32 levels. A timeline is sorted by time, newest first by default.
+- **Where T7 stops.** Markdown is kept as plain paragraphs until the host
+  parses it (T26). `code.source` carries the ref; fetching it is T24.
+  Charts carry data points and `usage`; PromQL series are `unavailable`
+  until T25. Host blocks carry their target (default the panel's object)
+  and options; their data is T24's. Forms carry inputs with their values
+  (given values, else `default` evaluated), `when`, `required`,
+  `disabledWhen`, options, constraints with the defaults of 4.8.2 and a
+  resource picker's query; `validate` and field errors are T27's, flows
+  (the step index) T29's. Actions carry what the renderer performs (open,
+  navigate, copy, external, refresh, dialog, openPanel) and never an
+  effect; read-only mode disables a mutating action before `disabledWhen`;
+  `delete` confirms with "Delete <name>?" by default.
+- **Limits** (5.6): at most 5,000 nodes and 512 KiB of JSON (a running
+  count of escaped string bytes plus 160 bytes a node; the model is
+  serialised and trimmed from the end only past half the limit); strings
+  over 64 KiB (code and diff: 1 MiB) are cut with "…". Each cut adds a
+  notice to the model once. The panel's cost budget is 2,000,000; past it,
+  or past `ctx`'s deadline (the panel manager's 20 ms), no expression runs
+  and the result is `TooExpensive` with "This view is too expensive to
+  draw", naming the plugin.
+- **Speed.** A plain field path (`status.phase`, `let.p`) is read without
+  CEL, as the Projector reads one. cel-go builds a cost tracker for every
+  evaluation and applies each cost option to a fresh map, so `celenv`
+  charges its helpers through one shared estimator instead of one option
+  per overload.
+- **Schema.** A block in state pending, error or unavailable carries only
+  `t`, `k`, `state` and `error`: its content fields are required only
+  otherwise (`$defs/Unresolved`).
+
 ---
 
 ## 4. The vocabulary
@@ -1375,7 +1492,7 @@ wizard progress.
 - steps: spec.strategy.canary.steps
   current: "status.?currentStepIndex.orValue(0)"
   failed: "status.?abort.orValue(false)"
-  item: {label: "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'"}
+  item: {label: "${has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'}"}
 ```
 
 - **Accessibility:** a list; the current step has `aria-current="step"`.
