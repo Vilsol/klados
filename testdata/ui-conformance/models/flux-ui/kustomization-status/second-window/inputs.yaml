@@ -1,0 +1,4 @@
+# The paged inventory's second window, as the panel manager asks for it.
+object: kustomization.yaml
+tables:
+  "4": {offset: 2, count: 2}

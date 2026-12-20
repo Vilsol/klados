@@ -1,0 +1,12 @@
+{
+  "model": "model/1.0",
+  "slot": "listColumn",
+  "template": "taints",
+  "label": "Taints",
+  "value": {
+    "t": "badge",
+    "text": "3 taints",
+    "tone": "error",
+    "tooltip": "NotReady:KubeletNotReady"
+  }
+}

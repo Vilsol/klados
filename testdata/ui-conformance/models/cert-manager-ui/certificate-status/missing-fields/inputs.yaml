@@ -1,0 +1,6 @@
+# A Certificate the controller has not reconciled yet: no status at all,
+# and a spec without the optional fields.
+object: certificate.yaml
+patch:
+  status: null
+  spec: {commonName: null, dnsNames: null, privateKey: null, duration: null}

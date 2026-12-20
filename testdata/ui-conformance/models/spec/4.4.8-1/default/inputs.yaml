@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {metadata: {annotations: {kubectl.kubernetes.io/last-applied-configuration: '{"spec":{"interval":"5m","path":"./clusters/prod/apps"}}'}}}

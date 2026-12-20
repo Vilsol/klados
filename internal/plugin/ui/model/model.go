@@ -380,7 +380,7 @@ type Block interface{}
 // A row of buttons.
 type BlockActions struct {
 	// Actions corresponds to the JSON schema field "actions".
-	Actions []Action `json:"actions"`
+	Actions []Action `json:"actions,omitempty"`
 
 	// Align corresponds to the JSON schema field "align".
 	Align *BlockActionsAlign `json:"align,omitempty"`
@@ -433,9 +433,6 @@ func (j *BlockActions) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["actions"]; raw != nil && !ok {
-		return fmt.Errorf("field actions in BlockActions: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockActions: required")
@@ -599,7 +596,7 @@ type BlockChart struct {
 	Range *BlockChartRange `json:"range,omitempty"`
 
 	// Series corresponds to the JSON schema field "series".
-	Series []BlockChartSeriesElem `json:"series"`
+	Series []BlockChartSeriesElem `json:"series,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -920,9 +917,6 @@ func (j *BlockChart) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockChart: required")
 	}
-	if _, ok := raw["series"]; raw != nil && !ok {
-		return fmt.Errorf("field series in BlockChart: required")
-	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockChart: required")
 	}
@@ -998,7 +992,7 @@ func (j *BlockCode) UnmarshalJSON(value []byte) error {
 // Side-by-side columns.
 type BlockColumns struct {
 	// Columns corresponds to the JSON schema field "columns".
-	Columns []BlockColumnsColumnsElem `json:"columns"`
+	Columns []BlockColumnsColumnsElem `json:"columns,omitempty"`
 
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
@@ -1054,9 +1048,6 @@ func (j *BlockColumns) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["columns"]; raw != nil && !ok {
-		return fmt.Errorf("field columns in BlockColumns: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockColumns: required")
 	}
@@ -1087,7 +1078,7 @@ type BlockConditions struct {
 	K Key `json:"k"`
 
 	// Rows corresponds to the JSON schema field "rows".
-	Rows []BlockConditionsRowsElem `json:"rows"`
+	Rows []BlockConditionsRowsElem `json:"rows,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -1191,9 +1182,6 @@ func (j *BlockConditions) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockConditions: required")
-	}
-	if _, ok := raw["rows"]; raw != nil && !ok {
-		return fmt.Errorf("field rows in BlockConditions: required")
 	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockConditions: required")
@@ -1360,7 +1348,7 @@ type BlockEvents struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// For corresponds to the JSON schema field "for".
-	For Ref `json:"for"`
+	For *Ref `json:"for,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -1414,9 +1402,6 @@ func (j *BlockEvents) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["for"]; raw != nil && !ok {
-		return fmt.Errorf("field for in BlockEvents: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockEvents: required")
 	}
@@ -1441,7 +1426,7 @@ type BlockFields struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// Items corresponds to the JSON schema field "items".
-	Items []BlockFieldsItemsElem `json:"items"`
+	Items []BlockFieldsItemsElem `json:"items,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -1526,9 +1511,6 @@ func (j *BlockFields) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["items"]; raw != nil && !ok {
-		return fmt.Errorf("field items in BlockFields: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockFields: required")
 	}
@@ -1557,13 +1539,13 @@ type BlockForm struct {
 	Errors []string `json:"errors,omitempty"`
 
 	// Id corresponds to the JSON schema field "id".
-	Id string `json:"id"`
+	Id *string `json:"id,omitempty"`
 
 	// The input revision the values and errors were computed from.
 	InputRev *int `json:"inputRev,omitempty"`
 
 	// Inputs corresponds to the JSON schema field "inputs".
-	Inputs []Input `json:"inputs"`
+	Inputs []Input `json:"inputs,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -1623,12 +1605,6 @@ func (j *BlockForm) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["id"]; raw != nil && !ok {
-		return fmt.Errorf("field id in BlockForm: required")
-	}
-	if _, ok := raw["inputs"]; raw != nil && !ok {
-		return fmt.Errorf("field inputs in BlockForm: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockForm: required")
 	}
@@ -1653,7 +1629,7 @@ func (j *BlockForm) UnmarshalJSON(value []byte) error {
 // Auto-filled cells.
 type BlockGrid struct {
 	// Blocks corresponds to the JSON schema field "blocks".
-	Blocks []Block `json:"blocks"`
+	Blocks []Block `json:"blocks,omitempty"`
 
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
@@ -1709,9 +1685,6 @@ func (j *BlockGrid) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["blocks"]; raw != nil && !ok {
-		return fmt.Errorf("field blocks in BlockGrid: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockGrid: required")
 	}
@@ -1733,7 +1706,7 @@ func (j *BlockGrid) UnmarshalJSON(value []byte) error {
 // No visual: draw the blocks in place.
 type BlockGroup struct {
 	// Blocks corresponds to the JSON schema field "blocks".
-	Blocks []Block `json:"blocks"`
+	Blocks []Block `json:"blocks,omitempty"`
 
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
@@ -1753,9 +1726,6 @@ func (j *BlockGroup) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["blocks"]; raw != nil && !ok {
-		return fmt.Errorf("field blocks in BlockGroup: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockGroup: required")
@@ -1784,7 +1754,7 @@ type BlockList struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// Items corresponds to the JSON schema field "items".
-	Items []BlockListItemsElem `json:"items"`
+	Items []BlockListItemsElem `json:"items,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -1854,9 +1824,6 @@ func (j *BlockList) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["items"]; raw != nil && !ok {
-		return fmt.Errorf("field items in BlockList: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockList: required")
@@ -2024,7 +1991,7 @@ type BlockMetadata struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// For corresponds to the JSON schema field "for".
-	For Ref `json:"for"`
+	For *Ref `json:"for,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -2041,9 +2008,6 @@ func (j *BlockMetadata) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["for"]; raw != nil && !ok {
-		return fmt.Errorf("field for in BlockMetadata: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockMetadata: required")
@@ -2069,7 +2033,7 @@ type BlockRelated struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// For corresponds to the JSON schema field "for".
-	For Ref `json:"for"`
+	For *Ref `json:"for,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -2086,9 +2050,6 @@ func (j *BlockRelated) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["for"]; raw != nil && !ok {
-		return fmt.Errorf("field for in BlockRelated: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockRelated: required")
@@ -2117,7 +2078,7 @@ type BlockRepeat struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// Items corresponds to the JSON schema field "items".
-	Items []BlockRepeatItemsElem `json:"items"`
+	Items []BlockRepeatItemsElem `json:"items,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -2170,9 +2131,6 @@ func (j *BlockRepeat) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["items"]; raw != nil && !ok {
-		return fmt.Errorf("field items in BlockRepeat: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockRepeat: required")
 	}
@@ -2203,7 +2161,7 @@ type BlockSection struct {
 	Actions []Action `json:"actions,omitempty"`
 
 	// Blocks corresponds to the JSON schema field "blocks".
-	Blocks []Block `json:"blocks"`
+	Blocks []Block `json:"blocks,omitempty"`
 
 	// The initial state.
 	Collapsed *bool `json:"collapsed,omitempty"`
@@ -2236,9 +2194,6 @@ func (j *BlockSection) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["blocks"]; raw != nil && !ok {
-		return fmt.Errorf("field blocks in BlockSection: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockSection: required")
 	}
@@ -2263,7 +2218,7 @@ type BlockStats struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// Items corresponds to the JSON schema field "items".
-	Items []BlockStatsItemsElem `json:"items"`
+	Items []BlockStatsItemsElem `json:"items,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -2322,9 +2277,6 @@ func (j *BlockStats) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["items"]; raw != nil && !ok {
-		return fmt.Errorf("field items in BlockStats: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockStats: required")
 	}
@@ -2358,7 +2310,7 @@ type BlockSteps struct {
 	State *State `json:"state,omitempty"`
 
 	// Steps corresponds to the JSON schema field "steps".
-	Steps []BlockStepsStepsElem `json:"steps"`
+	Steps []BlockStepsStepsElem `json:"steps,omitempty"`
 
 	// T corresponds to the JSON schema field "t".
 	T string `json:"t"`
@@ -2471,9 +2423,6 @@ func (j *BlockSteps) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockSteps: required")
 	}
-	if _, ok := raw["steps"]; raw != nil && !ok {
-		return fmt.Errorf("field steps in BlockSteps: required")
-	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockSteps: required")
 	}
@@ -2497,7 +2446,7 @@ type BlockTable struct {
 	BulkActions []Action `json:"bulkActions,omitempty"`
 
 	// Columns corresponds to the JSON schema field "columns".
-	Columns []TableColumn `json:"columns"`
+	Columns []TableColumn `json:"columns,omitempty"`
 
 	// DefaultSort corresponds to the JSON schema field "defaultSort".
 	DefaultSort *BlockTableDefaultSort `json:"defaultSort,omitempty"`
@@ -2530,7 +2479,7 @@ type BlockTable struct {
 	Select *BlockTableSelect `json:"select,omitempty"`
 
 	// Source corresponds to the JSON schema field "source".
-	Source BlockTableSource `json:"source"`
+	Source *BlockTableSource `json:"source,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -2713,14 +2662,8 @@ func (j *BlockTable) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["columns"]; raw != nil && !ok {
-		return fmt.Errorf("field columns in BlockTable: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockTable: required")
-	}
-	if _, ok := raw["source"]; raw != nil && !ok {
-		return fmt.Errorf("field source in BlockTable: required")
 	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockTable: required")
@@ -2755,7 +2698,7 @@ type BlockTabs struct {
 	T string `json:"t"`
 
 	// Tabs corresponds to the JSON schema field "tabs".
-	Tabs []BlockTabsTabsElem `json:"tabs"`
+	Tabs []BlockTabsTabsElem `json:"tabs,omitempty"`
 }
 
 type BlockTabsTabsElem struct {
@@ -2808,9 +2751,6 @@ func (j *BlockTabs) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockTabs: required")
 	}
-	if _, ok := raw["tabs"]; raw != nil && !ok {
-		return fmt.Errorf("field tabs in BlockTabs: required")
-	}
 	type Plain BlockTabs
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
@@ -2838,7 +2778,7 @@ type BlockTerminal struct {
 	K Key `json:"k"`
 
 	// Pod corresponds to the JSON schema field "pod".
-	Pod Ref `json:"pod"`
+	Pod *Ref `json:"pod,omitempty"`
 
 	// ReadOnly corresponds to the JSON schema field "readOnly".
 	ReadOnly *ReadOnly `json:"readOnly,omitempty"`
@@ -2858,9 +2798,6 @@ func (j *BlockTerminal) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockTerminal: required")
-	}
-	if _, ok := raw["pod"]; raw != nil && !ok {
-		return fmt.Errorf("field pod in BlockTerminal: required")
 	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockTerminal: required")
@@ -2928,7 +2865,7 @@ type BlockTimeline struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// Items corresponds to the JSON schema field "items".
-	Items []BlockTimelineItemsElem `json:"items"`
+	Items []BlockTimelineItemsElem `json:"items,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -3029,9 +2966,6 @@ func (j *BlockTimeline) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["items"]; raw != nil && !ok {
-		return fmt.Errorf("field items in BlockTimeline: required")
-	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockTimeline: required")
 	}
@@ -3068,7 +3002,7 @@ type BlockTree struct {
 	K Key `json:"k"`
 
 	// Nodes corresponds to the JSON schema field "nodes".
-	Nodes []TreeNode `json:"nodes"`
+	Nodes []TreeNode `json:"nodes,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -3088,9 +3022,6 @@ func (j *BlockTree) UnmarshalJSON(value []byte) error {
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockTree: required")
-	}
-	if _, ok := raw["nodes"]; raw != nil && !ok {
-		return fmt.Errorf("field nodes in BlockTree: required")
 	}
 	if _, ok := raw["t"]; raw != nil && !ok {
 		return fmt.Errorf("field t in BlockTree: required")
@@ -3119,7 +3050,7 @@ type BlockYaml struct {
 	Error *ErrorText `json:"error,omitempty"`
 
 	// For corresponds to the JSON schema field "for".
-	For Ref `json:"for"`
+	For *Ref `json:"for,omitempty"`
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
@@ -3139,9 +3070,6 @@ func (j *BlockYaml) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
-	}
-	if _, ok := raw["for"]; raw != nil && !ok {
-		return fmt.Errorf("field for in BlockYaml: required")
 	}
 	if _, ok := raw["k"]; raw != nil && !ok {
 		return fmt.Errorf("field k in BlockYaml: required")
@@ -4157,6 +4085,9 @@ type TableRow struct {
 
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
+
+	// A rows table's onRowClick, resolved for this row.
+	OnClick *Action `json:"onClick,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4368,6 +4299,10 @@ func (j *UiModelV1Json) UnmarshalJSON(value []byte) error {
 	*j = UiModelV1Json(plain)
 	return nil
 }
+
+// A block that could not be resolved (pending, error or unavailable) carries only
+// t, k, state and error: its content fields are absent.
+type Unresolved interface{}
 
 // A resolved value; t names its type.
 type Value interface{}

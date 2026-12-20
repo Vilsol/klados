@@ -1,0 +1,37 @@
+{
+ "apiVersion": "v1",
+ "kind": "Node",
+ "metadata": {
+  "name": "worker-a",
+  "uid": "a0000000-0000-4000-8000-000000000001",
+  "creationTimestamp": "2026-10-01T00:00:00Z",
+  "labels": {
+   "kubernetes.io/hostname": "worker-a"
+  }
+ },
+ "spec": {},
+ "status": {
+  "conditions": [
+   {
+    "type": "MemoryPressure",
+    "status": "False"
+   },
+   {
+    "type": "DiskPressure",
+    "status": "False"
+   },
+   {
+    "type": "Ready",
+    "status": "True",
+    "lastTransitionTime": "2026-12-14T08:00:00Z"
+   }
+  ]
+ },
+ "plugins": {
+  "nodeAnnotator": {
+   "taintCount": 0,
+   "readinessSummary": "Ready",
+   "annotationPrefix": "klados.io"
+  }
+ }
+}

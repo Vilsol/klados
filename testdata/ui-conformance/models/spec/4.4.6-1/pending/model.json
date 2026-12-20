@@ -1,0 +1,28 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "0",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Cordoned",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          },
+          "tone": "warn"
+        }
+      ]
+    }
+  ]
+}

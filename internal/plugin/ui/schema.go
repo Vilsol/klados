@@ -653,19 +653,28 @@ func (h *humanizer) notError(loc []string, frag string) {
 	// dependentSchemas/<key>/not: key excludes what the not requires.
 	segs := strings.Split(frag, "/")
 	m := h.s.at(frag)
+	if n, ok := m["not"].(map[string]any); ok {
+		m = n
+	}
 	var excluded []string
 	if req, ok := m["required"].([]any); ok {
 		for _, r := range req {
 			excluded = append(excluded, r.(string))
 		}
 	}
-	for i := 0; i+2 < len(segs); i++ {
-		if segs[i] == "dependentSchemas" && segs[i+2] == "not" {
+	// The validator reports the dependent schema's own location, with or
+	// without the trailing /not.
+	for i := 0; i+1 < len(segs); i++ {
+		if segs[i] == "dependentSchemas" && (i+2 == len(segs) || segs[i+2] == "not") {
 			key := segs[i+1]
 			msg := fmt.Sprintf("%s cannot be used together with %s", key, strings.Join(excluded, " or "))
 			fix := fmt.Sprintf("remove %s or %s", key, strings.Join(excluded, " or "))
-			if key == "paged" || key == "expand" {
+			switch key {
+			case "paged", "expand":
 				fix = fmt.Sprintf("%s needs a rows table; a view table is paged and searched by the host already", key)
+			case "let":
+				msg = "a view table's columns are cells computed for each object, so they cannot read let"
+				fix = "write the expression in each column, or use a rows table"
 			}
 			h.add(schemaErr{loc: loc, key: key, class: "not", msg: msg, fix: fix})
 			return

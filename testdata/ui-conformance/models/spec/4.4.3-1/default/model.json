@@ -1,0 +1,29 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "Not ready",
+      "body": "Health check failed",
+      "tone": "error",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:events",
+          "id": "events",
+          "label": "Events",
+          "kind": "navigate",
+          "intent": "default",
+          "mutates": false,
+          "navigate": {
+            "to": "tab",
+            "tab": "events"
+          }
+        }
+      ]
+    }
+  ]
+}

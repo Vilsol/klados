@@ -1,0 +1,278 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "certificate-status",
+  "label": "Certificate",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "State",
+          "value": {
+            "t": "badge",
+            "text": "Issuing",
+            "tone": "info",
+            "tooltip": "Renewing certificate",
+            "copy": "Issuing"
+          }
+        },
+        {
+          "label": "Expires",
+          "value": {
+            "t": "time",
+            "at": "2027-01-14T12:00:00Z",
+            "format": "relative",
+            "copy": "2027-01-14T12:00:00Z"
+          }
+        },
+        {
+          "label": "Renews",
+          "value": {
+            "t": "time",
+            "at": "2026-12-15T12:00:00Z",
+            "format": "relative",
+            "copy": "2026-12-15T12:00:00Z"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3,
+            "copy": "3"
+          }
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "1",
+      "text": "Issuing: Renewing certificate as renewal was scheduled at 2026-12-15T12:00:00Z",
+      "tone": "info"
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Validity",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "2.0",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Not before",
+              "value": {
+                "t": "time",
+                "at": "2026-10-16T12:00:00Z",
+                "format": "both",
+                "copy": "2026-10-16T12:00:00Z"
+              }
+            },
+            {
+              "label": "Not after",
+              "value": {
+                "t": "time",
+                "at": "2027-01-14T12:00:00Z",
+                "format": "both",
+                "copy": "2027-01-14T12:00:00Z"
+              }
+            },
+            {
+              "label": "Renewal time",
+              "value": {
+                "t": "time",
+                "at": "2026-12-15T12:00:00Z",
+                "format": "both",
+                "copy": "2026-12-15T12:00:00Z"
+              }
+            },
+            {
+              "label": "Lifetime used",
+              "value": {
+                "t": "progress",
+                "timeRange": {
+                  "start": "2026-10-16T12:00:00Z",
+                  "end": "2027-01-14T12:00:00Z"
+                },
+                "tone": "warn"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Spec",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "3.0",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Common name",
+              "value": {
+                "t": "text",
+                "text": "shop.example.com",
+                "copy": "shop.example.com"
+              }
+            },
+            {
+              "label": "DNS names",
+              "value": {
+                "t": "chips",
+                "items": [
+                  {
+                    "text": "shop.example.com"
+                  },
+                  {
+                    "text": "www.shop.example.com"
+                  },
+                  {
+                    "text": "api.shop.example.com"
+                  }
+                ]
+              }
+            },
+            {
+              "label": "Secret",
+              "value": {
+                "t": "ref",
+                "text": "shop-tls",
+                "ref": {
+                  "gvr": "core.v1.secrets",
+                  "namespace": "shop",
+                  "name": "shop-tls",
+                  "text": "shop-tls"
+                },
+                "copy": "shop-tls"
+              }
+            },
+            {
+              "label": "Issuer",
+              "value": {
+                "t": "ref",
+                "text": "ClusterIssuer/letsencrypt-prod",
+                "ref": {
+                  "group": "cert-manager.io",
+                  "kind": "ClusterIssuer",
+                  "namespace": "shop",
+                  "name": "letsencrypt-prod",
+                  "text": "ClusterIssuer/letsencrypt-prod"
+                },
+                "showKind": true,
+                "copy": "ClusterIssuer/letsencrypt-prod"
+              }
+            },
+            {
+              "label": "Private key",
+              "value": {
+                "t": "text",
+                "text": "ECDSA 256, rotation Always",
+                "copy": "ECDSA 256, rotation Always"
+              }
+            },
+            {
+              "label": "Duration",
+              "value": {
+                "t": "duration",
+                "text": "90d",
+                "seconds": 7776000,
+                "copy": "90d"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "conditions",
+      "k": "4",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "Ready",
+          "message": "Certificate is up to date and has not expired",
+          "lastTransitionTime": "2026-10-16T12:00:05Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Issuing",
+          "status": "True",
+          "reason": "Renewing",
+          "message": "Renewing certificate as renewal was scheduled at 2026-12-15T12:00:00Z",
+          "lastTransitionTime": "2026-12-15T12:00:00Z",
+          "tone": "neutral"
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "5",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "5:renew",
+          "id": "renew",
+          "label": "Renew",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "A renewal is already in progress",
+          "confirm": {
+            "title": "Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls."
+          },
+          "target": {
+            "gvr": "cert-manager.io.v1.certificates",
+            "kind": "Certificate",
+            "namespace": "shop",
+            "name": "shop-tls"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:open-secret",
+          "id": "open-secret",
+          "label": "Open Secret",
+          "kind": "open",
+          "intent": "default",
+          "mutates": false,
+          "ref": {
+            "gvr": "core.v1.secrets",
+            "namespace": "shop",
+            "name": "shop-tls",
+            "text": "shop-tls"
+          },
+          "in": "drawer"
+        },
+        {
+          "t": "action",
+          "k": "5:copy-dns",
+          "id": "copy-dns",
+          "label": "Copy DNS names",
+          "kind": "copy",
+          "intent": "default",
+          "mutates": false,
+          "text": "shop.example.com\nwww.shop.example.com\napi.shop.example.com"
+        }
+      ]
+    }
+  ]
+}

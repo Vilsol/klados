@@ -1,0 +1,341 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	k8syaml "sigs.k8s.io/yaml"
+
+	"github.com/Vilsol/klados/internal/plugin/schema"
+)
+
+// The model goldens (testdata/ui-conformance/models): for every conformance
+// template and every valid YAML example of the spec, one directory per
+// case holding inputs.yaml (what the template reads) and model.json (the
+// model the host must produce). Both renderers and the conformance harness
+// read them. Run with -update to rewrite the models.
+
+// caseInputs is a case's inputs.yaml.
+type caseInputs struct {
+	// Object names a fixture under testdata/ui-conformance/fixtures; Patch
+	// is a JSON merge patch over it (null deletes).
+	Object string         `json:"object"`
+	Patch  map[string]any `json:"patch"`
+	// Output is the plugin output's state: fresh (default), stale, pending,
+	// error, unavailable. Its value is the fixture's plugins.<key>; StaleFor
+	// is how long a stale value has been outdated at host.now.
+	Output   string `json:"output"`
+	StaleFor string `json:"staleFor"`
+	Host     struct {
+		ClusterID    string         `json:"clusterId"`
+		ClusterName  string         `json:"clusterName"`
+		ReadOnly     bool           `json:"readOnly"`
+		Namespaces   []string       `json:"namespaces"`
+		Now          string         `json:"now"`
+		Locale       string         `json:"locale"`
+		GVR          string         `json:"gvr"`
+		Settings     map[string]any `json:"settings"`
+		Capabilities []string       `json:"capabilities"`
+	} `json:"host"`
+	Data map[string]struct {
+		State    string `json:"state"`
+		Value    any    `json:"value"`
+		Error    string `json:"error"`
+		StaleFor string `json:"staleFor"`
+	} `json:"data"`
+	Views map[string]struct {
+		Count  int                       `json:"count"`
+		Facets map[string]map[string]int `json:"facets"`
+		State  string                    `json:"state"`
+	} `json:"views"`
+	Tables map[string]struct {
+		Total    *int     `json:"total"`
+		Offset   int      `json:"offset"`
+		Count    int      `json:"count"`
+		Expanded []string `json:"expanded"`
+	} `json:"tables"`
+	Tabs    map[string]string `json:"tabs"`
+	Input   map[string]any    `json:"input"`
+	Params  map[string]any    `json:"params"`
+	Dialog  string            `json:"dialog"`
+	Missing []string          `json:"missing"`
+}
+
+// fixedNow is the host's clock in every case that does not set one.
+var fixedNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+func conformanceDir(t testing.TB, parts ...string) string {
+	return filepath.Join(append([]string{repoRoot(t), "testdata", "ui-conformance"}, parts...)...)
+}
+
+// readValue reads YAML or JSON into JSON-shaped Go values with int64 and
+// float64 numbers, as the realtime cache decodes objects.
+func readValue(t testing.TB, src []byte) any {
+	t.Helper()
+	js, err := k8syaml.YAMLToJSON(src)
+	if err != nil {
+		t.Fatalf("not YAML: %v", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(js))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return normalise(v)
+}
+
+func mergePatch(dst map[string]any, patch map[string]any) map[string]any {
+	out := make(map[string]any, len(dst))
+	for k, v := range dst {
+		out[k] = v
+	}
+	for k, v := range patch {
+		if v == nil {
+			delete(out, k)
+			continue
+		}
+		pm, ok := v.(map[string]any)
+		dm, ok2 := out[k].(map[string]any)
+		if ok && ok2 {
+			out[k] = mergePatch(dm, pm)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// caseBindings turns a case's inputs into bindings for template t.
+func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseInputs) (*Bindings, string) {
+	t.Helper()
+	b := &Bindings{Params: in.Params, Input: in.Input, Tabs: in.Tabs, Missing: in.Missing}
+	h := in.Host
+	b.Host = Host{ClusterID: orText(h.ClusterID, "k0a1b2c3d4e"), ClusterName: orText(h.ClusterName, "test"), ReadOnly: h.ReadOnly,
+		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, Locale: h.Locale,
+		GVR: h.GVR, Capabilities: h.Capabilities, Version: "v1.31.2"}
+	if h.Now != "" {
+		now, err := time.Parse(time.RFC3339, h.Now)
+		testza.AssertNoError(t, err)
+		b.Host.Now = now
+	}
+	if in.Object != "" {
+		src, err := os.ReadFile(conformanceDir(t, "fixtures", in.Object))
+		testza.AssertNoError(t, err)
+		obj := readValue(t, src).(map[string]any)
+		if in.Patch != nil {
+			obj = mergePatch(obj, normalise(in.Patch).(map[string]any))
+		}
+		var out any
+		if p, ok := obj["plugins"].(map[string]any); ok {
+			out = p[tmpl.OwnKey]
+			delete(obj, "plugins")
+		}
+		b.Object = obj
+		b.Output = Output{State: OutputFresh, Value: out}
+		switch in.Output {
+		case "stale":
+			d, err := time.ParseDuration(orText(in.StaleFor, "5s"))
+			testza.AssertNoError(t, err)
+			b.Output.State, b.Output.StaleSince = OutputStale, b.Host.Now.Add(-d)
+		case "pending":
+			b.Output = Output{State: OutputPending}
+		case "error":
+			b.Output = Output{State: OutputError, Reason: "the enricher timed out"}
+		case "unavailable":
+			b.Output = Output{State: OutputUnavailable}
+		}
+	}
+	if len(in.Data) > 0 {
+		b.Data = map[string]DataResult{}
+		for name, d := range in.Data {
+			r := DataResult{Value: normalise(d.Value), Error: d.Error}
+			switch d.State {
+			case "", "ready":
+				r.State = DataReady
+			case "error":
+				r.State = DataError
+			case "unavailable":
+				r.State = DataUnavailable
+			default:
+				r.State = DataPending
+			}
+			if d.StaleFor != "" {
+				dur, err := time.ParseDuration(d.StaleFor)
+				testza.AssertNoError(t, err)
+				r.Since = b.Host.Now.Add(-dur)
+			}
+			b.Data[name] = r
+		}
+	}
+	if len(in.Views) > 0 {
+		b.Views = map[string]ViewSummary{}
+		for name, v := range in.Views {
+			b.Views[name] = ViewSummary{Count: v.Count, Facets: v.Facets, State: v.State}
+		}
+	}
+	if len(in.Tables) > 0 {
+		b.Tables = map[string]TableState{}
+		for k, v := range in.Tables {
+			b.Tables[k] = TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Expanded: v.Expanded}
+		}
+	}
+	return b, in.Dialog
+}
+
+var (
+	modelSchemaOnce sync.Once
+	modelSchemaVal  *jsonschema.Schema
+	modelSchemaErr  error
+)
+
+func modelSchema(t testing.TB) *jsonschema.Schema {
+	t.Helper()
+	modelSchemaOnce.Do(func() {
+		c, err := schema.NewCompiler()
+		if err != nil {
+			modelSchemaErr = err
+			return
+		}
+		c.AssertFormat()
+		modelSchemaVal, modelSchemaErr = c.Compile(schema.UIModelName)
+	})
+	testza.AssertNoError(t, modelSchemaErr)
+	return modelSchemaVal
+}
+
+// assertValidModel checks a model against schemas/ui-model.v1.json.
+func assertValidModel(t testing.TB, js []byte) {
+	t.Helper()
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(js))
+	testza.AssertNoError(t, err)
+	if err := modelSchema(t).Validate(v); err != nil {
+		t.Errorf("the model does not validate against ui-model.v1.json: %v\n%s", err, js)
+	}
+}
+
+func marshalModel(t testing.TB, m *Model) []byte {
+	t.Helper()
+	js, err := json.MarshalIndent(m, "", "  ")
+	testza.AssertNoError(t, err)
+	return append(js, '\n')
+}
+
+// runCases evaluates every case under dir against tmpl and compares its
+// model with the golden.
+func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Errorf("%s has no cases: %v", dir, err)
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		caseDir := filepath.Join(dir, e.Name())
+		src, err := os.ReadFile(filepath.Join(caseDir, "inputs.yaml"))
+		if err != nil {
+			t.Errorf("%s: %v", caseDir, err)
+			continue
+		}
+		n++
+		t.Run(e.Name(), func(t *testing.T) {
+			var in caseInputs
+			testza.AssertNoError(t, k8syaml.UnmarshalStrict(src, &in))
+			b, dialog := caseBindings(t, tmpl, plugin, version, in)
+			var r *Result
+			if dialog != "" {
+				r = EvaluateDialog(context.Background(), tmpl, dialog, b)
+			} else {
+				r = Evaluate(context.Background(), tmpl, b)
+			}
+			if r.Model == nil {
+				t.Fatalf("no model: status %d %s", r.Status, r.Message)
+			}
+			got := marshalModel(t, r.Model)
+			assertValidModel(t, got)
+			golden := filepath.Join(caseDir, "model.json")
+			if *update {
+				testza.AssertNoError(t, os.WriteFile(golden, got, 0o640))
+				return
+			}
+			want, err := os.ReadFile(golden)
+			testza.AssertNoError(t, err, "run with -update to write it")
+			testza.AssertEqual(t, string(want), string(got))
+		})
+	}
+	return n
+}
+
+func conformanceSet(t *testing.T, name string) *Set {
+	t.Helper()
+	files := map[string]string{}
+	ys, _ := filepath.Glob(conformanceDir(t, "templates", name, "*.yaml"))
+	for _, y := range ys {
+		b, err := os.ReadFile(y)
+		testza.AssertNoError(t, err)
+		files["ui/"+filepath.Base(y)] = string(b)
+	}
+	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+	return set
+}
+
+// Every conformance template has model cases, and each gives its golden.
+func TestConformanceModels(t *testing.T) {
+	names := sortedKeys(conformanceManifests)
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			set := conformanceSet(t, name)
+			m := manifest(t, conformanceManifests[name])
+			for _, tmpl := range set.Templates {
+				t.Run(tmpl.ID, func(t *testing.T) {
+					n := runModelCases(t, conformanceDir(t, "models", name, tmpl.ID), tmpl, m.Name, m.Version)
+					testza.AssertTrue(t, n > 0, "no cases for "+tmpl.ID)
+				})
+			}
+		})
+	}
+}
+
+// Every valid YAML example of the spec has model cases.
+func TestSpecExampleModels(t *testing.T) {
+	var names []string
+	for n := range specSnippets {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	fences := map[string]fence{}
+	for _, f := range specFences(t) {
+		fences[f.Name] = f
+	}
+	for _, name := range names {
+		sn := specSnippets[name]
+		f, ok := fences[name]
+		testza.AssertTrue(t, ok, name)
+		dirName := strings.ReplaceAll(name, "#", "-")
+		t.Run(dirName, func(t *testing.T) {
+			src := snippetTemplate(sn.kind, sn.slot, sn.gvr, sn.extra, string(f.Body))
+			m := manifest(t, specSnippetManifest)
+			if sn.name != "" {
+				m.Name = sn.name
+			}
+			set := loadPlugin(t, plugin(t, map[string]string{"ui/example.yaml": src}), m)
+			testza.AssertEqual(t, 1, len(set.Templates), problemLines(set.Problems))
+			n := runModelCases(t, conformanceDir(t, "models", "spec", dirName), set.Templates[0], m.Name, m.Version)
+			testza.AssertTrue(t, n > 0, "no cases for "+name)
+		})
+	}
+}

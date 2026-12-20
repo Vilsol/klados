@@ -1,0 +1,1064 @@
+package ui
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Values (section 4.3). Each value resolves its main expression, then the
+// fields every value shares: tone, tooltip, empty, copy and onClick.
+
+// valueCtx is where a value stands.
+type valueCtx struct {
+	// fields: inside a fields block, where copy defaults to true.
+	fields bool
+	// sort: a rows table cell, which carries a typed sort key.
+	sort bool
+	// key places the value in the model, for the key of its onClick; in a
+	// table row it is the table's key, with the row's key and the column.
+	key   string
+	row   string
+	col   int
+	inRow bool
+}
+
+func (vc valueCtx) actionKey() string {
+	if vc.inRow {
+		return fmt.Sprintf("%s[%s].%d", vc.key, vc.row, vc.col)
+	}
+	return vc.key
+}
+
+// valueKeys is the order in which a value's type key is found (a link's
+// text, a bool's labels and a progress's value are fields, not types).
+var valueKeys = []string{"link", "badge", "time", "duration", "since", "until", "number", "quantity", "bool", "progress", "value", "timeRange", "meter", "ref", "chips", "labels", "icon", "image", "secret", "sparkline", "text"}
+
+func valueType(n *pnode) string {
+	for _, k := range valueKeys {
+		if n.has(k) {
+			switch k {
+			case "since", "until":
+				return "duration"
+			case "value", "timeRange":
+				return "progress"
+			}
+			return k
+		}
+	}
+	return ""
+}
+
+// value resolves a value field; nil when its when is false.
+func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
+	if f == nil {
+		return nil
+	}
+	if f.node == nil {
+		// The shorthand: a bare string is {text: <it as CEL>}.
+		if f.expr == nil {
+			return nil
+		}
+		v := &Value{T: "text"}
+		var e el
+		r := ev.eval(f.expr, s)
+		if e.take(r) {
+			ev.textValue(v, r.v, vc)
+		}
+		ev.finish(v, &e, nil, s, vc, "")
+		return v
+	}
+	n := f.node
+	if w := n.get("when"); w != nil && w.expr != nil {
+		r := ev.eval(w.expr, s)
+		if r.ok() && r.v != true {
+			return nil
+		}
+		if !r.ok() {
+			v := &Value{T: valueType(n)}
+			var e el
+			e.take(r)
+			ev.finish(v, &e, n, s, vc, "")
+			return v
+		}
+	}
+	t := valueType(n)
+	v := &Value{T: t}
+	var e el
+	switch t {
+	case "text":
+		if r := ev.eval(n.get("text").expr, s); e.take(r) {
+			ev.textValue(v, r.v, vc)
+		}
+		v.Mono = n.litBool("mono", false)
+		if n.has("maxLines") {
+			ml := n.litInt("maxLines", 1)
+			v.MaxLines = &ml
+		}
+	case "badge":
+		if r := ev.eval(n.get("badge").expr, s); e.take(r) && !isEmpty(r.v) {
+			v.Text = ev.out(ev.textOf(r.v))
+			v.Sort = v.Text
+			if !n.has("tone") {
+				v.Tone = toneOf(r.v)
+			}
+		} else if r.ok() {
+			v.State = stateEmpty
+		}
+		v.d().Variant = n.litString("variant")
+	case "time":
+		ev.timeValue(v, n, s, &e)
+	case "duration":
+		ev.durationValue(v, n, s, &e)
+	case "number":
+		ev.numberValue(v, n, s, &e)
+	case "quantity":
+		ev.quantityValue(v, n, s, &e)
+	case "bool":
+		ev.boolValue(v, n, s, &e)
+	case "progress":
+		ev.progressValue(v, n, s, &e)
+	case "meter":
+		ev.meterValue(v, n, s, &e)
+	case "ref":
+		if r := ev.eval(n.get("ref").expr, s); e.take(r) {
+			if isEmpty(r.v) {
+				v.State = stateEmpty
+			} else if ref, err := ev.ref(r.v); err != nil {
+				e.take(ev.fail(n.get("ref").expr, stError, err.Error(), "type"))
+			} else {
+				v.Ref, v.Text = ref, ev.out(ref.Text)
+				v.Sort = ref.Text
+				if ref.Served != nil && !*ref.Served {
+					v.Tooltip = fmt.Sprintf("Kind %s is not served by this cluster", orText(ref.Kind, ref.GVR))
+				}
+			}
+		}
+		v.ShowKind = n.litBool("showKind", false)
+	case "link":
+		ev.linkValue(v, n, s, &e)
+	case "chips":
+		ev.chipsValue(v, n, s, &e)
+	case "labels":
+		ev.labelsValue(v, n, s, &e)
+	case "icon":
+		v.d().Icon = n.litString("icon")
+		if r := ev.text(n.get("label"), s); e.take(r) {
+			v.d().Label = ev.out(r.str())
+		}
+	case "image":
+		v.d().Src = ev.out("/plugins/" + ev.in.Host.Plugin + "/" + strings.TrimPrefix(n.litString("image"), "/"))
+		if r := ev.text(n.get("alt"), s); e.take(r) {
+			v.d().Alt = ev.out(r.str())
+		}
+		v.d().Size = orText(n.litString("size"), "m")
+	case "secret":
+		ev.secretValue(v, n, s, &e)
+	case "sparkline":
+		ev.sparklineValue(v, n.child("sparkline"), s, &e)
+		v.d().Unit = n.litString("unit")
+	}
+	ev.finish(v, &e, n, s, vc, t)
+	return v
+}
+
+// finish applies the shared fields and the element's state.
+func (ev *ev) finish(v *Value, e *el, n *pnode, s *bind, vc valueCtx, t string) {
+	if n != nil && !e.failed() {
+		if tone, r := ev.tone(n.get("tone"), s); e.take(r) && tone != "" {
+			v.Tone = tone
+		}
+		if f := n.get("tooltip"); f != nil {
+			if r := ev.eval(f.expr, s); e.opt(r) && !isEmpty(r.v) {
+				v.Tooltip = ev.out(ev.textOf(r.v))
+			}
+		}
+		if f := n.get("onClick"); f != nil && f.node != nil {
+			v.OnClick = ev.action(f.node, s, vc.actionKey(), actionCtx{})
+		}
+	}
+	if e.failed() {
+		*v = Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+		return
+	}
+	if v.State == stateEmpty {
+		v.Text, v.Sort = "", nil
+		v.Empty = "—"
+		if n != nil {
+			if r := ev.text(n.get("empty"), s); r.ok() && n.has("empty") {
+				v.Empty = ev.out(r.str())
+			}
+		}
+		return
+	}
+	if e.stale {
+		v.State = stateStale
+	}
+	if !vc.sort {
+		v.Sort = nil
+	} else if str, ok := v.Sort.(string); ok {
+		v.Sort = ev.out(str)
+	}
+	ev.copy(v, n, s, vc, e)
+	if e.failed() {
+		*v = Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
+	}
+}
+
+// copy resolves a value's copy button (4.2): true copies the displayed
+// text, a string expression copies its value.
+func (ev *ev) copy(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
+	on := vc.fields
+	if n != nil {
+		if f := n.get("copy"); f != nil {
+			switch {
+			case f.expr != nil:
+				if r := ev.eval(f.expr, s); e.take(r) && !isEmpty(r.v) {
+					v.Copy = ev.out(ev.textOf(r.v))
+				}
+				return
+			default:
+				b, ok := f.lit.(bool)
+				on = ok && b
+			}
+		}
+	}
+	if !on {
+		return
+	}
+	switch {
+	case v.T == "link":
+		v.Copy = ev.out(v.d().URL)
+	case v.T == "time":
+		v.Copy = ev.out(v.At)
+	case v.T == "chips" || v.T == "labels" || v.T == "progress" || v.T == "meter" || v.T == "icon" || v.T == "image" || v.T == "secret" || v.T == "sparkline":
+	default:
+		v.Copy = ev.out(v.Text)
+	}
+}
+
+// tone resolves a tone field: a bare word, or CEL giving one of the words.
+func (ev *ev) tone(f *field, s *bind) (string, res) {
+	if f == nil {
+		return "", res{}
+	}
+	if f.word != "" {
+		return f.word, res{}
+	}
+	if w, ok := f.lit.(string); ok && tones[w] {
+		return w, res{}
+	}
+	if f.expr == nil {
+		return "", res{}
+	}
+	r := ev.eval(f.expr, s)
+	if !r.ok() {
+		return "", r
+	}
+	if isEmpty(r.v) {
+		return "", r
+	}
+	t, _ := r.v.(string)
+	if !tones[t] {
+		return "", ev.fail(f.expr, stError, fmt.Sprintf("tone: %s is not one of neutral, ok, warn, error, info", describeValue(r.v)), "type")
+	}
+	return t, r
+}
+
+// word resolves a field that takes a bare word or CEL giving one (a time or
+// number format, an intent).
+func (ev *ev) word(f *field, s *bind, words []string, def string) (string, res) {
+	if f == nil {
+		return def, res{}
+	}
+	if f.word != "" {
+		return f.word, res{}
+	}
+	if w, ok := f.lit.(string); ok {
+		return w, res{}
+	}
+	if f.expr == nil {
+		return def, res{}
+	}
+	r := ev.eval(f.expr, s)
+	if !r.ok() || isEmpty(r.v) {
+		return def, r
+	}
+	w, _ := r.v.(string)
+	if !containsString(words, w) {
+		return def, ev.fail(f.expr, stError, fmt.Sprintf("%s is not one of %s", describeValue(r.v), strings.Join(words, ", ")), "type")
+	}
+	return w, r
+}
+
+func (ev *ev) textValue(v *Value, x any, vc valueCtx) {
+	if isEmpty(x) {
+		v.State = stateEmpty
+		return
+	}
+	v.Text = ev.out(ev.textOf(x))
+	if f, ok := toFloat(x); ok {
+		v.Sort = f
+	} else {
+		v.Sort = v.Text
+	}
+}
+
+func (ev *ev) timeValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("time")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if isEmpty(r.v) {
+		v.State = stateEmpty
+		return
+	}
+	t, err := readTime(r.v)
+	if err != nil {
+		e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+		return
+	}
+	v.At = t.Format(time.RFC3339)
+	v.Sort = v.At
+	format, fr := ev.word(n.get("format"), s, []string{"relative", "absolute", "date", "both"}, "relative")
+	e.take(fr)
+	v.Format = format
+}
+
+func (ev *ev) durationValue(v *Value, n *pnode, s *bind, e *el) {
+	precision := n.litInt("precision", 2)
+	precision = min(max(precision, 1), 3)
+	for _, k := range []string{"since", "until"} {
+		f := n.get(k)
+		if f == nil {
+			continue
+		}
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return
+		}
+		if isEmpty(r.v) {
+			v.State = stateEmpty
+			return
+		}
+		t, err := readTime(r.v)
+		if err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return
+		}
+		if k == "since" {
+			v.d().Since = t.Format(time.RFC3339)
+			v.Sort = v.d().Since
+		} else {
+			v.d().Until = t.Format(time.RFC3339)
+			v.Sort = v.d().Until
+		}
+		v.d().Precision = precision
+		return
+	}
+	f := n.get("duration")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if isEmpty(r.v) {
+		v.State = stateEmpty
+		return
+	}
+	d, err := readDuration(r.v)
+	if err != nil {
+		e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+		return
+	}
+	secs := d.Seconds()
+	v.Seconds = &secs
+	v.Text = formatDuration(d, precision)
+	v.Sort = secs
+}
+
+func (ev *ev) numberValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("number")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if r.v == nil {
+		v.State = stateEmpty
+		return
+	}
+	num, ok := toFloat(r.v)
+	if !ok {
+		e.take(ev.fail(f.expr, stError, fmt.Sprintf("%s is not a number", describeValue(r.v)), "type"))
+		return
+	}
+	_, isInt := r.v.(int64)
+	def := "decimal"
+	if isInt {
+		def = "integer"
+	}
+	format, fr := ev.word(n.get("format"), s, []string{"integer", "decimal", "percent", "compact"}, def)
+	if !e.take(fr) {
+		return
+	}
+	precision := 2
+	switch format {
+	case "integer", "percent":
+		precision = 0
+	case "compact":
+		precision = 1
+	}
+	precision = min(max(n.litInt("precision", precision), 0), 6)
+	text := ev.formatNumber(r.v, format, precision)
+	if format == "integer" && !isInt {
+		text = ev.formatNumber(math.Round(num), "integer", 0)
+	}
+	if u := n.get("unit"); u != nil {
+		if ur := ev.text(u, s); e.take(ur) && ur.str() != "" {
+			text += " " + ur.str()
+		}
+	}
+	v.Value, v.Text, v.Sort = num, ev.out(text), num
+}
+
+func (ev *ev) quantityValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("quantity")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if isEmpty(r.v) {
+		v.State = stateEmpty
+		return
+	}
+	q, err := readQuantity(r.v)
+	if err != nil {
+		e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+		return
+	}
+	unit, base := orText(n.litString("unit"), "auto"), n.litString("base")
+	val := q.AsApproximateFloat64()
+	v.Value, v.d().Raw, v.Sort = val, ev.out(q.String()), val
+	text := quantityText(q, unit, base)
+	if of := n.get("of"); of != nil {
+		or := ev.eval(of.expr, s)
+		if !e.take(or) {
+			return
+		}
+		if !isEmpty(or.v) {
+			total, err := readQuantity(or.v)
+			if err != nil {
+				e.take(ev.fail(of.expr, stError, err.Error(), "type"))
+				return
+			}
+			v.d().Of = total.String()
+			ot := quantityText(total, unit, base)
+			a, ua := splitUnit(text)
+			b, ub := splitUnit(ot)
+			if ua != "" && ua == ub {
+				text = a + " / " + b + " " + ub
+			} else {
+				text = text + " / " + ot
+			}
+		}
+	}
+	v.Text = ev.out(text)
+}
+
+func (ev *ev) boolValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("bool")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if r.v == nil {
+		v.State = stateEmpty
+		return
+	}
+	b, ok := r.v.(bool)
+	if !ok {
+		e.take(ev.fail(f.expr, stError, fmt.Sprintf("%s is not a bool", describeValue(r.v)), "type"))
+		return
+	}
+	labels := []string{"Yes", "No"}
+	if lf := n.get("labels"); lf != nil && len(lf.scalars) == 2 {
+		for i, sf := range lf.scalars {
+			if lr := ev.text(sf, s); e.take(lr) {
+				labels[i] = lr.str()
+			}
+		}
+	}
+	v.Value, v.Sort = b, b
+	if b {
+		v.Text = ev.out(labels[0])
+	} else {
+		v.Text = ev.out(labels[1])
+	}
+}
+
+func clamp01(f float64) float64 {
+	if math.IsNaN(f) {
+		return 0
+	}
+	return math.Max(0, math.Min(1, f))
+}
+
+func (ev *ev) progressValue(v *Value, n *pnode, s *bind, e *el) {
+	switch {
+	case n.has("timeRange"):
+		tr := n.child("timeRange")
+		var ends [2]string
+		for i, k := range []string{"start", "end"} {
+			f := tr.get(k)
+			r := ev.eval(f.expr, s)
+			if !e.take(r) {
+				return
+			}
+			if isEmpty(r.v) {
+				v.State = stateEmpty
+				return
+			}
+			t, err := readTime(r.v)
+			if err != nil {
+				e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+				return
+			}
+			ends[i] = t.Format(time.RFC3339)
+		}
+		v.d().TimeRange = &TimeRange{Start: ends[0], End: ends[1]}
+		v.Sort = ends[1]
+	case n.has("progress"):
+		f := n.get("progress")
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return
+		}
+		if r.v == nil {
+			v.State = stateEmpty
+			return
+		}
+		x, ok := toFloat(r.v)
+		if !ok {
+			e.take(ev.fail(f.expr, stError, fmt.Sprintf("%s is not a number", describeValue(r.v)), "type"))
+			return
+		}
+		x = clamp01(x)
+		v.Fraction, v.Sort = &x, x
+	default:
+		var nums [2]float64
+		for i, k := range []string{"value", "max"} {
+			f := n.get(k)
+			if f == nil {
+				continue
+			}
+			r := ev.eval(f.expr, s)
+			if !e.take(r) {
+				return
+			}
+			if r.v == nil {
+				v.State = stateEmpty
+				return
+			}
+			x, ok := toFloat(r.v)
+			if !ok {
+				e.take(ev.fail(f.expr, stError, fmt.Sprintf("%s is not a number", describeValue(r.v)), "type"))
+				return
+			}
+			nums[i] = x
+		}
+		x := 0.0
+		if nums[1] != 0 {
+			x = clamp01(nums[0] / nums[1])
+		}
+		v.Fraction, v.Sort = &x, x
+	}
+	if lf := n.get("label"); lf != nil {
+		if r := ev.text(lf, s); e.opt(r) {
+			v.d().Label = ev.out(r.str())
+		}
+	}
+	if f := n.get("indeterminate"); f != nil && f.expr != nil {
+		if r := ev.eval(f.expr, s); e.take(r) {
+			v.d().Indeterminate = r.v == true
+		}
+	}
+}
+
+func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
+	m := n.child("meter")
+	unit := orText(n.litString("unit"), "auto")
+	read := func(f *field) (float64, bool, bool) {
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return 0, false, false
+		}
+		if r.v == nil {
+			return 0, false, true
+		}
+		if x, ok := toFloat(r.v); ok {
+			return x, true, true
+		}
+		q, err := readQuantity(r.v)
+		if err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return 0, false, false
+		}
+		return q.AsApproximateFloat64(), true, true
+	}
+	val, okV, good := read(m.get("value"))
+	if !good {
+		return
+	}
+	maxV, okM, good := read(m.get("max"))
+	if !good {
+		return
+	}
+	if !okV || !okM {
+		v.State = stateEmpty
+		return
+	}
+	minV := 0.0
+	if f := m.get("min"); f != nil {
+		x, ok, good := read(f)
+		if !good {
+			return
+		}
+		if ok {
+			minV = x
+		}
+	}
+	frac := 0.0
+	if maxV > minV {
+		frac = clamp01((val - minV) / (maxV - minV))
+	}
+	v.Value, v.d().Max, v.Fraction, v.Sort = val, &maxV, &frac, frac
+	if m.has("min") {
+		v.d().Min = &minV
+	}
+	v.d().Thresholds = []Threshold{{0.7, "warn"}, {0.9, "error"}}
+	if tl := n.list("thresholds"); tl != nil {
+		v.d().Thresholds = v.d().Thresholds[:0]
+		for _, t := range tl {
+			at, _ := t.litFloat("at")
+			v.d().Thresholds = append(v.d().Thresholds, Threshold{At: at, Tone: t.litString("tone")})
+		}
+	}
+	for _, t := range v.d().Thresholds {
+		if frac >= t.At {
+			v.Tone = t.Tone
+		}
+	}
+	for _, mk := range n.list("markers") {
+		at, ok, good := read(mk.get("at"))
+		if !good {
+			return
+		}
+		if !ok {
+			continue
+		}
+		lr := ev.text(mk.get("label"), s)
+		if !e.take(lr) {
+			return
+		}
+		f := 0.0
+		if maxV > minV {
+			f = clamp01((at - minV) / (maxV - minV))
+		}
+		v.d().Markers = append(v.d().Markers, Marker{At: f, Label: ev.out(lr.str())})
+	}
+	if lf := n.get("label"); lf != nil {
+		if r := ev.text(lf, s); e.opt(r) {
+			v.d().Label = ev.out(r.str())
+		}
+	} else {
+		v.d().Label = ev.meterLabel(val, maxV, unit)
+	}
+}
+
+func (ev *ev) meterLabel(val, maxV float64, unit string) string {
+	switch unit {
+	case "cpu", "bytes", "count":
+		qa, _ := readQuantity(val)
+		qb, _ := readQuantity(maxV)
+		a, ua := splitUnit(quantityText(qa, unit, ""))
+		b, ub := splitUnit(quantityText(qb, unit, ""))
+		if ua == ub {
+			return strings.TrimSpace(a + " / " + b + " " + ub)
+		}
+		return a + " " + ua + " / " + b + " " + ub
+	}
+	return ev.textOf(val) + " / " + ev.textOf(maxV)
+}
+
+// ref reads a ref map (4.1): {gvr | group+kind | apiVersion+kind,
+// namespace?, name, text?}.
+func (ev *ev) ref(x any) (*Ref, error) {
+	m, ok := x.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("a ref is a map {gvr | group+kind, namespace?, name}, not %s", describeValue(x))
+	}
+	str := func(k string) string {
+		s, _ := m[k].(string)
+		return s
+	}
+	if meta, ok := m["metadata"].(map[string]any); ok && m["name"] == nil {
+		// An object stands for itself: self, a looked-up object, a row.
+		return ev.objectRef(m, meta), nil
+	}
+	r := &Ref{GVR: str("gvr"), Group: str("group"), Kind: str("kind"), Namespace: str("namespace"), Name: str("name"), Text: str("text")}
+	if av := str("apiVersion"); av != "" && r.Group == "" {
+		if i := strings.LastIndexByte(av, '/'); i > 0 {
+			r.Group = av[:i]
+		}
+	}
+	if r.Name == "" {
+		return nil, fmt.Errorf("a ref needs a name")
+	}
+	if r.GVR == "" && r.Kind == "" {
+		return nil, fmt.Errorf("a ref needs gvr, or kind with group or apiVersion")
+	}
+	if k := ev.in.Kinds; k != nil {
+		if r.GVR == "" {
+			if g, ok := k.Resolve(r.Group, r.Kind); ok {
+				r.GVR = g
+			} else {
+				f := false
+				r.Served = &f
+			}
+		}
+		if r.GVR != "" && r.Served == nil {
+			served := k.Served(r.GVR)
+			r.Served = &served
+		}
+	}
+	if r.Text == "" {
+		r.Text = r.Name
+	}
+	r.Name, r.Text = ev.out(r.Name), ev.out(r.Text)
+	return r, nil
+}
+
+func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("link")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if isEmpty(r.v) {
+		v.State = stateEmpty
+		return
+	}
+	raw := ev.textOf(r.v)
+	safe, display := linkSafe(raw)
+	if !safe {
+		ev.diag(f.expr, "link", fmt.Sprintf("%s is not an http(s) link; it is drawn as text", describeValue(raw)))
+	}
+	v.d().URL, v.d().Safe = ev.out(raw), &safe
+	v.Text, v.Sort = ev.out(display), raw
+	if tf := n.get("text"); tf != nil {
+		if tr := ev.text(tf, s); e.take(tr) && tr.str() != "" {
+			v.Text = ev.out(tr.str())
+		}
+	}
+}
+
+// linkSafe reports whether raw is an http(s) URL (4.3.11), and its host
+// and path for display.
+func linkSafe(raw string) (bool, string) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return false, raw
+	}
+	return true, strings.TrimSuffix(u.Host+u.EscapedPath(), "/")
+}
+
+// diag records a diagnostic that is not an element's error.
+func (ev *ev) diag(e *Expr, kind, msg string) {
+	k := fmt.Sprintf("%d:%d\x00%s", e.Line, e.Col, kind)
+	if ev.diagSeen[k] {
+		return
+	}
+	if ev.diagSeen == nil {
+		ev.diagSeen = map[string]bool{}
+	}
+	ev.diagSeen[k] = true
+	ev.diags = append(ev.diags, Diagnostic{File: ev.t.File, Line: e.Line, Column: e.Col, Expr: e.Source, Kind: kind, Message: msg})
+}
+
+func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("chips")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if r.v == nil {
+		v.State = stateEmpty
+		return
+	}
+	list, ok := r.v.([]any)
+	if !ok {
+		e.take(ev.fail(f.expr, stError, fmt.Sprintf("chips needs a list, not %s", describeValue(r.v)), "type"))
+		return
+	}
+	if len(list) == 0 {
+		v.State = stateEmpty
+		return
+	}
+	max := min(max(n.litInt("max", 20), 1), MaxListItems)
+	item := n.child("item")
+	chips := make([]Chip, 0, min(len(list), max))
+	texts := make([]string, 0, len(chips))
+	for i, x := range list {
+		if i >= max {
+			v.d().More = len(list) - max
+			break
+		}
+		if !ev.node() {
+			break
+		}
+		c := Chip{}
+		is := s.withItem(nItem, x, i)
+		if item == nil {
+			c.Text = ev.out(ev.textOf(x))
+		} else {
+			tr := ev.eval(item.get("text").expr, is)
+			if !e.take(tr) {
+				return
+			}
+			c.Text = ev.out(ev.textOf(tr.v))
+			tone, toR := ev.tone(item.get("tone"), is)
+			if !e.take(toR) {
+				return
+			}
+			c.Tone = tone
+			if tf := item.get("tooltip"); tf != nil {
+				if ttr := ev.eval(tf.expr, is); e.opt(ttr) {
+					c.Tooltip = ev.out(ev.textOf(ttr.v))
+				} else if ttr.st != stPending {
+					return
+				}
+			}
+			if rf := item.get("ref"); rf != nil {
+				rr := ev.eval(rf.expr, is)
+				if !e.take(rr) {
+					return
+				}
+				if !isEmpty(rr.v) {
+					ref, err := ev.ref(rr.v)
+					if err != nil {
+						e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
+						return
+					}
+					c.Ref = ref
+				}
+			}
+		}
+		chips = append(chips, c)
+		texts = append(texts, c.Text)
+	}
+	v.d().Items = chips
+	v.Sort = strings.Join(texts, ", ")
+	if vr := n.litString("variant"); vr != "" {
+		v.d().Variant = vr
+	}
+}
+
+func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, e *el) {
+	f := n.get("labels")
+	r := ev.eval(f.expr, s)
+	if !e.take(r) {
+		return
+	}
+	if isEmpty(r.v) {
+		v.State = stateEmpty
+		return
+	}
+	m, ok := r.v.(map[string]any)
+	if !ok {
+		e.take(ev.fail(f.expr, stError, fmt.Sprintf("labels needs a map, not %s", describeValue(r.v)), "type"))
+		return
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	max := min(max(n.litInt("max", 20), 1), MaxListItems)
+	items := make([]LabelItem, 0, min(len(keys), max))
+	for i, k := range keys {
+		if i >= max {
+			v.d().More = len(keys) - max
+			break
+		}
+		if !ev.node() {
+			break
+		}
+		items = append(items, LabelItem{Key: ev.out(k), Value: ev.out(ev.textOf(m[k]))})
+	}
+	v.d().Items = items
+	fl := n.litBool("filterLink", true)
+	v.d().FilterLink = &fl
+	if fl {
+		v.d().GVR = orText(ev.t.GVR, ev.in.Host.GVR)
+		if v.d().GVR == "*" {
+			v.d().GVR = ""
+		}
+	}
+}
+
+func (ev *ev) secretValue(v *Value, n *pnode, s *bind, e *el) {
+	m := n.child("secret")
+	v.d().Decode = orText(n.litString("decode"), "auto")
+	if ev.t.GVR == "core.v1.secrets" {
+		if meta, ok := s.self["metadata"].(map[string]any); ok {
+			v.d().Name, _ = meta["name"].(string)
+			v.d().Namespace, _ = meta["namespace"].(string)
+		}
+	}
+	for _, k := range []string{"key", "name", "namespace"} {
+		f := m.get(k)
+		if f == nil {
+			continue
+		}
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return
+		}
+		str := ev.out(ev.textOf(r.v))
+		switch k {
+		case "key":
+			v.d().Key = str
+		case "name":
+			v.d().Name = str
+		case "namespace":
+			v.d().Namespace = str
+		}
+	}
+	if v.d().Key == "" || v.d().Name == "" {
+		v.State = stateEmpty
+	}
+}
+
+func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
+	switch {
+	case sp.has("usage"):
+		v.d().Usage = sp.litString("usage")
+		v.Ref = ev.selfRef(s)
+	case sp.has("series"):
+		f := sp.get("series")
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return
+		}
+		pts, err := points(r.v)
+		if err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return
+		}
+		if len(pts) == 0 {
+			v.State = stateEmpty
+		}
+		v.d().Points = pts
+	case sp.has("metric"):
+		name := sp.litString("metric")
+		if r, bad := ev.dataSt[name]; bad {
+			e.take(r)
+			return
+		}
+		pts, err := points(ev.data[name])
+		if err != nil {
+			e.take(res{st: stError, msg: fmt.Sprintf("%s: data.%s: %v", ev.t.File, name, err)})
+			return
+		}
+		if len(pts) == 0 {
+			v.State = stateEmpty
+		}
+		v.d().Points = pts
+	}
+}
+
+// points reads a series: numbers, or {v} maps (a metric's samples).
+func points(x any) ([]float64, error) {
+	if x == nil {
+		return nil, nil
+	}
+	list, ok := x.([]any)
+	if !ok {
+		return nil, fmt.Errorf("a series is a list of numbers, not %s", describeValue(x))
+	}
+	if len(list) > MaxPagedRows {
+		list = list[len(list)-MaxPagedRows:]
+	}
+	out := make([]float64, 0, len(list))
+	for _, p := range list {
+		if m, ok := p.(map[string]any); ok {
+			p = m["v"]
+		}
+		f, ok := toFloat(p)
+		if !ok {
+			return nil, fmt.Errorf("a series is a list of numbers; it holds %s", describeValue(p))
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// selfRef is the panel's object as a ref.
+func (ev *ev) selfRef(s *bind) *Ref {
+	obj := s.self
+	if obj == nil {
+		return nil
+	}
+	meta, _ := obj["metadata"].(map[string]any)
+	name, _ := meta["name"].(string)
+	if name == "" {
+		return nil
+	}
+	ns, _ := meta["namespace"].(string)
+	kind, _ := obj["kind"].(string)
+	gvr := ev.t.GVR
+	if gvr == "*" {
+		gvr = ev.in.Host.GVR
+	}
+	r := &Ref{GVR: gvr, Kind: kind, Namespace: ns, Name: name}
+	if gvr == "" || gvr == "*" {
+		r.GVR = ""
+		if av, _ := obj["apiVersion"].(string); av != "" {
+			if i := strings.LastIndexByte(av, '/'); i > 0 {
+				r.Group = av[:i]
+			}
+		}
+	}
+	return r
+}
+
+// objectRef is the ref of a Kubernetes object: the panel's object keeps the
+// template's kind; another one names its group and kind for the host to
+// resolve.
+func (ev *ev) objectRef(obj, meta map[string]any) *Ref {
+	name, _ := meta["name"].(string)
+	ns, _ := meta["namespace"].(string)
+	kind, _ := obj["kind"].(string)
+	r := &Ref{Kind: kind, Namespace: ns, Name: ev.out(name), Text: ev.out(name)}
+	if av, _ := obj["apiVersion"].(string); av != "" {
+		if i := strings.LastIndexByte(av, '/'); i > 0 {
+			r.Group = av[:i]
+		}
+	}
+	if self := ev.in.Object; self != nil {
+		if sm, ok := self["metadata"].(map[string]any); ok && sm["uid"] != nil && sm["uid"] == meta["uid"] {
+			if s := ev.selfRef(&bind{self: self}); s != nil && s.GVR != "" {
+				r.GVR, r.Group = s.GVR, ""
+			}
+		}
+	}
+	if r.GVR == "" && r.Kind != "" && ev.in.Kinds != nil {
+		if g, ok := ev.in.Kinds.Resolve(r.Group, r.Kind); ok {
+			r.GVR = g
+		}
+	}
+	return r
+}

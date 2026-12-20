@@ -1,0 +1,13 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "Issuing: a new certificate is being issued",
+      "tone": "info"
+    }
+  ]
+}

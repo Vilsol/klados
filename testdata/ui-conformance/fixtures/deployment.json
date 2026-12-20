@@ -1,0 +1,18 @@
+{
+ "apiVersion": "apps/v1",
+ "kind": "Deployment",
+ "metadata": {
+  "name": "checkout",
+  "namespace": "shop",
+  "uid": "d0000000-0000-4000-8000-000000000000",
+  "creationTimestamp": "2026-11-02T09:00:00Z"
+ },
+ "spec": {
+  "replicas": 3
+ },
+ "status": {
+  "replicas": 3,
+  "readyReplicas": 3,
+  "availableReplicas": 3
+ }
+}

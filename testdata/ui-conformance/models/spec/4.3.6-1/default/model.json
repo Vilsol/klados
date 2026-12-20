@@ -1,0 +1,24 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Value",
+          "value": {
+            "t": "quantity",
+            "text": "62.7 GiB",
+            "value": 67324928000,
+            "raw": "65747000Ki",
+            "copy": "62.7 GiB"
+          }
+        }
+      ]
+    }
+  ]
+}

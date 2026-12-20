@@ -8,7 +8,6 @@ import (
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
-	"github.com/google/cel-go/interpreter"
 )
 
 // The klados helper library (docs/PLUGIN_UI.md, section 5.3). Every helper
@@ -190,15 +189,9 @@ func (helperLib) CompileOptions() []cel.EnvOption {
 	return opts
 }
 
-func (helperLib) ProgramOptions() []cel.ProgramOption {
-	var trackers []interpreter.CostTrackerOption
-	for _, h := range helpers() {
-		for _, o := range h.overloads {
-			trackers = append(trackers, interpreter.OverloadCostTracker(o.id, o.cost.actual))
-		}
-	}
-	return []cel.ProgramOption{cel.CostTrackerOptions(trackers...)}
-}
+// ProgramOptions is empty: the helpers' actual costs are charged by the
+// environment's one cost estimator (costs, bounds.go).
+func (helperLib) ProgramOptions() []cel.ProgramOption { return nil }
 
 // unopt reads through an optional: an empty one is null.
 func unopt(v ref.Val) ref.Val {

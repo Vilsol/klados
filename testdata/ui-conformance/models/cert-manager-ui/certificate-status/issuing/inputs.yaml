@@ -1,0 +1,8 @@
+object: certificate.yaml
+patch:
+  status:
+    conditions:
+      - {type: Ready, status: "True", reason: Ready, message: Certificate is up to date and has not expired, lastTransitionTime: "2026-10-16T12:00:05Z"}
+      - {type: Issuing, status: "True", reason: Renewing, message: Renewing certificate as renewal was scheduled at 2026-12-15T12:00:00Z, lastTransitionTime: "2026-12-15T12:00:00Z"}
+  plugins:
+    certManagerUi: {state: Issuing, message: Renewing certificate}

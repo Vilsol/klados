@@ -1,0 +1,124 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "paged",
+      "total": 4,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout"
+              },
+              "sort": "checkout"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Service",
+              "sort": "Service"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout"
+              },
+              "sort": "checkout"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Namespace",
+              "sort": "Namespace"
+            },
+            {
+              "t": "ref",
+              "text": "shop",
+              "ref": {
+                "kind": "Namespace",
+                "name": "shop",
+                "text": "shop"
+              },
+              "sort": "shop"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Ingress",
+              "sort": "Ingress"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "group": "networking.k8s.io",
+                "kind": "Ingress",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout"
+              },
+              "sort": "checkout"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 4
+      },
+      "defaultSort": {
+        "column": "kind"
+      },
+      "search": true,
+      "select": "none",
+      "empty": "Nothing to show"
+    }
+  ]
+}

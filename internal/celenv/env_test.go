@@ -2,6 +2,7 @@ package celenv
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -17,6 +18,20 @@ import (
 // variables) and evaluates it on vars.
 func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, error) {
 	t.Helper()
+	prg, err := program(e, expr)
+	if err != nil {
+		return nil, err
+	}
+	if vars == nil {
+		vars = map[string]any{}
+	}
+	val, _, err := prg.Eval(vars)
+	return val, err
+}
+
+// program compiles expr as the Projector and templates do, with its free
+// names declared.
+func program(e *Env, expr string) (cel.Program, error) {
 	p, err := e.Parse(expr)
 	if err != nil {
 		return nil, err
@@ -33,15 +48,7 @@ func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, erro
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	prg, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
-	if err != nil {
-		return nil, err
-	}
-	if vars == nil {
-		vars = map[string]any{}
-	}
-	val, _, err := prg.Eval(vars)
-	return val, err
+	return env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
 }
 
 func mustEval(t *testing.T, e *Env, expr string, vars map[string]any) any {
@@ -284,4 +291,28 @@ func BenchmarkCompile(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Under the template options let is a name (section 5.4): Parse reads it as
+// LetVariable, outside strings and field names, and maps positions back.
+// The Projector's environment keeps CEL's grammar, where let is reserved.
+func TestParseReadsLetInTemplates(t *testing.T) {
+	env, err := New(TemplateOptions)
+	testza.AssertNoError(t, err)
+	p, err := env.Parse("let.p[0] + 'let' + spec.let + let['q']")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{LetVariable, "spec"}, p.Free)
+	testza.AssertEqual(t, "__let__.p[0] + 'let' + spec.let + __let__['q']", p.Text)
+	testza.AssertEqual(t, 0, p.SourceOffset(0))
+	testza.AssertEqual(t, 3, p.SourceOffset(7))
+	testza.AssertEqual(t, len("let.p[0] + 'let' + spec.let + "), p.SourceOffset(len("__let__.p[0] + 'let' + spec.let + ")))
+
+	_, err = env.Parse("let.p +")
+	var se *SyntaxError
+	testza.AssertTrue(t, errors.As(err, &se))
+	testza.AssertNotContains(t, err.Error(), LetVariable)
+
+	_, err = Default().Parse("let.p")
+	testza.AssertNotNil(t, err)
+	testza.AssertFalse(t, errors.As(err, &se))
 }

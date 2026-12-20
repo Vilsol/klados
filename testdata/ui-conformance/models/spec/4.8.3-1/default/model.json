@@ -1,0 +1,69 @@
+{
+  "model": "model/1.0",
+  "slot": "createForm",
+  "template": "velero-backup",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "backup",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:name",
+          "id": "name",
+          "type": "text",
+          "label": "Name",
+          "value": "manual-2026-12-20",
+          "required": true,
+          "maxLength": 1024,
+          "format": "dns1123Subdomain"
+        },
+        {
+          "t": "input",
+          "k": "0:scope",
+          "id": "scope",
+          "type": "select",
+          "label": "What to back up",
+          "options": [
+            {
+              "value": "all",
+              "label": "Whole cluster"
+            },
+            {
+              "value": "ns",
+              "label": "Some namespaces"
+            }
+          ],
+          "style": "radio"
+        },
+        {
+          "t": "input",
+          "k": "0:ttl",
+          "id": "ttl",
+          "type": "duration",
+          "label": "Keep for",
+          "value": "720h"
+        },
+        {
+          "t": "input",
+          "k": "0:snapshots",
+          "id": "snapshots",
+          "type": "toggle",
+          "label": "Snapshot volumes",
+          "value": true
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:create-backup",
+        "id": "create-backup",
+        "label": "Create backup",
+        "kind": "apply",
+        "intent": "default",
+        "mutates": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {status: {conditions: [{type: Ready, status: "False", message: Health check failed}]}}

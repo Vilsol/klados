@@ -1,0 +1,17 @@
+{
+  "model": "model/1.0",
+  "slot": "contextMenu",
+  "template": "node-copy-name",
+  "label": "Copy Node Name",
+  "action": {
+    "t": "action",
+    "k": "action:copy-node-name",
+    "id": "copy-node-name",
+    "label": "Copy node name",
+    "kind": "copy",
+    "intent": "default",
+    "icon": "copy",
+    "mutates": false,
+    "text": "worker-a"
+  }
+}

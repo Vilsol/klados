@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -40,6 +41,12 @@ type Expr struct {
 	// Guards are the pointers of the enclosing when expressions, outermost
 	// first: the evaluator folds them (section 3.10).
 	Guards []string `json:"guards,omitempty"`
+	// Data, Lets and Views name the data sources, let names and views the
+	// expression reads (data.<name>, let.<name>, views.<name>); "" means
+	// one chosen at run time (data[x]), that is any of them.
+	Data  []string `json:"data,omitempty"`
+	Lets  []string `json:"lets,omitempty"`
+	Views []string `json:"views,omitempty"`
 }
 
 // envs is the template environment (celenv with the template limits).
@@ -144,12 +151,14 @@ func (c *exprCache) declare(layer *cel.Env, free []string) (*cel.Env, error) {
 }
 
 func (c *exprCache) compileCEL(src string, limit uint64) *compiled {
-	env := templateEnv()
-	rewritten, shifts := rewriteLet(src)
-	p, err := env.Parse(rewritten)
+	p, err := templateEnv().Parse(src)
 	if err != nil {
-		iss := parseIssue(err, rewritten)
-		iss.offset = unshift(iss.offset, shifts)
+		var se *celenv.SyntaxError
+		if !errors.As(err, &se) {
+			return &compiled{err: &celIssue{msg: err.Error(), offset: -1}}
+		}
+		iss := parseIssue(se.Err, se.Text)
+		iss.offset = se.SourceOffset(iss.offset)
 		return &compiled{err: iss}
 	}
 	xenv, err := c.declare(p.Env, p.Free)
@@ -158,8 +167,8 @@ func (c *exprCache) compileCEL(src string, limit uint64) *compiled {
 	}
 	checked, iss := xenv.Check(p.Ast)
 	if iss != nil && iss.Err() != nil {
-		ci := checkIssue(iss, rewritten, p)
-		ci.offset = unshift(ci.offset, shifts)
+		ci := checkIssue(iss, p.Text, p)
+		ci.offset = p.SourceOffset(ci.offset)
 		return &compiled{parsed: p, err: ci}
 	}
 	prg, err := xenv.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(limit), cel.InterruptCheckFrequency(100))
@@ -193,7 +202,7 @@ func (sizeEstimator) EstimateCallCost(string, string, *checker.AstNode, []checke
 var errPrefix = regexp.MustCompile(`(?m)^ERROR: <input>:(\d+):(\d+): `)
 
 func parseIssue(err error, src string) *celIssue {
-	msg := err.Error()
+	msg := strings.ReplaceAll(err.Error(), LetVariable, nLet)
 	offset := -1
 	if m := errPrefix.FindStringSubmatchIndex(msg); m != nil {
 		var line, col int
@@ -224,7 +233,7 @@ func parseIssue(err error, src string) *celIssue {
 	if strings.Contains(src, "${") {
 		fix = "${…} belongs in text fields; an expression field is CEL as a whole"
 	} else if looksLikeText(src) {
-		fix = "this field takes an expression; to show text, quote it as a CEL string: \"'" + src + "'\""
+		fix = "this field takes an expression; to show text, quote it as a CEL string: \"'" + strings.ReplaceAll(src, LetVariable, nLet) + "'\""
 	}
 	return &celIssue{msg: "syntax error: " + msg, fix: fix, offset: offset}
 }
@@ -267,7 +276,7 @@ func checkIssue(iss *cel.Issues, src string, p *celenv.Parsed) *celIssue {
 	if e.Location != nil && e.Location.Line() > 0 {
 		offset = offsetOf(src, e.Location.Line(), e.Location.Column())
 	}
-	msg := e.Message
+	msg := strings.ReplaceAll(e.Message, LetVariable, nLet)
 	if m := noOverload.FindStringSubmatch(msg); m != nil {
 		fn, args := m[1], dynWord.ReplaceAllString(m[2], "any")
 		if !strings.HasPrefix(fn, "_") {
@@ -519,76 +528,6 @@ func authorNames(free []string) []string {
 	return out
 }
 
-// LetVariable is the CEL variable that holds a template's let names. CEL
-// reserves the word let, so the loader rewrites the root let of a chain
-// (let.p, let['p']) to this name before parsing; the evaluator binds it.
-const LetVariable = "__let__"
-
-// rewriteLet replaces every identifier let that is not a field name with
-// LetVariable, outside string literals. shifts lists the offsets (in the
-// rewritten text) after which positions moved, to map messages back.
-func rewriteLet(src string) (string, []int) {
-	if !strings.Contains(src, "let") {
-		return src, nil
-	}
-	var b strings.Builder
-	var shifts []int
-	var quote byte
-	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if quote != 0 {
-			b.WriteByte(c)
-			if c == '\\' && i+1 < len(src) {
-				i++
-				b.WriteByte(src[i])
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
-			b.WriteByte(c)
-			continue
-		}
-		if c == 'l' && strings.HasPrefix(src[i:], "let") && (i == 0 || !isIdentByte(src[i-1])) && (i+3 == len(src) || !isIdentByte(src[i+3])) && !afterDot(src, i) {
-			b.WriteString(LetVariable)
-			shifts = append(shifts, b.Len())
-			i += 2
-			continue
-		}
-		b.WriteByte(c)
-	}
-	return b.String(), shifts
-}
-
-func afterDot(src string, i int) bool {
-	for j := i - 1; j >= 0; j-- {
-		switch src[j] {
-		case ' ', '\t', '\n', '\r':
-			continue
-		case '.':
-			return true
-		}
-		return false
-	}
-	return false
-}
-
-// unshift maps an offset in the rewritten text back to the source.
-func unshift(off int, shifts []int) int {
-	if off < 0 {
-		return off
-	}
-	d := len(LetVariable) - len("let")
-	orig := off
-	for _, s := range shifts {
-		if off >= s {
-			orig -= d
-		} else if off > s-len(LetVariable) {
-			// Inside the rewritten name: its start.
-			orig -= off - (s - len(LetVariable))
-		}
-	}
-	return orig
-}
+// LetVariable is the CEL variable that holds a template's let names
+// (celenv.Env.Parse reads the reserved word let as it).
+const LetVariable = celenv.LetVariable

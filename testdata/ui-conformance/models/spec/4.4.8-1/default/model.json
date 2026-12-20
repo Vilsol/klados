@@ -1,0 +1,17 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "diff",
+      "k": "0",
+      "language": "yaml",
+      "left": "spec:\n  interval: 5m\n  path: ./clusters/prod/apps\n",
+      "right": "spec:\n  dependsOn:\n  - name: infrastructure\n  - name: cert-manager\n    namespace: cert-manager\n  interval: 10m\n  path: ./clusters/prod/apps\n  prune: true\n  sourceRef:\n    kind: GitRepository\n    name: flux-system\n  targetNamespace: shop\n",
+      "leftLabel": "Last applied",
+      "rightLabel": "Live",
+      "mode": "split"
+    }
+  ]
+}

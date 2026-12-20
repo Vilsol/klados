@@ -1,0 +1,94 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "hello-inspector",
+  "label": "Hello",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "Cluster: test · Namespace: shop",
+      "tone": "neutral"
+    },
+    {
+      "t": "text",
+      "k": "1",
+      "text": "All Deployments in this namespace, live.",
+      "tone": "neutral"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "view",
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "replicas",
+          "label": "Replicas",
+          "align": "end",
+          "width": "auto"
+        },
+        {
+          "id": "ready",
+          "label": "Ready",
+          "align": "end",
+          "width": "auto"
+        },
+        {
+          "id": "available",
+          "label": "Available",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:metadata.name",
+            "cel:metadata.namespace",
+            "cel:spec.?replicas.orValue(0)",
+            "cel:status.?readyReplicas.orValue(0)",
+            "cel:status.?availableReplicas.orValue(0)"
+          ],
+          "context": "k0a1b2c3d4e",
+          "gvr": "apps.v1.deployments",
+          "namespaces": [
+            "shop"
+          ]
+        },
+        "columnIds": [
+          "cel:metadata.name",
+          "cel:metadata.namespace",
+          "cel:spec.?replicas.orValue(0)",
+          "cel:status.?readyReplicas.orValue(0)",
+          "cel:status.?availableReplicas.orValue(0)"
+        ]
+      },
+      "defaultSort": {
+        "column": "name"
+      },
+      "search": true,
+      "select": "none",
+      "empty": "No deployments found",
+      "onRowClick": {
+        "t": "action",
+        "k": "2:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
+    }
+  ]
+}
