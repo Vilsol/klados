@@ -81,6 +81,9 @@ func TestCostLimit(t *testing.T) {
 		"spec.items.filter(x, x % 2 == 0).size() > 0",
 		"spec.items.map(x, string(x) + metadata.name).join(',').size()",
 		"metadata.name.matches('^(a+)+$')",
+		"lists.range(100000).map(x, x * spec.n).size()",
+		"spec.items.sortBy(x, -x)[0]",
+		"spec.items.transformList(i, v, i * v).size()",
 	}
 	obj := func() *unstructured.Unstructured {
 		return &unstructured.Unstructured{Object: map[string]any{
@@ -156,5 +159,34 @@ func BenchmarkCostTracking(b *testing.B) {
 				ev.eval(obj, &l)
 			}
 		})
+	}
+}
+
+// Library functions work in cells, and the namespace of a namespaced call is
+// no field the cell reads, so a metadata object can compute it.
+func TestLibraryCells(t *testing.T) {
+	c := newCompiler(0)
+	l := evalLog{once: &logOnce{}}
+	l.once.ctx = context.Background()
+	obj := map[string]any{"metadata": map[string]any{"name": "web-1"}, "spec": map[string]any{"a": int64(3), "q": "1536Mi", "items": []any{int64(2), int64(1)}}}
+	cases := []struct {
+		expr  string
+		want  realtime.Cell
+		reads []string
+	}{
+		{"math.greatest(spec.a, 7)", realtime.IntCell(7), []string{"spec"}},
+		{"quantity(spec.q).asInteger()", realtime.IntCell(1536 << 20), []string{"spec"}},
+		{"spec.items.sort()[0]", realtime.IntCell(1), []string{"spec"}},
+		{"sets.contains(spec.items, [1])", realtime.BoolCell(true), []string{"spec"}},
+		{"format.dns1123Label().validate(metadata.name).hasValue()", realtime.BoolCell(false), nil},
+		{"strings.quote(metadata.name)", realtime.StringCell(`"web-1"`), nil},
+	}
+	for _, tc := range cases {
+		testza.AssertNoError(t, CheckExpr(tc.expr), tc.expr)
+		ev, err := c.compile("g", "id", tc.expr, kindValue)
+		testza.AssertNoError(t, err, tc.expr)
+		testza.AssertEqual(t, tc.want, ev.eval(obj, &l), tc.expr)
+		testza.AssertEqual(t, tc.reads, ev.reads, tc.expr)
+		testza.AssertTrue(t, ev.computable(nil) == (tc.reads == nil), tc.expr)
 	}
 }

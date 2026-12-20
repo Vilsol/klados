@@ -1,0 +1,812 @@
+// Package ui loads plugin UI templates (docs/PLUGIN_UI.md): it reads the
+// template files a manifest's extensions.ui names, validates them in five
+// passes and compiles every expression, and reports every problem with the
+// place in the author's file. Nothing here evaluates or draws a template.
+package ui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Vilsol/klados/internal/plugin/types"
+	uitypes "github.com/Vilsol/klados/internal/plugin/ui/types"
+)
+
+// Limits of the loader (sections 3.9, 4.5.7, 4.11, 5.6, 7.5).
+const (
+	MaxTemplateFile = 256 << 10
+	MaxPluginBytes  = 2 << 20
+	MaxExpressions  = 1_000
+	// MaxPluginCompiles bounds the distinct expressions of a whole plugin,
+	// so a plugin of many small templates cannot make a reload slow.
+	MaxPluginCompiles = 10_000
+	MaxIncludeDepth   = 4
+	MaxRepeatDepth    = 2
+	MaxImage          = 512 << 10
+	MaxTemplateFiles  = 256
+	MinTick           = 5 * time.Second
+	// Contributions per plugin (section 4.11).
+	MaxPerObjectPerKind = 16
+	MaxPages            = 8
+	MaxOverviewCards    = 4
+	MaxStatusBar        = 2
+	MaxHeaderWidgets    = 1
+)
+
+// Input is what the loader reads from a plugin.
+type Input struct {
+	// Dir is the plugin's directory; every file is read through it and
+	// cannot leave it.
+	Dir      string
+	Manifest *types.ManifestV1Json
+	// OwnKey is the plugin's key under plugins (plugin.PluginKey).
+	OwnKey string
+}
+
+// Set is a plugin's loaded UI: the templates that passed every check, held
+// inactive until the slots use them, and every problem found.
+type Set struct {
+	// Templates passed every check, in file order.
+	Templates []*Template `json:"-"`
+	// Files lists every template file with its outcome, for the plugin page.
+	Files    []FileStatus `json:"files"`
+	Problems []Problem    `json:"problems"`
+	// Vocabulary is the ui/1.N this host knows.
+	Vocabulary string `json:"vocabulary"`
+}
+
+// FileStatus is one template file on the plugin page.
+type FileStatus struct {
+	File     string `json:"file"`
+	Slot     string `json:"slot,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Loaded   bool   `json:"loaded"`
+	Errors   int    `json:"errors"`
+	Warnings int    `json:"warnings"`
+}
+
+// Template is one validated template with every expression compiled.
+type Template struct {
+	File    string
+	Slot    string
+	ID      string
+	GVR     string
+	Version string
+	// Doc is the template as the generated types read it. Includes are not
+	// expanded in Doc: their fragment's expressions are in Exprs under the
+	// include block's pointer + "/@<fragment>".
+	Doc *uitypes.UiV1Json
+	// Fragments are the fragments the template includes, by name.
+	Fragments map[string]*uitypes.Fragment
+	// Exprs holds every expression by its JSON pointer; a ${} part of a
+	// text field is "<pointer>#<offset>".
+	Exprs map[string]*Expr
+	// Texts holds the text fields that interpolate, by pointer.
+	Texts map[string]*Text
+	// Words holds the bare words given where a word or CEL is allowed (tone:
+	// warn), by pointer.
+	Words map[string]string
+}
+
+// Errors reports whether any problem is an error.
+func (s *Set) Errors() int {
+	n := 0
+	for _, p := range s.Problems {
+		if p.Severity == SeverityError {
+			n++
+		}
+	}
+	return n
+}
+
+// Template finds a loaded template by slot and id.
+func (s *Set) Template(slot, id string) *Template {
+	if s == nil {
+		return nil
+	}
+	for _, t := range s.Templates {
+		if t.Slot == slot && t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// pluginLoad is the state of one plugin's load.
+type pluginLoad struct {
+	in       Input
+	s        *schemas
+	root     *os.Root
+	cache    exprCache
+	files    map[string]*tfile
+	order    []string
+	frags    map[string]map[string]*fragFile // fragments dir → name → fragment
+	problems []Problem
+	pages    map[string]bool
+	ownKey   string
+	total    int64
+}
+
+// tfile is a template file after passes 1 and 2.
+type tfile struct {
+	rel     string
+	src     []byte
+	root    *node
+	slot    string
+	id      string
+	gvr     string
+	version string
+	fragDir string
+	// broken: pass 1 or 2 found an error; the template is refused but its
+	// well-formed parts are still checked.
+	errors, warnings int
+	unparsed         bool
+	skip             bool
+	schemaBad        map[string]bool
+}
+
+// fragFile is a fragment after passes 1 and 2.
+type fragFile struct {
+	file   string
+	src    []byte
+	root   *node
+	params map[string]fragParam
+	broken bool
+	used   bool
+	doc    *uitypes.Fragment
+}
+
+type fragParam struct {
+	typ      string
+	required bool
+	def      string
+}
+
+// Load reads and checks a plugin's templates. A plugin without
+// extensions.ui gets nil. It never fails as a whole: what cannot load is a
+// problem in the result.
+func Load(in Input) *Set {
+	set, _ := load(in)
+	return set
+}
+
+// loadStats is what a load cost: the work the limits bound.
+type loadStats struct {
+	compiles int
+	bytes    int64
+}
+
+func load(in Input) (*Set, loadStats) {
+	if in.Manifest == nil || in.Manifest.Extensions == nil || len(in.Manifest.Extensions.Ui) == 0 {
+		return nil, loadStats{}
+	}
+	s, err := loadSchemas()
+	if err != nil {
+		return &Set{Problems: []Problem{{File: "manifest.json", Message: "the template schema does not load: " + err.Error(), Severity: SeverityError, Pass: 2}}}, loadStats{}
+	}
+	p := &pluginLoad{in: in, s: s, files: map[string]*tfile{}, frags: map[string]map[string]*fragFile{}, pages: map[string]bool{}, ownKey: in.OwnKey}
+	set := &Set{Vocabulary: fmt.Sprintf("ui/1.%d", s.vocabulary)}
+	root, err := os.OpenRoot(in.Dir)
+	if err != nil {
+		set.Problems = []Problem{{File: "manifest.json", Path: "/extensions/ui", Message: "the plugin directory cannot be read: " + err.Error(), Severity: SeverityError, Pass: 1}}
+		return set, loadStats{}
+	}
+	defer root.Close()
+	p.root = root
+	p.discover()
+	for _, rel := range p.order {
+		p.passes12(p.files[rel])
+	}
+	p.plugin()
+	for _, rel := range p.order {
+		f := p.files[rel]
+		if f.unparsed || f.skip {
+			set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Errors: f.errors, Warnings: f.warnings})
+			continue
+		}
+		t := p.walkTemplate(f)
+		set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Loaded: t != nil, Errors: f.errors, Warnings: f.warnings})
+		if t != nil {
+			set.Templates = append(set.Templates, t)
+		}
+	}
+	for _, dir := range sortedKeys(p.frags) {
+		for _, name := range sortedKeys(p.frags[dir]) {
+			fr := p.frags[dir][name]
+			if !fr.used && !fr.broken {
+				p.problems = append(p.problems, Problem{File: fr.file, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("fragment %s is not included by any template", name), Fix: "include it with {include: " + name + "}, or delete it", Severity: SeverityWarning, Pass: 4})
+			}
+		}
+	}
+	p.locateManifest()
+	sortProblems(p.problems)
+	set.Problems = p.problems
+	return set, loadStats{compiles: p.cache.compiles, bytes: p.total}
+}
+
+// locateManifest gives problems about manifest.json their line and column.
+func (p *pluginLoad) locateManifest() {
+	var root *node
+	for i := range p.problems {
+		pr := &p.problems[i]
+		if pr.File != "manifest.json" || pr.Line != 0 || pr.Path == "" {
+			continue
+		}
+		if root == nil {
+			f, err := p.root.Open("manifest.json")
+			if err != nil {
+				return
+			}
+			src, err := io.ReadAll(io.LimitReader(f, MaxTemplateFile))
+			f.Close()
+			if err != nil {
+				return
+			}
+			if root, _ = parseYAML(src); root == nil {
+				return
+			}
+		}
+		if n := root.at(strings.Split(strings.TrimPrefix(pr.Path, "/"), "/")); n != nil {
+			pr.Line, pr.Column = n.line, n.col
+		}
+	}
+}
+
+func (p *pluginLoad) add(pr Problem) { p.problems = append(p.problems, pr) }
+
+func (p *pluginLoad) hasWasm() bool {
+	m := p.in.Manifest
+	return m.Extensions != nil && m.Extensions.Enrichers != nil && m.Extensions.Enrichers.Wasm != ""
+}
+
+func (p *pluginLoad) flag(name string) bool {
+	perms := p.in.Manifest.Permissions
+	if perms == nil {
+		return false
+	}
+	var f *bool
+	switch name {
+	case "logs":
+		f = perms.Logs
+	case "exec":
+		f = perms.Exec
+	case "metrics":
+		f = perms.Metrics
+	case "events":
+		f = perms.Events
+	}
+	return f != nil && *f
+}
+
+// verbs lists the verbs the manifest grants on a kind; nil when the kind is
+// not listed.
+func (p *pluginLoad) verbs(g schema.GroupVersionResource) []string {
+	perms := p.in.Manifest.Permissions
+	if perms == nil {
+		return nil
+	}
+	var out []string
+	listed := false
+	for _, r := range perms.Resources {
+		group := r.Group
+		if group == "core" {
+			group = ""
+		}
+		if group == g.Group && r.Version == g.Version && r.Resource == g.Resource {
+			listed = true
+			for _, v := range r.Verbs {
+				out = append(out, string(v))
+			}
+		}
+	}
+	if listed && out == nil {
+		out = []string{}
+	}
+	return out
+}
+
+// discover lists the template files extensions.ui names: files, and the
+// *.yaml directly inside listed directories; fragments/ beside them holds
+// fragments.
+func (p *pluginLoad) discover() {
+	seen := map[string]bool{}
+	for i, entry := range p.in.Manifest.Extensions.Ui {
+		mpath := fmt.Sprintf("/extensions/ui/%d", i)
+		rel := path.Clean(filepath.ToSlash(entry))
+		if !filepath.IsLocal(rel) {
+			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s leaves the plugin directory", entry), Fix: "name a file or directory inside the plugin, as ui/", Severity: SeverityError, Pass: 1})
+			continue
+		}
+		fi, err := p.root.Stat(rel)
+		if err != nil {
+			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s cannot be read: %s", entry, rootError(err)), Fix: "create it, or fix the path", Severity: SeverityError, Pass: 1})
+			continue
+		}
+		if !fi.IsDir() {
+			if !seen[rel] {
+				seen[rel] = true
+				p.order = append(p.order, rel)
+				p.files[rel] = &tfile{rel: rel, fragDir: path.Join(path.Dir(rel), "fragments")}
+			}
+			p.loadFragments(path.Join(path.Dir(rel), "fragments"))
+			continue
+		}
+		dir, err := p.root.Open(rel)
+		if err != nil {
+			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s cannot be read: %s", entry, rootError(err)), Severity: SeverityError, Pass: 1})
+			continue
+		}
+		entries, _ := dir.ReadDir(MaxTemplateFiles + 1)
+		dir.Close()
+		slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		for _, e := range entries {
+			name := e.Name()
+			fr := path.Join(rel, name)
+			switch {
+			case e.IsDir() || strings.HasPrefix(name, "."):
+			case strings.HasSuffix(name, ".yml"):
+				p.add(Problem{File: fr, Message: "ignored: template files end in .yaml", Fix: "rename it to " + strings.TrimSuffix(name, ".yml") + ".yaml", Severity: SeverityWarning, Pass: 1})
+			case strings.HasSuffix(name, ".yaml") && !seen[fr]:
+				if len(p.order) >= MaxTemplateFiles {
+					p.add(Problem{File: fr, Message: fmt.Sprintf("the plugin has more than %d template files; the rest are ignored", MaxTemplateFiles), Severity: SeverityError, Pass: 1})
+					break
+				}
+				seen[fr] = true
+				p.order = append(p.order, fr)
+				p.files[fr] = &tfile{rel: fr, fragDir: path.Join(rel, "fragments")}
+			}
+		}
+		p.loadFragments(path.Join(rel, "fragments"))
+	}
+}
+
+func rootError(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	if strings.Contains(err.Error(), "escapes from parent") || strings.Contains(err.Error(), "path escapes") {
+		return "it is a link that leaves the plugin directory"
+	}
+	return err.Error()
+}
+
+// read reads one file through the plugin's root, within the size limits.
+func (p *pluginLoad) read(rel string) ([]byte, *Problem) {
+	f, err := p.root.Open(rel)
+	if err != nil {
+		return nil, &Problem{File: rel, Message: "cannot be read: " + rootError(err), Fix: "keep templates inside the plugin directory as plain files", Severity: SeverityError, Pass: 1}
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, &Problem{File: rel, Message: "is not a regular file", Severity: SeverityError, Pass: 1}
+	}
+	if fi.Size() > MaxTemplateFile {
+		return nil, &Problem{File: rel, Message: fmt.Sprintf("is %d KiB; a template file is at most %d KiB", fi.Size()>>10, MaxTemplateFile>>10), Fix: "split it into several templates or fragments", Severity: SeverityError, Pass: 1}
+	}
+	if p.total+fi.Size() > MaxPluginBytes {
+		return nil, &Problem{File: rel, Message: fmt.Sprintf("the plugin's templates exceed %d MiB together", MaxPluginBytes>>20), Fix: "remove templates the plugin does not need", Severity: SeverityError, Pass: 1}
+	}
+	src, err := io.ReadAll(io.LimitReader(f, MaxTemplateFile+1))
+	if err != nil {
+		return nil, &Problem{File: rel, Message: "cannot be read: " + err.Error(), Severity: SeverityError, Pass: 1}
+	}
+	if len(src) > MaxTemplateFile {
+		return nil, &Problem{File: rel, Message: fmt.Sprintf("is over %d KiB; a template file is at most %d KiB", MaxTemplateFile>>10, MaxTemplateFile>>10), Severity: SeverityError, Pass: 1}
+	}
+	p.total += int64(len(src))
+	return src, nil
+}
+
+func (p *pluginLoad) loadFragments(dir string) {
+	if _, done := p.frags[dir]; done {
+		return
+	}
+	frags := map[string]*fragFile{}
+	p.frags[dir] = frags
+	d, err := p.root.Open(dir)
+	if err != nil {
+		return
+	}
+	entries, _ := d.ReadDir(MaxTemplateFiles + 1)
+	d.Close()
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		rel := path.Join(dir, e.Name())
+		name := strings.TrimSuffix(e.Name(), ".yaml")
+		fr := &fragFile{file: rel, params: map[string]fragParam{}}
+		frags[name] = fr
+		src, prob := p.read(rel)
+		if prob != nil {
+			p.add(*prob)
+			fr.broken = true
+			continue
+		}
+		fr.src = src
+		root, perr := parseYAML(src)
+		if perr != nil {
+			p.add(Problem{File: rel, Line: perr.line, Column: perr.col, Message: perr.msg, Fix: perr.fix, Severity: SeverityError, Pass: 1})
+			fr.broken = true
+			continue
+		}
+		fr.root = root
+		if root.kind != mapNode {
+			p.add(Problem{File: rel, Line: root.line, Column: root.col, Path: "/", Message: "a fragment is a map with schema, params and blocks", Severity: SeverityError, Pass: 2})
+			fr.broken = true
+			continue
+		}
+		errs := p.schemaPass(rel, root, p.s.fragment, "", nil)
+		if errs > 0 {
+			fr.broken = true
+		}
+		if v, ok := root.get("schema").str(); ok {
+			if _, minor, ok := parseVersion(v); ok && minor > p.s.vocabulary {
+				fr.broken = true
+			}
+		}
+		for _, k := range root.get("params").keysOrNil() {
+			pn := root.get("params").get(k)
+			fp := fragParam{typ: "any", required: true}
+			if t, ok := pn.get("type").str(); ok {
+				fp.typ = t
+			}
+			if r := pn.get("required"); r != nil {
+				fp.required = r.boolean()
+			}
+			if d, ok := pn.get("default").str(); ok {
+				fp.def = d
+			}
+			fr.params[k] = fp
+		}
+		if !fr.broken {
+			fr.doc = decodeFragment(root)
+		}
+	}
+}
+
+func (n *node) keysOrNil() []string {
+	if n == nil || n.kind != mapNode {
+		return nil
+	}
+	return keysOf(n)
+}
+
+func (p *pluginLoad) fragment(fromFile, name string) *fragFile {
+	f := p.files[fromFile]
+	dir := ""
+	if f != nil {
+		dir = f.fragDir
+	} else {
+		dir = path.Dir(fromFile)
+	}
+	return p.frags[dir][name]
+}
+
+func (p *pluginLoad) fragmentNames(fromFile string) []string {
+	f := p.files[fromFile]
+	dir := path.Dir(fromFile)
+	if f != nil {
+		dir = f.fragDir
+	}
+	return sortedKeys(p.frags[dir])
+}
+
+// parseVersion reads ui/1 or ui/1.N.
+func parseVersion(v string) (major, minor int, ok bool) {
+	rest, found := strings.CutPrefix(v, "ui/")
+	if !found {
+		return 0, 0, false
+	}
+	if _, err := fmt.Sscanf(rest, "%d.%d", &major, &minor); err == nil {
+		return major, minor, true
+	}
+	if _, err := fmt.Sscanf(rest, "%d", &major); err == nil && !strings.Contains(rest, ".") {
+		return major, 0, true
+	}
+	return 0, 0, false
+}
+
+// substituteFallbacks replaces, in a file written for a newer vocabulary,
+// every block this host does not know by its fallback (section 9.2).
+func (s *schemas) substituteFallbacks(n *node, depth int) {
+	if n == nil || depth > MaxDepth {
+		return
+	}
+	switch n.kind {
+	case seqNode:
+		for i, it := range n.items {
+			for range MaxDepth {
+				fb := it.get("fallback")
+				if fb == nil || fb.kind != mapNode || !s.unknownBlock(it) {
+					break
+				}
+				it = fb
+			}
+			n.items[i] = it
+			s.substituteFallbacks(it, depth+1)
+		}
+	case mapNode:
+		for _, v := range n.vals {
+			s.substituteFallbacks(v, depth+1)
+		}
+	}
+}
+
+// unknownBlock reports a map with a key no block takes.
+func (s *schemas) unknownBlock(n *node) bool {
+	props, _ := s.defs["Block"]["properties"].(map[string]any)
+	for _, k := range n.keys {
+		if _, ok := props[k.raw]; !ok && !strings.HasPrefix(k.raw, "x-") {
+			return true
+		}
+	}
+	return false
+}
+
+// passes12 parses a template (pass 1) and validates it against the schema
+// (pass 2).
+func (p *pluginLoad) passes12(f *tfile) {
+	src, prob := p.read(f.rel)
+	if prob != nil {
+		p.add(*prob)
+		f.unparsed = true
+		f.errors++
+		return
+	}
+	f.src = src
+	root, perr := parseYAML(src)
+	if perr != nil {
+		p.add(Problem{File: f.rel, Line: perr.line, Column: perr.col, Message: perr.msg, Fix: perr.fix, Severity: SeverityError, Pass: 1})
+		f.unparsed = true
+		f.errors++
+		return
+	}
+	if root.kind != mapNode {
+		p.add(Problem{File: f.rel, Line: root.line, Column: root.col, Path: "/", Message: "a template is a map of fields", Fix: "start it with schema: ui/1.0, slot and id", Severity: SeverityError, Pass: 2})
+		f.unparsed = true
+		f.errors++
+		return
+	}
+	if v, ok := root.get("schema").str(); ok {
+		if major, minor, ok := parseVersion(v); ok && major == 1 && minor > p.s.vocabulary {
+			p.s.substituteFallbacks(root, 0)
+		}
+	}
+	f.root = root
+	f.slot, _ = root.get("slot").str()
+	f.id, _ = root.get("id").str()
+	f.gvr, _ = root.get("gvr").str()
+	f.version, _ = root.get("schema").str()
+	bad := map[string]bool{}
+	f.errors += p.schemaPass(f.rel, root, p.s.template, f.slot, bad)
+	f.schemaBad = bad
+}
+
+// schemaPass validates root and records its problems; it returns the number
+// of errors. A file that declares a newer vocabulary than this host has gets
+// one problem naming what it uses, instead of one per unknown field.
+func (p *pluginLoad) schemaPass(file string, root *node, sch *jsonschema.Schema, slot string, bad map[string]bool) int {
+	errs := p.s.validate(root, sch, slot)
+	newer := ""
+	if v, ok := root.get("schema").str(); ok {
+		major, minor, ok := parseVersion(v)
+		switch {
+		case ok && major > 1:
+			p.add(Problem{File: file, Line: root.get("schema").line, Column: root.get("schema").col, Path: "/schema", Message: fmt.Sprintf("%s needs klados vocabulary %d; this klados has ui/1.%d", v, major, p.s.vocabulary), Fix: "update klados", Severity: SeverityError, Pass: 2})
+			return 1
+		case ok && minor > p.s.vocabulary:
+			newer = fmt.Sprintf("1.%d", minor)
+		}
+	}
+	n := 0
+	var unknown []string
+	for _, e := range errs {
+		if newer != "" && (e.class == "unknown" || e.class == "oneof") {
+			if e.key != "" {
+				unknown = append(unknown, e.key)
+			}
+			continue
+		}
+		at := root.at(e.loc)
+		target := at
+		if e.key != "" {
+			target = at.keyNode(e.key)
+		}
+		line, col := 0, 0
+		if target != nil {
+			line, col = target.line, target.col
+		} else if at != nil {
+			line, col = at.line, at.col
+		}
+		p.add(Problem{File: file, Line: line, Column: col, Path: e.path(), Message: e.msg, Fix: e.fix, Severity: SeverityError, Pass: 2})
+		n++
+		if bad != nil {
+			bad[e.path()] = true
+			bad[pointer(e.loc)] = true
+		}
+	}
+	if newer != "" && (len(unknown) > 0 || n > 0) {
+		slices.Sort(unknown)
+		what := ""
+		if len(unknown) > 0 {
+			what = " (" + strings.Join(slices.Compact(unknown), ", ") + ")"
+		}
+		s := root.get("schema")
+		p.add(Problem{File: file, Line: s.line, Column: s.col, Path: "/schema", Message: fmt.Sprintf("%s needs klados vocabulary %s%s; this klados has ui/1.%d", file, newer, what, p.s.vocabulary), Fix: "update klados", Severity: SeverityError, Pass: 2})
+		n++
+	}
+	return n
+}
+
+// plugin runs the checks across templates: unique ids per slot, the
+// contribution limits per plugin, and the manifest's data functions.
+func (p *pluginLoad) plugin() {
+	type slotID struct{ slot, id string }
+	seen := map[slotID]string{}
+	perKind := map[string]int{}
+	perSlot := map[string]int{}
+	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets}
+	for _, rel := range p.order {
+		f := p.files[rel]
+		if f.unparsed || f.slot == "" || f.id == "" {
+			continue
+		}
+		if f.slot == "page" {
+			p.pages[f.id] = true
+		}
+		k := slotID{f.slot, f.id}
+		if first, dup := seen[k]; dup {
+			n := f.root.get("id")
+			p.add(Problem{File: rel, Line: n.line, Column: n.col, Path: "/id", Message: fmt.Sprintf("%s already has a %s template with id %s", first, f.slot, f.id), Fix: "give each template of a slot its own id", Severity: SeverityError, Pass: 4})
+			f.errors++
+			f.skip = true
+			continue
+		}
+		seen[k] = rel
+		if objectSlots[f.slot] || f.slot == "listColumn" {
+			perKind[f.gvr]++
+			if perKind[f.gvr] > MaxPerObjectPerKind {
+				p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("the plugin has more than %d per-object templates for %s", MaxPerObjectPerKind, f.gvr), Fix: "merge some into one tab", Severity: SeverityError, Pass: 4})
+				f.errors++
+				f.skip = true
+			}
+		}
+		if max, ok := limits[f.slot]; ok {
+			perSlot[f.slot]++
+			if perSlot[f.slot] > max {
+				p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("a plugin has at most %d %s %s", max, f.slot, plural(max, "template")), Fix: "remove one", Severity: SeverityError, Pass: 4})
+				f.errors++
+				f.skip = true
+			}
+		}
+	}
+	if p.in.Manifest.Extensions != nil {
+		for i, d := range p.in.Manifest.Extensions.Data {
+			mp := fmt.Sprintf("/extensions/data/%d", i)
+			if d.Timeout != "" {
+				if t, err := time.ParseDuration(d.Timeout); err == nil && t > 2*time.Second {
+					p.add(Problem{File: "manifest.json", Path: mp + "/timeout", Message: fmt.Sprintf("data function %s has timeout %s; at most 2s is allowed", d.Name, d.Timeout), Fix: "write \"timeout\": \"2s\" or less", Severity: SeverityError, Pass: 4})
+				}
+			}
+			if d.Refresh != nil {
+				if t, err := time.ParseDuration(*d.Refresh); err == nil && t < 10*time.Second {
+					p.add(Problem{File: "manifest.json", Path: mp + "/refresh", Message: fmt.Sprintf("data function %s has refresh %s; at least 10s is needed", d.Name, *d.Refresh), Fix: "write \"refresh\": \"10s\" or more", Severity: SeverityError, Pass: 4})
+				}
+			}
+		}
+	}
+}
+
+// walkTemplate runs passes 3 to 5 on one template and returns it when it
+// has no error.
+func (p *pluginLoad) walkTemplate(f *tfile) *Template {
+	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version,
+		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Words: map[string]string{}}
+	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
+		data: map[string]*node{}, views: map[string]string{}, dialogs: map[string]bool{}}
+	for k := range f.schemaBad {
+		st.schemaBad[f.rel+"\x00"+k] = true
+	}
+	root := f.root
+	if d := root.get("data"); d != nil && d.kind == mapNode {
+		for i, k := range d.keys {
+			st.data[k.raw] = d.vals[i]
+		}
+	}
+	if v := root.get("views"); v != nil && v.kind == mapNode {
+		for i, k := range v.keys {
+			g, _ := v.vals[i].get("gvr").str()
+			if g == "" {
+				g = "?"
+			}
+			st.views[k.raw] = g
+		}
+	}
+	for _, k := range root.get("dialogs").keysOrNil() {
+		st.dialogs[k] = true
+	}
+	w := &tw{tstate: st, file: f.rel, src: f.src, root: root}
+	if tick := root.get("tick"); tick != nil {
+		st.tick = true
+		w.minDuration(tick, []string{"tick"}, MinTick, "tick")
+	}
+	if f.slot == "listColumn" {
+		for _, k := range []string{"data", "views", "let"} {
+			if root.has(k) {
+				w.keyProblem(root, k, nil, 4, SeverityError, fmt.Sprintf("a listColumn computes its cell for each object when it is listed, so it cannot declare %s", k), "read the object's fields and plugins."+p.ownKey+"; compute more in the plugin's enricher")
+			}
+		}
+	}
+	if f.gvr == "*" && root.has("views") {
+		w.keyProblem(root, "views", nil, 5, SeverityError, "a template for every kind (gvr: \"*\") may show only its own object, so it declares no views", "give the template one kind")
+	}
+	sc := w.panelScope(root)
+	if l := root.get("let"); l != nil && l.kind == mapNode && f.slot != "listColumn" {
+		sc = sc.withLets(keysOf(l))
+	}
+	w.visit(root, p.s.doc, "", nil, sc, "", "")
+	f.errors += st.errors
+	for _, pr := range st.problems {
+		if pr.Severity == SeverityWarning {
+			f.warnings++
+		}
+		p.add(pr)
+	}
+	if f.errors > 0 {
+		return nil
+	}
+	doc, err := decodeTemplate(root)
+	if err != nil {
+		p.add(Problem{File: f.rel, Path: "/", Message: "the template passed every check but does not decode: " + err.Error(), Fix: "report this as a klados bug", Severity: SeverityError, Pass: 2})
+		f.errors++
+		return nil
+	}
+	t.Doc = doc
+	t.Fragments = map[string]*uitypes.Fragment{}
+	for name, fr := range p.frags[f.fragDir] {
+		if fr.used && fr.doc != nil {
+			t.Fragments[name] = fr.doc
+		}
+	}
+	return t
+}
+
+func decodeTemplate(root *node) (*uitypes.UiV1Json, error) {
+	js, err := json.Marshal(root.instance())
+	if err != nil {
+		return nil, err
+	}
+	var t uitypes.UiV1Json
+	if err := json.Unmarshal(js, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func decodeFragment(root *node) *uitypes.Fragment {
+	js, err := json.Marshal(root.instance())
+	if err != nil {
+		return nil
+	}
+	var f uitypes.Fragment
+	if json.Unmarshal(js, &f) != nil {
+		return nil
+	}
+	return &f
+}

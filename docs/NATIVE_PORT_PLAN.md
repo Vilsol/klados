@@ -1,0 +1,1155 @@
+# Plan: porting klados to a native go-gui frontend
+
+Status: **a proposal for the owner, 2026-12-20.** No decision to migrate has
+been made. This plan is what that decision would rest on. Nothing here is
+built. Read at `main` 1bd258e.
+
+The question it answers: *what is left until we can start porting actual
+klados to the native UI?*
+
+**Short answer.** Very little blocks a first, useful native build. Three
+things come first (section 7.1): the shell spike's verdict (running now), the
+owner's answers to decisions 1 to 3, and a pinned go-gui fork (one task). That
+is about 2 to 2.5 agent-hours plus the owner's answers. Then the walking skeleton
+(stage 1, 9 tasks, about 9 agent-hours) gives a read-only native klados that
+connects, lists any kind, opens an object and shows its YAML, safe to use on
+real clusters. Full parity is about **98 tasks, about 112 agent-hours** with
+reviews, in eight stages. Stages 4 and 7 also wait on the plugin UI plan's
+wave 1 (`docs/PLUGIN_UI.md` section 14), which is its own work.
+
+**Recommendation.** Build the skeleton now. Make the go or no-go call for the
+full port at the end of stage 1, after the owner has used it for a day. Do not
+ship a native build to anyone but the owner before the accessibility and IME
+bar of section 6 is met. Keep the Svelte app for `klados serve`, frozen at the
+cut-over except for fixes and what arrives as templates (section 4).
+
+Markers:
+
+- **[code]**: read in this repository; the path is given.
+- **[count]**: counted for this plan with the command given.
+- **[spike]**: measured or run by an agent in `spikes/` (their READMEs hold the method).
+- **[owner]**: measured or judged by the owner on the 4K Hyprland NVIDIA machine.
+- **[source]**: read in a current external source on 2026-12-20; the link is in section 11.
+- **[proposed]**: this plan's design. Not built, not measured.
+- **[inferred]**: reasoning nobody has checked.
+
+Estimates are in agent working time on this project: one task is 30 to 70
+minutes for one agent, 50 on average; a risky, reviewed stage adds one review
+round per two tasks (+50%), other stages add +25%. The spike documents give
+human effort (weeks, months). Where this plan uses their scope, it re-derives
+tasks from their feature tables and says so.
+
+---
+
+## Contents
+
+1. Where things stand
+2. The inventory
+3. Client architecture
+4. The two-frontends question
+5. The toolkit risk
+6. Accessibility, IME, internationalisation, fonts
+7. Stages
+8. Testing strategy
+9. Risks and unknowns
+10. Decisions for the owner
+11. Sources
+
+---
+
+## 1. Where things stand
+
+### 1.1 What is proven
+
+| Claim | Evidence | Who, how |
+|---|---|---|
+| A go-gui list over the real realtime engine, in process, shows 100,000 live pods with server-side sort and filter, keyboard navigation and a live YAML pane | `spikes/nativeui/gogui`, `spikes/nativeui/core`; core tests with `-race`; Xvfb with xdotool; headless Weston; offscreen CPU renderer | [spike] agent, headless |
+| That list holds 60 Hz at 3840x2160 | Scroll test: build 2.52 / 3.25 / 8.13 ms (avg / p95 / max), submit 3.23 ms avg, frame interval p95 18.15 ms, **9 dropped of 4,999**, 2,955 KB allocated per frame | [owner] measured, `docs/NATIVE_UI_SPIKE.md` "Owner's results" |
+| A YAML editor on go-gui with highlighting, schema completion, hover, diagnostics, search, multiple cursors, split diff and the product's conflict flow | `spikes/nativeui/editor`: 20 features done, 4 partial, 8 missing (its feature table); unit, property, golden and fuzz tests; 14 Xvfb screenshots | [spike] agent |
+| The editor is smooth on a 20 MB file at 4K | 572,628 lines opened in 1.7 ms; vertical scroll 2,004 frames, **0 dropped**; keystroke 0.02 ms avg, 0.33 ms max | [owner] measured |
+| A terminal and a million-line log view on go-gui, wired to klados' exec and log paths | `spikes/nativeui/terminal`: 77-case conformance corpus against tmux, 13 recorded sessions, two fuzzers; terminal 11 done, 7 partial, 2 missing, 3 added; logs 13 done, 4 partial, 4 missing | [spike] agent |
+| The terminal and log view feel smooth | "looks good and smooth"; one minor lag when drag-selecting fast in the log view; no numbers taken | [owner] judged by hand |
+| Plugin UI templates draw on go-gui and in Svelte from one evaluator | `spikes/pluginui`: 10 of 10 UIs fit; go-gui renderer 947 lines for the spike's vocabulary (about a sixth of `ui/1.0`) | [spike] agent; [owner] "look great and smooth" |
+| The template evaluator and panel path work on the real engine | T0 tracer: a second window costs nothing; view tables must use a template-scoped column set | [spike] `docs/PLUGIN_UI.md` 14.2.1 |
+| Plugin UI product work has started | T0 to T4 merged: `schemas/ui.v1.json`, `schemas/ui-model.v1.json`, generated Go types in `internal/plugin/ui/model` and `types`, `internal/celenv` with 27 helpers | [code] `git log` to 1bd258e |
+| The exec output loss the terminal spike found is fixed | `1c2b7f6` (15 Dec): backpressure instead of dropping; `b86745a` pauses output for xterm | [code] |
+| go-gui builds with `CGO_ENABLED=0`, clean in 32 s, incremental 2.8 s; 86 MB stripped with klados' engine | List spike | [spike] |
+
+### 1.2 What is not proven
+
+- **The app shell.** Composing the list, editor, terminal and template
+  renderer in one window, focus moving between them, menus, dialogs, a
+  sidebar and a bottom panel. The shell spike (`spikes/nativeui/shell/`) is
+  being built now by another agent. Its result is not available to this plan.
+  Where the plan depends on it, it says so.
+- **Several OS windows** (pop-outs). Same spike.
+- **Portal file dialogs** under go-gui. go-gui shells out to zenity or
+  kdialog [source: code search finds `zenity` in
+  `gui/backend/filedialog/dialog_linux.go`, no `org.freedesktop.portal.FileChooser`].
+  klados has its own portal client already (`cmd/portal_linux.go`, 120 lines)
+  [code].
+- **IME.** Wired in the editor and terminal spikes, never typed into.
+- **Screen readers.** go-gui has AT-SPI, UIA and NSAccessibility backends,
+  never tested with Orca. Its AT-SPI backend implements `Accessible`,
+  `Action`, `Component` and `Value`, and **no `Text` interface** [source:
+  `gui/backend/atspi/atspi_linux.go` at 6f7a827]. A screen reader can name a
+  widget but cannot read the text inside the editor, terminal or log view.
+- **macOS and Windows.** No klados spike has run there. go-gui supports
+  **Apple silicon only** on macOS; "Intel Macs are not supported" [source:
+  README]. Today's release ships a universal macOS build [code
+  `.github/workflows/release.yml`].
+- **Other GPUs and setups.** Only the owner's NVIDIA card under Hyprland was
+  measured. AMD and Intel GPUs, X11 on real hardware, fractional scale (1.5)
+  and two monitors with different scales are untested.
+- **Start-up time.** No spike measured time to first frame.
+- **A day of real work.** Every run so far was a demo.
+- **The browser.** go-gui compiles to WebAssembly [source: README; its
+  showcase runs in the browser]. Only the size of a klados proxy build was
+  measured (33.6 MB raw, 5.2 MB brotli) [spike]. Nothing klados-shaped ran
+  in a browser.
+
+### 1.3 go-gui today [source]
+
+Read through the GitHub API on 2026-12-20:
+
+- MIT; 207 stars, 18 forks, 13 open issues; created 1 March 2026; not
+  archived.
+- Last release v0.101.0 on 1 December. Fifteen releases between 15 October
+  and 1 December, none in the 19 days since, while commits continue.
+- **The bus factor has improved since the spike report.** Of the last 400
+  commits on `main` (20 December back into November), 229 are by Olaf
+  Sabatschus (`ollex`), 159 by Mike Ward (`mike-ward`, the original author)
+  and 12 by a third person. `ollex` started in September 2026 and has 413
+  commits in all; Mike Ward has 1,791. Sampled commits carry AI co-author
+  trailers.
+- The Wayland initial-size bug the list spike patched is unchanged upstream
+  (no commit to `gui/backend/gl/wayland_linux.go` since 1 December) and was
+  never reported. The owner has filed no issue.
+- The README claims "full accessibility support", IME, bidi layout and font
+  fallback. The code read above does not support the first claim for text
+  content.
+
+### 1.4 The verdict in one paragraph
+
+The three hard widgets exist and are fast on the owner's machine. Their
+toolkit-free cores (about 3,500 lines for the editor and 4,450 for the
+terminal, plus tests) are the most valuable part of the spikes and survive any
+toolkit change. What is missing is ordinary application work (chrome,
+screens, dialogs, settings), the template renderer, and three things no spike
+has settled: screen readers, IME and platforms other than the owner's. The
+first is the largest risk, because go-gui lacks the AT-SPI interface the
+custom widgets need.
+
+---
+
+## 2. The inventory
+
+### 2.1 Method [count]
+
+Every source file of today's UI was listed and assigned to exactly one row:
+
+```sh
+{ find frontend/src -type f \( -name '*.svelte' -o -name '*.ts' -o -name '*.js' \) \
+    -not -path 'frontend/src/gen/*' -not -path '*/__tests__/*' \
+    -not -name '*.test.ts' -not -path 'frontend/src/api/*'
+  find packages/ui/src packages/codemirror-yaml-completion/src -type f \
+    \( -name '*.svelte' -o -name '*.ts' \) -not -path '*/__tests__/*' -not -name '*.test.ts'
+} | sort        # 259 files
+```
+
+A script checked that each of the 259 files belongs to one row and only one.
+Lines are `wc -l` (all lines, blank and comments included). Dependencies were
+extracted from each file's `import { … } from "$api/…/services/…"`,
+`stores/…`, `realtime/…` and `lib/plugins/…` lines, and from `Events.On`.
+Excluded and counted apart: generated Connect code (`frontend/src/gen/`,
+gitignored), the bindings facades (`frontend/src/api/`, 6,080 lines), and the
+tests (184 files, 21,765 lines). `packages/plugin-sdk` has no `src/`.
+
+Categories, as the brief defines them:
+
+- **(a)** becomes a template, drawn by a go-gui template renderer (plugin UI decision 7);
+- **(b)** a host widget that exists as a spike (list, editor, terminal, logs);
+- **(c)** a host widget that does not exist yet;
+- **(d)** shell, chrome and the app's own screens, built directly in go-gui;
+- **(e)** logic with no UI that lives in TypeScript today;
+- **(f)** not needed by a native client.
+
+### 2.2 Counts [count]
+
+| Category | Rows | Files | Lines |
+|---|---|---|---|
+| (a) template | 27 | 37 | 3,973 |
+| (b) spike widget exists | 9 | 36 | 7,196 |
+| (c) widget to build | 3 | 7 | 1,276 |
+| (d) shell, chrome, screens | 18 | 75 | 9,782 |
+| (e) logic in TypeScript | 10 | 76 | 8,678 |
+| (f) not needed | 4 | 28 | 11,417 (9,711 of them generated declarations) |
+| **Total** | **71** | **259** | **42,322** (32,611 hand-written) |
+
+Other counts:
+
+- **Routes:** 11 patterns, 8 page components (`frontend/src/routes/routes.ts`).
+  By category: ClusterOverview (a); ViewListPage, ViewEventStreamPage (b);
+  ClusterList, PluginManagement, SettingsPage, PortForwardPage and the detail
+  page frame (d).
+- **Detail tabs:** 34 panel keys in `ResourceDetail.svelte`'s map. 26 are
+  (a), 7 are (b) (yaml, events, logs, terminal, aggregate-logs, drift,
+  related), 1 is (c) (metrics). 18 of the 26 (a) panels import no RPC and no
+  store: they draw from the object they are given, which is exactly what a
+  template is.
+- **Dialogs and overlays:** 11 (apply manifest, create resource, delete
+  confirm, kubeconfig import, port-forward, volume browser, volume browser
+  collision, bulk dialog, shortcut help, command palette, the generic
+  confirm), plus the scale, expand and delete sub-dialogs inside the actions
+  toolbar.
+- **RPCs:** 160 in `proto/klados/v1/*.proto`. UI code imports 127 distinct
+  facade functions. 31 RPCs have no caller found by a name search outside the
+  facades (among them 11 of Helm's 13 RPCs: the app has no Helm release
+  page; the Helm list is a descriptor view). The search matches by name, so
+  common names can hide a few more.
+- **Keyboard:** 13 registered shortcuts (10 global in `App.svelte`, 3 in
+  `ViewList.svelte`) over three focus modes (normal, terminal, editor), plus
+  22 local `keydown` handlers.
+- **Accessibility markup:** 111 `aria-*` attributes and 69 `role` attributes.
+  The app is English only; `Intl` is used for numbers.
+
+### 2.3 (a) Templates: 27 rows, 37 files, 3,973 lines
+
+These become built-in templates (plugin UI decision 7) and the native client
+draws them with its template renderer. Decision 7(b) named nine simple panels.
+This plan asks to extend it to all 27 rows (decision 4), so the native
+client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
+22, maps the app's pages onto the vocabulary on paper.
+
+| # | What | Files | Lines | Depends on today | Native path, and what it needs |
+|---|---|---|---|---|---|
+| A01 | Overview tab: descriptor fields, labels and annotations editor, owner chain, container cards with Logs, Shell and port buttons | 8 | 1,127 | `GetResource`, `GetResourceRaw`, `UpdateResource`, `StopForward`; cluster, portforward, streaming stores; plugin overview fields | Template: `fields`, `labels` with edit `patch`, `ref` chain, `repeat` → `card`, `openPanel` actions (rows 11, 18). The largest one |
+| A02 | Deployment details | 1 | 74 | object only | Template |
+| A03 | Service endpoints | 1 | 135 | `GetResource` | Template with `lookup` of the Endpoints; ports table with `rowActions` → port-forward (row 14) |
+| A04 | Ingress rules | 1 | 88 | object only | Template (row 15) |
+| A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
+| A06 | Secret data with reveal and copy | 3 | 254 | `GetResource` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
+| A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
+| A08 | Node drain progress | 1 | 135 | `IsActive`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
+| A09 | RBAC rules | 1 | 40 | object only | Template |
+| A10 | Role binding | 1 | 70 | object only | Template |
+| A11 | ServiceAccount tokens and secrets | 1 | 127 | `ListResources` | Template with `lookupAll` |
+| A12 | StorageClass parameters | 1 | 20 | object only | Template |
+| A13 | CSI driver capabilities | 1 | 73 | `ListResources` | Template with `lookupAll` |
+| A14 | CRD summary | 1 | 59 | object only | Template |
+| A15 | CRD schema browser | 1 | 104 | object only | Template: live form `select` → `code` (row 19) |
+| A16 | NetworkPolicy rules | 1 | 180 | object only | Template |
+| A17 | EndpointSlice addresses | 1 | 90 | object only | Template |
+| A18 | ResourceQuota usage | 1 | 103 | object only | Template, `repeat` → `meter` (row 21) |
+| A19 | LimitRange | 1 | 60 | object only | Template |
+| A20 | HPA scaling | 1 | 246 | object only | Template, `meter` with marker (row 20) |
+| A21 | PDB budget | 1 | 78 | object only | Template |
+| A22 | Webhook configurations | 1 | 159 | object only | Template |
+| A23 | Conditions tab | 1 | 45 | object only | Template, `conditions` |
+| A24 | Pod diagnosis banner | 1 | 92 | a View of events | Template: `callout` + compact `events` host block (row 11) |
+| A25 | Validation warning banner | 1 | 25 | object only | Template, `callout` |
+| A26 | Cluster overview page (`/c/:ctx`) | 1 | 299 | `GetClusterHealth`, metrics RPCs, realtime topics | Template: `stats` from view facets, `host.cluster.health`, `chart` (row 22). Needs the chart widget (C01) |
+| A27 | Plugin settings (JSON Schema form) | 2 | 157 | `Get/SetPluginSettings`, `GetPluginSettingsSchema` | `settings` slot template; schema-only plugins get a template the host derives from the schema [proposed] |
+
+### 2.4 (b) Host widgets that exist as spikes: 9 rows, 36 files, 7,196 lines
+
+| # | What | Files | Lines | Depends on today | Spike | What separates the spike from production |
+|---|---|---|---|---|---|---|
+| B01 | List page: table, cells, selection, bulk bar and dialog, column picker, view options, smart search, saved filters | 14 | 3,067 | realtime View and object watch; `DeleteResource`, `GetResource(Raw)`, `GetListMetrics`, saved filter RPCs; 9 stores | list (`spikes/nativeui/gogui`, `core`) | From the spike README's "rough edges" and the inventory: no anchored windows (rows shift under churn); fixed column widths, no resize, reorder, pin or hide; PageUp/PageDown move 10 rows; containers drawn without state colours; no selection, bulk delete, row menu, smart search, saved filters, export, namespace filter, details chip and "Load details", plugin cell states, sparkline column |
+| B02 | Events tab of an object | 2 | 172 | a View of events by `involvedObject.uid` | list | A compact list on the list widget |
+| B03 | Related tab | 2 | 145 | owner-UID Views | list | Grouped lists on the list widget |
+| B04 | Events page without the timeline | 3 | 728 | `ViewObjects`, a severity `cel:` filter, columns store | list | Toolbar, detail side panel, newest-N window |
+| B05 | YAML tab and editor | 5 | 851 | `GetResourceRaw`, `UpdateResourceRaw`, `GetSchema` | editor (`spikes/nativeui/editor`) | Its table: folding, word wrap, indent guides, unified diff, copy and export buttons, context menu, link in hover, autoscroll and caret blink missing; syntax-error recovery partial; IME untested; screen reader access missing |
+| B06 | Drift tab | 2 | 105 | object only | editor's split diff | Unified mode; the tab itself |
+| B07 | Logs tab and log viewer | 4 | 1,170 | `StartLogStream`, `StopLogStream`, WebSocket `/ws/logs/{id}` | log view (`spikes/nativeui/terminal/logview`) | Its table: containers choice, previous, tail and full history, download are partial; history paging, format highlighting, restart follow, pop-out missing |
+| B08 | Aggregate logs (by selector) | 2 | 320 | log RPCs, `ListResources` | log view | Host UI to fan in several streams |
+| B09 | Terminal tab | 2 | 638 | `OpenExecSession`, `CloseExecSession`, WebSocket `/ws/exec/{id}` | terminal (`spikes/nativeui/terminal`) | Its table: paste with primary selection, font and theme settings, ended banner, shell and container choice, tabs, IME partial; pop-out and screen reader access missing; an in-process exec API in place of the spike's `Conn` shim |
+
+### 2.5 (c) Host widgets that do not exist: 3 rows, 7 files, 1,276 lines
+
+| # | What | Files | Lines | Depends on today | Native path |
+|---|---|---|---|---|---|
+| C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | A chart widget on `DrawCanvas`. go-gui has no chart widget; go-charts exists in its organisation, not checked. Also the `chart` block of the template vocabulary |
+| C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
+| C03 | Event severity timeline with brush | 1 | 221 | the events View | A small canvas widget with a draggable range |
+
+Not in today's app, so not counted, but needed by the plugin vocabulary
+later: a graph (plugin UI wave 2, T42 and T43) and the `picture` block (T46,
+go-gui `Svg`). The editor spike's split diff covers the diff view.
+
+### 2.6 (d) Shell, chrome and screens: 18 rows, 75 files, 9,782 lines
+
+| # | What | Files | Lines | Depends on today | Native path |
+|---|---|---|---|---|---|
+| D01 | App root: bootstrap, session restore, global shortcuts, routes | 7 | 636 | `GetSession`, `SaveUIState`, `LogFrontend`; 13 stores; `plugins:loaded` | Native app state and navigation (no URLs; screens are values) |
+| D02 | Header: cluster switcher, namespaces, plugin header widgets, connection, drains | 2 | 172 | `drain.ListActive`; cluster, preferences stores; topics | go-gui row; plugin `headerWidget` templates |
+| D03 | Sidebar: kinds, CRD tree, plugin entries, port-forwards, resize | 3 | 597 | `ListAPIResources`, `GetPluginSidebarEntries`, `StopForward`; topics | go-gui tree (`view_tree`); declarative plugin entries |
+| D04 | Bottom panel and pop-out windows | 4 | 467 | `OpenPanelWindow`, `ClosePanelWindow`; object watch; panel topics | go-gui tabs; OS windows through go-gui's multi-window (shell spike) |
+| D05 | Command palette | 1 | 306 | 6 stores; plugin commands | go-gui overlay with an input and a list |
+| D06 | Shortcut help dialog | 1 | 77 | shortcuts store | go-gui dialog |
+| D07 | Toasts and the orphan cleanup toast | 2 | 176 | `GetResolvedPrefs`, volume browser orphan RPCs | go-gui `Toast` |
+| D08 | Detail page, drawer and tab frame | 6 | 845 | object watch, `GetResource`, `ListResources`; plugin detail tabs | Native frame; tabs from the descriptor's `detailPanels`, template tabs and host blocks |
+| D09 | Object actions toolbar and delete confirmation (15 actions) | 4 | 651 | 17 RPCs: scale, restart, pause, resume, rollback, cron trigger, suspend, resume, PVC expand, cordon, uncordon, drain, delete (plain, cascade, orphan, force) | Native toolbar and dialogs calling the same services; patch-shaped actions can become `objectAction` templates later |
+| D10 | Cluster list page and kubeconfig import (`/`) | 3 | 499 | `ListContexts` (via store), `AddKubeconfigPath`, `ImportKubeconfigContent`, `BrowseKubeconfigFile`, column prefs | go-gui table and dialog; portal file dialog |
+| D11 | Port-forwards page and dialog | 2 | 543 | 6 port-forward RPCs; `portforward:` topics | go-gui table and form |
+| D12 | Plugin management (`/plugins`) | 1 | 464 | 9 plugin RPCs and `BrowsePluginFile` | go-gui screen |
+| D13 | Settings, 9 sections (12 files) | 12 | 2,221 | 22 config, cluster and plugin RPCs | go-gui forms |
+| D14 | Apply manifest dialog | 1 | 252 | `ApplyManifest`, `BrowseManifestFile`, clipboard read | Editor widget in a dialog |
+| D15 | Create resource dialog | 1 | 338 | `CreateResource`, `GetTemplates`, `GetAllTemplateGVRs`, `GetSchema` | Editor widget in a dialog; later the `createForm` slot |
+| D16 | Volume browser dialogs | 2 | 142 | cluster, preferences stores | go-gui dialogs |
+| D17 | Widget kit: buttons, inputs, combobox, select, badges, tooltip, dialog, two generic tables, menus, column menu | 22 | 1,356 | none | Mostly given by go-gui (`view_button`, `view_input`, `view_combobox`, `view_select`, `view_badge`, `view_tooltip`, `view_dialog`, `view_table`, `datagrid`) [spike: file names in `docs/PLUGIN_UI.md` 1.4] |
+| D18 | Theme: light, dark, accent, font size | 1 | 40 | preferences | go-gui theme tokens; klados' palette |
+
+### 2.7 (e) Logic in TypeScript: 10 rows, 76 files, 8,678 lines
+
+"Go has it" means the backend already holds an equivalent. "Server-side"
+says whether moving it to the backend would let both frontends share it.
+
+| # | What | Files | Lines | Go has it? | Native path | Server-side, shared? |
+|---|---|---|---|---|---|---|
+| E01 | Realtime Session client: connection, reconnect and replay, credits, dispatch, topics, diagnostics | 5 | 1,301 | The server side only (`internal/realtime/session`); no Go client | **Not needed in process**: the native client calls `realtime.Views` and `Objects` directly, as the spikes do. Needed only for a remote native or wasm client (section 4) | No: it is the client of the server |
+| E02 | List view state: window model, anchors, scroll mapping, columns, selection, status chip, bulk, cells | 13 | 2,193 | Partly: Views do anchors, sort, filter, facets; `spikes/nativeui/core` has `Table`, `Rows`, `Selection` (about 300 lines) | Port into the list core (`internal/ui/list`) | Partly. Column prefs already persist through `ConfigService`. The rest is per-window state |
+| E03 | Object watch and namespace list state | 3 | 426 | `realtime.Objects`; the spike's `ObjectPane` | `internal/ui/state` | No |
+| E04 | App stores: contexts and connection, namespaces, preferences, columns, session tabs, shortcuts, bottom panel, port-forwards, capabilities, volume browser, dialogs | 18 | 2,016 | The data, yes (`ClusterService`, `ConfigService`, `AppService`, the Hub's topics); the client state, no | `internal/ui/state`: snapshots plus change callbacks, fed by `Hub.On` in process | The data already is; the stores are views of it |
+| E05 | Descriptor registry and the printer-column JSONPath generator | 4 | 765 | **Yes**: `internal/resource` (registry, `jsonpath`, discovery descriptors) | Read the Go registry directly; nothing to port | Already is |
+| E06 | Smart search language: parse, filter, autocomplete, serialise | 4 | 270 | No (Views take filter terms; the parser is TypeScript) | Port to Go (`internal/ui/search`) | Yes, or keep both with one shared table of golden cases run by Go and Vitest [proposed]. Small; sharing by golden cases is simpler than an RPC per keystroke |
+| E07 | Kubernetes helpers: container states, conditions, metadata, owners | 4 | 412 | Partly: enrichers compute `status.readyDisplay`, restart counts; `internal/celenv` has conditions and health helpers | Most uses move into templates (CEL helpers on the host); the rest ports to Go | Yes, through templates and `celenv` |
+| E08 | Event helpers: columns, grouping, refs, timeline buckets, types | 5 | 244 | No | Port to Go | Timeline buckets could be View facets [inferred] |
+| E09 | Utilities: age, links, delete impact, relationships, CRD tree, download, clipboard, unsaved edits | 15 | 590 | `age` exists in spike core; the rest no | Port what screens need | Delete impact and relationships could be server queries [inferred]; not needed |
+| E10 | YAML schema completion package (`packages/codemirror-yaml-completion`) | 5 | 461 | **Yes**: `spikes/nativeui/editor/schema` (completion, hover, validation from klados' own `GetSchema`) | Already ported | Already server-shaped: schemas come from `SchemaService` |
+
+### 2.8 (f) Not needed: 4 rows, 28 files, 11,417 lines
+
+| # | What | Files | Lines | Why not |
+|---|---|---|---|---|
+| F01 | Same-origin Svelte plugin runtime: loader, context, object stream, slots, `PluginMount`, `PluginCell` | 13 | 1,026 | Plugin UI decision 3 retires it; native plugins are templates. Declarative pieces (sidebar entries, list columns as server cells) are read from Go |
+| F02 | Generated type declarations | 5 | 9,711 | Go types come from the same schemas (`internal/plugin/types`, `internal/plugin/ui/model`) |
+| F03 | Browser and webview plumbing: console forwarding, navigation timing, reload guard, logger, `termlog` (unused) | 6 | 364 | No browser |
+| F04 | Transport: Connect clients, the Wails events shim, error mapping | 4 | 316 | In process; Go errors arrive as they are |
+| — | Bindings facades (`frontend/src/api`, not in the 259) | 77 | 6,080 | In process |
+
+### 2.9 Cross-cutting features
+
+Each must exist natively; the row that carries it is named.
+
+| Feature | Today | Native | Row |
+|---|---|---|---|
+| Keyboard shortcuts with focus modes, user keybindings | `shortcuts.svelte.ts`, `data-focus-mode` | A registry in `internal/ui/state`; go-gui sends keys to the focused widget first, so widgets must leave host shortcuts unconsumed [spike: terminal README] | D01, D06, E04 |
+| Theme, accent colour, font size, container state colours | CSS variables | go-gui theme tokens | D18 |
+| Session restore (tabs, sidebar width, terminal font size) | `GetSession`, `SaveUIState` | Same RPCs in process | D01 |
+| Toasts, error text from the server | `notificationStore`; `connect.NewError` messages | go-gui `Toast`; Go error text directly | D07 |
+| Clipboard (copy YAML, values, names; paste a manifest) | `navigator.clipboard` | go-gui clipboard; **no primary selection** on Linux [spike] | many |
+| File dialogs (kubeconfig, manifest, plugin; save logs and exports) | `server.Desktop`: portal, then GTK, then downloads folder | klados' portal client moved out of `cmd/`; go-gui's zenity/kdialog as fallback | D10, D12, D14, B07 |
+| Open a URL in the system browser | `Desktop.OpenURL` | Portal `OpenURI` or `xdg-open` | E09 |
+| Pop-out windows | `Desktop.OpenPanelWindow`, `?panel=` | go-gui multi-window (shell spike) | D04 |
+| Read-only per cluster | Server-side Connect interceptor | **Must move into the service layer** (section 3.2) | all writes |
+| Context ids and twin display names | `clusterStore.label(id)` | The same Go functions (`Manager.DisplayName`) | E04 |
+| Desktop versus server capabilities | `GetCapabilities` | Always desktop | E04 |
+| Unsaved-edit guard on navigation | `confirmDiscardEdits` | Editor session dirty state plus a navigation hook | B05, D01 |
+| Plugin slots (8 kinds today) | Svelte components | Templates; declarative entries and columns from Go | F01, A-rows |
+| Notifications outside the window, tray, auto-update | **None today** [code: no such code in `cmd/` or `internal/`] | None needed | — |
+
+### 2.10 The 65 browser checks, natively
+
+`e2e/browser.mjs` has 65 checks. Kinds: **H**, a native headless check
+through go-gui's test window and the fake cluster in process (section 8.4);
+**B**, a backend Go test, no UI needed; **X**, does not apply to an
+in-process client. Count: **55 H, 6 B, 4 X.**
+
+| # | Check (shortened) | Native |
+|---|---|---|
+| 1 | Pod list renders 100,000 pods | H |
+| 2 | Scrolling to the middle and the end shows real rows | H |
+| 3 | Sorting by name descending and by restarts | H |
+| 4 | Typing a filter narrows the rows | H |
+| 5 | Pods deleted and added at the source change the window | H |
+| 6 | The drawer follows its pod live and shows it gone | H |
+| 7 | The events tab and the namespace dropdown populate | H |
+| 8 | Select all, then bulk delete removes exactly the filtered pods | H |
+| 9 | Export downloads the filtered view | H (save path injected) |
+| 10 | A dropped stream reconnects to the right list | X (no stream in process); H for a remote client |
+| 11 | A session that never answers is dropped by the heartbeat | B (Session tests) |
+| 12 | The list opens on the realtime engine and mounts no other list root | X (one engine by construction) |
+| 13, 14 | A config with the retired `newListEngine` true or false loses the field | B (config tests) |
+| 15 | Desktop: F5 and Ctrl+R do not reload; the focused element gets them | H (keys reach the focused widget; there is no reload) |
+| 16 | Browser tab: F5 and Ctrl+R reload | X |
+| 17 | A plugin column renders after the built-in ones | H |
+| 18 | A looping enricher leaves the list usable, cells unavailable, plugin degraded | H |
+| 19 | A plugin without `get` on pods gets no pod cells | H |
+| 20 | A click on a row of a loading list opens its drawer at once and follows it | H |
+| 21 to 24 | Slow load: first rows early and clickable; shown rows do not move; the sort applies once with the hovered row in place; never "empty" or "unsupported" | H (4) |
+| 25 | Scrolled during a slow load: the first visible row stays when the sort applies | H |
+| 26 | The details chip says trouble while the full sweep fails | H |
+| 27 | The Secrets list reaches live without Helm payloads and shows Type | H |
+| 28 | The drawer of a Helm release Secret shows its release key | H |
+| 29 | Editing a Secret's label in the YAML tab keeps its data | H |
+| 30 | View YAML from a row opens the real Secret in the bottom panel | H |
+| 31 | A ConfigMap edit that lost to another writer: conflict, text kept, saved against the new version | H |
+| 32 | A failed row action toasts the server's message | H |
+| 33 | The Delete key opens the bulk delete for the selected pod | H |
+| 34 | The row menu at the bottom-right stays inside the window | H |
+| 35 | View YAML from the row menu opens it in the bottom panel | H |
+| 36 to 41 | Metadata first: shimmer; rows before details with 0 disturbed; cells fill in; at most one resort; hovered row stays; a Status sort during the sweep applies once | H (6) |
+| 42 to 45 | Full sweep on demand: chip says not loaded; the drawer does not start it; Load details starts it once; a Status sort starts it | H (4) |
+| 46 | Metadata first set in a cluster's settings keeps filters and column prefs | H |
+| 47 | Two kubeconfig files with the same context name list both, told apart by file | H |
+| 48 | The palette connects the twin picked by display name | H |
+| 49 | Each twin opens from the cluster list and lists its own pods | H (no URL; navigation state) |
+| 50 | A twin's pod opens in its drawer and detail page; missing under the other | H |
+| 51 | A delete from one twin's list removes the pod on that twin only | H |
+| 52 | A bottom-panel YAML tab names its twin and says when it is gone | H |
+| 53 | A YAML save refused for a read-only twin shows the refusal | H (needs the service-layer guard, 3.2) |
+| 54 | A plugin command from the palette acts on the twin on screen | H |
+| 55 | The events page of a twin shows no id | H |
+| 56 | A favourite namespace and read-only on one twin stay off the other | H |
+| 57 | An old name URL redirects to the id | B (the name-to-id migration of saved tabs) |
+| 58 | An old name URL two contexts share offers both | X (no URLs) |
+| 59 | An Apply Manifest dialog on a twin that leaves the files refuses | H |
+| 60 | A context dropped from its kubeconfig while listed says it is not listed | H |
+| 61 to 63 | Helm releases: one row per release with real columns; sort; drawer shows status, revision, chart | H (3) |
+| 64, 65 | The Helm view downloads payloads; the Secrets list next to it serves none | B (engine statistics) |
+
+Several H checks read diagnostics the web client exposes on `window`
+(mounted list roots, frame recordings, resort and "disturbed" counters, the
+`rt.fe.view.details` log). The list core must expose the same counters for
+the native checks (task N2.3).
+
+---
+
+## 3. Client architecture
+
+### 3.1 How the native client talks to the backend
+
+| Option | What it is | For | Against |
+|---|---|---|---|
+| I. In process | The native binary runs `server.Bootstrap` and calls the services and `realtime.Views`/`Objects` directly, as every spike does | No serialisation, no loopback HTTP, no token, no Session flow control or 50 ms tick; synchronous `View.Window` reads cost microseconds per frame [spike] | Bypasses what lives in the Connect layer today (3.2); no remote clusters through a server |
+| II. Remote over Connect | The native client talks to a `klados serve` over Connect and the Session | One backend for many clients | No Go Session client exists (E01 is TypeScript, about 1,300 lines plus 2,200 of view state); every RPC needs a Go client wrapper; logs and exec over WebSocket |
+| III. Both behind one interface | Screens call a Go interface with two adapters | Keeps II open | Costs II's adapter for a use nobody has asked for |
+
+**Recommendation: I, behind a narrow interface (decision 3).** Screens call a
+small Go interface, `internal/ui/backend`, shaped like what they need
+(contexts, kinds, views, object watches, topics, resource reads and writes,
+logs, exec). It is asynchronous in shape: a call returns at once and
+results arrive by callback, never by blocking the UI goroutine, because a
+remote adapter would be asynchronous. Only the in-process adapter is
+built. A remote adapter is built only if decision 2 picks the WebAssembly
+route. Hand-written ports, no generic framework.
+
+What this means for each piece:
+
+- **Realtime.** In process the client acquires a `realtime.View`, reads
+  `Window` each frame and redraws on `Subscribe` notifications, coalesced
+  with one atomic flag (the spikes' pattern). Anchors, sort, filter, facets
+  and `Upgrade` ("Load details") are View methods already [code
+  `internal/realtime/view.go`]. The Session is not involved.
+- **Events.** UI topics (`status:`, `cluster:`, `discovery:`, `portforward:`,
+  `config:updated`, `plugins:loaded`) come from `server.Hub.On` in process
+  [code `internal/server/hub.go`]; the Hub already coalesces bursts.
+- **Plugin panels.** The panel manager (plugin UI T11) must offer an
+  in-process subscription next to its Session adapter. This is cheap if
+  written that way now and expensive later, so it is a request to the plugin
+  UI plan (risk 3).
+- **Logs and exec.** The spikes fed the widgets through an in-memory `Conn`
+  shim over the WebSocket frames. Production adds an in-process API to
+  `internal/exec` and `internal/logs` (`Open(ctx, …) (io.ReadWriteCloser,
+  resize)`), which the WebSocket routes then also use (task N5.2).
+
+### 3.2 What the Connect layer does today that an in-process client skips
+
+Read in `internal/server/` [code]:
+
+- **Read-only enforcement.** `readonly.go` classifies every RPC. **31 cluster
+  writes are refused by a Connect interceptor** before the handler runs; 2
+  more are checked by their services (`AppService.CheckWritable`). A native
+  client calling `services.ResourceService.ScaleResource` directly skips the
+  interceptor. **The guard must move into the service layer before the native
+  client can write** (task N2.1). Stage 1 is read-only by design so it can
+  ship before that.
+- Error shaping (`connect.NewError` with the message): not needed; the native
+  client shows Go error text.
+- The per-launch token and loopback-only checks: not needed in process.
+- JSON-bytes encoding of results: not needed; Go structs are used directly.
+
+### 3.3 The client state layer in Go [proposed]
+
+`internal/ui/state` replaces the TypeScript stores (E03, E04). Rules:
+
+- It imports no go-gui. Each store holds a snapshot and notifies on change;
+  the go-gui view function reads snapshots each frame.
+- It is fed by the backend interface (RPC-shaped calls and `Hub` topics).
+- It is tested headless with the fake cluster in process (the spikes' core
+  tests show the pattern).
+
+Stores, from E04: contexts (with connection state, display names, held names),
+active context and selected namespaces, preferences, column prefs, session
+tabs, shortcut registry with focus modes, bottom-panel tabs, port-forwards,
+capabilities (fixed to desktop), volume browser flow, dialog state, toasts.
+
+### 3.4 Where the code lives [proposed]
+
+One Go module, as today. A build tag selects the frontend.
+
+```
+internal/ui/                 toolkit-free: no go-gui import (a test enforces it)
+  backend/                   the interface screens use; inproc/ adapter
+  state/                     client state (3.3)
+  list/                      list core: from spikes/nativeui/core + the port of E02
+  editor/ (text, yamlsyn,    the editor core, moved unchanged from spikes/nativeui/editor
+           schema, diff)
+  yamledit/                  editing one object: raw read, replace, conflict flow (the spike's objedit)
+  term/ (vtparse), logview/  the terminal and log-view cores, moved unchanged
+  search/                    the smart search language (Go port of E06)
+internal/native/             go-gui; built only with the `native` tag
+  app/                       window, navigation, screens, dialogs
+  widgets/list, editor, term, logview, chart, timeline, tmpl (template renderer)
+internal/desktop/portal/     the XDG portal client moved out of cmd/ (file dialogs, OpenURI)
+cmd/native.go                //go:build native — boots the services in process and opens the window
+```
+
+- **The toolkit-free rule** is a Go test: `go list -deps ./internal/ui/...`
+  must not contain `github.com/go-gui-org/go-gui`. The editor and terminal
+  spikes already follow it (their READMEs, "Rules that keep the layers
+  usable").
+- **The template evaluator stays on the host** (`internal/plugin/ui`, plugin
+  UI T5 to T8). The renderer contract is `schemas/ui-model.v1.json` and its
+  generated Go types (`internal/plugin/ui/model`, from T2). The go-gui
+  renderer depends only on those types.
+- **Screens stay thin.** Everything that is not drawing or event mapping goes
+  into `internal/ui/...` with tests. No abstraction layer over go-gui for
+  screens: it would be a second toolkit to maintain. The exit plan (5.3) leans
+  on the cores and templates instead.
+
+### 3.5 Plugins in the native client
+
+- Plugin UI is templates (decision 1(a) of the plugin UI spec). The native
+  client renders the resolved view model; it evaluates nothing.
+- List columns contributed by plugins are server cells already; the list
+  widget draws them with their pending, error and unavailable states.
+- Sidebar entries are declarative already (`GetPluginSidebarEntries`).
+- Svelte plugin components never load natively. A plugin that still ships only
+  Svelte components shows its template `fallback` or a "needs a newer
+  plugin" notice. The trusted-UI switch (B of the plugin UI spec, 8.3) is
+  web only.
+- The conformance suite (`testdata/ui-conformance/`, plugin UI 14.5) gains the
+  native renderer as its third runner.
+
+### 3.6 Desktop integration
+
+| Need | Today (Wails, `cmd/desktop.go`, 251 lines) | Native |
+|---|---|---|
+| Main window | Wails webview window | go-gui window |
+| Pop-out windows | `OpenPanelWindow` loads the SPA with `?panel=` | A second go-gui window in the same process (shell spike) |
+| File open dialogs | Portal, then GTK if its schema resolves, then an error (`cmd/filedialogs.go`) | Portal (moved code), then go-gui's zenity or kdialog. The GTK path and its cgo go away |
+| Save dialogs (logs, exports) | Portal, then the downloads folder | Same |
+| Clipboard | Browser clipboard | go-gui clipboard; no primary selection |
+| Open URL | `Browser.OpenURL` | Portal `OpenURI`, else `xdg-open` |
+| Notifications, tray, auto-update | None | None (go-gui has a tray and notifications if wanted later [source: README]) |
+| Window decorations on Wayland | Compositor or GTK | libdecor, whose GTK plugin loads GTK 3 for the title bar [spike]; Hyprland draws none |
+
+### 3.7 Wails, CGO, build and packaging
+
+**During the port** both desktop builds exist: the default Wails build
+(cgo, GTK, WebKitGTK, the embedded SPA) and `-tags native`
+(`CGO_ENABLED=0`, no SPA). `klados serve` (`-tags headless`) is unchanged.
+
+**After the cut-over** [proposed]:
+
+- Wails leaves `go.mod`; `cmd/desktop.go`, `cmd/filedialogs.go`,
+  `cmd/gtkdialog_linux.go` and `cmd/webkit_renderer.go` are deleted; `wails3`
+  leaves `mise.toml`; the desktop build needs no C toolchain and no frontend
+  build.
+- The desktop binary no longer starts the loopback HTTP server.
+- `klados serve` keeps the SPA and the Connect server (section 4).
+
+**Per platform:**
+
+| Platform | Build | Runtime needs | Packaging |
+|---|---|---|---|
+| Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Fonts found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts`; no fontconfig | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
+| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | `makeWrapper --prefix LD_LIBRARY_PATH` with wayland, libxkbcommon, libglvnd, libdecor, libgbm and the driver path; fonts on `XDG_DATA_DIRS` or embedded (6.4) [spike: `spikes/nativeui/flake.nix` does this] | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
+| macOS | Metal, cgo-free, **arm64 only** [source] | none | The existing `.app` bundle, codesign and notarise tasks (`build/darwin`); the universal (Intel) build is dropped (decision 7) |
+| Windows | Win32 and WGL, cgo-free; a CPU renderer when no OpenGL context is usable [source] | none (no WebView2 runtime) [inferred] | The existing NSIS task (`build/windows`) |
+
+**Size and start-up.** The go-gui list spike is 86 MB stripped, of which
+about 80 MB is klados' engine [spike]; unstripped it is 121.5 MB against
+134.8 MB for a Wails desktop build from 29 November [count: `ls -l bin/` in
+the main checkout]. Expect the native app in the same range as today.
+Start-up was never measured; task N1.9 measures it and section 8.5 sets a
+budget.
+
+---
+
+## 4. The two-frontends question
+
+Today one Svelte frontend serves the desktop webview and `klados serve`. A
+native desktop client raises the question of who serves the browser.
+
+What the plugin UI plan already changes: every template (plugin UIs, and
+with decision 4 the 27 (a) rows) is drawn by both renderers from one model.
+Whatever option is chosen, template work is done once. The rest (list,
+editor, terminal, logs, chrome, screens: categories (b), (c), (d)) is where
+two frontends cost twice.
+
+| Option | Build cost | Keeping cost | What users lose | Plugin UI |
+|---|---|---|---|---|
+| **1. Native desktop; Svelte kept and developed for serve** | The port only | Every (b), (c) and (d) feature twice, forever: 18,254 lines of Svelte and TypeScript in those categories, plus 8,678 of (e) logic, kept in step [count]; Svelte, Vite, CodeMirror and xterm upgrades | Nothing | Two renderers forever; the conformance suite keeps them equal |
+| **1b. Native desktop; Svelte frozen for serve** | The port only | Fixes and dependency updates; templates keep arriving because the web renderer exists anyway [inferred: about one task a month] | Serve users get no new host features (widgets, chrome, screens) after the cut-over; they do get new template panels and plugin UIs | Both renderers; the web one is needed until the cut-over anyway |
+| **2. Native only; serve dropped** | The port, minus nothing | Lowest | Remote hosting (`deploy/kubernetes/klados.yaml`, the Docker image) | One renderer after the cut-over |
+| **3. One Go UI, native and WebAssembly** | The port, plus a remote backend adapter (a Go Session client with credits, anchors, object watches, topics, reconnect; Connect wrappers for every RPC; logs and exec over WebSocket in the browser; the token flow), plus a light wire-types package so the browser build does not link the engine: about 20 tasks [inferred from the spike's sizing: 2,000 to 3,000 lines plus tests] | One UI codebase; the remote adapter must keep up with every backend change | In the browser: page find, selecting arbitrary text, links (middle-click, new tab), browser shortcuts, browser zoom; screen readers only through go-gui's hidden ARIA mirror (untested); pop-outs become tabs that load the whole module; a 7.4 MB gzip (5.2 MB brotli) first load against 1.4 MB gzip today [spike] | One renderer for both |
+| **4. Thin frontends over backend view models** | Extend the panel model to the whole app: chrome, screens and dialogs as server-resolved models | Lower per feature once built | In serve mode every interaction is a round trip | Natural extension of templates |
+
+Option 3's toolkit fact is verified: go-gui has a WebGL/WebAssembly backend
+in core and its showcase runs in the browser [source: README]. What is not
+known is how it behaves with klados' screens, since only a size proxy was
+built. Option 4 is real only where a frontend draws data, which is what
+templates already cover. The list, editor and terminal hold local state
+(scroll, selection, cursor, the terminal screen) that a server model cannot
+replace, so option 4 beyond templates buys little.
+
+**Recommendation: 1b now (decision 2).** Keep the Svelte app for `klados
+serve`, frozen at the cut-over except for fixes and what arrives as
+templates. Decide between dropping serve (2) and WebAssembly (3) after the
+cut-over, when it is known whether serve has users who need new features and
+how go-gui's web backend has matured. Two reasons beyond cost: the frozen
+Svelte app is also the exit plan if go-gui fails (5.3), and it keeps the
+accessible DOM frontend available while native accessibility is unproven.
+
+---
+
+## 5. The toolkit risk
+
+### 5.1 Project health [source]
+
+See 1.3. In short: MIT; nine months old; very active; a second regular
+contributor since September 2026 who now writes more commits than the
+founder; frequent breaking changes (58 breaking changelog entries over 32
+releases, `docs/NATIVE_UI_SPIKE.md` section 7); a release roughly every three
+days through October and November, then a pause since 1 December; two bugs
+hit in one day of spike work, neither reported. The second contributor
+lowers the bus-factor risk. It does not lower the churn risk.
+
+### 5.2 Fork policy [proposed]
+
+| Question | Policy |
+|---|---|
+| Where | A fork repository (`Vilsol/go-gui`) with a `klados` branch: an upstream tag plus carried patches, tagged `vX.Y.Z-klados.N`, used through a `replace` in `go.mod`. Nix and CI fetch it like any module. Needs one push by the owner (decision 5) |
+| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`). Later: the AT-SPI `Text` interface (6.2). Goal: zero carried patches |
+| Settings klados forces | No network access from the toolkit: go-gui's markdown fetches mermaid diagrams from a remote service by default (`gui/markdown_mermaid.go`, plugin UI spec 1.4); klados turns that off and a test checks it |
+| Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag, read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
+| Who reviews | An independent review agent reads the upstream diff for the touched surface and for anything that opens network, file or process access. The owner reads the summary and runs a 4K smoke test before the bump merges |
+
+### 5.3 Exit plan
+
+If go-gui is abandoned, or breaks something klados cannot patch:
+
+1. **Keep the fork.** It is MIT. Maintaining only what klados uses is
+   possible. Taking over the whole project is not: its `gui/` package has
+   about 488,000 lines with tests [spike].
+2. **What survives a toolkit change** [count, from the spikes]: the editor
+   core (about 3,500 lines, 2,300 of tests), the terminal and log-view core
+   (about 4,450, 1,700 of tests), the list core, the client state layer, the
+   template evaluator (host side) and every template.
+3. **What is rewritten:** the widgets (about 1,600 lines for the editor,
+   1,700 for the terminal, plus list and charts), the template renderer
+   (about 12 tasks, plugin UI 14.1), and the shell and screens. That is
+   roughly stages 1, 6 and 7 of this plan again plus the renderer: about 45
+   tasks [inferred].
+4. **Meanwhile** the frozen Svelte app (1b) still works, in the webview or in
+   a browser. Deleting the Wails shell at the cut-over removes the webview
+   path; keeping its git history makes a return a revert, not a rewrite.
+
+### 5.4 What would make me recommend against the port
+
+- The owner's IME test (fcitx5 on Hyprland) fails and two tasks in the fork
+  cannot fix it.
+- The AT-SPI `Text` interface cannot be added without restructuring go-gui's
+  accessibility tree.
+- The shell spike shows that the four widgets cannot share one window with
+  sane focus, or that a second OS window is not workable.
+- The owner's day with the stage 1 build finds frame pacing or text quality
+  problems on real clusters that the demos did not show.
+- go-gui changes its licence, or its upstream stops for three months with
+  breaking changes klados would need.
+
+None of these is known to be true. Each is checked early in the stages.
+
+---
+
+## 6. Accessibility, IME, internationalisation, fonts
+
+### 6.1 What is known
+
+| Topic | Known | Marker |
+|---|---|---|
+| Accessibility tree | go-gui builds one (`gui/a11y_tree.go`) and exports it through AT-SPI (Linux), UIA (Windows), NSAccessibility (macOS), and an ARIA mirror on the web | [spike], [source] |
+| AT-SPI interfaces | `Accessible`, `Action`, `Component`, `Value`; **no `Text`** | [source] 6f7a827 |
+| UIA text | No `TextPattern` found by a code search (search, not exhaustive) | [source] |
+| Custom widgets | The editor, terminal and log view expose a role and a label only | [spike] |
+| Screen reader tests | None, anywhere, as far as the spike research found | [spike] |
+| Today's app | 111 `aria-*` attributes and 69 `role` attributes; the list is a `role=grid`; xterm's screen reader mode is off by default | [count], [spike] |
+| IME | go-gui: text-input-v3 on Wayland, IBus on X11; the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
+| Internationalisation | The app is English only; plugin strings get `t()` tables later (plugin UI T49) | [count] |
+| Bidi | go-text's bidi is incomplete (issue #316); the editor has no RTL | [spike] |
+| Fonts | No fontconfig. go-glyph scans font directories; with no fonts there it draws no text and logs nothing. CJK and emoji need Noto on the search path | [spike] |
+
+### 6.2 What the shell spike should tell (assumed, not seen)
+
+Its brief covers accessibility and text-input research. This plan assumes it
+reports: what Orca can reach in go-gui's tree today, whether adding the
+AT-SPI `Text` interface for a custom widget is a contained patch, and how IME
+preedit and candidate placement behave in composed widgets. If it finds the
+`Text` interface is not a contained patch, risk 1 rises and decision 6
+becomes harder.
+
+### 6.3 What only the owner can test
+
+- IME with fcitx5 on Hyprland in an `Input` and in the editor (15 minutes,
+  with the existing editor demo). This can happen before stage 2.
+- Orca on the stage 1 build: does it read the cluster list, the sidebar,
+  buttons, tabs and dialogs.
+- Text quality and pacing at 4K on real clusters.
+
+### 6.4 The minimum bar before anyone but the owner gets a native build [proposed]
+
+1. Every control has a role and a name in go-gui's tree; the native checks
+   locate elements by role and name, so a missing name fails a check.
+2. Every action can be done from the keyboard; keyboard scripts in the checks
+   reach every screen.
+3. Orca reads the cluster list, sidebar, list rows, tabs, buttons and dialogs
+   (owner, manual, per release).
+4. The YAML editor's text, caret and selection are readable through AT-SPI
+   `Text` (a fork patch, task N8.1), because editing YAML is the core task.
+   The terminal and log view may follow in a later release; xterm's screen
+   reader mode is off by default today.
+5. IME commits CJK text in inputs and the editor on Wayland and X11 (owner).
+6. Fonts: a UI font and JetBrains Mono embedded (the web app bundles
+   JetBrains Mono already), system directories for fallback, and a visible
+   warning when no font is found [proposed; go-gui loads custom fonts per its
+   README, not verified with embedded files].
+
+Until the bar is met, the webview build stays the default and the released
+one.
+
+---
+
+## 7. Stages
+
+### 7.1 Before stage 1 can start
+
+This is the direct answer to the owner's question.
+
+| # | Item | Who | Time |
+|---|---|---|---|
+| 1 | The shell spike's verdict: widgets composed in one window, focus, multi-window, portal dialogs | Another agent, running now | Spikes of this size took 66 to 83 minutes |
+| 2 | Decisions 1, 2 and 3 (start the skeleton; serve's direction; the in-process seam) | Owner | Minutes |
+| 3 | The go-gui fork with the two spike patches, tagged and used through `replace`; the two upstream issues written | One agent, one task; the owner pushes the fork (decision 5) | 30 to 70 minutes |
+
+Nothing else blocks stage 1. It does not need the plugin UI work, the
+service-layer read-only guard, IME or accessibility, because it is read-only
+and for the owner only.
+
+### 7.2 Overview
+
+| Stage | What | Tasks | Agent-hours with reviews | Depends on |
+|---|---|---|---|---|
+| 1 | Walking skeleton, read-only | 9 | 9.4 | 7.1 |
+| 2 | Writes made safe; the list at parity | 14 | 17.5 (risky) | 1 |
+| 3 | Editing: the YAML editor to production, apply and create | 9 | 9.4 | 2 (N2.1) |
+| 4 | Detail pages through templates | 24 | 30.0 (risky) | 2, 3; plugin UI T7, T8, T11, T12, T15, T16, T21 to T24, T27, T29 |
+| 5 | Terminal, logs, bottom panel, pop-outs | 10 | 10.4 | 1; shell spike for pop-outs |
+| 6 | Events, overview, metrics | 7 | 7.3 | 2; 4 for the overview template |
+| 7 | App screens and chrome to parity | 15 | 15.6 | 2; plugin UI T31 for global slots |
+| 8 | Ship readiness and cut-over | 10 | 12.5 (risky) | all; the owner's soak |
+| **Total** | | **98** | **about 112** | |
+
+Hours: tasks × 50 minutes × 1.25, or × 1.5 for risky stages (2, 4, 8). Not
+included: the plugin UI plan itself (about 52 agent-hours by its own
+estimate, waves 1 and 2; 5 of its 50 tasks are done), and the owner's time at
+each gate.
+
+**Against the spike documents' human estimates.** They gave 6 to 10 weeks
+(editor) and 6 to 8 weeks (terminal and logs) to production for one person,
+and 6 to 12 months for the whole port. Those are human effort. Re-derived
+from their feature tables as agent tasks: the editor is stage 3 (9 tasks,
+about 9 agent-hours) and the terminal and logs are stage 5 (10 tasks, about
+10 agent-hours).
+
+**Wall-clock.** With three agents at a time and the dependencies above, about
+45 to 60 hours of agent wall-clock time [inferred], spread over the owner's
+gates and the plugin UI plan's progress. Stages 1, 2, 3 and 5 do not depend on
+the plugin UI plan and can run while it proceeds.
+
+### 7.3 Coexistence until the cut-over
+
+- **A second binary.** `go build -tags native .` gives the native desktop
+  app; the default build stays the Wails app. Nix gets `packages.native`;
+  mise gets `native:build`, `native:run`, `native:test`. A runtime flag in
+  one binary would link both Wails (cgo, GTK, WebKitGTK) and go-gui, so a tag
+  is better.
+- **Not released** until stage 8. The owner runs it beside the webview app.
+- **Shared config, separate UI state.** Both use `internal/config` (the same
+  Go code, so no format conflict). The native build writes its UI session
+  to `session-native.json` until the cut-over, because two processes saving
+  `session.json` on a 500 ms debounce would overwrite each other [proposed].
+- **The cut-over** follows the default-engine plan's shape: flip the default
+  build to native with the webview behind a tag for one release (N8.9), then
+  delete Wails (N8.10).
+
+### 7.4 Stage 1: walking skeleton (read-only)
+
+The smallest native app a user could run for real work: connect, pick a
+cluster, list any kind, open an object, read its YAML. No writes, so it is
+safe on real clusters before the read-only guard moves (3.2).
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N1.1 | Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
+| N1.2 | Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
+| N1.3 | Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
+| N1.4 | List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
+| N1.5 | List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
+| N1.6 | Editor core moved unchanged; widget in read-only mode for YAML | `internal/ui/editor/…`, `internal/native/widgets/editor/` | N1.1 |
+| N1.7 | Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar | `internal/native/app/` | N1.3, N1.5, N1.6 |
+| N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
+| N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
+
+Parallel: N1.1 first; then N1.2 with N1.3, N1.4 with N1.5, and N1.6 (three
+agents); then N1.7; then N1.8 and N1.9.
+
+**Gate.** `mise run native:test` green (core tests, toolkit-free test, checks
+1 to 6, headless). Screenshots of each screen from the CPU renderer. The
+owner uses it for a day, read-only, on real clusters at 4K, and tries an IME
+in the filter box. **The owner's go or no-go for the full port is here**
+(decision 1).
+
+### 7.5 Stage 2: writes made safe; the list at parity
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N2.1 | Read-only guard into the service layer: one guard used by the Connect handlers and the native client for all 33 writes; a test that every write method refuses on a read-only cluster | `internal/services/readonly.go`, services, `internal/server/readonly.go` | 1 |
+| N2.2 | Same guard for bulk, plugin command and exec paths; the existing `TestReadOnly_EveryProcedureIsClassified` extended to service methods | `internal/services/`, `internal/server/` | N2.1 |
+| N2.3 | List state port: anchored windows, scroll mapping, status chip, diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
+| N2.4 | Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/state/` | N2.3 |
+| N2.5 | Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
+| N2.6 | Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | widgets, app | N2.1, N2.3 |
+| N2.7 | Row context menu, with declarative plugin items, kept inside the window; "View YAML" into a bottom-panel stub | widgets, app | N2.6 |
+| N2.8 | Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `frontend/src/lib/search/__tests__/` | 1 |
+| N2.9 | Saved filters; namespace selector and favourites | app, state | N2.8 |
+| N2.10 | Load plans: details chip, "Load details", metadata-first shimmer | widgets, list core | N2.3 |
+| N2.11 | Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states; sparkline column (C02) | `internal/native/widgets/list/` | N2.5 |
+| N2.12 | Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `cmd/` | N2.1 |
+| N2.13 | Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
+| N2.14 | Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
+
+Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
+{N2.6, N2.11}, {N2.7, N2.13, N2.14}.
+
+**Gate.** Every write refuses on a read-only cluster through both paths (Go
+tests). The list checks green. The owner's 4K scroll test within the budget
+of 8.5.
+
+### 7.6 Stage 3: editing
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N3.1 | Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamledit/`, app | N2.1 |
+| N3.2 | Folding and indent guides | `internal/ui/editor/`, widget | 1 |
+| N3.3 | Word wrap (the viewport assumes one row per line today) | editor core, widget | N3.2 |
+| N3.4 | Unified diff; the Drift tab; copy and export buttons | editor, app | N3.1 |
+| N3.5 | Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
+| N3.7 | Apply manifest dialog (file through the portal, paste) | app | N3.1, N2.12 |
+| N3.8 | Create resource dialog (templates, schema completion) | app | N3.1 |
+| N3.9 | Native checks 29, 31, 53, 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
+
+Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
+
+**Gate.** Checks green; the owner edits real objects for a day.
+
+### 7.7 Stage 4: detail pages through templates
+
+Depends on the plugin UI plan for the evaluator, the panel manager with an
+in-process API, view tables, actions, forms and dialogs, and on the web
+renderer tasks that make the conformance suite real (T21 to T24, T36).
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N4.1 to N4.12 | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
+| N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
+| N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
+| N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
+| N4.16 to N4.23 | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/resource/ui/` or a built-in plugin [proposed], `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
+| N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
+
+Parallel: three renderer tasks at a time with one template-authoring task.
+
+**Gate.** The conformance suite passes on the native renderer for every
+element it advertises; the web app shows the built-in templates in place of
+the old panels with its browser checks green; detail checks green.
+
+### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N5.1 | Move the terminal and log-view cores unchanged; widgets | `internal/ui/term/`, `internal/ui/logview/`, `internal/native/widgets/` | 1 |
+| N5.2 | In-process exec and log APIs, used also by the WebSocket routes; `CloseExecSession` ends a running stream | `internal/exec/`, `internal/logs/`, `internal/server/` | 1 |
+| N5.3 | Terminal tab: shell and container choice, ended banner, links to the browser, font and theme settings | app | N5.1, N5.2 |
+| N5.4 | Logs tab: containers, previous, tail and full history, follow across restarts, download | app | N5.1, N5.2 |
+| N5.5 | Log format highlighting (JSON, logfmt, klog, CLF) | `internal/ui/logview/` | N5.1 |
+| N5.6 | Aggregate logs by selector | app | N5.4 |
+| N5.7 | Bottom panel: tabs, resize, sending a detail tab to it | app | N5.3, N5.4 |
+| N5.8 | Pop-out windows | app | N5.7; the shell spike |
+| N5.9 | Volume browser flow and the orphan cleanup toast | app | N5.3 |
+| N5.10 | Native checks 30, 35, 52; the terminal corpus and fuzzers in CI | checks | N5.7 |
+
+**Gate.** Checks green; the owner's hour in vim, htop and a long log; the
+fast drag-selection lag in the log view investigated.
+
+### 7.9 Stage 6: events, overview, metrics
+
+| Task | What | Files | Depends on |
+|---|---|---|---|
+| N6.1 | Events page: list widget, toolbar, detail side panel | app | 2 |
+| N6.2 | Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
+| N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01) | `internal/native/widgets/chart/` | 1 |
+| N6.4 | Chart widget: time range, units, hover values | same | N6.3 |
+| N6.5 | Metrics tab, and the `chart` block in the template renderer | app, tmpl | N6.4, N4.1 |
+| N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
+| N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
+
+### 7.10 Stage 7: app screens and chrome to parity
+
+| Task | What | Depends on |
+|---|---|---|
+| N7.1 | Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
+| N7.2 | Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
+| N7.3 | Settings: general and appearance (theme, accent, font size, container colours) | 1 |
+| N7.4 | Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
+| N7.5 | Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
+| N7.6 | Plugin management page | 1 |
+| N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
+| N7.8 | Port-forwards page, dialog and sidebar section | N2.1 |
+| N7.9 | Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
+| N7.10 | Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.12 | Session restore of tabs; toasts; theme switching while running | 1 |
+| N7.13 | Plugin global slots as templates: header widget, status bar, command | plugin UI T31 |
+| N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
+| N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
+
+All in `internal/native/app/` and `internal/ui/state/`. Three agents per
+group of mostly separate screens.
+
+**Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
+a native counterpart or a recorded reason not to.
+
+### 7.11 Stage 8: ship readiness and cut-over
+
+| Task | What | Depends on |
+|---|---|---|
+| N8.1 | AT-SPI `Text` interface in the fork for custom widgets (editor first); sent upstream | 3 |
+| N8.2 | Caret and selection events; an Orca smoke script for the owner | N8.1 |
+| N8.3 | Keyboard-only audit; accessibility projection goldens for every screen | 7 |
+| N8.4 | IME fixes from the owner's tests (Wayland and X11) | owner's test |
+| N8.5 | Embedded fonts, fallback check, no-font warning | 1 |
+| N8.6 | Linux packages (AppImage, deb, rpm with the dlopen libraries) | 7 |
+| N8.7 | macOS arm64 and Windows packages; the release workflow; one run on each platform | N8.6 |
+| N8.8 | Performance budget guard in CI (8.5) | 2 |
+| N8.9 | Flip: native becomes the default desktop build, the webview behind a tag for one release; soak | all, the bar of 6.4 |
+| N8.10 | Delete Wails, the desktop HTTP server path, the GTK dialog code; update `CLAUDE.md` and the docs | N8.9 and the owner's go |
+
+**Gate.** The bar of 6.4 met; the owner's soak of one to two weeks; one run on
+macOS and Windows hardware.
+
+---
+
+## 8. Testing strategy
+
+### 8.1 Unit tests for toolkit-free cores
+
+They move with the cores: editor 2,362 test lines, terminal 1,720, list core
+159, template evaluator 227 [count: non-blank, non-comment Go lines in
+`spikes/`]. They run with `-race` in `mise run ci`. The toolkit-free test
+(3.4) runs there too.
+
+### 8.2 Headless rendering
+
+go-gui's test window (`NewTestWindow`, `TestKey`, `TestType`, `TestRender`)
+injects real events, and its CPU renderer draws to an image with no display
+[spike: used by the editor and terminal]. Tests assert on state and on the
+accessibility tree, not on pixels. Screenshots from the CPU renderer feed a
+gallery for review and are never compared pixel by pixel (the plugin UI
+spec's rule, 14.5).
+
+### 8.3 The plugin UI conformance suite
+
+The native renderer joins `testdata/ui-conformance/` as the third runner: the
+same model drawn headless, the same accessibility projection from go-gui's
+tree, the same keyboard scripts (plugin UI 14.5, step 3). An element is
+advertised by the native renderer only when its cases pass; otherwise the
+host substitutes its fallback.
+
+### 8.4 Native checks, the equivalent of the browser checks
+
+A Go test harness, built in N1.8 [proposed]:
+
+- boots the services in process against the synthetic cluster, with the
+  same specs the browser checks use (`pods=…,churn=…,ttfb_ms=…`), the twin
+  kubeconfig and the Wasm guest;
+- opens the app in go-gui's test window;
+- finds elements by role and name in the accessibility tree, as Playwright's
+  `getByRole` does, so every check also tests accessibility names;
+- drives keys and pointer events, and reads the list core's diagnostics
+  counters for the slow-load and load-plan checks.
+
+It runs in `mise run ci`, unlike the browser checks today. Its feasibility
+for a whole app (dialogs, overlays, several windows) is an assumption the
+shell spike should confirm.
+
+### 8.5 Performance budgets [proposed, from measured numbers]
+
+| Scenario | Budget | Basis |
+|---|---|---|
+| List scroll test at 4K (owner's machine) | frame interval p95 ≤ 18.5 ms; dropped ≤ 0.5%; build p95 ≤ 4 ms; submit avg ≤ 4 ms | [owner] 18.15 ms, 9 of 4,999, 3.25 ms, 3.23 ms |
+| Editor, 20 MB file at 4K | 0 dropped while scrolling and typing; keystroke p95 ≤ 0.1 ms | [owner] 0 dropped, 0.03 ms p95 |
+| Terminal full-screen redraw | build p95 ≤ 4 ms at 4K | [spike] 2.62 ms p95 at 202x48 under Xvfb; owner numbers missing |
+| Log view, a million lines | filter ≤ 200 ms; page build p95 ≤ 3 ms | [spike] 108 to 115 ms; 2.12 ms |
+| Start-up to the cluster list | ≤ 1 s | none measured (N1.9 measures) |
+| CI guard (no GPU) | build time and allocations per frame under the CPU renderer within 30% of a stored baseline | regression guard only; GPU pacing is the owner's run at each gate |
+
+### 8.6 What stays manual
+
+The owner's 4K runs at each gate; IME; Orca; other GPUs, X11 hardware,
+fractional scale and two monitors; macOS and Windows runs before release.
+
+---
+
+## 9. Risks and unknowns
+
+Ranked by how likely they are times how much they would cost.
+
+| # | Risk | What would retire it |
+|---|---|---|
+| 1 | **Accessibility regresses.** go-gui's AT-SPI has no `Text` interface; the list, editor, terminal and log view are custom canvases a screen reader cannot read | The shell spike's research; N8.1 as an early prototype (it can move to stage 3 if the shell spike finds it hard); Orca on the owner's machine |
+| 2 | **Toolkit churn and longevity.** A breaking release every few weeks; two local patches; bugs in common paths. Better since a second contributor arrived | The fork policy (5.2); the surface lists; toolkit-free cores; the frozen web app as the exit |
+| 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
+| 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
+| 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
+| 6 | **Read-only bypass** by an in-process client | N2.1 and N2.2 before any native write; stage 1 is read-only |
+| 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
+| 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
+| 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | The shell spike; N1.8 early |
+| 10 | **Two processes** (webview and native) sharing state files during the port | A separate session file (7.3); no simultaneous writes to `config.json` from two UIs [inferred: config writes are user actions, rare] |
+
+---
+
+## 10. Decisions for the owner
+
+1. **Start the walking skeleton now?**
+   - (a) Yes, now, beside the plugin UI wave 1; go or no-go for the full
+     port at stage 1's gate.
+   - (b) Wait until plugin UI wave 1 has landed.
+   - (c) No native work.
+
+   **Recommended: (a).** Stage 1 is about 9 agent-hours, read-only and
+   reversible, and its day of real use answers questions no demo can. (b)
+   delays that answer for no gain: stages 1 to 3 and 5 do not depend on the
+   plugin UI. (c) keeps the webview's presentation problems on this machine.
+
+2. **Browser mode: who serves `klados serve`?**
+   - (a) 1b: the Svelte app, frozen at the cut-over except fixes and
+     templates; decide later between dropping serve and WebAssembly.
+   - (b) 1: keep developing both frontends.
+   - (c) 2: drop serve at the cut-over.
+   - (d) 3: build the go-gui WebAssembly client now.
+
+   **Recommended: (a).** It costs little, keeps the exit open, and keeps an
+   accessible frontend while native accessibility is unproven. (b) doubles
+   every non-template feature forever. (c) removes remote hosting, which
+   exists and is deployable today. (d) costs about 20 tasks for a mode that
+   ranks second, with browser losses nobody has measured.
+
+3. **How does the native client reach the backend?**
+   - (a) In process, behind a narrow asynchronous interface; only the
+     in-process adapter is built.
+   - (b) Build an in-process and a remote adapter now.
+   - (c) Talk to a loopback Connect server, as the webview does.
+
+   **Recommended: (a).** It is what the spikes measured. (b) builds a Go
+   Session client nobody needs unless decision 2 becomes (d). (c) keeps
+   serialisation, a token and the Session's flow control between the UI and
+   an engine in the same process, for no user benefit.
+
+4. **Extend plugin UI decision 7(b) to every simple object panel?**
+   - (a) Yes: all 27 (a) rows become built-in templates, the web app
+     included.
+   - (b) No: the panels decision 7(b) named become templates (8 of them
+     exist; PVC has no panel today); the native client hand-builds the other
+     19 rows.
+
+   **Recommended: (a).** It moves about 3,100 more lines of Svelte into
+   templates both frontends share, and the vocabulary gets its largest user
+   before plugin authors find its gaps. (b) costs about 10 more native tasks
+   and leaves those panels in two implementations.
+
+5. **The go-gui fork.**
+   - (a) A fork repository with a `klados` branch, carried patches sent
+     upstream, upgrades as reviewed tasks (5.2). Needs one push.
+   - (b) An in-tree copy of go-gui with the patches applied.
+   - (c) Track upstream releases directly, no fork.
+
+   **Recommended: (a).** It is the smallest thing that pins a version and
+   carries fixes. (b) puts a very large third-party tree in this repository.
+   (c) leaves the two bugs unfixed and every breaking release unplanned.
+
+6. **The bar before anyone else gets a native build.**
+   - (a) The bar of 6.4: names and roles, full keyboard use, an Orca smoke
+     test, the editor's text readable, IME on Wayland and X11, embedded
+     fonts. The webview build stays the release until it is met.
+   - (b) Ship when parity is reached; accessibility follows.
+
+   **Recommended: (a).** The webview app is partly accessible today; (b)
+   would make the released app worse for anyone who depends on that.
+
+7. **Platforms at the cut-over.**
+   - (a) Linux, macOS on Apple silicon, Windows; Intel Macs keep the last
+     webview release.
+   - (b) Keep a webview build for Intel Macs.
+   - (c) Linux only at first.
+
+   **Recommended: (a).** go-gui does not support Intel Macs. (b) keeps Wails
+   and cgo alive for one platform. (c) is reasonable if nobody uses the
+   macOS or Windows builds, which this plan cannot know.
+
+---
+
+## 11. Sources
+
+Repository, read at 1bd258e: `docs/NATIVE_UI_SPIKE.md`, `docs/PLUGIN_UI.md`
+(sections 1 to 4.12, 8, 12, 14, 15), `docs/DEFAULT_ENGINE_PLAN.md`,
+`docs/KUBECONFIG_IDENTITY.md`, `docs/REALTIME_REDESIGN.md` (headings),
+`spikes/nativeui/README.md`, `spikes/nativeui/editor/README.md`,
+`spikes/nativeui/terminal/README.md`, `spikes/pluginui/README.md`,
+`frontend/src/`, `packages/ui/src/`, `packages/codemirror-yaml-completion/src/`,
+`e2e/browser.mjs`, `cmd/desktop.go`, `cmd/filedialogs.go`,
+`internal/server/desktop.go`, `internal/server/readonly.go`,
+`internal/server/server.go`, `internal/server/hub.go`,
+`internal/realtime/view.go`, `internal/realtime/objects.go`, `flake.nix`,
+`.github/workflows/release.yml`, `build/*/Taskfile.yml`.
+
+External, read on 2026-12-20:
+
+- go-gui repository and metadata: https://github.com/go-gui-org/go-gui (API:
+  `repos/go-gui-org/go-gui`, `/releases`, `/commits`, `/contributors`); HEAD
+  6f7a827 (19 December 2026).
+- go-gui README (platforms, Apple silicon only, cgo-free builds, WebAssembly,
+  accessibility claims): https://github.com/go-gui-org/go-gui/blob/main/README.md
+- go-gui deployment notes (Linux libraries loaded at run time):
+  https://github.com/go-gui-org/go-gui/blob/main/docs/deployment.md
+- go-gui AT-SPI backend (interfaces implemented):
+  https://github.com/go-gui-org/go-gui/blob/main/gui/backend/atspi/atspi_linux.go
+- go-gui Linux file dialog (zenity, kdialog):
+  https://github.com/go-gui-org/go-gui/blob/main/gui/backend/filedialog/dialog_linux.go
+- go-gui showcase in the browser: https://go-gui-org.github.io/showcase/
+- go-text bidi issue: https://github.com/go-text/typesetting/issues/316 (as
+  cited by the spike document; not re-read).

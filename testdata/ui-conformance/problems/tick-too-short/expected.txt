@@ -1,0 +1,1 @@
+ui/tab.yaml:5:7: /tick: tick is 1s; the shortest allowed is 5s; write tick: 5s or longer

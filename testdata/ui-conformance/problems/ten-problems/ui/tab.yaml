@@ -1,0 +1,23 @@
+# Ten mistakes in one template, from passes 2 to 5: the loader reports all
+# of them in one load.
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+icon: rocket-ship
+views:
+  secrets: {gvr: core.v1.secrets}
+blocks:
+  - tabel: {rows: "[]"}
+  - text: hi
+    when: yes
+  - fields:
+      items:
+        - {label: Name, value: row.name}
+        - {label: State, value: {badge: "toneof(status.phase)"}}
+        - {label: Age, value: {duration: "host.now - t(metadata.creationTimestamp)"}}
+  - table: {view: secrets, columns: [{label: Name, value: metadata.name}]}
+  - actions:
+      - {label: Details, dialog: detials}
+      - {label: Logs, openPanel: logs}
+  - text: "Hello ${input.name}"

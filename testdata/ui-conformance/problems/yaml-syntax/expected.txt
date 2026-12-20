@@ -1,0 +1,1 @@
+ui/tab.yaml:6:1: not valid YAML: did not find expected ',' or ']'; check the indentation and the brackets around this line

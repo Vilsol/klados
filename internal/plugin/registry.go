@@ -8,6 +8,7 @@ import (
 	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -123,6 +124,9 @@ type PluginInfo struct {
 	ConflictWarnings []string      `json:"conflictWarnings,omitempty"`
 	Dir              string        `json:"dir"`
 	Permissions      *PermsSummary `json:"permissions,omitempty"`
+	// UI is the outcome of loading the plugin's templates: each file and
+	// every problem with its place (docs/PLUGIN_UI.md, 10.6).
+	UI *ui.Set `json:"ui,omitempty"`
 }
 
 type Registry struct {
@@ -255,6 +259,33 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	r.pluginNames[name] = struct{}{}
 	r.plugins = append(r.plugins, p)
 	slox.Info(r.ctx, "plugin registered", "plugin", name)
+	logUIProblems(r.ctx, name, p.UI)
+	return nil
+}
+
+// logUIProblems logs a plugin's template problems once per load: at ERROR
+// when a template was refused, else at WARN.
+func logUIProblems(ctx context.Context, name string, set *ui.Set) {
+	if set == nil || len(set.Problems) == 0 {
+		return
+	}
+	if n := set.Errors(); n > 0 {
+		slox.Error(ctx, "plugin templates loaded with problems", "plugin", name, "errors", n, "problems", ui.Format(set.Problems))
+		return
+	}
+	slox.Warn(ctx, "plugin templates loaded with warnings", "plugin", name, "problems", ui.Format(set.Problems))
+}
+
+// UI returns an active plugin's loaded templates, or nil. A reload replaces the set
+// in one step, so a caller sees the old set or the new one, never a mix.
+func (r *Registry) UI(name string) *ui.Set {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, p := range r.plugins {
+		if p.Manifest != nil && p.Manifest.Name == name && p.Status == StatusActive {
+			return p.UI
+		}
+	}
 	return nil
 }
 
@@ -390,6 +421,7 @@ func toPluginInfo(p *LoadedPlugin) PluginInfo {
 		ConflictWarnings: p.ConflictWarnings,
 		Dir:              p.Dir,
 		Permissions:      buildPermsSummary(p.Manifest.Permissions),
+		UI:               p.UI,
 	}
 }
 

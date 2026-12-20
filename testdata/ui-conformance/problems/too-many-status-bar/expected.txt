@@ -1,0 +1,1 @@
+ui/c.yaml:1:1: /: a plugin has at most 2 statusBar templates; remove one

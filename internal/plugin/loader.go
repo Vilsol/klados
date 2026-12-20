@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,17 +14,20 @@ import (
 	"golang.org/x/text/message"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/plugin/schema"
 	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
-//go:embed schema/manifest.v1.json
-var manifestSchemaBytes []byte
-
 type LoadedPlugin struct {
-	Dir              string
-	Manifest         *types.ManifestV1Json
-	Descriptors      []*resource.Descriptor
+	Dir         string
+	Manifest    *types.ManifestV1Json
+	Descriptors []*resource.Descriptor
+	// UI is the plugin's templates as the loader read them (nil without
+	// extensions.ui): the ones that passed every check, held inactive, and
+	// every problem. Immutable once loaded; a reload builds a new one.
+	UI               *ui.Set
 	Status           PluginStatus
 	ErrorMessage     string
 	ConflictWarnings []string
@@ -38,18 +40,18 @@ type Loader struct {
 
 func NewLoader(pluginsDir string) (*Loader, error) {
 	var schemaDoc any
-	if err := json.Unmarshal(manifestSchemaBytes, &schemaDoc); err != nil {
+	if err := json.Unmarshal(schema.Manifest, &schemaDoc); err != nil {
 		return nil, fmt.Errorf("parsing manifest schema: %w", err)
 	}
 	compiler := jsonschema.NewCompiler()
 	if err := compiler.AddResource("manifest.v1.json", schemaDoc); err != nil {
 		return nil, fmt.Errorf("adding manifest schema: %w", err)
 	}
-	schema, err := compiler.Compile("manifest.v1.json")
+	compiled, err := compiler.Compile("manifest.v1.json")
 	if err != nil {
 		return nil, fmt.Errorf("compiling manifest schema: %w", err)
 	}
-	return &Loader{pluginsDir: pluginsDir, schema: schema}, nil
+	return &Loader{pluginsDir: pluginsDir, schema: compiled}, nil
 }
 
 // LoadError is a plugin directory that failed to load.
@@ -162,10 +164,15 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 		}
 	}
 
+	// Templates load before any Wasm runs. A template with problems is left
+	// out of the set; the plugin loads either way.
+	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: &manifest, OwnKey: PluginKey(manifest.Name)})
+
 	return &LoadedPlugin{
 		Dir:         dir,
 		Manifest:    &manifest,
 		Descriptors: descriptors,
+		UI:          uiSet,
 	}, nil
 }
 

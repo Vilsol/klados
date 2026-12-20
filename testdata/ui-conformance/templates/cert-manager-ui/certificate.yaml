@@ -1,0 +1,92 @@
+# The experiment's cert-manager Certificate tab (spikes/pluginui/plugins/
+# cert-manager-ui/ui/certificate.yaml), ported to ui/1.0: helpers replace the
+# hand-written readiness, lifetime and issuer expressions, the lifetime bar
+# runs on the renderer's clock (timeRange), and Renew is a declarative
+# status patch instead of a Wasm command. The enricher still writes
+# plugins.certManagerUi.{state, message}.
+schema: ui/1.0
+slot: detailTab
+id: certificate-status
+label: Certificate
+gvr: cert-manager.io.v1.certificates
+tick: 1m
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - label: State
+          value:
+            badge: plugins.certManagerUi.state
+            tone: "{'Issuing': 'info'}[?plugins.certManagerUi.state].orValue(toneOf(plugins.certManagerUi.state))"
+            tooltip: plugins.certManagerUi.message
+        - label: Expires
+          value: {time: status.notAfter}
+        - label: Renews
+          value: {time: status.renewalTime}
+        - label: Revision
+          value: {number: "status.?revision.orValue(0)"}
+  - when: "isTrue(self, 'Issuing')"
+    text: "Issuing: ${condition(self, 'Issuing').?message.orValue('a new certificate is being issued')}"
+    tone: info
+  - section:
+      title: Validity
+      blocks:
+        - fields:
+            items:
+              - label: Not before
+                value: {time: status.notBefore, format: both}
+              - label: Not after
+                value: {time: status.notAfter, format: both}
+              - label: Renewal time
+                value: {time: status.renewalTime, format: both}
+              - label: Lifetime used
+                when: "has(status.notBefore) && has(status.notAfter)"
+                value:
+                  timeRange: {start: status.notBefore, end: status.notAfter}
+                  tone: "t(status.renewalTime) < host.now ? 'warn' : 'ok'"
+  - section:
+      title: Spec
+      blocks:
+        - fields:
+            items:
+              - label: Common name
+                when: "has(spec.commonName)"
+                value: {text: spec.commonName}
+              - label: DNS names
+                value: {chips: "spec.?dnsNames.orValue([])"}
+              - label: Secret
+                value: {ref: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"}
+              - label: Issuer
+                value: {ref: "refOf(spec.issuerRef, metadata.namespace)", showKind: true}
+              - label: Private key
+                value:
+                  text: >-
+                    spec.?privateKey.?algorithm.orValue('RSA') + ' ' + string(spec.?privateKey.?size.orValue(2048))
+                    + ', rotation ' + spec.?privateKey.?rotationPolicy.orValue('Always')
+              - label: Duration
+                value: {duration: "spec.?duration.orValue('2160h')"}
+  - conditions: "status.?conditions.orValue([])"
+    polarity: {Issuing: neutral}
+  - actions:
+      - id: renew
+        label: Renew
+        intent: primary
+        patch:
+          type: json
+          subresource: status
+          body: >-
+            [{'op': 'add', 'path': '/status/conditions/-', 'value': {'type': 'Issuing', 'status': 'True',
+            'reason': 'ManuallyTriggered', 'message': 'Certificate re-issuance manually triggered',
+            'lastTransitionTime': string(host.now)}}]
+        confirm: >-
+          Renew certificate ${metadata.name}? cert-manager issues a new
+          certificate now and replaces the one in Secret ${spec.secretName}.
+        disabledWhen: "isTrue(self, 'Issuing')"
+        disabledReason: A renewal is already in progress
+      - id: open-secret
+        label: Open Secret
+        open: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"
+      - id: copy-dns
+        label: Copy DNS names
+        copy: "spec.?dnsNames.orValue([]).join('\\n')"
+        when: "size(spec.?dnsNames.orValue([])) > 0"

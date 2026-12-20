@@ -1,0 +1,16 @@
+XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.51xXqQ/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.51xXqQ/.Xauthority: no such file or directory
+XGB: conn.go:70: Trying connection without authority info...
+SHELLTEST start first_frame_ms=921
+SHELLTEST start first_rows_ms=31841 list_rows=100000 (from the list's opening: 27916 ms)
+SHELLTEST memory rss_idle_mb=294 rss_100k_list_mb=1783
+SHELLTEST idle-redraw frames=301 build_avg=2.09 build_p95=3.38 build_max=5.17 submit_avg=20.26 submit_max=34.15 interval_avg=22.93 interval_p95=32.42 interval_max=36.64 dropped=70 alloc_per_frame_kb=3001 rss_mb=1760
+SHELLTEST tabs frames=401 build_avg=1.66 build_p95=3.00 build_max=6.37 submit_avg=23.00 submit_max=43.68 interval_avg=25.53 interval_p95=35.21 interval_max=50.28 dropped=207 alloc_per_frame_kb=3105 rss_mb=1761
+SHELLTEST routes frames=251 build_avg=1.23 build_p95=2.51 build_max=5.93 submit_avg=17.04 submit_max=38.36 interval_avg=18.81 interval_p95=23.90 interval_max=42.10 dropped=8 alloc_per_frame_kb=2269 rss_mb=1762
+SHELLTEST palette frames=301 build_avg=2.13 build_p95=3.32 build_max=6.96 submit_avg=20.74 submit_max=36.14 interval_avg=23.37 interval_p95=31.96 interval_max=40.95 dropped=95 alloc_per_frame_kb=3060 rss_mb=1762
+SHELLTEST dialog frames=301 build_avg=1.48 build_p95=2.12 build_max=4.56 submit_avg=17.72 submit_max=133.19 interval_avg=20.41 interval_p95=25.82 interval_max=137.84 dropped=28 alloc_per_frame_kb=3039 rss_mb=1764
+SHELLTEST splitters frames=401 build_avg=2.57 build_p95=3.56 build_max=5.75 submit_avg=15.65 submit_max=27.63 interval_avg=18.69 interval_p95=23.11 interval_max=32.47 dropped=10 alloc_per_frame_kb=2664 rss_mb=1765
+SHELLTEST resize frames=241 build_avg=2.10 build_p95=3.21 build_max=4.48 submit_avg=14.59 submit_max=24.34 interval_avg=21.87 interval_p95=42.62 interval_max=48.11 dropped=80 alloc_per_frame_kb=3117 rss_mb=1795
+SHELLTEST heavy frames=601 build_avg=1.92 build_p95=2.69 build_max=5.49 submit_avg=16.10 submit_max=24.15 interval_avg=18.27 interval_p95=22.52 interval_max=29.16 dropped=8 alloc_per_frame_kb=2642 rss_mb=1811
+SHELLTEST done rss_end_mb=1811

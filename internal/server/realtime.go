@@ -84,6 +84,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		Plans:         plans,
 		WrapProjector: enrichment.WrapProjector,
 		WrapStores:    enrichment.WrapStores,
+		WrapObjects:   enrichment.WrapObjects,
 		UserColumns: func(gvr string) []resource.Column {
 			return userColumns(cfg.RealtimeSettings().UserColumns[gvr])
 		},
@@ -105,6 +106,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 
 	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
+	mgr.OnDisconnect(enrichment.ForgetContext)
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
 	})

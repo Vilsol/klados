@@ -1,0 +1,1 @@
+ui/tab.yaml:8:7: /blocks/0/table/colums: `colums` is not a field of a table; did you mean columns?

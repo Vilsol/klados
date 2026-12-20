@@ -1,0 +1,1 @@
+ui/tab.yaml:7:5: YAML aliases (*hello) are not allowed in templates; use a fragment and include it to reuse blocks

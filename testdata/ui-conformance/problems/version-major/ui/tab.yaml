@@ -1,0 +1,6 @@
+schema: ui/2.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - text: hi

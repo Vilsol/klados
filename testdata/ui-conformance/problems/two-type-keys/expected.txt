@@ -1,0 +1,1 @@
+ui/tab.yaml:6:5: /blocks/0: has both markdown and text; a block takes exactly one of them; split it in two

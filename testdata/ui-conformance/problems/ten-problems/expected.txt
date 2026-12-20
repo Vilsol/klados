@@ -1,0 +1,10 @@
+ui/tab.yaml:7:7: /icon: `rocket-ship` is not one of the words icon takes; write one of: activity, archive, arrow-down, arrow-left, arrow-right, arrow-up, …, wrench, x, zap
+ui/tab.yaml:9:18: /views/secrets/gvr: core.v1.secrets is not in permissions.resources (a view needs list and watch); add {"group": "", "version": "v1", "resource": "secrets", "verbs": ["list", "watch"]} to permissions.resources
+ui/tab.yaml:11:5: /blocks/0/tabel: `tabel` is not a field of a block, nor a block type; did you mean table?
+ui/tab.yaml:13:11: /blocks/1/when: `yes` is read as the boolean true (YAML 1.1), but this field takes an expression, which is text; quote it: when: "yes"
+ui/tab.yaml:16:32: /blocks/2/fields/items/0/value: row is only bound in a table's columns, row actions, let, rowKey and expand; outside a table, read the object or an item
+ui/tab.yaml:17:42: /blocks/2/fields/items/1/value/badge: unknown function toneof; did you mean toneOf?
+ui/tab.yaml:18:43: /blocks/2/fields/items/2/value/duration: host.now is read, but the template declares no tick, so the value would never change; add tick: 1m (at least 5s), or let the renderer keep time with time (format: relative), duration (since) or progress.timeRange
+ui/tab.yaml:21:34: /blocks/4/actions/0/dialog: there is no dialog detials; declare it under dialogs:
+ui/tab.yaml:22:34: /blocks/4/actions/1/openPanel: opening logs needs permissions.logs; set "logs": true under permissions in manifest.json
+ui/tab.yaml:23:20: /blocks/5/text: input is only bound inside a form, a dialog, or next to a live form; move this into the form, or make the form live: true

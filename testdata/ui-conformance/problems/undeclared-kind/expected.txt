@@ -1,0 +1,1 @@
+ui/tab.yaml:6:18: /views/secrets/gvr: core.v1.secrets is not in permissions.resources (a view needs list and watch); add {"group": "", "version": "v1", "resource": "secrets", "verbs": ["list", "watch"]} to permissions.resources

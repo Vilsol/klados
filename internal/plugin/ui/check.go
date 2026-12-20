@@ -1,0 +1,661 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/cel-go/common/ast"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+// Passes 4 and 5, per node: references (data, views, dialogs, fragments,
+// pages, inputs, assets, the action kinds a place allows, the content a slot
+// allows) and permissions (every kind a template reads or changes has its
+// verbs in permissions.resources; logs, exec and metrics their flags).
+
+// check runs the checks of one map node and returns the scope its keys
+// start from.
+func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, key string) scope {
+	if w.isBad(path) {
+		return sc
+	}
+	switch elem {
+	case "Dialog":
+		ids := inputIDs(n.get("form").get("inputs"))
+		for id := range stepInputs(n.get("steps")) {
+			ids[id] = true
+		}
+		d := w.panelBase()
+		d.params = true
+		d.where = "a dialog"
+		if len(ids) > 0 {
+			d = d.withInputs(ids)
+		}
+		if live := liveInputs(n.get("blocks")); len(live) > 0 {
+			d = d.withInputs(live)
+		}
+		w.uniqueIDs(n.get("steps"), append(slices.Clone(path), "steps"), "step")
+		return d
+	case "FormSpec", "DialogForm":
+		w.uniqueIDs(n.get("inputs"), append(slices.Clone(path), "inputs"), "input")
+	case "BlockRepeat":
+		if sc.repeatDepth >= MaxRepeatDepth {
+			w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("repeat nests deeper than %d", MaxRepeatDepth), "flatten the data with let, or use a table")
+		}
+	case "TableSpec":
+		w.checkTable(n, path, sc)
+	case "BlockTabs":
+		w.uniqueIDs(n.get("tabs"), append(slices.Clone(path), "tabs"), "tab")
+	case "ListSpec":
+		if name, ok := n.get("view").str(); ok && w.views[name] == "" {
+			w.problem(n.get("view"), -1, append(slices.Clone(path), "view"), 4, SeverityError, fmt.Sprintf("there is no view %s", name), orHint(didYouMean(name, sortedKeys(w.views)), "declare it under views:"))
+		}
+	case "View":
+		w.checkView(n, path)
+	case "DataFn":
+		w.checkDataFn(n, path)
+	case "DataLookup":
+		if g, ok := n.get("lookup").get("gvr").str(); ok {
+			w.needVerbs(n.get("lookup").get("gvr"), append(slices.Clone(path), "lookup", "gvr"), g, "a lookup", "get")
+		}
+		w.selfScopedOnly(n, path, "a lookup")
+	case "DataLookupAll":
+		if g, ok := n.get("lookupAll").get("gvr").str(); ok {
+			w.needVerbs(n.get("lookupAll").get("gvr"), append(slices.Clone(path), "lookupAll", "gvr"), g, "a lookupAll", "list", "watch")
+		}
+		w.selfScopedOnly(n, path, "a lookupAll")
+	case "DataMetric":
+		if n.get("metric").has("query") {
+			w.needFlag(n.get("metric"), append(slices.Clone(path), "metric", "query"), "metrics", "a Prometheus query")
+		}
+		w.minDuration(n.get("refresh"), append(slices.Clone(path), "refresh"), 10*time.Second, "refresh")
+	case "ValueSparkline":
+		src := n.get("sparkline")
+		if name, ok := src.get("metric").str(); ok {
+			if d := w.data[name]; d == nil || !d.has("metric") {
+				w.problem(src.get("metric"), -1, append(slices.Clone(path), "sparkline", "metric"), 4, SeverityError, fmt.Sprintf("%s is not a metric data source of this template", name), orHint(didYouMean(name, sortedKeys(w.data)), "declare it under data: as {metric: {...}}"))
+			}
+		}
+		if sc.cell && !src.has("usage") {
+			w.problem(src, -1, append(slices.Clone(path), "sparkline"), 4, SeverityError, "a sparkline in a list column or view table column takes only usage", "write sparkline: {usage: cpu} or {usage: memory}")
+		}
+	case "ValueImage":
+		w.checkImage(n, path)
+	case "ValueSecret":
+		w.needVerbs(n.get("secret"), append(slices.Clone(path), "secret"), "core.v1.secrets", "a secret value", "get")
+	case "BlockLogs":
+		w.needFlag(n.get("logs"), append(slices.Clone(path), "logs"), "logs", "a logs block")
+	case "BlockTerminal":
+		w.needFlag(n.get("terminal"), append(slices.Clone(path), "terminal"), "exec", "a terminal block")
+	case "BlockChart":
+		if series := n.get("chart").get("series"); series != nil {
+			for i, s := range series.items {
+				if s.has("query") {
+					w.needFlag(s.get("query"), append(slices.Clone(path), "chart", "series", fmt.Sprint(i), "query"), "metrics", "a Prometheus query")
+				}
+			}
+		}
+	case "BlockEvents":
+		if f := n.get("events").get("for"); f != nil {
+			if src, _ := f.str(); src != "self" {
+				w.needVerbs(f, append(slices.Clone(path), "events", "for"), "core.v1.events", "events of another object", "list", "watch")
+			}
+		}
+	case "BlockYaml":
+		w.checkYaml(n, path, sc)
+	case "BlockCode":
+		if r := n.get("source").get("ref"); r != nil {
+			w.refKind(r, append(slices.Clone(path), "source", "ref"), sc, "a code source", "get")
+		}
+	case "Include":
+		w.include(n, path, sc)
+	case "Input":
+		if typ, _ := n.get("type").str(); typ == "resourcePicker" {
+			if g, ok := n.get("gvr").str(); ok {
+				w.needVerbs(n.get("gvr"), append(slices.Clone(path), "gvr"), g, "a resourcePicker", "list", "watch")
+			}
+		}
+	}
+	if strings.HasPrefix(elem, "Block") || elem == "Include" {
+		w.slotBlocks(elem, n, path)
+	}
+	if strings.HasPrefix(elem, "Action") && elem != "Actions" {
+		w.checkAction(elem, n, path, sc, parentOwner, key)
+	}
+	if strings.HasPrefix(elem, "Value") && len(path) == 1 && path[0] == "value" && w.prefix == "" {
+		w.slotValue(elem, n, path)
+	}
+	return sc
+}
+
+// panelBase is the template's panel scope without anything a block added.
+func (w *tw) panelBase() scope {
+	sc := scope{where: describeSlot(w.slot), object: objectSlots[w.slot], gvr: w.gvr, host: true, data: true, views: true, params: w.slot == "page"}
+	if w.slot == "command" && w.tmplRoot().get("target") != nil {
+		sc.object = true
+	}
+	if l := w.tmplRoot().get("let"); l != nil && l.kind == mapNode {
+		sc = sc.withLets(keysOf(l))
+	}
+	return sc
+}
+
+func (w *tw) tmplRoot() *node { return w.p.files[w.tmpl.File].root }
+
+func (w *tw) uniqueIDs(list *node, path []string, what string) {
+	if list == nil || list.kind != seqNode {
+		return
+	}
+	seen := map[string]bool{}
+	for i, it := range list.items {
+		id, ok := it.get("id").str()
+		if !ok {
+			continue
+		}
+		if seen[id] {
+			w.problem(it.get("id"), -1, append(slices.Clone(path), fmt.Sprint(i), "id"), 4, SeverityError, fmt.Sprintf("two %ss have the id %s", what, id), "give each its own id")
+		}
+		seen[id] = true
+	}
+}
+
+func slug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}
+
+func (w *tw) checkTable(n *node, path []string, sc scope) {
+	v := n.get("view")
+	if name, ok := v.str(); ok && w.views[name] == "" {
+		w.problem(v, -1, append(slices.Clone(path), "view"), 4, SeverityError, fmt.Sprintf("there is no view %s", name), orHint(didYouMean(name, sortedKeys(w.views)), "declare it under views:"))
+	}
+	if v != nil && n.has("let") {
+		w.keyProblem(n, "let", path, 4, SeverityError, "a view table's columns are cells computed for each object, so they cannot read let", "write the expression in each column, or use a rows table")
+	}
+	cols := n.get("columns")
+	var ids []string
+	if cols != nil {
+		seen := map[string]bool{}
+		for i, c := range cols.items {
+			id, ok := c.get("id").str()
+			if !ok {
+				l, _ := c.get("label").str()
+				id = slug(l)
+			}
+			if seen[id] && id != "" {
+				w.problem(c, -1, append(slices.Clone(path), "columns", fmt.Sprint(i)), 4, SeverityError, fmt.Sprintf("two columns have the id %s", id), "give one an id of its own")
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if ds := n.get("defaultSort").get("column"); ds != nil {
+		if id, ok := ds.str(); ok && !slices.Contains(ids, id) {
+			w.problem(ds, -1, append(slices.Clone(path), "defaultSort", "column"), 4, SeverityError, fmt.Sprintf("there is no column %s", id), orHint(didYouMean(id, ids), "the column ids are: "+strings.Join(ids, ", ")))
+		}
+	}
+}
+
+func (w *tw) checkView(n *node, path []string) {
+	g, ok := n.get("gvr").str()
+	if !ok {
+		return
+	}
+	w.needVerbs(n.get("gvr"), append(slices.Clone(path), "gvr"), g, "a view", "list", "watch")
+	w.selfScopedOnly(n, path, "a view")
+	if fs, ok := n.get("fieldSelector").str(); ok {
+		if g != "core.v1.events" || !strings.HasPrefix(fs, "involvedObject.uid=") || strings.Contains(fs, ",") {
+			w.problem(n.get("fieldSelector"), -1, append(slices.Clone(path), "fieldSelector"), 4, SeverityError, "the host allows only the field selector involvedObject.uid=… on core.v1.events", "filter with filter: or labelSelector: instead")
+		}
+	}
+}
+
+func (w *tw) checkDataFn(n *node, path []string) {
+	name, ok := n.get("fn").str()
+	if !ok {
+		return
+	}
+	m := w.p.in.Manifest
+	var declared []string
+	if m != nil && m.Extensions != nil {
+		for _, d := range m.Extensions.Data {
+			declared = append(declared, d.Name)
+		}
+	}
+	if !slices.Contains(declared, name) {
+		w.problem(n.get("fn"), -1, append(slices.Clone(path), "fn"), 4, SeverityError, fmt.Sprintf("the manifest declares no data function %s", name), orHint(didYouMean(name, declared), fmt.Sprintf("add {\"name\": %q} to extensions.data in manifest.json", name)))
+		return
+	}
+	if !w.p.hasWasm() {
+		w.problem(n.get("fn"), -1, append(slices.Clone(path), "fn"), 4, SeverityError, fmt.Sprintf("data function %s needs the plugin's Wasm module, and the manifest names none", name), "set extensions.enrichers.wasm, or use a lookup or const source")
+	}
+}
+
+func (w *tw) checkImage(n *node, path []string) {
+	p, ok := n.get("image").str()
+	if !ok {
+		return
+	}
+	fi, err := w.p.root.Stat(p)
+	switch {
+	case err != nil:
+		w.problem(n.get("image"), -1, append(slices.Clone(path), "image"), 4, SeverityError, fmt.Sprintf("%s does not exist in the plugin", p), "add the file under assets/, or fix the path")
+	case !fi.Mode().IsRegular():
+		w.problem(n.get("image"), -1, append(slices.Clone(path), "image"), 4, SeverityError, fmt.Sprintf("%s is not a file", p), "")
+	case fi.Size() > MaxImage:
+		w.problem(n.get("image"), -1, append(slices.Clone(path), "image"), 4, SeverityError, fmt.Sprintf("%s is %d KiB; an image is at most %d KiB", p, fi.Size()>>10, MaxImage>>10), "shrink it")
+	}
+}
+
+func (w *tw) checkYaml(n *node, path []string, sc scope) {
+	y := n.get("yaml")
+	f := y.get("for")
+	src, _ := f.str()
+	if f != nil && src != "self" {
+		w.refKind(f, append(slices.Clone(path), "yaml", "for"), sc, "a YAML view of another object", "get")
+	}
+	if y.get("editable").boolean() {
+		g := sc.gvr
+		if f != nil && src != "self" {
+			g = ""
+			if r, _ := w.constRef(src, sc); r != "" {
+				g = r
+			}
+		}
+		switch {
+		case g == "*":
+			w.keyProblem(y, "editable", append(slices.Clone(path), "yaml"), 5, SeverityError, "an editable YAML block on a template for every kind (gvr: \"*\") cannot be checked against permissions", "remove editable, or give the template one kind")
+		case g != "":
+			w.needVerbs(y.keyNode("editable"), append(slices.Clone(path), "yaml", "editable"), g, "editing YAML", "update")
+		}
+	}
+}
+
+// refKind requires a CelRef expression whose kind is a constant, and the
+// verbs on that kind.
+func (w *tw) refKind(n *node, path []string, sc scope, what string, verbs ...string) {
+	src, ok := n.str()
+	if !ok {
+		return
+	}
+	g, self := w.constRef(src, sc)
+	switch {
+	case self && sc.gvr != "*":
+		return
+	case g == "":
+		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s must name its kind as a constant, so the host can check permissions before the plugin runs", what), "write ref('<group>.<version>.<resource>', namespace, name)")
+	default:
+		w.needVerbs(n, path, g, what, verbs...)
+	}
+}
+
+// constRef reads the kind of a CelRef expression when it is constant: self,
+// ref('gvr', …) or a map literal with a constant 'gvr'. self reports the
+// object of the scope.
+func (w *tw) constRef(src string, sc scope) (gvr string, self bool) {
+	p, err := templateEnv().Parse(src)
+	if err != nil {
+		return "", false
+	}
+	e := p.Ast.NativeRep().Expr()
+	switch e.Kind() {
+	case ast.IdentKind:
+		switch e.AsIdent() {
+		case nSelf:
+			return sc.gvr, true
+		case nRow:
+			if sc.rowObject {
+				return sc.rowGVR, false
+			}
+		}
+	case ast.CallKind:
+		c := e.AsCall()
+		if c.FunctionName() == "ref" && len(c.Args()) == 3 {
+			if s, ok := literalString(c.Args()[0]); ok {
+				return s, false
+			}
+		}
+	case ast.MapKind:
+		for _, ent := range e.AsMap().Entries() {
+			me := ent.AsMapEntry()
+			if k, ok := literalString(me.Key()); ok && k == "gvr" {
+				if s, ok := literalString(me.Value()); ok {
+					return s, false
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func literalString(e ast.Expr) (string, bool) {
+	if e.Kind() != ast.LiteralKind {
+		return "", false
+	}
+	s, ok := e.AsLiteral().Value().(string)
+	return s, ok
+}
+
+// applyKind reads the kind an apply object creates: its apiVersion and kind
+// must be constants.
+func applyKind(src string) (string, bool) {
+	p, err := templateEnv().Parse(src)
+	if err != nil {
+		return "", false
+	}
+	e := p.Ast.NativeRep().Expr()
+	if e.Kind() != ast.MapKind {
+		return "", false
+	}
+	var apiVersion, kind string
+	for _, ent := range e.AsMap().Entries() {
+		me := ent.AsMapEntry()
+		k, ok := literalString(me.Key())
+		if !ok {
+			continue
+		}
+		switch k {
+		case "apiVersion":
+			apiVersion, _ = literalString(me.Value())
+		case "kind":
+			kind, _ = literalString(me.Value())
+		}
+	}
+	if apiVersion == "" || kind == "" {
+		return "", false
+	}
+	gv, err := schema.ParseGroupVersion(apiVersion)
+	if err != nil {
+		return "", false
+	}
+	plural, _ := meta.UnsafeGuessKindToResource(gv.WithKind(kind))
+	group := gv.Group
+	if group == "" {
+		group = "core"
+	}
+	return group + "." + gv.Version + "." + plural.Resource, true
+}
+
+// needVerbs requires verbs on gvr in permissions.resources (decision 5:
+// templates show only kinds the plugin declared).
+func (w *tw) needVerbs(n *node, path []string, gvr, what string, verbs ...string) {
+	if gvr == "" || gvr == "*" {
+		return
+	}
+	parsed, err := resource.ParseGVR(gvr)
+	if err != nil {
+		return
+	}
+	have := w.p.verbs(parsed)
+	var missing []string
+	for _, v := range verbs {
+		if !slices.Contains(have, v) {
+			missing = append(missing, v)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	group := parsed.Group
+	shown := gvrDisplay(parsed)
+	entry := fmt.Sprintf(`{"group": %q, "version": %q, "resource": %q, "verbs": [%s]}`, group, parsed.Version, parsed.Resource, quoteList(append(slices.Clone(have), missing...)))
+	if have == nil {
+		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s is not in permissions.resources (%s needs %s)", gvr, what, strings.Join(verbs, " and ")), "add "+entry+" to permissions.resources")
+		return
+	}
+	w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s needs the %s %s on %s", what, quoteList(missing), plural(len(missing), "verb"), shown), "add it to permissions.resources: "+entry)
+}
+
+func gvrDisplay(g schema.GroupVersionResource) string {
+	if g.Group == "" {
+		return g.Version + " " + g.Resource
+	}
+	return g.Group + "/" + g.Version + " " + g.Resource
+}
+
+func quoteList(vs []string) string {
+	q := make([]string, len(vs))
+	for i, v := range vs {
+		q[i] = fmt.Sprintf("%q", v)
+	}
+	return strings.Join(q, ", ")
+}
+
+func (w *tw) needFlag(n *node, path []string, flag, what string) {
+	if w.p.flag(flag) {
+		return
+	}
+	w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s needs permissions.%s", what, flag), fmt.Sprintf("set \"%s\": true under permissions in manifest.json", flag))
+}
+
+// selfScopedOnly refuses data beyond the object in a template for every
+// kind (decision 5).
+func (w *tw) selfScopedOnly(n *node, path []string, what string) {
+	if w.gvr == "*" {
+		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s is not allowed in a template for every kind (gvr: \"*\"): such a template may show only its own object", what), "give the template one kind")
+	}
+}
+
+func (w *tw) minDuration(n *node, path []string, min time.Duration, field string) {
+	s, ok := n.str()
+	if !ok {
+		return
+	}
+	d, err := time.ParseDuration(s)
+	if err == nil && d < min {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("%s is %s; the shortest allowed is %s", field, s, min), fmt.Sprintf("write %s: %s or longer", field, shortDuration(min)))
+	}
+}
+
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	s = strings.TrimSuffix(s, "0s")
+	if strings.HasSuffix(s, "m") || strings.HasSuffix(s, "h") {
+		return s
+	}
+	return d.String()
+}
+
+// The action kinds each on* place allows (sections 4.2, 4.6.1, 4.11).
+var (
+	valueClickKinds = []string{"open", "navigate", "external", "copy", "dialog", "openPanel"}
+	navigateKinds   = []string{"open", "navigate", "external"}
+	submitKinds     = []string{"patch", "apply", "command", "saveSettings"}
+	mutatingKinds   = []string{"patch", "apply", "delete"}
+)
+
+func actionKind(elem string) string {
+	k := strings.TrimPrefix(elem, "Action")
+	if k == "" {
+		return ""
+	}
+	return strings.ToLower(k[:1]) + k[1:]
+}
+
+func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOwner, key string) {
+	kind := actionKind(elem)
+	if kind == "" || kind == "shared" {
+		return
+	}
+	mutates := slices.Contains(mutatingKinds, kind) || kind == "command" && n.get("mutates").boolean()
+	place, allowed := "", []string(nil)
+	switch {
+	case key == "onClick" && parentOwner == "":
+		place, allowed = "a "+w.slot+"'s onClick", nil
+		if mutates {
+			w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("%s runs no action that changes the cluster", place), "use a dialog with the action in it")
+		}
+	case key == "onClick":
+		place, allowed = "an onClick", valueClickKinds
+	case key == "onRowClick":
+		place = "onRowClick"
+		if mutates {
+			w.problem(n, -1, path, 4, SeverityError, "onRowClick runs no action that changes the cluster", "put it in rowActions, where it asks first")
+		}
+	case key == "navigate" && parentOwner == "OnSuccess":
+		place, allowed = "onSuccess.navigate", navigateKinds
+	case key == "submit" && (parentOwner == "FormSpec" || parentOwner == "Dialog"):
+		place, allowed = "a form's submit", submitKinds
+	case key == "submit" && parentOwner == "" && w.slot == "createForm":
+		place, allowed = "a createForm's submit", []string{"apply"}
+	}
+	if allowed != nil && !slices.Contains(allowed, kind) {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("%s cannot be a %s action", place, kind), "it takes "+strings.Join(allowed, ", "))
+	}
+	if kind == "saveSettings" && !(w.slot == "settings" && key == "submit") {
+		w.problem(n, -1, path, 4, SeverityError, "saveSettings is only the submit of the settings slot's form", "use it in a settings template")
+	}
+	if w.slot == "createForm" && key == "submit" && kind != "apply" {
+		w.problem(n, -1, path, 4, SeverityError, "a createForm's form submits with apply", "write submit: {label: Create, apply: {object: …}}")
+	}
+	if w.slot == "overviewCard" && mutates {
+		w.problem(n, -1, path, 4, SeverityError, "an overviewCard offers only actions that change nothing, and dialogs", "open a dialog that holds the action")
+	}
+	switch kind {
+	case "dialog":
+		if id, ok := n.get("dialog").str(); ok && !w.dialogs[id] {
+			w.problem(n.get("dialog"), -1, append(slices.Clone(path), "dialog"), 4, SeverityError, fmt.Sprintf("there is no dialog %s", id), orHint(didYouMean(id, sortedKeys(w.dialogs)), "declare it under dialogs:"))
+		}
+	case "refresh":
+		w.dataRefs(n.get("refresh"), append(slices.Clone(path), "refresh"))
+	case "download":
+		if d := n.get("download").get("data"); d != nil {
+			if name, ok := d.str(); ok && w.data[name] == nil {
+				w.problem(d, -1, append(slices.Clone(path), "download", "data"), 4, SeverityError, fmt.Sprintf("there is no data source %s", name), orHint(didYouMean(name, sortedKeys(w.data)), "declare it under data:"))
+			}
+		}
+	case "command":
+		if !w.p.hasWasm() {
+			w.problem(n.get("command"), -1, append(slices.Clone(path), "command"), 4, SeverityError, "a command action runs the plugin's Wasm module, and the manifest names none", "set extensions.enrichers.wasm, or use a patch, apply or delete action")
+		}
+	case "navigate":
+		nav := n.get("navigate")
+		if to, _ := nav.get("to").str(); to == "page" {
+			if id, ok := nav.get("page").str(); ok && !w.p.pages[id] {
+				w.problem(nav.get("page"), -1, append(slices.Clone(path), "navigate", "page"), 4, SeverityError, fmt.Sprintf("this plugin has no page %s", id), orHint(didYouMean(id, sortedKeys(w.p.pages)), "add a template with slot: page and id: "+id))
+			}
+		}
+	case "openPanel":
+		switch p, _ := n.get("openPanel").str(); p {
+		case "logs":
+			w.needFlag(n.get("openPanel"), append(slices.Clone(path), "openPanel"), "logs", "opening logs")
+		case "terminal":
+			w.needFlag(n.get("openPanel"), append(slices.Clone(path), "openPanel"), "exec", "opening a terminal")
+		}
+	case "patch", "delete":
+		w.targetVerbs(n, path, sc, kind, parentOwner, key)
+	case "apply":
+		obj := n.get("apply").get("object")
+		if src, ok := obj.str(); ok {
+			g, ok := applyKind(src)
+			if !ok {
+				w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 5, SeverityError, "apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs", "write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}")
+			} else {
+				verbs := []string{"create"}
+				if m, _ := n.get("apply").get("mode").str(); m == "serverSide" {
+					verbs = []string{"create", "patch"}
+				}
+				w.needVerbs(obj, append(slices.Clone(path), "apply", "object"), g, "apply", verbs...)
+			}
+		}
+	}
+	if os := n.get("onSuccess"); os != nil {
+		w.dataRefs(os.get("refresh"), append(slices.Clone(path), "onSuccess", "refresh"))
+	}
+	if w.gvr == "*" && mutates && kind != "command" {
+		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("a %s action is not allowed in a template for every kind (gvr: \"*\"): its verbs cannot be checked", kind), "give the template one kind")
+	}
+}
+
+func (w *tw) dataRefs(list *node, path []string) {
+	if list == nil || list.kind != seqNode {
+		return
+	}
+	for i, it := range list.items {
+		if name, ok := it.str(); ok && w.data[name] == nil {
+			w.problem(it, -1, append(slices.Clone(path), fmt.Sprint(i)), 4, SeverityError, fmt.Sprintf("there is no data source %s", name), orHint(didYouMean(name, sortedKeys(w.data)), "declare it under data:"))
+		}
+	}
+}
+
+// targetVerbs requires the verb of a patch or delete on its target's kind.
+func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, key string) {
+	verb := kind
+	what := "a " + kind + " action"
+	if t := n.get("target"); t != nil {
+		w.refKind(t, append(slices.Clone(path), "target"), sc, what, verb)
+		return
+	}
+	switch {
+	case sc.row && (key == "rowActions" || key == "bulkActions" || key == "onRowClick"):
+		if !sc.rowObject {
+			w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s in a rows table has no object to act on", what), "give it target: ref('<gvr>', namespace, name)")
+			return
+		}
+		w.needVerbs(n.keyNode(kind), append(slices.Clone(path), kind), sc.rowGVR, what, verb)
+	case sc.object && sc.gvr == "*":
+		// Reported by checkAction.
+	case sc.object:
+		w.needVerbs(n.keyNode(kind), append(slices.Clone(path), kind), sc.gvr, what, verb)
+	default:
+		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s here has no object to act on: %s shows none", what, describeSlot(w.slot)), "give it target: ref('<gvr>', namespace, name)")
+	}
+}
+
+// Content each slot allows (section 4.11), for its top-level blocks.
+var slotBlockKinds = map[string][]string{
+	"overviewCard": {"text", "callout", "fields", "stats", "chart", "list", "table", "actions"},
+	"listBanner":   {"text", "callout", "actions"},
+	"createForm":   {"form", "text", "callout", "fields", "code"},
+	"settings":     {"form", "text", "callout"},
+}
+
+func (w *tw) slotBlocks(elem string, n *node, path []string) {
+	allowed, ok := slotBlockKinds[w.slot]
+	if !ok || w.prefix != "" || len(path) != 2 || path[0] != "blocks" {
+		return
+	}
+	k := strings.ToLower(strings.TrimPrefix(elem, "Block")[:1]) + strings.TrimPrefix(elem, "Block")[1:]
+	if elem == "Include" {
+		return
+	}
+	if !slices.Contains(allowed, k) {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a %s block does not belong in %s", k, describeSlot(w.slot)), "it takes "+strings.Join(allowed, ", "))
+	}
+}
+
+var slotValueKinds = map[string][]string{
+	"listColumn":   {"text", "badge", "time", "duration", "number", "quantity", "bool", "progress", "meter", "ref", "chips", "labels", "icon", "sparkline"},
+	"statusBar":    {"text", "badge", "number", "icon", "time"},
+	"headerWidget": {"text", "badge", "number", "icon", "time"},
+}
+
+func (w *tw) slotValue(elem string, n *node, path []string) {
+	allowed, ok := slotValueKinds[w.slot]
+	if !ok {
+		return
+	}
+	k := strings.TrimPrefix(elem, "Value")
+	if k == "" || k == "Object" {
+		return
+	}
+	k = strings.ToLower(k[:1]) + k[1:]
+	if !slices.Contains(allowed, k) {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a %s value does not belong in %s", k, describeSlot(w.slot)), "it takes "+strings.Join(allowed, ", "))
+	}
+}

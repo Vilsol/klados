@@ -1,0 +1,4127 @@
+{
+  "compile": {
+    "": "ok",
+    "addressType": "ok",
+    "allowVolumeExpansion": "ok",
+    "count": "ok",
+    "firstTimestamp": "ok",
+    "handler": "ok",
+    "has(spec.a) \u0026\u0026 (spec.a != null \u0026\u0026 spec.a.exists(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))))) ? spec.a.filter(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))))[0].b.filter(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))[0].c.filter(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))[0].d.filter(it3, has(it3.e))[0].e : null": "ok",
+    "has(spec.items) \u0026\u0026 (spec.items != null \u0026\u0026 spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null": "ok",
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, it0 != null \u0026\u0026 (\"名前\" in it0 \u0026\u0026 (it0[\"名前\"] == \"値\" \u0026\u0026 (it0 != null \u0026\u0026 \"ζ\" in it0))))) ? spec.l.filter(it0, it0 != null \u0026\u0026 (\"名前\" in it0 \u0026\u0026 (it0[\"名前\"] == \"値\" \u0026\u0026 (it0 != null \u0026\u0026 \"ζ\" in it0))))[0][\"ζ\"] : null": "ok",
+    "has(spec.n) \u0026\u0026 (spec.n != null \u0026\u0026 spec.n.exists(it0, has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.x))))) ? spec.n.filter(it0, has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.x))))[0].m.filter(it1, has(it1.x))[0].x : null": "ok",
+    "has(spec.unknown) \u0026\u0026 (spec.unknown != null \u0026\u0026 size(spec.unknown) \u003e 0) ? spec.unknown[0] : null": "ok",
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e 0 \u0026\u0026 (status.conditions[0] != null \u0026\u0026 \"type\" in status.conditions[0]))) ? status.conditions[0].type : null": "ok",
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e= 1 \u0026\u0026 (status.conditions[size(status.conditions) - 1] != null \u0026\u0026 \"type\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].type : null": "ok",
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.reason) \u0026\u0026 has(it0.reason))) ? status.conditions.filter(it0, has(it0.reason) \u0026\u0026 has(it0.reason))[0].reason : null": "ok",
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.message)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.message)))[0].message : null": "ok",
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.status)))[0].status : null": "ok",
+    "has(status.containerSquares) ? status.containerSquares : status.containerCount": "ok",
+    "has(status.nums) \u0026\u0026 (status.nums != null \u0026\u0026 status.nums.exists(it0, it0 \u003e= 1.5)) ? status.nums.filter(it0, it0 \u003e= 1.5)[0] : null": "ok",
+    "involvedObject.kind + '/' + involvedObject.name": "ok",
+    "lastTimestamp": "ok",
+    "message": "ok",
+    "metadata.annotations['deployment.kubernetes.io/revision']": "ok",
+    "metadata.creationTimestamp": "ok",
+    "metadata.labels.app.kubernetes[\"io/name\"]": "ok",
+    "metadata.labels[\"app.kubernetes.io/name\"]": "ok",
+    "metadata.name": "ok",
+    "metadata.namespace": "ok",
+    "preemptionPolicy": "ok",
+    "provisioner": "ok",
+    "reason": "ok",
+    "reclaimPolicy": "ok",
+    "source.component": "ok",
+    "spec.a": "ok",
+    "spec.b": "ok",
+    "spec.backoffLimit": "ok",
+    "spec.c": "ok",
+    "spec.capacity.storage": "ok",
+    "spec.clusterIP": "ok",
+    "spec.controller": "ok",
+    "spec.d": "ok",
+    "spec.dnsPolicy": "ok",
+    "spec.dollar": "ok",
+    "spec.e": "ok",
+    "spec.enabled": "ok",
+    "spec.f": "ok",
+    "spec.group": "ok",
+    "spec.hidden": "ok",
+    "spec.holderIdentity": "ok",
+    "spec.ingressClassName": "ok",
+    "spec.issuerRef.name": "ok",
+    "spec.j": "ok",
+    "spec.maxReplicas": "ok",
+    "spec.maxUnavailable": "ok",
+    "spec.minAvailable": "ok",
+    "spec.minReplicas": "ok",
+    "spec.names.kind": "ok",
+    "spec.names.plural": "ok",
+    "spec.names.shortNames.join(', ')": "ok",
+    "spec.names.singular": "ok",
+    "spec.nodeName": "ok",
+    "spec.odd": "ok",
+    "spec.paused != true": "ok",
+    "spec.paused == true": "ok",
+    "spec.priority": "ok",
+    "spec.renewTime": "ok",
+    "spec.replicas": "ok",
+    "spec.restartPolicy": "ok",
+    "spec.schedule": "ok",
+    "spec.scope": "ok",
+    "spec.secretName": "ok",
+    "spec.serviceAccountName": "ok",
+    "spec.serviceName": "ok",
+    "spec.size": "ok",
+    "spec.storageClassName": "ok",
+    "spec.strategy.type": "ok",
+    "spec.suspend": "ok",
+    "spec.suspend != true": "ok",
+    "spec.suspend == true": "ok",
+    "spec.template.spec.serviceAccountName": "ok",
+    "spec.text": "ok",
+    "spec.type": "ok",
+    "spec.unschedulable != true": "ok",
+    "spec.unschedulable == true": "ok",
+    "spec.updateStrategy.type": "ok",
+    "spec.volumeName": "ok",
+    "spec[\"replica-count\"]": "ok",
+    "spec[\"shards[0]\"].replicas": "ok",
+    "spec[\"x)||(true\"]": "ok",
+    "spec[(\"it's\" + '\"' + \"x\" + '\"' + \"\")]": "ok",
+    "status.accessModesDisplay": "ok",
+    "status.activeCount": "ok",
+    "status.allocatable.cpu": "ok",
+    "status.allocatable.memory": "ok",
+    "status.allocatable.pods": "ok",
+    "status.appVersion": "ok",
+    "status.availableReplicas": "ok",
+    "status.capacity.storage": "ok",
+    "status.chartDisplay": "ok",
+    "status.claimDisplay": "ok",
+    "status.completionDisplay": "ok",
+    "status.conditionsSummary": "ok",
+    "status.containerCount": "ok",
+    "status.count": "ok",
+    "status.currentHealthy": "ok",
+    "status.currentReplicas": "ok",
+    "status.dataKeysCount": "ok",
+    "status.defaultBackendDisplay": "ok",
+    "status.desiredNumberScheduled": "ok",
+    "status.disruptionsAllowed": "ok",
+    "status.drainPhase": "ok",
+    "status.drainPhase == 'Draining'": "ok",
+    "status.durationDisplay": "ok",
+    "status.egressRuleCount": "ok",
+    "status.endpointCount": "ok",
+    "status.ephemeralStorage": "ok",
+    "status.established": "ok",
+    "status.externalIPDisplay": "ok",
+    "status.g": "ok",
+    "status.globalDefaultDisplay": "ok",
+    "status.h": "ok",
+    "status.hostsDisplay": "ok",
+    "status.i": "ok",
+    "status.ingressRuleCount": "ok",
+    "status.internalIPDisplay": "ok",
+    "status.isDefault": "ok",
+    "status.lastDeployedDisplay": "ok",
+    "status.lastScheduleTime": "ok",
+    "status.lastSeen": "ok",
+    "status.leaseDurationDisplay": "ok",
+    "status.limitCount": "ok",
+    "status.loadBalancer.ingress": "ok",
+    "status.nodeInfo.containerRuntimeVersion": "ok",
+    "status.nodeInfo.kernelVersion": "ok",
+    "status.nodeInfo.kubeletVersion": "ok",
+    "status.nodeInfo.osImage": "ok",
+    "status.nodeSelectorDisplay": "ok",
+    "status.numberAvailable": "ok",
+    "status.osArchDisplay": "ok",
+    "status.ownerDisplay": "ok",
+    "status.phase": "ok",
+    "status.podIP": "ok",
+    "status.podSelectorDisplay": "ok",
+    "status.policyTypesDisplay": "ok",
+    "status.portsDisplay": "ok",
+    "status.qosClass": "ok",
+    "status.ratio": "ok",
+    "status.readyDisplay": "ok",
+    "status.readyReplicas": "ok",
+    "status.readyStatus": "ok",
+    "status.referenceDisplay": "ok",
+    "status.replicas": "ok",
+    "status.resourceCount": "ok",
+    "status.restartCount": "ok",
+    "status.revisionDisplay": "ok",
+    "status.roleRefDisplay": "ok",
+    "status.roles": "ok",
+    "status.rulesCount": "ok",
+    "status.secretsCount": "ok",
+    "status.serviceDisplay": "ok",
+    "status.startTime": "ok",
+    "status.statusDisplay": "ok",
+    "status.storageVersion": "ok",
+    "status.subjectsCount": "ok",
+    "status.taintsSummary": "ok",
+    "status.targetsDisplay": "ok",
+    "status.updatedReplicas": "ok",
+    "status.versionsDisplay": "ok",
+    "status.webhookCount": "ok",
+    "status[\"last-seen\"]": "ok",
+    "status[\"名前\"]": "ok",
+    "string(spec.attachRequired)": "ok",
+    "type": "ok",
+    "value": "ok",
+    "volumeBindingMode": "ok"
+  },
+  "crdDescriptors": {
+    "adversarial printer columns": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "s:deep",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Parens": "s:inj",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "s:first",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Costly": "null",
+        "Deep": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Parens": "null",
+        "Quotes": "null",
+        "Unicode": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "cert-manager certificate": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Ready": "s:False",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Issuer": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Issuer": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Issuer": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Ready": "null",
+        "Secret": "null",
+        "Status": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "cluster-scoped date column before Age": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Last Seen": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Last Seen": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Phase": "s:Running",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Last Seen": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Phase": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "cluster-scoped without printer columns": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "core group kind with scale": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "d:3",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "json:{\"n\":1}",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "duplicate and reserved names": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Size": "null",
+        "Unknown": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "every printer column type": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Count": "null",
+        "Enabled": "null",
+        "Hidden": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Odd": "null",
+        "Ratio": "null",
+        "Started": "null",
+        "Text": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "jsonpath shapes": {
+      "crd/full": {
+        "Age": "null",
+        "Any": "s:second",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "s:flat",
+        "Exists": "s:NoType",
+        "Filter": "s:False",
+        "Hyphen": "s:yesterday",
+        "Index": "s:Synced",
+        "Last": "s:Ready",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Number": "d:1.5",
+        "Quoted": "s:nested",
+        "Unicode": "s:名",
+        "Wildcard": "s:second",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Any": "null",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "json:{\"a\":1}",
+        "Index": "null",
+        "Last": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "d:5",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Any": "null",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "null",
+        "Last": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Any": "null",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "null",
+        "Last": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Any": "null",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "s:Ready",
+        "Last": "s:Ready",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Any": "null",
+        "Controlled By": "null",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "null",
+        "Last": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Any": "null",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "null",
+        "Last": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Any": "null",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Deep": "null",
+        "Dollar": "null",
+        "Escaped": "null",
+        "Exists": "null",
+        "Filter": "null",
+        "Hyphen": "null",
+        "Index": "null",
+        "Last": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Number": "null",
+        "Quoted": "null",
+        "Unicode": "null",
+        "Wildcard": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "missing printer column fields": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"deep\"}]}]}]}]",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "json:{\"b\":\"c\"}",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"first\"}]}]},{\"c\":[{\"d\":[{\"e\":\"second\"}]}]}]},{\"b\":[{\"c\":[{\"d\":[{\"e\":\"third\"}]}]}]}]",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "NoPriority": "null",
+        "NoType": "json:[{\"b\":null}]",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "NoPriority": "null",
+        "NoType": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "NoPriority": "null",
+        "NoType": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "printer column types and formats": {
+      "crd/full": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"deep\"}]}]}]}]",
+        "Int64": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "json:{\"b\":\"c\"}",
+        "Int64": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"first\"}]}]},{\"c\":[{\"d\":[{\"e\":\"second\"}]}]}]},{\"b\":[{\"c\":[{\"d\":[{\"e\":\"third\"}]}]}]}]",
+        "Int64": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "null",
+        "Int64": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "null",
+        "Int64": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Byte": "null",
+        "Controlled By": "null",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "json:[{\"b\":null}]",
+        "Int64": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "null",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Byte": "null",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "null",
+        "Int64": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "s:shop",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Byte": "null",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Date": "null",
+        "DateTime": "null",
+        "Double": "null",
+        "Flag": "null",
+        "Float": "null",
+        "Int32": "null",
+        "Int64": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Named": "null",
+        "Namespace": "s:shop",
+        "Password": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with a Replicas printer column": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with a custom path": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Desired": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Desired": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Desired": "null",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with a hyphenated path": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with an empty path": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with an untranslatable path": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    },
+    "scale subresource with the default path": {
+      "crd/full": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:w",
+        "Name:health": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "Namespace": "null",
+        "Replicas": "d:3",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/mistyped": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:m",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "json:{\"n\":1}",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/nested": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/scalars": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "null",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/short": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:t",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "crd/sparse": {
+        "Age": "null",
+        "Controlled By": "null",
+        "Name": "s:s",
+        "Name:health": "null",
+        "Namespace": "null",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "null",
+        "overview:Namespace": "null",
+        "sort:Controlled By": "null"
+      },
+      "pod": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      },
+      "pod/metadata": {
+        "Age": "t:2026-11-01T10:00:00Z",
+        "Controlled By": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "Name": "s:web-1",
+        "Name:health": "null",
+        "Namespace": "s:shop",
+        "Replicas": "null",
+        "action:delete": "b:false",
+        "action:edit-yaml": "b:false",
+        "action:scale": "b:false",
+        "overview:Age": "t:2026-11-01T10:00:00Z",
+        "overview:Namespace": "s:shop",
+        "sort:Controlled By": "s:ReplicaSet/web-7d9f"
+      }
+    }
+  },
+  "expressions": {
+    "": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "'%s/%d'.format([metadata.name, spec.replicas])": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:w/3",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "'a' - 'b'": {
+      "compile": "ERROR: \u003cinput\u003e:1:5: found no matching overload for '_-_' applied to '(string, string)'\n | 'a' - 'b'\n | ....^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "'unterminated": {
+      "compile": "ERROR: \u003cinput\u003e:1:1: Syntax error: token recognition error at: ''unterminated'\n | 'unterminated\n | ^\nERROR: \u003cinput\u003e:1:14: Syntax error: mismatched input '\u003cEOF\u003e' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}\n | 'unterminated\n | .............^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "((((((((((((((((((((spec.replicas))))))))))))))))))))": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:3",
+        "crd/mistyped": "json:{\"n\":1}",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "(spec.x": {
+      "compile": "ERROR: \u003cinput\u003e:1:8: Syntax error: missing ')' at '\u003cEOF\u003e'\n | (spec.x\n | .......^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "1 + 'a'": {
+      "compile": "ERROR: \u003cinput\u003e:1:3: found no matching overload for '_+_' applied to '(int, string)'\n | 1 + 'a'\n | ..^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "[1, 2, 3].map(x, x * spec.replicas)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "crd/mistyped": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "crd/nested": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "crd/scalars": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "crd/short": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "crd/sparse": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "pod": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]",
+        "pod/metadata": "json:[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]"
+      }
+    },
+    "apiVersion + '/' + kind": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "s:v1/Pod",
+        "pod/metadata": "s:v1/Pod"
+      }
+    },
+    "cel.bind(r, spec.replicas, r * 2)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "controllerRef(metadata)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}",
+        "pod/metadata": "json:{\"apiVersion\":\"apps/v1\",\"kind\":\"ReplicaSet\",\"name\":\"web-7d9f\",\"uid\":\"rs-uid\"}"
+      }
+    },
+    "duration('90s')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:1m30s",
+        "crd/mistyped": "s:1m30s",
+        "crd/nested": "s:1m30s",
+        "crd/scalars": "s:1m30s",
+        "crd/short": "s:1m30s",
+        "crd/sparse": "s:1m30s",
+        "pod": "s:1m30s",
+        "pod/metadata": "s:1m30s"
+      }
+    },
+    "dyn(spec.replicas) + 1.0": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:4",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(it0.items) \u0026\u0026 (it0.items != null \u0026\u0026 it0.items.exists(_it0, has(_it0.name))) ? it0.items.filter(_it0, has(_it0.name))[0].name : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:it",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec)": {
+      "compile": "ERROR: \u003cinput\u003e:1:5: invalid argument to has() macro\n | has(spec)\n | ....^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "has(spec.a) \u0026\u0026 (spec.a != null \u0026\u0026 spec.a.exists(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))))) ? spec.a.filter(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))))[0].b.filter(it1, has(it1.c) \u0026\u0026 (it1.c != null \u0026\u0026 it1.c.exists(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))))[0].c.filter(it2, has(it2.d) \u0026\u0026 (it2.d != null \u0026\u0026 it2.d.exists(it3, has(it3.e))))[0].d.filter(it3, has(it3.e))[0].e : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:deep",
+        "crd/mistyped": "null",
+        "crd/nested": "s:first",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.a) \u0026\u0026 (spec.a != null \u0026\u0026 spec.a.exists(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c))))) ? spec.a.filter(it0, has(it0.b) \u0026\u0026 (it0.b != null \u0026\u0026 it0.b.exists(it1, has(it1.c))))[0].b.filter(it1, has(it1.c))[0].c : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:[{\"d\":[{\"e\":\"deep\"}]}]",
+        "crd/mistyped": "null",
+        "crd/nested": "json:[{\"d\":[{\"e\":\"first\"}]}]",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.deep) \u0026\u0026 (spec.deep != null \u0026\u0026 (size(spec.deep) \u003e 0 \u0026\u0026 (spec.deep[0] != null \u0026\u0026 (size(spec.deep[0]) \u003e 0 \u0026\u0026 (spec.deep[0][0] != null \u0026\u0026 \"v\" in spec.deep[0][0]))))) ? spec.deep[0][0].v : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:inner",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.deep) \u0026\u0026 (spec.deep != null \u0026\u0026 (size(spec.deep) \u003e= 1 \u0026\u0026 (spec.deep[size(spec.deep) - 1] != null \u0026\u0026 size(spec.deep[size(spec.deep) - 1]) \u003e= 1))) ? spec.deep[size(spec.deep) - 1][size(spec.deep[size(spec.deep) - 1]) - 1] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:2",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "json:{\"w\":1}",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.deep) \u0026\u0026 (spec.deep != null \u0026\u0026 spec.deep.exists(it0, it0 != null \u0026\u0026 it0.exists(it1, has(it1.v)))) ? spec.deep.filter(it0, it0 != null \u0026\u0026 it0.exists(it1, has(it1.v)))[0].filter(it1, has(it1.v))[0].v : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:inner",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.floats) \u0026\u0026 (spec.floats != null \u0026\u0026 spec.floats.exists(it0, it0 \u003c= 0.50)) ? spec.floats.filter(it0, it0 \u003c= 0.50)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:0.5",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.floats) \u0026\u0026 (spec.floats != null \u0026\u0026 spec.floats.exists(it0, it0 \u003e= 1.5)) ? spec.floats.filter(it0, it0 \u003e= 1.5)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:2.5",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.ints) \u0026\u0026 (spec.ints != null \u0026\u0026 spec.ints.exists(it0, it0 \u003c 0)) ? spec.ints.filter(it0, it0 \u003c 0)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:-2",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.ints) \u0026\u0026 (spec.ints != null \u0026\u0026 spec.ints.exists(it0, it0 == 3)) ? spec.ints.filter(it0, it0 == 3)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:3",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.ints) \u0026\u0026 (spec.ints != null \u0026\u0026 spec.ints.exists(it0, it0 \u003e 4)) ? spec.ints.filter(it0, it0 \u003e 4)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:5",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.items) \u0026\u0026 (spec.items != null \u0026\u0026 (size(spec.items) \u003e 1 \u0026\u0026 (spec.items[1] != null \u0026\u0026 \"name\" in spec.items[1]))) ? spec.items[1].name : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:second",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.items) \u0026\u0026 (spec.items != null \u0026\u0026 size(spec.items) \u003e 0) ? spec.items[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:{\"id\":1}",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "json:{\"name\":null}",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.items) \u0026\u0026 (spec.items != null \u0026\u0026 spec.items.exists(it0, has(it0.name))) ? spec.items.filter(it0, has(it0.name))[0].name : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:second",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, has(it0.k) \u0026\u0026 (it0.k != null \u0026\u0026 (size(it0.k) \u003e 0 \u0026\u0026 (it0.k[0] == \"x\" \u0026\u0026 has(it0.n)))))) ? spec.l.filter(it0, has(it0.k) \u0026\u0026 (it0.k != null \u0026\u0026 (size(it0.k) \u003e 0 \u0026\u0026 (it0.k[0] == \"x\" \u0026\u0026 has(it0.n)))))[0].n : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:c",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, has(it0.n) \u0026\u0026 (it0.n \u003c 3 \u0026\u0026 (has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.k) \u0026\u0026 (it1.k == \"v\" \u0026\u0026 has(it1.x)))))))) ? spec.l.filter(it0, has(it0.n) \u0026\u0026 (it0.n \u003c 3 \u0026\u0026 (has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.k) \u0026\u0026 (it1.k == \"v\" \u0026\u0026 has(it1.x)))))))[0].m.filter(it1, has(it1.k) \u0026\u0026 (it1.k == \"v\" \u0026\u0026 has(it1.x)))[0].x : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "s:hit",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, has(it0.n) \u0026\u0026 has(it0.n))) ? spec.l.filter(it0, has(it0.n) \u0026\u0026 has(it0.n))[0].n : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:a",
+        "crd/mistyped": "error",
+        "crd/nested": "d:5",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, has(it0.on) \u0026\u0026 (it0.on != true \u0026\u0026 has(it0.n)))) ? spec.l.filter(it0, has(it0.on) \u0026\u0026 (it0.on != true \u0026\u0026 has(it0.n)))[0].n : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:c",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, has(it0.on) \u0026\u0026 (it0.on == false \u0026\u0026 has(it0.n)))) ? spec.l.filter(it0, has(it0.on) \u0026\u0026 (it0.on == false \u0026\u0026 has(it0.n)))[0].n : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:c",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, it0 != null \u0026\u0026 \"a=\" in it0)) ? spec.l.filter(it0, it0 != null \u0026\u0026 \"a=\" in it0)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, it0 != null \u0026\u0026 (\"a-b\" in it0 \u0026\u0026 has(it0.n)))) ? spec.l.filter(it0, it0 != null \u0026\u0026 (\"a-b\" in it0 \u0026\u0026 has(it0.n)))[0].n : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:c",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.l) \u0026\u0026 (spec.l != null \u0026\u0026 spec.l.exists(it0, it0 != null \u0026\u0026 (\"名前\" in it0 \u0026\u0026 (it0[\"名前\"] == \"値\" \u0026\u0026 (it0 != null \u0026\u0026 \"ζ\" in it0))))) ? spec.l.filter(it0, it0 != null \u0026\u0026 (\"名前\" in it0 \u0026\u0026 (it0[\"名前\"] == \"値\" \u0026\u0026 (it0 != null \u0026\u0026 \"ζ\" in it0))))[0][\"ζ\"] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.n) \u0026\u0026 (spec.n != null \u0026\u0026 spec.n.exists(it0, has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.x))))) ? spec.n.filter(it0, has(it0.m) \u0026\u0026 (it0.m != null \u0026\u0026 it0.m.exists(it1, has(it1.x))))[0].m.filter(it1, has(it1.x))[0].x : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.unknown) \u0026\u0026 (spec.unknown != null \u0026\u0026 size(spec.unknown) \u003e 0) ? spec.unknown[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(spec.x.y)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.addresses) \u0026\u0026 (status.addresses != null \u0026\u0026 (size(status.addresses) \u003e 0 \u0026\u0026 (status.addresses[0] != null \u0026\u0026 \"address\" in status.addresses[0]))) ? status.addresses[0].address : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:10.0.0.1",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e 0 \u0026\u0026 (status.conditions[0] != null \u0026\u0026 \"type\" in status.conditions[0]))) ? status.conditions[0].type : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:Synced",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "s:Ready",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e 3 \u0026\u0026 (status.conditions[3] != null \u0026\u0026 \"status\" in status.conditions[3]))) ? status.conditions[3].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:True",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e 4 \u0026\u0026 (status.conditions[4] != null \u0026\u0026 \"status\" in status.conditions[4]))) ? status.conditions[4].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e= 1 \u0026\u0026 (status.conditions[size(status.conditions) - 1] != null \u0026\u0026 \"status\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:True",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e= 1 \u0026\u0026 (status.conditions[size(status.conditions) - 1] != null \u0026\u0026 \"type\" in status.conditions[size(status.conditions) - 1]))) ? status.conditions[size(status.conditions) - 1].type : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:Ready",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "s:Ready",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 (size(status.conditions) \u003e= 5 \u0026\u0026 (status.conditions[size(status.conditions) - 5] != null \u0026\u0026 \"status\" in status.conditions[size(status.conditions) - 5]))) ? status.conditions[size(status.conditions) - 5].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.reason) \u0026\u0026 has(it0.reason))) ? status.conditions.filter(it0, has(it0.reason) \u0026\u0026 has(it0.reason))[0].reason : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:NoType",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.status))) ? status.conditions.filter(it0, has(it0.status))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:True",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type != \"Ready\" \u0026\u0026 has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type != \"Ready\" \u0026\u0026 has(it0.status)))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:True",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Missing\" \u0026\u0026 has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Missing\" \u0026\u0026 has(it0.status)))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Re)ady\" \u0026\u0026 has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Re)ady\" \u0026\u0026 has(it0.status)))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.message)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.message)))[0].message : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.status)))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 (it0.type == \"Ready\" \u0026\u0026 has(it0.status)))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:False",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type) \u0026\u0026 has(it0.status))) ? status.conditions.filter(it0, has(it0.type) \u0026\u0026 has(it0.status))[0].status : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:True",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.conditions) \u0026\u0026 (status.conditions != null \u0026\u0026 status.conditions.exists(it0, has(it0.type))) ? status.conditions.filter(it0, has(it0.type))[0].type : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:Synced",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "s:Ready",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.empty) \u0026\u0026 (status.empty != null \u0026\u0026 size(status.empty) \u003e 0) ? status.empty[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.items) \u0026\u0026 (status.items != null \u0026\u0026 (size(status.items) \u003e= 2 \u0026\u0026 (status.items[size(status.items) - 2] != null \u0026\u0026 \"x\" in status.items[size(status.items) - 2]))) ? status.items[size(status.items) - 2].x : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "s:second",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.missing) \u0026\u0026 (status.missing != null \u0026\u0026 (size(status.missing) \u003e 0 \u0026\u0026 (status.missing[0] != null \u0026\u0026 \"x\" in status.missing[0]))) ? status.missing[0].x : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.nil) \u0026\u0026 (status.nil != null \u0026\u0026 size(status.nil) \u003e 0) ? status.nil[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.nil) \u0026\u0026 (status.nil != null \u0026\u0026 status.nil.exists(it0, has(it0.x))) ? status.nil.filter(it0, has(it0.x))[0].x : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(status.nums) \u0026\u0026 (status.nums != null \u0026\u0026 status.nums.exists(it0, it0 \u003e= 1.5)) ? status.nums.filter(it0, it0 \u003e= 1.5)[0] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:1.5",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "has(summary.list) \u0026\u0026 (summary.list != null \u0026\u0026 size(summary.list) \u003e 1) ? summary.list[1] : null": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:b",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "health(spec)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "health(status)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:{\"level\":\"unhealthy\",\"reason\":\"negative condition active\"}",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "int": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "int('x', 1)": {
+      "compile": "ERROR: \u003cinput\u003e:1:4: found no matching overload for 'int' applied to '(string, int)'\n | int('x', 1)\n | ...^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "metadata.annotations[\"example/foo\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:bar",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "metadata.creationTimestamp": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "s:2026-11-01T10:00:00Z",
+        "pod/metadata": "s:2026-11-01T10:00:00Z"
+      }
+    },
+    "metadata.labels.app.kubernetes[\"io/name\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:nested",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "metadata.labels[\"app.kubernetes.io/name\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:flat",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "metadata.name": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:w",
+        "crd/mistyped": "s:m",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "s:t",
+        "crd/sparse": "s:s",
+        "pod": "s:web-1",
+        "pod/metadata": "s:web-1"
+      }
+    },
+    "metadata.name.indexOf('w')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "i:0",
+        "crd/mistyped": "i:-1",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "i:-1",
+        "crd/sparse": "i:-1",
+        "pod": "i:0",
+        "pod/metadata": "i:0"
+      }
+    },
+    "metadata.name.matches('^w')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "b:true",
+        "crd/mistyped": "b:false",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "b:false",
+        "crd/sparse": "b:false",
+        "pod": "b:true",
+        "pod/metadata": "b:true"
+      }
+    },
+    "metadata.name.reverse()": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:w",
+        "crd/mistyped": "s:m",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "s:t",
+        "crd/sparse": "s:s",
+        "pod": "s:1-bew",
+        "pod/metadata": "s:1-bew"
+      }
+    },
+    "metadata.name.split('-').join('+')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:w",
+        "crd/mistyped": "s:m",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "s:t",
+        "crd/sparse": "s:s",
+        "pod": "s:web+1",
+        "pod/metadata": "s:web+1"
+      }
+    },
+    "metadata.name.upperAscii()": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:W",
+        "crd/mistyped": "s:M",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "s:T",
+        "crd/sparse": "s:S",
+        "pod": "s:WEB-1",
+        "pod/metadata": "s:WEB-1"
+      }
+    },
+    "optional.none().hasValue()": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "b:false",
+        "crd/mistyped": "b:false",
+        "crd/nested": "b:false",
+        "crd/scalars": "b:false",
+        "crd/short": "b:false",
+        "crd/sparse": "b:false",
+        "pod": "b:false",
+        "pod/metadata": "b:false"
+      }
+    },
+    "optional.of(spec.x).orValue('none')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "plugins.x.y": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "self": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "self.metadata.name": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "size()": {
+      "compile": "ERROR: \u003cinput\u003e:1:5: found no matching overload for 'size' applied to '()'\n | size()\n | ....^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.": {
+      "compile": "ERROR: \u003cinput\u003e:1:6: Syntax error: no viable alternative at input '.'\n | spec.\n | .....^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.?x.orValue(spec.?y.orValue('dflt'))": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:dflt",
+        "crd/mistyped": "s:dflt",
+        "crd/nested": "s:dflt",
+        "crd/scalars": "s:dflt",
+        "crd/short": "s:dflt",
+        "crd/sparse": "s:dflt",
+        "pod": "s:dflt",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.a": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"deep\"}]}]}]}]",
+        "crd/mistyped": "json:{\"b\":\"c\"}",
+        "crd/nested": "json:[{\"b\":[{\"c\":[{\"d\":[{\"e\":\"first\"}]}]},{\"c\":[{\"d\":[{\"e\":\"second\"}]}]}]},{\"b\":[{\"c\":[{\"d\":[{\"e\":\"third\"}]}]}]}]",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "json:[{\"b\":null}]",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.ab": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:ab",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.b": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.c": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.d": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.dollar": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.e": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.enabled": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.f": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.hidden": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.issuerRef.name": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.items.all(x)": {
+      "compile": "ERROR: \u003cinput\u003e:1:15: undeclared reference to 'all' (in container '')\n | spec.items.all(x)\n | ..............^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.items.exists(i, has(i.id))": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "b:true",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "b:true",
+        "crd/sparse": "b:false",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.items.exists_one(i, has(i.id))": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "b:true",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "b:true",
+        "crd/sparse": "b:false",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.items.filter(i, has(i.name)).map(i, i.name)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:[\"second\",\"third\"]",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "json:[null]",
+        "crd/sparse": "json:[]",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.items.map(1, x)": {
+      "compile": "ERROR: \u003cinput\u003e:1:16: argument is not an identifier\n | spec.items.map(1, x)\n | ...............^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.items.size(1)": {
+      "compile": "ERROR: \u003cinput\u003e:1:16: found no matching overload for 'size' applied to 'dyn.(int)'\n | spec.items.size(1)\n | ...............^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.j": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.name": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.namespace": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.odd": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.otherSize": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.replicas": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:3",
+        "crd/mistyped": "json:{\"n\":1}",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas + spec.replicas": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:30",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.replicas / 0": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.secretName": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.size": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.text": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.unknown": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec.x +": {
+      "compile": "ERROR: \u003cinput\u003e:1:9: Syntax error: mismatched input '\u003cEOF\u003e' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}\n | spec.x +\n | ........^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.x == 1 == 2": {
+      "compile": "ERROR: \u003cinput\u003e:1:13: found no matching overload for '_==_' applied to '(bool, int)'\n | spec.x == 1 == 2\n | ............^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.x ? 1": {
+      "compile": "ERROR: \u003cinput\u003e:1:11: Syntax error: mismatched input '\u003cEOF\u003e' expecting ':'\n | spec.x ? 1\n | ..........^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec.x.undefinedMember()": {
+      "compile": "ERROR: \u003cinput\u003e:1:23: undeclared reference to 'undefinedMember' (in container '')\n | spec.x.undefinedMember()\n | ......................^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "spec[\"\"].replicas": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[\"*\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:star",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[\"replica-count\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[\"shards[0]\"].replicas": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[\"true\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:t",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[\"x)||(true\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:inj",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[(\"it's\" + '\"' + \"\")]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:quoted",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[(\"it's\" + '\"' + \"x\" + '\"' + \"\")]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "spec[?'replicas'].orValue(0)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:3",
+        "crd/mistyped": "json:{\"n\":1}",
+        "crd/nested": "i:0",
+        "crd/scalars": "i:0",
+        "crd/short": "i:0",
+        "crd/sparse": "i:0",
+        "pod": "i:0",
+        "pod/metadata": "null"
+      }
+    },
+    "status.age": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.count": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.g": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.h": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.i": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.lastSeen": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.loadBalancer.ingress": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.phase": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "s:Running",
+        "pod/metadata": "null"
+      }
+    },
+    "status.ratio": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.readyReplicas": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status.startTime": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status[\"last-seen\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:yesterday",
+        "crd/mistyped": "json:{\"a\":1}",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "status[\"名前\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:名",
+        "crd/mistyped": "d:5",
+        "crd/nested": "null",
+        "crd/scalars": "error",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "string(spec.replicas)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:3",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "strings.quote(metadata.name)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "s:\"w\"",
+        "crd/mistyped": "s:\"m\"",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "s:\"t\"",
+        "crd/sparse": "s:\"s\"",
+        "pod": "s:\"web-1\"",
+        "pod/metadata": "s:\"web-1\""
+      }
+    },
+    "summary[\"pass-count\"]": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "d:3",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "timestamp('2026-01-02T03:04:05Z')": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "t:2026-01-02T03:04:05Z",
+        "crd/mistyped": "t:2026-01-02T03:04:05Z",
+        "crd/nested": "t:2026-01-02T03:04:05Z",
+        "crd/scalars": "t:2026-01-02T03:04:05Z",
+        "crd/short": "t:2026-01-02T03:04:05Z",
+        "crd/sparse": "t:2026-01-02T03:04:05Z",
+        "pod": "t:2026-01-02T03:04:05Z",
+        "pod/metadata": "t:2026-01-02T03:04:05Z"
+      }
+    },
+    "timestamp(metadata.name)": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "type": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "null",
+        "crd/mistyped": "null",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    },
+    "type == 'Warning'": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "b:false",
+        "crd/mistyped": "b:false",
+        "crd/nested": "b:false",
+        "crd/scalars": "b:false",
+        "crd/short": "b:false",
+        "crd/sparse": "b:false",
+        "pod": "b:false",
+        "pod/metadata": "b:false"
+      }
+    },
+    "undefinedFn(spec.x)": {
+      "compile": "ERROR: \u003cinput\u003e:1:12: undeclared reference to 'undefinedFn' (in container '')\n | undefinedFn(spec.x)\n | ...........^",
+      "cells": {
+        "crd/full": "error",
+        "crd/mistyped": "error",
+        "crd/nested": "error",
+        "crd/scalars": "error",
+        "crd/short": "error",
+        "crd/sparse": "error",
+        "pod": "error",
+        "pod/metadata": "error"
+      }
+    },
+    "{'a': spec.replicas}": {
+      "compile": "ok",
+      "cells": {
+        "crd/full": "json:{\"a\":3}",
+        "crd/mistyped": "json:{\"a\":{\"n\":1}}",
+        "crd/nested": "null",
+        "crd/scalars": "null",
+        "crd/short": "null",
+        "crd/sparse": "null",
+        "pod": "null",
+        "pod/metadata": "null"
+      }
+    }
+  }
+}

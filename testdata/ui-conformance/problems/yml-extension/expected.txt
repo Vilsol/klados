@@ -1,0 +1,1 @@
+ui/tab.yml: warning: ignored: template files end in .yaml; rename it to tab.yaml

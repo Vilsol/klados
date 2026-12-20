@@ -1,0 +1,1 @@
+ui/tab.yaml:6:15: /data/stats/fn: the manifest declares no data function deploymentStats; add {"name": "deploymentStats"} to extensions.data in manifest.json

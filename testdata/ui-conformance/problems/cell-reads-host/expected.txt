@@ -1,0 +1,1 @@
+ui/col.yaml:6:15: /value/text: a listColumn value is computed for each object when it is listed (a cell), so it reads only that object and plugins.problems, not host; read the object's fields (metadata.name, status.phase) or plugins.problems

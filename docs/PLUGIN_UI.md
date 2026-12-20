@@ -379,7 +379,7 @@ A template's `data` map names the inputs that are not the object itself.
 
 | Kind | Example | Result | Live | Needs |
 |---|---|---|---|---|
-| `fn` | `{fn: clusterHealth, args: {ns: "${metadata.namespace}"}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
+| `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
 | `metric` | `{metric: {query: "ALERTS{alertname='${spec.alert}'}", type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
@@ -2004,6 +2004,94 @@ ui/kustomization-tab.yaml: 4 problems
 A template that fails to load is skipped. The rest of the plugin loads,
 and the plugin page shows the plugin as "loaded with problems".
 
+### 5.9 Helper notes
+
+Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
+[code: `internal/celenv/`].
+
+- **Versions.** Every library of 5.2 exists at cel-go v0.27.0; each `ext`
+  library is taken at its latest version there. No upgrade. The Kubernetes
+  libraries come from `k8s.io/apiserver/pkg/cel/library` v0.36.1, now a
+  direct dependency. It brings in feature gates, `component-base` metrics,
+  the Prometheus client and OpenTelemetry trace. The headless binary grows
+  from 140.6 MB to 144.7 MB.
+- **Two layers, one environment.** Planning a program costs time in
+  proportion to the functions its environment declares. The core layer is
+  the Projector's environment before this work. An expression that calls
+  only core functions, which is every built-in and printer-column
+  expression, compiles there unchanged. Anything else compiles against the
+  full environment (`Env.Parse`). Authors see one environment. The namespace
+  of a namespaced call (`math.`, `sets.`) is not a field that a cell reads.
+- **`bytes` is `byteCount`.** `bytes(string) -> bytes` is CEL's conversion,
+  and a `bytes(dyn) -> int` overload collides with it.
+- **Arguments are `dyn`** where 5.3 gives a type a template value cannot
+  promise: `fraction`'s three, `plural`'s count (any number; `1.0` is
+  singular), `conditionTone`'s condition. Optionals are read through: an
+  empty one is null.
+- **Time.** `t` and `toTime` read timestamps, RFC 3339 strings with or
+  without fractions or an offset, and ints of Unix seconds. A string with
+  an offset is the same instant in UTC. `formatDuration` uses d, h, m and s
+  and drops zero units (`3601s` is `1h`). Below a second it writes Go's form
+  (`250ms`), and a precision below 1 counts as 1.
+- **Quantities.** Kubernetes' parser caps a quantity at 2^63-1 (`8Ei`).
+  `byteCount` rounds a fraction up, as Kubernetes does. `percent` truncates
+  toward zero, like integer division, and is not clamped. `formatQuantity`
+  units are `auto`, `binary` (`1.5 GiB`), `decimal` (`1.5 GB`) and `cores`
+  (`250m`, `1.5`). `auto` picks by the quantity's suffix: binary, decimal,
+  or cores for none or `m`.
+- **Conditions.** `condition`, `conditionStatus`, `isTrue` and `readiness`
+  accept the object, its `status`, or the conditions list. `readiness`
+  takes the first match of: `spec.suspend` (Suspended); `Stalled=True`
+  (Failed); `Reconciling=True` (Reconciling); `Ready`. `Ready=True` counts
+  as Ready unless a negative-polarity condition is True or another
+  positive-polarity one is False (Crossplane's `Synced=False`); that is
+  Failed. `Ready=Unknown`, or `False` with reason `Progressing`,
+  `ProgressingWithRetry` or `Reconciling`, is Reconciling; any other
+  `False` is Failed. Without a `Ready` condition, `health()` decides:
+  healthy is Ready, unhealthy Failed, progressing Reconciling. Otherwise
+  the state is Unknown. Tones: ok, info, error, warn, neutral.
+- **`conditionTone`.** Polarity values are `positive` (the default),
+  `negative` and `progressing`. Types missing from the map take the host's
+  maps (`health`'s). An `Unknown` status is `warn`, consistent with
+  `toneOf('Unknown')`. A progressing condition that is False is `neutral`.
+  This differs from the spike's table, which gave `error` for
+  `Issuing=False` and `neutral` for Unknown.
+- **`toneOf`** also maps bools (`true` ok, `false` error), a `health()` map
+  by its level, and a map with a `tone` (`readiness()`) by that tone.
+- **Formatting.** `truncate`'s n counts the "…", and n below 1 gives "".
+  `humanize` uses k, M, G, T, P, E.
+- **Kubernetes.** `ref` gives `{gvr, namespace, name}`. `refOf` gives
+  `{apiVersion | group, kind, name, namespace?, text}`; it also accepts
+  `apiGroup`, the reference's own `namespace` wins over the argument, and
+  it adds no defaults. The host resolves the GVR and the scope, so
+  cert-manager's issuer refs, which omit the group, come out without one.
+  `selectorString` and `matchesSelector` also take a selector string. A
+  null selector matches nothing and `{}` matches everything, as in
+  Kubernetes. `parseImage` defaults the registry to `docker.io` (the
+  repository is kept as written, with no `library/`). The tag is `latest`
+  when there is neither a tag nor a digest.
+- **Data.** `fromYaml` reads YAML 1.1 scalars, as kubectl reads manifests
+  (`y` is true). It reads the first document only, and "" gives null.
+  `fromJson` keeps integers as ints. `toJson` and `toYaml` sort keys,
+  write timestamps as RFC 3339 strings and do not escape HTML. `dig`
+  paths look like `a.b[0]['c.d']`; a malformed path is an error.
+- **List macros** expand to `list.map(...)` plus one folding call, so
+  their cost is the comprehension's. Keys are strings: strings as they
+  are, numbers and bools as written, null as "". Any other key is an
+  error. `sumBy` adds ints, uints and doubles only.
+- **Errors.** No helper panics. A helper that cannot do its work returns a
+  CEL error that names it, and the element goes to its error state (5.7).
+  Absent input is not an error: it gives an empty optional, "", false or
+  Unknown.
+- **Costs.** Every helper declares a base cost plus a cost per unit of
+  input size, for both the checker's estimate and the run-time tracker
+  (`helpers.go`). The Projector's expressions keep cel-go's costs.
+- **`controllerRef` and `health`** now also accept map literals.
+- **`self` in cells.** The Projector binds free identifiers to an object's
+  top-level fields only, so a cell that reads `self` (`readiness(self)`)
+  gets null there today. Binding `self` in the Projector is part of cells
+  mode (T11, T12).
+
 ---
 
 ## 6. Data functions, commands and operations
@@ -2411,6 +2499,88 @@ as follows:
 **The JS SDK.** `sdk/js` keeps the component types until step 3, marked
 deprecated.
 
+### 9.5 Schema notes
+
+`schemas/ui.v1.json` (templates), `schemas/ui-model.v1.json` (the resolved
+model) and the manifest additions implement sections 3 to 9 (tasks T1 and
+T2). Where this document was silent, ambiguous or self-contradictory, the
+schema decided as follows. These notes are part of the contract.
+
+1. **Wave 2 is absent.** `picture`, `graph`, tree `source` (row 28 of
+   section 12 marks `ownership` as 1.1 too) and view `sums` are not in the
+   schema, so a file that uses them fails until a host adds them. `schema`
+   accepts any `ui/1.N`; the loader refuses a file that uses an element the
+   host lacks (9.2). Elements carry `x-since`; a field inherits its
+   element's unless it carries its own.
+2. **Markers.** A string holding one CEL expression carries `x-cel: <type>`;
+   prose carries `x-text: true`; a field that takes bare words or CEL lists
+   its words in `x-words`; PromQL templates carry `x-promql`; the bare-string
+   value carries `x-shorthand: text`; `markdown` carries `x-cel-if: expr`.
+   The loader finds every expression by these markers.
+3. **A CEL field takes a string.** A YAML literal (`when: true`, `max: 3` on a
+   CEL field) is an error: quote it. Fields documented as "`bool` or
+   `CEL<bool>`" (`required`, `copy`) take both.
+4. **Bare words or CEL** (4.1) apply to `tone`, `intent` and the display
+   `format` of `time` and `number`. Every other enumerated field takes its
+   words only, so a typo fails at load instead of compiling as a free
+   identifier. Icon fields take icon names only (4.3.14): a curated set of
+   124 lucide names, listed in the schema.
+5. **Required fields inside `{…}` types** are those an element cannot be
+   drawn or run without (callout `title`, emptyState `title`, meter `value`
+   and `max`, a tab's `id`, `label` and `blocks`, a lookup's `gvr` and
+   `name`, …); the rest are optional.
+6. **Type keys that are also fields.** On a block with `conditions`,
+   `columns` is the conditions' column list, not a `columns` block. On a
+   value with `link`, `text` is the link text; with `bool`, `labels` is the
+   two words. On `repeat`, `key` keys each item. Alternative type keys:
+   `source` for `code`; `since` and `until` for `duration`; `value` with
+   `max`, and `timeRange`, for `progress`.
+7. **`conditions: null`** (an empty YAML value) takes the default list.
+   A table's `let` is evaluated once per row (5.4).
+8. **Arguments are CEL everywhere:** data source `args`, action `args` and
+   `params`, include `params` (the `fn` example in 3.4 is written that way
+   now). `lookupAll` takes `namespace`, `ownerUid` and `labelSelector`, and
+   `max` defaults to 500. `metric` is `{query, type, range}` or
+   `{usage}`; a query needs `permissions.metrics`.
+9. **Actions.** `saveSettings: true` is a thirteenth kind (4.8.1 names it,
+   4.10.2 does not), allowed only as the submit of the `settings` slot's
+   form; it changes no cluster. `command` takes `undo: {command, args}`
+   (4.10.3). `mutates` is fixed to `true` on `patch`, `apply` and `delete`
+   and to `false` on the other kinds except `command`, where it is required.
+   `label` is required on every action, `onClick` included. `download`
+   takes `content` (CEL) or `data` (a data source's name).
+10. **Slots and dialogs.** A dialog's `form` holds `inputs` and `layout`
+    only; the dialog's `submit` runs it. `createForm` takes `blocks` with a
+    form, or `steps` with `submit` at the template's root; `settings` takes
+    `blocks` with a form. `sidebarEntry`'s `badge` sits in `entry`.
+    `command` with `target: picker` needs `gvr`.
+11. **Fragments** (3.9) have their own definition, `$defs/Fragment`:
+    `schema`, `params` (each with `type`, `required`, `default`,
+    `description`) and `blocks`. Pages and dialogs declare no params;
+    `params.<name>` is `dyn` there.
+12. **Loader checks, not schema checks:** which values, blocks and actions a
+    slot or an `on*` field allows; limits with units (`tick` ≥ 5 s, metric
+    `refresh` ≥ 10 s, data function `timeout` ≤ 2 s and `refresh` ≥ 10 s);
+    names that refer to data, views, dialogs, commands and fragments; verbs
+    (5.8 passes 3 to 5).
+13. **The model.** Values may omit `k`; blocks, actions and inputs carry it.
+    `state` adds `empty` to the four of 3.8, so renderers never infer it.
+    `readOnly` (`{cluster, reason}`) is set on the panel, and on forms,
+    `yaml` and `terminal` blocks that it disables; an action carries
+    `readOnly: true` with its `disabledReason`. `group` stays a node that
+    draws no wrapper. A tab of `tabs` may come without `blocks` until it is
+    evaluated. A dialog is a panel of its own (`template` is
+    `<id>#<dialog>`). `download` content comes from `RunAction`, not the
+    model.
+14. **The manifest** gains `extensions.ui` (at least one path),
+    `extensions.data` (`{name, timeout: 250ms, dependsOn: none | object,
+    refresh}`), the verb `patch` and `permissions.metrics`. Until the loader
+    (T5, T6) ships, the host accepts them and acts on none of them.
+15. **Generated types** live where 10.2 says: Go in
+    `internal/plugin/ui/types` and `internal/plugin/ui/model`, TypeScript in
+    `frontend/src/lib/plugins/ui/template.d.ts` and `model.d.ts`, all from
+    `mise run generate:plugin-types`.
+
 ---
 
 ## 10. Authoring
@@ -2501,6 +2671,93 @@ ui/testdata/kustomization-status/
   (14.5), so the gallery cannot drift from what renders.
 - **Recipes.** Each UI in section 12 becomes a recipe with its full
   template. The ten spike UIs already exist as files.
+
+### 10.8 Loader notes
+
+Decisions tasks T5 and T6 took where sections 3 to 10 were open, ambiguous
+or in conflict [code: `internal/plugin/ui/`]. The corpus of broken
+templates, one mistake each with the exact message, is
+`testdata/ui-conformance/problems/`.
+
+- **`let` is a CEL keyword.** CEL reserves `let`, so `let.p` does not parse.
+  The loader rewrites a `let` that starts a name (not a field, not in a
+  string) to the variable `__let__` (`ui.LetVariable`) before parsing and
+  maps positions back; the evaluator binds that variable. Moving the
+  rewrite into `celenv.Env.Parse` would share it with every caller.
+- **Files.** A listed directory contributes the `*.yaml` directly in it,
+  not its subdirectories (fixtures live in `ui/testdata/`). `*.yml` is
+  ignored with a warning. Fragments are `fragments/*.yaml` beside the
+  template (beside a listed file), and include fragments of the same
+  directory. Every file is read through `os.Root` on the plugin directory:
+  a link that leaves it is refused, one inside it is followed.
+- **YAML.** Plain scalars are YAML 1.1, as kubectl reads them. Anchors,
+  aliases and merge keys are refused (fragments are the reuse mechanism,
+  and no alias bomb can expand); so are duplicate keys, more than one
+  document, nesting past 64 levels and bytes that are not UTF-8.
+- **Scopes.** A template's `when` and `label` read the object, `host` and
+  `params`; data sources and a view's `namespaces`, `labelSelector`,
+  `ownerUid` and `names` the same. A `let` entry reads the entries written
+  before it. A view table's columns, `rowKey`, `filter` and `facets` are
+  cells: `self` and `row` are the row object, bare names its fields, plus
+  `plugins.<own>`; nothing else, so `let` on a view table is an error. Its
+  row actions are panel expressions with `row` bound to the object.
+  `total` is also bound in `bulkActions` (the rows a run acts on; the
+  example in 4.6.1). `input` is bound in a form, a dialog, `createForm`
+  steps and their submit, and in every block of a panel that holds a live
+  form; `input.<id>` must name one of its inputs. `contextMenu` and
+  `objectAction` are per-object; a `command` with `target: picker` reads
+  the picked object. A listColumn declares no `data`, `views` or `let`.
+- **`host.now`** needs `tick` only where an expression is evaluated on
+  update. Action effects (`patch`, `apply`, `args`, `params`, `copy`,
+  `open`, `target`, `onSuccess` …) and an input's `default` are evaluated
+  when the action runs or the form opens.
+- **Fragments** expand per include site, in that site's scope, so a scope
+  mistake is reported for each use; their expressions are kept under
+  `<site>/@<fragment>`. Arguments are checked against the declared
+  parameters: unknown, missing required ones, and types where the
+  argument's type is known. An unused fragment is a warning; a broken one
+  refuses every template that includes it.
+- **Permissions (decision 5).** The template's own kind needs no verb.
+  Views, `lookupAll` and `resourcePicker` need `list` and `watch`; a
+  lookup and a YAML or code view of another object `get`; a `secret` value
+  `get` on `core.v1.secrets`; another object's events `list` and `watch`
+  on `core.v1.events`; editable YAML `update`. A `patch` or `delete` needs
+  its verb on the target's kind: the object, a view row, or a `target`
+  whose kind is constant (`ref('<gvr>', …)`, a map with a constant `gvr`).
+  `apply` needs constant `apiVersion` and `kind`; the resource is
+  Kubernetes' guess from the kind. `gvr: "*"` templates declare no views
+  or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
+  `command` actions and `fn` sources need a Wasm module; a command's id is
+  the module's business and is not checked.
+- **PromQL.** `${}` may stand in a single- or double-quoted string inside
+  `{…}` (3.4 uses single quotes, 4.7.3 says double); the host must escape
+  both quote characters there (T25).
+- **Places and slots.** A value's, card's, list item's or stat's `onClick`
+  takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
+  `onRowClick` and a status bar's or header widget's `onClick` take
+  anything that changes nothing; `onSuccess.navigate` takes `open`,
+  `navigate` or `external`; a form's or dialog's submit `patch`, `apply`,
+  `command` or `saveSettings`. The "Allowed" column of 4.11 is checked for
+  a template's top-level blocks and its `value`.
+- **Versions.** A file that declares a newer `ui/1.N` than the host has
+  its unknown blocks replaced by their `fallback`; what remains unknown is
+  one problem, as 9.2 words it. A major other than 1 is refused. No element
+  is newer than 1.0 yet, so `x-since` is not compared with the declared
+  version.
+- **Limits.** The 1,000 expressions of a template count every `${}` part,
+  after fragments. A plugin compiles at most 10,000 distinct expressions
+  (identical ones compile once), so many small templates cannot make a
+  reload slow. A template's cost limit follows its place (cells 1,000;
+  lists 100,000; paged rows 1,000,000; the rest 10,000); the static
+  estimate assumes 100 items and 1,024 characters and only warns. An image
+  is at most 512 KiB; sanitising SVG is T46's.
+- **Outcome.** A template with an error is refused; warnings (a word that
+  is no word of its field but reads as a field name; a high static cost)
+  do not refuse it. The plugin stays active with its other templates and
+  extensions; the plugin settings page lists every problem, and the log
+  has them once per load (ERROR, or WARN for warnings only). Guards are
+  not folded at load: every expression lists the `when`s around it for
+  the evaluator (3.10, T7).
 
 ---
 
@@ -3141,6 +3398,60 @@ and facets on template columns, which section 4.6.1 promises.
 runner and the result JSON. Run it with
 `spikes/pluginui/tracer/run.sh <pods> <tag> [-coldpods|-proto|-passes=false]`.
 
+#### 14.2.2 T9 as built (2026-12-20)
+
+Code: `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go`;
+`EnqueueFirst` in `wasm_runtime.go`; `engine.Config.WrapObjects` and the
+server's wiring. Reference: `PLUGIN_ARCHITECTURE.md`, "Retained output" and
+"Reading one object's output".
+
+- **No blank, and the second update comes at once.** The engine never
+  blanked a changed object's plugin value: it kept the previous output per
+  UID, and the spike's "blank" was that stale value, shown as current for
+  the 50 ms flush. A change still gives a consumer two updates, the object
+  (previous output) and then the new output, but the output is now
+  announced at once when it is the first after a quiet period or the object
+  is focused (only batches wait the 50 ms), so both usually reach a client
+  in one Session tick. Object change to new output in a list: 51 ms before,
+  0.2 to 0.5 ms after (`TestChangedObjectKeepsItsOutputUntilTheNewOne`).
+  The direct read sees `stale` (previous value), then `fresh`: two
+  notifications, never `pending` between them.
+- **What list cells show.** As before, except: an output kept while no
+  Store followed its object, whose object has changed since, is `PENDING`
+  in a list, not the old value (it may be arbitrarily old and a list cell
+  has no marker); unchanged objects show their kept output at once in a
+  Store loaded again (its grace period over) or recomputed (a new column),
+  where they were `PENDING` until every object of the kind had been
+  enriched again. Panels get the outdated output as `stale`.
+- **Retained output**, bounds and invalidation: `PLUGIN_ARCHITECTURE.md`.
+  Defaults: 128 MiB of values per plugin, 384 MiB in all; 100,000 retained
+  entries per plugin, 250,000 in all; about 600 bytes per entry of a
+  typical output (measured: 603 to 4,667 bytes for four output shapes,
+  charged 1.01 to 1.14 times that). Output is now keyed by context id too:
+  two contexts on one cluster used to share it.
+- **For T11.** `Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})`
+  gives `plugins.<key>` and its state without a column requirement
+  (`TestOutputReadAddsNoColumnRequirement`: no `Project` or `Require`
+  call); `WatchOutput(ref, fn)` notifies and focuses; `Focus(ObjectID)`
+  puts an object ahead of every plugin's queue while held. A panel marks a
+  `stale` value once `StaleSince` is 2 s old (3.10).
+
+Measured with the T0 method (synthetic cluster over loopback HTTP, the real
+engine, node-annotator in Wasm), `taskset -c 6-11`, `GOMAXPROCS=6`, three
+processes of three reopens each, min / median / max; the harness is
+`internal/plugin/measure_test.go` (`KLADOS_T9_NODES`, `KLADOS_T9_PODS`):
+
+| Measurement | Before | After |
+|---|---|---|
+| Node tab reopened, 1,000 nodes: time to the plugin value as a `cel:` cell | 258 / 563 / 609 ms; 1,000 plugin calls | 5.8 / 7.4 / 16.7 ms; 0 calls |
+| Same, 5,000 nodes | 158 / 2,324 / 4,382 ms; 1,736 to 5,000 calls | 21 / 37 / 72 ms; 0 calls |
+| Same, through `Output` (T11's way, no `cel:` cell) | not available | 0.7 to 0.9 ms (1,000), 3.0 to 5.6 ms (5,000), from opening the Store and watch |
+| Node tab cold: first plugin value | 53 to 58 ms | 6.4 to 7.1 ms |
+| 100,000 pods, the test guest's echo enricher (4 short strings): heap of the outputs (after enriching every pod, minus before) | 85.4 MiB, 895 B per pod (all 3 runs) | 94.4 MiB, 990 B per pod (all 3); the cache charges 54.4 MB of values |
+| Same, update path under a rollout (about 1,150 changes/s for 10 s, every pod change enriched): CPU | 14.09 / 14.33 / 14.33 s | 13.75 / 14.06 / 14.10 s |
+The remaining `cel:` cell time after is the pass its `Require` costs over
+the kind; T11 reads the output directly instead.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
@@ -3156,7 +3467,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T6 | Loader passes 4 and 5; problems on the plugin page; one-pass reporting | `internal/plugin/ui/`, `internal/plugin/loader.go`, `registry.go`, `frontend/src/routes/settings/` | T5 |
 | T7 | Evaluator core: values, blocks, `let`, guard folding (from `spikes/pluginui/tmpl/eval.go`) | `internal/plugin/ui/eval.go` | T2, T5 |
 | T8 | Evaluator limits and budgets; data sources `lookup`, `lookupAll`, `const` | `internal/plugin/ui/` | T7 |
-| T9 | Keep the last plugin output per UID; stale marking | `internal/plugin/enrichment.go` | none |
+| T9 | Keep the last plugin output per UID; stale marking. **Done** (14.2.2): retained after release, bounded; focus; direct read | `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go` | none |
 | T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
 | T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
 | T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |

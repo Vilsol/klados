@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -166,4 +167,39 @@ func TestLoaderPartialFailure(t *testing.T) {
 	testza.AssertLen(t, errs, 1)
 	testza.AssertLen(t, plugins, 1)
 	testza.AssertEqual(t, "test-plugin", plugins[0].Manifest.Name)
+}
+
+// A manifest that uses the plugin UI keys loads and registers like any
+// other: nothing reads extensions.ui or extensions.data yet, so the
+// templates stay inactive and contribute no slot.
+func TestLoaderAcceptsPluginUIManifest(t *testing.T) {
+	loader, dir := makeLoader(t)
+	m := validManifest()
+	m["permissions"] = map[string]any{
+		"metrics": true,
+		"resources": []any{map[string]any{
+			"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations",
+			"verbs": []any{"list", "watch", "get", "patch"},
+		}},
+	}
+	m["extensions"] = map[string]any{
+		"ui":   []any{"ui/"},
+		"data": []any{map[string]any{"name": "clusterHealth", "timeout": "250ms", "dependsOn": "none", "refresh": "30s"}},
+	}
+	pluginDir := writeManifest(t, dir, "flux-ui", m)
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(pluginDir, "ui"), 0o755))
+	tab := "schema: ui/1.0\nslot: detailTab\nid: status\ngvr: kustomize.toolkit.fluxcd.io.v1.kustomizations\nblocks: [{events: {}}]\n"
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(pluginDir, "ui", "tab.yaml"), []byte(tab), 0o644))
+
+	p, err := loader.LoadPlugin(pluginDir)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"ui/"}, p.Manifest.Extensions.Ui)
+	testza.AssertLen(t, p.Manifest.Extensions.Data, 1)
+	testza.AssertTrue(t, *p.Manifest.Permissions.Metrics)
+
+	reg := NewRegistry(context.Background())
+	testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
+	testza.AssertEqual(t, StatusActive, p.Status)
+	testza.AssertLen(t, reg.GetDetailTabs(), 0)
+	testza.AssertLen(t, reg.GetSidebarEntries(), 0)
 }

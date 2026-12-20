@@ -1,0 +1,10 @@
+# NodeContextItem.svelte: a context menu item that copies the node name.
+schema: ui/1.0
+slot: contextMenu
+id: node-copy-name
+label: Copy Node Name
+gvr: core.v1.nodes
+action:
+  label: Copy node name
+  icon: copy
+  copy: metadata.name

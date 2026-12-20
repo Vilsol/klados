@@ -55,6 +55,29 @@ func BenchmarkProjectPod(b *testing.B) {
 	}
 }
 
+// BenchmarkCompileBuiltins compiles every cell of every built-in kind: its
+// columns, inputs and sort cells, overview fields and actions.
+func BenchmarkCompileBuiltins(b *testing.B) {
+	reg, _ := builtins(b)
+	descs := resource.BuiltinDescriptors()
+	exprs := 0
+	for _, d := range descs {
+		exprs += len(descriptorExprs(d))
+	}
+	b.ReportMetric(float64(exprs), "exprs")
+	for b.Loop() {
+		p := projection.New(context.Background(), projection.Options{Descriptor: descriptorsOf(reg)})
+		for _, d := range descs {
+			release, err := p.Require(d.GVR(), onDemandIDs(d))
+			if err != nil {
+				b.Fatal(err)
+			}
+			p.Columns(d.GVR())
+			release()
+		}
+	}
+}
+
 // BenchmarkProjectPodMetadata is BenchmarkProjectPod/enrichers+cells for the
 // pod's metadata object under a first sweep (section 22.6).
 func BenchmarkProjectPodMetadata(b *testing.B) {
