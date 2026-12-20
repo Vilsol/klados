@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	"golang.org/x/text/language"
@@ -438,7 +437,7 @@ func (ev *ev) lets(n *pnode, s *bind) *bind {
 			c.letSt[k] = v
 		}
 	}
-	for _, name := range ev.letOrder(n) {
+	for _, name := range n.lets {
 		r := ev.evalVal(n.f[name].expr, &c, true)
 		if !r.ok() {
 			if c.letSt == nil {
@@ -453,28 +452,6 @@ func (ev *ev) lets(n *pnode, s *bind) *bind {
 		c.lets[name] = r.v
 	}
 	return &c
-}
-
-// letOrder is the order the author wrote a let map in, which the raw map
-// lost: by the position of each expression.
-func (ev *ev) letOrder(n *pnode) []string {
-	names := make([]string, 0, len(n.f))
-	for k, f := range n.f {
-		if f.expr != nil {
-			names = append(names, k)
-		}
-	}
-	sort.Slice(names, func(i, j int) bool {
-		a, b := n.f[names[i]].expr, n.f[names[j]].expr
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		if a.Col != b.Col {
-			return a.Col < b.Col
-		}
-		return names[i] < names[j]
-	})
-	return names
 }
 
 // out accounts a model string against the model's limits and truncates it

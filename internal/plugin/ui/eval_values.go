@@ -18,8 +18,19 @@ type valueCtx struct {
 	fields bool
 	// sort: a rows table cell, which carries a typed sort key.
 	sort bool
-	// key places the value in the model, for the key of its onClick.
-	key string
+	// key places the value in the model, for the key of its onClick; in a
+	// table row it is the table's key, with the row's key and the column.
+	key   string
+	row   string
+	col   int
+	inRow bool
+}
+
+func (vc valueCtx) actionKey() string {
+	if vc.inRow {
+		return fmt.Sprintf("%s[%s].%d", vc.key, vc.row, vc.col)
+	}
+	return vc.key
 }
 
 // valueKeys is the order in which a value's type key is found (a link's
@@ -166,7 +177,7 @@ func (ev *ev) finish(v *Value, e *el, n *pnode, s *bind, vc valueCtx, t string) 
 			}
 		}
 		if f := n.get("onClick"); f != nil && f.node != nil {
-			v.OnClick = ev.action(f.node, s, vc.key, actionCtx{})
+			v.OnClick = ev.action(f.node, s, vc.actionKey(), actionCtx{})
 		}
 	}
 	if e.failed() {

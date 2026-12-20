@@ -657,7 +657,15 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   CEL, as the Projector reads one. cel-go builds a cost tracker for every
   evaluation and applies each cost option to a fresh map, so `celenv`
   charges its helpers through one shared estimator instead of one option
-  per overload.
+  per overload. Measured (`BenchmarkEvaluateConformance`, `taskset -c 6-11`,
+  `GOMAXPROCS=6`, load average 10 to 13 from other work, median of 5): the
+  cert-manager tab 66 µs and 612 allocations, the Flux tab 50 µs, the node
+  tab 16 µs, a status bar value 2 µs, the object already decoded; JSON
+  for the PanelState adds 20 to 25%. A 200-row expression table of four
+  columns with a per-row let takes 1.6 ms (8 µs a row for five CEL
+  evaluations), more than the spike's 1.27 ms, which had no sort keys,
+  tones or cost tracking. CEL evaluation and its allocations (GC is about a
+  third) dominate.
 - **Schema.** A block in state pending, error or unavailable carries only
   `t`, `k`, `state` and `error`: its content fields are required only
   otherwise (`$defs/Unresolved`).

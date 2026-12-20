@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -44,6 +45,9 @@ func pathOf(e *Expr) []string {
 type pnode struct {
 	ptr string
 	f   map[string]*field
+	// lets is the order of the node's expression fields as written: a let
+	// map's names, each reading those before it.
+	lets []string
 	// frag holds the blocks of a fragment an include block expands to, and
 	// fragParams the defaults of its parameters.
 	frag       []*pnode
@@ -104,7 +108,30 @@ func (p *plan) compile(t *Template, m map[string]any, ptr string, depth int, inc
 	if name, ok := m["include"].(string); ok {
 		p.expand(t, n, name, depth, includes)
 	}
+	n.lets = letOrder(n)
 	return n
+}
+
+// letOrder orders a node's expression fields by their place in the file,
+// which the raw map lost.
+func letOrder(n *pnode) []string {
+	names := make([]string, 0, len(n.f))
+	for k, f := range n.f {
+		if f.expr != nil {
+			names = append(names, k)
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		a, b := n.f[names[i]].expr, n.f[names[j]].expr
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Col != b.Col {
+			return a.Col < b.Col
+		}
+		return names[i] < names[j]
+	})
+	return names
 }
 
 // expand prepares the fragment an include block names: its blocks and its

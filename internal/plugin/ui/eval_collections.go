@@ -187,7 +187,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		}
 		row := TableRow{K: ev.out(key), Cells: make([]*Value, 0, len(cols))}
 		for ci, c := range cols {
-			v := ev.value(c.get("value"), rs, valueCtx{sort: true, key: fmt.Sprintf("%s[%s].%d", k, key, ci)})
+			v := ev.value(c.get("value"), rs, valueCtx{sort: true, key: k, row: key, col: ci, inRow: true})
 			if v == nil {
 				v = &Value{T: valueTypeOf(c.get("value")), State: stateEmpty, Empty: "—"}
 			}
