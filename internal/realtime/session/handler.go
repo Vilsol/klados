@@ -56,6 +56,8 @@ type Limits struct {
 	MaxObjectStreams    int
 	// Advertised in Welcome; the ObjectStreams backend enforces it.
 	MaxObjectStreamObjects int
+	MaxPanels              int
+	MaxPanelsPerPlugin     int
 }
 
 func DefaultConfig() Config {
@@ -78,6 +80,12 @@ func DefaultConfig() Config {
 			MaxResolveKeys:         100_000,
 			MaxObjectStreams:       16,
 			MaxObjectStreamObjects: 2000,
+			// A detail page shows a plugin's tab, overview fields and object
+			// actions; the shell adds every plugin's status bar and header
+			// widgets (docs/PLUGIN_UI.md 4.11 allows 16 per-object slots per
+			// kind and plugin).
+			MaxPanels:          128,
+			MaxPanelsPerPlugin: 32,
 		},
 	}
 }
@@ -206,6 +214,7 @@ type session struct {
 	unknownLogged bool
 	watches       map[uint32]*watchSub
 	streams       map[uint32]*streamSub
+	panels        map[uint32]*panelSub
 	topics        *topicQueue
 	requests      map[uint32]*request
 	control       []*kladosv1.ServerMessage
@@ -230,6 +239,7 @@ func newSession(ctx context.Context, h *Handler, stream kladosv1connect.Realtime
 		views:    map[uint32]*viewSub{},
 		watches:  map[uint32]*watchSub{},
 		streams:  map[uint32]*streamSub{},
+		panels:   map[uint32]*panelSub{},
 		topics:   newTopicQueue(h.cfg.Limits.MaxTopicQueueBytes, notes.poke),
 		requests: map[uint32]*request{},
 	}
@@ -303,6 +313,10 @@ func (s *session) run(in <-chan *kladosv1.ClientMessage, recvErr <-chan error) e
 			}
 		case <-s.notes.wake:
 			s.pending = true
+		case <-s.notes.urgent:
+			// A panel's first state: no tick (panelSub.fresh).
+			s.pending = true
+			immediate = true
 		case <-s.flushAt.C:
 			immediate = true
 		}
@@ -373,6 +387,8 @@ func (s *session) sendWelcome() error {
 			MaxResolveKeys:         uint32(l.MaxResolveKeys),
 			MaxObjectStreams:       uint32(l.MaxObjectStreams),
 			MaxObjectStreamObjects: uint32(l.MaxObjectStreamObjects),
+			MaxPanels:              uint32(l.MaxPanels),
+			MaxPanelsPerPlugin:     uint32(l.MaxPanelsPerPlugin),
 		},
 		Features: s.features(),
 	}}})
@@ -386,6 +402,10 @@ func (s *session) features() []string {
 	out := []string{FeatureLoadDetails}
 	if s.h.backend.ObjectStreams != nil {
 		out = append(out, "object_stream")
+	}
+	if s.h.backend.Panels != nil {
+		out = append(out, FeaturePanels)
+		out = append(out, s.h.backend.Panels.Versions()...)
 	}
 	if s.h.dbg {
 		out = append(out, FeatureDebugLog)
@@ -440,6 +460,10 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.watchObjects(m.WatchObjects)
 	case *kladosv1.ClientMessage_UnwatchObjects:
 		s.unwatchObjects(m.UnwatchObjects.GetStreamId())
+	case *kladosv1.ClientMessage_OpenPanel:
+		s.openPanel(m.OpenPanel)
+	case *kladosv1.ClientMessage_ClosePanel:
+		s.closePanel(m.ClosePanel.GetPanelId())
 	default:
 		if !s.unknownLogged {
 			s.unknownLogged = true
@@ -507,6 +531,7 @@ func (s *session) flush() error {
 	s.lastFlush = time.Now()
 	s.collectNotes()
 	s.queueStatuses()
+	s.queuePanelEnds()
 	for _, id := range s.topics.overflows() {
 		if s.d != nil {
 			slox.Debug(s.h.ctx, "rt.session.topic.overflow", "session", s.id, "sub", id)
@@ -543,7 +568,7 @@ func (s *session) flushData() error {
 	}
 	// The class that goes first rotates, so a busy view cannot starve object
 	// watches, topics, requests or streams of the credit an Ack frees.
-	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests, s.flushStreams}
+	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests, s.flushStreams, s.flushPanels}
 	s.classTurn = (s.classTurn + 1) % len(classes)
 	for i := range classes {
 		blocked, err := classes[(s.classTurn+i)%len(classes)]()
@@ -579,6 +604,9 @@ func (s *session) closeAll() {
 	}
 	for id := range s.streams {
 		s.unwatchObjects(id)
+	}
+	for id := range s.panels {
+		s.closePanel(id)
 	}
 	s.topics.closeAll()
 }
