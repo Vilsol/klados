@@ -56,10 +56,13 @@ type Options struct {
 	ExpressionLength int
 	// ParserRecursion is the deepest nesting the parser accepts.
 	ParserRecursion int
+	// Let makes Parse read the template name let (section 5.4), which CEL
+	// reserves, as the variable LetVariable.
+	Let bool
 }
 
 // TemplateOptions are the limits of plugin UI templates.
-var TemplateOptions = Options{ExpressionLength: TemplateExpressionLength, ParserRecursion: TemplateParserRecursion}
+var TemplateOptions = Options{ExpressionLength: TemplateExpressionLength, ParserRecursion: TemplateParserRecursion, Let: true}
 
 // Env is the shared environment. Immutable; safe for concurrent use.
 type Env struct {
@@ -70,6 +73,7 @@ type Env struct {
 	// fullOnly holds the functions only the full environment declares, or
 	// declares with more overloads.
 	fullOnly map[string]bool
+	let      bool
 }
 
 // Default is the environment of the Projector, with cel-go's parser limits.
@@ -119,7 +123,7 @@ func New(opts Options) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("full environment: %w", err)
 	}
-	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}}
+	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, let: opts.Let}
 	coreFns := core.Functions()
 	for name, fn := range full.Functions() {
 		if c, ok := coreFns[name]; ok && slices.Equal(overloadIDs(c.OverloadDecls()), overloadIDs(fn.OverloadDecls())) {
@@ -161,29 +165,50 @@ type Parsed struct {
 	Env *cel.Env
 	// Free lists, sorted, the identifiers no macro or comprehension binds and
 	// that are not the namespace of a namespaced call (strings.quote(...),
-	// math.greatest(...)): the names the expression reads.
+	// math.greatest(...)): the names the expression reads. With Options.Let,
+	// let is LetVariable here.
 	Free []string
+	// Text is what was parsed: the expression, with let rewritten under
+	// Options.Let. Positions in the AST and in checker messages are in Text.
+	Text   string
+	shifts []int
 }
+
+// SourceOffset maps a byte offset in Text to the expression as written.
+func (p *Parsed) SourceOffset(off int) int { return unshiftLet(off, p.shifts) }
 
 // Parse parses expr. An expression that calls a function the core lacks, or
 // declares with fewer overloads, is parsed again by the full environment,
 // whose macros may expand it differently. A syntax error is the core's
 // message, as before the full environment existed.
+//
+// Under Options.Let the name let that starts a chain (let.p, let['p']) is read
+// as the variable LetVariable, and a syntax error is a *SyntaxError.
 func (e *Env) Parse(expr string) (*Parsed, error) {
-	parsed, iss := e.core.Parse(expr)
+	text, shifts := expr, []int(nil)
+	if e.let {
+		text, shifts = rewriteLet(expr)
+	}
+	fail := func(err error) error {
+		if e.let {
+			return &SyntaxError{Err: err, Text: text, shifts: shifts}
+		}
+		return err
+	}
+	parsed, iss := e.core.Parse(text)
 	if iss != nil && iss.Err() != nil {
-		return nil, iss.Err()
+		return nil, fail(iss.Err())
 	}
 	free, core := e.analyse(parsed)
 	if core {
-		return &Parsed{Ast: parsed, Env: e.core, Free: free}, nil
+		return &Parsed{Ast: parsed, Env: e.core, Free: free, Text: text, shifts: shifts}, nil
 	}
-	parsed, iss = e.full.Parse(expr)
+	parsed, iss = e.full.Parse(text)
 	if iss != nil && iss.Err() != nil {
-		return nil, iss.Err()
+		return nil, fail(iss.Err())
 	}
 	free, _ = e.analyse(parsed)
-	return &Parsed{Ast: parsed, Env: e.full, Free: free}, nil
+	return &Parsed{Ast: parsed, Env: e.full, Free: free, Text: text, shifts: shifts}, nil
 }
 
 // analyse walks parsed once for its free identifiers and for whether every

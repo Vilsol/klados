@@ -2680,10 +2680,12 @@ templates, one mistake each with the exact message, is
 `testdata/ui-conformance/problems/`.
 
 - **`let` is a CEL keyword.** CEL reserves `let`, so `let.p` does not parse.
-  The loader rewrites a `let` that starts a name (not a field, not in a
-  string) to the variable `__let__` (`ui.LetVariable`) before parsing and
-  maps positions back; the evaluator binds that variable. Moving the
-  rewrite into `celenv.Env.Parse` would share it with every caller.
+  `celenv.Env.Parse`, under the template options (`Options.Let`), reads a
+  `let` that starts a name (not a field, not in a string) as the variable
+  `__let__` (`celenv.LetVariable`) and maps positions back
+  (`Parsed.SourceOffset`, `SyntaxError`), so every caller of the template
+  environment shares it; messages speak of `let`. The evaluator binds that
+  variable. The Projector's environment keeps CEL's grammar.
 - **Files.** A listed directory contributes the `*.yaml` directly in it,
   not its subdirectories (fixtures live in `ui/testdata/`). `*.yml` is
   ignored with a warning. Fragments are `fragments/*.yaml` beside the
