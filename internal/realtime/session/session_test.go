@@ -612,62 +612,57 @@ func TestServerShutdownEndsSessions(t *testing.T) {
 }
 
 // Reproduces review finding S3: with views churning and a client that acks
-// at frame rate, topic events must still get their turn.
+// at frame rate, topic events must still get their turn. The first class to
+// get the credit an Ack frees rotates over six classes (views, watches,
+// topics, requests, streams, panels), so with a credit of one message a
+// pending topic event goes out before views send six more window states,
+// however slowly the machine runs. The test counts messages, not time: each
+// round churns every view, so views always have a window state to send.
 func TestBusyViewsDoNotStarveTopics(t *testing.T) {
+	const classes = 6
 	views := realtimetest.NewViews()
 	topics := realtimetest.NewTopics()
 	c := dial(t, realtime.Backend{Views: views, Topics: topics}, testConfig())
 	c.hello(1)
+	version := uint64(1)
+	churn := func() {
+		version++
+		for i := range 8 {
+			views.View(fmt.Sprint(i)).Set(recs(50, version)...)
+		}
+	}
 	for i := range 8 {
 		views.View(fmt.Sprint(i)).Set(recs(50, 1)...)
 		c.send(openView(uint32(i+1), fmt.Sprint(i), 0, 50))
 	}
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{SubId: 99, Topics: []string{"t"}}}})
+	for c.next().GetTopicsSubscribed() == nil {
+		c.ack()
+	}
 
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		for v := uint64(2); ; v++ {
-			select {
-			case <-stop:
-				return
-			case <-time.After(time.Millisecond):
+	windows := 0
+	for i := range 50 {
+		churn()
+		topics.Publish("t", []byte(fmt.Sprint(i)))
+		waited := 0
+		for {
+			c.ack()
+			msg := c.next()
+			if ev := msg.GetTopicEvents(); ev != nil {
+				testza.AssertEqual(t, fmt.Sprint(i), string(ev.GetEvents()[0].GetPayloadJson()))
+				break
 			}
-			for i := range 8 {
-				views.View(fmt.Sprint(i)).Set(recs(50, v)...)
-			}
-		}
-	}()
-	go func() {
-		for i := range 100 {
-			select {
-			case <-stop:
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
-			topics.Publish("t", []byte(fmt.Sprint(i)))
-		}
-	}()
-
-	windows, events := 0, 0
-	deadline := time.After(1500 * time.Millisecond)
-	tick := time.NewTicker(16 * time.Millisecond)
-	defer tick.Stop()
-	for events < 100 {
-		select {
-		case msg := <-c.msgs:
-			c.seq = msg.GetSeq()
 			if msg.GetWindowState() != nil {
 				windows++
+				waited++
+				if waited >= classes {
+					t.Fatalf("topic event %d still waits after %d window states", i, waited)
+				}
 			}
-			events += len(msg.GetTopicEvents().GetEvents())
-		case <-tick.C:
-			c.ack()
-		case <-deadline:
-			t.Fatalf("%d topic events of 100 delivered next to %d window states", events, windows)
+			churn()
 		}
 	}
-	testza.AssertTrue(t, windows > 8)
+	testza.AssertTrue(t, windows > 8, windows)
 }
 
 // Reproduces review finding S4: a Session with no credit must not rebuild
