@@ -382,7 +382,7 @@ A template's `data` map names the inputs that are not the object itself.
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
-| `metric` | `{metric: {query: "ALERTS{alertname='${spec.alert}'}", type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
+| `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
 
 Rules:
@@ -2732,9 +2732,12 @@ templates, one mistake each with the exact message, is
   or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
   `command` actions and `fn` sources need a Wasm module; a command's id is
   the module's business and is not checked.
-- **PromQL.** `${}` may stand in a single- or double-quoted string inside
-  `{…}` (3.4 uses single quotes, 4.7.3 says double); the host must escape
-  both quote characters there (T25).
+- **PromQL.** `${}` stands inside a double-quoted label value within `{…}`
+  (4.7.3; 3.4's example said single quotes and now says double, decided
+  in T7/T8). The loader still accepts a single-quoted value as well. Note
+  for T25: make the loader refuse `${}` in a single-quoted value ("use
+  double quotes") and escape `\` and `"` in the interpolated result, so the
+  one quoting the spec allows is the one the host escapes.
 - **Places and slots.** A value's, card's, list item's or stat's `onClick`
   takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
   `onRowClick` and a status bar's or header widget's `onClick` take
