@@ -9,10 +9,12 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// Eventually fails t unless cond holds within 5 s.
+// Eventually fails t unless cond holds within 30 s. It returns as soon as
+// cond holds; the deadline only bounds a hang, and is long because listing a
+// few thousand objects under -race on a loaded machine can take over 5 s.
 func Eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

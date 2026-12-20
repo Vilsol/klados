@@ -133,9 +133,13 @@ func TestRealtimeDiscoveryAnnouncesOnlyChangedDerivedKinds(t *testing.T) {
 	defer proj.OnColumnsChanged(cols.add)()
 	defer proj.OnReproject(func(_, g string, _ []realtime.ObjectKey) { reprojected.add(g) })()
 
+	// Wait for the announcements, not for Columns: the Projector stores a new
+	// set before it announces it (realtime.Projector.OnColumnsChanged), so a
+	// new set is visible while its announcement is still on its way.
 	_, err := mgr.DiscoverResources("crd")
 	testza.AssertNoError(t, err)
-	realtimetest.Eventually(t, "the printer column", func() bool { return proj.Columns(gvr).Has("Phase") })
+	realtimetest.Eventually(t, "the printer column announced", func() bool { return len(cols.get()) >= 1 })
+	testza.AssertTrue(t, proj.Columns(gvr).Has("Phase"))
 
 	_, err = mgr.DiscoverResources("crd")
 	testza.AssertNoError(t, err)
@@ -143,7 +147,8 @@ func TestRealtimeDiscoveryAnnouncesOnlyChangedDerivedKinds(t *testing.T) {
 	testza.AssertNoError(t, err)
 	_, err = mgr.DiscoverResources("crd")
 	testza.AssertNoError(t, err)
-	realtimetest.Eventually(t, "the changed printer column", func() bool { return proj.Columns(gvr).Has("Ready") })
+	realtimetest.Eventually(t, "the changed printer column announced", func() bool { return len(cols.get()) >= 2 })
+	testza.AssertTrue(t, proj.Columns(gvr).Has("Ready"))
 
 	testza.AssertEqual(t, []string{gvr, gvr}, cols.get(), "one announcement per CRD change, none for built-in kinds")
 	testza.AssertEqual(t, []string(nil), reprojected.get())

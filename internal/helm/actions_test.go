@@ -10,12 +10,14 @@ import (
 	"github.com/MarvinJWendt/testza"
 )
 
-// fakeRunner records calls and lets us inject a delay so concurrency tests
-// can deterministically observe lock contention.
+// fakeRunner records calls. A Rollback reports the release on entered and
+// then waits for release to close, so concurrency tests observe lock
+// contention without timing.
 type fakeRunner struct {
-	mu     sync.Mutex
-	calls  []string
-	delay  time.Duration
+	mu      sync.Mutex
+	calls   []string
+	entered chan string
+	release chan struct{}
 	rbErr  error
 	unErr  error
 	tstRes TestResult
@@ -26,8 +28,11 @@ func (f *fakeRunner) Rollback(_ context.Context, ctxName, ns, rel string, versio
 	f.mu.Lock()
 	f.calls = append(f.calls, "rollback")
 	f.mu.Unlock()
-	if f.delay > 0 {
-		time.Sleep(f.delay)
+	if f.entered != nil {
+		f.entered <- rel
+	}
+	if f.release != nil {
+		<-f.release
 	}
 	_ = ctxName
 	_ = ns
@@ -92,7 +97,7 @@ func TestActions_Test_Dispatches(t *testing.T) {
 }
 
 func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
-	r := &fakeRunner{delay: 100 * time.Millisecond}
+	r := &fakeRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	a := newActionsWithRunner(r, nil)
 
 	var wg sync.WaitGroup
@@ -101,31 +106,40 @@ func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 		defer wg.Done()
 		_ = a.Rollback(context.Background(), "ctx1", "default", "myrel", 1, RollbackOpts{})
 	}()
-	// Give the first goroutine time to acquire the lock.
-	time.Sleep(20 * time.Millisecond)
+	// The first rollback holds the release's lock while it runs.
+	<-r.entered
 	err := a.Rollback(context.Background(), "ctx1", "default", "myrel", 1, RollbackOpts{})
 	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
+	close(r.release)
 	wg.Wait()
 }
 
 func TestActions_DifferentReleases_DoNotContend(t *testing.T) {
-	r := &fakeRunner{delay: 50 * time.Millisecond}
+	r := &fakeRunner{entered: make(chan string, 2), release: make(chan struct{})}
 	a := newActionsWithRunner(r, nil)
 	var wg sync.WaitGroup
 	wg.Add(2)
-	t0 := time.Now()
-	go func() {
-		defer wg.Done()
-		_ = a.Rollback(context.Background(), "ctx1", "default", "rel-a", 1, RollbackOpts{})
-	}()
-	go func() {
-		defer wg.Done()
-		_ = a.Rollback(context.Background(), "ctx1", "default", "rel-b", 1, RollbackOpts{})
-	}()
-	wg.Wait()
-	if elapsed := time.Since(t0); elapsed > 90*time.Millisecond {
-		t.Fatalf("expected near-parallel execution, took %s", elapsed)
+	errs := make(chan error, 2)
+	for _, rel := range []string{"rel-a", "rel-b"} {
+		go func() {
+			defer wg.Done()
+			errs <- a.Rollback(context.Background(), "ctx1", "default", rel, 1, RollbackOpts{})
+		}()
 	}
+	// Both rollbacks run at once: neither waits for the other to finish.
+	for range 2 {
+		select {
+		case <-r.entered:
+		case err := <-errs:
+			t.Fatalf("a rollback ended while the other ran: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the two releases' rollbacks did not run at once")
+		}
+	}
+	close(r.release)
+	wg.Wait()
+	testza.AssertNoError(t, <-errs)
+	testza.AssertNoError(t, <-errs)
 }
 
 func TestActions_ForceDeleteReleaseSecret(t *testing.T) {

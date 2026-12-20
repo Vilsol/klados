@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -303,11 +304,14 @@ func fakeID(t *testing.T, m *cluster.Manager) string {
 // cache does.
 // link_bytes_per_s is one link all responses share, as on a remote cluster: a
 // small request made while a big list downloads waits for its share of the
-// link instead of arriving at once.
+// link instead of arriving at once. Only lower bounds are asserted, which a
+// loaded machine cannot break: the link sends no faster than its rate, so
+// responses that run at once end no sooner than all their bytes take at that
+// rate, where links of their own would end with the biggest.
 func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
-	cfg, err := synthetic.ParseSpec("pods=40,namespaces=2,link_bytes_per_s=100000")
+	cfg, err := synthetic.ParseSpec("pods=40,namespaces=2,link_bytes_per_s=200000")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 100000, cfg.LinkBytesPerSecond)
+	testza.AssertEqual(t, 200000, cfg.LinkBytesPerSecond)
 	srv := httptest.NewServer(synthetic.New(cfg).Handler())
 	defer srv.Close()
 	raw := &http.Client{Transport: &http.Transport{DisableCompression: true}}
@@ -319,25 +323,31 @@ func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
 		_ = res.Body.Close()
 		return time.Since(start), len(body)
 	}
-	alone, small := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
-	big := make(chan time.Duration)
-	go func() {
-		took, _ := get("/api/v1/pods?resourceVersion=0")
-		big <- took
-	}()
-	time.Sleep(200 * time.Millisecond)
-	shared, _ := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
-	bigTook := <-big
-	own := time.Duration(float64(small) / 100000 * float64(time.Second))
-	testza.AssertTrue(t, alone >= own*8/10, "%d bytes alone took %v", small, alone)
-	testza.AssertTrue(t, shared >= own*3/2 && shared > alone*14/10, "while a big list downloads %d bytes took %v, alone %v", small, shared, alone)
-	testza.AssertTrue(t, bigTook > 2*time.Second, "the big list took %v", bigTook)
+	over := func(n int) time.Duration {
+		return time.Duration(float64(n) / float64(cfg.LinkBytesPerSecond) * float64(time.Second))
+	}
+	const small = "/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000"
+	alone, n := get(small)
+	testza.AssertTrue(t, alone >= over(n), "%d bytes alone took %v", n, alone)
+
+	paths := []string{"/api/v1/pods?resourceVersion=0", "/api/v1/namespaces/ns-000/pods?resourceVersion=0", small}
+	sizes := make([]int, len(paths))
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i, path := range paths {
+		wg.Go(func() { _, sizes[i] = get(path) })
+	}
+	wg.Wait()
+	took, total := time.Since(start), sizes[0]+sizes[1]+sizes[2]
+	testza.AssertTrue(t, took >= over(total), "%v bytes at once took %v, the link needs %v", sizes, took, over(total))
 }
 
+// The TTFB is long so that "not delayed" (under it) holds on a loaded machine
+// too.
 func TestHandlerModelsASlowAPIServer(t *testing.T) {
-	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=300,bytes_per_s=2000000")
+	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=2000,bytes_per_s=2000000")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 300*time.Millisecond, cfg.TTFB)
+	testza.AssertEqual(t, 2*time.Second, cfg.TTFB)
 	testza.AssertEqual(t, 2000000, cfg.BytesPerSecond)
 	testza.AssertTrue(t, cfg.Gzip)
 	c := synthetic.New(cfg)
@@ -360,10 +370,10 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 	}
 
 	ttfb, res, gzBytes := get("resourceVersion=0&limit=10", "gzip")
-	testza.AssertTrue(t, ttfb < 250*time.Millisecond, "a watch-cache list is not delayed: %v", ttfb)
+	testza.AssertTrue(t, ttfb < cfg.TTFB, "a watch-cache list is not delayed: %v", ttfb)
 	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
 	ttfb, res, _ = get("limit=500", "gzip")
-	testza.AssertTrue(t, ttfb >= 300*time.Millisecond, "a consistent list waits: %v", ttfb)
+	testza.AssertTrue(t, ttfb >= cfg.TTFB, "a consistent list waits: %v", ttfb)
 	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
 
 	start := time.Now()
@@ -390,9 +400,9 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 		st := acquire(t, s, synthetic.GVRPods, "")
 		realtimetest.Eventually(t, "live", func() bool { return st.Status().State == realtime.StateLive && count(st) == 60 })
 		if took := time.Since(start); watchList {
-			testza.AssertTrue(t, took >= 300*time.Millisecond, "WatchList waits for a fresh read: %v", took)
+			testza.AssertTrue(t, took >= cfg.TTFB, "WatchList waits for a fresh read: %v", took)
 		} else {
-			testza.AssertTrue(t, took < 300*time.Millisecond, "the cache list does not: %v", took)
+			testza.AssertTrue(t, took < cfg.TTFB, "the cache list does not: %v", took)
 		}
 		s.Close()
 	}

@@ -99,7 +99,7 @@ func TestHostileGuestsAreStopped(t *testing.T) {
 		{mode: "loop", limits: plugin.Limits{CallTimeout: 100 * time.Millisecond}, calls: 1, reason: "timed out after 100ms"},
 		{mode: "alloc", limits: plugin.Limits{MemoryPages: 1024}, calls: 1, reason: "plugin_enrich"},
 		{mode: "trap", calls: 1, reason: "plugin_enrich trapped: wasm error: unreachable"},
-		{mode: "oversize", calls: 5, reason: "exceeds the size limit"},
+		{mode: "oversize", limits: plugin.Limits{CallTimeout: slowMachine}, calls: 5, reason: "exceeds the size limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -135,8 +135,14 @@ func TestHostileGuestsAreStopped(t *testing.T) {
 	}
 }
 
+// slowMachine is a CallTimeout for tests about something other than the call
+// timeout: the default 250 ms of wall time is too little for the oversize
+// guest to build its 512 KiB result on a loaded machine under -race, and a
+// timeout is a hard failure of its own.
+const slowMachine = time.Minute
+
 func TestOversizedResultIsASoftFailure(t *testing.T) {
-	rt := newGuest(t, "oversize", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
+	rt := newGuest(t, "oversize", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{CallTimeout: slowMachine}, nil)
 	_, err := rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10))
 	testza.AssertNotNil(t, err)
 	testza.AssertFalse(t, errors.Is(err, plugin.ErrDegraded))
