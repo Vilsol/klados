@@ -220,9 +220,10 @@ func TestSharesIdenticalLabelSets(t *testing.T) {
 	testza.AssertEqual(t, reflect.ValueOf(st.Get("a").OwnerUIDs).UnsafePointer(), reflect.ValueOf(st.Get("b").OwnerUIDs).UnsafePointer())
 }
 
-// A shrinking column set is served from cells already computed.
+// A shrinking column set is served from cells already computed (at once
+// here: no ShrinkDelay).
 func TestColumnShrinkRemapsWithoutProjecting(t *testing.T) {
-	f, _ := fixture(t, store.Config{})
+	f, _ := fixture(t, store.Config{ShrinkDelay: -1})
 	key := realtimetest.Key("a")
 	st, _ := f.Acquire(key)
 	load(f, key, 20, 0)

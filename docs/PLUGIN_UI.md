@@ -3776,6 +3776,126 @@ processes of three reopens each, min / median / max; the harness is
 The remaining `cel:` cell time after is the pass its `Require` costs over
 the kind; T11 reads the output directly instead.
 
+#### 14.2.3 T12 as built (2026-12-20)
+
+Code: `internal/plugin/columns.go` (with the registry), the Projector in
+`internal/realtime/projection` (`governor.go` for the cost limit),
+`internal/realtime/view/terms.go`; the engine side, the incremental
+backfill, is `REALTIME_REDESIGN.md` 6.3.1. This is recommendation (a) of
+14.2.1 plus (c).
+
+**How template cells reach the column set.** When a plugin registers, the
+registry collects its template cells. Each is the expression of a view
+table's column (`value` and its parts, `sortBy`) or `rowKey`, or a view's
+`filter` or facet, in a template or a fragment it includes. The registry
+keeps one per kind and expression, in source order. `MergeDescriptor`, which
+the realtime Projector already reads, appends them to the kind's columns as
+`cel:<expr>` with the plugin's load number, and `ColumnGVRs` names their
+kinds. The plugin service already invalidates those kinds on load, reload,
+upgrade, disable and unload, so nothing else changed there. Not cells:
+`rows` tables, expressions that read `item` or `index` (a list inside a
+value), a `listColumn` template (T30), and per-object panel expressions
+(T11 evaluates them).
+
+- **Ids.** A cell's id is `cel:` + `Expr.Source`, exactly as written. A panel
+  puts that among a view's `column_ids`. Its sort key is `cel:` + the
+  `sortBy` expression, or the value's when there is none: the View requires
+  `sort:cel:<expr>`, an alias that costs nothing. A view's `filter` goes in as
+  `Filter.CEL` with the same text, which is the same cell. Guards are not
+  folded into ids: a value's `when` is a cell of its own.
+- **`self` and `row`** are the row object in every `cel:` cell; bare names are
+  its fields, and `plugins.<own>` is the plugin's output.
+- **Only declared kinds** (decision 5): the loader refuses a view of a kind
+  without `list` and `watch`, and the registry checks it again.
+- **Errors are local**: a cell that fails for an object is `CELL_STATE_ERROR`
+  for that object only.
+- **Structured scope terms**: `view.ScopeTerms` turns a view's evaluated
+  `labelSelector` (string or map) and `ownerUid` into `FilterTerm`s. Its
+  `namespaces` are the query's. It refuses what the terms cannot say: `in`
+  with several values, `gt` and `lt`, and `names`, since `FIELD_NAME` matches
+  a substring.
+
+**Limits.**
+
+- Count: 24 distinct cells per plugin per kind; past them the rest are left
+  out, with a warning on the plugin page naming the first left out. 48 per
+  kind for all plugins together, taken from the plugins in turn by name; past
+  them, a WARN log.
+- Cost: each cell keeps the cell cost limit of 5.6 (1,000). On top, a plugin's
+  cells may cost 1,000 cost units per object on average over windows of
+  1,024 objects, and all plugins' cells 2,000. A plugin over its budget, or
+  the costliest one while all are over theirs, has its cells of that kind
+  switched off until its next load: they leave the set, read
+  `CELL_STATE_UNAVAILABLE` and cost nothing, with a WARN log. Before the
+  switch-off, the worst a plugin can cost is one window: 1,024 objects times
+  24 cells at the cell limit, about one second of CPU.
+- Memory: 32 bytes per cell per object plus its text (3 to 9 MiB per cell
+  at 100,000 objects measured), so up to about 200 MiB for a plugin at its
+  count limit, counted against the cache budget like every other cell.
+
+**What happens to a warm Store.** The kinds in use need no pass of their own
+when templates are known before their lists load (the cold rows below).
+
+| Event | Effect |
+|---|---|
+| Plugin loaded or upgraded while the list is open | The new and changed cells are computed incrementally: only those cells, rows in open windows first |
+| Plugin reloaded, templates unchanged (hot reload, re-enable) | Nothing. The set returns to the earlier set, and Records still on it are current |
+| Plugin unloaded or disabled | Its cells are absent at once (`Record.Cell`); the memory is freed 30 s later by a remap with no decode; a reload within those 30 s costs nothing |
+| A plugin's cells switched off by the governor | As an unload, for that kind |
+
+**Measured**: `REALTIME_REDESIGN.md` 6.3.1 has the conditions and spread.
+100,000 pods, the T0 cells, before (main) and after, min / median / max
+of three runs:
+
+| Measurement | Before | After |
+|---|---|---|
+| Template cells known before the list loads: `Project` calls | 100,000 | 100,000 (no pass) |
+| Heap of the list with 4 template cells | 715 MiB, 680 MiB without | the same |
+| A sort and a filter on template cells, list warm | sort by a `cel:` id not possible; a filter is a pass | 0 calls (`TestTemplateCellsKnownAtLoadCostNoPass`) |
+| 1 cell added to the warm Store: 100 visible rows show it | 3.8 / 3.8 / 6.3 s | 18 / 18 / 44 ms |
+| Every pod has it; CPU | 3.8 / 3.9 / 6.3 s; 12.8 / 12.9 / 15.4 s | 3.2 / 3.4 / 5.9 s; 11.7 / 12.7 / 14.5 s |
+| Peak heap above the live heap (701 MiB) | 1,257 / 1,312 / 1,377 MiB | 278 MiB |
+| 4 cells added: visible rows; every pod; CPU | 4.1 / 4.1 / 4.7 s; same; 13.5 / 13.7 / 15.8 s | 18 / 24 / 47 ms; 3.8 / 3.9 / 5.9 s; 13.4 / 14.7 / 15.8 s |
+| Plugin reloaded, templates unchanged | a full pass | 0 calls |
+| The plain list (six runs): LIVE; sync CPU; rollout CPU | 5.70 / 6.67 / 9.02 s; 24.8 / 26.4 / 31.7 s; 0.35 / 0.36 / 0.39 cores | 5.59 / 6.59 / 16.33 s; 25.4 / 27.0 / 35.4 s; 0.35 / 0.35 / 0.46 cores |
+
+The cells cost 32 bytes per object plus their text: 3 MiB for the ready
+count, 34 MiB for all four at 100,000. A whole pass costs about what it did,
+because decoding the stored objects dominates it; what changed is that it
+runs only when a plugin's templates change while a list is open, shows the
+visible rows first, and stays within the memory budget.
+
+**For T11 (panel manager).**
+
+- Open view tables with the cell ids above, and do not `Require` them.
+- Per-object panels evaluate their object, as 14.2.1 says.
+- A cell that reads `plugins.<own>` reads null, not pending, until the
+  plugin has enriched the object. The enrichment layer
+  (`internal/plugin/enrichment.go`) marks only `<plugin>/<id>` columns
+  pending; giving template cells the same needs it to know a `cel:` cell's
+  plugin, which the registry has.
+- Unavailable cells, from an unloaded plugin, a switched-off one or one over
+  its count, arrive as `CELL_STATE_UNAVAILABLE`.
+
+**For T13 (facets on cells).** A view's facet expressions are cells from the
+plugin's load, so counting them costs no pass. Count them by
+`Record.OwnCell`, as the order index does: a facet table updated
+incrementally must not see a value change while the Record does not. Cells
+pending for a backfill have no value yet.
+
+**What the Session and proto would need** (not changed here):
+
+- **Held rows.** After a column-set change of a View's kind, the Session
+  should send its held rows again, or the client should forget them. The
+  Session resends a row only when its Record's version changes, so rows a
+  client holds keep showing a new column as unavailable (or a removed one's
+  last value) until their Record changes. The backfill reaches visible rows
+  first, within one chunk, so this lasts milliseconds for the window, and
+  until the pass ends for rows held outside it.
+- **Two filter terms**: an exact name match with several names
+  (`FIELD_NAME_EXACT`, or a repeated `values` on `FilterTerm` meaning any of
+  them) for `names`, and multi-value label `in` the same way.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
@@ -3794,7 +3914,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T9 | Keep the last plugin output per UID; stale marking. **Done** (14.2.2): retained after release, bounded; focus; direct read | `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go` | none |
 | T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
 | T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
-| T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |
+| T12 | View tables: `cel:` column ids on Views; structured scope terms. **Done** (14.2.3): template cells in the column set from the plugin's load, the incremental backfill | `internal/realtime/view/`, `engine/` | T0, T3 |
 | T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
 | T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/plugin.go`, `frontend/src/api/…` | T8 |

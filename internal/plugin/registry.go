@@ -3,6 +3,8 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"slices"
+
 	"github.com/sasha-s/go-deadlock"
 
 	"github.com/Vilsol/slox"
@@ -143,6 +145,11 @@ type Registry struct {
 	metricQueries    []MetricQueryEntry
 	pluginNames      map[string]struct{}
 	ctx              context.Context
+	// Template cells of active plugins (columns.go), and the loads so far.
+	templateCells []templateCell
+	loads         uint64
+	logMu         mutex
+	overLogged    map[string]int
 }
 
 func NewRegistry(ctx context.Context) *Registry {
@@ -255,6 +262,9 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 		}
 	}
 
+	r.loads++
+	r.templateCells = append(r.templateCells, collectTemplateCells(p, fmt.Sprintf("%s#%d", name, r.loads))...)
+
 	p.Status = StatusActive
 	r.pluginNames[name] = struct{}{}
 	r.plugins = append(r.plugins, p)
@@ -320,6 +330,7 @@ func (r *Registry) Deactivate(name string) {
 	r.headerWidgets = filterHeaderWidgets(r.headerWidgets, name)
 	r.statusBarWidgets = filterStatusBarWidgets(r.statusBarWidgets, name)
 	r.metricQueries = filterMetricQueries(r.metricQueries, name)
+	r.templateCells = slices.DeleteFunc(r.templateCells, func(tc templateCell) bool { return tc.plugin == name })
 }
 
 // Remove completely removes a plugin from the registry (for uninstall).
@@ -345,6 +356,7 @@ func (r *Registry) Remove(name string) {
 	r.headerWidgets = filterHeaderWidgets(r.headerWidgets, name)
 	r.statusBarWidgets = filterStatusBarWidgets(r.statusBarWidgets, name)
 	r.metricQueries = filterMetricQueries(r.metricQueries, name)
+	r.templateCells = slices.DeleteFunc(r.templateCells, func(tc templateCell) bool { return tc.plugin == name })
 }
 
 // SetStatus updates the status of a registered plugin.

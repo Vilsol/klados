@@ -49,6 +49,11 @@ type Column struct {
 	// JSONPath (GenerateDescriptor): where the object has a value of another
 	// type than the path expects, the cell is empty, as kubectl prints nothing.
 	FromJSONPath bool `json:"-"`
+	// TemplateOf names the plugin load a template cell comes from (its
+	// plugin name, "#", its load number): such a column is the realtime cell
+	// cel:<Expr>, its ID, kept in the set while the plugin is loaded
+	// (docs/PLUGIN_UI.md, T12). Name, RenderType and the rest are unused.
+	TemplateOf string `json:"-"`
 }
 
 // ColumnID returns the column's stable id: ID, or Name when ID is empty.

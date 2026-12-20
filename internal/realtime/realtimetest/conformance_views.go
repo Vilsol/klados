@@ -428,7 +428,7 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 		}
 		Eventually(t, "filtered", func() bool {
 			return slices.Equal(window(v), Expect(cluster, all, q, func(r *realtime.Record) bool {
-				c, _ := r.Cell(realtime.CELCellID(q.Filter.CEL))
+				c, _ := r.OwnCell(realtime.CELCellID(q.Filter.CEL))
 				return c.Bool()
 			})) && len(window(v)) == 4
 		})

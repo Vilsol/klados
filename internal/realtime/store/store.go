@@ -117,8 +117,10 @@ type Store struct {
 	stepsStarted  time.Time
 	frozenWM      uint64
 	tombWM        uint64
-	// The committer's interner, for reprojection while settling.
+	// The committer's interner and carry plans, for reprojection while
+	// settling.
 	intern *interner
+	cplans carryPlans
 
 	retireDropped, retireKept, retireExpired int
 
@@ -126,11 +128,17 @@ type Store struct {
 	listeners map[int]*listener
 	nextL     int
 
+	// The backfill (backfill.go). bfMu guards the requests; bfWake wakes a
+	// loop that waits.
 	bfMu      sync.Mutex
 	bfRunning bool
 	bfColumns bool
 	bfAll     bool
 	bfKeys    []realtime.ObjectKey
+	bfFocus   []string
+	bfWake    chan struct{}
+	// Statistics of the passes, for tests and the load test.
+	bfStats backfillCounters
 }
 
 type listener struct {
@@ -191,6 +199,7 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		commitCh:  make(chan job, parent.cfg.QueueSize),
 		events:    make(chan event, eventsQueue),
 		wake:      make(chan struct{}, 1),
+		bfWake:    make(chan struct{}, 1),
 		seed:      maphash.MakeSeed(),
 		byUID:     map[string]*realtime.Record{},
 		byName:    map[nsName]*realtime.Record{},
@@ -200,6 +209,7 @@ func newStore(parent *Stores, key realtime.SourceKey) *Store {
 		now:       time.Now,
 		active:    map[*step]struct{}{},
 		intern:    newInterner(),
+		cplans:    carryPlans{},
 	}
 	st.rowsOnly.Store(parent.cfg.RowsOnly)
 	if parent.dbg {
@@ -335,6 +345,7 @@ func (st *Store) wait(done chan struct{}) {
 
 func (st *Store) worker(in chan job, ws *workerStats) {
 	intern := newInterner()
+	plans := carryPlans{}
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
 	gr := parseGroupResource(gvr)
@@ -351,7 +362,7 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 			j.obj = nil
 		case jobReproject:
 			// A nil Record still goes on: the committer waits for its number.
-			j.rec = st.reprojected(j.base, j.full, j.step.partial, intern)
+			j.rec = st.reprojected(j.base, j.full, j.step.partial, intern, plans)
 		}
 		select {
 		case st.commitCh <- j:
@@ -361,17 +372,16 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 	}
 }
 
-// reprojected recomputes base's cells against the current column set: by
-// remapping when no new id is needed and nothing outside the object changed,
-// otherwise from the stored object. Nil when neither is possible (rows-only);
-// the caller relists instead.
-func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime.Partial, intern *interner) *realtime.Record {
+// reprojected recomputes base's cells against the current column set. With
+// full, every cell from the stored object (something outside the object
+// changed); otherwise only the cells base lacks, carrying the rest over
+// (st.recompute). Nil when that needs the stored object and the Store is
+// rows-only; the caller relists instead.
+func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime.Partial, intern *interner, plans carryPlans) *realtime.Record {
 	proj := st.parent.cfg.Projector
 	cols := proj.Columns(st.key.GVR)
 	if !full {
-		if cells, ok := remap(base, cols); ok {
-			return withCells(base, cols, cells)
-		}
+		return st.recompute(base, cols, partial, intern, plans)
 	}
 	if base.Object == nil {
 		st.requestRelist()
@@ -382,7 +392,43 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
+	st.bfStats.full.Add(1)
 	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
+}
+
+// recompute returns base on cols: the cells cols shares with base's set are
+// carried over, the others computed from the stored object with a Project
+// call over just those ids. Nil when base has no stored object and needs one
+// (rows-only: the Store relists) or it does not decode.
+func (st *Store) recompute(base *realtime.Record, cols *realtime.ColumnSet, partial *realtime.Partial, intern *interner, plans carryPlans) *realtime.Record {
+	plan := plans.get(base.Columns, cols)
+	cells := make([]realtime.Cell, len(cols.IDs))
+	for i, j := range plan.take {
+		if j >= 0 && j < len(base.Cells) {
+			cells[i] = base.Cells[j]
+		}
+	}
+	if plan.missing == nil {
+		st.bfStats.remapped.Add(1)
+		return withCells(base, cols, cells)
+	}
+	if base.Object == nil {
+		st.requestRelist()
+		return nil
+	}
+	obj, err := decode(base.Object)
+	if err != nil {
+		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
+		return nil
+	}
+	sub := intern.cells(st.parent.cfg.Projector.Project(st.key.Context, st.key.GVR, plan.missing, obj, partial))
+	for k, i := range plan.at {
+		if k < len(sub) {
+			cells[i] = sub[k]
+		}
+	}
+	st.bfStats.computed.Add(1)
+	return withCells(base, cols, cells)
 }
 
 // time is the clock of the tombstone rules, read once per pass.
@@ -501,6 +547,7 @@ func (st *Store) commitLoop() {
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
 	intern := st.intern
+	plans := st.cplans
 	pending := make([]job, 0, maxBatch)
 	// Jobs that arrived before an earlier-numbered one, by number.
 	held := map[uint64]job{}
@@ -567,14 +614,11 @@ func (st *Store) commitLoop() {
 				continue
 			}
 			for p.rec.Columns != cols {
-				if p.rec.Object == nil {
+				rec := st.recompute(p.rec, cols, p.step.partial, intern, plans)
+				if rec == nil {
 					break
 				}
-				obj, err := decode(p.rec.Object)
-				if err != nil {
-					break
-				}
-				p.rec = withCells(p.rec, cols, intern.cells(proj.Project(st.key.Context, gvr, cols, obj, p.step.partial)))
+				p.rec = rec
 				cols = proj.Columns(gvr)
 			}
 		}
@@ -918,112 +962,6 @@ func (st *Store) shutdown() {
 	st.mu.Unlock()
 	st.parent.budget.add(-freed)
 	st.parent.kickBudget()
-}
-
-// requestBackfill schedules reprojection: of every Record whose column set
-// is not current (columns), of every Record (all), or of keys.
-func (st *Store) requestBackfill(columns, all bool, keys []realtime.ObjectKey) {
-	st.bfMu.Lock()
-	st.bfColumns = st.bfColumns || columns
-	st.bfAll = st.bfAll || all
-	if !all {
-		st.bfKeys = append(st.bfKeys, keys...)
-	}
-	if st.bfRunning {
-		st.bfMu.Unlock()
-		return
-	}
-	st.bfRunning = true
-	st.bfMu.Unlock()
-	go st.backfillLoop()
-}
-
-func (st *Store) backfillLoop() {
-	proj := st.parent.cfg.Projector
-	for {
-		st.bfMu.Lock()
-		columns, all, keys := st.bfColumns, st.bfAll, st.bfKeys
-		st.bfColumns, st.bfAll, st.bfKeys = false, false, nil
-		if !columns && !all && len(keys) == 0 {
-			st.bfRunning = false
-			st.bfMu.Unlock()
-			return
-		}
-		st.bfMu.Unlock()
-
-		cols := proj.Columns(st.key.GVR)
-		type target struct {
-			rec  *realtime.Record
-			step *step
-			full bool
-		}
-		var targets []target
-		add := func(rec *realtime.Record, s *step, full bool) {
-			targets = append(targets, target{rec, s, full})
-		}
-		st.mu.RLock()
-		// In single mode the one step's entries are the visible Records.
-		sets := []*step{}
-		if st.multi {
-			sets = st.allSteps()
-		} else if len(st.steps) == 1 {
-			sets = st.steps
-		}
-		for _, s := range sets {
-			entries := s.entries
-			if !st.multi {
-				entries = st.byUID
-			}
-			if all {
-				for _, rec := range entries {
-					add(rec, s, true)
-				}
-				continue
-			}
-			for _, k := range keys {
-				var rec *realtime.Record
-				if k.UID != "" {
-					rec = entries[k.UID]
-				} else if v := st.byName[nsName{k.Namespace, k.Name}]; v != nil {
-					rec = entries[v.UID]
-				}
-				if rec != nil {
-					add(rec, s, true)
-				}
-			}
-			if columns {
-				for _, rec := range entries {
-					if rec.Columns != cols {
-						add(rec, s, false)
-					}
-				}
-			}
-		}
-		st.mu.RUnlock()
-
-		for _, tg := range targets {
-			if !tg.full && st.bfPending() {
-				break
-			}
-			if tg.rec.Object == nil {
-				if _, ok := remap(tg.rec, cols); tg.full || !ok {
-					st.requestRelist()
-					break
-				}
-			}
-			if !st.enqueue(st.shardOf(tg.rec.UID), job{kind: jobReproject, step: tg.step, base: tg.rec, full: tg.full}) {
-				return
-			}
-		}
-	}
-}
-
-// bfPending reports whether a newer column-set change arrived, so a running
-// backfill may stop early and restart against it.
-func (st *Store) bfPending() bool {
-	st.bfMu.Lock()
-	defer st.bfMu.Unlock()
-	return st.bfColumns
 }
 
 // dropObjects switches the Store to rows-only mode (section 3.3): new

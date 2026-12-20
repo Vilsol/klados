@@ -2,6 +2,7 @@ package projection_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -94,10 +95,20 @@ func TestColumnSetComposition(t *testing.T) {
 	testza.AssertTrue(t, cellOf(with, cells, "cel:spec.n > 3").Bool())
 	release()
 
-	// A set handed out before the release still projects; what it can no
-	// longer evaluate is unavailable.
+	// A set handed out before the release still projects, by the
+	// definitions it was built with while the Projector keeps them (an
+	// incremental backfill asks for exactly those); what it can no longer
+	// evaluate, once enough newer definitions retired it, is unavailable.
 	cells = p.Project("", "core.v1.things", with, obj, nil)
 	testza.AssertLen(t, cells, len(with.IDs))
+	testza.AssertTrue(t, cellOf(with, cells, "cel:spec.n > 3").Bool())
+	testza.AssertEqual(t, "web", cellOf(with, cells, "Name").Str())
+	for i := range 300 {
+		r, err := p.Require("core.v1.things", []string{fmt.Sprintf("cel:spec.n > %d", 100+i)})
+		testza.AssertNoError(t, err)
+		r()
+	}
+	cells = p.Project("", "core.v1.things", with, obj, nil)
 	testza.AssertEqual(t, realtime.CellUnavailable, cellOf(with, cells, "cel:spec.n > 3").Kind())
 	testza.AssertEqual(t, "web", cellOf(with, cells, "Name").Str())
 }

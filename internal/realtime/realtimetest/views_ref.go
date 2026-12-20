@@ -325,7 +325,7 @@ func (v *refView) matches(r *realtime.Record) (match, pending bool) {
 		}
 	}
 	if v.q.Filter.CEL != "" {
-		c, _ := r.Cell(realtime.CELCellID(v.q.Filter.CEL))
+		c, _ := r.OwnCell(realtime.CELCellID(v.q.Filter.CEL))
 		if c.Kind() == realtime.CellPending {
 			return false, true
 		}
@@ -368,7 +368,7 @@ func (v *refView) recompute() {
 				pending.backfill++
 			}
 			if v.q.Sort.ColumnID != "" {
-				if c, _ := r.Cell(realtime.SortCellID(v.q.Sort.ColumnID)); c.Kind() == realtime.CellPending {
+				if c, _ := r.OwnCell(realtime.SortCellID(v.q.Sort.ColumnID)); c.Kind() == realtime.CellPending {
 					switch {
 					case !r.MetadataOnly:
 						pending.backfill++
