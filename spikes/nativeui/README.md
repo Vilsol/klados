@@ -33,6 +33,14 @@ wired to klados' exec and log paths in process (`mise run spike:terminal`).
 README (`terminal/README.md`) has the run commands, the `TERMTEST` lines,
 the numbers and the limits.
 
+The app shell on go-gui is `shell/`: a client core module with no toolkit
+(state, router, commands; the Go side of the Svelte stores), the go-gui
+shell module, and a demo that hosts the list, the YAML editor, the
+terminal, the log view and a plugin template tab inside one window over
+klados in process (`mise run spike:shell`). Its README
+(`shell/README.md`) has the run commands, the keys, the `SHELLTEST`
+scenarios and the go-gui patch it adds.
+
 ## Run on NixOS
 
 From the repository root, after `buf generate` (the tasks run it):
@@ -267,6 +275,17 @@ Mesa's llvmpipe/lavapipe forced, and kills what it started.
   `terminal-1-…png` to `terminal-14-…png`.
 - `verify/terminal-termtest.sh <terminal-demo-binary> [WxH]`: the terminal's
   scripted `TERMTEST` measurements under Xvfb; prints the `TERMTEST` lines.
+- `verify/shell-xvfb.sh <shell-demo-binary> <name> [steps] [demo args]`:
+  the shell demo under Xvfb with xdotool; the default steps
+  (`verify/shell-steps.sh`, `mise run spike:shell:verify`) walk through
+  palette, list, detail with the editor and the plugin tab, terminal and
+  logs in the panel, tab switching, splitters, settings, themes, help,
+  dialogs, namespaces, tooltip, toast, focus, pop-out, resize; screenshots
+  `shell-01-…png` to `shell-28-…png`. With `SPIKE_ENV=SHELLTEST=1` and
+  `verify/shell-test-steps.sh` it prints the `SHELLTEST` lines.
+- `verify/shell-a11y.sh <a11yprobe> <shell-demo-binary>`: the shell under
+  Xvfb against a private D-Bus with a stand-in AT-SPI registry, or the real
+  at-spi2-registryd (`REGISTRYD=`); reports in `screenshots/shell-a11y-*.txt`.
 - `verify/offscreen.sh <gio-binary> <gogui-binary>`: each spike's
   `--screenshot` mode with no display at all (Gio's `gpu/headless` on
   llvmpipe, go-gui's CPU renderer).

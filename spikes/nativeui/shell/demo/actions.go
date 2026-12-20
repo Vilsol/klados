@@ -117,6 +117,7 @@ func (d *demo) demoCommands() {
 			}
 		}
 	}})
+	a.Cmds.Add(shell.Command{ID: "demo:text", Title: "Demo: Text Samples (RTL, CJK, emoji)", Category: "Actions", Run: d.textSamples})
 	a.Cmds.Add(shell.Command{ID: "demo:errorToast", Title: "Demo: Error Toast", Category: "Actions", Run: func() {
 		a.Toast(shell.ToastError, "Something failed", "The spike made this error up to show an error toast.")
 	}})
@@ -145,5 +146,35 @@ func (d *demo) modalForm() {
 				}}),
 			}}),
 		}})
+	})
+}
+
+// textSamples shows scripts go-gui has to shape and lay out, as labels
+// and in editable inputs (bidi, CJK, emoji, combining marks).
+func (d *demo) textSamples() {
+	samples := []string{
+		"English: The quick brown fox · Größe überschritten",
+		"Hebrew: שלום עולם, pod-0001 נכשל",
+		"Arabic: مرحبا بالعالم 123",
+		"Mixed: namespace \"תור-ראשי\" has 3 pods",
+		"CJK: 中文字符 日本語 한국어",
+		"Emoji: 👩‍💻 🇩🇪 ❤️ 😀",
+		"Combining: e\u0301 n\u0303 a\u0308 · Z\u0335a\u0336l\u0337g\u0338o",
+	}
+	texts := make([]string, len(samples))
+	copy(texts, samples)
+	d.sh.ShowModal(d.sh.Window(), "Text samples", "text:0", func(w *gui.Window) gui.View {
+		rows := []gui.View{d.muted("Labels, then the same strings in inputs (editable; the caret, selection and IME go through go-gui)")}
+		for _, s := range samples {
+			rows = append(rows, gui.Text(gui.TextCfg{Text: s}))
+		}
+		for i := range texts {
+			id := fmt.Sprintf("text:%d", i)
+			d.sh.TextField(id)
+			rows = append(rows, gui.Input(gui.InputCfg{ID: id, Text: texts[i], Sizing: gui.FillFit,
+				A11YCfg:       gui.A11YCfg{A11YLabel: "sample " + id},
+				OnTextChanged: func(s string, _ gui.EventCtx) { texts[i] = s }}))
+		}
+		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingSmall, Content: rows})
 	})
 }

@@ -59,6 +59,7 @@ func main() {
 	spec := flag.String("fake-cluster", "pods=100000,deployments=200,churn=1000", "synthetic cluster spec, as klados --fake-cluster")
 	shellName := flag.String("shell", "", "shell for exec into a fake pod (bash, zsh, sh; default bash if found)")
 	shot := flag.String("screenshot", "", "render one frame with go-gui's CPU renderer into this PNG and exit; no window")
+	stateDir := flag.String("state-dir", "", "keep klados' config, state and the fake kubeconfigs in this directory across runs (default: a fresh temporary one)")
 	baseline := flag.Bool("baseline", false, "no window: boot klados and the fake cluster, open the pod list's View, print SHELLTEST baseline lines (RSS without any UI) and exit")
 	open := flag.String("open", "", "route to open at start, e.g. /c/<id>/core.v1.pods (the first context's id is substituted for @)")
 	flag.Parse()
@@ -76,6 +77,7 @@ func main() {
 	eng, err := core.StartWith(ctx, *spec, core.Options{
 		Wrap:        podstreams.Wrap(podstreams.Options{LocalShell: true, LogLines: 20_000, LogRate: 20}),
 		Kubeconfigs: kbackend.ExtraContexts,
+		Dir:         *stateDir,
 	})
 	if err != nil {
 		log.Fatal(err)

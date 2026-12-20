@@ -121,6 +121,10 @@ func (s *Shell) WindowCfg(title string) gui.WindowCfg {
 			s.w = w
 			w.SetView(s.view)
 			s.syncCommands()
+			// X11 only: a Wayland client cannot place its window.
+			if g := s.App.Window; g.X != 0 || g.Y != 0 {
+				w.SetPosition(g.X, g.Y)
+			}
 		},
 		OnEvent:        s.onEvent,
 		OnCloseRequest: s.onCloseRequest,

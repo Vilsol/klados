@@ -1,16 +1,16 @@
-XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.PU9uS8/.Xauthority: no such file or directory
+XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.51xXqQ/.Xauthority: no such file or directory
 XGB: conn.go:70: Trying connection without authority info...
-XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.PU9uS8/.Xauthority: no such file or directory
+XGB: conn.go:69: Could not get authority info: open /home/vilsol/Projects/Vilsol/klados/.claude/worktrees/agent-a905758dc8625034a/bin/tmp/shell-xvfb.51xXqQ/.Xauthority: no such file or directory
 XGB: conn.go:70: Trying connection without authority info...
-SHELLTEST start first_frame_ms=344
-SHELLTEST start first_rows_ms=16719 list_rows=100000 (from the list's opening: 13373 ms)
-SHELLTEST memory rss_idle_mb=301 rss_100k_list_mb=1816
-SHELLTEST idle-redraw frames=301 build_avg=1.58 build_p95=2.01 build_max=3.58 submit_avg=14.53 submit_max=20.45 interval_avg=16.24 interval_p95=19.43 interval_max=22.23 dropped=0 alloc_per_frame_kb=2269 rss_mb=1774
-SHELLTEST tabs frames=401 build_avg=1.18 build_p95=1.81 build_max=4.40 submit_avg=14.56 submit_max=25.27 interval_avg=15.98 interval_p95=20.25 interval_max=28.94 dropped=3 alloc_per_frame_kb=2085 rss_mb=1775
-SHELLTEST routes frames=251 build_avg=0.81 build_p95=1.16 build_max=2.97 submit_avg=12.15 submit_max=21.28 interval_avg=13.19 interval_p95=15.00 interval_max=22.63 dropped=0 alloc_per_frame_kb=1655 rss_mb=1775
-SHELLTEST palette frames=301 build_avg=1.47 build_p95=2.06 build_max=2.41 submit_avg=15.06 submit_max=21.48 interval_avg=16.70 interval_p95=20.12 interval_max=24.01 dropped=0 alloc_per_frame_kb=2416 rss_mb=1776
-SHELLTEST dialog frames=301 build_avg=1.07 build_p95=1.57 build_max=2.27 submit_avg=14.97 submit_max=72.48 interval_avg=16.85 interval_p95=19.51 interval_max=76.12 dropped=4 alloc_per_frame_kb=2608 rss_mb=1778
-SHELLTEST splitters frames=401 build_avg=2.03 build_p95=2.72 build_max=3.78 submit_avg=12.49 submit_max=18.44 interval_avg=14.76 interval_p95=16.59 interval_max=22.79 dropped=0 alloc_per_frame_kb=2280 rss_mb=1778
-SHELLTEST resize frames=241 build_avg=1.91 build_p95=2.91 build_max=3.62 submit_avg=11.15 submit_max=17.04 interval_avg=17.08 interval_p95=31.81 interval_max=39.52 dropped=41 alloc_per_frame_kb=2611 rss_mb=1805
-SHELLTEST heavy frames=601 build_avg=1.93 build_p95=2.76 build_max=4.44 submit_avg=14.19 submit_max=21.22 interval_avg=16.25 interval_p95=18.28 interval_max=25.09 dropped=1 alloc_per_frame_kb=2439 rss_mb=1821
-SHELLTEST done rss_end_mb=1821
+SHELLTEST start first_frame_ms=921
+SHELLTEST start first_rows_ms=31841 list_rows=100000 (from the list's opening: 27916 ms)
+SHELLTEST memory rss_idle_mb=294 rss_100k_list_mb=1783
+SHELLTEST idle-redraw frames=301 build_avg=2.09 build_p95=3.38 build_max=5.17 submit_avg=20.26 submit_max=34.15 interval_avg=22.93 interval_p95=32.42 interval_max=36.64 dropped=70 alloc_per_frame_kb=3001 rss_mb=1760
+SHELLTEST tabs frames=401 build_avg=1.66 build_p95=3.00 build_max=6.37 submit_avg=23.00 submit_max=43.68 interval_avg=25.53 interval_p95=35.21 interval_max=50.28 dropped=207 alloc_per_frame_kb=3105 rss_mb=1761
+SHELLTEST routes frames=251 build_avg=1.23 build_p95=2.51 build_max=5.93 submit_avg=17.04 submit_max=38.36 interval_avg=18.81 interval_p95=23.90 interval_max=42.10 dropped=8 alloc_per_frame_kb=2269 rss_mb=1762
+SHELLTEST palette frames=301 build_avg=2.13 build_p95=3.32 build_max=6.96 submit_avg=20.74 submit_max=36.14 interval_avg=23.37 interval_p95=31.96 interval_max=40.95 dropped=95 alloc_per_frame_kb=3060 rss_mb=1762
+SHELLTEST dialog frames=301 build_avg=1.48 build_p95=2.12 build_max=4.56 submit_avg=17.72 submit_max=133.19 interval_avg=20.41 interval_p95=25.82 interval_max=137.84 dropped=28 alloc_per_frame_kb=3039 rss_mb=1764
+SHELLTEST splitters frames=401 build_avg=2.57 build_p95=3.56 build_max=5.75 submit_avg=15.65 submit_max=27.63 interval_avg=18.69 interval_p95=23.11 interval_max=32.47 dropped=10 alloc_per_frame_kb=2664 rss_mb=1765
+SHELLTEST resize frames=241 build_avg=2.10 build_p95=3.21 build_max=4.48 submit_avg=14.59 submit_max=24.34 interval_avg=21.87 interval_p95=42.62 interval_max=48.11 dropped=80 alloc_per_frame_kb=3117 rss_mb=1795
+SHELLTEST heavy frames=601 build_avg=1.92 build_p95=2.69 build_max=5.49 submit_avg=16.10 submit_max=24.15 interval_avg=18.27 interval_p95=22.52 interval_max=29.16 dropped=8 alloc_per_frame_kb=2642 rss_mb=1811
+SHELLTEST done rss_end_mb=1811

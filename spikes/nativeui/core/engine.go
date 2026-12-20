@@ -68,6 +68,10 @@ type Options struct {
 	// them after the fake context's file. url is the fake cluster's API
 	// server, so a second context can point at the same cluster.
 	Kubeconfigs func(dir, url string) ([]string, error)
+	// Dir, when set, is the engine's tree (config, state, kubeconfig)
+	// instead of a fresh temporary directory, and is kept on Close, so a
+	// second run sees the first run's config.json and session.json.
+	Dir string
 }
 
 // StartWith is Start with Options.
@@ -76,12 +80,18 @@ func StartWith(ctx context.Context, spec string, opt Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "klados-nativeui-")
-	if err != nil {
+	dir := opt.Dir
+	if dir == "" {
+		if dir, err = os.MkdirTemp("", "klados-nativeui-"); err != nil {
+			return nil, err
+		}
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	e := &Engine{Context: FakeContext, ctx: ctx}
-	e.stop = append(e.stop, func() { _ = os.RemoveAll(dir) })
+	if opt.Dir == "" {
+		e.stop = append(e.stop, func() { _ = os.RemoveAll(dir) })
+	}
 	fail := func(err error) (*Engine, error) {
 		e.Close()
 		return nil, err

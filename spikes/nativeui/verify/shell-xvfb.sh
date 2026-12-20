@@ -58,7 +58,7 @@ for _ in $(seq 150); do
 	sleep 0.2
 done
 [ -n "$wid" ] || { echo "no window; log:"; cat "$out/$name-run.log"; exit 1; }
-x windowmove "$wid" 0 0 windowsize "$wid" "$W" "$H" windowfocus "$wid"
+if [ -z "${SHELL_NO_RESIZE:-}" ]; then x windowmove "$wid" 0 0 windowsize "$wid" "$W" "$H" windowfocus "$wid"; else x windowfocus "$wid"; fi
 sleep 5
 
 if [ -n "$script" ]; then
