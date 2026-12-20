@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onDestroy, onMount} from "svelte";
   import {push} from "svelte-spa-router";
-  import {GetClusterPrefs, GetConfig, UpdateClusterSettings} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import {GetClusterPrefs, GetConfig, GetResolvedPrefs, UpdateClusterSettings} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
   import type {ClusterPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
@@ -39,6 +39,10 @@
   let newNamespace = $state<string>("");
   let info = $state<ClusterInfo | null>(null);
   let forgetConfirmOpen = $state(false);
+  // Read-only because settings kept for this context's name from before
+  // context ids are held and read-only: the own setting has no effect
+  // until they are applied or discarded (kubeconfig problems).
+  let heldReadOnly = $state(false);
   // True once GetClusterPrefs answered (or failed): before, the fields show
   // defaults, not this context's settings.
   let loaded = $state(false);
@@ -132,6 +136,11 @@
         notificationStore.error("Failed to load cluster settings", serverMessage(e));
       }
       loaded = true;
+      try {
+        heldReadOnly = (await GetResolvedPrefs(ctxName))?.heldReadOnly ?? false;
+      } catch (e) {
+        console.warn("GetResolvedPrefs failed", e);
+      }
       try {
         info = await GetClusterInfo(ctxName);
       } catch (e) {
@@ -364,21 +373,29 @@
 
   <div>
     <span class="block text-sm font-medium text-fg mb-2">Read-Only</span>
-    <div class="space-y-2">
-      <label class="flex items-center gap-2 cursor-pointer">
+    {#if heldReadOnly}
+      <p class="text-sm text-fg mb-2" data-testid="held-read-only">
+        Read-only is on: settings kept for "{clusterStore.byId(ctxName)?.name}" from before context ids say so, and they protect every context of that name until you apply or discard them.
+        <button type="button" class="underline text-accent" onclick={() => { clusterStore.issuesOpen = true; push("/"); }}>Open kubeconfig problems</button>
+      </p>
+    {/if}
+    <div class="space-y-2" class:opacity-50={heldReadOnly}>
+      <label class="flex items-center gap-2" class:cursor-pointer={!heldReadOnly}>
         <input
           type="checkbox"
           checked={readOnlyOverride}
+          disabled={heldReadOnly}
           onchange={(e) => toggleReadOnlyOverride((e.target as HTMLInputElement).checked)}
           class="accent-accent"
         >
         <span class="text-sm text-fg">Override global default</span>
       </label>
       {#if readOnlyOverride}
-        <label class="flex items-center gap-2 cursor-pointer ml-6">
+        <label class="flex items-center gap-2 ml-6" class:cursor-pointer={!heldReadOnly}>
           <input
             type="checkbox"
             checked={readOnlyValue}
+            disabled={heldReadOnly}
             onchange={(e) => setReadOnly((e.target as HTMLInputElement).checked)}
             class="accent-accent"
           >

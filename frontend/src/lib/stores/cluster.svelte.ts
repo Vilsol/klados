@@ -24,8 +24,7 @@ const log = getLogger("cluster");
 // biome-ignore lint/style/noExportedImports: re-exported for consumers
 import {type KubeContext, ConnectionStatus} from "$api/github.com/Vilsol/klados/internal/cluster/models.js";
 import {buildKindGVRMap, resolveGVR} from "$lib/utils/relationships";
-import {notificationStore} from "./notification.svelte";
-import {contextLabel, contextOfStateKey, matchContextRef, migrateContextRef, stateKeyOf, type ContextRefMatch} from "./context-refs";
+import {contextLabel, matchContextRef, migrateContextRef, type ContextRefMatch} from "./context-refs";
 import {descriptorRegistry} from "$lib/registry";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 
@@ -38,9 +37,26 @@ export interface PermissionSet {
   inferred: boolean;
 }
 
-// Mirrors cluster.KubeconfigIssues (internal/cluster/kubeconfig_sources.go).
+// Settings kept under a context name that apply to no context
+// (services.ParkedContext, docs/KUBECONFIG_IDENTITY.md).
+export interface ParkedContext {
+  name: string;
+  // A listed kubeconfig that did not load comes before the name's first file.
+  held: boolean;
+  // Held, and read-only: every context of the name is read-only for it.
+  readOnly: boolean;
+  blockedBy?: string[];
+  reason: string;
+  settings: {settings?: string[]; prometheusUrl?: boolean; forwards?: number; startupCluster?: boolean};
+  session: {namespace?: boolean; tabs?: number; connected?: boolean};
+  // The loaded contexts of the name: where "Apply to" can put it.
+  contexts: Array<{id: string; displayName: string}>;
+}
+
+// Mirrors services.KubeconfigIssues (internal/services/cluster.go).
 export interface KubeconfigIssues {
   errors: Array<{path: string; context?: string; error: string}>;
+  parked?: ParkedContext[];
 }
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
@@ -59,9 +75,6 @@ class ClusterStore {
   contextsLoaded = $state(false);
   // Why the last ListContexts failed, while no list arrived yet.
   contextsError = $state<string | null>(null);
-  // Context names whose state GetConfig and GetSession keep under the name
-  // (config heldContextNames).
-  heldNames = $state<string[]>([]);
   // activeContext = the id of the cluster currently being viewed (set by routing components)
   activeContext = $state<string | null>(null);
   // Per-cluster namespace selection and list
@@ -72,12 +85,13 @@ class ClusterStore {
   isReadOnly = $state<boolean>(false);
   kindGVRMap = $state<Map<string, string>>(new Map());
   kubeconfigIssues = $state<KubeconfigIssues>({errors: []});
+  // The cluster list's kubeconfig problems panel is open.
+  issuesOpen = $state(false);
 
   private statusUnsubs: Array<() => void> = [];
   private metaUnsubs: Array<() => void> = [];
   private permUnsubs: Array<() => void> = [];
   private kubeconfigsUnsub: (() => void) | null = null;
-  private noticeUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
@@ -113,19 +127,15 @@ class ClusterStore {
     return matchContextRef(this.contexts, ref);
   }
 
-  /** The key GetConfig and GetSession keep this context's state under. */
-  stateKey(id: string): string {
-    return stateKeyOf(this.contexts, this.heldNames, id);
-  }
-
-  /** The listed context a GetConfig or GetSession key belongs to. */
-  contextOfStateKey(key: string): KubeContext | undefined {
-    return contextOfStateKey(this.contexts, this.heldNames, key);
-  }
-
   /** The id a reference stored before ids means now, else the reference. */
   migrateRef(ref: string): string {
-    return migrateContextRef(this.contexts, this.heldNames, ref);
+    return migrateContextRef(this.contexts, ref);
+  }
+
+  /** The held parked settings that make the context read-only, if any. */
+  heldReadOnly(id: string | null | undefined): ParkedContext | undefined {
+    const name = this.byId(id)?.name;
+    return this.kubeconfigIssues.parked?.find((p) => p.name === name && p.readOnly);
   }
 
   /** Returns false when either the global read-only toggle is on or detected RBAC permits no writes. */
@@ -253,21 +263,6 @@ class ClusterStore {
         this.loadContexts();
       });
     }
-    if (!this.noticeUnsub) {
-      // The backend tells why it disconnected a cluster on its own (a
-      // kubeconfig reload left it less protected than it was connected under).
-      // The main window shows it; a pop-out, which loads the contexts too,
-      // does not repeat it.
-      this.noticeUnsub = Events.On("app:notice", (wailsEvent: unknown) => {
-        if (this.popout) {
-          return;
-        }
-        const data = (wailsEvent as {data?: {level?: string; message?: string}})?.data;
-        if (data?.message) {
-          notificationStore.push(data.message, data.level === "warning" ? "error" : "info");
-        }
-      });
-    }
     void this.loadKubeconfigIssues();
     try {
       let result: KubeContext[] | null;
@@ -300,7 +295,6 @@ class ClusterStore {
       try {
         const cfg = await GetConfig();
         this.isReadOnly = cfg?.readOnly ?? false;
-        this.heldNames = cfg?.heldContextNames ?? [];
       } catch (e) {
         log.warn("Failed to load persisted config", {error: String(e)});
       }

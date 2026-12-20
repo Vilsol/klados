@@ -18,12 +18,16 @@ let stored: Record<string, unknown> = {};
 const GetClusterPrefs = vi.fn(async () => JSON.parse(JSON.stringify(stored)));
 const UpdateClusterSettings = vi.fn(async (_ctx: string, _patch: Record<string, unknown>) => undefined);
 let globalLoading: Record<string, unknown> | undefined;
+let resolved: Record<string, unknown> = {readOnly: false};
+const push = vi.fn();
+vi.mock("svelte-spa-router", () => ({push: (...args: unknown[]) => push(...args)}));
 
 // No SetClusterPrefs: the page must not replace the whole entry.
 vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
   GetClusterPrefs: (...args: unknown[]) => GetClusterPrefs(...(args as [])),
   UpdateClusterSettings: (...args: unknown[]) => UpdateClusterSettings(...(args as [string, Record<string, unknown>])),
   GetConfig: async () => ({realtime: globalLoading ? {loading: globalLoading} : undefined}),
+  GetResolvedPrefs: async () => resolved,
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   Disconnect: vi.fn(),
@@ -38,6 +42,7 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
   const byId = (id: string) => contexts.find((c) => c.id === id);
   return {
     clusterStore: {
+      issuesOpen: false,
       loadContexts: vi.fn(),
       byId,
       label: (id: string) => byId(id)?.displayName ?? "Unlisted cluster",
@@ -79,11 +84,35 @@ describe("ClusterSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     globalLoading = undefined;
+    resolved = {readOnly: false};
     stored = {displayName: "Prod", savedFilters, columnPrefs, realtime: {loading: {metadataFirst: true}}};
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("says when settings kept for the name make it read-only, and offers no switch that would do nothing", async () => {
+    resolved = {readOnly: true, heldReadOnly: true};
+    stored = {displayName: "Prod", readOnly: false};
+    render(ClusterSettings, {ctxName: "kprod"});
+    const note = await screen.findByTestId("held-read-only");
+    expect(note.textContent).toContain('settings kept for "prod" from before context ids say so');
+    const override = screen.getAllByRole("checkbox", {name: "Override global default"})[0] as HTMLInputElement;
+    const own = screen.getByRole("checkbox", {name: "Enable read-only mode for this cluster"}) as HTMLInputElement;
+    expect(override.disabled).toBe(true);
+    expect(own.disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", {name: "Open kubeconfig problems"}));
+    const {clusterStore} = await import("$lib/stores/cluster.svelte.js");
+    expect(clusterStore.issuesOpen).toBe(true);
+    expect(push).toHaveBeenCalledWith("/");
+  });
+
+  it("shows the own read-only switch when nothing else decides it", async () => {
+    render(ClusterSettings, {ctxName: "kprod"});
+    await screen.findByDisplayValue("Prod");
+    await waitFor(() => expect(screen.queryByTestId("held-read-only")).toBeNull());
+    expect((screen.getAllByRole("checkbox", {name: "Override global default"})[0] as HTMLInputElement).disabled).toBe(false);
   });
 
   it("names the cluster by its display name and shows its file's errors", async () => {
