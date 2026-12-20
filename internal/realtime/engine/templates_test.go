@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/source"
+	"github.com/Vilsol/klados/internal/realtime/store"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -173,4 +174,74 @@ func TestTemplateCellsKnownAtLoadCostNoPass(t *testing.T) {
 	testza.AssertTrue(t, slices.IsSortedFunc(tags, realtime.CompareNatural), "sorted by the template cell")
 	c, _ := w.Records[0].Cell(realtime.CELCellID(readyCount))
 	testza.AssertEqual(t, realtime.CellInt, c.Kind())
+}
+
+// What plugin load, reload and unload do to a warm Store: a load computes
+// only the new cells, once per object; a reload with the same templates
+// computes nothing; an unload hides the cells at once and frees them after
+// the shrink delay, computing nothing; a reload that changes one expression
+// computes that one only.
+func TestTemplateCellsFollowThePluginOnAWarmStore(t *testing.T) {
+	tp := newTemplated(t, 500, func(c *engine.Config) { c.ShrinkDelay = 200 * time.Millisecond; c.BackfillChunk = 64 })
+	v := tp.view(t, realtime.Query{})
+	waitLive(t, v, 500)
+	pods := tp.podStore(t)
+	base := tp.count.calls.Load()
+	tp.count.sizes()
+
+	tp.plugin.load("p#1", readyCount, imageTag)
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	realtimetest.Eventually(t, "loaded", func() bool { return settled(tp, pods) })
+	testza.AssertEqual(t, base+500, tp.count.calls.Load())
+	testza.AssertEqual(t, map[int]int64{2: 500}, tp.count.sizes(), "only the two new cells")
+	r := pods.Get(tp.cluster.UID(synthetic.GVRPods, 7))
+	c, _ := r.Cell(realtime.CELCellID(readyCount))
+	testza.AssertEqual(t, realtime.CellInt, c.Kind())
+
+	// Reload: unload then load, same templates.
+	tp.plugin.load("p#2")
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	_, ok := pods.Get(tp.cluster.UID(synthetic.GVRPods, 7)).Cell(realtime.CELCellID(readyCount))
+	testza.AssertFalse(t, ok, "unloaded cells are hidden at once")
+	tp.plugin.load("p#3", readyCount, imageTag)
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	time.Sleep(400 * time.Millisecond)
+	testza.AssertEqual(t, base+500, tp.count.calls.Load(), "a reload computes nothing")
+	testza.AssertTrue(t, settled(tp, pods))
+
+	// Unload for good: hidden, then remapped without projecting.
+	tp.plugin.load("p#4")
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	realtimetest.Eventually(t, "remapped", func() bool { return settled(tp, pods) })
+	testza.AssertEqual(t, base+500, tp.count.calls.Load())
+	testza.AssertFalse(t, tp.eng.Projector.Columns(synthetic.GVRPods).Has(realtime.CELCellID(readyCount)))
+
+	// Upgrade that changes one expression: that one only.
+	tp.plugin.load("p#5", readyCount, imageTag)
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	realtimetest.Eventually(t, "loaded again", func() bool { return settled(tp, pods) })
+	tp.count.sizes()
+	calls := tp.count.calls.Load()
+	tp.plugin.load("p#6", readyCount, "self.spec.containers[1].image")
+	tp.eng.Projector.Invalidate(synthetic.GVRPods)
+	realtimetest.Eventually(t, "upgraded", func() bool { return settled(tp, pods) && tp.count.calls.Load() >= calls+500 })
+	testza.AssertEqual(t, map[int]int64{1: 500}, tp.count.sizes(), "only the changed cell")
+}
+
+func settled(tp *templated, st realtime.Store) bool {
+	cols := tp.eng.Projector.Columns(synthetic.GVRPods)
+	for i := range tp.n {
+		r := st.Get(tp.cluster.UID(synthetic.GVRPods, i))
+		if r == nil || r.Columns != cols {
+			return false
+		}
+	}
+	return true
+}
+
+func (tp *templated) podStore(t *testing.T) *store.Store {
+	st, release, ok := tp.eng.Stores.AcquireExisting(context.Background(), realtime.SourceKey{Context: ctxName, GVR: synthetic.GVRPods})
+	testza.AssertTrue(t, ok)
+	t.Cleanup(release)
+	return st.(*store.Store)
 }

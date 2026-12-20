@@ -38,6 +38,10 @@ type Config struct {
 	Plans realtime.LoadPlans
 	// AutoLimit replaces realtime.AutoFullSweepLimit when not zero (tests).
 	AutoLimit int
+	// Backfill chunk size and shrink delay (store.Config); zero takes the
+	// store defaults.
+	BackfillChunk int
+	ShrinkDelay   time.Duration
 }
 
 type Engine struct {
@@ -65,14 +69,16 @@ func New(ctx context.Context, cfg Config) *Engine {
 		columns = cfg.WrapProjector(proj)
 	}
 	cache := store.New(ctx, store.Config{
-		Info:      cfg.Info,
-		Projector: columns,
-		Sources:   cfg.Sources,
-		Grace:     cfg.Grace,
-		Budget:    cfg.Budget,
-		Workers:   cfg.Workers,
-		Plans:     cfg.Plans,
-		AutoLimit: cfg.AutoLimit,
+		Info:          cfg.Info,
+		Projector:     columns,
+		Sources:       cfg.Sources,
+		Grace:         cfg.Grace,
+		Budget:        cfg.Budget,
+		Workers:       cfg.Workers,
+		Plans:         cfg.Plans,
+		AutoLimit:     cfg.AutoLimit,
+		BackfillChunk: cfg.BackfillChunk,
+		ShrinkDelay:   cfg.ShrinkDelay,
 	})
 	var stores realtime.Stores = cache
 	if cfg.WrapStores != nil {

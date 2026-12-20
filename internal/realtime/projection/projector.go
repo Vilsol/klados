@@ -55,6 +55,7 @@ type Projector struct {
 
 	mu      sync.Mutex
 	version uint64
+	nextGen uint64
 	// Template cells (resource.Column.TemplateOf), guarded by mu: the last
 	// load seen per plugin, and the plugins whose cells the governor
 	// switched off per GVR until their next load.
@@ -71,13 +72,33 @@ type reprojectEvent struct {
 }
 
 type gvrEntry struct {
-	cur atomic.Pointer[state]
+	cur    atomic.Pointer[state]
+	latest realtime.LatestColumns
 	// Guarded by Projector.mu: on-demand ids by reference count, and the
 	// compiled cel: expressions they hold.
 	need map[string]int
 	cel  map[string]*evaluator
-	gov  governor
+	// The sets this GVR had before, newest first: a set that returns to one
+	// of them (a plugin reloaded, a filter closed and opened again) is that
+	// set again, so Records still on it need nothing.
+	recent []*state
+	// Definition generations by signature (realtime.ColumnSetSpec.Gens),
+	// and the evaluator of each generation, for sets other than the current
+	// one: an incremental backfill asks for ids by the generation of the set
+	// it targets. A generation is issued again only while its evaluator is
+	// kept, so a cell labelled with it always holds its definition's value.
+	gens  map[string]uint64
+	byGen atomic.Pointer[map[uint64]*evaluator]
+	gov   governor
 }
+
+const (
+	// recentSets bounds gvrEntry.recent.
+	recentSets = 4
+	// keptGens bounds the evaluators kept by generation per GVR; past it the
+	// oldest not in use are retired.
+	keptGens = 256
+)
 
 // state is one column set of a GVR with its evaluators. Immutable.
 type state struct {
@@ -108,6 +129,12 @@ type def struct {
 	owner string
 }
 
+// signature identifies a definition for its generation: what decides the
+// cell's value. The owner does not.
+func (d def) signature() string {
+	return fmt.Sprintf("%s\x00%s\x00%d\x00%t\x00%t", d.id, d.expr, d.kind, d.plugin, d.jsonPath)
+}
+
 // renderPlugin is plugin.RenderPlugin, the render type of plugin columns.
 const renderPlugin resource.RenderType = "plugin"
 
@@ -135,7 +162,7 @@ func (p *Projector) entryLocked(gvr string) *gvrEntry {
 	if e, ok := p.entries.Load(gvr); ok {
 		return e.(*gvrEntry)
 	}
-	e := &gvrEntry{need: map[string]int{}, cel: map[string]*evaluator{}}
+	e := &gvrEntry{need: map[string]int{}, cel: map[string]*evaluator{}, gens: map[string]uint64{}}
 	p.rebuildLocked(gvr, e)
 	p.entries.Store(gvr, e)
 	return e
@@ -267,12 +294,84 @@ func (p *Projector) rebuildLocked(gvr string, e *gvrEntry) (changed, reproject b
 	if prev != nil && sameDefs(prev.defs, defs) {
 		return false, false
 	}
-	next := p.build(gvr, e, prev, defs)
+	next := p.reused(e, defs)
+	if next == nil {
+		next = p.build(gvr, e, prev, defs)
+	}
+	if prev != nil {
+		e.recent = slices.DeleteFunc(e.recent, func(s *state) bool { return s == next || s == prev })
+		e.recent = slices.Insert(e.recent, 0, prev)
+		e.recent = e.recent[:min(len(e.recent), recentSets)]
+	}
+	p.keepGens(e, next)
 	e.cur.Store(next)
+	e.latest.Store(next.set)
 	if prev == nil {
 		return false, false
 	}
 	return true, slices.Equal(prev.set.IDs, next.set.IDs) && maps.Equal(aliasMap(prev.defs), aliasMap(defs))
+}
+
+// keepGens records the evaluators of next's generations and retires the
+// oldest ones no kept set uses once there are more than keptGens. mu held.
+func (p *Projector) keepGens(e *gvrEntry, next *state) {
+	old := map[uint64]*evaluator{}
+	if m := e.byGen.Load(); m != nil {
+		old = *m
+	}
+	m := maps.Clone(old)
+	for i, ev := range next.evals {
+		if g, ok := next.set.Gen(i); ok {
+			m[g] = ev
+		}
+	}
+	if len(m) > keptGens {
+		used := map[uint64]bool{}
+		for _, s := range append([]*state{next}, e.recent...) {
+			for i := range s.set.IDs {
+				if g, ok := s.set.Gen(i); ok {
+					used[g] = true
+				}
+			}
+		}
+		for _, g := range slices.Sorted(maps.Keys(m)) {
+			if len(m) <= keptGens {
+				break
+			}
+			if !used[g] {
+				delete(m, g)
+			}
+		}
+		for sig, g := range e.gens {
+			if _, ok := m[g]; !ok {
+				delete(e.gens, sig)
+			}
+		}
+	}
+	e.byGen.Store(&m)
+}
+
+// evaluatorAt returns the evaluator of cols' cell i for a set that is not
+// st's: by the cell's generation when cols has them, else by id in st. Nil
+// when the Projector no longer has it.
+func evaluatorAt(e *gvrEntry, st *state, cols *realtime.ColumnSet, i int) *evaluator {
+	if g, ok := cols.Gen(i); ok {
+		if m := e.byGen.Load(); m != nil {
+			return (*m)[g]
+		}
+		return nil
+	}
+	return st.byID[cols.IDs[i]]
+}
+
+// reused returns the earlier state with exactly defs, or nil.
+func (p *Projector) reused(e *gvrEntry, defs []def) *state {
+	for _, s := range e.recent {
+		if sameDefs(s.defs, defs) {
+			return s
+		}
+	}
+	return nil
 }
 
 func (p *Projector) build(gvr string, e *gvrEntry, prev *state, defs []def) *state {
@@ -281,6 +380,7 @@ func (p *Projector) build(gvr string, e *gvrEntry, prev *state, defs []def) *sta
 		reuse = prev.byID
 	}
 	var ids []string
+	var gens []uint64
 	aliases := map[string]string{}
 	byID := map[string]*evaluator{}
 	var evals []*evaluator
@@ -301,6 +401,13 @@ func (p *Projector) build(gvr string, e *gvrEntry, prev *state, defs []def) *sta
 				ev = p.compileDef(gvr, *d)
 			}
 		}
+		sig := d.signature()
+		gen, ok := e.gens[sig]
+		if !ok {
+			p.nextGen++
+			gen = p.nextGen
+			e.gens[sig] = gen
+		}
 		o := -1
 		if d.owner != "" {
 			o = slices.IndexFunc(costs, func(c *ownerCost) bool { return c.plugin == d.owner })
@@ -311,13 +418,14 @@ func (p *Projector) build(gvr string, e *gvrEntry, prev *state, defs []def) *sta
 			ownerOf[d.id] = o
 		}
 		ids = append(ids, d.id)
+		gens = append(gens, gen)
 		evals = append(evals, ev)
 		owner = append(owner, o)
 		byID[d.id] = ev
 	}
 	p.version++
 	next := &state{
-		set:   realtime.NewAliasedColumnSet(p.version, ids, aliases),
+		set:   realtime.BuildColumnSet(realtime.ColumnSetSpec{Version: p.version, IDs: ids, Aliases: aliases, Gens: gens, Latest: &e.latest}),
 		evals: evals, byID: byID, defs: defs,
 	}
 	if len(costs) > 0 {
@@ -516,7 +624,11 @@ func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, o
 	switch {
 	case partial != nil:
 		for i, id := range cols.IDs {
-			cells[i] = partialCell(id, st.byID[id], obj.Object, partial, &l)
+			ev := st.byID[id]
+			if st.set != cols {
+				ev = evaluatorAt(e, st, cols, i)
+			}
+			cells[i] = partialCell(id, ev, obj.Object, partial, &l)
 		}
 	case st.owner != nil:
 		p.projectTemplates(gvr, e, st, cols, obj.Object, cells, &l)
@@ -525,8 +637,8 @@ func (p *Projector) project(contextName, gvr string, cols *realtime.ColumnSet, o
 			cells[i] = ev.eval(obj.Object, &l)
 		}
 	default:
-		for i, id := range cols.IDs {
-			if ev := st.byID[id]; ev != nil {
+		for i := range cols.IDs {
+			if ev := evaluatorAt(e, st, cols, i); ev != nil {
 				cells[i] = ev.eval(obj.Object, &l)
 			} else {
 				cells[i] = realtime.StateCell(realtime.CellUnavailable)

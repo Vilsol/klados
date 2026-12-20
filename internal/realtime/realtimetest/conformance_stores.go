@@ -591,7 +591,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 		// so only the commit-time check can save the gated Record.
 		deadline := time.Now().Add(200 * time.Millisecond)
 		for time.Now().Before(deadline) {
-			if _, ok := st.Get("other").Cell("metadata.uid"); ok {
+			if _, ok := st.Get("other").OwnCell("metadata.uid"); ok {
 				break
 			}
 			time.Sleep(time.Millisecond)

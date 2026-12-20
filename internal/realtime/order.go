@@ -23,8 +23,8 @@ func CompareRecords(a, b *Record, s Sort) int {
 		return strings.Compare(a.UID, b.UID)
 	}
 	id := SortCellID(s.ColumnID)
-	ca, _ := a.Cell(id)
-	cb, _ := b.Cell(id)
+	ca, _ := a.OwnCell(id)
+	cb, _ := b.OwnCell(id)
 	aEmpty, bEmpty := ca.IsNull() || ca.IsState(), cb.IsNull() || cb.IsState()
 	switch {
 	case aEmpty && !bEmpty:

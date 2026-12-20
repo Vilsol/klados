@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -322,9 +323,35 @@ type Record struct {
 	MetadataOnly bool
 }
 
-// Cell returns the cell for id. ok is false when the Record's column set has
-// no such id; callers send that as CellUnavailable.
+// Cell returns the cell for id. ok is false when there is no such cell;
+// callers send that as CellUnavailable.
+//
+// A Record computed against a set that is no longer its GVR's newest
+// (ColumnSet.Latest) answers by the newest set, until the Store reprojects
+// it: an id the newest set dropped is absent; an id it added, or whose
+// definition it changed, is CellPending, because the Store's backfill is
+// computing it (Projector, column-set protocol).
 func (r *Record) Cell(id string) (Cell, bool) {
+	cols := r.Columns
+	i, ok := cols.Index(id)
+	if latest := cols.Latest(); latest != cols {
+		j, has := latest.Index(id)
+		if !has {
+			return Cell{}, false
+		}
+		if !ok || !latest.agrees(j, cols, i) {
+			return StateCell(CellPending), true
+		}
+	}
+	if !ok || i >= len(r.Cells) {
+		return Cell{}, false
+	}
+	return r.Cells[i], true
+}
+
+// OwnCell is Cell as r's own set has it, whatever the GVR's newest set
+// says: stable for the Record's lifetime, so Views key their indexes by it.
+func (r *Record) OwnCell(id string) (Cell, bool) {
 	i, ok := r.Columns.Index(id)
 	if !ok || i >= len(r.Cells) {
 		return Cell{}, false
@@ -338,12 +365,42 @@ func (r *Record) Cell(id string) (Cell, bool) {
 // derived forms. Aliases name an existing cell under a second id, so
 // sort:<column> costs nothing for a column without a sortExpr.
 type ColumnSet struct {
-	// Increases with every change of the GVR's set.
+	// Differs between sets of different content; a GVR whose set returns to
+	// an earlier content may get the earlier set back.
 	Version uint64
 	// The computed cells, in Record.Cells order.
 	IDs     []string
 	index   map[string]int
 	aliases map[string]string
+	// gens[i] identifies the definition of IDs[i]; nil when the set does
+	// not say (every definition agrees).
+	gens   []uint64
+	latest *LatestColumns
+}
+
+// LatestColumns holds the newest ColumnSet of one GVR. A Projector shares
+// one among all the sets it builds for a GVR (ColumnSetSpec.Latest), so a
+// Record computed against an older set can tell which of its cells are out
+// of date (Record.Cell).
+type LatestColumns struct{ p atomic.Pointer[ColumnSet] }
+
+func (l *LatestColumns) Load() *ColumnSet   { return l.p.Load() }
+func (l *LatestColumns) Store(c *ColumnSet) { l.p.Store(c) }
+
+// ColumnSetSpec describes a set for BuildColumnSet.
+type ColumnSetSpec struct {
+	Version uint64
+	IDs     []string
+	// Alias id -> id in IDs; an alias whose target is not in IDs is dropped.
+	Aliases map[string]string
+	// Gens, when set, has one entry per ID: the generation of that id's
+	// definition (its expression and how it is evaluated). Cells of one id
+	// computed against two sets are interchangeable only when both give it
+	// the same generation; a set without Gens agrees with every set.
+	Gens []uint64
+	// Latest is the GVR's newest set, shared by every set of the GVR; nil
+	// when the builder does not track it.
+	Latest *LatestColumns
 }
 
 func NewColumnSet(version uint64, ids []string) *ColumnSet {
@@ -353,17 +410,66 @@ func NewColumnSet(version uint64, ids []string) *ColumnSet {
 // NewAliasedColumnSet is NewColumnSet plus aliases (alias id -> id in ids).
 // An alias whose target is not in ids is dropped.
 func NewAliasedColumnSet(version uint64, ids []string, aliases map[string]string) *ColumnSet {
-	index := make(map[string]int, len(ids))
-	for i, id := range ids {
+	return BuildColumnSet(ColumnSetSpec{Version: version, IDs: ids, Aliases: aliases})
+}
+
+func BuildColumnSet(s ColumnSetSpec) *ColumnSet {
+	index := make(map[string]int, len(s.IDs))
+	for i, id := range s.IDs {
 		index[id] = i
 	}
 	kept := map[string]string{}
-	for alias, target := range aliases {
+	for alias, target := range s.Aliases {
 		if _, ok := index[target]; ok {
 			kept[alias] = target
 		}
 	}
-	return &ColumnSet{Version: version, IDs: ids, index: index, aliases: kept}
+	gens := s.Gens
+	if len(gens) != len(s.IDs) {
+		gens = nil
+	}
+	return &ColumnSet{Version: s.Version, IDs: s.IDs, index: index, aliases: kept, gens: gens, latest: s.Latest}
+}
+
+// Latest returns the newest set of c's GVR, or c itself when c does not
+// know it.
+func (c *ColumnSet) Latest() *ColumnSet {
+	if c == nil || c.latest == nil {
+		return c
+	}
+	if l := c.latest.Load(); l != nil {
+		return l
+	}
+	return c
+}
+
+// Carry reports where the cell of c.IDs[i] can be taken from in a Record
+// computed against from: from computes the same id (not only as an alias)
+// with the same definition. j is its index in from.
+func (c *ColumnSet) Carry(i int, from *ColumnSet) (j int, ok bool) {
+	if from == nil {
+		return 0, false
+	}
+	j, ok = from.index[c.IDs[i]]
+	return j, ok && c.agrees(i, from, j)
+}
+
+// Gen returns the generation of IDs[i]'s definition; ok is false when the
+// set does not say.
+func (c *ColumnSet) Gen(i int) (gen uint64, ok bool) {
+	if c == nil || i < 0 || i >= len(c.gens) {
+		return 0, false
+	}
+	return c.gens[i], true
+}
+
+// agrees reports whether c's cell i and other's cell j, reached by one id,
+// have the same definition.
+func (c *ColumnSet) agrees(i int, other *ColumnSet, j int) bool {
+	if c == other || c.gens == nil || other == nil || other.gens == nil {
+		return true
+	}
+	return i < len(c.gens) && j < len(other.gens) && c.gens[i] == other.gens[j]
 }
 
 // Index resolves id, or an alias of one, to its position in Record.Cells.
@@ -421,9 +527,14 @@ func IsDerivedCellID(id string) bool {
 //     reprojected from its stored object first. The check runs in the
 //     single committer, so a worker that raced a set change cannot win.
 //   - After OnColumnsChanged(gvr) the Store eventually reprojects every
-//     Record whose ColumnSet lacks an id of Columns(gvr). If the set shrank
-//     before that reached every Record, it may stop early. A rows-only
-//     Store has no stored objects and relists instead.
+//     Record whose ColumnSet lacks an id of Columns(gvr), or holds one
+//     whose definition differs (ColumnSet.Carry). It computes only those
+//     ids, from the stored object, by calling Project with a set it builds
+//     itself over them (NewColumnSet), and carries every other cell over.
+//     Until then Record.Cell reports those cells CellPending. A Record whose
+//     set only has ids Columns(gvr) dropped is remapped later, or not at
+//     all if the set grows back first; Record.Cell hides the dropped ids at
+//     once. A rows-only Store has no stored objects and relists instead.
 //   - After OnReproject(context, gvr, keys) the Stores of that context
 //     (every context when it is empty) reproject those Records (all of them
 //     when keys is nil) from their stored objects. A key with an empty UID
@@ -435,8 +546,9 @@ type Projector interface {
 	// changes.
 	Columns(gvr string) *ColumnSet
 	// Project returns one Cell per cols.IDs entry, in order, for any set
-	// Columns ever returned; ids it can no longer evaluate (a plugin
-	// unloaded) yield CellUnavailable. contextName is the Store's context,
+	// Columns ever returned, and for a set whose IDs are some of the
+	// computed ids of one (an incremental backfill); ids it can no longer
+	// evaluate (a plugin unloaded) yield CellUnavailable. contextName is the Store's context,
 	// for enrichers that read state outside the object (node drain state).
 	// It may mutate obj (enrichers write into it), so a Store serialises the
 	// stored bytes before calling it. Untrusted expressions are
@@ -484,4 +596,14 @@ type Projector interface {
 	// Services that own such state tell the Projector, never a Store.
 	// contextName is empty when the change concerns every context.
 	OnReproject(fn func(contextName, gvr string, keys []ObjectKey)) (cancel func())
+}
+
+// BackfillFocus is implemented by Stores whose backfills take some objects
+// first. Views call it with the UIDs of the rows they serve in a window
+// whose Records are not on their GVR's newest set, and of the rows they last
+// served when the set changes, so what a user looks at is computed first.
+// It never blocks, may be called from any goroutine, ignores UIDs the Store
+// does not hold, and is a no-op while no backfill runs.
+type BackfillFocus interface {
+	FocusBackfill(uids []string)
 }

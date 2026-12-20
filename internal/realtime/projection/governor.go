@@ -94,7 +94,7 @@ func (p *Projector) projectTemplates(gvr string, e *gvrEntry, st *state, cols *r
 		}
 	} else {
 		for i, id := range cols.IDs {
-			ev := st.byID[id]
+			ev := evaluatorAt(e, st, cols, i)
 			if ev == nil {
 				cells[i] = realtime.StateCell(realtime.CellUnavailable)
 				continue

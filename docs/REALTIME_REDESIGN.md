@@ -358,8 +358,136 @@ Descriptor columns gain three optional fields:
 
 - **On ingest**, for every object that is added or changed, the worker computes the cells for the GVR's **column set**: every column of the built-in descriptor (including hidden ones), plugin descriptor columns, and user-defined columns for that GVR. About 10 to 15 columns per kind at 3 to 6 µs per object; cheaper to compute them all than to track which window needs which.
 - **Cells are invalidated only by a change to that object**, or by a change to the column set.
-- **A new column at runtime** (a plugin loads, the user adds a custom column) bumps the column-set version and starts a **backfill**: decode the stored bytes, run the enrichers, evaluate the new column, using all cores. At 100k pods that is about 7 s of CPU, or under a second across 12 cores. Views show the column as "computing" until the backfill reaches them. In rows-only mode there are no stored bytes, so the Source relists instead.
+- **A new column at runtime** (a plugin loads, the user adds a custom column) bumps the column-set version and starts a **backfill**: decode the stored bytes, run the enrichers, evaluate the new column, using all cores. At 100k pods that is about 7 s of CPU, or under a second across 12 cores. Views show the column as "computing" until the backfill reaches them. In rows-only mode there are no stored bytes, so the Source relists instead. As built, the backfill computes only the new cells, in chunks, visible rows first: 6.3.1.
 - **Enrichers that depend on state outside the object** (the node enricher reads drain state, `internal/resource/enrichers/node.go:76`) declare that dependency. The owning service tells the Projector, which announces `Projector.OnReproject(context, gvr, keys)`; the Stores of that context and GVR re-run projection for those objects (task 2b moved this from a `Store.Reproject` nobody could reach; task 6 added the context, because drain state is per context and node, and `Project` takes it too). Today such changes show up only after the next unrelated update.
+
+### 6.3.1 As built: template cells and the incremental backfill (2026-12-20)
+
+Code: `internal/realtime/projection` (`projector.go`, `governor.go`),
+`internal/realtime/store/backfill.go` and `pace.go`, the focus in
+`internal/realtime/view`, the plugin side in `internal/plugin/columns.go`.
+The contract is in `internal/realtime/store.go` (Projector, ColumnSet,
+`Record.Cell`, `BackfillFocus`).
+
+**Template cells are columns from the plugin's load.** The `cel:` cells of a
+loaded plugin's view tables (columns and `rowKey`) and views (`filter`,
+`facets`) join the kind's column set when the plugin loads
+(`PLUGIN_UI.md` 14.2.3), so ingest computes them and opening a template costs
+no pass. `Registry.MergeDescriptor` appends each as `resource.Column{ID:
+"cel:<expr>", Expr, TemplateOf: "<plugin>#<load>"}`. Every `cel:` cell, a
+template's or a filter's, has `sort:cel:<expr>` as an alias, and requiring
+`sort:cel:<expr>` requires the cell. In a `cel:` cell `self` and `row` are the
+object; other expressions evaluate as before (the corpus golden did not move).
+Limits and the cost governor are in 14.2.3 of `PLUGIN_UI.md`.
+
+**Cells carry their definition.** Each id of a set has a generation of its
+definition (expression and how it evaluates), and the sets of one GVR share
+its newest set (`LatestColumns`):
+
+- `ColumnSet.Carry` says which cells of a Record on an older set are still
+  right: same id, same generation;
+- `Record.Cell` answers by the newest set. An id it added or redefined is
+  `CellPending` until the Store reprojects the Record; one it dropped is
+  absent at once. `Record.OwnCell` is the Record's own cell, and Views key
+  their indexes by it, because a sort key must not change while the Record
+  does not;
+- a set that returns to an earlier content (a plugin reloaded, a filter closed
+  and opened again) is the earlier `*ColumnSet` again; the Projector keeps the
+  last four. Records still on it need nothing;
+- an incremental Project call names its ids with their generations, and the
+  Projector keeps the evaluator of each generation, up to 256 per GVR. A
+  retired generation is never issued again, so a cell labelled with a
+  generation always holds that definition's value.
+
+**The pass.** On `OnColumnsChanged` a Store sorts its entries (pointer
+compares under its read lock) into those that need a cell computed and those
+that only drop cells.
+
+- Computing runs in chunks of 512 (`store.Config.BackfillChunk`). A chunk is
+  jobs on the ingest queues followed by a barrier, and the next chunk starts
+  once it is committed: live updates wait at most one chunk, and at most one
+  chunk of objects is decoded at a time. A job decodes the stored object and
+  calls `Project` with a set of only the missing ids; every other cell is
+  carried over. Go enrichers still run, since a new expression may read what
+  they write.
+- Focus first: a View that serves a window holding Records behind the newest
+  set, or whose set changed under its last window, calls
+  `BackfillFocus.FocusBackfill` with those UIDs, and the next chunk takes
+  them first.
+- Records that only drop cells are remapped (no decode, no `Project`) after
+  `ShrinkDelay`, 30 s. `Record.Cell` hides the dropped cells meanwhile, and a
+  set that grows back first costs nothing.
+- A newer change, an `OnReproject` or a restart ends a pass at the next chunk;
+  the next pass scans again and goes on from where each Record is. A Store
+  that stops ends its pass. A rows-only Store relists, as before.
+- Memory: between chunks, when the heap holds more than a quarter of the
+  cache budget (at least 64 MiB) above what the last collection found live,
+  the pass collects (`runtime.GC`). Go lets the heap grow to twice the live
+  heap before it collects, which at 100k pods is a second cache's worth of
+  garbage from decoding. Only backfills pace; ingest never does.
+
+**What Views see.** The contract of `realtime.View` is unchanged. A sort or
+CEL filter cell a Record lacks is pending for a backfill: the Record sorts
+last or does not match, and the View reports `SYNCING` "computing N rows"
+until none is left. Cells pending for details are still told apart by
+`Record.MetadataOnly` and the Record's own cell. A Session sends
+`CELL_STATE_PENDING` for a cell a backfill is computing (`Record.Cell`) in
+rows it sends during the pass. Rows a client already holds keep what they
+showed until their Record changes, because the Session resends rows by
+Record version.
+
+**Measured** (`mise run load:columns`, `TestLoadColumns`): 100,000 synthetic
+pods over loopback HTTP, built-in descriptors, 1 GiB budget, `taskset -c
+6-11`, `GOMAXPROCS=6`, a scrubbed environment, before (main at e6df3a5) and
+after interleaved, three runs each, min / median / max. The columns are T0's
+ready count and image tag, then two more; they are required as `cel:` ids,
+which changes the column set as a plugin load does, so the same test runs on
+both builds. The machine was shared (load average 7 to 17 on 12 threads), so
+times and CPU seconds are noisy; counts, bytes allocated and heap figures
+are reliable.
+
+| Measurement | Before | After |
+|---|---|---|
+| **The plain list** (`TestLoad`, six runs each): first rows | 50 ms (all) | 50 / 50 / 60 ms |
+| LIVE | 5.70 / 6.67 / 9.02 s | 5.59 / 6.59 / 16.33 s (the slowest at load average 50) |
+| Cold sync CPU | 24.8 / 26.4 / 31.7 s | 25.4 / 27.0 / 35.4 s |
+| Peak heap during the sync | 1,383 / 1,396 / 1,457 MB | 1,376 / 1,404 / 1,480 MB |
+| Rollout, 1,000 changes/s: CPU | 0.35 / 0.36 / 0.39 cores (327 / 336 / 365 µs a change) | 0.35 / 0.35 / 0.46 cores (322 / 329 / 429 µs) |
+| Change to window | p50 50.3 / 50.4 / 50.8 ms, p99 52.2 / 58.5 / 73.5 ms | p50 50.3 / 50.4 / 51.2 ms, p99 51.9 / 55.8 / 69.5 ms |
+| **1 column on the warm Store**: 100 rows in the middle show it | 3,763 / 3,809 / 6,288 ms | 18 / 18 / 44 ms |
+| Every pod has it | 3,807 / 3,857 / 6,349 ms | 3,186 / 3,374 / 5,894 ms |
+| CPU | 12.8 / 12.9 / 15.4 s | 11.7 / 12.7 / 14.5 s |
+| Allocated | 5,959 MiB | 5,371 MiB |
+| Peak heap above the live heap (701 MiB) | 1,257 / 1,312 / 1,377 MiB | 278 MiB (all three) |
+| Live heap growth during the pass | 355 / 381 / 408 MiB | 5 MiB |
+| **4 columns on the warm Store**: 100 rows show them | 4,065 / 4,146 / 4,655 ms | 18 / 24 / 47 ms |
+| Every pod has them | 4,087 / 4,160 / 4,675 ms | 3,783 / 3,900 / 5,902 ms |
+| CPU | 13.5 / 13.7 / 15.8 s | 13.4 / 14.7 / 15.8 s |
+| Allocated | 6,226 MiB | 5,632 MiB |
+| Peak heap above the live heap | 1,385 / 1,391 / 1,413 MiB | 292 MiB (all three) |
+| Live heap growth | 394 / 407 / 433 MiB | 36 MiB (the cells themselves) |
+| **Known before the list loads**, 1 and 4 columns: Project calls | 100,000 (one per pod) | 100,000 |
+| LIVE, 1 / 4 columns | 5.78 / 9.04 / 10.30 s; 6.45 / 9.41 / 14.61 s | 6.71 / 8.37 / 10.02 s; 7.02 / 7.66 / 7.70 s |
+| Heap of the loaded list, 1 / 4 columns | 683 / 714 MiB | 683 / 715 MiB (680 MiB without) |
+| **1,000,000 pods, rows-only** (2 GiB budget, one run each): LIVE, CPU | 93.9 s, 368 s | 83.1 s, 365 s |
+| Rollout at 1M | 0.62 cores, p99 55 ms | 0.63 cores, p99 72 ms |
+
+"Before" for columns known at load requires them before the list opens,
+which also cost no pass on main: what changed is that a plugin's template
+cells are always known at load. Reading the figures: the plain list did not
+change (the minima, from the runs at load average 7 to 9, agree within 3 %;
+counts and the heap per object, 7,136 B, are identical). A new column on a
+warm Store now shows in the visible rows within one or two chunks instead
+of after the whole pass, the transient heap is bounded by the pacing, and
+no second copy of the cache builds up; CPU and wall time for the whole pass
+fall by 0 to 15 %, not by half.
+
+The pass is still decode-bound: in a profile of the two-column pass,
+decoding the stored JSON is about half the CPU and the collector a fifth;
+`Project` is a sixth, two thirds of it the pod enricher. Computing only
+the new cells therefore saves what the other columns cost, not the decode. A
+faster decoder of stored bytes is the next lever; at 1,000,000 pods in
+rows-only mode a new column still relists.
 
 ### 6.4 Go enrichers
 

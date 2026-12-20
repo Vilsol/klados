@@ -160,6 +160,55 @@ func TestRequireSortOfCELCell(t *testing.T) {
 	testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(err))
 }
 
+// A set that returns to an earlier content is the earlier set, so Records on
+// it need nothing; a changed definition under the same id gets a new
+// generation, so no Store carries the old cell over.
+func TestSetsComeBackAndGenerationsTrackDefinitions(t *testing.T) {
+	p, tm := newTemplated()
+	tm.set("p#1", "spec.n + 1")
+	p.Invalidate(gvr)
+	with := p.Columns(gvr)
+	tm.set("p#2")
+	p.Invalidate(gvr)
+	tm.set("p#3", "spec.n + 1")
+	p.Invalidate(gvr)
+	testza.AssertEqual(t, with, p.Columns(gvr))
+
+	tm.user = []resource.Column{{Name: "U", Expr: "spec.n"}}
+	p.Invalidate(gvr)
+	a := p.Columns(gvr)
+	tm.user = []resource.Column{{Name: "U", Expr: "spec.n * 2"}}
+	p.Invalidate(gvr)
+	b := p.Columns(gvr)
+	i, _ := b.Index("U")
+	_, carried := b.Carry(i, a)
+	testza.AssertFalse(t, carried, "a changed definition is not carried over")
+	j, _ := b.Index("Name")
+	_, carried = b.Carry(j, a)
+	testza.AssertTrue(t, carried)
+
+	// A Record on a, computed by the old definition, reads its new cell as
+	// pending until a Store reprojects it, and a dropped id as absent.
+	rec := &realtime.Record{Columns: a, Cells: p.Project("c", gvr, a, pod("u", 3), nil)}
+	c, ok := rec.Cell("U")
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, realtime.CellPending, c.Kind())
+	own, _ := rec.OwnCell("U")
+	testza.AssertEqual(t, int64(3), own.Int())
+
+	// Projecting a subset by generation evaluates the definition asked for.
+	sub := realtime.BuildColumnSet(realtime.ColumnSetSpec{IDs: []string{"U"}, Gens: []uint64{genOf(a, "U")}})
+	testza.AssertEqual(t, int64(3), p.Project("c", gvr, sub, pod("u", 3), nil)[0].Int())
+	sub = realtime.BuildColumnSet(realtime.ColumnSetSpec{IDs: []string{"U"}, Gens: []uint64{genOf(b, "U")}})
+	testza.AssertEqual(t, int64(6), p.Project("c", gvr, sub, pod("u", 3), nil)[0].Int())
+}
+
+func genOf(cols *realtime.ColumnSet, id string) uint64 {
+	i, _ := cols.Index(id)
+	g, _ := cols.Gen(i)
+	return g
+}
+
 // A plugin whose cells cost too much per object is switched off for that
 // kind until its next load; so is the costliest plugin while all are over
 // the total. Other plugins' cells stay.
