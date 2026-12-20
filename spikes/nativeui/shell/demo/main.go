@@ -45,6 +45,8 @@ type demo struct {
 	test      *shellTest
 	started   time.Time
 	popouts   *popouts
+	// initialTab is the detail sub-tab a route's page opens on (tests).
+	initialTab map[string]string
 }
 
 func (d *demo) kdeps() kconn.Deps {
@@ -57,11 +59,12 @@ func main() {
 	spec := flag.String("fake-cluster", "pods=100000,deployments=200,churn=1000", "synthetic cluster spec, as klados --fake-cluster")
 	shellName := flag.String("shell", "", "shell for exec into a fake pod (bash, zsh, sh; default bash if found)")
 	shot := flag.String("screenshot", "", "render one frame with go-gui's CPU renderer into this PNG and exit; no window")
+	baseline := flag.Bool("baseline", false, "no window: boot klados and the fake cluster, open the pod list's View, print SHELLTEST baseline lines (RSS without any UI) and exit")
 	open := flag.String("open", "", "route to open at start, e.g. /c/<id>/core.v1.pods (the first context's id is substituted for @)")
 	flag.Parse()
 
 	ctx := logging.Setup()
-	d := &demo{meter: core.NewFrameMeter(), started: started}
+	d := &demo{meter: core.NewFrameMeter(), started: started, initialTab: map[string]string{}}
 	d.shellName = *shellName
 	if d.shellName == "" {
 		d.shellName = "sh"
@@ -79,6 +82,10 @@ func main() {
 	}
 	d.eng = eng
 	d.be = kbackend.Backend{E: eng}
+	if *baseline {
+		runBaseline(d)
+		return
+	}
 	if _, ts, err := plugins.LoadPlugin("hello-plugin"); err == nil && len(ts) > 0 {
 		d.hello = ts[0]
 	} else if err != nil {
@@ -208,4 +215,20 @@ func (p pages) PanelPage(_ *sg.Shell, t shell.PanelTab) sg.Page {
 		return newLogsPage(p.d, t)
 	}
 	return nil
+}
+
+// runBaseline measures what the shell's numbers include that is not UI:
+// klados, the in-process fake API server and the 100k-pod View.
+func runBaseline(d *demo) {
+	fmt.Fprintf(os.Stderr, "SHELLTEST baseline rss_engine_idle_mb=%d\n", rssMB())
+	t := d.eng.OpenTableIn(d.eng.Context, "core.v1.pods", nil, func() {}, "Node")
+	opened := time.Now()
+	for !t.Live() || t.Window(0, 1).Total == 0 {
+		time.Sleep(50 * time.Millisecond)
+	}
+	fmt.Fprintf(os.Stderr, "SHELLTEST baseline view_live_ms=%d rows=%d\n", time.Since(opened).Milliseconds(), t.Window(0, 1).Total)
+	time.Sleep(3 * time.Second)
+	fmt.Fprintf(os.Stderr, "SHELLTEST baseline rss_engine_100k_view_mb=%d\n", rssMB())
+	t.Close()
+	d.eng.Close()
 }

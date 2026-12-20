@@ -67,4 +67,4 @@ if [ -n "$script" ]; then
 else
 	. "$(dirname "$0")/shell-steps.sh"
 fi
-kill -0 "$demo" 2>/dev/null || { echo "demo exited early; log:"; tail -40 "$out/$name-run.log"; exit 1; }
+[ -n "${demo_exited:-}" ] || kill -0 "$demo" 2>/dev/null || { echo "demo exited early; log:"; tail -40 "$out/$name-run.log"; exit 1; }

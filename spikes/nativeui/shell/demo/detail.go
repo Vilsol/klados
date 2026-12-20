@@ -47,7 +47,7 @@ type detailPage struct {
 }
 
 func newDetailPage(d *demo, tabID int, r shell.Route) *detailPage {
-	p := &detailPage{d: d, route: r, id: fmt.Sprintf("detail:%d", tabID), tab: "overview"}
+	p := &detailPage{d: d, route: r, id: fmt.Sprintf("detail:%d", tabID), tab: firstNonEmpty(d.initialTab[r.Path()], "overview")}
 	pane, err := d.eng.OpenObjectIn(r.Context, r.GVR, realtime.ObjectKey{Namespace: r.Namespace, Name: r.Name}, d.sh.Redraw)
 	if err != nil {
 		p.objErr = err.Error()

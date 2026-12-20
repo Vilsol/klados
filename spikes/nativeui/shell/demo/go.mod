@@ -18,6 +18,7 @@ require (
 	github.com/Vilsol/klados/spikes/pluginui/gogui v0.0.0
 	github.com/adrg/xdg v0.5.3
 	github.com/go-gui-org/go-gui v0.101.0
+	github.com/godbus/dbus/v5 v5.2.4
 )
 
 require (
@@ -83,7 +84,6 @@ require (
 	github.com/go-pdf/fpdf v0.9.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/gobwas/glob v0.2.3 // indirect
-	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/gofrs/flock v0.13.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/cel-go v0.27.0 // indirect

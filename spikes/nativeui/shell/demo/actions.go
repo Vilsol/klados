@@ -1,11 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/spikes/nativeui/editor"
+	egui "github.com/Vilsol/klados/spikes/nativeui/editor/gogui"
 	"github.com/Vilsol/klados/spikes/nativeui/shell"
+	"github.com/Vilsol/klados/spikes/nativeui/shell/demo/portal"
 )
 
 // focusPanel gives a new terminal tab the keyboard once it is drawn.
@@ -19,8 +25,81 @@ func (d *demo) focusSearch() {
 	}
 }
 
-func (d *demo) openFile() { d.app.Toast(shell.ToastInfo, "Open file: not wired yet", "") }
-func (d *demo) saveFile() { d.app.Toast(shell.ToastInfo, "Save file: not wired yet", "") }
+// openFile asks the XDG portal for a manifest (off the UI thread) and
+// falls back to go-gui's own dialog (zenity, kdialog or its in-window
+// browser) when there is no portal; the file shows in the editor widget
+// in a modal.
+func (d *demo) openFile() {
+	go func() {
+		path, err := portal.OpenFile("Open Manifest", portal.Filter{Name: "Manifests", Patterns: []string{"*.yaml", "*.yml", "*.json"}})
+		d.sh.Post(func() {
+			switch {
+			case errors.Is(err, portal.ErrUnavailable):
+				d.app.Toast(shell.ToastInfo, "No file chooser portal: using go-gui's dialog", err.Error())
+				d.sh.Window().NativeOpenDialog(gui.NativeOpenDialogCfg{Title: "Open Manifest",
+					Filters: []gui.NativeFileFilter{{Name: "Manifests", Extensions: []string{"yaml", "yml", "json"}}},
+					OnDone: func(r gui.NativeDialogResult, w *gui.Window) {
+						if r.Status == gui.DialogOK && len(r.Paths) > 0 {
+							d.showFile(r.Paths[0].Path)
+						}
+					}})
+			case err != nil:
+				d.app.Toast(shell.ToastError, "Open failed", err.Error())
+			case path != "":
+				d.showFile(path)
+			}
+		})
+	}()
+}
+
+func (d *demo) showFile(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		d.app.Toast(shell.ToastError, "Cannot read "+path, err.Error())
+		return
+	}
+	sess := editor.NewSession(string(b))
+	ed := egui.New(sess, egui.Options{ID: "file:editor", ReadOnly: true, FontSize: float32(d.app.FontSize())})
+	d.sh.ShowModal(d.sh.Window(), filepath.Base(path), ed.ID(), func(w *gui.Window) gui.View {
+		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 420, Padding: gui.PaddingNone, Content: []gui.View{ed.View(w)}})
+	})
+}
+
+// saveFile saves the active detail page's YAML through the portal.
+func (d *demo) saveFile() {
+	p, ok := d.sh.ActivePage().(*detailPage)
+	if !ok || p.sess == nil {
+		d.app.Toast(shell.ToastInfo, "Open an object's YAML tab to save it", "")
+		return
+	}
+	text := p.sess.Doc.Text().String()
+	name := p.route.Name + ".yaml"
+	write := func(path string) {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			d.app.Toast(shell.ToastError, "Save failed", err.Error())
+			return
+		}
+		d.app.Toast(shell.ToastSuccess, "Saved "+path, "")
+	}
+	go func() {
+		path, err := portal.SaveFile("Save YAML", name)
+		d.sh.Post(func() {
+			switch {
+			case errors.Is(err, portal.ErrUnavailable):
+				d.sh.Window().NativeSaveDialog(gui.NativeSaveDialogCfg{Title: "Save YAML", DefaultName: name, ConfirmOverwrite: true,
+					OnDone: func(r gui.NativeDialogResult, w *gui.Window) {
+						if r.Status == gui.DialogOK && len(r.Paths) > 0 {
+							write(r.Paths[0].Path)
+						}
+					}})
+			case err != nil:
+				d.app.Toast(shell.ToastError, "Save failed", err.Error())
+			case path != "":
+				write(path)
+			}
+		})
+	}()
+}
 
 // demoCommands add palette entries that exercise the shell's dialogs.
 func (d *demo) demoCommands() {
