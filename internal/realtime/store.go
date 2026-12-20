@@ -407,10 +407,13 @@ func IsDerivedCellID(id string) bool {
 //
 // What is computed at ingest, so that no click costs a backfill: every
 // descriptor, plugin and user-defined column of the GVR, and sort:<id> for
-// each of them (an alias of <id> when the column has no sortExpr). Only
-// cel:<expr> ids, and ids a descriptor offers but does not list as a column
-// (overview:, action:, <column>:<input> when nothing displays them), are
-// added on demand through Require and cost a backfill when first required.
+// each of them (an alias of <id> when the column has no sortExpr); and the
+// cel:<expr> cells of plugin templates (view-table columns, view filters and
+// facets) from the moment the plugin loads, each with sort:cel:<expr> as an
+// alias. Only other cel:<expr> ids, sort:cel:<expr> for them, and ids a
+// descriptor offers but does not list as a column (overview:, action:,
+// <column>:<input> when nothing displays them), are added on demand through
+// Require and cost a backfill when first required.
 //
 // Column-set protocol, which keeps every Record's cells current:
 //   - A Store never commits a Record computed against a ColumnSet older
@@ -463,7 +466,8 @@ type Projector interface {
 	//   - an id the Projector can compute but does not keep (cel:, an
 	//     overview:, action: or input id of the GVR's descriptor) is added
 	//     on first require and removed on last release; requirements are
-	//     reference counted;
+	//     reference counted; sort:cel:<expr> requires cel:<expr> and is its
+	//     alias;
 	//   - an id it cannot compute at all (an unknown column, a plugin that
 	//     is gone) is not added and is not an error: its cells stay absent,
 	//     which clients see as CELL_STATE_UNAVAILABLE.
