@@ -26,6 +26,8 @@ import {type KubeContext, ConnectionStatus} from "$api/github.com/Vilsol/klados/
 import {buildKindGVRMap, resolveGVR} from "$lib/utils/relationships";
 import {contextLabel, matchContextRef, migrateContextRef, type ContextRefMatch} from "./context-refs";
 import {descriptorRegistry} from "$lib/registry";
+import {notificationStore} from "./notification.svelte";
+import {push} from "svelte-spa-router";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 
 export type {KubeContext};
@@ -41,11 +43,17 @@ export interface PermissionSet {
 // (services.ParkedContext, docs/KUBECONFIG_IDENTITY.md).
 export interface ParkedContext {
   name: string;
-  // A listed kubeconfig that did not load comes before the name's first file.
+  // Held: its settings guard every context of the name.
   held: boolean;
   // Held, and read-only: every context of the name is read-only for it.
   readOnly: boolean;
-  blockedBy?: string[];
+  // The context it was recorded to belong to, and whether that is loaded.
+  target?: {id: string; displayName: string};
+  targetLoaded?: boolean;
+  // Files listed before it that did not load (doubt) or that define the
+  // name too (contested).
+  doubt?: string[];
+  contested?: string[];
   reason: string;
   settings: {settings?: string[]; prometheusUrl?: boolean; forwards?: number; startupCluster?: boolean};
   session: {namespace?: boolean; tabs?: number; connected?: boolean};
@@ -53,10 +61,21 @@ export interface ParkedContext {
   contexts: Array<{id: string; displayName: string}>;
 }
 
+// What Apply (into set) or Discard does to the settings kept under a name
+// (services.MergeSummary); text says it in a sentence or two.
+export interface MergeSummary {
+  name: string;
+  into?: {id: string; displayName: string};
+  writable?: string[];
+  text: string;
+}
+
 // Mirrors services.KubeconfigIssues (internal/services/cluster.go).
 export interface KubeconfigIssues {
   errors: Array<{path: string; context?: string; error: string}>;
   parked?: ParkedContext[];
+  // Kept settings merged with nobody choosing, in this run.
+  merged?: MergeSummary[];
 }
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
@@ -92,6 +111,7 @@ class ClusterStore {
   private metaUnsubs: Array<() => void> = [];
   private permUnsubs: Array<() => void> = [];
   private kubeconfigsUnsub: (() => void) | null = null;
+  private noticeUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
@@ -130,6 +150,12 @@ class ClusterStore {
   /** The id a reference stored before ids means now, else the reference. */
   migrateRef(ref: string): string {
     return migrateContextRef(this.contexts, ref);
+  }
+
+  /** Opens the cluster list's kubeconfig problems panel. */
+  showIssues() {
+    this.issuesOpen = true;
+    void push("/");
   }
 
   /** The held parked settings that make the context read-only, if any. */
@@ -258,6 +284,20 @@ class ClusterStore {
   }
 
   private async loadContextsOnce() {
+    if (!this.noticeUnsub) {
+      // Kept settings that merged into a context with nobody choosing:
+      // the main window says so, with the way to the kubeconfig problems.
+      this.noticeUnsub = Events.On("app:notice", (wailsEvent: unknown) => {
+        const data = (wailsEvent as {data?: {kind?: string; message?: string}})?.data;
+        if (this.popout || data?.kind !== "parked" || !data.message) {
+          return;
+        }
+        void this.loadKubeconfigIssues();
+        notificationStore.push(data.message, "info", {
+          actions: [{label: "Kubeconfig problems", onClick: () => this.showIssues()}],
+        });
+      });
+    }
     if (!this.kubeconfigsUnsub) {
       this.kubeconfigsUnsub = Events.On("kubeconfigs:updated", () => {
         this.loadContexts();

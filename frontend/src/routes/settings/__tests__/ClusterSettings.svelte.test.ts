@@ -43,6 +43,10 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
   return {
     clusterStore: {
       issuesOpen: false,
+      showIssues() {
+        this.issuesOpen = true;
+        push("/");
+      },
       loadContexts: vi.fn(),
       byId,
       label: (id: string) => byId(id)?.displayName ?? "Unlisted cluster",

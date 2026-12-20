@@ -1,7 +1,7 @@
 <script lang="ts">
   import {TriangleAlert} from "lucide-svelte";
-  import {ApplyParkedState, DiscardParkedState} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
-  import {clusterStore, type KubeconfigIssues, type ParkedContext} from "$lib/stores/cluster.svelte";
+  import {ApplyParkedState, DiscardParkedState, PreviewParkedState} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
+  import {clusterStore, type KubeconfigIssues, type MergeSummary, type ParkedContext} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
 
@@ -9,11 +9,12 @@
 
   let root = $state<HTMLElement>();
   const parked = $derived(issues.parked ?? []);
+  const merged = $derived(issues.merged ?? []);
   const count = $derived(issues.errors.length + parked.length);
-  // Per parked name: the context "Apply to" puts it on, and whether Discard
-  // was clicked once (the second click discards).
+  // Per parked name: the context "Apply to" puts it on. An action first
+  // shows what it will do (PreviewParkedState) and runs on confirmation.
   let target = $state<Record<string, string>>({});
-  let confirming = $state<string | null>(null);
+  let confirming = $state<{name: string; into?: string; summary: MergeSummary} | null>(null);
   let busy = $state(false);
 
   $effect(() => {
@@ -65,7 +66,7 @@
     return parts.length ? parts.join(", ") : "nothing but the name";
   }
 
-  async function act(name: string, run: () => Promise<unknown>, failure: string) {
+  async function act(run: () => Promise<unknown>, failure: string) {
     busy = true;
     try {
       await run();
@@ -78,23 +79,39 @@
     }
   }
 
-  function apply(p: ParkedContext) {
-    const id = target[p.name] ?? p.contexts[0]?.id;
-    if (id) {
-      void act(p.name, () => ApplyParkedState(p.name, id), `Failed to apply the settings kept for ${p.name}`);
+  // chosen is the context "Apply to" picks: the user's choice, else the
+  // one the settings were kept for while it is loaded, else the first.
+  function chosen(p: ParkedContext): string {
+    return target[p.name] ?? (p.targetLoaded ? p.target?.id : undefined) ?? p.contexts[0].id;
+  }
+
+  // ask shows what Apply (into set) or Discard would do.
+  async function ask(p: ParkedContext, into?: string) {
+    busy = true;
+    try {
+      confirming = {name: p.name, into, summary: await PreviewParkedState(p.name, into)};
+    } catch (e) {
+      notificationStore.error(`Failed to read the settings kept for ${p.name}`, serverMessage(e));
+    } finally {
+      busy = false;
     }
   }
 
-  function discard(p: ParkedContext) {
-    if (confirming !== p.name) {
-      confirming = p.name;
+  function confirm() {
+    const c = confirming;
+    if (!c) {
       return;
     }
-    void act(p.name, () => DiscardParkedState(p.name), `Failed to discard the settings kept for ${p.name}`);
+    if (c.into) {
+      const into = c.into;
+      void act(() => ApplyParkedState(c.name, into), `Failed to apply the settings kept for ${c.name}`);
+    } else {
+      void act(() => DiscardParkedState(c.name), `Failed to discard the settings kept for ${c.name}`);
+    }
   }
 </script>
 
-{#if count > 0}
+{#if count > 0 || merged.length > 0}
   <div class="relative" bind:this={root}>
     <button
       type="button"
@@ -103,7 +120,11 @@
       class="flex items-center gap-1 px-2 py-0.5 text-xs rounded border border-yellow-500/30 bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20 transition-colors"
     >
       <TriangleAlert size={12} />
-      {count} kubeconfig {count === 1 ? "problem" : "problems"}
+      {#if count > 0}
+        {count} kubeconfig {count === 1 ? "problem" : "problems"}
+      {:else}
+        Kept settings applied
+      {/if}
     </button>
     {#if clusterStore.issuesOpen}
       <div class="absolute left-0 top-full mt-1 z-30 w-[480px] max-w-[90vw] max-h-96 overflow-auto bg-surface border border-border rounded shadow-lg p-3 text-xs space-y-3">
@@ -126,30 +147,45 @@
                 </div>
                 <div class="text-muted">{p.reason} They apply to no context.</div>
                 <div class="text-muted">Kept: {kept(p)}.</div>
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                  {#if p.contexts.length > 0}
-                    <label class="flex items-center gap-1 text-muted">
-                      Apply to
-                      <select
-                        class="bg-bg border border-border rounded px-1 py-0.5 text-fg"
-                        value={target[p.name] ?? p.contexts[0].id}
-                        onchange={(e) => target[p.name] = (e.target as HTMLSelectElement).value}
-                      >
-                        {#each p.contexts as c (c.id)}
-                          <option value={c.id}>{c.displayName}</option>
-                        {/each}
-                      </select>
-                    </label>
-                    <button type="button" disabled={busy} onclick={() => apply(p)} class="px-2 py-0.5 rounded border border-border text-fg hover:bg-surface-hover disabled:opacity-50">Apply</button>
-                  {/if}
-                  <button type="button" disabled={busy} onclick={() => discard(p)} class="px-2 py-0.5 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50">
-                    {confirming === p.name ? "Discard for good" : "Discard"}
-                  </button>
-                </div>
-                {#if p.contexts.length > 0}
-                  <div class="text-muted">Apply fills only what that context has not set itself; saved port-forwards stay off.</div>
+                {#if confirming?.name === p.name}
+                  <div class="rounded border border-border bg-bg p-2 space-y-2" role="alertdialog" aria-label={`Confirm for ${p.name}`}>
+                    <div class="text-fg">{confirming.summary.text}</div>
+                    <div class="flex gap-2">
+                      <button type="button" disabled={busy} onclick={confirm} class="px-2 py-0.5 rounded border border-border text-fg hover:bg-surface-hover disabled:opacity-50">
+                        {confirming.into ? "Apply" : "Discard for good"}
+                      </button>
+                      <button type="button" disabled={busy} onclick={() => confirming = null} class="px-2 py-0.5 rounded border border-border text-muted hover:bg-surface-hover">Cancel</button>
+                    </div>
+                  </div>
+                {:else}
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    {#if p.contexts.length > 0}
+                      <label class="flex items-center gap-1 text-muted">
+                        Apply to
+                        <select
+                          class="bg-bg border border-border rounded px-1 py-0.5 text-fg"
+                          value={chosen(p)}
+                          onchange={(e) => target[p.name] = (e.target as HTMLSelectElement).value}
+                        >
+                          {#each p.contexts as c (c.id)}
+                            <option value={c.id}>{c.displayName}</option>
+                          {/each}
+                        </select>
+                      </label>
+                      <button type="button" disabled={busy} onclick={() => ask(p, chosen(p))} class="px-2 py-0.5 rounded border border-border text-fg hover:bg-surface-hover disabled:opacity-50">Apply…</button>
+                    {/if}
+                    <button type="button" disabled={busy} onclick={() => ask(p)} class="px-2 py-0.5 rounded border border-destructive/40 text-destructive hover:bg-destructive/10 disabled:opacity-50">Discard…</button>
+                  </div>
                 {/if}
               </section>
+            {/each}
+          </div>
+        {/if}
+        {#if merged.length > 0}
+          <div class="pt-2 border-t border-border space-y-2">
+            <div class="font-medium text-fg">Kept settings applied by themselves</div>
+            {#each merged as m, i (i)}
+              <div class="text-muted">{m.text}</div>
             {/each}
           </div>
         {/if}

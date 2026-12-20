@@ -376,7 +376,7 @@
     {#if heldReadOnly}
       <p class="text-sm text-fg mb-2" data-testid="held-read-only">
         Read-only is on: settings kept for "{clusterStore.byId(ctxName)?.name}" from before context ids say so, and they protect every context of that name until you apply or discard them.
-        <button type="button" class="underline text-accent" onclick={() => { clusterStore.issuesOpen = true; push("/"); }}>Open kubeconfig problems</button>
+        <button type="button" class="underline text-accent" onclick={() => clusterStore.showIssues()}>Open kubeconfig problems</button>
       </p>
     {/if}
     <div class="space-y-2" class:opacity-50={heldReadOnly}>

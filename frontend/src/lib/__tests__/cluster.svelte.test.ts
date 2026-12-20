@@ -113,6 +113,33 @@ describe("clusterStore", () => {
     expect(clusterStore.label("gone")).not.toContain("gone");
   });
 
+  it("shows the backend's notice of kept settings applied by themselves, with the way to the kubeconfig problems, in the main window only", async () => {
+    (clusterStore as unknown as {noticeUnsub: unknown}).noticeUnsub = null;
+    mockedListContexts.mockResolvedValue([] as never);
+    await clusterStore.loadContexts();
+    const call = mockedEventsOn.mock.calls.find((c) => c[0] === "app:notice");
+    expect(call).toBeDefined();
+    const {notificationStore} = await import("$lib/stores/notification.svelte");
+    const push = vi.spyOn(notificationStore, "push");
+    const notice = (call?.[1] as (e: unknown) => void);
+    notice({name: "app:notice", data: {level: "info", kind: "other", message: "x"}});
+    expect(push).not.toHaveBeenCalled();
+    notice({name: "app:notice", data: {level: "info", kind: "parked", message: "Settings kept for \"prod\" from before context ids. Into prod · b.yaml: read-only."}});
+    expect(push).toHaveBeenCalledTimes(1);
+    const [message, type, opts] = push.mock.calls[0] as [string, string, {actions: Array<{label: string; onClick: () => void}>}];
+    expect(message).toContain("Into prod · b.yaml");
+    expect(type).toBe("info");
+    expect(opts.actions[0].label).toBe("Kubeconfig problems");
+    clusterStore.issuesOpen = false;
+    opts.actions[0].onClick();
+    expect(clusterStore.issuesOpen).toBe(true);
+    clusterStore.issuesOpen = false;
+    clusterStore.enterPopout();
+    notice({name: "app:notice", data: {level: "info", kind: "parked", message: "again"}});
+    expect(push).toHaveBeenCalledTimes(1);
+    push.mockRestore();
+  });
+
   it("a context that leaves the list stops being the active one", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "k1", name: "prod", displayName: "prod", status: ConnectionStatus.StatusConnected},

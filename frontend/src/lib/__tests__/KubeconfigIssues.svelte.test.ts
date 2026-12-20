@@ -3,9 +3,14 @@ import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 
 const ApplyParkedState = vi.fn(async () => undefined);
 const DiscardParkedState = vi.fn(async () => undefined);
+const PreviewParkedState = vi.fn(async (name: string, into?: string) => ({
+  name,
+  text: into ? `Settings kept for "${name}" from before context ids. Into ${into}: read-only. No longer read-only: prod · b.yaml.` : `Settings kept for "${name}" from before context ids. Deleted: read-only. No longer read-only: prod · b.yaml, prod · c.yaml.`,
+}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
   ApplyParkedState: (...args: unknown[]) => ApplyParkedState(...(args as [])),
   DiscardParkedState: (...args: unknown[]) => DiscardParkedState(...(args as [])),
+  PreviewParkedState: (...args: unknown[]) => PreviewParkedState(...(args as [string, string])),
   ListKubeconfigIssues: vi.fn().mockResolvedValue({errors: []}),
 }));
 
@@ -19,7 +24,9 @@ const held: ParkedContext = {
   name: "prod",
   held: true,
   readOnly: true,
-  blockedBy: ["/kube/a.yaml"],
+  target: {id: "kb", displayName: "prod · b.yaml"},
+  targetLoaded: true,
+  doubt: ["/kube/a.yaml"],
   reason: 'A kubeconfig file listed before the first one defining "prod" did not load (/kube/a.yaml).',
   settings: {settings: ["displayName", "readOnly"], prometheusUrl: true, forwards: 2, startupCluster: true},
   session: {namespace: true, tabs: 1, connected: true},
@@ -63,27 +70,43 @@ describe("KubeconfigIssues", () => {
     expect(section.textContent).not.toContain("http");
   });
 
-  it("applies it to the context picked", async () => {
+  it("preselects the context the settings were kept for, says what applying does, and applies to the context picked on confirmation", async () => {
     const reload = vi.spyOn(clusterStore, "loadKubeconfigIssues").mockResolvedValue();
     render(KubeconfigIssues, {issues: {errors: [{path: "/kube/a.yaml", error: "file not found"}], parked: [held]}});
     await fireEvent.click(screen.getByRole("button", {name: BUTTON}));
+    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("kb");
     await fireEvent.change(screen.getByRole("combobox"), {target: {value: "kc"}});
+    await fireEvent.click(screen.getByRole("button", {name: "Apply…"}));
+    const confirm = await screen.findByRole("alertdialog", {name: "Confirm for prod"});
+    expect(PreviewParkedState).toHaveBeenCalledWith("prod", "kc");
+    expect(confirm.textContent).toContain("Into kc: read-only. No longer read-only: prod · b.yaml.");
+    expect(ApplyParkedState).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", {name: "Apply"}));
     await waitFor(() => expect(ApplyParkedState).toHaveBeenCalledWith("prod", "kc"));
     await waitFor(() => expect(reload).toHaveBeenCalled());
     reload.mockRestore();
   });
 
-  it("discards only on the second click", async () => {
+  it("says what discarding does, which clusters stop being read-only included, and discards only on confirmation", async () => {
     const reload = vi.spyOn(clusterStore, "loadKubeconfigIssues").mockResolvedValue();
     render(KubeconfigIssues, {issues: {errors: [{path: "/kube/a.yaml", error: "file not found"}], parked: [held]}});
     await fireEvent.click(screen.getByRole("button", {name: BUTTON}));
-    await fireEvent.click(screen.getByRole("button", {name: "Discard"}));
+    await fireEvent.click(screen.getByRole("button", {name: "Discard…"}));
+    const confirm = await screen.findByRole("alertdialog", {name: "Confirm for prod"});
+    expect(confirm.textContent).toContain("No longer read-only: prod · b.yaml, prod · c.yaml.");
+    await fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
     expect(DiscardParkedState).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", {name: "Discard for good"}));
+    await fireEvent.click(screen.getByRole("button", {name: "Discard…"}));
+    await fireEvent.click(await screen.findByRole("button", {name: "Discard for good"}));
     await waitFor(() => expect(DiscardParkedState).toHaveBeenCalledWith("prod"));
     await waitFor(() => expect(reload).toHaveBeenCalled());
     reload.mockRestore();
+  });
+
+  it("lists kept settings applied by themselves", async () => {
+    render(KubeconfigIssues, {issues: {errors: [], merged: [{name: "prod", text: "Settings kept for \"prod\" from before context ids. Into prod · b.yaml: read-only."}]}});
+    await fireEvent.click(screen.getByRole("button", {name: "Kept settings applied"}));
+    expect(screen.getByText(/Into prod · b.yaml: read-only./)).toBeTruthy();
   });
 
   it("offers only Discard when no loaded context has the name, and says when an action fails", async () => {
@@ -95,9 +118,9 @@ describe("KubeconfigIssues", () => {
     const section = screen.getByRole("region", {name: "Settings kept for gone"});
     expect(section.querySelector("select")).toBeNull();
     expect(section.textContent).not.toContain("is read-only");
-    const discard = [...section.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Discard") as HTMLButtonElement;
+    const discard = [...section.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Discard…") as HTMLButtonElement;
     await fireEvent.click(discard);
-    await fireEvent.click(screen.getByRole("button", {name: "Discard for good"}));
+    await fireEvent.click(await screen.findByRole("button", {name: "Discard for good"}));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Failed to discard the settings kept for gone", "disk full"));
     error.mockRestore();
   });
