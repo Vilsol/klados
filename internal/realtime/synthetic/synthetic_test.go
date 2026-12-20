@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -303,11 +304,14 @@ func fakeID(t *testing.T, m *cluster.Manager) string {
 // cache does.
 // link_bytes_per_s is one link all responses share, as on a remote cluster: a
 // small request made while a big list downloads waits for its share of the
-// link instead of arriving at once.
+// link instead of arriving at once. Only lower bounds are asserted, which a
+// loaded machine cannot break: the link sends no faster than its rate, so
+// responses that run at once end no sooner than all their bytes take at that
+// rate, where links of their own would end with the biggest.
 func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
-	cfg, err := synthetic.ParseSpec("pods=40,namespaces=2,link_bytes_per_s=100000")
+	cfg, err := synthetic.ParseSpec("pods=40,namespaces=2,link_bytes_per_s=200000")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 100000, cfg.LinkBytesPerSecond)
+	testza.AssertEqual(t, 200000, cfg.LinkBytesPerSecond)
 	srv := httptest.NewServer(synthetic.New(cfg).Handler())
 	defer srv.Close()
 	raw := &http.Client{Transport: &http.Transport{DisableCompression: true}}
@@ -319,19 +323,23 @@ func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
 		_ = res.Body.Close()
 		return time.Since(start), len(body)
 	}
-	alone, small := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
-	big := make(chan time.Duration)
-	go func() {
-		took, _ := get("/api/v1/pods?resourceVersion=0")
-		big <- took
-	}()
-	time.Sleep(200 * time.Millisecond)
-	shared, _ := get("/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000")
-	bigTook := <-big
-	own := time.Duration(float64(small) / 100000 * float64(time.Second))
-	testza.AssertTrue(t, alone >= own*8/10, "%d bytes alone took %v", small, alone)
-	testza.AssertTrue(t, shared >= own*3/2 && shared > alone*14/10, "while a big list downloads %d bytes took %v, alone %v", small, shared, alone)
-	testza.AssertTrue(t, bigTook > 2*time.Second, "the big list took %v", bigTook)
+	over := func(n int) time.Duration {
+		return time.Duration(float64(n) / float64(cfg.LinkBytesPerSecond) * float64(time.Second))
+	}
+	const small = "/api/v1/namespaces/ns-000/pods?resourceVersion=0&fieldSelector=metadata.name%3Dpod-0000000"
+	alone, n := get(small)
+	testza.AssertTrue(t, alone >= over(n), "%d bytes alone took %v", n, alone)
+
+	paths := []string{"/api/v1/pods?resourceVersion=0", "/api/v1/namespaces/ns-000/pods?resourceVersion=0", small}
+	sizes := make([]int, len(paths))
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i, path := range paths {
+		wg.Go(func() { _, sizes[i] = get(path) })
+	}
+	wg.Wait()
+	took, total := time.Since(start), sizes[0]+sizes[1]+sizes[2]
+	testza.AssertTrue(t, took >= over(total), "%v bytes at once took %v, the link needs %v", sizes, took, over(total))
 }
 
 func TestHandlerModelsASlowAPIServer(t *testing.T) {
