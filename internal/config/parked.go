@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/Vilsol/klados/internal/statefile"
@@ -16,22 +17,56 @@ import (
 // to no context; the one exception is the read-only guard of a held name
 // (HeldReadOnly). It leaves the park only by MergeParked or DiscardParked.
 
+// HeldContext is what a held name's state is known to belong to.
+type HeldContext struct {
+	// ID is the context the state belongs to, as recorded when the name was
+	// parked; empty when that is not known (any more).
+	ID string `json:"id,omitempty"`
+	// Doubt are the files (canonical paths) listed before ID's file that did
+	// not load and that the id memory knew nothing of: any may define the
+	// name and be its owner. One leaves when it loads without the name.
+	Doubt []string `json:"doubt,omitempty"`
+	// Contested are doubtful files that loaded defining the name: the state
+	// may be theirs, so only the user decides.
+	Contested []string `json:"contested,omitempty"`
+}
+
+// Settled reports whether the state's context is known and nothing is in
+// doubt: the hold may end by merging into ID.
+func (h HeldContext) Settled() bool {
+	return h.ID != "" && len(h.Doubt) == 0 && len(h.Contested) == 0
+}
+
+// ParkedOutcome is a merge into a context (Into) or a discard, decided and
+// done in config.json, whose session.json part is still to do.
+type ParkedOutcome struct {
+	Into    string `json:"into,omitempty"`
+	Discard bool   `json:"discard,omitempty"`
+}
+
 // Park parks the state stored under names in the per-context maps and the
 // startup cluster, keys that are no context id (an interrupted start, a
-// file an older build wrote, a copy restored from a backup), and holds the
-// names, in one write.
-func (c *Config) Park(names []string) error {
+// file an older build wrote, a copy restored from a backup), in one write.
+// A name in held is held, recording its HeldContext unless it has one.
+func (c *Config) Park(names []string, held map[string]HeldContext) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.SchemaVersion != CurrentSchemaVersion || len(names) == 0 {
+	if c.SchemaVersion != CurrentSchemaVersion || len(names)+len(held) == 0 {
 		return nil
 	}
 	park := map[string]bool{}
-	held := slices.Clone(c.HeldContextNames)
 	for _, n := range names {
 		park[n] = true
-		if !slices.Contains(held, n) {
-			held = append(held, n)
+	}
+	list := slices.Clone(c.HeldContextNames)
+	records := map[string]*HeldContext{}
+	maps.Copy(records, c.HeldContexts)
+	for n, rec := range held {
+		if !slices.Contains(list, n) {
+			list = append(list, n)
+		}
+		if records[n] == nil {
+			records[n] = &rec
 		}
 	}
 	obj, err := c.objectLocked()
@@ -39,12 +74,69 @@ func (c *Config) Park(names []string) error {
 		return err
 	}
 	_, kept := moveContextKeys(obj, nil, func(k string) bool { return !park[k] })
-	if kept == 0 && len(held) == len(c.HeldContextNames) {
+	if kept == 0 && len(list) == len(c.HeldContextNames) && len(records) == len(c.HeldContexts) {
 		return nil
 	}
-	slices.Sort(held)
-	setJSON(obj, "heldContextNames", held)
+	slices.Sort(list)
+	setHeld(obj, list, records)
 	return c.writeObjectLocked(obj)
+}
+
+// Held is held name's record, and whether one was ever recorded (a held
+// name of an earlier build has none).
+func (c *Config) Held(name string) (HeldContext, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r := c.HeldContexts[name]; r != nil && slices.Contains(c.HeldContextNames, name) {
+		return *r, true
+	}
+	return HeldContext{}, false
+}
+
+// SetHeld records what a held name's state is known to belong to.
+func (c *Config) SetHeld(name string, rec HeldContext) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Contains(c.HeldContextNames, name) {
+		return nil
+	}
+	obj, err := c.objectLocked()
+	if err != nil {
+		return err
+	}
+	records := maps.Clone(c.HeldContexts)
+	if records == nil {
+		records = map[string]*HeldContext{}
+	}
+	records[name] = &rec
+	setHeld(obj, c.HeldContextNames, records)
+	return c.writeObjectLocked(obj)
+}
+
+// Outcomes lists the merges and discards whose session.json part is to do.
+func (c *Config) Outcomes() map[string]ParkedOutcome {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]ParkedOutcome{}
+	for n, o := range c.ParkedOutcomes {
+		if o != nil {
+			out[n] = *o
+		}
+	}
+	return out
+}
+
+// ClearOutcome forgets name's outcome once session.json has its part.
+func (c *Config) ClearOutcome(name string) error {
+	return c.changeObject(func(obj *statefile.Object) bool {
+		outcomes := subObject(obj, "parkedOutcomes")
+		if _, ok := outcomes.Get(name); !ok {
+			return false
+		}
+		outcomes.Delete(name)
+		setOrDelete(obj, "parkedOutcomes", outcomes)
+		return true
+	})
 }
 
 // HeldReadOnly reports whether name is held and its parked settings resolve
@@ -70,10 +162,11 @@ func (c *Config) HeldReadOnly(name string) bool {
 // settings, conservatively: the context's own values win field by field,
 // the parked ones fill only what it has not set, read-only is the more
 // protective of the two, saved port-forwards join disabled, and the startup
-// cluster does not carry over. The name is no longer parked or held. When
-// the file cannot be written nothing changes, in memory either.
+// cluster does not carry over. The name is no longer parked or held, and an
+// outcome records the merge for session.json (ClearOutcome), in the same
+// write. When the file cannot be written nothing changes, in memory either.
 func (c *Config) MergeParked(name, id string) error {
-	return c.changeParked(name, "merged into "+id, func(obj *statefile.Object, entry *statefile.Object) {
+	return c.changeParked(name, ParkedOutcome{Into: id}, func(obj *statefile.Object, entry *statefile.Object) {
 		for _, m := range contextMaps {
 			v, ok := entry.Get(m.legacy)
 			if !ok {
@@ -87,34 +180,18 @@ func (c *Config) MergeParked(name, id string) error {
 	})
 }
 
-// DiscardParked deletes what is parked under name and ends its hold.
+// DiscardParked deletes what is parked under name and ends its hold, with
+// an outcome for session.json.
 func (c *Config) DiscardParked(name string) error {
-	return c.changeParked(name, "discarded", func(*statefile.Object, *statefile.Object) {})
-}
-
-// Unhold ends the hold of name and leaves what is parked under it parked:
-// no file defines the name any more, so nothing is in doubt.
-func (c *Config) Unhold(name string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !slices.Contains(c.HeldContextNames, name) {
-		return nil
-	}
-	obj, err := c.objectLocked()
-	if err != nil {
-		return err
-	}
-	setHeld(obj, slices.DeleteFunc(slices.Clone(c.HeldContextNames), func(n string) bool { return n == name }))
-	return c.writeObjectLocked(obj)
+	return c.changeParked(name, ParkedOutcome{Discard: true}, func(*statefile.Object, *statefile.Object) {})
 }
 
 // changeParked takes name's parked entry out of the park, after apply has
-// put it where it goes, and ends the name's hold.
-func (c *Config) changeParked(name, what string, apply func(obj, entry *statefile.Object)) error {
+// put it where it goes, ends the name's hold and records the outcome.
+func (c *Config) changeParked(name string, outcome ParkedOutcome, apply func(obj, entry *statefile.Object)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	held := slices.Contains(c.HeldContextNames, name)
-	if c.SchemaVersion != CurrentSchemaVersion || (c.LegacyContexts[name] == nil && !held) {
+	if c.SchemaVersion != CurrentSchemaVersion {
 		return nil
 	}
 	prev, err := c.currentLocked()
@@ -133,27 +210,65 @@ func (c *Config) changeParked(name, what string, apply func(obj, entry *statefil
 		}
 		apply(obj, entry)
 		legacy.Delete(name)
-		if legacy.Len() == 0 {
-			obj.Delete("legacyContexts")
-		} else {
-			setJSON(obj, "legacyContexts", legacy)
-		}
+		setOrDelete(obj, "legacyContexts", legacy)
 	}
-	setHeld(obj, slices.DeleteFunc(slices.Clone(c.HeldContextNames), func(n string) bool { return n == name }))
+	records := maps.Clone(c.HeldContexts)
+	delete(records, name)
+	setHeld(obj, slices.DeleteFunc(slices.Clone(c.HeldContextNames), func(n string) bool { return n == name }), records)
+	outcomes := subObject(obj, "parkedOutcomes")
+	setJSON(outcomes, name, outcome)
+	setJSON(obj, "parkedOutcomes", outcomes)
 	if err := c.writeObjectLocked(obj); err != nil {
 		_ = c.replaceLocked(prev)
 		slox.Warn(context.Background(), "config: parked context settings not changed: the file cannot be written", "path", c.path, "context", name, "error", err)
 		return err
 	}
-	slox.Info(context.Background(), "config: parked context settings "+what, "path", c.path, "context", name)
+	slox.Info(context.Background(), "config: parked context settings left the park", "path", c.path, "context", name, "into", outcome.Into, "discarded", outcome.Discard)
 	return nil
 }
 
-func setHeld(obj *statefile.Object, held []string) {
+// changeObject applies change to the file as an object and saves it when
+// change says it changed something.
+func (c *Config) changeObject(change func(obj *statefile.Object) bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SchemaVersion != CurrentSchemaVersion {
+		return nil
+	}
+	obj, err := c.objectLocked()
+	if err != nil {
+		return err
+	}
+	if !change(obj) {
+		return nil
+	}
+	return c.writeObjectLocked(obj)
+}
+
+func setHeld(obj *statefile.Object, held []string, records map[string]*HeldContext) {
 	if len(held) == 0 {
 		obj.Delete("heldContextNames")
 	} else {
 		setJSON(obj, "heldContextNames", held)
+	}
+	kept := map[string]*HeldContext{}
+	for _, n := range held {
+		if r := records[n]; r != nil {
+			kept[n] = r
+		}
+	}
+	if len(kept) == 0 {
+		obj.Delete("heldContexts")
+	} else {
+		setJSON(obj, "heldContexts", kept)
+	}
+}
+
+func setOrDelete(obj *statefile.Object, key string, sub *statefile.Object) {
+	if sub.Len() == 0 {
+		obj.Delete(key)
+	} else {
+		setJSON(obj, key, sub)
 	}
 }
 
@@ -310,3 +425,77 @@ func flag(o *statefile.Object, key string) *bool {
 }
 
 func isTrue(b *bool) bool { return b != nil && *b }
+
+// MergePreview is what merging a parked entry into a context would do to
+// config.json: the cluster settings (keys) and Prometheus URL it would
+// fill, those the context's own values would drop, the saved
+// port-forwards it would add (disabled) and whether a startup cluster
+// would be dropped. Values are never part of it.
+type MergePreview struct {
+	Fills          []string `json:"fills,omitempty"`
+	Drops          []string `json:"drops,omitempty"`
+	Forwards       int      `json:"forwards,omitempty"`
+	StartupCluster bool     `json:"startupCluster,omitempty"`
+}
+
+// PreviewMerge is what MergeParked(name, id) would do; read-only aside,
+// which the caller resolves.
+func (c *Config) PreviewMerge(name, id string) MergePreview {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out MergePreview
+	l := c.LegacyContexts[name]
+	if l == nil {
+		return out
+	}
+	if p, err := statefile.ParseObject(l.Cluster); err == nil {
+		own := map[string]json.RawMessage{}
+		if cp := c.Clusters[id]; cp != nil {
+			data, _ := json.Marshal(cp)
+			_ = json.Unmarshal(data, &own)
+		}
+		for _, k := range p.Keys() {
+			if k == "readOnly" {
+				continue
+			}
+			if v, ok := own[k]; ok && string(v) != "null" {
+				out.Drops = append(out.Drops, k)
+			} else {
+				out.Fills = append(out.Fills, k)
+			}
+		}
+	}
+	var m MetricsConfig
+	if json.Unmarshal(l.Metrics, &m) == nil && m.PrometheusURL != "" {
+		if mc := c.Metrics[id]; mc != nil && mc.PrometheusURL != "" {
+			out.Drops = append(out.Drops, "prometheusUrl")
+		} else {
+			out.Fills = append(out.Fills, "prometheusUrl")
+		}
+	}
+	var fwds []json.RawMessage
+	if json.Unmarshal(l.PortForwards, &fwds) == nil {
+		out.Forwards = len(fwds)
+	}
+	out.StartupCluster = l.StartupCluster
+	return out
+}
+
+// MergedReadOnly is whether the context id would be read-only by its own
+// settings after MergeParked(name, id).
+func (c *Config) MergedReadOnly(name, id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var own json.RawMessage
+	if cp := c.Clusters[id]; cp != nil {
+		own, _ = json.Marshal(cp)
+	}
+	if l := c.LegacyContexts[name]; l != nil && len(l.Cluster) > 0 {
+		own = mergeMember("cluster", own, l.Cluster, c.ReadOnly, true)
+	}
+	var p ClusterPrefs
+	if json.Unmarshal(own, &p) == nil && p.ReadOnly != nil {
+		return *p.ReadOnly
+	}
+	return c.ReadOnly
+}

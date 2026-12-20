@@ -88,6 +88,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.ClusterServiceListKubeconfigIssuesProcedure:       true,
 	kladosv1connect.ClusterServiceApplyParkedStateProcedure:           true,
 	kladosv1connect.ClusterServiceDiscardParkedStateProcedure:         true,
+	kladosv1connect.ClusterServicePreviewParkedStateProcedure:         true,
 	kladosv1connect.ConfigServiceGetThemeProcedure:                    true,
 	kladosv1connect.ConfigServiceSetThemeProcedure:                    true,
 	kladosv1connect.ConfigServiceGetTerminalWebGLProcedure:            true,

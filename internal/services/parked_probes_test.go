@@ -54,18 +54,20 @@ func noNameKeys(t *testing.T, app *AppService, name string) {
 	})
 }
 
-// F1, path 1: b.yaml, the file known to define prod, is broken, and the
-// user removes it in the app. Its held state is discarded, as removing a
-// file deleted its contexts' settings before ids; it never reaches c.
-func TestProbe_F1_RemovingTheBrokenDefinerDiscardsItsHeldState(t *testing.T) {
+// F1, path 1: b.yaml, the file prod's state is recorded for, is broken,
+// and the user removes it in the app while a.yaml, which never loaded, may
+// still define prod. The state stays parked for the user (review M2): it
+// never reaches c, c stays guarded, and when a.yaml later loads nothing of
+// b's comes to c.
+func TestProbe_F1_RemovingTheBrokenDefiner(t *testing.T) {
 	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}},`+probeHeldForward, ``)
 	pf := probeForwards(p.app)
 	writeFile(t, p.dir, "b.yaml", "apiVersion: v1\nclusters: [::: half")
 	p.reload()
 	_, err := p.svc.RemoveKubeconfigPath(p.b)
 	testza.AssertNoError(t, err)
-	testza.AssertLen(t, p.app.config.HeldNames(), 0)
-	testza.AssertFalse(t, p.app.ReadOnly(p.cID), "c follows its own settings")
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames())
+	testza.AssertTrue(t, p.app.ReadOnly(p.cID), "c is guarded while it is not known whose state it is")
 	testza.AssertNoError(t, p.app.clusterMgr.Connect(context.Background(), p.cID))
 	testza.AssertLen(t, pf.ListSavedForwards(p.cID), 0)
 	testza.AssertLen(t, pf.ListForwards(p.cID), 0)
@@ -75,7 +77,7 @@ func TestProbe_F1_RemovingTheBrokenDefinerDiscardsItsHeldState(t *testing.T) {
 	p.app.config.Read(func(c *config.Config) {
 		testza.AssertNil(t, c.Clusters[p.cID], "nothing of b's comes to c later either")
 		testza.AssertLen(t, c.PortForwards[p.cID], 0)
-		testza.AssertNil(t, c.LegacyContexts["prod"])
+		testza.AssertNotNil(t, c.LegacyContexts["prod"], "parked for the user")
 	})
 	noNameKeys(t, p.app, "prod")
 }
@@ -129,7 +131,9 @@ func TestProbe_F1_FirstStartWithTheDefinerFailing(t *testing.T) {
 			testza.AssertLen(t, pf.ListForwards(cID), 0)
 			testza.AssertEqual(t, "", svc.GetActiveNamespace(cID))
 			noNameKeys(t, app, "prod")
-			testza.AssertContains(t, asJSON(t, svc.ListKubeconfigIssues()), `"name":"prod","held":true,"readOnly":true,"blockedBy":["`+b+`"]`)
+			issues := asJSON(t, svc.ListKubeconfigIssues())
+			testza.AssertContains(t, issues, `"name":"prod","held":true,"readOnly":true`)
+			testza.AssertContains(t, issues, `"doubt":["`+b+`"]`)
 		})
 	}
 }
@@ -295,4 +299,122 @@ func TestProbe_B1_HeldStateIsParkedUntilTheDoubtIsGone(t *testing.T) {
 		testza.AssertEqual(t, "", s.LastActiveContext)
 	})
 	testza.AssertLen(t, pf.ListForwards(bID), 0, "nothing started")
+}
+
+// Review round 4 (the redesign): M1 and M2. The state of a held name goes
+// by itself only to the context it was recorded for; a reorder, a move with
+// the old path removed, or a removed file the memory never knew changes
+// nothing about whose it is.
+
+const m1Held = `"clusters":{"prod":{"readOnly":true,"displayName":"B's prod"}},"metrics":{"prod":{"prometheusUrl":"http://prom-of-b"}},` + probeHeldForward
+
+// assertNothingOf checks that none of b's held state reached id.
+func assertNothingOf(t *testing.T, app *AppService, id string) {
+	t.Helper()
+	app.config.Read(func(c *config.Config) {
+		testza.AssertNil(t, c.Clusters[id])
+		testza.AssertNil(t, c.Metrics[id])
+		testza.AssertLen(t, c.PortForwards[id], 0)
+	})
+}
+
+// M1, reorder: the list becomes [a, c, b] during the hold, then a.yaml
+// loads without prod: the state merges into b, its recorded context.
+func TestProbe_M1_ReorderedDuringTheHold(t *testing.T) {
+	p := newTwoProds(t, m1Held, ``)
+	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) { c.KubeconfigPaths = []string{p.a, p.c, p.b} }))
+	p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.c, p.b})
+	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.c, p.b})
+	testza.AssertLen(t, p.app.config.HeldNames(), 0)
+	assertNothingOf(t, p.app, p.cID)
+	p.app.config.Read(func(c *config.Config) {
+		testza.AssertEqual(t, `{"readOnly":true,"displayName":"B's prod"}`, asJSON(t, c.Clusters[p.bID]))
+		testza.AssertEqual(t, "http://prom-of-b", c.Metrics[p.bID].PrometheusURL)
+	})
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+	testza.AssertFalse(t, p.app.ReadOnly(p.cID))
+	testza.AssertEqual(t, 1, p.noticeCount(), "the user is told of a merge nobody chose")
+	testza.AssertContains(t, p.notices[0], "Into prod · b.yaml: read-only, display name, Prometheus URL, 1 saved port-forward (off).")
+	testza.AssertContains(t, p.notices[0], "No longer read-only: prod · c.yaml.")
+}
+
+// M1, move: b.yaml becomes b2.yaml (re-homed, b's id), listed after c with
+// the old path still listed; then the old paths are removed. b2 keeps the
+// guard, c gets nothing; the state waits for the user, a.yaml never having
+// loaded.
+func TestProbe_M1_MovedThenOldPathRemoved(t *testing.T) {
+	p := newTwoProds(t, m1Held, ``)
+	b2 := filepath.Join(p.dir, "b2.yaml")
+	testza.AssertNoError(t, os.Rename(p.b, b2))
+	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) { c.KubeconfigPaths = []string{p.a, p.b, p.c, b2} }))
+	p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.b, p.c, b2})
+	b2ID := idFrom(t, p.app.clusterMgr, "prod", b2)
+	testza.AssertEqual(t, p.bID, b2ID, "re-homed")
+	_, err := p.svc.RemoveKubeconfigPath(p.b)
+	testza.AssertNoError(t, err)
+	_, err = p.svc.RemoveKubeconfigPath(p.a)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames())
+	testza.AssertTrue(t, p.app.ReadOnly(b2ID))
+	testza.AssertTrue(t, p.app.ReadOnly(p.cID))
+	assertNothingOf(t, p.app, p.cID)
+	rec, _ := p.app.config.Held("prod")
+	testza.AssertEqual(t, p.bID, rec.ID, "still b's, now at b2.yaml")
+}
+
+// M1 with the doubt resolved instead: the move, then a.yaml loads without
+// prod: the state merges into b2, b's id.
+func TestProbe_M1_MovedThenTheDoubtResolves(t *testing.T) {
+	p := newTwoProds(t, m1Held, ``)
+	b2 := filepath.Join(p.dir, "b2.yaml")
+	testza.AssertNoError(t, os.Rename(p.b, b2))
+	paths := []string{p.a, p.b, p.c, b2}
+	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) { c.KubeconfigPaths = paths }))
+	p.app.clusterMgr.ReloadKubeconfigs(paths)
+	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	p.app.clusterMgr.ReloadKubeconfigs(paths)
+	testza.AssertLen(t, p.app.config.HeldNames(), 0)
+	assertNothingOf(t, p.app, p.cID)
+	p.app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "http://prom-of-b", c.Metrics[p.bID].PrometheusURL) })
+}
+
+// firstStartBrokenB is the first start of this build while b.yaml, where
+// the old build read prod from, is broken; c.yaml also defines prod.
+func firstStartBrokenB(t *testing.T) (b, c string, app *AppService, svc *ClusterService) {
+	dir := t.TempDir()
+	b = filepath.Join(dir, "b.yaml")
+	writeFile(t, dir, "b.yaml", "apiVersion: v1\nclusters: [::: half")
+	c = prodFile(t, dir, "c.yaml", "https://c.invalid:6443")
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	writeStateFiles(t, `{"kubeconfigPaths":["`+b+`","`+c+`"],`+m1Held+`}`, `{}`)
+	app, svc = startApp(t)
+	return b, c, app, svc
+}
+
+// M1, the first start: the user removes the broken b.yaml, which the id
+// memory never knew. Whose state it is stays unknown: nothing goes to c.
+func TestProbe_M1_FirstStartRemovingTheUnknownBrokenDefiner(t *testing.T) {
+	b, c, app, svc := firstStartBrokenB(t)
+	cID := idFrom(t, app.clusterMgr, "prod", c)
+	_, err := svc.RemoveKubeconfigPath(b)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	assertNothingOf(t, app, cID)
+	testza.AssertTrue(t, app.ReadOnly(cID))
+}
+
+// M2: the first start, then the user removes c.yaml, the recorded
+// context's file, while b.yaml, unknown and broken, may define prod: the
+// state is not discarded; it waits for the user.
+func TestProbe_M2_FirstStartRemovingTheSecondDefiner(t *testing.T) {
+	b, c, app, svc := firstStartBrokenB(t)
+	_, err := svc.RemoveKubeconfigPath(c)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	testza.AssertEqual(t, []string{"prod"}, app.parkedNames())
+	rec, _ := app.config.Held("prod")
+	testza.AssertEqual(t, "", rec.ID)
+	testza.AssertEqual(t, []string{b}, rec.Doubt)
+	testza.AssertTrue(t, app.config.HeldReadOnly("prod"), "the read-only flag is kept")
 }

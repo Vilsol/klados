@@ -71,6 +71,10 @@ export function DiscardParkedState(name) {
     return cluster.discardParkedState({ name }).then(() => undefined);
 }
 
+export function PreviewParkedState(name, context) {
+    return cluster.previewParkedState({ name, context: context ?? "" }).then((r) => fromJsonBytes(r.resultJson));
+}
+
 export function GetClusterInfo(ctxName) {
     return cluster.getClusterInfo({ context: ctxName }).then((r) => fromJsonBytes(r.resultJson));
 }

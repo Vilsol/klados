@@ -50,8 +50,13 @@ import (
 //	   the reason, and the issues panel lists what is parked;
 //	P3 every parked value is parked under its name, merged into exactly one
 //	   context of that name by the conservative rule, or gone because the
-//	   user discarded it, removed the file known to define it, or the
-//	   context had its own value; it moves only when the rule allows;
+//	   user discarded it, removed the file of the context it was recorded
+//	   for with nothing in doubt, or the context had its own value; by
+//	   itself a held name's state reaches only that recorded context, which
+//	   the model derives from the scenario (the first file defining the name
+//	   when it was parked, the files that did not load before it in doubt,
+//	   kept by re-homing, forgotten when its file is removed in doubt), and
+//	   the issues panel names it;
 //	P4 every context's own state is what the user wrote by id and what
 //	   merged into it, whatever the files do;
 //	P5 nothing is stored under a context name outside the park.
@@ -123,6 +128,12 @@ type mParked struct {
 	connected             bool
 	superseded            map[string]bool
 	cfgParked, sessParked bool
+	// Held only: the one context the state may reach by itself (empty:
+	// none, the user decides), the slots in doubt, and whether a doubtful
+	// slot turned out to define the name too.
+	target    string
+	doubt     []string
+	contested bool
 }
 
 type model struct {
@@ -155,6 +166,12 @@ type model struct {
 	allowStartup map[string]bool
 	memories     [][]byte
 	guards       map[string]bool
+	// slotOf is the slot each id was last loaded from; memEpoch counts id
+	// memory losses and restores, seenEpoch the epoch an id was last loaded
+	// in (a memory event since leaves where its file is unknown).
+	slotOf    map[string]string
+	memEpoch  int
+	seenEpoch map[string]int
 
 	log []string
 }
@@ -262,16 +279,14 @@ func (m *model) settleExpect(n string) expect {
 		id = m.ids[first+"/"+n]
 	}
 	if m.held[n] {
-		if def {
-			return expect{stay: true}
+		// Only ever into the context recorded when the name was parked,
+		// once it is loaded and nothing is in doubt; else it waits.
+		p := m.parked[n]
+		m.resolveDoubt(n, p)
+		if t := p.target; t != "" && !p.contested && len(p.doubt) == 0 && slices.Contains(m.loadedIDs(), t) {
+			return expect{merge: t}
 		}
-		e := expect{stay: pos}
-		if id != "" {
-			e.merge = id
-		} else {
-			e.unhold = true
-		}
-		return e
+		return expect{stay: true}
 	}
 	switch {
 	case !pos && defs == 1:
@@ -280,6 +295,33 @@ func (m *model) settleExpect(n string) expect {
 		return expect{stay: true}
 	}
 	return expect{stay: true, merge: id}
+}
+
+// resolveDoubt drops from p's doubt each slot that is listed and loaded
+// now; one that defines n makes the state contested. A slot just written
+// empty may count as not loaded yet (the id memory decides): then the
+// product's record says.
+func (m *model) resolveDoubt(n string, p *mParked) {
+	var doubt []string
+	for _, slot := range p.doubt {
+		f := m.files[slot]
+		switch {
+		case !slices.Contains(m.list, slot), !f.exists, f.broken:
+			doubt = append(doubt, slot)
+		case len(f.names) == 0:
+			rec, _ := m.app.config.Held(n)
+			if slices.ContainsFunc(rec.Doubt, func(path string) bool { return filepath.Base(path) == slot+".yaml" }) {
+				doubt = append(doubt, slot)
+			}
+			modelSeen["doubt: an empty file"]++
+		case slices.Contains(f.names, n):
+			p.contested = true
+			modelSeen["contested"]++
+		default:
+			modelSeen["doubt resolved"]++
+		}
+	}
+	p.doubt = doubt
 }
 
 func (m *model) start() {
@@ -313,6 +355,8 @@ func (m *model) observe() {
 		slot := strings.TrimSuffix(filepath.Base(kc.SourcePath), ".yaml")
 		m.ids[slot+"/"+kc.Name] = string(kc.ID)
 		m.name[string(kc.ID)] = kc.Name
+		m.slotOf[string(kc.ID)] = slot
+		m.seenEpoch[string(kc.ID)] = m.memEpoch
 		if slices.Contains(modelNames, kc.Name) {
 			if m.everDefined[kc.Name] == nil {
 				m.everDefined[kc.Name] = map[string]bool{}
@@ -477,6 +521,17 @@ func (m *model) initial() {
 		p.sessParked = p.ns != "" || len(p.tabs) > 0 || p.connected
 		m.parked[n] = p
 		m.held[n] = first != ""
+		if m.held[n] {
+			p.target = m.ids[first+"/"+n]
+			for _, s := range m.list {
+				if s == first {
+					break
+				}
+				if f := m.files[s]; !f.exists || f.broken {
+					p.doubt = append(p.doubt, s)
+				}
+			}
+		}
 		if m.held[n] {
 			modelSeen["held at the migration"]++
 		}
@@ -897,6 +952,15 @@ func (m *model) check(step string) {
 		if p.Held != m.held[p.Name] || p.ReadOnly != held(p.Name) {
 			m.fail("%s: the issues panel says %s held %v read-only %v", step, p.Name, p.Held, p.ReadOnly)
 		}
+		if mp := m.parked[p.Name]; mp != nil && m.held[p.Name] {
+			got := ""
+			if p.Target != nil {
+				got = p.Target.ID
+			}
+			if got != mp.target {
+				m.fail("%s: %s's state is recorded for %q; the context it belongs to is %q", step, p.Name, got, mp.target)
+			}
+		}
 	}
 	var want []string
 	for n := range m.parked {
@@ -1087,10 +1151,33 @@ func (m *model) removePath() {
 			forget = append(forget, id)
 		}
 	}
+	// Rule 3c: removing the file of the recorded context discards the
+	// state when nothing is in doubt, and forgets the context when
+	// something is. Where the file of a context not loaded now is unknown
+	// (the id memory changed since), either may happen.
 	ex := map[string]expect{}
-	for n := range m.parked {
-		if m.held[n] && m.everDefined[n][slot] {
-			ex[n] = expect{discard: true, stay: true}
+	forgets := map[string]bool{}
+	unsure := map[string]bool{}
+	for n, p := range m.parked {
+		if !m.held[n] || p.target == "" {
+			continue
+		}
+		loaded := slices.Contains(m.loadedIDs(), p.target)
+		if !loaded && m.seenEpoch[p.target] != m.memEpoch {
+			unsure[n] = true
+			ex[n] = expect{discard: len(p.doubt) == 0 && !p.contested, stay: true}
+			continue
+		}
+		if m.slotOf[p.target] != slot {
+			continue
+		}
+		if len(p.doubt) == 0 && !p.contested {
+			ex[n] = expect{discard: true}
+			modelSeen["discarded by removing its context's file"]++
+		} else {
+			ex[n] = expect{stay: true}
+			forgets[n] = true
+			modelSeen["recorded context forgotten at a removal"]++
 		}
 	}
 	if _, err := m.svc.RemoveKubeconfigPath(m.path(slot)); err != nil {
@@ -1104,11 +1191,13 @@ func (m *model) removePath() {
 		delete(m.connected, id)
 	}
 	m.observe()
-	for n, e := range ex {
-		se := m.settleExpect(n)
-		e.merge, e.unhold = se.merge, se.unhold
-		e.stay = e.stay || se.stay
-		ex[n] = e
+	for n := range forgets {
+		m.parked[n].target = ""
+	}
+	for n := range unsure {
+		if rec, ok := m.app.config.Held(n); ok && rec.ID == "" {
+			m.parked[n].target = ""
+		}
 	}
 	before := len(m.parked)
 	m.settled("removed "+slot+" in the app", ex, true)
@@ -1281,6 +1370,7 @@ func (m *model) restart() {
 			delete(doc, "knownContexts")
 		})
 		modelSeen["id memory lost"]++
+		m.memEpoch++
 		m.start()
 		m.settled("restart, the id memory lost", nil, true)
 	case 2:
@@ -1291,6 +1381,7 @@ func (m *model) restart() {
 		old := m.memories[m.rnd.IntN(len(m.memories))]
 		m.editJSON(cfgPath, func(doc map[string]any) { doc["knownContexts"] = json.RawMessage(old) })
 		modelSeen["id memory restored"]++
+		m.memEpoch++
 		m.start()
 		m.settled("restart, an older id memory", nil, true)
 	case 3:
@@ -1322,6 +1413,24 @@ func (m *model) editJSON(path string, edit func(map[string]any)) {
 // stray is what an older build writes: state by name.
 func (m *model) stray(cfgPath, sessPath string) {
 	n := m.pick(modelNames)
+	// Held when a loaded file defines the name, for that file's context. A
+	// failed file before it (any, when none defines it) might be known to
+	// the id memory and change that: such a write is not generated unless
+	// the name is held already (its record stays).
+	first, _ := m.firstDefiner(n)
+	alreadyHeld := m.held[n]
+	if !alreadyHeld {
+		for _, s := range m.list {
+			if s == first {
+				break
+			}
+			if f := m.files[s]; !f.exists || f.broken || len(f.names) == 0 {
+				m.start()
+				m.settled("restart", nil, true)
+				return
+			}
+		}
+	}
 	p := m.parked[n]
 	if p == nil {
 		p = &mParked{superseded: map[string]bool{}}
@@ -1365,9 +1474,12 @@ func (m *model) stray(cfgPath, sessPath string) {
 		p.ns, p.sessParked = ns, true
 	}
 	m.parked[n] = p
-	m.held[n] = true
 	modelSeen["stray name-keyed state"]++
 	m.start()
+	if !alreadyHeld && first != "" {
+		m.held[n] = true
+		p.target, p.doubt, p.contested = m.ids[first+"/"+n], nil, false
+	}
 	m.dropSuperseded(p)
 	m.settled("restart after an older build wrote "+n+" by name", nil, true)
 }
@@ -1412,6 +1524,7 @@ func (m *model) crash(cfgPath, sessPath string) {
 		_ = os.WriteFile(sessPath, sessBefore, 0o600)
 	} else {
 		_ = os.WriteFile(cfgPath, cfgBefore, 0o600)
+		m.memEpoch++
 	}
 	// A crash undoes nothing the user wrote: no user write ran in the step.
 	modelSeen["crash"]++
@@ -1432,6 +1545,8 @@ func runModel(t *testing.T, seed uint64, steps int) {
 		allowFwd:     map[string]bool{},
 		allowConn:    map[string]bool{},
 		allowStartup: map[string]bool{},
+		slotOf:       map[string]string{},
+		seenEpoch:    map[string]int{},
 	}
 	t.Setenv("KUBECONFIG", writeFile(t, m.dir, "u.yaml", multiContextKubeconfig("https://u.invalid:6443", "u0")))
 	m.initial()
@@ -1458,7 +1573,7 @@ func TestContextStateModel(t *testing.T) {
 	}
 	t.Logf("reached: %v", modelSeen)
 	if *modelRuns >= 200 {
-		for _, what := range []string{"held at the migration", "hold ended by merging", "merged", "applied", "discarded by the user", "crash", "stray name-keyed state", "moved", "guarded by a held name only"} {
+		for _, what := range []string{"held at the migration", "hold ended by merging", "merged", "applied", "discarded by the user", "crash", "stray name-keyed state", "moved", "guarded by a held name only", "contested", "doubt resolved", "recorded context forgotten at a removal"} {
 			if modelSeen[what] == 0 {
 				t.Errorf("no sequence reached %q", what)
 			}

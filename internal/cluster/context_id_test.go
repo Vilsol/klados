@@ -606,41 +606,60 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 	testza.AssertEqual(t, moved, kc.UserSourcePath)
 }
 
-// The load hook runs after the load is in place; the first listed file
-// known to define a name is the first that loads it, or a file that failed
-// whose contexts of that name the id memory keeps, and never a failed file
-// the memory knows nothing of.
-func TestContextID_OnLoadAndFirstKnownDefiner(t *testing.T) {
+// The load hook runs after the load is in place. A held name's record is
+// its context in the first listed file known to define it, and the failed
+// files before it the memory knows nothing of; a failed file the memory
+// knows defines it is that file's context, and one it knows without the
+// name is passed over. SourceOf and SourceLoaded follow the files.
+func TestContextID_OnLoadAndHoldRecord(t *testing.T) {
 	dir := t.TempDir()
 	mem := &memMemory{}
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
+	other := writeKubeconfigFile(t, dir, "other.yaml", tokenKubeconfig("other", "c", "https://o.invalid", "u", "token-o"))
 	missing := filepath.Join(dir, "missing.yaml")
-	m := newIDManager(t, mem, "", missing, a, b)
+	m := newIDManager(t, mem, "", missing, other, a, b)
 	loads := 0
 	m.OnLoad(func() {
 		_, match := m.ResolveName("shared")
-		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load is in place")
+		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load (a.yaml broken) is in place")
 		loads++
 	})
-	src, ok := m.FirstKnownDefiner("shared")
-	testza.AssertTrue(t, ok)
-	testza.AssertTrue(t, SameSource(a, src), "the missing file is passed over: nothing is known of it")
-	testza.AssertFalse(t, SameSource(b, src))
-	_, ok = m.FirstKnownDefiner("nobody")
-	testza.AssertFalse(t, ok)
+	var aID, bID ContextID
+	for _, kc := range contextsNamed(m, "shared") {
+		if kc.SourcePath == a {
+			aID = kc.ID
+		} else {
+			bID = kc.ID
+		}
+	}
+	id, doubt := m.HoldRecord("shared")
+	testza.AssertEqual(t, aID, id)
+	testza.AssertEqual(t, []string{canonicalSource(missing)}, doubt, "the missing file is unknown: it may define the name")
+	id, doubt = m.HoldRecord("nobody")
+	testza.AssertEqual(t, ContextID(""), id)
+	testza.AssertLen(t, doubt, 1)
 
-	testza.AssertNoError(t, os.WriteFile(a, []byte("apiVersion: v1\nclusters: [::: half"), 0o600))
-	m.ReloadKubeconfigs([]string{missing, a, b})
+	breakFile := func(p string) {
+		testza.AssertNoError(t, os.WriteFile(p, []byte("apiVersion: v1\nclusters: [::: half"), 0o600))
+	}
+	breakFile(a)
+	breakFile(other)
+	m.ReloadKubeconfigs([]string{missing, other, a, b})
 	testza.AssertEqual(t, 1, loads)
-	src, ok = m.FirstKnownDefiner("shared")
-	testza.AssertTrue(t, ok)
-	testza.AssertTrue(t, SameSource(a, src), "a failed file keeps the name by the id memory")
-
-	m.ForgetSource(a)
-	m.ReloadKubeconfigs([]string{missing, a, b})
-	src, _ = m.FirstKnownDefiner("shared")
-	testza.AssertTrue(t, SameSource(b, src), "a retired record counts for nothing")
+	id, doubt = m.HoldRecord("shared")
+	testza.AssertEqual(t, aID, id, "a failed file keeps its context by the id memory")
+	testza.AssertEqual(t, []string{canonicalSource(missing)}, doubt, "other.yaml is known not to define it")
+	src, ok := m.SourceOf(aID)
+	testza.AssertTrue(t, ok && SameSource(a, src), "a failed file's context by the memory")
+	src, ok = m.SourceOf(bID)
+	testza.AssertTrue(t, ok && SameSource(b, src))
+	loaded, defines := m.SourceLoaded(canonicalSource(a), "shared")
+	testza.AssertFalse(t, loaded || defines)
+	loaded, defines = m.SourceLoaded(canonicalSource(b), "shared")
+	testza.AssertTrue(t, loaded && defines)
+	loaded, defines = m.SourceLoaded(canonicalSource(b), "nobody")
+	testza.AssertTrue(t, loaded && !defines)
 }
 
 // A tool rewriting the file (truncate, then write) can be read empty in

@@ -218,6 +218,8 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 type KubeconfigIssues struct {
 	cluster.KubeconfigIssues
 	Parked []ParkedContext `json:"parked,omitempty"`
+	// Merged are parked entries merged with nobody choosing in this run.
+	Merged []MergeSummary `json:"merged,omitempty"`
 }
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
@@ -227,7 +229,7 @@ type KubeconfigIssues struct {
 // which kubectl ignores, is listed only then.
 func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 	mgr := c.manager()
-	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked()}
+	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves()}
 	held := map[string][]string{}
 	sources := map[string]cluster.FailedSource{}
 	for _, p := range out.Parked {
@@ -258,15 +260,11 @@ func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 
 // holdNote says what a failed source holds back and what ends it.
 func holdNote(f cluster.FailedSource, names []string) string {
-	note := "It may define " + strings.Join(names, ", ") + ": settings kept for them from before context ids apply to no context until it loads (see below)"
-	switch {
-	case f.Default && os.Getenv(clientcmd.RecommendedConfigPathEnvVar) != "":
-		return note + ". To end this, let the file load, or remove it from $KUBECONFIG and restart klados"
-	case f.Default:
-		return note + ". To end this, let the file load"
-	default:
-		return note + ". To end this, let the file load, or remove it from the kubeconfig list"
+	note := "It may define " + strings.Join(names, ", ") + ": settings kept for them from before context ids apply to no context until it loads, or until you apply or discard them (see below)"
+	if f.Default && os.Getenv(clientcmd.RecommendedConfigPathEnvVar) == "" {
+		return note
 	}
+	return note + ". Removing it from the list leaves them for you to apply or discard"
 }
 
 // ApplyParkedState merges the settings kept under name into the context
@@ -278,6 +276,12 @@ func (c *ClusterService) ApplyParkedState(name, ref string) error {
 // DiscardParkedState deletes the settings kept under name.
 func (c *ClusterService) DiscardParkedState(name string) error {
 	return c.appService.DiscardParked(name)
+}
+
+// PreviewParkedState says what ApplyParkedState(name, ref) would do, or
+// with no ref DiscardParkedState(name).
+func (c *ClusterService) PreviewParkedState(name, ref string) (MergeSummary, error) {
+	return c.appService.PreviewParked(name, ref)
 }
 
 // contextIdentity is what makes a context in a new import the same as one in
@@ -478,8 +482,6 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		}
 	}
 
-	// Before the path leaves the list: what the last load knows of it.
-	discard := c.appService.heldDefinedBy(path)
 	var paths []string
 	if err := c.appService.Config().Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
@@ -498,12 +500,7 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	// loaded: nothing of it is forgotten.
 	if !cluster.KubeconfigListed(path, paths) {
 		c.forgetContexts(path, c.manager().SourceContexts(path))
-		for _, name := range discard {
-			slox.Info(c.ctx, "forgetting the parked settings of a held context name: its removed kubeconfig defined it", "path", path, "context", name)
-			if err := c.appService.DiscardParked(name); err != nil {
-				slox.Warn(c.ctx, "forgetting parked settings of removed kubeconfig failed", "path", path, "context", name, "error", err)
-			}
-		}
+		c.appService.removeDefinedBy(path)
 		// A removed file's contexts are not re-homed into another file.
 		c.manager().ForgetSource(path)
 	}

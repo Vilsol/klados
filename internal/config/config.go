@@ -294,6 +294,12 @@ type Config struct {
 	// the context of: a listed file that did not load comes before the
 	// name's first definer (parked.go). The one list for both files.
 	HeldContextNames []string `json:"heldContextNames,omitempty"`
+	// HeldContexts records, per held name, the context its state belongs to
+	// and what keeps that in doubt (parked.go).
+	HeldContexts map[string]*HeldContext `json:"heldContexts,omitempty"`
+	// ParkedOutcomes are merges and discards decided and done in this file
+	// whose session.json part is not done yet (parked.go).
+	ParkedOutcomes map[string]*ParkedOutcome `json:"parkedOutcomes,omitempty"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`

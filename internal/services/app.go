@@ -42,6 +42,10 @@ type AppService struct {
 	noPortForwarding     bool
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
+	// merged are the parked entries merged by themselves in this run, for
+	// the issues panel.
+	merged   []MergeSummary
+	mergedMu deadlock.Mutex
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {

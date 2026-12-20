@@ -133,3 +133,31 @@ func (s *Session) Parked(name string) ParkedState {
 	}
 	return ParkedState{Namespace: len(l.ActiveNamespace) > 0, Tabs: len(l.OpenTabs), Connected: l.Connected || l.LastActive}
 }
+
+// MergePreview is what merging a parked entry into a context would do to
+// session.json: the namespace it would set (or drop, the context has its
+// own) and the tabs it would reopen.
+type MergePreview struct {
+	NamespaceFills bool `json:"namespaceFills,omitempty"`
+	NamespaceDrops bool `json:"namespaceDrops,omitempty"`
+	Tabs           int  `json:"tabs,omitempty"`
+}
+
+// PreviewMerge is what MergeParked(name, id, ...) would do.
+func (s *Session) PreviewMerge(name, id string) MergePreview {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.LegacyContexts[name]
+	if l == nil {
+		return MergePreview{}
+	}
+	out := MergePreview{Tabs: len(l.OpenTabs)}
+	if len(l.ActiveNamespace) > 0 {
+		if s.ActiveNamespaces[id] != "" {
+			out.NamespaceDrops = true
+		} else {
+			out.NamespaceFills = true
+		}
+	}
+	return out
+}

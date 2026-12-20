@@ -2,10 +2,12 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -189,7 +191,8 @@ func TestApplyParked(t *testing.T) {
 func TestApplyParked_Refusals(t *testing.T) {
 	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
 	other := idFrom(t, p.app.clusterMgr, "unrelated", filepath.Join(p.dir, "unrelated.yaml"))
-	testza.AssertContains(t, p.svc.ApplyParkedState("prod", other).Error(), "a context of another name")
+	testza.AssertContains(t, p.svc.ApplyParkedState("prod", other).Error(), `apply only to a context called "prod"`)
+	testza.AssertEqual(t, `no settings are kept for "nope"`, p.svc.ApplyParkedState("nope", p.cID).Error(), "the name first (review M4)")
 	_, unknown := errors.AsType[*UnknownContextError](p.svc.ApplyParkedState("prod", "prod"))
 	testza.AssertTrue(t, unknown, "a name is no reference")
 	testza.AssertContains(t, p.svc.ApplyParkedState("unrelated", other).Error(), "no settings are kept")
@@ -239,7 +242,7 @@ func TestHold_RemovingAnotherFileDiscardsNothing(t *testing.T) {
 // to, and once one file defines the name it merges.
 func TestIssues_ParkedStateOfANameTwoFilesDefine(t *testing.T) {
 	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true,"favoriteNamespaces":["db"]}},`+probeHeldForward, ``)
-	testza.AssertNoError(t, p.app.config.Unhold("prod"))
+	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) { c.HeldContextNames, c.HeldContexts = nil, nil }))
 	p.reload()
 	testza.AssertEqual(t, []string{"prod"}, p.app.config.LegacyNames(), "not held: waits by decision 4")
 
@@ -260,9 +263,10 @@ func TestIssues_ParkedStateOfANameTwoFilesDefine(t *testing.T) {
 }
 
 // A stray name-keyed entry in a migrated file (an older build's write, an
-// interrupted start, an older copy of the file) is parked and held at the
-// next load, never read as a context's: when nothing blocks the name it
-// merges at once into the name's first context, conservatively.
+// interrupted start, an older copy of the file) is parked at the next
+// load, never read as a context's. A name no file defines is plain legacy
+// state (not held, it guards nothing) that merges by decision 4 once one
+// context has the name and nothing fails before it.
 func TestStray_NameKeyedStateIsParked(t *testing.T) {
 	p := newTwoProds(t, `"clusters":{"prod":{"displayName":"P"}}`, ``)
 	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) {
@@ -271,13 +275,14 @@ func TestStray_NameKeyedStateIsParked(t *testing.T) {
 	}))
 	p.app.session.Update(func(s *session.Session) { s.LastActiveContext = "dev" })
 	p.reload()
-	testza.AssertEqual(t, []string{"dev", "prod"}, p.app.config.HeldNames(), "dev, defined by no loaded file, is held while a.yaml fails")
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "dev, defined by no loaded file, is legacy state")
+	testza.AssertContains(t, p.app.parkedNames(), "dev")
 	noNameKeys(t, p.app, "dev")
 	dev := writeFile(t, p.dir, "dev.yaml", multiContextKubeconfig("https://d.invalid:6443", "dev"))
 	_, err := p.svc.AddKubeconfigPath(dev)
 	testza.AssertNoError(t, err)
 	devID := idFrom(t, p.app.clusterMgr, "dev", dev)
-	testza.AssertTrue(t, p.app.ReadOnly(devID), "held behind a.yaml: its read-only guards dev")
+	testza.AssertFalse(t, p.app.ReadOnly(devID), "legacy state guards nothing; a.yaml before it keeps it waiting")
 	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
 	p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.b, p.c, dev})
 	p.app.config.Read(func(c *config.Config) {
@@ -285,4 +290,115 @@ func TestStray_NameKeyedStateIsParked(t *testing.T) {
 		testza.AssertFalse(t, c.PortForwards[devID][0].Enabled)
 	})
 	p.app.session.Read(func(s *session.Session) { testza.AssertEqual(t, "", s.LastActiveContext) })
+}
+
+// A stray whose name a loaded file defines, with nothing failing before
+// it, is held for that context and merges into it at once.
+func TestStray_MergesIntoItsRecordedContext(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	c := prodFile(t, dir, "c.yaml", "https://c.invalid:6443")
+	writeStateFiles(t, `{"schemaVersion":1,"kubeconfigPaths":["`+b+`","`+c+`"],"clusters":{"prod":{"readOnly":true,"displayName":"old build"}}}`, `{"schemaVersion":1}`)
+	app, svc := startApp(t)
+	bID := idFrom(t, app.clusterMgr, "prod", b)
+	testza.AssertLen(t, app.parkedNames(), 0)
+	app.config.Read(func(cf *config.Config) {
+		testza.AssertEqual(t, `{"readOnly":true,"displayName":"old build"}`, asJSON(t, cf.Clusters[bID]))
+	})
+	merged := svc.ListKubeconfigIssues().Merged
+	testza.AssertLen(t, merged, 1, "an automatic merge is listed")
+	testza.AssertContains(t, merged[0].Text, "Into prod · b.yaml: read-only, display name.")
+}
+
+// Apply and Discard decide in one config.json write: a crash before any of
+// their writes leaves the entry whole, and a restart finishes a decided
+// one, its session part into the context chosen, never splitting it
+// (review M3).
+func TestCrash_ApplyAndDiscardNeverSplit(t *testing.T) {
+	setup := func(t *testing.T) (app *AppService, svc *ClusterService, bID, cID string) {
+		dir := heldState(t, "a.yaml", "b.yaml", "c.yaml")
+		b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+		c := prodFile(t, dir, "c.yaml", "https://c.invalid:6443")
+		app, svc = startApp(t)
+		testza.AssertNoError(t, app.session.Save())
+		return app, svc, idFrom(t, app.clusterMgr, "prod", b), idFrom(t, app.clusterMgr, "prod", c)
+	}
+	run := func(t *testing.T, svc *ClusterService, op, cID string) {
+		if op == "apply" {
+			testza.AssertNoError(t, svc.ApplyParkedState("prod", cID))
+		} else {
+			testza.AssertNoError(t, svc.DiscardParkedState("prod"))
+		}
+	}
+	for _, op := range []string{"apply", "discard"} {
+		var writes int
+		t.Run(op+" count", func(t *testing.T) {
+			_, svc, _, cID := setup(t)
+			writes, _ = crashAt(t, 0, func() { run(t, svc, op, cID) })
+		})
+		testza.AssertTrue(t, writes >= 3, op, writes)
+		for n := 1; n <= writes; n++ {
+			t.Run(fmt.Sprintf("%s, crash before write %d", op, n), func(t *testing.T) {
+				app, svc, bID, cID := setup(t)
+				_, snapshot := crashAt(t, n, func() { run(t, svc, op, cID) })
+				testza.AssertNoError(t, app.session.Close())
+				restore(t, snapshot)
+				app, _ = startApp(t)
+				if len(app.parkedNames()) > 0 {
+					testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames(), "undecided: whole and held")
+					testza.AssertTrue(t, app.config.Parked("prod").StartupCluster)
+					testza.AssertTrue(t, app.session.Parked("prod").Namespace)
+					return
+				}
+				app.session.Read(func(s *session.Session) {
+					want := map[string]string{"apply": "payments", "discard": ""}[op]
+					testza.AssertEqual(t, want, s.ActiveNamespaces[cID], "the session's part followed the decision")
+					testza.AssertEqual(t, "", s.ActiveNamespaces[bID])
+				})
+				app.config.Read(func(c *config.Config) {
+					testza.AssertLen(t, c.ParkedOutcomes, 0, "the outcome is finished")
+					testza.AssertNil(t, c.Clusters[bID])
+					if op == "apply" {
+						testza.AssertEqual(t, "A cluster", *c.Clusters[cID].DisplayName)
+					}
+				})
+			})
+		}
+	}
+}
+
+// Discard takes the lock that settling and Apply take, so neither can see
+// half of it.
+func TestDiscardParked_TakesTheParkLock(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	p.app.parkMu.Lock()
+	done := make(chan error, 1)
+	go func() { done <- p.app.DiscardParked("prod") }()
+	select {
+	case err := <-done:
+		p.app.parkMu.Unlock()
+		t.Fatalf("Discard ran while the lock was held: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	p.app.parkMu.Unlock()
+	testza.AssertNoError(t, <-done)
+	testza.AssertLen(t, p.app.parkedNames(), 0)
+}
+
+// The preview says what Apply and Discard do: which context gets which
+// kinds of settings, what its own values drop, what does not carry over,
+// and which contexts stop being read-only (review M4).
+func TestPreviewParked(t *testing.T) {
+	p := newTwoProds(t, `"startupCluster":"prod","clusters":{"prod":{"readOnly":true,"displayName":"P","accentColor":"#111111"}},`+probeHeldForward, ``)
+	p.setOwn(t, p.cID, &config.ClusterPrefs{DisplayName: new("C")})
+	sum, err := p.svc.PreviewParkedState("prod", p.cID)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `Settings kept for "prod" from before context ids. Into prod · c.yaml: read-only, accent colour, 1 saved port-forward (off). Dropped, prod · c.yaml has its own: display name. Not carried over: startup cluster. No longer read-only: prod · b.yaml.`, sum.Text)
+	sum, err = p.svc.PreviewParkedState("prod", "")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `Settings kept for "prod" from before context ids. Deleted: accent colour, display name, read-only, 1 saved port-forward, startup cluster. No longer read-only: prod · b.yaml, prod · c.yaml.`, sum.Text)
+	_, err = p.svc.PreviewParkedState("nope", "")
+	testza.AssertEqual(t, `no settings are kept for "nope"`, err.Error())
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "a preview changes nothing")
 }

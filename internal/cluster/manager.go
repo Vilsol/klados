@@ -268,28 +268,72 @@ func (m *Manager) Blockers(name string) []FailedSource {
 	return out
 }
 
-// FirstKnownDefiner is the canonical path of the first listed file known
-// to define a context called name: a file that loaded by what it defines
-// now, a file that failed (FailedSource) by the id memory. A file the
-// memory knows nothing of is passed over. A path the user removes that is
-// this file ends the hold of the name: its parked state is discarded, as
-// removing a file deleted its contexts' settings before context ids.
-func (m *Manager) FirstKnownDefiner(name string) (string, bool) {
+// HoldRecord is, for a name whose state is parked as held, the context
+// the state belongs to and what keeps that in doubt, by the list as it is
+// now: the name's context in the first listed file known to define it (a
+// file that loaded by what it defines, a file that failed by the id
+// memory), and the failed files before that one the memory knows nothing
+// of, any of which may define the name (canonical paths). A failed file
+// the memory knows without the name did not define it. id is empty when
+// no file is known to define the name.
+func (m *Manager) HoldRecord(name string) (id ContextID, doubt []string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, s := range m.order {
 		if s.failed == nil {
 			for _, e := range m.entries {
 				if e.canonical == s.canonical && e.name == name {
-					return s.canonical, true
+					return e.id, doubt
 				}
 			}
 			continue
 		}
+		known := false
 		for _, k := range m.known {
-			if k.Source == s.canonical && k.Name == name && !k.Retired {
-				return s.canonical, true
+			if k.Source != s.canonical {
+				continue
 			}
+			known = true
+			if k.Name == name && !k.Retired {
+				return k.ID, doubt
+			}
+		}
+		if !known {
+			doubt = append(doubt, s.canonical)
+		}
+	}
+	return "", doubt
+}
+
+// SourceLoaded reports whether the file canonical names is listed and
+// loaded, and whether it defines a context called name.
+func (m *Manager) SourceLoaded(canonical, name string) (loaded, defines bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.order {
+		if s.canonical == canonical && s.failed == nil {
+			loaded = true
+		}
+	}
+	for _, e := range m.entries {
+		if e.canonical == canonical && e.name == name {
+			defines = true
+		}
+	}
+	return loaded, loaded && defines
+}
+
+// SourceOf is the canonical path of the file context id comes from: a
+// loaded context's, else the id memory's.
+func (m *Manager) SourceOf(id ContextID) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if e := m.byID[id]; e != nil {
+		return e.canonical, true
+	}
+	for _, k := range m.known {
+		if k.ID == id {
+			return k.Source, true
 		}
 	}
 	return "", false

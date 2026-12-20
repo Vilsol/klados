@@ -26,6 +26,8 @@ service ClusterService {
   // merge them into a loaded context of that name, or delete them.
   rpc ApplyParkedState(ParkedStateRequest) returns (EmptyResponse);
   rpc DiscardParkedState(ParkedStateRequest) returns (EmptyResponse);
+  // What ApplyParkedState (context set) or DiscardParkedState (none) would do.
+  rpc PreviewParkedState(ParkedStateRequest) returns (JsonResponse);
 }
 
 message ParkedStateRequest {

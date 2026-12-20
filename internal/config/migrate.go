@@ -148,7 +148,7 @@ func (c *Config) PendingContextKeys() []string {
 // the file is backed up first and replaced in one rename. When the backup
 // or the write fails the config is migrated in memory only and the next
 // start migrates the file again.
-func (c *Config) MigrateContextKeys(ids map[string]string, held []string) error {
+func (c *Config) MigrateContextKeys(ids map[string]string, held map[string]HeldContext) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.SchemaVersion >= CurrentSchemaVersion {
@@ -160,7 +160,11 @@ func (c *Config) MigrateContextKeys(ids map[string]string, held []string) error 
 	}
 	moved, kept := moveContextKeys(obj, ids, func(string) bool { return false })
 	if len(held) > 0 {
-		setJSON(obj, "heldContextNames", slices.Sorted(slices.Values(held)))
+		records := map[string]*HeldContext{}
+		for n, rec := range held {
+			records[n] = &rec
+		}
+		setHeld(obj, slices.Sorted(maps.Keys(held)), records)
 	}
 	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
 	err = c.writeObjectLocked(obj)

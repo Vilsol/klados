@@ -106,6 +106,15 @@ func (h *ClusterHandler) DiscardParkedState(ctx context.Context, req *kladosv1.P
 	return emptyResponse(h.svc.DiscardParkedState(req.GetName()))
 }
 
+func (h *ClusterHandler) PreviewParkedState(ctx context.Context, req *kladosv1.ParkedStateRequest) (*kladosv1.JsonResponse, error) {
+	summary, err := h.svc.PreviewParkedState(req.GetName(), req.GetContext())
+	if err != nil {
+		_, e := emptyResponse(err)
+		return nil, e
+	}
+	return jsonResponse(summary)
+}
+
 // kubeconfigError marks a kubeconfig the user supplied that cannot be used as
 // InvalidArgument; the message names the file and the problem.
 func kubeconfigError(err error) error {
