@@ -1,0 +1,14 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+dialogs:
+  move:
+    title: Move to a node
+    form:
+      inputs:
+        - {id: node, label: Node, type: resourcePicker, gvr: core.v1.nodes}
+    submit: {label: Move, command: move, mutates: true}
+blocks:
+  - actions:
+      - {label: Move, dialog: move}

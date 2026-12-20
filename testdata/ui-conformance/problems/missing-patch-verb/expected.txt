@@ -1,0 +1,1 @@
+ui/tab.yaml:8:9: /blocks/0/actions/0/patch: a patch action needs the "patch" verb on apps/v1 deployments; add it to permissions.resources: {"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch", "patch"]}

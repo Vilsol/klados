@@ -67,5 +67,5 @@ func TestProblemCorpus(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertTrue(t, n >= 30, "the corpus holds every kind of mistake")
+	testza.AssertTrue(t, n >= 50, "the corpus holds every kind of mistake")
 }

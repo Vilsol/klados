@@ -4,9 +4,11 @@
     GetPluginSettingsSchema,
     GetPluginSettings,
     SetPluginSettings,
+    ListPlugins,
   } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import SchemaForm from "$lib/components/SchemaForm.svelte";
   import {getLogger} from "$lib/logger";
+  import TemplateProblems, {type TemplateLoad} from "./TemplateProblems.svelte";
 
   const log = getLogger("settings");
 
@@ -19,10 +21,13 @@
   let schema = $state<Record<string, unknown> | null>(null);
   let values = $state<Record<string, unknown>>({});
   let loading = $state<boolean>(true);
+  let templates = $state<TemplateLoad | null>(null);
 
   onMount(() => {
     (async () => {
       try {
+        const plugins = (await ListPlugins()) as {name: string; ui?: TemplateLoad}[];
+        templates = plugins.find((p) => p.name === pluginName)?.ui ?? null;
         const schemaStr = await GetPluginSettingsSchema(pluginName);
         if (schemaStr) {
           schema = JSON.parse(schemaStr) as Record<string, unknown>;
@@ -47,6 +52,10 @@
 
 <div class="max-w-2xl space-y-6">
   <h2 class="text-base font-medium text-fg mb-4">{pluginName}</h2>
+
+  {#if templates}
+    <TemplateProblems ui={templates} />
+  {/if}
 
   {#if loading}
     <p class="text-sm text-muted-foreground">Loading settings...</p>
