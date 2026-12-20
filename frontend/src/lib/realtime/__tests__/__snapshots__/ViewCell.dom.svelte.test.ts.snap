@@ -1,0 +1,60 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ViewCell DOM > age days 1`] = `"<!----><time class="text-muted" datetime="2026-11-24T12:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">5d</time>"`;
+
+exports[`ViewCell DOM > age empty 1`] = `"<!----><span class="text-muted" title=""></span>"`;
+
+exports[`ViewCell DOM > age future skew 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T12:00:05.000Z" title="{absoluteTime}" aria-label="{relativeWords}">0s</time>"`;
+
+exports[`ViewCell DOM > age hours 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T09:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">3h</time>"`;
+
+exports[`ViewCell DOM > age not a time 1`] = `"<!----><span class="text-muted" title="true">true</span>"`;
+
+exports[`ViewCell DOM > age seconds 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T11:59:30.000Z" title="{absoluteTime}" aria-label="{relativeWords}">30s</time>"`;
+
+exports[`ViewCell DOM > badge crashloop 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-destructive/20 text-destructive border-destructive/30" title="CrashLoopBackOff">CrashLoopBackOff</span>"`;
+
+exports[`ViewCell DOM > badge empty 1`] = `"<!----><span title=""></span>"`;
+
+exports[`ViewCell DOM > badge int 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="3">3</span>"`;
+
+exports[`ViewCell DOM > badge other 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="BestEffort">BestEffort</span>"`;
+
+exports[`ViewCell DOM > badge pending 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/20 text-muted border-muted/30" title="Pending">Pending</span>"`;
+
+exports[`ViewCell DOM > badge running 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="Running">Running</span>"`;
+
+exports[`ViewCell DOM > badge true 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="True">True</span>"`;
+
+exports[`ViewCell DOM > containers 1`] = `
+"<!----><!----><div class="flex items-center h-5 px-2.5 overflow-hidden" data-autofit-width="39" style=""><!----><!----> <button type="button" class="flex items-center justify-center bg-transparent p-0 cursor-pointer rounded-[3px]
+             focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent" style="flex: 0 1 19px; min-width: 18px;" data-container="app" title="app
+healthy · restarted ×1" aria-label="app
+healthy · restarted ×1"><span class="block w-2.5 h-2.5 rounded-[3px] shrink-0 bg-state-healthy" style="outline: 1.5px solid var(--color-state-creating); outline-offset: 2px;"><!----></span></button></div>"
+`;
+
+exports[`ViewCell DOM > controlledBy 1`] = `"<!----><!----><!----><button type="button" class="text-accent hover:underline cursor-pointer" title="ReplicaSet/web-1">ReplicaSet</button>"`;
+
+exports[`ViewCell DOM > details loading 1`] = `"<!----><span class="inline-block align-middle h-3 w-16 max-w-full rounded bg-surface-hover animate-pulse" title="Loading details…" aria-label="Loading details…" data-cell-state="pending"></span>"`;
+
+exports[`ViewCell DOM > details not loaded 1`] = `"<!----><span class="text-xs text-muted" title="Details not loaded" aria-label="Details not loaded" data-cell-state="not-loaded">–</span>"`;
+
+exports[`ViewCell DOM > name plain 1`] = `"<!----><span class="flex items-center gap-1.5 truncate" title="web-0"><!---->web-0</span>"`;
+
+exports[`ViewCell DOM > name with health 1`] = `"<!----><span class="flex items-center gap-1.5 truncate" title="web-0"><span class="inline-block w-2.5 h-2.5 rounded-full shrink-0 bg-destructive" title="CrashLoopBackOff" aria-label="CrashLoopBackOff"></span><!---->web-0</span>"`;
+
+exports[`ViewCell DOM > namespace 1`] = `"<!----><button type="button" class="hover:text-accent cursor-pointer truncate text-left">prod</button>"`;
+
+exports[`ViewCell DOM > progress 1`] = `"<!----><span title="0.5">0.5</span>"`;
+
+exports[`ViewCell DOM > state error 1`] = `"<!----><span class="text-xs text-destructive " title="Evaluation failed" aria-label="Evaluation failed" data-cell-state="error">!</span>"`;
+
+exports[`ViewCell DOM > state pending 1`] = `"<!----><span class="text-xs text-muted animate-pulse" title="Computing…" aria-label="Computing…" data-cell-state="pending">…</span>"`;
+
+exports[`ViewCell DOM > state unavailable 1`] = `"<!----><span class="text-xs text-muted " title="Not available" aria-label="Not available" data-cell-state="unavailable">—</span>"`;
+
+exports[`ViewCell DOM > text 1`] = `"<!----><span title="nginx:1.27">nginx:1.27</span>"`;
+
+exports[`ViewCell DOM > text empty 1`] = `"<!----><span title=""></span>"`;
+
+exports[`ViewCell DOM > text int 1`] = `"<!----><span title="42">42</span>"`;
