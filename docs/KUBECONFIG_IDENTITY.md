@@ -1,6 +1,6 @@
 # Kubeconfig context identity
 
-Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); task 9, the cleanup, is built (2026-12-15, "Transitional name-based entry points"), with the last review's leftovers (D1, G1, the stray-hold log line, the model's oracle, display names in errors, read-only exec on the server). **All tasks are built**; "Contract as built" below describes the code. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
+Status: **approved by the owner on 2026-12-14, "all as recommended"** (decisions 1 to 7 at the end, option A). Held names were redesigned on 2026-12-20 after seven reviews: state kept under a name is parked and applies to no context ("Parked state and held names"). Tasks 1 to 3 are built (2026-12-15), and the findings of their independent review of the same day (B1, M1 to M12, doc mismatches D1 and D2) are fixed; tasks 4, 5 and 7 are built (2026-12-15, "Services, handlers and realtime (tasks 4 and 5)", "Plugins (task 7)"); tasks 6 and 8 are built (2026-12-15, "Frontend (task 6)", "Fake cluster and browser checks (task 8)"); task 9, the cleanup, is built (2026-12-15, "Transitional name-based entry points"), with the last review's leftovers (D1, G1, the stray-hold log line, the model's oracle, display names in errors, read-only exec on the server). **All tasks are built**; "Contract as built" below describes the code. One review fix narrows an approved decision and is marked **owner may reverse** ("Legacy attachment"). Stage D of `docs/DEFAULT_ENGINE_PLAN.md` has landed.
 
 ## Where things stand
 
@@ -40,7 +40,7 @@ identity that includes the source.
 | Area | Keys | Files |
 |---|---|---|
 | Cluster manager | **by id since task 1**; names resolve nowhere since task 9: connections, discovery, permissions, health | `internal/cluster/manager.go`, `health.go`, `permissions.go`, `realtime.go` |
-| Config (`config.json`) | **by id since task 3** (a held name keeps its state under the name, see "Held names"): `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go`, `migrate.go` |
+| Config (`config.json`) | **by id since task 3** (state kept under a name is parked, see "Parked state and held names"): `clusters.<ctx>` (prefs, metrics, column prefs, saved filters, realtime loading), `metrics.<ctx>`, `portForwards.<ctx>`, `startupCluster` | `internal/config/config.go`, `resolve.go`, `migrate.go` |
 | Session (`session.json`) | **by id since task 3**, as config: `connectedClusters[]`, `lastActiveContext`, `activeNamespaces.<ctx>`, `openTabs[].clusterContext` | `internal/session/session.go`, `migrate.go` |
 | Event topics | **published under the id since tasks 1, 4 and 5**, and only under the id since task 9: `status:{ctx}:connection`, `discovery:{ctx}:…`, `metadata:{ctx}:cluster`, `cluster:{ctx}:permissions`, `portforward:{ctx}:…`, `drain:{ctx}:…`, `metrics:{ctx}:capabilities`, `volumebrowser:orphans:{ctx}` | `internal/cluster`, `internal/services`, `internal/portforward`, frontend stores |
 | RPCs | **checked at the handler boundary since task 4**; a name is `CodeNotFound` since task 9: every request with a `context` field (cluster, resource, logs, exec, helm, metrics, port-forward, volume browser, drain, schema, realtime) | `proto/klados/v1/*.proto`, `internal/server/contextref.go`, `internal/server/*_handler.go` |
@@ -247,8 +247,8 @@ Evaluated on every load: the first `LoadKubeconfigs`, and every
   nothing is lost). Orphans with stored state, and re-homed or lengthened
   ones, never expire. While a name is held, every remembered context of that
   name counts as having stored state (`StoredIDs`), so that a missing file's
-  context of the name stays remembered and the name stays pinned to it
-  (review N1, "Held names").
+  context of the name stays remembered and removing that file ends the hold
+  ("Parked state and held names").
 - **Risk (decision 2, approved).** Re-homing matches by name, server URL and
   user entry name, which distinct clusters can share: every k3s and Rancher
   Desktop install is `https://127.0.0.1:6443` with user `default` and context
@@ -285,8 +285,8 @@ func (m *Manager) ForgetSource(path string)           // retires the file's cont
 func (m *Manager) SourceContexts(path string) []ContextID
 func (m *Manager) Remembers(id ContextID) bool
 func (m *Manager) Blockers(name string) []FailedSource // failed listed files before name's first definer
-func (m *Manager) Pin(name string) (id ContextID, loaded, ok bool) // the context a held name belongs to
-func (m *Manager) SetHeldNames(held func(name string) bool)
+func (m *Manager) FirstKnownDefiner(name string) (string, bool)   // the first listed file known to define name
+func SameSource(path, canonical string) bool
 func KubeconfigListed(path string, extraPaths []string) bool
 ```
 
@@ -340,8 +340,8 @@ Every Manager method that took a context name takes a **context id**
 `CheckAccess`, the `RealtimeInfo` methods and `RealtimeConnector.API` and
 `Changed`. A context name resolves nowhere: it is an unknown reference,
 reported missing like any other (test connections injected under any key
-keep working). Names are looked up only by the migration, held names,
-legacy attachment and the plugin host's deprecated name input, with
+keep working). Names are looked up only by the migration, parked state
+(held names, legacy attachment) and the plugin host's deprecated name input, with
 `ResolveName` (a name means the first context of that name in load order,
 exactly the context it meant before ids) or by listing. `Connection`
 carries `ID` and `Name`.
@@ -351,8 +351,6 @@ func (m *Manager) Resolve(ref string) (ContextID, bool)            // is ref the
 func (m *Manager) ResolveName(name string) (ContextID, NameMatch)  // NameUnique, NameAmbiguous (first in load order), NameUnknown
 func (m *Manager) LookupContext(id ContextID) (KubeContext, bool)
 func (m *Manager) ListContexts() []KubeContext                     // every context, load order
-func (m *Manager) StateKey(id string) string                       // the id, or its held name ("Held names")
-func (m *Manager) ContextOfStateKey(key string) (ContextID, bool)  // the reverse: an id, or a held name's first context
 func (m *Manager) NameOf(id string) string                         // the kubeconfig name (plugin payloads)
 func (m *Manager) DisplayName(id string) string                    // KubeContext.DisplayName, for messages
 ```
@@ -369,11 +367,11 @@ before ids, so the state moves to that id. That holds only if no file that
 the old version loaded *ahead of* that context is missing now: a listed file
 that did not load (or loaded empty) and comes before the name's first
 definer may define the name and be its owner (`Manager.Blockers`). Such a
-name is **held**: its state stays under the name, in effect for the context
-the name resolves to, exactly as before ids, until nothing blocks it (see
-"Held names"). A failed file after the first definer cannot have owned the
-name, so it never holds it. `NameUnknown` keeps the state as legacy state;
-on later loads it is attached only when `ResolveName` says `NameUnique`
+name is **held**: its state is parked, applies to no context, and guards
+every context of the name while it says read-only (see "Parked state and
+held names"). A failed file after the first definer cannot have owned the
+name, so it never holds it. `NameUnknown` parks the state as legacy state;
+on later loads it merges only when `ResolveName` says `NameUnique`
 (decision 4), never on `NameAmbiguous`.
 Built as described in "Config and session (task 3)"; later loads reach it
 through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
@@ -416,8 +414,7 @@ through `Manager.OnLoad(func())`, which runs after every `LoadKubeconfigs`
 
 A load that changes which context a name means (the load order changed)
 leaves connections alone: they are keyed by id, and nothing addresses them
-by name. The exception is a context whose held state moves away ("Held
-names", review X1): it is disconnected.
+by name.
 
 **Reloads and connections.** A load takes every connection it drops out of
 the Manager in the same critical section that puts the new contexts in
@@ -426,17 +423,14 @@ reaches a connection whose id is gone or whose context, cluster or user now
 comes from another file. `Connect` checks after dialling, under the lock,
 that the context still has the definition it dialled with; a reload in
 between makes it dial again (up to three times, then an error). The startup
-reconnect (`AppService.reconnectLast`) retries by the stored key: an id, or
-a held name's (the session's last context of a held name is the name),
-which connects the first context of the name through
-`Manager.ContextOfStateKey`, as before ids.
+reconnect (`AppService.reconnectLast`) retries by the stored id; a name
+connects nothing.
 
 ### Config and session (task 3)
 
 Code: `internal/config/migrate.go`, `internal/session/migrate.go`,
 `internal/statefile/` (ordered JSON objects, `KeepUnknown`, `Backup`),
-`internal/services/contextkeys.go` (migration wiring and the held-name
-translation). Tests: `internal/config/migrate_test.go` and
+`internal/services/parked.go` (migration wiring and parked state). Tests: `internal/config/migrate_test.go` and
 `internal/session/migrate_test.go` over the old-format fixtures in their
 `testdata/`, `internal/services/contextkeys_test.go` (a real Manager over
 fixture kubeconfigs), `internal/statefile/statefile_test.go`, and
@@ -449,11 +443,11 @@ format of `pre-one-pipeline` and `main`. Version 1 keys `clusters`,
 `metrics`, `portForwards`, `startupCluster` (config) and
 `connectedClusters`, `lastActiveContext`, `activeNamespaces`,
 `openTabs[].clusterContext` (session) by context id. `config.json` also holds
-`knownContexts` (the id memory, JSON as above). State kept under a name no
-loaded context had is in `legacyContexts`, by that name, each value exactly
-as it was stored; a held name keeps its state under the name in the maps
-themselves, and `config.json` lists the held names, for both files, in
-`heldContextNames`:
+`knownContexts` (the id memory, JSON as above). State kept under a name is
+parked in `legacyContexts`, by that name, each value as it was stored, and
+`config.json` lists the held names among them, for both files, in
+`heldContextNames`; a session merged while klados ran keeps the parked tabs
+it took for the next start in `pendingTabs`:
 
 ```json
 "legacyContexts": {"old-name": {"cluster": {...}, "metrics": {...}, "portForwards": [...], "startupCluster": true}}   // config.json
@@ -463,7 +457,7 @@ themselves, and `config.json` lists the held names, for both files, in
 
 **When.** `AppService.Startup`: `SetContextMemory(configMemory)`, the first
 `LoadKubeconfigs`, then `migrateContextState`, then `Manager.OnLoad` registers
-the legacy attachment for later loads; the startup reconnect reads
+the settling of parked state for later loads; the startup reconnect reads
 `lastActiveContext` after the migration and attachment (an id; it connects
 by the id). Each file migrates on its own: `PendingContextKeys` lists the
 names a version-0 file stores; every one is resolved before either file
@@ -478,8 +472,8 @@ changes (outside their locks):
 - `ResolveName`: `NameUnique` and `NameAmbiguous` (first in load order) move
   to the returned id, unless the name is blocked (`Manager.Blockers`: a
   listed file that did not load, or loaded empty mid-rewrite, comes before the name's
-  first definer); a blocked name is held (below) and a warning names it.
-  `NameUnknown` becomes legacy state. The in-cluster context resolves only
+  first definer); a blocked name is held and parked (below) and a warning
+  names it. `NameUnknown` is parked as legacy state. The in-cluster context resolves only
   where it is available; elsewhere its state is legacy.
 - When the id already has an entry in the same map (the downgrade case), that
   entry stays and the name's becomes legacy: nothing is overwritten.
@@ -489,324 +483,183 @@ changes (outside their locks):
 - The keys move in the JSON itself (`statefile.Object`, members keep their
   order), so the migration never drops a member the structs do not know.
 
-**Held names** (`services.AppService.migrateContextState` and
-`settleContextState`; review finding S1). A **failed source**
-(`cluster.FailedSource`) is a listed kubeconfig (an added path, an import, a
-`$KUBECONFIG` entry, a broken `~/.kube/config`) that is missing, cannot be
-read, or loads **empty** (no contexts, clusters or users) in the middle of a
-rewrite: while contexts of it are remembered (the id memory keeps them as
-`emptied`), or right after a load found it missing or broken (a file
-created by truncating and writing; review N1, R3). A missing
-`~/.kube/config` while `$KUBECONFIG` is unset is not one, and neither is a
-file that is simply empty (a touched `~/.kube/config`): it holds nothing and
-is no kubeconfig problem. That makes an empty file at the very first start a
-limit, like an unlisted one below: nothing is remembered of it yet.
-`Manager.Blockers(name)` lists the failed sources before the name's first
-loaded definer in load order (every failed source for a name no file
-defines).
+**Parked state and held names** (`internal/services/parked.go`,
+`internal/config/parked.go`, `internal/session/parked.go`). State a file
+keeps under a context name, not an id, is **parked**: it is kept in
+`legacyContexts` under the name, applies to no context and causes no
+action. That is state of a name no loaded context had at the migration,
+state of a **held** name, and state an older build or a copy of an older
+file left under a name in a migrated file (a stray, below). Every lookup of
+a context's state is by its id; nothing reads a parked entry for a context,
+with one exception that only protects (the guard, below).
 
-- What a held name keeps: everything keyed by it stays under the name in
-  both files, unmoved and uncopied (`clusters`, `metrics`, `portForwards`,
-  `startupCluster`; `connectedClusters`, `lastActiveContext`,
-  `activeNamespaces`, tab contexts). Held-ness is one fact: `config.json`
-  lists every held name in `heldContextNames`, written in the config
-  migration's own atomic write (for the names either file stores state
-  under; review F1), the services keep it as the lock-free set `StateKey`
-  consults, and both files release by it (review R1: a list per file let a
-  write land in a file that never listed the name, and stay there).
-- Self-healing (review F1, F2): on every load, before anything else, state a
-  migrated file keeps under a key that is neither a context id (loaded or
-  remembered) nor a held name (`config.ContextKeys`, `session.ContextKeys`:
-  the per-context maps, `connectedClusters`, `lastActiveContext`; not the
-  free-text startup cluster or the frontend's tabs; a key of an id's form
-  counts as an id) is added to the held list, and the normal rule then
-  holds or releases it. An interrupted first start, a failed write, or a
-  `config.json` restored from `.bak` or replaced by an older copy can leave
-  such state; it is never ignored, so the guards and the settings page
-  always read the same entry. Tested with the name in both files
-  (`TestCrash_NameKeyedStateWithoutAList`) and in `config.json` alone
-  (`TestCrash_NameKeyedStateInTheConfigAlone`, review G1, which kills
-  mutant R04: reconciling the session's keys only).
-- The session never runs ahead of the list: `session.json` migrates only
-  once `config.json` has durably recorded the migration (`Config.Writable`;
-  else it stays at version 0 and migrates at a later start), and a release
-  writes `config.json` first and `session.json` only after; a config release
-  that cannot be saved changes nothing, in memory either. A crash between
-  writes therefore leaves either nothing done or the config ahead, which the
-  next start completes. Tested by cutting the first start and a release
-  before each of their writes (`statefile.SetBeforeWrite`,
-  `TestCrash_EveryWriteOfTheFirstStartAndARelease`) and with a config
-  directory that cannot be written (`TestF2_*`).
-- Pinned (review N1): a held name belongs to one context, the one it is
-  **pinned** to (`Manager.Pin`): the name's context in the first listed file
-  known to define it, a file that loads by what it defines now, a file that
-  failed (missing, broken, emptied mid-rewrite) by the id memory, which keeps
-  every remembered context of a held name (above, "Re-homing"). A failed
-  file the memory knows nothing of (never loaded by this build) is passed
-  over, as before. So a file caught half-written, missing or empty never
-  hands the name on to the next file that defines it: before this fix
-  `[a.yaml missing, b.yaml prod, c.yaml prod]` with b.yaml caught
-  half-written placed prod's held state on c, and prod's enabled forward,
-  set up for b's cluster, started against c when c connected. Now the name
-  waits, pinned to b's context, which is not loaded, and is in effect for
-  no context until b loads again or the hold ends. The pin moves only when
-  what is listed changes: an earlier file loads and defines the name (then
-  the hold ends), a file loads without it, or the list is reordered or
-  edited; each is a kubeconfig change, which the disconnect rule below
-  covers. When nothing blocks the name any more, the pin is the name's first
-  context in load order, so the release goes to the context the name was
-  pinned to.
-- In effect by name: `Manager.StateKey` (given, through
-  `Manager.SetHeldNames`, the context each held name's state is in effect
-  for, a lock-free map the services keep, `AppService.placeHeld`) returns
-  the name, not the id, for that context (the held name itself passes as it
-  is). After every load the services place each held name on the context
-  it is pinned to, while that context is loaded and **unless it has settings
-  of its own under its id** in `config.json` (cluster preferences, a
-  Prometheus URL, saved forwards, the startup cluster): a context the user
-  configured on its own keeps its own settings (review R1). Session state
-  (namespace, connection) does not count as settings of its own: a release
-  a crash cut between the two files leaves the session's part under the id,
-  and the held settings, read-only included, must still apply. A held name
-  placed on no context is in effect for none: its state waits for the
-  release, and nothing starts from it: no saved forward, no startup
-  reconnect (it connects only the context the name is placed on, else
-  fails), no startup cluster (nothing acts on that one).
-  Where it is placed, every reader sees the held entry for that context, as
-  the old build did: the read-only guard (with the context's own setting,
-  next point), `GetResolvedPrefs`, `GetConfig` and `GetSession` (the name passes out as itself;
-  `heldContextNames` in `GetConfig` lists only the held names placed on a
-  context, so the frontend reads the same entry the guards do), saved
-  port-forwards (the port-forward manager keys by `StateKey` and maps back
-  with `ContextOfStateKey`), the Prometheus URL (`Manager.Activate` reads by
-  `StateKey`), loading overrides and the startup reconnect (the session's
-  last context is the name, which connects the name's context through
-  `ContextOfStateKey`). Every write for that context goes to the held entry
-  (`writeKey` returns the name), so an edit made during the hold is part of
-  what moves when it ends, in whichever file it lands; a context with
-  settings of its own is written by id.
-- Placed at once (review N3): the services place the held names again
-  after every state write (`Manager.OnStateWrite`, which runs after
-  `WriteState` and outside its lock, `AppService.replaceHeld`), not only
-  after a load. So when the user resets the settings of the context a held
-  name is pinned to (`DeleteClusterPrefs`, removing its last saved
-  forward), the held state is in effect for it from that moment, and never
-  at some later, unrelated kubeconfig reload, which before this fix also
-  disconnected it with a notice blaming the kubeconfig. Placing changes no
-  guard (next point), so nothing is disconnected and no notice is sent;
-  nothing starts either (saved forwards start on connect).
-- The guard during a hold (review N2): **the context a held name is pinned
-  to is read-only whenever its own settings or the held entry resolve to
-  read-only; every other context follows its own settings alone.**
-  `AppService.ReadOnly` is `own || held` for the pinned context, whether the
-  held state is in effect for it or it keeps settings of its own (before
-  this fix a context with any setting of its own, even a display name,
-  dropped the held flag until the release). Own resolves the context's
-  entry under its id with the global setting as default, so a held entry's
-  explicit `readOnly: false` no longer lifts the global setting during a
-  hold; it applies when it moves in at the release (and a connected context
-  that the release leaves writable is disconnected, below). The guard does
-  not depend on where the held state is in effect, so no change of
-  placement changes it. Every guard reads it (the server's interceptor,
-  bulk, plugins, exec, the volume browser), and `GetResolvedPrefs` returns
-  it, so the header's lock and every write button agree with the server;
-  the cluster settings page still shows the context's own toggle. The old
-  promise "no setting is less protective during a hold than in the old
-  build" is not true any more, and is not claimed: the old build applied a
-  held entry to the first context of the name that loaded, and this build
-  does not when that is not the context the name is pinned to (a file
-  before it failed), so that context runs under its own settings only.
-- Serialised: every state write computes its key and writes under it inside
-  `Manager.WriteState` (the services' `writeState` and `inState`, the
-  port-forward manager's saved forwards), and the end of a hold (both files
-  and the held set) and the forgetting of a removed file's state run inside
-  `Manager.ChangeHeldState`; so no write lands under a name between the
-  move and the held set's change (review R4). Lock order: the state lock,
-  then a file's lock; never the reverse.
-- When it ends: after every load, a held name that nothing blocks any more
-  (its earlier failed files load, or the user removes the path) is released
-  (`releaseHeld`) to the first context of the name in load order, file by
-  file. In a file where that context has no state of its own, the held
-  entry moves in by the migration's full rule: startup cluster, connection,
-  last active context, tabs and enabled forwards included (it ran under the
-  held entry during the hold). In a file where it has state of its own, it
-  keeps its own and the held entry becomes legacy state under the name,
-  which attaches by decision 4 (only into what the id lacks, forwards
-  disabled, never a startup cluster or a connection); the held entry's
-  read-only flag carries over first (`config.CarryReadOnly`), so nothing
-  protective is lost (review S-c). Before R1 the held entry always won and
-  the id's went to legacy state, which could turn a context's own read-only
-  setting off. Per file, so that a release a crash cut between the two
-  files completes at the next start. A name no file defines becomes legacy
-  state. Its name leaves `heldContextNames` (once: a released name is never
-  moved again). Each name ends on its own, when its own blockers clear.
-- A connection never outlives the guard it was made under (review X1, made
-  symmetric for R1). After every load, `settleContextState` compares, for
-  every connected context, the read-only guard before the load's changes to
-  what is held with the guard after them (and after legacy attachment); a
-  context that was read-only and no longer is (its held name came to be
-  pinned to another context, a release moved a writable setting in, legacy
-  state attached a writable setting; a writable held state coming to apply
-  cannot lower it, N2) is disconnected through
-  `ClusterService.Disconnect` (session, klados's volume browser pod,
-  plugins' `cluster:disconnected`), with a warning log and an `app:notice`
-  event the frontend shows as a toast naming the cluster. A context the
-  load made read-only stays connected, and work in progress on it stops
-  (below, "Turning read-only on stops work in progress"). It reconnects on
-  request, under the state that applies now. Tests:
-  `TestHold_ConnectedContextLosingTheHeldStateDisconnects`,
-  `TestHeld_ReloadThatLowersTheGuardDisconnects` (both directions),
-  `TestHeld_OwnStateIsNeverShadowed`, `TestHeld_OwnWritableStateIsNotTakenOver`,
-  `TestHeld_ReleaseKeepsOwnStateAndCarriesReadOnly`,
-  `TestHeld_DisconnectGoesThroughTheClusterService`; the pin, the guard and
-  the placement after writes: `TestHeld_PinnedToItsFile` (half-written and
-  missing), `TestHeld_StartupReconnectOnlyToThePinnedContext`,
-  `TestHeld_ReadOnlyIsOwnOrHeld`, `TestHeld_ResetPlacesTheHeldStateAtOnce`,
-  `TestIssues_LegacyStateOfANameTwoFilesDefine`.
-- Removing a file in the app (`RemoveKubeconfigPath`) deletes, besides its
-  contexts' state by id, the held state of a name that means one of its
-  contexts (the name's first context, placed or not), from both files and the list, as
-  the old build deleted the name's settings: it never passes to the next
-  context of that name (review R2).
-- A hold can last forever (a stale `$KUBECONFIG` entry or added path ahead
-  of the name). That is harmless: the state is in effect by name, as in the
-  old build. The issues report explains it (below).
-- Limit (review N1): a file the old build loaded but that is **not listed at
-  all** in this launch (`$KUBECONFIG` set in a shell, klados started from
-  the desktop launcher) cannot be detected at the first start: there is no
-  memory of it yet. Its names migrate to the first context that loads, as
-  if it never existed. The same holds for a first file that is empty at the
-  very first start (above). `config.json.bak` and `session.json.bak` hold
-  the state as it was.
-- Checked by a model: `internal/services/contextstate_model_test.go` drives
-  the real services through seeded random sequences: kubeconfig files in
-  added paths and in `$KUBECONFIG` appearing, disappearing, emptied,
-  broken, reordered, moved (re-homed) and gaining or losing names;
-  restarts; a restart after one state file lost a step's writes; writes for
-  a name's visible context and for any context, by id (read-only,
-  Prometheus URL, forward, namespace, startup cluster), and by a held name
-  itself; removal in the app; older-build runs that write by name. Its
-  oracle is the old name-keyed build (maps by name, first in load order
-  wins): after every step, what the frontend observes for each name's
-  visible context (`GetConfig` and `GetSession` under its state key, and
-  the effective read-only, Prometheus URL, forward and namespace the
-  backend acts on) must equal the old build's. Where ids deliberately
-  differ, it asserts what the design says instead of skipping: when a name
-  comes to mean another context, that context shows exactly the state it
-  had when last observed (every context's own state is recorded at each
-  check), the previous context keeps its own, and the oracle continues
-  from there; when a hold ends, the fields the held entry lacks show the
-  id's own values; after an older build's run, this build shows the id's
-  state again; legacy state that attaches shows as it attached (a forward
-  disabled). What it still skips, each recorded where it starts:
-  conservative legacy attachment, an older build's edit yielding to the
-  id's entry, an id an older build made re-derive (re-homed or lengthened
-  ids), and a config.json older than session.json; and the startup
-  cluster when its name moves to another context. That is 3.6% of the
-  old-build comparisons in a default run, 3.4% over 2000 sequences
-  (before the review of 2026-12-15: 42%, most under "state follows its
-  context" and "an older build cannot see state by id", which hid D1: the
-  stronger oracle fails seeds 18, 50 and 193 without the D1 fix). It found
-  no other fault in the code; it found gaps of the model itself (legacy
-  state attaching to a name's new context, a hold's end lost in a crash),
-  whose seeds stay as regression cases. It also checks the stored
-  state exactly against a reference of the design (no key outside ids,
-  held names and legacy state), ids against their derivation (re-homing
-  and lengthening included), the failed sources against its own
-  empty-file rule, the settings page against the guards, and the issues
-  report against the held names. 300 sequences in every test run (about
-  80 s), `-model.runs=N` for more (2000 pass); failing seeds stay as
-  regression cases. Since R1 a second generator (its regression seeds;
-  the older ones keep the first, `-model.seed=N` runs one with each) also
-  connects contexts and makes the first file of a held name that another
-  file defines fail to load or drop the name and come back, in either
-  order, and asserts the promise directly after every kubeconfig change: a
-  connected context is never left writable when it was connected
-  read-only, a notice names only such a context, and a context with
-  settings of its own keeps them (read-only may only turn on, an enabled
-  forward never attaches). 2500 sequences pass. It found one fault of the
-  first R1 rule, which counted session state as a context's own: after a
-  release a crash cut between the two files, the session's part under the
-  id kept the held read-only setting from applying (seed 843); placement
-  now counts settings in `config.json` only. Since the third review a third
-  generator (every random sequence; the second's regression seeds keep the
-  second) also lets that file go missing or empty and resets a context's
-  settings and forward (preferring a context a held name is pinned to but
-  not in effect for), and the model mirrors the pin (N1), places held names
-  again after every write (N3), and asserts after every step, by
-  construction: only the context a held name is pinned to reads held state,
-  a held name addresses no other context, and every context's guard is its
-  own setting or, for the pinned context, the held entry's too (N2). The
-  old-build comparison of read-only then leaves out the pinned flag, which
-  is asserted on its own. Seeds 2882, 3443 and 4341, which failed at 5000
-  runs, were a gap of the model, not a fault (N8): a namespace set by id on
-  a context that then ran under a held name is the context's own session
-  state, which the per-file release keeps, while the old build shows the
-  held entry's none; the model now asserts that a released context shows
-  its own values where the held entry had none, and continues from them.
-  4341 reached that only through a half-written file handing the name on,
-  which the pin removed. Seeds 1 to 10000 of the third generator (`-model.from` splits a
-  run across processes) then failed nine sequences, all at a reset: its
-  first write can put the held state in effect for the context at once, so
-  its second removes the held forward, which the model's step did not
-  follow (a gap of the model; the nine are regressions now). After that
-  fix, 10000 sequences ran with no sequence failing. It does not generate tabs, `connectedClusters` and
-  `lastActiveContext`, `~/.kube/config` and the in-cluster context,
-  imports, symlinks and a file listed twice, a newer `schemaVersion`, an
-  unwritable config.json (unit tests), or writes racing a reload
-  (`TestHold_WriteDuringTheReleaseWaits`).
+A **failed source** (`cluster.FailedSource`) is a listed kubeconfig (an
+added path, an import, a `$KUBECONFIG` entry, a broken `~/.kube/config`)
+that is missing, cannot be read, or loads **empty** (no contexts, clusters
+or users) in the middle of a rewrite: while contexts of it are remembered
+(the id memory keeps them as `emptied`), or right after a load found it
+missing or broken. A missing `~/.kube/config` while `$KUBECONFIG` is unset
+is not one, and neither is a file that is simply empty (a touched
+`~/.kube/config`). `Manager.Blockers(name)` lists the failed sources before
+the name's first loaded definer in load order (every failed source for a
+name no file defines). A name whose old state the migration finds with a
+blocker is **held**: the blocker may define the name and be the context the
+state belonged to, so which context it belongs to is in doubt.
+`config.json` lists the held names, for both files, in `heldContextNames`.
 
-**Legacy attachment** (decision 4), at startup after the migration and after
-every later load: a legacy name attaches only while `ResolveName` says
+- **Parked, never in effect.** While a name is held (and for any parked
+  name), its state starts no port-forward, causes no connection or
+  reconnect, chooses no startup cluster, restores no tab, and sets no
+  favourite, namespace, Prometheus URL or loading override on any context.
+  `GetConfig` and `GetSession` do not carry it (`legacyContexts` and
+  `heldContextNames` stay in the backend). Writes for a context always go
+  to its own id entry; a name is no reference (`CodeNotFound`).
+- **The guard.** While a held name's parked settings resolve to read-only
+  (their own flag, else the global setting, as the build before ids
+  resolved them: `config.Config.HeldReadOnly`), every loaded context of
+  that name is read-only, whichever file it comes from:
+  `AppService.ReadOnly(id) = own(id) || HeldReadOnly(name(id))`, where own
+  is the context's entry with the global setting as default. Every guard
+  reads it (the server's interceptor over every protocol, bulk, plugins,
+  exec, the volume browser), and `GetResolvedPrefs` returns it with
+  `heldReadOnly` saying when the held entry is the reason, which the
+  cluster settings page shows (below). A same-named cluster is
+  over-protected for the duration of a hold; nothing is ever less protected.
+  Nothing else changes a guard: a kubeconfig reload makes a context
+  writable only when its name's hold ended.
+- **A hold ends in three ways**, and parked state leaves the park only by
+  these or by decision 4 (below):
+  1. *By itself, when the doubt is gone*: after any load, a held name with
+     no blocker left (its earlier failed files load, or the user removes
+     them) merges into its first context in load order; a held name no
+     file defines stays parked, no longer held.
+  2. *By the user*: the kubeconfig problems panel lists each parked name
+     with what is kept (kinds and counts, never values) and why, and
+     offers **Apply to…** (a loaded context of that name;
+     `ClusterService.ApplyParkedState`) and **Discard**
+     (`DiscardParkedState`). This is the way out of a hold that would never
+     end by itself: a stale `$KUBECONFIG` entry, a file that never comes
+     back.
+  3. *By removing the file known to define it*: `RemoveKubeconfigPath` of
+     the first listed file known to define the name (it loaded with the
+     name, or failed and the id memory remembers its context of the name:
+     `Manager.FirstKnownDefiner`, read before the path leaves the list)
+     discards the held name's parked state, as the old build deleted a
+     removed file's settings. A path the memory knows nothing of discards
+     nothing, and 1 or 2 applies. While a name is held the memory keeps
+     every remembered context of it (`configMemory.StoredIDs`), a missing
+     file's included, for this.
+- **The conservative merge** (`config.Config.MergeParked`,
+  `session.Session.MergeParked`), the same for every merge (the end of a
+  hold, Apply, decision 4): the context's own values win field by field, at
+  any depth of objects; the parked entry fills only what the context has
+  not set; read-only is the more protective of the two (parked explicitly
+  on, or parked unset under a global read-only setting while the context
+  says off, sets it on); saved port-forwards join disabled (one with an id
+  the context already has is left out); a namespace joins where the
+  context has none; the startup cluster, connection and last active context
+  do not carry over; open tabs reopen on the context, at once at a start,
+  else at the next start (`pendingTabs`, since a running frontend saves its
+  own tabs over the file). A parked value the context has its own value of
+  is dropped: the entry is merged into exactly one context, and `.bak`
+  keeps the file as it was before the migration.
+- **Strays.** On every load, before anything else, state a migrated file
+  keeps under a key that is no context id (loaded, remembered, of an id's
+  form, or in-cluster) is parked and its name held (`config.Config.Park`,
+  `session.Session.Park`; the held names' open tabs too): an interrupted
+  first start, an older build's write after a downgrade, a `config.json`
+  restored from `.bak` or an older copy. Parked twice, the newer value wins
+  and the earlier fills what it lacks (read-only: the more protective;
+  forwards: both). The usual rules then hold or merge it in the same load.
+  Beside a `config.json` of a newer version nothing is parked.
+- **Order of writes and crashes.** A merge or a discard writes
+  `session.json` first and `config.json`, which holds the name, last; a
+  `config.json` that cannot be written changes nothing in memory either.
+  A crash or failed write in between leaves the name held with its
+  settings parked, and the next settling completes it into the same
+  context. The migration writes `config.json` (with `heldContextNames`)
+  first; `session.json` migrates in the same start, parking its part. One
+  lock (`AppService.parkMu`) serialises settling, Apply and Discard; state
+  writes by id need no lock with them, since nothing is ever keyed by a
+  name a write could race.
+- **Limits.** A file the old build loaded but that is **not listed at all**
+  in this launch (`$KUBECONFIG` set in a shell, klados started from the
+  desktop launcher), or a first file that is empty at the very first start,
+  cannot be detected at the first start: its names migrate to the first
+  context that loads. `config.json.bak` and `session.json.bak` hold the
+  state as it was.
+- **What was tried.** Until this rule, a held name kept its state in effect
+  "as before ids": it was placed on a context (the name's first, later the
+  context of its first known file: `Manager.Pin`), read and written through
+  a name-keyed branch of every lookup (`Manager.StateKey`,
+  `ContextOfStateKey`, `writeKey`), serialised by `WriteState` and
+  `ChangeHeldState`, and a reload that left a connected context less
+  protected disconnected it. Seven reviews in a row found another way for
+  that placement to act on, or unprotect, the wrong cluster (forwards
+  started against a same-named cluster after a file failed, moved or was
+  removed; a guard lowered by a reset or a reload). Parking makes the
+  promise simple enough to check directly.
+- **Checked by a model**: `internal/services/contextstate_model_test.go`
+  drives the real services through seeded random sequences (files failing,
+  returning, moving with the old path still listed or not, reordered,
+  emptied, gaining and losing names, two and three files defining a name,
+  paths added and removed in the app, restarts, restarts with one state
+  file's writes of the step lost, the id memory lost or put back from an
+  older copy, an older build's name-keyed writes, user edits by id, the
+  global switch, Apply and Discard) and asserts after every step: no
+  connection, last active context, startup cluster or enabled forward
+  comes from parked state (P1); every loaded context's guard is its own
+  setting or a held entry of its name, a reload makes no context writable
+  unless its name's hold ended, and `GetResolvedPrefs` and the issues panel
+  agree (P2); every parked value is parked under its name, merged into
+  exactly one context of that name by the conservative rule, or gone by a
+  discard, a removal of the file known to define it, or the context's own
+  value, and moves only when the rule allows (P3); every context's own
+  state is what the user wrote by id and what merged into it (P4); nothing
+  is stored under a name outside the park (P5). Its reference is its own:
+  it knows each file's content and whether it is missing, broken or empty,
+  and from that alone (load order, a name's first file, the failed files
+  before it) what the rule allows; where only an emptied file blocks, which
+  depends on the id memory, it accepts either answer. Every value it writes
+  is unique, so it finds where each went. 300 sequences in every test run,
+  `-model.runs=N` and `-model.from=N` for more; 10000 pass. It does not
+  generate `~/.kube/config` and the in-cluster context, imports, symlinks
+  and a file listed twice, an unwritable or newer `config.json`, or
+  `config.json` put back from `.bak` (`TestF2_ConfigRestoredOrOlder`).
+  Tests by name: `internal/services/parked_test.go`,
+  `parked_probes_test.go` (the reviewers' probes F1, N1 to N3, F2, R1, S1,
+  B1 under this rule), `contextstate_crash_test.go` (a crash before each
+  write of the first start and of the end of a hold), `contextkeys_test.go`.
+
+**Legacy attachment** (decision 4): a parked name that is not held merges,
+by the conservative rule above, only while `ResolveName` says
 `NameUnique` and no failed source comes before that context (it may define
-the name too, and may be its owner). Map entries (`clusters`, `metrics`,
-`portForwards`, `activeNamespaces`) attach only where the id has no entry,
-else they stay legacy. Tabs attach only at startup: a running frontend saves
-its own tab list over the session, so on a reload they wait for the next
-start. A pass that attaches nothing writes nothing.
-
-**Attaching never starts anything (owner may reverse).** For legacy state
-only, not for held names (which move by the migration's rule). The
-conservative reading of decision 4, chosen after the review: attached state
-never makes
-klados connect to a cluster or open a port-forward on its own, since the
-context that takes a name's state may be a cluster the user never opened
-under it. So `connected` and `lastActive` (session) and `startupCluster`
-(config) never attach: they are dropped when their name attaches. Saved
-port-forwards attach with `enabled: false` (every other member as it was);
-the user turns them on again. Settings, Prometheus URLs, active namespaces
-and tabs attach as before. Reversing it is local to `config.AttachLegacy`
-and `session.AttachLegacy`. Re-homing (decision 2) is unchanged and does
+the name too, and may be its owner); never on ambiguity. It is listed in
+the issues panel meanwhile, with Apply to… and Discard, so legacy state of
+a name two files define no longer sits unseen. Tabs reopen only at a start.
+A pass that merges nothing writes nothing. **Owner may reverse** that
+nothing merged starts anything: local to `config.mergeMember` and
+`session.Session.MergeParked`. Re-homing (decision 2) is unchanged and does
 carry all of a context's state, see the risk under "Re-homing".
 
-**Holds in the issues report.** For each failed source that blocks a held
-name, or a legacy name whose one context comes after it,
-`ListKubeconfigIssues` adds to that file's error (`services.holdNote`): the
-held names ("It may define prod, dev, so their settings stay keyed by name,
-as before context ids, and apply to the context each name means now"), the
-legacy names that wait to attach, and what ends it: "let the file load, or
-remove it from the kubeconfig list" for an added path or import; "let the
-file load, or remove it from $KUBECONFIG and restart klados" for a
-`$KUBECONFIG` entry; "let the file load" for `~/.kube/config`. A missing
-`$KUBECONFIG` entry (which kubectl ignores) or an empty file is listed only
-while it blocks something ("file not found", "the file is empty"); a
-missing `$KUBECONFIG` entry after every definer is never reported. The
-cluster list's issues badge shows it with no frontend change. Removing the
-path reloads, and the reload ends the hold.
-
-Legacy state of a name that two or more loaded files define never attaches
-(decision 4 attaches to one context of the name only): held state that a
-release turned into legacy state (the context had settings of its own),
-or state of a name no file defined at the migration that two files define
-now. `ListKubeconfigIssues` reports each such name (review N4) as an issue
-of its first definer's file with the name as its context: "settings kept
-for it from before context ids are applied to no context, since 2
-kubeconfig files define "prod" (prod · b.yaml, prod · c.yaml). Keep the
-name in one file only (rename the context in the others, or remove a file
-from the list): they then apply to that context where it has no settings
-of its own, with saved port-forwards turned off". Nothing is deleted
-meanwhile; the read-only flag of a released held entry has already carried
-over.
+**Holds in the issues report.** `ListKubeconfigIssues` returns
+`{"errors": [...], "parked": [...]}`. Each parked entry
+(`services.ParkedContext`) has the name, whether it is held and whether it
+makes every context of the name read-only, the blocking files, the reason
+("A kubeconfig file listed before the first one defining "prod" did not
+load (…)", "No loaded kubeconfig file defines …", "2 loaded kubeconfig files
+define …"), what is kept (`config.ParkedSettings`: the cluster settings'
+names, a Prometheus URL, the count of forwards, the startup cluster;
+`session.ParkedState`: a namespace, the count of tabs, a connection) and
+the loaded contexts of the name to apply it to. The failed source's own
+error says what it holds back and how to end it ("It may define prod:
+settings kept for them from before context ids apply to no context until
+it loads (see below). To end this, let the file load, or remove it from the
+kubeconfig list"; for a `$KUBECONFIG` entry "… or remove it from
+$KUBECONFIG and restart klados"; for `~/.kube/config` "let the file
+load"). A missing `$KUBECONFIG` entry (which kubectl ignores) or an empty
+file is listed only while it holds a name back ("file not found", "the
+file is empty"). The cluster list's issues badge counts both.
 
 **Backups and failures.**
 
@@ -834,9 +687,10 @@ over.
   as this version understands it, never migrated, never attached to, never
   written: config saves return an error ("newer than this klados reads"),
   session saves are skipped (a warning at load says why), the id memory is
-  not saved. Nothing is reconciled beside it: state under a name in a
+  not saved. Nothing is parked beside it: state under a name in a
   current `session.json` cannot be held (the list is in the newer file), so
-  it is left as it is, and no load logs that it holds it
+  it is left as it is (applying to no context), and no load logs that it
+  parks it
   (`Config.CanHold`, `TestReconcile_NewerConfigHoldsNothing`). Downgrading is
   therefore safe for the newer file; this version just cannot keep settings
   changes.
@@ -887,12 +741,11 @@ file older builds do not rewrite. To go back for good, copy
 context's settings as missing, so a user who sets them again there writes
 them under the name while the id still has the settings from before the
 downgrade. At the next upgrade the id's entry wins and the name's, the
-user's newest edits, goes to `legacyContexts.<name>`, where it never attaches
-(legacy state attaches only where the id has no entry). Nothing is lost: it
-stays in the file, and in `.bak.2`, and can be copied over by hand, but the
-app shows the pre-downgrade settings. Changes made in the old build for a
-context the id had no entry for (a context first configured there) move to
-the id as usual. `internal/services/contextkeys_test.go`
+user's newest edits, is parked under the name and merges conservatively
+(decision 4): it fills only what the id's entry has not set, and a value
+the id has its own of is dropped (`.bak.2` keeps it). Changes made in the
+old build for a context the id had no entry for (a context first configured
+there) move to the id as usual. `internal/services/contextkeys_test.go`
 (`TestMigrateContextState_DowngradeThenUpgrade`) pins this.
 
 **Other stored state.** Searched for anything else that embeds a context
@@ -903,50 +756,25 @@ keeps per context. The OpenAPI schema cache is keyed by server URL,
 plugins get ids). The frontend's localStorage is task 6.
 
 **The seam between references and stored keys.** Until task 6 the frontend
-sent and expected context names; since task 6 it sends ids (and, for a held
-name's context, still the id: `StateKey` maps it to the name). The files
-hold ids, and the backend translates at one seam:
-
-- in, reads: `Manager.StateKey(ref)` (the id, or the name while that name
-  is held and the id is its first context, else `ref` as it is), through `AppService.stateKey`, at every service method that takes
-  a context and reads config or session state (`ConfigService`
-  `GetResolvedPrefs`, `GetClusterPrefs`, `DeleteClusterPrefs`;
-  `AppService.SaveUIState` tab contexts; `ClusterService` `Connect`,
-  `Disconnect`, `GetActiveNamespace`, `GetClusterInfo`;
-  `MetricsService.RedetectSources`; `VolumeBrowserService`; `Bulk`;
-  `PluginService.InvokeCommand`);
-- in, writes: `AppService.writeKey(ref)`: the `StateKey` of a loaded
-  context (its id, or its held name), a held name as it is, or a remembered
-  id as it is (`Manager.Remembers`: state the frontend read from `GetConfig`
-  for a context not loaded right now); any other reference, such as the
-  name of a context that is not loaded, is a `services.UnknownContextError`
-  and nothing is stored (since the cleanup, a loaded context's name too).
-  Used by `ConfigService` `SetClusterPrefs`,
-  `UpdateClusterSettings`, `SetClusterSavedFilters`,
-  `MetricsService.SetPrometheusEndpoint`, `ClusterService.SwitchNamespace`
-  and `AppService.SetLastActiveContext` (a non-empty context; it now returns
-  the error). The handlers answer it with `CodeNotFound`
-  (`internal/server/resource_handler.go`, `emptyResponse`), the message
-  `context "x" is not loaded`. `SetStartupBehavior` is the exception
-  (review N4): it stores its value as given, never refused. Since task 6
-  the page is a picker of listed contexts that sends ids. Nothing acts on
-  the startup cluster today; a future consumer must resolve a value that is
-  not a key by name, and only when one context has it;
-- out: since task 6, `GetConfig` and `GetSession` go out as stored
-  (`keyedConfig`, `keyedSession` and `contextKey` are gone): per-context
-  entries under ids, a held name's under the name, and `heldContextNames`
-  in `GetConfig` says which keys are held names. The frontend reads a
-  context's entry under its `stateKey` ("Frontend (task 6)");
-- the port-forward manager (by id since task 5) stores saved forwards under
-  `StateKey(id)` and maps a stored key back to the id with
-  `ContextOfStateKey` (an optional `stateKeys` interface of its
-  `ConnectionProvider`);
-- `internal/server/realtime.go` gives the load plans each per-cluster loading
-  override under the id; a held name's override, stored under the name, goes
-  under the id it resolves to (`ContextOfStateKey`), over an entry of the id
-  itself (never shadowed). It refreshes the plans after every kubeconfig load
-  (`Manager.OnLoad`), since a load can change which context a held name
-  means.
+sent and expected context names; since task 6 it sends ids, and the files
+key per-context state by the same ids, so there is no translation: every
+service method that takes a context reads and writes its state under that
+id. Writes (`AppService.writeState`) take a loaded context's id or a
+remembered id (`Manager.Remembers`: state the frontend read from
+`GetConfig` for a context not loaded right now); any other reference, such
+as a context name, is a `services.UnknownContextError` and nothing is
+stored. Used by `ConfigService` `SetClusterPrefs`,
+`UpdateClusterSettings`, `SetClusterSavedFilters`,
+`MetricsService.SetPrometheusEndpoint`, `ClusterService.SwitchNamespace`
+and `AppService.SetLastActiveContext` (a non-empty context). The handlers
+answer it with `CodeNotFound` (`internal/server/resource_handler.go`,
+`emptyResponse`), the message `context "x" is not loaded`.
+`SetStartupBehavior` is the exception (review N4): it stores its value as
+given, never refused. `GetConfig` and `GetSession` go out as stored, by id,
+without parked state. The port-forward manager stores saved forwards under
+the id, and `internal/server/realtime.go` gives the load plans each
+per-cluster loading override under its id; a forward or override parked
+under a name is no context's.
 
 Where the frontend can meet `CodeNotFound`: when it writes for
 a context that is not loaded at that moment, i.e. during a kubeconfig
@@ -960,8 +788,8 @@ stored filters shown again), the one frontend change of the review fixes.
 `SetStartupBehavior` no longer refuses (above). Tab contexts in `SaveUIState` still pass through unchanged (a tab of
 a gone context is the frontend's to show as an error; refusing the whole
 save for one tab would lose the others); a list holds no colliding keys. No
-proto changed. The frontend's tabs of a legacy name are not shown until they
-attach.
+proto changed. The frontend's tabs of a parked name are not shown until
+they merge.
 
 ### Plugins (task 7)
 
@@ -997,8 +825,8 @@ policy, read-only guard, `NormalizeEventPayload`), `host_api.go`,
   object streams acquire the Store under the id, and share it with list
   views of the same kind and cluster.
 - **Read-only.** `pluginContexts.ReadOnly(id)` is `AppService.ReadOnly(id)`
-  (`Config().ResolveForCluster(stateKey(id)).ReadOnly`), so a held name's
-  entry is in effect. The host refuses `k8s.create`, `k8s.update`,
+  (the context's own setting, or a held entry of its name that says
+  read-only). The host refuses `k8s.create`, `k8s.update`,
   `k8s.delete` and `exec.open` on a read-only target, per call;
   `InvokeCommand` no longer refuses commands (it refused all of them, reads
   included, and checked only the active cluster, not the one a write
@@ -1047,13 +875,11 @@ a service sees it:
   `ListSavedPortForwards`, `SavePortForward`, `RemoveSavedPortForward`,
   `SetPortForwardEnabled`, `ConnectSavedForward`) use
   `AppService.StateContextID`: a loaded context's id, else a remembered id
-  (`Manager.Remembers`) or a held name as it is, else `CodeNotFound`. The
-  services then key the state by `stateKey`/`writeKey`, which turn an id
-  into its held name while the name is held: a held name's state stays in
-  effect when the frontend addresses its context by id
-  (`TestContextRefs_HeldNameByID`: read-only guard, prefs, a write lands in
-  the held entry). `writeKey`'s own refusal stays behind the boundary as a
-  second check.
+  (`Manager.Remembers`), else `CodeNotFound`; a name is no reference. The
+  services read and write the state under that id; a held name's guard
+  still applies to its contexts (`TestContextRefs_HeldNameByID`: read-only
+  guard, prefs, a write lands under the id, Apply over the API).
+  `writeState`'s own refusal stays behind the boundary as a second check.
 - An empty `context` passes as it is (none, or all: `ListManaged("")`,
   `ListActive("")`, `SetLastActiveContext("")`).
 - Other paths: the volume browser's `Spawn` and `Replace` (the context is
@@ -1077,9 +903,8 @@ they call take ids. Changed for ids:
 - Hooks (`OnConnect`, `OnDisconnect`, `OnRecovery`, `OnInfoChange`) pass the
   id: the port-forward manager, the Helm client cache (`Evict`), and the
   realtime engine get ids. `ClusterService.Connect` hands the volume browser
-  and Helm the id it got, and `AppService.reconnectLast` the id (a held
-  name's context through `ContextOfStateKey`); `forgetContexts` disconnects
-  by id.
+  and Helm the id it got, and `AppService.reconnectLast` the id;
+  `forgetContexts` disconnects by id.
 - `GetClusterInfo` finds its context with `LookupContext`.
 - Plugin cluster events (`cluster:connected`, `cluster:disconnected`,
   `cluster:activated`, `cluster:deactivated`, `namespace:changed`) carry
@@ -1110,8 +935,8 @@ they call take ids. Changed for ids:
 
 **Read-only on the server.** Every change the app makes to a cluster on
 request is refused on the server while the cluster is read-only (its own
-setting, else the global one, read through `Manager.StateKey` so that a held
-name's flag counts), whatever the UI shows or hides. One check,
+setting, else the global one, or a held entry of its name that says
+read-only), whatever the UI shows or hides. One check,
 `AppService.CheckWritable(id, action)` over `AppService.ReadOnly(id)`, which
 the bulk actions, the plugin host, exec and the volume browser read too.
 The refusal is `CodePermissionDenied` with `<action> refused: cluster
@@ -1145,8 +970,8 @@ terminal.
   drain, klados's own settings and state, every read.
 - Turning read-only on stops work in progress (review R2). "On" means the
   effective setting, whatever turned it on: the cluster settings, the
-  header's lock, or a kubeconfig reload that made a held read-only state
-  apply to the context. Each long operation reads `AppService.ReadOnly`
+  header's lock, or a kubeconfig reload, an older build's write or a
+  migration that made a held name's read-only setting guard the context. Each long operation reads `AppService.ReadOnly`
   again as it goes, so nothing has to be told:
   - Shells (the terminal, UI plugins' `ctx.exec.open`, Wasm plugins'
     `exec.open`): `exec.Manager`'s guard (`AppService.execGuard`) is asked
@@ -1201,16 +1026,14 @@ terminal.
 
 **Port-forwards (task 5).** Keyed by id: hooks, the boundary and the
 supervisors all pass ids, and `ForwardSpec.ContextName` is the id. Saved
-forwards stay under `StateKey(id)` (`configKey`), which is the name while it
-is held; a stored key maps back to its context with `ContextOfStateKey`
-(`contextID`, replacing `contextName`), so `StopForward` finds a held name's forward under
-its id. Saved forwards restore on the context whose id they are stored under
-and on no other of the same name (`TestContextRefs_PortForwardsByID`).
+forwards are stored under the id, and restore on the context whose id they
+are stored under and on no other of the same name
+(`TestContextRefs_PortForwardsByID`); a forward parked under a name is no
+context's (`TestSavedForwards_StoredByContextID`).
 
-**Load plans (task 5).** Plans are looked up by the id. `loading` no longer
-puts each override under the transitional key (item 11, removed); it maps a
-held name's override to the id the name resolves to (`ContextOfStateKey`),
-so `Manager.OnLoad` still refreshes the plans. Drain changes
+**Load plans (task 5).** Plans are looked up by the id, and each
+per-cluster loading override is the one stored under the id; one parked
+under a name is no context's (`TestRealtimePlansIgnoreParkedOverride`). Drain changes
 (`DrainService.OnChange`) reproject nodes by id, and the derived (discovery)
 descriptors update once per change, on the id's announcement.
 
@@ -1302,22 +1125,23 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   running ones; the layout shows them as `data-contexts-settled` and
   `data-contexts-loading`, which the browser checks wait on before asserting
   that nothing switched clusters by itself.
-- **Held names.** `clusterStore.heldNames` is `GetConfig().heldContextNames`,
-  read with the list. `stateKey(id)` is the key a context's entry has in
-  `GetConfig` and `GetSession`: the name while it is held and the context is
-  the first listed one of that name (the context the backend applies held
-  state to), else the id. `contextOfStateKey(key)` is the reverse. Nothing
-  in the frontend reads per-context maps of the snapshots today except
-  through these (the settings pages read prefs by RPC, which the backend
-  maps the same way); the model check reads the snapshots exactly so
-  (`clientKey` in `internal/services/contextstate_model_test.go`).
+- **Parked state.** The kubeconfig problems panel (`KubeconfigIssues.svelte`,
+  on the cluster list; `clusterStore.issuesOpen`) lists the parked names of
+  `ListKubeconfigIssues().parked` with what is kept, why, whether they make
+  every context of the name read-only, and Apply to… (a select of the
+  loaded contexts of the name) and Discard (a second click confirms). The
+  cluster settings page reads `GetResolvedPrefs().heldReadOnly`: when a
+  held entry makes the cluster read-only it says so, links to the panel and
+  disables its own read-only switches, which would do nothing until then.
+  `clusterStore.heldReadOnly(id)` gives the parked entry that does. The
+  frontend reads no other per-context state by name.
 - **Stored references.** At startup the session's tabs go through
-  `migrateRef`: an id stays, a held name becomes the first listed context of
-  the name, a name one listed context has becomes its id, anything else
+  `migrateRef`: an id stays, a name one listed context has becomes its id
+  (the backend parks a held name's tabs, so none reach it), anything else
   stays as it is (the tab bar of `@klados/ui` does not show these tabs
   today). The startup cluster is a picker of the listed contexts
-  (`GeneralSettings.svelte`) that stores ids; a stored held name or unique
-  name shows as its context, a name several listed contexts have as
+  (`GeneralSettings.svelte`) that stores ids; a stored unique name shows as
+  its context, a name several listed contexts have as
   "Several clusters are called “…”: pick one", anything else as "A cluster
   that is not listed now".
 - **Plugins.** `HostServices.contextId` (was `clusterName`) is the id
@@ -1405,7 +1229,7 @@ removed or kept, with the reason. All in `internal/cluster` unless noted.
    streams (`contextViews`, `contextObjects`, `Realtime.ContextViews`,
    `pluginStreams.contextID`) are gone, and the plugin host's
    `hostContext`. `stateProcedures` and `StateContextID` stay for
-   remembered ids and held names.
+   remembered ids.
 2. Done in task 4: public hooks pass the id (`idHook`); the hooks' second
    argument (the key) is gone.
 3. **Removed.** `contextKeyLocked`, `Connection.key`, the second publish of
@@ -1425,19 +1249,12 @@ removed or kept, with the reason. All in `internal/cluster` unless noted.
 7. Done in task 3: `Manager.Activate` reads `config.Metrics[id]`.
 8. Done in task 3: `ClusterService.RemoveKubeconfigPath` forgets the state of
    every context from the path, by id.
-9. **Kept, reduced to the held branch.** `Manager.StateKey(id)` is the id,
-   or the name while that name is held and the id is its first context;
-   any other reference comes back as it is (a held name passes as itself).
-   `AppService.stateKey` and `writeKey` stay over it, since held names
-   exist as long as a user's listed file fails, possibly forever: they are
-   the one place state stays keyed by name. `Manager.ContextOfStateKey` is
-   new, the reverse (an id, or a held name's first context), for the three
-   readers that used `Resolve` on a stored key: saved port-forwards, the
-   loading overrides, and the startup reconnect of a held name's last
-   context. `SetHeldNames`, `WriteState`, `ChangeHeldState`, release,
-   reconciliation and the frontend's `stateKey`/`contextOfStateKey` are
-   unchanged.
-10. Done in task 5. `configKey` (`StateKey`) stays for held names.
+9. **Removed.** `Manager.StateKey`, `ContextOfStateKey`, `SetHeldNames`,
+   `Pin`, `WriteState`, `ChangeHeldState`, `OnStateWrite`, the services'
+   `stateKey`, `writeKey`, `inState`, placement and release, and the
+   frontend's `stateKey`/`contextOfStateKey`: state is parked, never in
+   effect by name ("Parked state and held names").
+10. Done in task 5. `configKey` is gone: saved forwards are stored by id.
 11. Done in task 5.
 12. **Kept** for its release (decision 5): the plugin host's name input.
     `Resolve` no longer takes names, so the host looks a name up itself
@@ -1451,7 +1268,7 @@ Also kept, not transitional: `ResolveName` and `Blockers` (the migration
 of v0 files, held names, legacy attachment), and the frontend's redirect
 of an old `/c/<name>/…` URL while one listed context has the name
 (`ContextGate`, decision 6) and `migrateRef`'s name branch (a stored tab or
-startup cluster of a held name).
+startup cluster of a name one listed context has).
 
 ### Starting points
 
@@ -1469,7 +1286,7 @@ frontend part: `HostServices.contextId`, `ctx.cluster` by id,
 (`ExecService.OpenExecSession`, used by the terminal and by a UI plugin's
 `ctx.exec.open`) refuses a shell on a read-only cluster on the server since
 the cleanup: the setting is read as the bulk and plugin checks read it
-(`ResolveForCluster(stateKey(id))`, so a held name's flag counts), and the
+(`AppService.ReadOnly`, so a held name's flag counts), and the
 refusal is `CodePermissionDenied`, `opening a shell refused: cluster
 "<display name>" is read-only` (`services.ReadOnlyError`; since the last
 follow-up every cluster write is refused the same way, see "Read-only on the
