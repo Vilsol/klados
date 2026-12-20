@@ -526,3 +526,16 @@ func TestMergeParked_UnwritableChangesNothing(t *testing.T) {
 	testza.AssertEqual(t, []string{"prod"}, cfg.HeldNames())
 	testza.AssertTrue(t, cfg.HeldReadOnly("prod"))
 }
+
+// Parked twice under a global read-only setting, an older build's explicit
+// writable entry does not lower a parked entry that set nothing (it
+// resolved to read-only): the more protective wins (model seed 1708).
+func TestPark_TwiceKeepsTheProtectiveReadOnly(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1, "readOnly": true, "heldContextNames": ["prod"], "heldContexts": {"prod": {"id": "kp"}},
+		"clusters": {"prod": {"displayName": "new", "readOnly": false}},
+		"legacyContexts": {"prod": {"cluster": {"displayName": "old"}}}}`))
+	testza.AssertTrue(t, cfg.HeldReadOnly("prod"))
+	testza.AssertNoError(t, cfg.Park([]string{"prod"}, nil))
+	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "new", "readOnly": true}}}`), members(t, fileBytes(t, p))["legacyContexts"])
+	testza.AssertTrue(t, cfg.HeldReadOnly("prod"))
+}

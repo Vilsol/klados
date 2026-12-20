@@ -158,7 +158,7 @@ func (c *Config) MigrateContextKeys(ids map[string]string, held map[string]HeldC
 	if err != nil {
 		return err
 	}
-	moved, kept := moveContextKeys(obj, ids, func(string) bool { return false })
+	moved, kept := moveContextKeys(obj, ids, func(string) bool { return false }, c.ReadOnly)
 	if len(held) > 0 {
 		records := map[string]*HeldContext{}
 		for n, rec := range held {
@@ -212,8 +212,9 @@ func (c *Config) CanHold() bool {
 
 // moveContextKeys moves the context-keyed members of obj: a key in ids to
 // ids[key] (parked when the id already has an entry); a key keep says
-// stays; any other key is parked in legacyContexts.
-func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool) (moved, kept int) {
+// stays; any other key is parked in legacyContexts. global is the global
+// read-only setting, for a member parked twice.
+func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool, global bool) (moved, kept int) {
 	legacy := subObject(obj, "legacyContexts")
 	for _, m := range contextMaps {
 		raw, ok := obj.Get(m.field)
@@ -241,7 +242,7 @@ func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(str
 			default:
 				v, _ := entries.Get(k)
 				entries.Delete(k)
-				setLegacy(legacy, k, m.legacy, v)
+				setLegacy(legacy, k, m.legacy, v, global)
 				kept++
 			}
 		}
@@ -255,7 +256,7 @@ func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(str
 				moved++
 			} else if !keep(name) {
 				obj.Delete("startupCluster")
-				setLegacy(legacy, name, "startupCluster", json.RawMessage("true"))
+				setLegacy(legacy, name, "startupCluster", json.RawMessage("true"), global)
 				kept++
 			}
 		}
@@ -306,11 +307,12 @@ func subObject(o *statefile.Object, key string) *statefile.Object {
 
 // setLegacy parks v as member key of name's legacy entry. A member parked
 // before (a downgraded run wrote the name again) is merged in: v wins field
-// by field, and the earlier one fills what v lacks.
-func setLegacy(legacy *statefile.Object, name, key string, v json.RawMessage) {
+// by field, the earlier one fills what v lacks, and read-only is the more
+// protective of the two, as resolved under the global setting.
+func setLegacy(legacy *statefile.Object, name, key string, v json.RawMessage, global bool) {
 	entry := subObject(legacy, name)
 	if prev, ok := entry.Get(key); ok {
-		v = mergeMember(key, v, prev, false, false)
+		v = mergeMember(key, v, prev, global, false)
 	}
 	entry.Set(key, v)
 	setJSON(legacy, name, entry)

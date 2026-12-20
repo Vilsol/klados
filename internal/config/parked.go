@@ -73,7 +73,7 @@ func (c *Config) Park(names []string, held map[string]HeldContext) error {
 	if err != nil {
 		return err
 	}
-	_, kept := moveContextKeys(obj, nil, func(k string) bool { return !park[k] })
+	_, kept := moveContextKeys(obj, nil, func(k string) bool { return !park[k] }, c.ReadOnly)
 	if kept == 0 && len(list) == len(c.HeldContextNames) && len(records) == len(c.HeldContexts) {
 		return nil
 	}

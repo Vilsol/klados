@@ -73,10 +73,14 @@ var (
 )
 
 // modelRegressionSeeds are sequences that once failed. 465, 2623, 5071
-// and 7504 (the first 10000-sequence run) found a gap of the model: an edit
-// that would leave a file without names changed the model's record of the
-// file but not the file.
-var modelRegressionSeeds = []uint64{465, 2623, 5071, 7504}
+// and 7504 found a gap of the model (an edit that would leave a file
+// without names changed the model's record of the file but not the file);
+// 1708 found that an older build's writable entry for a held name lowered
+// its guard (parked twice, read-only now resolves under the global
+// setting). Contexts are picked by slot and name since 1708, so a seed
+// means the same sequence in every run; earlier ones ran other sequences
+// then.
+var modelRegressionSeeds = []uint64{465, 2623, 5071, 7504, 1708}
 
 // modelSeen counts what the sequences reached, so that a long run that
 // never holds, ends a hold, applies or discards fails instead of passing
@@ -366,15 +370,16 @@ func (m *model) observe() {
 	}
 }
 
+// loadedIDs lists the loaded contexts' ids by slot and name, so that a
+// seed picks the same contexts whatever the ids are.
 func (m *model) loadedIDs() []string {
 	var out []string
-	for k, id := range m.ids {
-		if !strings.HasPrefix(k, "u/") {
-			out = append(out, id)
+	for _, k := range slices.Sorted(maps.Keys(m.ids)) {
+		if !strings.HasPrefix(k, "u/") && !slices.Contains(out, m.ids[k]) {
+			out = append(out, m.ids[k])
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	return out
 }
 
 func (m *model) ownOf(id string) *mOwn {
@@ -1458,12 +1463,13 @@ func (m *model) stray(cfgPath, sessPath string) {
 		})
 	}
 	// Parked under the name: the new value wins, the earlier fills; read-
-	// only is the more protective.
+	// only is the more protective, an unset earlier one resolving to the
+	// global setting.
 	if p.dn != "" {
 		p.superseded[p.dn] = true
 	}
 	p.dn = dn
-	if !ro && p.ro != nil && *p.ro {
+	if !ro && ((p.ro != nil && *p.ro) || (p.roSet && p.ro == nil && m.global)) {
 		ro = true
 	}
 	p.ro, p.roSet, p.cfgParked = new(ro), true, true
