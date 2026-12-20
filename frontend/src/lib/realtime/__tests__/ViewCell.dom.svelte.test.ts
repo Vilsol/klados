@@ -2,7 +2,9 @@ import {create, type MessageInitShape} from "@bufbuild/protobuf";
 import {render} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
 import {type CellSchema, CellSchema as Schema, CellState} from "../../../gen/klados/v1/realtime_pb";
+import BadgeValue from "$lib/plugins/ui/values/BadgeValue.svelte";
 import {absoluteTime, relativeWords} from "$lib/plugins/ui/values/format";
+import TimeValue from "$lib/plugins/ui/values/TimeValue.svelte";
 import ViewCell from "../components/ViewCell.svelte";
 import type {ViewColumn} from "../view-columns.svelte";
 
@@ -74,4 +76,30 @@ describe("ViewCell DOM", () => {
       unmount();
     });
   }
+});
+
+// ViewCell inlines these two rather than mounting a component per cell; the
+// plugin UI values must draw exactly the same element.
+describe("ViewCell and the plugin UI values draw the same element", () => {
+  const element = (c: HTMLElement) => c.querySelector("span, time")?.outerHTML;
+
+  it("badge", () => {
+    for (const [text, tone] of [["Running", "info"], ["Failed", "error"], ["Pending", "neutral"], ["BestEffort", undefined]] as const) {
+      const list = render(ViewCell, {cell: str(text), column: col({renderType: "badge"}), now: NOW});
+      const value = render(BadgeValue, {value: {t: "badge", text, tone, tooltip: text}});
+      expect(element(list.container)).toBe(element(value.container));
+      list.unmount();
+      value.unmount();
+    }
+  });
+
+  it("age", () => {
+    for (const at of ["2026-11-29T11:59:30.000Z", "2026-11-24T12:00:00.000Z", "2026-11-29T12:00:05.000Z"]) {
+      const list = render(ViewCell, {cell: str(at), column: col({renderType: "age"}), now: NOW});
+      const value = render(TimeValue, {value: {t: "time", at}, now: NOW, table: true});
+      expect(element(list.container)).toBe(element(value.container));
+      list.unmount();
+      value.unmount();
+    }
+  });
 });

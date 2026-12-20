@@ -4,9 +4,9 @@
   import {absoluteTime, dateOnly, relativeTime, relativeWords} from "./format";
   import {TONE_TEXT} from "./tones";
 
-  // ViewCell draws its age column through this component (table mode), so a
-  // change here changes every list. now comes from the parent when it has a
-  // clock of its own, as the list does; otherwise from the shared clock.
+  // ViewCell draws the same element inline for its age column (table mode);
+  // a test there fails when the two differ. now comes from the parent when it
+  // has a clock of its own; otherwise from the shared clock.
   let {value, now, table = false}: {value: ValueTime; now?: number; table?: boolean} = $props();
 </script>
 

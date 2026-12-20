@@ -1,30 +1,30 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`ViewCell DOM > age days 1`] = `"<!----><!----><time class="text-muted" datetime="2026-11-24T12:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">5d</time>"`;
+exports[`ViewCell DOM > age days 1`] = `"<!----><time class="text-muted" datetime="2026-11-24T12:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">5d</time>"`;
 
 exports[`ViewCell DOM > age empty 1`] = `"<!----><span class="text-muted" title=""></span>"`;
 
-exports[`ViewCell DOM > age future skew 1`] = `"<!----><!----><time class="text-muted" datetime="2026-11-29T12:00:05.000Z" title="{absoluteTime}" aria-label="{relativeWords}">in 5s</time>"`;
+exports[`ViewCell DOM > age future skew 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T12:00:05.000Z" title="{absoluteTime}" aria-label="{relativeWords}">in 5s</time>"`;
 
-exports[`ViewCell DOM > age hours 1`] = `"<!----><!----><time class="text-muted" datetime="2026-11-29T09:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">3h</time>"`;
+exports[`ViewCell DOM > age hours 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T09:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">3h</time>"`;
 
 exports[`ViewCell DOM > age not a time 1`] = `"<!----><span class="text-muted" title="true">true</span>"`;
 
-exports[`ViewCell DOM > age seconds 1`] = `"<!----><!----><time class="text-muted" datetime="2026-11-29T11:59:30.000Z" title="{absoluteTime}" aria-label="{relativeWords}">30s</time>"`;
+exports[`ViewCell DOM > age seconds 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T11:59:30.000Z" title="{absoluteTime}" aria-label="{relativeWords}">30s</time>"`;
 
-exports[`ViewCell DOM > badge crashloop 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-destructive/20 text-destructive border-destructive/30" title="CrashLoopBackOff">CrashLoopBackOff</span>"`;
+exports[`ViewCell DOM > badge crashloop 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-destructive/20 text-destructive border-destructive/30" title="CrashLoopBackOff">CrashLoopBackOff</span>"`;
 
 exports[`ViewCell DOM > badge empty 1`] = `"<!----><span title=""></span>"`;
 
-exports[`ViewCell DOM > badge int 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="3">3</span>"`;
+exports[`ViewCell DOM > badge int 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="3">3</span>"`;
 
-exports[`ViewCell DOM > badge other 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="BestEffort">BestEffort</span>"`;
+exports[`ViewCell DOM > badge other 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/10 text-fg border-border" title="BestEffort">BestEffort</span>"`;
 
-exports[`ViewCell DOM > badge pending 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/20 text-muted border-muted/30" title="Pending">Pending</span>"`;
+exports[`ViewCell DOM > badge pending 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-muted/20 text-muted border-muted/30" title="Pending">Pending</span>"`;
 
-exports[`ViewCell DOM > badge running 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="Running">Running</span>"`;
+exports[`ViewCell DOM > badge running 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="Running">Running</span>"`;
 
-exports[`ViewCell DOM > badge true 1`] = `"<!----><!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="True">True</span>"`;
+exports[`ViewCell DOM > badge true 1`] = `"<!----><span class="px-1.5 py-0.5 text-xs rounded border bg-accent/20 text-accent border-accent/30" title="True">True</span>"`;
 
 exports[`ViewCell DOM > containers 1`] = `
 "<!----><!----><div class="flex items-center h-5 px-2.5 overflow-hidden" data-autofit-width="39" style=""><!----><!----> <button type="button" class="flex items-center justify-center bg-transparent p-0 cursor-pointer rounded-[3px]

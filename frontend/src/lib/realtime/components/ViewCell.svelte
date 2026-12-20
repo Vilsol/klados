@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type {Tone, ValueTime} from "$lib/plugins/ui/model";
+  import type {Tone} from "$lib/plugins/ui/model";
 
   // The list's badge heuristic, unchanged: a running state draws in the
   // accent, which is the info tone's colour. toneOf (PLUGIN_UI.md 5.3) is
@@ -28,8 +28,8 @@
   import type {ViewColumn} from "../view-columns.svelte";
   import CellContainers from "./CellContainers.svelte";
   import PluginCell, {type PluginCellStore} from "$lib/plugins/PluginCell.svelte";
-  import BadgeValue from "$lib/plugins/ui/values/BadgeValue.svelte";
-  import TimeValue from "$lib/plugins/ui/values/TimeValue.svelte";
+  import {absoluteTime, relativeTime, relativeWords} from "$lib/plugins/ui/values/format";
+  import {TONE_BADGE} from "$lib/plugins/ui/values/tones";
 
   let {
     cell,
@@ -65,14 +65,10 @@
 
   const cs = $derived(cellState(cell));
   const text = $derived(cellText(cell));
-  // Only an age column reads it, and only when the cell changes: the clock
-  // ticks into TimeValue through now.
-  const age = $derived(column.renderType === "age" ? timeValue(cell) : undefined);
-
-  function timeValue(c: Cell | undefined): ValueTime | undefined {
-    const ms = cellTimeMs(c);
-    return ms === undefined ? undefined : {t: "time", at: new Date(ms).toISOString()};
-  }
+  // Badge and age cells are BadgeValue's pill and TimeValue's table form,
+  // drawn inline from the same tone table and formatters: a component
+  // instance per cell measurably slowed scrolling. ViewCell.dom.svelte.test.ts
+  // checks that both draw the same element.
 </script>
 
 {#if cs === CellState.PENDING && details === "loading"}
@@ -128,10 +124,10 @@
     onclick={(e) => { e.stopPropagation(); onnamespace?.(text) }}
   >{text}</button>
 {:else if column.renderType === "badge" && text}
-  {@const badge = {t: "badge", text, tone: badgeTone(text), tooltip: text} as const}
-  <BadgeValue value={badge} />
-{:else if age}
-  <TimeValue value={age} {now} table />
+  <span class="px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[badgeTone(text) ?? '']}" title={text}>{text}</span>
+{:else if column.renderType === "age" && cellTimeMs(cell) !== undefined}
+  {@const at = new Date(cellTimeMs(cell) ?? 0).toISOString()}
+  <time class="text-muted" datetime={at} title={absoluteTime(at)} aria-label={relativeWords(at, now)}>{relativeTime(at, now, true)}</time>
 {:else}
   <span class={column.renderType === "age" ? "text-muted" : ""} title={text}>{text}</span>
 {/if}

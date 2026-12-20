@@ -2,8 +2,8 @@
   import type {ValueBadge} from "../model";
   import {TONE_BADGE, TONE_FILL} from "./tones";
 
-  // The list's badge: ViewCell draws its badge column through this component,
-  // so a change here changes every list (ViewCell.dom.svelte.test.ts).
+  // ViewCell draws the same pill inline for its badge column; a test there
+  // fails when the two differ.
   let {value}: {value: ValueBadge} = $props();
 </script>
 
