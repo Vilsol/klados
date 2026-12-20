@@ -137,11 +137,6 @@ type Manager struct {
 	issues KubeconfigIssues
 	// order is every source of the last load, in load order.
 	order []listedSource
-	// held is, for a context name that still keys its state by name, the
-	// context that state is in effect for (SetHeldNames).
-	held func(name string) (ContextID, bool)
-	// stateMu: WriteState and ChangeHeldState.
-	stateMu deadlock.RWMutex
 	// afterDial, when set (tests), runs between a dial and its check.
 	afterDial           func()
 	emitEvent           func(string, any)
@@ -234,37 +229,18 @@ func KubeconfigListed(path string, extraPaths []string) bool {
 	return slices.ContainsFunc(kubeconfigSources(extraPaths), func(s kubeconfigSource) bool { return s.canonical == src })
 }
 
-// prometheusURL is the Prometheus URL configured for the context, read
-// under its state key (a held name's while it is held).
+// prometheusURL is the Prometheus URL configured for the context.
 func (m *Manager) prometheusURL(id ContextID) string {
 	if m.config == nil {
 		return ""
 	}
-	key := m.StateKey(string(id))
 	var url string
 	m.config.Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[key]; ok && mc != nil {
+		if mc, ok := c.Metrics[string(id)]; ok && mc != nil {
 			url = mc.PrometheusURL
 		}
 	})
 	return url
-}
-
-// WriteState runs write, a write of per-context state keyed by StateKey,
-// so that it never interleaves with a change of what is held
-// (ChangeHeldState): the key it computes is still the key when it writes.
-func (m *Manager) WriteState(write func() error) error {
-	m.stateMu.RLock()
-	defer m.stateMu.RUnlock()
-	return write()
-}
-
-// ChangeHeldState runs change, which moves held state and changes what
-// SetHeldNames reports, with no WriteState in between.
-func (m *Manager) ChangeHeldState(change func()) {
-	m.stateMu.Lock()
-	defer m.stateMu.Unlock()
-	change()
 }
 
 // Blockers lists the failed sources (FailedSource) that come before the
@@ -292,17 +268,87 @@ func (m *Manager) Blockers(name string) []FailedSource {
 	return out
 }
 
-// SetHeldNames tells the Manager which context names still key their stored
-// state by name, as before context ids (a migration that could not tell
-// which context a name meant), and which context each such name's state is
-// in effect for: held reports it for a held name, false for any other name
-// and for a held name in effect for no context. StateKey gives the name, not
-// the id, for that context. held must not take locks; call before the first
-// LoadKubeconfigs.
-func (m *Manager) SetHeldNames(held func(name string) (ContextID, bool)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.held = held
+// HoldRecord is, for a name whose state is parked as held, the context
+// the state belongs to and what keeps that in doubt, by the list as it is
+// now: the name's context in the first listed file known to define it (a
+// file that loaded by what it defines, a file that failed by the id
+// memory), and the failed files before that one the memory knows nothing
+// of, any of which may define the name (canonical paths). A failed file
+// the memory knows without the name did not define it. id is empty when
+// no file is known to define the name.
+func (m *Manager) HoldRecord(name string) (id ContextID, doubt []string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.order {
+		if s.failed == nil {
+			for _, e := range m.entries {
+				if e.canonical == s.canonical && e.name == name {
+					return e.id, doubt
+				}
+			}
+			continue
+		}
+		known := false
+		for _, k := range m.known {
+			if k.Source != s.canonical {
+				continue
+			}
+			known = true
+			if k.Name == name && !k.Retired {
+				return k.ID, doubt
+			}
+		}
+		if !known {
+			doubt = append(doubt, s.canonical)
+		}
+	}
+	return "", doubt
+}
+
+// SourceLoaded reports whether the file canonical names is listed and
+// loaded, and whether it defines a context called name.
+func (m *Manager) SourceLoaded(canonical, name string) (loaded, defines bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.order {
+		if s.canonical == canonical && s.failed == nil {
+			loaded = true
+		}
+	}
+	for _, e := range m.entries {
+		if e.canonical == canonical && e.name == name {
+			defines = true
+		}
+	}
+	return loaded, loaded && defines
+}
+
+// SourceListed reports whether the file canonical names is listed.
+func (m *Manager) SourceListed(canonical string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.ContainsFunc(m.order, func(s listedSource) bool { return s.canonical == canonical })
+}
+
+// SourceOf is the canonical path of the file context id comes from: a
+// loaded context's, else the id memory's.
+func (m *Manager) SourceOf(id ContextID) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if e := m.byID[id]; e != nil {
+		return e.canonical, true
+	}
+	for _, k := range m.known {
+		if k.ID == id {
+			return k.Source, true
+		}
+	}
+	return "", false
+}
+
+// SameSource reports whether path leads to the file canonical names.
+func SameSource(path, canonical string) bool {
+	return canonicalSource(path) == canonical
 }
 
 // Remembers reports whether id is one the Manager remembers, loaded or not.
@@ -328,38 +374,6 @@ func (m *Manager) saveKnown() {
 
 func (m *Manager) isInClusterLocked(id ContextID) bool {
 	return m.inCluster && id == InClusterContextName
-}
-
-// StateKey is the key a context's stored state (config.json, session.json)
-// is under: its id, or its name while that name is held and its state is in
-// effect for the context (SetHeldNames). Any other reference, a held name
-// included, comes back as it is.
-func (m *Manager) StateKey(ref string) string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if e := m.byID[ContextID(ref)]; e != nil && m.held != nil {
-		if id, ok := m.held(e.name); ok && id == e.id {
-			return e.name
-		}
-	}
-	return ref
-}
-
-// ContextOfStateKey is the reverse of StateKey: the loaded or connected
-// context a stored key is in effect for. A context id is itself; a held name
-// is the context SetHeldNames says.
-func (m *Manager) ContextOfStateKey(key string) (ContextID, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.knowsIDLocked(ContextID(key)) {
-		return ContextID(key), true
-	}
-	if m.held != nil {
-		if id, ok := m.held(key); ok && m.byID[id] != nil && m.byID[id].name == key {
-			return id, true
-		}
-	}
-	return "", false
 }
 
 // OnLoad registers fn to run after every kubeconfig load, the first and

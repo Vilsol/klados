@@ -606,60 +606,60 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 	testza.AssertEqual(t, moved, kc.UserSourcePath)
 }
 
-// The state key of a context is its id, or its name while the name is held
-// and its state is in effect for the context; and the load hook that
-// attaches legacy state.
-func TestContextID_StateKeysAndOnLoad(t *testing.T) {
+// The load hook runs after the load is in place. A held name's record is
+// its context in the first listed file known to define it, and the failed
+// files before it the memory knows nothing of; a failed file the memory
+// knows defines it is that file's context, and one it knows without the
+// name is passed over. SourceOf and SourceLoaded follow the files.
+func TestContextID_OnLoadAndHoldRecord(t *testing.T) {
 	dir := t.TempDir()
+	mem := &memMemory{}
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
-	m := newIDManager(t, nil, "", a, b)
+	other := writeKubeconfigFile(t, dir, "other.yaml", tokenKubeconfig("other", "c", "https://o.invalid", "u", "token-o"))
+	missing := filepath.Join(dir, "missing.yaml")
+	m := newIDManager(t, mem, "", missing, other, a, b)
 	loads := 0
 	m.OnLoad(func() {
 		_, match := m.ResolveName("shared")
-		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load is in place")
+		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load (a.yaml broken) is in place")
 		loads++
 	})
-	var fromA, fromB ContextID
+	var aID, bID ContextID
 	for _, kc := range contextsNamed(m, "shared") {
 		if kc.SourcePath == a {
-			fromA = kc.ID
+			aID = kc.ID
 		} else {
-			fromB = kc.ID
+			bID = kc.ID
 		}
 	}
+	id, doubt := m.HoldRecord("shared")
+	testza.AssertEqual(t, aID, id)
+	testza.AssertEqual(t, []string{canonicalSource(missing)}, doubt, "the missing file is unknown: it may define the name")
+	id, doubt = m.HoldRecord("nobody")
+	testza.AssertEqual(t, ContextID(""), id)
+	testza.AssertLen(t, doubt, 1)
 
-	testza.AssertEqual(t, string(fromA), m.StateKey(string(fromA)))
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)))
-	testza.AssertEqual(t, "shared", m.StateKey("shared"), "a name is no context: as it is")
-	testza.AssertEqual(t, "gone", m.StateKey("gone"))
-	_, ok := m.ContextOfStateKey("shared")
-	testza.AssertFalse(t, ok, "a name that is not held means no context")
-
-	held := map[string]ContextID{"shared": fromA}
-	m.SetHeldNames(func(name string) (ContextID, bool) { id, ok := held[name]; return id, ok })
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromA)), "held: the context its state is in effect for")
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "held: in effect for the other context")
-	testza.AssertEqual(t, "shared", m.StateKey("shared"))
-	got, ok := m.ContextOfStateKey("shared")
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromA, got)
-	got, ok = m.ContextOfStateKey(string(fromB))
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromB, got)
-	_, ok = m.ContextOfStateKey("k0123456789")
-	testza.AssertFalse(t, ok)
-
-	m.ReloadKubeconfigs([]string{b})
+	breakFile := func(p string) {
+		testza.AssertNoError(t, os.WriteFile(p, []byte("apiVersion: v1\nclusters: [::: half"), 0o600))
+	}
+	breakFile(a)
+	breakFile(other)
+	m.ReloadKubeconfigs([]string{missing, other, a, b})
 	testza.AssertEqual(t, 1, loads)
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "a load alone moves no held state: the services place it")
-	_, ok = m.ContextOfStateKey("shared")
-	testza.AssertFalse(t, ok, "in effect for a context that is no longer loaded")
-	held["shared"] = fromB
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromB)))
-	got, ok = m.ContextOfStateKey("shared")
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromB, got)
+	id, doubt = m.HoldRecord("shared")
+	testza.AssertEqual(t, aID, id, "a failed file keeps its context by the id memory")
+	testza.AssertEqual(t, []string{canonicalSource(missing)}, doubt, "other.yaml is known not to define it")
+	src, ok := m.SourceOf(aID)
+	testza.AssertTrue(t, ok && SameSource(a, src), "a failed file's context by the memory")
+	src, ok = m.SourceOf(bID)
+	testza.AssertTrue(t, ok && SameSource(b, src))
+	loaded, defines := m.SourceLoaded(canonicalSource(a), "shared")
+	testza.AssertFalse(t, loaded || defines)
+	loaded, defines = m.SourceLoaded(canonicalSource(b), "shared")
+	testza.AssertTrue(t, loaded && defines)
+	loaded, defines = m.SourceLoaded(canonicalSource(b), "nobody")
+	testza.AssertTrue(t, loaded && !defines)
 }
 
 // A tool rewriting the file (truncate, then write) can be read empty in
@@ -1050,8 +1050,9 @@ func TestContextID_ConnectDuringCredentialChange(t *testing.T) {
 }
 
 // The Prometheus URL a connection's metrics detection starts from is read
-// under the context's state key: a held name's while it is held.
-func TestPrometheusURL_HeldName(t *testing.T) {
+// under the context's id only: an entry under its name is parked state of
+// no context.
+func TestPrometheusURL_ByIDOnly(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
 	t.Setenv("KUBECONFIG", "")
@@ -1059,14 +1060,9 @@ func TestPrometheusURL_HeldName(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Metrics = map[string]*config.MetricsConfig{"prod": {PrometheusURL: "http://held.invalid"}}
 	m := NewManager(func(string, any) {}, cfg, noopLogger())
-	held := true
-	var placed ContextID
-	m.SetHeldNames(func(name string) (ContextID, bool) { return placed, held && name == "prod" })
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
 	id := onlyID(t, m, "prod")
-	placed = id
-	testza.AssertEqual(t, "http://held.invalid", m.prometheusURL(id))
+	testza.AssertEqual(t, "", m.prometheusURL(id))
 	cfg.Metrics[string(id)] = &config.MetricsConfig{PrometheusURL: "http://id.invalid"}
-	held = false
 	testza.AssertEqual(t, "http://id.invalid", m.prometheusURL(id))
 }

@@ -173,7 +173,7 @@ func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 	if s.readOnly(req.ContextName) {
 		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, "starting a volume browser")
 	}
-	resolved := s.cfg.ResolveForCluster(s.appService.stateKey(req.ContextName))
+	resolved := s.cfg.ResolveForCluster(req.ContextName)
 
 	innerReq := volumebrowser.SpawnRequest{
 		ContextName: req.ContextName,
@@ -208,7 +208,7 @@ func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 
 // readOnly is AppService.ReadOnly over the service's config.
 func (s *VolumeBrowserService) readOnly(contextName string) bool {
-	return s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).ReadOnly
+	return s.appService.readOnlyIn(s.cfg, contextName)
 }
 
 func (s *VolumeBrowserService) Stop(id string) error {
@@ -307,7 +307,7 @@ func (s *VolumeBrowserService) TriggerOrphanScan(contextName string) ([]OrphanPo
 // orphan list. For "auto" mode dtos is empty and cleanupApplied is true. For
 // "ignore" mode the scan is skipped entirely and dtos is empty.
 func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO, bool, error) {
-	mode := s.cfg.ResolveForCluster(s.appService.stateKey(contextName)).VolumeBrowser.OrphanCleanupOnStartup
+	mode := s.cfg.ResolveForCluster(contextName).VolumeBrowser.OrphanCleanupOnStartup
 	if mode == "" {
 		mode = "prompt"
 	}

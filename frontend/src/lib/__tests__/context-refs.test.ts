@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {contextLabel, contextOfPath, contextOfStateKey, matchContextRef, migrateContextRef, stateKeyOf, withContext} from "$lib/stores/context-refs";
+import {contextLabel, contextOfPath, matchContextRef, migrateContextRef, withContext} from "$lib/stores/context-refs";
 
 const prodA = {id: "ka", name: "prod", displayName: "prod · a.yaml", sourcePath: "/kube/a.yaml"};
 const prodB = {id: "kb", name: "prod", displayName: "prod · b.yaml", sourcePath: "/kube/b.yaml"};
@@ -30,35 +30,15 @@ describe("matchContextRef", () => {
   });
 });
 
-describe("state keys of GetConfig and GetSession", () => {
-  it("is the id unless the name is held", () => {
-    expect(stateKeyOf(listed, [], "ka")).toBe("ka");
-    expect(stateKeyOf(listed, ["dev"], "ka")).toBe("ka");
-  });
-
-  it("is a held name for the first listed context of the name only", () => {
-    expect(stateKeyOf(listed, ["prod"], "ka")).toBe("prod");
-    expect(stateKeyOf(listed, ["prod"], "kb")).toBe("kb");
-  });
-
-  it("maps a stored key back to its context", () => {
-    expect(contextOfStateKey(listed, [], "kb")).toBe(prodB);
-    expect(contextOfStateKey(listed, ["prod"], "prod")).toBe(prodA);
-    expect(contextOfStateKey(listed, [], "prod")).toBeUndefined();
-    expect(contextOfStateKey(listed, [], "kgone")).toBeUndefined();
-  });
-});
-
 describe("migrateContextRef", () => {
   it("turns a stored name into the id it means", () => {
-    expect(migrateContextRef(listed, [], "dev")).toBe("kd");
-    expect(migrateContextRef(listed, ["prod"], "prod")).toBe("ka");
+    expect(migrateContextRef(listed, "dev")).toBe("kd");
   });
 
   it("keeps ids, ambiguous and unknown references as they are", () => {
-    expect(migrateContextRef(listed, [], "kb")).toBe("kb");
-    expect(migrateContextRef(listed, [], "prod")).toBe("prod");
-    expect(migrateContextRef(listed, [], "gone")).toBe("gone");
+    expect(migrateContextRef(listed, "kb")).toBe("kb");
+    expect(migrateContextRef(listed, "prod")).toBe("prod");
+    expect(migrateContextRef(listed, "gone")).toBe("gone");
   });
 });
 

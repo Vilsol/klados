@@ -446,9 +446,10 @@ func TestContextRefs_RealtimeStoresPerID(t *testing.T) {
 	testza.AssertLen(t, keys, 0, "a view by name shows neither cluster's rows")
 }
 
-// A held name's settings stay in effect for its context when the frontend
-// addresses it by id: the read-only guard, the prefs it reads, and where a
-// settings write lands.
+// A held name's parked read-only setting guards its context, addressed by
+// id: the prefs the frontend reads say so and why, bulk actions and shells
+// are refused; a settings write lands under the id; the name is no
+// reference.
 func TestContextRefs_HeldNameByID(t *testing.T) {
 	freshState(t)
 	dir := t.TempDir()
@@ -461,15 +462,16 @@ func TestContextRefs_HeldNameByID(t *testing.T) {
 	c := inProcess(srv)
 	ctx := context.Background()
 	id := cluster.ContextID(firstID(t, srv.deps.App.ClusterManager(), "prod"))
-	testza.AssertEqual(t, "prod", srv.deps.App.ClusterManager().StateKey(string(id)), "held")
+	testza.AssertEqual(t, []string{"prod"}, srv.deps.App.Config().HeldNames())
 
-	for _, ref := range []string{string(id), "prod"} {
-		res, err := c.config.GetResolvedPrefs(ctx, &kladosv1.ContextRequest{Context: ref})
-		testza.AssertNoError(t, err)
-		var prefs config.ResolvedPrefs
-		testza.AssertNoError(t, json.Unmarshal(res.GetResultJson(), &prefs))
-		testza.AssertTrue(t, prefs.ReadOnly, ref)
-	}
+	res, err := c.config.GetResolvedPrefs(ctx, &kladosv1.ContextRequest{Context: string(id)})
+	testza.AssertNoError(t, err)
+	var prefs config.ResolvedPrefs
+	testza.AssertNoError(t, json.Unmarshal(res.GetResultJson(), &prefs))
+	testza.AssertTrue(t, prefs.ReadOnly)
+	testza.AssertTrue(t, prefs.HeldReadOnly)
+	_, err = c.config.GetResolvedPrefs(ctx, &kladosv1.ContextRequest{Context: "prod"})
+	assertNotFound(t, err, "prod")
 
 	testza.AssertNoError(t, srv.Start(srv.ctx))
 	t.Cleanup(func() { _ = srv.Stop() })
@@ -477,25 +479,42 @@ func TestContextRefs_HeldNameByID(t *testing.T) {
 	code, body := routeRequest(t, srv, http.MethodPost, "/bulk/delete", bulk, http.Header{"Cookie": {tokenCookie(srv)}})
 	testza.AssertEqual(t, http.StatusForbidden, code, body)
 	testza.AssertContains(t, body, "read-only")
-	_, err := c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: string(id), Namespace: "ns", PodName: "p"})
+	_, err = c.exec.OpenExecSession(ctx, &kladosv1.OpenExecSessionRequest{Context: string(id), Namespace: "ns", PodName: "p"})
 	cerr, ok := errors.AsType[*connect.Error](err)
 	testza.AssertTrue(t, ok, "exec refused by the held read-only flag: %v", err)
 	if ok {
 		testza.AssertEqual(t, connect.CodePermissionDenied, cerr.Code())
 	}
 
-	patch, err := json.Marshal(map[string]any{"displayName": "held"})
+	patch, err := json.Marshal(map[string]any{"displayName": "mine"})
 	testza.AssertNoError(t, err)
 	_, err = c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: string(id), PatchJson: patch})
 	testza.AssertNoError(t, err)
 	srv.deps.App.Config().Read(func(cfg *config.Config) {
-		testza.AssertEqual(t, "held", *cfg.Clusters["prod"].DisplayName, "the write lands in the held entry")
-		testza.AssertNil(t, cfg.Clusters[string(id)])
+		testza.AssertEqual(t, "mine", *cfg.Clusters[string(id)].DisplayName, "the write lands under the id")
+		testza.AssertNil(t, cfg.Clusters["prod"])
 	})
+
+	// Apply to… over the API: the hold ends, merged into the context.
+	_, err = c.cluster.ApplyParkedState(ctx, &kladosv1.ParkedStateRequest{Name: "prod", Context: string(id)})
+	testza.AssertNoError(t, err)
+	srv.deps.App.Config().Read(func(cfg *config.Config) {
+		testza.AssertEqual(t, `{"readOnly":true,"displayName":"mine"}`, string(must(json.Marshal(cfg.Clusters[string(id)]))))
+		testza.AssertLen(t, cfg.HeldContextNames, 0)
+	})
+	_, err = c.cluster.DiscardParkedState(ctx, &kladosv1.ParkedStateRequest{Name: "prod"})
+	testza.AssertNotNil(t, err, "nothing is kept any more")
 }
 
-// State calls also accept a remembered id that is not loaded, and a held
-// name; other calls only a loaded context.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// State calls also accept a remembered id that is not loaded; other calls
+// only a loaded context.
 func TestContextRefs_StateCallsAcceptRememberedIDs(t *testing.T) {
 	freshState(t)
 	files := writeKubeconfigs(t, []string{"gone", "kept"}, "https://g.invalid:6443")

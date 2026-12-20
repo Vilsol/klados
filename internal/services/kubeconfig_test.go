@@ -82,15 +82,15 @@ func TestListKubeconfigIssues_BrokenFileDoesNotHideOthers(t *testing.T) {
 }
 
 // seedContextState stores settings and session state for the contexts
-// names name, under their state keys (the id of the first loaded context of
-// the name; the name itself otherwise), and returns those keys.
+// names name, under their keys (the id of the first loaded context of the
+// name; the name itself otherwise), and returns those keys.
 func seedContextState(t *testing.T, svc *ClusterService, cfg *config.Config, names ...string) map[string]string {
 	t.Helper()
 	keys := map[string]string{}
 	for _, n := range names {
 		keys[n] = n
 		if id, match := svc.manager().ResolveName(n); match != cluster.NameUnknown {
-			keys[n] = svc.manager().StateKey(string(id))
+			keys[n] = string(id)
 		}
 	}
 	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
@@ -212,7 +212,7 @@ func TestRemoveKubeconfigPath_ForgetsContextThatAnotherFileNowProvides(t *testin
 	info, err := svc.GetClusterInfo(bID)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "https://b.invalid:6443", info.ServerURL)
-	for _, key := range []string{keys["shared"], svc.manager().StateKey(bID), "shared"} {
+	for _, key := range []string{keys["shared"], bID, "shared"} {
 		prefs, sess := hasContextState(svc, cfg, key)
 		testza.AssertFalse(t, prefs)
 		testza.AssertFalse(t, sess)

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -218,4 +219,172 @@ func TestDrainService_ReadOnlyStopsBeforeTheNextEviction(t *testing.T) {
 	notEvicted := report[strings.Index(report, "Not evicted: "):]
 	testza.AssertContains(t, notEvicted, "default/b")
 	testza.AssertEqual(t, "complete", events[len(events)-1]["type"])
+}
+
+// A drain stopped by read-only reports each pod as it is: evicted and gone,
+// eviction accepted and still terminating, or not evicted. kubectl sends
+// every eviction at once, so on a real node most pods are terminating when
+// the drain stops; they were evicted, and the report must not list them as
+// not evicted (review N5). a's eviction is accepted and nothing marks it
+// yet, t's is accepted and t is terminating, c's is accepted and c is gone,
+// and a disruption budget refuses b until read-only turns on.
+func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
+	controller := true
+	pod := func(name string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID("uid-" + name), OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "rs", Controller: &controller},
+			}},
+			Spec: corev1.PodSpec{NodeName: "node1"},
+		}
+	}
+	cs := kfake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}}, pod("a"), pod("b"), pod("c"), pod("t"))
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods/eviction", Kind: "Eviction", Group: "policy", Version: "v1"}}},
+	}
+	cfg := config.DefaultConfig()
+	podsGVR := corev1.SchemeGroupVersion.WithResource("pods")
+	var mu sync.Mutex
+	accepted := 0
+	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		create := action.(k8stesting.CreateAction)
+		if create.GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		eviction := create.GetObject().(*policyv1.Eviction)
+		if eviction.Name == "b" {
+			return true, nil, apierrors.NewTooManyRequests("disruption budget", 0)
+		}
+		var err error
+		switch eviction.Name {
+		case "t":
+			p := pod("t")
+			p.DeletionTimestamp = new(metav1.Now())
+			err = cs.Tracker().Update(podsGVR, p, "default")
+		case "c":
+			err = cs.Tracker().Delete(podsGVR, "default", "c")
+		}
+		mu.Lock()
+		if accepted++; accepted == 3 {
+			cfg.Read(func(c *config.Config) { c.ReadOnly = true })
+		}
+		mu.Unlock()
+		return true, nil, err
+	})
+
+	done := make(chan struct{})
+	var report string
+	emit := func(name string, data any) {
+		ev, _ := data.(map[string]string)
+		if name != "drain:ctx:node1" || ev == nil {
+			return
+		}
+		mu.Lock()
+		if ev["type"] == "error" {
+			report = ev["message"]
+		}
+		mu.Unlock()
+		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+			close(done)
+		}
+	}
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit, config: cfg})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("drain did not stop")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	testza.AssertContains(t, report, "Evicted and gone: default/c.")
+	testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a, default/t.")
+	testza.AssertContains(t, report, "Not evicted: default/b.")
+	testza.AssertContains(t, report, "sent to every pod at once")
+}
+
+// Read-only turned on while a drain only waits for evicted pods to go, with
+// no eviction left to send, stops it through the guard's polling: kubectl
+// would wait up to its timeout otherwise (mutant N18).
+func TestDrainService_ReadOnlyStopsADrainThatOnlyWaits(t *testing.T) {
+	controller := true
+	pod := func(name string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID("uid-" + name), OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "rs", Controller: &controller},
+			}},
+			Spec: corev1.PodSpec{NodeName: "node1"},
+		}
+	}
+	cs := kfake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}}, pod("a"))
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods/eviction", Kind: "Eviction", Group: "policy", Version: "v1"}}},
+	}
+	cfg := config.DefaultConfig()
+	accepted := make(chan struct{})
+	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.CreateAction).GetSubresource() != "eviction" {
+			return false, nil, nil
+		}
+		close(accepted)
+		return true, nil, nil // a terminates slowly
+	})
+	done := make(chan string, 1)
+	emit := func(name string, data any) {
+		if ev, _ := data.(map[string]string); name == "drain:ctx:node1" && ev != nil && ev["type"] == "error" {
+			done <- ev["message"]
+		}
+	}
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	mgr.SetConnectionForTest("ctx", &cluster.Connection{Clientset: cs})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, emit: emit, config: cfg})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+	testza.AssertNoError(t, svc.StartDrain("ctx", "node1"))
+	<-accepted
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	cfg.Read(func(c *config.Config) { c.ReadOnly = true })
+	select {
+	case report := <-done:
+		testza.AssertTrue(t, time.Since(start) < 3*time.Second, time.Since(start))
+		testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a.")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the drain kept waiting on a read-only cluster")
+	}
+}
+
+// The stop report reads the node's pods once: gone (kubectl saw it go, it
+// is no longer on the node, or another pod has its name), terminating (its
+// eviction was accepted, or it is marked for deletion), else not evicted;
+// when the list fails, unknown, except what the drain itself saw.
+func TestDrainGuard_ReportReadsTheNodesPodsOnce(t *testing.T) {
+	pod := func(name string) corev1.Pod {
+		return corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", UID: types.UID("uid-" + name)}}
+	}
+	g := &drainGuard{done: []string{"ns/seen"}, accepted: map[string]bool{"ns/accepted": true}}
+	lists := 0
+	listNode := func() ([]corev1.Pod, error) {
+		lists++
+		replaced, marked := pod("replaced"), pod("marked")
+		replaced.UID = "uid-new"
+		marked.DeletionTimestamp = new(metav1.Now())
+		return []corev1.Pod{pod("seen"), replaced, pod("accepted"), marked, pod("untouched")}, nil
+	}
+	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("untouched")}
+	got := g.report(errors.New("read-only"), pods, listNode)
+	testza.AssertEqual(t, 1, lists, "one read for every pod")
+	testza.AssertContains(t, got, "Evicted and gone: ns/notfound, ns/replaced, ns/seen.")
+	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted, ns/marked.")
+	testza.AssertContains(t, got, "Not evicted: ns/untouched.")
+	testza.AssertFalse(t, strings.Contains(got, "Unknown"))
+
+	got = g.report(errors.New("read-only"), pods, func() ([]corev1.Pod, error) { return nil, fmt.Errorf("connection refused") })
+	testza.AssertContains(t, got, "Evicted and gone: ns/seen.")
+	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted.")
+	testza.AssertContains(t, got, "Not evicted: none.")
+	testza.AssertContains(t, got, "Unknown, the node's pods could not be read (connection refused): ns/marked, ns/notfound, ns/replaced, ns/untouched.")
+	testza.AssertEqual(t, "Drain stopped before cordoning the node: read-only. Nothing was evicted.", g.report(errors.New("read-only"), nil, listNode))
 }

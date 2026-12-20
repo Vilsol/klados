@@ -35,43 +35,13 @@ export function matchContextRef<C extends ListedContext>(contexts: C[], ref: str
 }
 
 /**
- * The key GetConfig and GetSession keep a context's state under: its name
- * while the name is held and the context is the first listed one of that
- * name (the one the backend applies held state to), else its id.
- */
-export function stateKeyOf(contexts: ListedContext[], held: readonly string[], id: string): string {
-  const ctx = contexts.find((c) => c.id === id);
-  if (ctx && held.includes(ctx.name) && contexts.find((c) => c.name === ctx.name) === ctx) {
-    return ctx.name;
-  }
-  return id;
-}
-
-/**
- * The listed context a key from GetConfig or GetSession belongs to: the one
- * with that id, or for a held name the first listed context of the name.
- * Undefined for a key no listed context has (a context not loaded now).
- */
-export function contextOfStateKey<C extends ListedContext>(contexts: C[], held: readonly string[], key: string): C | undefined {
-  const byId = contexts.find((c) => c.id === key);
-  if (byId) {
-    return byId;
-  }
-  return held.includes(key) ? contexts.find((c) => c.name === key) : undefined;
-}
-
-/**
  * The id a context reference stored before ids (an open tab, a startup
- * cluster) means now: a listed id as it is, a held name or a name one
- * listed context has as that context's id. Anything else stays as it is.
+ * cluster) means now: a listed id as it is, or a name one listed context
+ * has as that context's id. Anything else stays as it is.
  */
-export function migrateContextRef(contexts: ListedContext[], held: readonly string[], ref: string): string {
-  const owner = contextOfStateKey(contexts, held, ref);
-  if (owner) {
-    return owner.id;
-  }
+export function migrateContextRef(contexts: ListedContext[], ref: string): string {
   const m = matchContextRef(contexts, ref);
-  return m.kind === "name" ? m.context.id : ref;
+  return m.kind === "id" || m.kind === "name" ? m.context.id : ref;
 }
 
 /** The label of a context for people: its display name, never its id. */

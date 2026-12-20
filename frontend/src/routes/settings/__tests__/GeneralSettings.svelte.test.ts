@@ -81,12 +81,10 @@ describe("GeneralSettings startup cluster", () => {
       {id: "kb", name: "prod", displayName: "prod · b.yaml"},
       {id: "kd", name: "dev", displayName: "dev"},
     ] as unknown as KubeContext[];
-    clusterStore.heldNames = [];
   });
 
   afterEach(() => {
     clusterStore.contexts = [];
-    clusterStore.heldNames = [];
   });
 
   it("picks a listed context and stores its id", async () => {
@@ -98,13 +96,6 @@ describe("GeneralSettings startup cluster", () => {
     await fireEvent.pointerDown(option);
     await fireEvent.pointerUp(option);
     expect(SetStartupBehavior).toHaveBeenLastCalledWith("specific", "kb");
-  });
-
-  it("shows a held name as the context it applies to", async () => {
-    clusterStore.heldNames = ["prod"];
-    config = {startupBehavior: "specific", startupCluster: "prod"};
-    render(GeneralSettings);
-    expect(await screen.findByText("prod · a.yaml")).toBeTruthy();
   });
 
   it("shows a name typed before ids as its context when one has it, and never shows an id", async () => {

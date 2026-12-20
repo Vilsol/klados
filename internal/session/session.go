@@ -27,9 +27,12 @@ type Session struct {
 	TerminalFontSize  int               `json:"terminalFontSize"`
 	SidebarWidth      int               `json:"sidebarWidth,omitempty"`
 	Window            WindowState       `json:"window"`
-	// LegacyContexts is per-context state stored under a context name that no
-	// loaded context had when the file was migrated, by that name.
+	// LegacyContexts is per-context state parked under a context name, by
+	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
+	// PendingTabs are parked tabs merged into a context while klados ran;
+	// they reopen at the next start (RestorePendingTabs).
+	PendingTabs []TabState `json:"pendingTabs,omitempty"`
 
 	mu deadlock.Mutex
 	// path is set only by Load; a Session built any other way lives in memory

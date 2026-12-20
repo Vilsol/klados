@@ -22,8 +22,8 @@ import (
 // means none, or all, to the services that accept it).
 
 // stateProcedures read or write a context's stored state, which exists for
-// contexts that are not loaded too: they also accept a remembered id and a
-// held name (services.AppService.StateContextID).
+// contexts that are not loaded too: they also accept a remembered id
+// (services.AppService.StateContextID).
 var stateProcedures = map[string]bool{
 	kladosv1connect.AppServiceSetLastActiveContextProcedure:           true,
 	kladosv1connect.ClusterServiceSwitchNamespaceProcedure:            true,

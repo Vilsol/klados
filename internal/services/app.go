@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sasha-s/go-deadlock"
 	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -40,18 +40,12 @@ type AppService struct {
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
-	// held is the set of context names whose state is still keyed by name
-	// (refreshHeld).
-	held atomic.Pointer[map[string]bool]
-	// heldFor is, per held name, the context its state is in effect for
-	// (placeHeld), decided after every load.
-	heldFor atomic.Pointer[map[string]cluster.ContextID]
-	// clusterSvc, when set, disconnects a context whose guard a kubeconfig
-	// reload lowered (settleContextState).
-	clusterSvc *ClusterService
-	// afterRelease, when set (tests), runs inside ChangeHeldState between
-	// the release of held state and the refresh of the held set.
-	afterRelease func()
+	// parkMu serialises the changes of parked context state (parked.go).
+	parkMu deadlock.Mutex
+	// merged are the parked entries merged by themselves in this run, for
+	// the issues panel.
+	merged   []MergeSummary
+	mergedMu deadlock.Mutex
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -134,23 +128,17 @@ func (a *AppService) Startup(ctx context.Context) error {
 }
 
 // reconnectLast connects the context that was active when klados last ran,
-// by its stored key: an id, which a kubeconfig reload between two attempts
-// never makes mean another context, or a held name, which means the first
-// context of the name, as before ids. wait sleeps between attempts and says
-// whether to go on.
-func (a *AppService) reconnectLast(key string, wait func(time.Duration) bool) {
+// by its id, which a kubeconfig reload between two attempts never makes
+// mean another context. wait sleeps between attempts and says whether to
+// go on.
+func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
 	backoff := 2 * time.Second
-	var id string
 	for attempt := 1; ; attempt++ {
-		id = key
-		if cid, ok := a.clusterMgr.ContextOfStateKey(key); ok {
-			id = string(cid)
-		}
 		err := a.clusterMgr.Connect(a.ctx, id)
 		if err == nil {
 			break
 		}
-		slox.Warn(a.ctx, "startup reconnect failed", "context", key, "attempt", attempt, "error", err)
+		slox.Warn(a.ctx, "startup reconnect failed", "context", id, "attempt", attempt, "error", err)
 		if attempt >= 5 || !wait(backoff) {
 			return
 		}
@@ -237,19 +225,12 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 }
 
 func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
-	a.inState(func() {
-		for i := range openTabs {
-			if ref := openTabs[i].ClusterContext; ref != "" {
-				openTabs[i].ClusterContext = a.stateKey(ref)
-			}
-		}
-		a.session.Update(func(s *session.Session) {
-			s.OpenTabs = openTabs
-			s.ActiveTab = activeTab
-			s.SidebarCollapsed = sidebarCollapsed
-			s.TerminalFontSize = terminalFontSize
-			s.SidebarWidth = sidebarWidth
-		})
+	a.session.Update(func(s *session.Session) {
+		s.OpenTabs = openTabs
+		s.ActiveTab = activeTab
+		s.SidebarCollapsed = sidebarCollapsed
+		s.TerminalFontSize = terminalFontSize
+		s.SidebarWidth = sidebarWidth
 	})
 }
 
