@@ -4,7 +4,7 @@ exports[`ViewCell DOM > age days 1`] = `"<!----><time class="text-muted" datetim
 
 exports[`ViewCell DOM > age empty 1`] = `"<!----><span class="text-muted" title=""></span>"`;
 
-exports[`ViewCell DOM > age future skew 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T12:00:05.000Z" title="{absoluteTime}" aria-label="{relativeWords}">in 5s</time>"`;
+exports[`ViewCell DOM > age future skew 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T12:00:05.000Z" title="{absoluteTime}" aria-label="{relativeWords}">0s</time>"`;
 
 exports[`ViewCell DOM > age hours 1`] = `"<!----><time class="text-muted" datetime="2026-11-29T09:00:00.000Z" title="{absoluteTime}" aria-label="{relativeWords}">3h</time>"`;
 

@@ -113,6 +113,15 @@ describe("time", () => {
     expect(future.className).toBe("text-success");
   });
 
+  it("reads under a minute ahead as now (clock skew), keeping the name and tooltip truthful", () => {
+    const at = "2026-12-01T12:00:30Z";
+    const r = render(Value, {value: {t: "time", at}, now: FIXTURE_NOW, table: true});
+    const el = r.container.querySelector("time") as HTMLElement;
+    expect(el.textContent).toBe("0s");
+    expect(el.getAttribute("aria-label")).toBe(words(30, "second"));
+    expect(el.title).toBe(absoluteTime(at));
+  });
+
   it("absolute, date and both", () => {
     expect(draw("time-absolute").container.querySelector("time")?.textContent).toBe(absoluteTime("2026-11-28T12:00:00Z"));
     expect(draw("time-date").container.querySelector("time")?.textContent).toBe(

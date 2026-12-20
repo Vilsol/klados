@@ -20,9 +20,17 @@ describe("formatAge", () => {
     expect(formatAge("yesterday", NOW)).toBe("yesterday");
   });
 
-  it("clamps the future to 0s unless asked for it", () => {
+  it("clamps the future to 0s unless asked for it, and treats under a minute ahead as skew", () => {
     expect(formatAge(ago(-5), NOW)).toBe("0s");
-    expect([-0.5, -5, -90, -7200, -30 * 86_400].map((s) => formatAge(ago(s), NOW, true))).toEqual(["in 1s", "in 5s", "in 1m", "in 2h", "in 30d"]);
+    expect([-0.5, -5, -59, -60, -90, -7200, -30 * 86_400].map((s) => formatAge(ago(s), NOW, true))).toEqual([
+      "0s",
+      "0s",
+      "0s",
+      "in 1m",
+      "in 1m",
+      "in 2h",
+      "in 30d",
+    ]);
     expect(formatAge(ago(120), NOW, true)).toBe("2m");
   });
 });
