@@ -817,6 +817,21 @@ Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
   0.1 per byte, as string `+` is charged. Without that, `lists.range(10^8)`
   allocated 10 GB under a limit of 1,000, in templates and in the
   Projector alike.
+- **Map order.** Go iterates a map in a random order, and so did every CEL
+  comprehension over a map: `m.map(k, k)` gave its keys in a different
+  order from one evaluation to the next, in templates and in Projector cells
+  alike. `celenv.Env.Parse` wraps the range of every comprehension (every
+  macro over a map expands to one: `map`, `filter`, `all`, `exists`,
+  `exists_one`, the two-variable forms, `transformList`, `transformMap`,
+  `transformMapEntry`, `countBy`, `groupBy`, `sumBy`) in `@ordered`, which
+  iterates a map in the order of its keys sorted (strings by bytes, numbers
+  by value); anything else passes through. It is planned as a plain node,
+  not a function call, so the cost tracker charges it nothing and a
+  comprehension over a list allocates nothing more: the Projector's pod
+  benchmarks keep their allocations (123 and 228 per object). The other ways
+  a map turns into ordered output already sort (string formatting,
+  `toJson`, `toYaml`, label selectors); `selectorString` errors, include
+  parameters and `let` failures are taken in key order.
 - **Hostile templates** (`eval_hostile_test.go`, measured under load):
   repeat in repeat at 200 by 200 stops at 5,000 nodes in about 10 ms and 7
   MiB; 10 MB strings in 30 fields give a 485 KiB model in 1 ms; includes

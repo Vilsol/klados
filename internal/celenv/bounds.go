@@ -126,13 +126,14 @@ func (l boundsLib) CompileOptions() []cel.EnvOption {
 	return opts
 }
 
-// ProgramOptions installs the environment's cost estimator, once, from the
-// core layer, which the full layer extends.
+// ProgramOptions installs the environment's cost estimator and the planning
+// of ordered comprehension ranges (order.go), once, from the core layer,
+// which the full layer extends.
 func (l boundsLib) ProgramOptions() []cel.ProgramOption {
 	if l.rangeBound {
 		return nil
 	}
-	return []cel.ProgramOption{cel.CostTracking(costs())}
+	return []cel.ProgramOption{cel.CostTracking(costs()), cel.CustomDecorator(orderDecorator)}
 }
 
 // estimator charges the actual cost of every klados helper and guarded

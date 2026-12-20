@@ -119,6 +119,9 @@ func New(opts Options) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core environment: %w", err)
 	}
+	if core, err = core.Extend(orderedLib()); err != nil {
+		return nil, fmt.Errorf("core environment order: %w", err)
+	}
 	if core, err = core.Extend(cel.Lib(boundsLib{env: core, guards: coreGuards})); err != nil {
 		return nil, fmt.Errorf("core environment bounds: %w", err)
 	}
@@ -183,7 +186,8 @@ type Parsed struct {
 // SourceOffset maps a byte offset in Text to the expression as written.
 func (p *Parsed) SourceOffset(off int) int { return unshiftLet(off, p.shifts) }
 
-// Parse parses expr. An expression that calls a function the core lacks, or
+// Parse parses expr. Every comprehension ranges over its map in key
+// order (order.go). An expression that calls a function the core lacks, or
 // declares with fewer overloads, is parsed again by the full environment,
 // whose macros may expand it differently. A syntax error is the core's
 // message, as before the full environment existed.
@@ -207,6 +211,7 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	}
 	free, core := e.analyse(parsed)
 	if core {
+		orderComprehensions(parsed)
 		return &Parsed{Ast: parsed, Env: e.core, Free: free, Text: text, shifts: shifts}, nil
 	}
 	parsed, iss = e.full.Parse(text)
@@ -214,6 +219,7 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 		return nil, fail(iss.Err())
 	}
 	free, _ = e.analyse(parsed)
+	orderComprehensions(parsed)
 	return &Parsed{Ast: parsed, Env: e.full, Free: free, Text: text, shifts: shifts}, nil
 }
 

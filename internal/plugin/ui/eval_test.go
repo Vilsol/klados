@@ -386,47 +386,90 @@ func TestFallbackForMissingElements(t *testing.T) {
 	eq(t, `[{"t":"text","k":"0","text":"no chart for web-1"}]`, jsonOf(t, r.Model.Blocks))
 }
 
-// The same inputs give the same model, byte for byte, also when panels
-// evaluate concurrently (run under -race).
-func TestDeterministic(t *testing.T) {
-	type job struct {
-		tm *Template
-		b  *Bindings
-		d  string
-	}
-	var jobs []job
-	for _, name := range sortedKeys(conformanceManifests) {
-		set := conformanceSet(t, name)
-		for _, tm := range set.Templates {
-			dir := conformanceDir(t, "models", name, tm.ID)
-			entries, _ := os.ReadDir(dir)
-			for _, e := range entries {
-				src, err := os.ReadFile(filepath.Join(dir, e.Name(), "inputs.yaml"))
-				if err != nil {
-					continue
-				}
-				var in caseInputs
-				testza.AssertNoError(t, k8syaml.UnmarshalStrict(src, &in))
-				m := manifest(t, conformanceManifests[name])
-				b, d := caseBindings(t, tm, m.Name, m.Version, in)
-				jobs = append(jobs, job{tm, b, d})
+// detJob is one evaluation the determinism tests repeat.
+type detJob struct {
+	name string
+	tm   *Template
+	b    *Bindings
+	d    string
+}
+
+// detJobs are every case of every conformance template and spec example,
+// and the lookup template with a Secret of 20 keys.
+func detJobs(t *testing.T) []detJob {
+	var jobs []detJob
+	add := func(dir, name string, tm *Template, plugin, version string) {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			src, err := os.ReadFile(filepath.Join(dir, e.Name(), "inputs.yaml"))
+			if err != nil {
+				continue
 			}
+			var in caseInputs
+			testza.AssertNoError(t, k8syaml.UnmarshalStrict(src, &in))
+			b, d := caseBindings(t, tm, plugin, version, in)
+			jobs = append(jobs, detJob{name + "/" + e.Name(), tm, b, d})
 		}
 	}
-	testza.AssertTrue(t, len(jobs) > 20)
-	run := func(j job) string {
-		var r *Result
-		if j.d != "" {
-			r = EvaluateDialog(context.Background(), j.tm, j.d, j.b)
-		} else {
-			r = Evaluate(context.Background(), j.tm, j.b)
+	for _, name := range sortedKeys(conformanceManifests) {
+		m := manifest(t, conformanceManifests[name])
+		for _, tm := range conformanceSet(t, name).Templates {
+			add(conformanceDir(t, "models", name, tm.ID), name+"/"+tm.ID, tm, m.Name, m.Version)
 		}
-		return jsonOf(t, r)
 	}
+	fences := map[string]fence{}
+	for _, f := range specFences(t) {
+		fences[f.Name] = f
+	}
+	for _, name := range sortedKeys(specSnippets) {
+		sn := specSnippets[name]
+		m := manifest(t, specSnippetManifest)
+		if sn.name != "" {
+			m.Name = sn.name
+		}
+		set := loadPlugin(t, plugin(t, map[string]string{"ui/example.yaml": snippetTemplate(sn.kind, sn.slot, sn.gvr, sn.extra, string(fences[name].Body))}), m)
+		dir := strings.ReplaceAll(name, "#", "-")
+		add(conformanceDir(t, "models", "spec", dir), "spec/"+dir, set.Templates[0], m.Name, m.Version)
+	}
+	tm := tmpl(t, "detailTab", "core.v1.pods", lookupTemplate)
+	sec := secret("web-tls")
+	keys := map[string]any{}
+	for i := 0; i < 20; i++ {
+		keys[fmt.Sprintf("key-%02d", (i*7)%20)] = ""
+	}
+	sec["data"] = keys
+	r := &fakeResolver{objects: map[ObjectRef]map[string]any{{"k1111111111", "core.v1.secrets", "shop", "web-tls"}: sec}}
+	b := lookupBindings("k1111111111")
+	b.Data = ResolveSources(context.Background(), Sources(context.Background(), tm, b), r, ManifestPermissions(manifest(t, evalManifest)))
+	jobs = append(jobs, detJob{"lookup", tm, b, ""})
+	return jobs
+}
+
+func (j detJob) run(t testing.TB) string {
+	var r *Result
+	if j.d != "" {
+		r = EvaluateDialog(context.Background(), j.tm, j.d, j.b)
+	} else {
+		r = Evaluate(context.Background(), j.tm, j.b)
+	}
+	return jsonOf(t, r)
+}
+
+// The same inputs give the same model, byte for byte: every case 200
+// times (Go iterates maps in a new order each time, so a result that
+// depends on map order shows), and concurrently (run under -race).
+func TestDeterministic(t *testing.T) {
+	jobs := detJobs(t)
+	testza.AssertTrue(t, len(jobs) > 50)
 	first := make([]string, len(jobs))
 	for i, j := range jobs {
-		first[i] = run(j)
-		testza.AssertEqual(t, first[i], run(j))
+		first[i] = j.run(t)
+		for n := 1; n < 200; n++ {
+			if got := j.run(t); got != first[i] {
+				t.Errorf("%s: run %d differs:\n%s\nrun 0:\n%s", j.name, n, got, first[i])
+				break
+			}
+		}
 	}
 	var wg sync.WaitGroup
 	errs := make(chan string, 8*len(jobs))
@@ -435,8 +478,8 @@ func TestDeterministic(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i, j := range jobs {
-				if got := run(j); got != first[i] {
-					errs <- fmt.Sprintf("job %d differs", i)
+				if got := j.run(t); got != first[i] {
+					errs <- fmt.Sprintf("%s differs", j.name)
 				}
 			}
 		}()
@@ -446,6 +489,34 @@ func TestDeterministic(t *testing.T) {
 	for e := range errs {
 		t.Error(e)
 	}
+}
+
+// Every expression of every template, evaluated on its own 200 times in
+// each case's bindings: the same value or the same error each time, also
+// for the expressions the model does not reach (a hidden branch).
+func TestEveryExpressionDeterministic(t *testing.T) {
+	n := 0
+	for _, j := range detJobs(t) {
+		ev := newEv(context.Background(), j.tm, j.b)
+		s := &bind{ev: ev, self: j.b.Object, params: map[string]any{}, input: map[string]any{}, has: hasParams | hasInput}
+		ev.bindData(ev.p.root, s)
+		for _, key := range sortedKeys(j.tm.Exprs) {
+			e := j.tm.Exprs[key]
+			once := func() string {
+				r := ev.eval(e, s)
+				return fmt.Sprintf("%d %s %s", r.st, r.msg, jsonOf(t, jsonSafe(r.v, 0)))
+			}
+			first := once()
+			for i := 1; i < 200; i++ {
+				if got := once(); got != first {
+					t.Errorf("%s %s (%s): run %d gave %s, run 0 %s", j.name, key, e.Source, i, got, first)
+					break
+				}
+			}
+			n++
+		}
+	}
+	testza.AssertTrue(t, n > 500, fmt.Sprint(n))
 }
 
 // Display blocks: what each resolves.

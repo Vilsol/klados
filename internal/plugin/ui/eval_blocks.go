@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -172,7 +173,13 @@ func (ev *ev) include(n *pnode, s *bind, k string) *Block {
 	var e el
 	params := map[string]any{}
 	given := n.child("params")
-	for name, def := range n.fragParams {
+	names := make([]string, 0, len(n.fragParams))
+	for name := range n.fragParams {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		def := n.fragParams[name]
 		if g := given.get(name); g != nil && g.expr != nil {
 			r := ev.eval(g.expr, s)
 			if !e.take(r) {

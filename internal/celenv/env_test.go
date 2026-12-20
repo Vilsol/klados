@@ -18,6 +18,20 @@ import (
 // variables) and evaluates it on vars.
 func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, error) {
 	t.Helper()
+	prg, err := program(e, expr)
+	if err != nil {
+		return nil, err
+	}
+	if vars == nil {
+		vars = map[string]any{}
+	}
+	val, _, err := prg.Eval(vars)
+	return val, err
+}
+
+// program compiles expr as the Projector and templates do, with its free
+// names declared.
+func program(e *Env, expr string) (cel.Program, error) {
 	p, err := e.Parse(expr)
 	if err != nil {
 		return nil, err
@@ -34,15 +48,7 @@ func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, erro
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	prg, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
-	if err != nil {
-		return nil, err
-	}
-	if vars == nil {
-		vars = map[string]any{}
-	}
-	val, _, err := prg.Eval(vars)
-	return val, err
+	return env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
 }
 
 func mustEval(t *testing.T, e *Env, expr string, vars map[string]any) any {

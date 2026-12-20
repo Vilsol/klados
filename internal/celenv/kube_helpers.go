@@ -2,6 +2,7 @@ package celenv
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/google/cel-go/common/types"
@@ -100,12 +101,20 @@ func isLabelSelector(m map[string]any) bool {
 
 func stringMap(m map[string]any) (map[string]string, error) {
 	out := make(map[string]string, len(m))
+	var bad []string
 	for k, v := range m {
 		s, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("label %q has a %T value, not a string", k, v)
+			bad = append(bad, k)
+			continue
 		}
 		out[k] = s
+	}
+	if len(bad) > 0 {
+		// The first in key order, so the message does not depend on Go's
+		// map order.
+		sort.Strings(bad)
+		return nil, fmt.Errorf("label %q has a %T value, not a string", bad[0], m[bad[0]])
 	}
 	return out, nil
 }
