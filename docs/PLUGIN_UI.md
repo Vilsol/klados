@@ -545,6 +545,107 @@ declared `params`. A template uses it as a block:
 | Commands have no target or result, and a refused write reports success | Section 6.2 |
 | `ViewCell` drags RPC code into any importer | The renderer's value components become leaf modules with no imports from `plugins/` or `realtime/`. `ViewCell` uses them, not the reverse (task T21) |
 
+### 3.11 Protocol notes (T10, as built)
+
+Code: `proto/klados/v1/realtime.proto` (its comments are normative and win
+over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
+`internal/server/panels.go`, `frontend/src/lib/realtime/client.ts` and
+`panel-store.svelte.ts`. Decisions where 3.6 was silent or differs:
+
+- **Messages.** `OpenPanel` (client 18) carries `slot` and `template_id` as
+  two fields, `target {gvr, namespace, name}`, `params_json` and
+  `caps {model, missing}`; `ClosePanel` (19); `PanelState` (server 15)
+  carries `revision`, `status`, `message`, `model_json`. Per window:
+  `Limits.max_panels` 128 and `max_panels_per_plugin` 32.
+- **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
+  recovers by itself. What can never be served as asked is a `SubError`
+  (kind `PANEL`), after which the server holds nothing: unknown context,
+  plugin or template `NOT_FOUND`, disabled plugin `PERMISSION_DENIED`,
+  context not connected or plugin failed to load `UNAVAILABLE`, a malformed
+  request or a target that does not fit `INVALID_ARGUMENT`. An open panel
+  ends the same way when its context is disconnected (`UNAVAILABLE`) or
+  leaves the kubeconfig files, or its plugin or template goes away
+  (`NOT_FOUND`, `PERMISSION_DENIED`); the client does not reopen it.
+  "Unavailable" (an older server) is a client-side state only.
+- **The model travels as JSON bytes**, like every structured payload here.
+  Both renderers read it with the types generated from
+  `schemas/ui-model.v1.json`; proto messages for the recursive vocabulary
+  would be a third definition to keep in step, and unknown nodes (9.2) are
+  simplest in JSON. The Session only copies the bytes.
+- **Whole models, not patches.** Measured with `BenchmarkPanelUpdate`
+  (`internal/realtime/session`) on the experiment's resolved models and the
+  example of 3.8, one changed value per update:
+
+  | Model | Whole `PanelState` | Session CPU | RFC 6902 patch | Diff and encode |
+  |---|---|---|---|---|
+  | status bar, 3.8 example | 194 to 333 B | 0.5 to 1.4 µs | 73 to 97 B | 6 to 18 µs |
+  | detail tabs (4 models) | 1,588 to 3,162 B | 1.4 to 7 µs | 96 to 121 B | 72 to 135 µs |
+  | 200-row `rows` table (Flux inventory) | 57,752 B | 33 µs | 104 B | 3.3 ms |
+
+  With every tenth value changed, patches of the tabs grow to 590 to 1,045
+  B, and of the table to 27 KB. At the Session's ceiling of one state per
+  tick (20 per second), a tab costs a window at most 64 KB/s and its CPU
+  stays in microseconds. A patch must be relative to what that window last
+  applied; latest-wins delivery (a slow window skips states) and reconnects
+  then need per-window model state on the server and a resync path in both
+  renderers, for bytes that do not matter at these sizes. The one case
+  that matters is an unpaged 200-row table under a fast rollout: about
+  1.1 MB/s at the ceiling, which flow control caps to what the window
+  acks. Paged rows (T14) keep larger tables out of the model; should serve
+  mode over a slow link need more, the additive form is replacing blocks by
+  their `k`, behind a feature of its own.
+- **Revision** belongs to the server's panel, which windows share; a window
+  may see gaps, and it restarts at 1 when the panel is created anew. RunAction
+  (T15) names it.
+- **Negotiation.** `Welcome.features` lists "panels" with "model/1.N" (the
+  newest minor of each model major the host produces) and "ui/1.N" (the
+  template vocabulary). Clients announce nothing: opening a panel is the
+  announcement, so a client that never opens one is never sent a panel
+  message. `caps.model` is required; a major the host does not list is
+  refused, a newer minor is accepted (the host substitutes, 9.2). The client
+  checks `Welcome` before sending: no "panels", or no listed major, makes the
+  panel unavailable with the reason, because an older server ignores
+  unknown messages and the panel would wait forever. It is opened on a later
+  Session that offers it.
+- **First state at once.** A panel is fresh until the window has been sent a
+  state that is not `LOADING`. While it is, its notifications flush the
+  Session at once instead of at the next tick, so a cold tab costs the
+  evaluation, not the evaluation plus up to 50 ms. Every flush runs the same
+  code, and flushes already happen after any client message (acks, pongs),
+  so an extra one cannot reorder anything; a test checks that a view's LIVE
+  still follows its rows. The extra flushes are bounded by the fresh
+  panel's own notifications. Views and object watches keep the tick: safe
+  by the same argument, but a view's first notification is usually the first
+  batch of a cold Store, so an early flush would split its first page into
+  two states and two renders. Object watches are the candidate if the
+  drawer's cold open matters.
+- **Flow control.** `PanelState` is a data message. The Session keeps no
+  model: it reads the panel's newest state when it may send and skips a
+  revision the window has seen. A slow window costs an id, a revision and
+  two flags per panel, and receives only the newest state once it acks. An
+  ended panel is closed and reported (a control message) in every flush,
+  out of credit too, so it frees its evaluation at once.
+- **Provider.** The panel manager (T11) implements `realtime.Panels`
+  (`Versions`, `Open(ctx, req, notify)` returning `Current` and `Close`) and
+  is wired as `server.Deps.Panels`; until then it is nil and the Session has
+  no "panels". The server puts `panelGate` in front: the plugin is installed
+  and active, `(slot, id)` is a template it declares (not `listColumn`), the
+  target fits the template's `gvr` (`*` any kind; a global template takes at
+  most a `gvr`, for `host.gvr`), and the context is known and connected. It
+  ends panels on a disconnect and re-checks them on kubeconfig loads and
+  `plugins:loaded`. Tests and the contract server use
+  `realtimetest.Panels`, a scripted provider that shares panels as the
+  manager will.
+- **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
+  client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
+  across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
+  `PanelActionResult`, only if an action's outcome must reach the window
+  rather than RunAction's caller (T15, T19).
+- **Trust.** The frontend store parses `model_json` with `JSON.parse` into
+  plain data and checks it names its model version, slot and template; a
+  model that does not parse is an error, not drawn. No field is markup or
+  code.
+
 ---
 
 ## 4. The vocabulary
