@@ -139,6 +139,8 @@ type WasmRuntime struct {
 	state     runtimeState
 	reason    string
 	queue     latestQueue
+	// Keys someone is looking at (EnqueueFirst), served before queue.
+	urgent    latestQueue
 	events    []eventPayload
 	resync    []func()
 	failures  []time.Time
@@ -203,6 +205,7 @@ func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, p
 		exited: make(chan struct{}),
 	}
 	r.queue.init()
+	r.urgent.init()
 	r.guestCtx, r.stopGuest = context.WithCancel(base)
 	r.hapi = newHostAPI(base, r, perms, storage, deps)
 
@@ -422,6 +425,21 @@ func (r *WasmRuntime) Enqueue(key string, job func()) bool {
 	return true
 }
 
+// EnqueueFirst is Enqueue ahead of every job Enqueue queued: the job runs
+// after the call in progress and queued lifecycle events. A job under key in
+// the ordinary queue is taken out.
+func (r *WasmRuntime) EnqueueFirst(key string, job func()) bool {
+	r.mu.Lock()
+	if r.state != stateActive || !r.urgent.put(key, job, r.limits.MaxQueue) {
+		r.mu.Unlock()
+		return false
+	}
+	delete(r.queue.jobs, key)
+	r.mu.Unlock()
+	r.signal()
+	return true
+}
+
 // Resync queues fn to run on the executor once the background queue has
 // drained below half: the overflow path of latest-wins consumers.
 func (r *WasmRuntime) Resync(fn func()) {
@@ -437,7 +455,7 @@ func (r *WasmRuntime) Resync(fn func()) {
 func (r *WasmRuntime) QueueLen() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.queue.len()
+	return r.queue.len() + r.urgent.len()
 }
 
 func (r *WasmRuntime) signal() {
@@ -527,6 +545,9 @@ func (r *WasmRuntime) next() func() {
 		ev := r.events[0]
 		r.events = r.events[1:]
 		return func() { r.deliverEvent(ev) }
+	}
+	if job := r.urgent.pop(); job != nil {
+		return job
 	}
 	if job := r.queue.pop(); job != nil {
 		return job
@@ -712,6 +733,7 @@ func (r *WasmRuntime) degrade(reason string) {
 	r.state = stateDegraded
 	r.reason = reason
 	r.queue.init()
+	r.urgent.init()
 	r.events = nil
 	r.resync = nil
 	subs := r.onDegrade
@@ -746,6 +768,7 @@ func (r *WasmRuntime) close(ctx context.Context, abort bool) error {
 		wasActive := r.state == stateActive
 		r.state = stateClosed
 		r.queue.init()
+		r.urgent.init()
 		r.events = nil
 		r.resync = nil
 		r.onDegrade = nil

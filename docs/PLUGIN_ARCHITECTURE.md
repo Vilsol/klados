@@ -285,7 +285,9 @@ A plugin enricher computes a **small value per object**, which the host stores a
 
 A plugin receives objects only for the GVRs in `extensions.enrichers.gvrs` it holds the **`get` permission** for; the others are refused at load and shown as a warning on the plugin.
 
-**Where they run** (docs/REALTIME_REDESIGN.md, section 6.5). Plugin enrichers run only in the realtime projection (`internal/plugin/enrichment.go`), never on the ingest path and never for the unary RPCs. A Record is committed with its built-in cells; each change queues the object's key on the plugin's executor (latest wins: an object that changes ten times while queued is enriched once). The executor reads the stored bytes when it picks the key up, calls `plugin_enrich`, keeps the output by UID and resourceVersion, and announces outputs in batches through `Projector.OnReproject`; the Stores then recompute those Records, with the outputs bound to the CEL variable `plugins`. Until a plugin has run for an object its cells are `PENDING`; while it is degraded they are `UNAVAILABLE`; when it failed for that object they are `ERROR`. A slow or crashing plugin delays only its own cells.
+**Where they run** (docs/REALTIME_REDESIGN.md, section 6.5). Plugin enrichers run only in the realtime projection (`internal/plugin/enrichment.go`), never on the ingest path and never for the unary RPCs. A Record is committed with its built-in cells; each change queues the object's key on the plugin's executor (latest wins: an object that changes ten times while queued is enriched once). The executor reads the stored bytes when it picks the key up, calls `plugin_enrich`, keeps the output by context id, GVR and UID (see "Retained output" below), and announces it through `Projector.OnReproject`: at once when it is the first after a quiet period or someone looks at the object, otherwise in batches of 50 ms, so a backfill reprojects in batches. The Stores of that context then recompute those Records, with the outputs bound to the CEL variable `plugins`. Until a plugin has run for an object its cells are `PENDING`; while it is degraded they are `UNAVAILABLE`; when it failed for that object they are `ERROR`. A changed object keeps its previous output until the new one replaces it (a list sees two updates, the object and then its output, usually within a millisecond, so one Session tick carries both). A slow or crashing plugin delays only its own cells.
+
+Two contexts may reach one cluster (two kubeconfig files defining `prod`), so the same UID in two contexts has two outputs, each computed with its own context id; neither is ever shown for the other.
 
 Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 12-core machine): about 0.2 ms per call for a tiny object and **1.1 to 1.2 ms per call for a 5 KB pod**, almost all of it the guest's own JSON decoding; a backfill of **100,000 pods takes about 107 s** for one plugin, while the built-in cells are visible after 0.4 s. Keep enricher output small and the work per object cheap.
 
@@ -299,6 +301,45 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 | `ctx.k8s.watch` events | the stored object, no `plugins` field (see `ctx.k8s.watch` below) |
 
 A detail tab or overview-field component therefore cannot read its plugin's output for the object it shows: the plugin context has no call that returns cells. To show the value next to the object, declare an overview field in the plugin's descriptor (`expr: plugins.<pluginKey>.<field>`), as `examples/plugin-node-annotator` does; a component that needs the value itself recomputes it from the object.
+
+On the server, `Enrichment.Output` reads one object's output directly, for the template panels of docs/PLUGIN_UI.md (task T11); no protocol carries it yet. See "Reading one object's output" below.
+
+#### Retained output
+
+The enrichment keeps the **last output of each object per plugin** (`internal/plugin/output_cache.go`), by (context id, GVR, UID), not by resourceVersion:
+
+- **While a Store follows the object** (an attached Store holds it), the entry is *live*. A change of the object leaves the entry in place until the new output replaces it in one update; the entry is then *stale* (computed for an older resourceVersion) and its re-enrichment is queued.
+- **When the last Store holding the object is released**, the entry is *retained*: a reopened list, drawer or tab shows it at once, and an object whose resourceVersion has not changed is not enriched again (a plugin's output is a function of the object, as it already was for an attached Store). Objects that changed while nobody followed them are re-enriched when a Store holds them again; until then a list shows their plugin cells `PENDING`, not the old value: it may be arbitrarily old, and a list cell cannot say so. The direct read offers it, marked stale.
+- **Dropped** when the object is deleted (the last Store holding it reports the delete; a Store restart's spurious deletes cost a re-enrichment, as before), when the plugin is unloaded, reloaded, upgraded or its permissions change (`SetPlugin` and `RemovePlugin` start from an empty cache), and, for retained entries, when the cluster disconnects (`ForgetContext`, wired to `cluster.Manager.OnDisconnect`). Live entries survive a disconnect with their Stores' Records; reconnecting re-enriches what changed.
+- **Secrets are never retained**: when the last Store holding a Secret is released, its outputs go. A plugin's output can hold anything the plugin read.
+- **Bounds.** Value bytes (the estimated heap of the decoded outputs, live and retained) per plugin (128 MiB) and in total (384 MiB); retained entries per plugin (100,000) and in total (250,000). Retained entries are evicted oldest released first; live entries never are. An output that does not fit even after evicting every retained entry is refused: the object's cells show `ERROR` ("does not fit in its memory budget"), logged once per plugin. Live entries are bounded by the Stores: one per Record with object bytes. A rows-only Store (the 1,000,000-object case) keeps no bytes, so its objects are not enriched and no entry is kept for them; before, each got a failure entry.
+- **Cost.** An entry costs 208 bytes of its own (the entry and its map slot; the UID and resourceVersion strings are the Store Record's) plus its value. The value is charged by its shape (`valueCost`: map slots, keys, boxed strings and numbers), which `TestEntryCostMatchesTheHeap` checks against the heap, 20,000 entries per shape:
+
+  | Output | JSON | Heap per entry | Charged |
+  |---|---|---|---|
+  | node-annotator's 3 fields | 74 B | 603 B | 688 B |
+  | 4 short strings | 87 B | 667 B | 736 B |
+  | a status with conditions, lists and nested maps | 539 B | 3,491 B | 3,768 B |
+  | one 4 KiB string | 4,127 B | 4,667 B | 4,736 B |
+
+  A JSON-length estimate cannot be right for both small structured outputs (6.5 times their JSON) and string-heavy ones (1.1 times), so the shape is walked once per output, on the executor. The defaults hold a typical output for 280,000 objects per plugin; 100,000 retained typical entries cost about 60 MiB.
+
+#### Reading one object's output
+
+`Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})` returns the output and its state without requiring a column or projecting anything (`TestOutputReadAddsNoColumnRequirement`: the Projector's counters do not move; a `cel:plugins.<key>` cell on an object watch costs a pass over the kind):
+
+| State | When | Value |
+|---|---|---|
+| `fresh` | computed for the resourceVersion an attached Store holds | the output |
+| `stale` | computed for an older resourceVersion (the new one is queued), or kept while no Store followed the object | the last output; `StaleSince` says since when. PLUGIN_UI.md 3.10: a panel marks it once 2 s old |
+| `pending` | an attached Store holds the object, the plugin enriches the kind, no output yet | none |
+| `error` | the enricher failed for this resourceVersion, the output did not fit in the budget, or the Store keeps no bytes of the object (rows-only) (`Reason`) | none |
+| `unavailable` | the plugin is not loaded, lacks `get` on the kind, does not enrich it, or is degraded | none |
+| `absent` | nothing known: no Store holds the object and nothing is kept (never seen, deleted, evicted, forgotten at disconnect) | none |
+
+`WatchOutput(ref, fn)` calls `fn` whenever the result may have changed (a change of the object turns it stale, a new output makes it fresh: two notifications per change, never a pending or absent one between them), and focuses the object while it is watched.
+
+**Focus.** `Enrichment.Focus(ObjectID)` puts an object ahead of every plugin's queue while held (`WasmRuntime.EnqueueFirst`: after the call in progress and queued lifecycle events), now if its output is not current and at each later change, and announces its outputs without the 50 ms batching. The engine's object watches focus their object (`Enrichment.WrapObjects`), so a drawer or detail page opened on a kind with a long queue waits for at most the call in progress (`TestWatchedObjectIsEnrichedFirst`); `WatchOutput` focuses too, which is what a panel calls.
 
 ### Descriptor Registration
 
@@ -684,6 +725,11 @@ proj := projection.New(ctx, projection.Options{
 })
 wrapped := enr.WrapProjector(proj)
 stores := enr.WrapStores(store.New(ctx, store.Config{Projector: wrapped, ...}))
-// Views and Objects get stores and wrapped, never the unwrapped ones.
+// Views and Objects get stores and wrapped, never the unwrapped ones;
+// object watches focus their object.
+objects := enr.WrapObjects(store.NewObjects(stores, wrapped))
 pluginSvc.SetRealtime(stores, proj.Invalidate)
+clusterMgr.OnDisconnect(enr.ForgetContext)
 ```
+
+`engine.Config` takes the three wrappers (`WrapProjector`, `WrapStores`, `WrapObjects`); `internal/server/realtime.go` passes them and the disconnect hook.
