@@ -2,6 +2,7 @@ package projection
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,11 +107,16 @@ func TestCostLimit(t *testing.T) {
 	defer release()
 	cols := p.Columns("core.v1.things")
 
-	start := time.Now()
-	cells := p.Project("", "core.v1.things", cols, obj(), nil)
-	elapsed := time.Since(start)
-	if elapsed > 250*time.Millisecond {
-		t.Fatalf("projection with hostile expressions took %v", elapsed)
+	// The 30 s are only a backstop against an evaluation that never ends:
+	// wall time depends on the machine's load, so what the cost limit does is
+	// asserted below on the evaluations themselves.
+	done := make(chan []realtime.Cell, 1)
+	go func() { done <- p.Project("", "core.v1.things", cols, obj(), nil) }()
+	var cells []realtime.Cell
+	select {
+	case cells = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("projection with hostile expressions did not finish in 30s")
 	}
 	for i, id := range cols.IDs {
 		if id == "Controlled By" || id == "sort:Controlled By" {
@@ -123,6 +129,24 @@ func TestCostLimit(t *testing.T) {
 	// RE2 has no catastrophic backtracking: the regex is cheap and answers.
 	i, _ := cols.Index("userE")
 	testza.AssertEqual(t, realtime.CellBool, cells[i].Kind())
+
+	// Each of those errors is the cost limit cutting the evaluation off, in
+	// the evaluators the Projector compiled for every source.
+	e := p.entry("core.v1.things")
+	st := e.cur.Load()
+	for i, id := range cols.IDs {
+		if id == "Controlled By" || id == "sort:Controlled By" || id == "pluginE" || id == "userE" || strings.HasPrefix(id, "sort:") {
+			continue
+		}
+		ev := evaluatorAt(e, st, cols, i)
+		if ev == nil || ev.prg == nil {
+			t.Errorf("%s: no CEL evaluator", id)
+			continue
+		}
+		if _, _, err := ev.prg.Eval(activation(obj().Object)); err == nil || !strings.Contains(err.Error(), "cost limit") {
+			t.Errorf("%s: %v, want the cost limit error", id, err)
+		}
+	}
 }
 
 func BenchmarkHostileColumn(b *testing.B) {
