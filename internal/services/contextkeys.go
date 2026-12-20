@@ -94,7 +94,7 @@ func (m configMemory) StoredIDs() map[cluster.ContextID]bool {
 			add(s.ConnectedClusters...)
 			add(s.LastActiveContext)
 			add(slices.Collect(maps.Keys(s.ActiveNamespaces))...)
-			for _, t := range s.OpenTabs {
+			for _, t := range slices.Concat(s.OpenTabs, s.PendingTabs) {
 				add(t.ClusterContext)
 			}
 		})
