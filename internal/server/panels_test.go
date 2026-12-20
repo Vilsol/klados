@@ -137,8 +137,10 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 	testza.AssertEqual(t, 0, opens, "the manager saw a refused request")
 
 	for name, req := range map[string]realtime.PanelRequest{
-		"object":   nodeTab("p", "k1"),
-		"any kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target.GVR = "contextMenu", "any", "apps.v1.deployments" }),
+		"object": nodeTab("p", "k1"),
+		"any kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Slot, r.TemplateID, r.Target.GVR = "contextMenu", "any", "apps.v1.deployments"
+		}),
 		"global":   with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "statusBar", "status", nil }),
 		"per kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target.Name = "listBanner", "banner", "" }),
 	} {
