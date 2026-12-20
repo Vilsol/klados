@@ -1599,3 +1599,384 @@ numbers were taken.
 - **Plugin UI templates on go-gui** (`spikes/pluginui`): "look great and
   smooth". The Svelte rendering of the same templates looks like today's app.
 - **Still untested:** IME, accessibility.
+
+## The app shell on go-gui
+
+Built 20 December 2026 on branch `worktree-agent-a905758dc8625034a`. Code,
+run commands, keys and the scripted test are in
+`spikes/nativeui/shell/README.md`. This section covers what the four
+earlier spikes left open: the ordinary application around the hard
+widgets, and whether those widgets live together in one go-gui window.
+
+### What exists
+
+A klados window on go-gui with the shape of today's app: a header with the
+cluster switcher, connection dot and namespace multi-select; the sidebar's
+resource tree from the real descriptors and discovery, collapsible and
+resizable; a tab strip; routed pages; a bottom panel on a draggable
+splitter; a status bar; a fuzzy command palette usable from the keyboard
+alone; toasts; go-gui's modal dialog over a dimming backdrop, with its
+focus trap; a typed confirmation; context menus; tooltips; a settings page
+whose go-gui controls (segmented control, slider, select, switch, radio
+group, text and numeric inputs) write config.json; shortcuts with the
+user's overrides; Tab focus traversal with a visible ring; light and dark
+themes from the app's tokens, switched live; a panel tab popped out into a
+second OS window and brought back; open and save through the XDG desktop
+portal; window size (and on X11 position) restored from session.json.
+
+Everything runs against klados in process: `ListContexts` with ids and
+display names (three kubeconfig files, two defining the same context name
+and one context that refuses connections), connect and activate,
+`ListNamespaces`, `GetDescriptors` and `ListAPIResources`,
+`SwitchNamespace`, config.json through `config.Update`, session.json
+through `SaveUIState` (plus the window geometry, which no RPC writes
+today), all in a temporary XDG tree.
+
+The four earlier widgets are hosted, not rebuilt: the list spike's table as
+a list route's page (100,000 live pods, server-side sort and filter, the
+selected namespaces sent to the View), the YAML editor in the detail page's
+YAML tab (read through `GetResourceRaw` with objedit), the terminal and the
+log view as bottom panel tabs (klados' exec and log paths into the fake
+pod), and the hello-plugin's detail tab template evaluated over the live
+Deployment and drawn by the plugin spike's go-gui renderer, its table
+answered by realtime Views. Several of each can be open in tabs; each keeps
+its state while hidden.
+
+All six milestones are reached. Verified without the owner's display:
+
+- The client core's unit tests with `-race` (a fake backend), and the same
+  core over klados' real services (`kbackend`, config.json and
+  session.json read back from disk).
+- The shell in go-gui's test window: Ctrl+K from any focus, typing in the
+  palette, Tab staying in it, Enter running the entry, a typed
+  confirmation, a live theme switch.
+- A 28-step Xvfb walk-through (`screenshots/shell-01-…` to `shell-28-…`),
+  Weston at scale 2 as a native Wayland client (`shell-scale2-wayland.png`),
+  Xvfb with `GOGUI_DEVICE_SCALE=1.5` (`shell-hidpi-1_5-xvfb.png`), bidi,
+  CJK, emoji and combining marks in labels and inputs
+  (`shell-text-samples.png`), window size restored by a second run.
+- The portal client against a fake portal on a private D-Bus (the
+  product's tests, copied).
+- What a screen reader gets, measured on a private D-Bus against a stand-in
+  registry and against the real at-spi2-registryd (below).
+- `SHELLTEST` under Xvfb (below). Only the owner can measure the GPU.
+
+### Design
+
+| Layer | Module | Lines (code / tests) | Depends on |
+|---|---|---|---|
+| Client core: router and history, contexts and connections, namespaces, tabs and session, panel, sidebar tree, toasts, confirmations, settings fields, theme tokens, commands, chords, fuzzy palette | `shell` | 1,798 / 559 | nothing (testza) |
+| The shell on go-gui: chrome, overlays, settings page, key bridge, theme | `shell/gogui` | 1,685 / 101 | `shell`, go-gui |
+| klados backend, portal client, pages hosting the widgets, pop-outs, `SHELLTEST`, the AT-SPI probe | `shell/demo` | 1,925 / 304 | klados, the other spikes |
+| Additions to the spike core: namespace-scoped tables, objects in any context, extra kubeconfigs, a kept state directory | `core/scope.go`, `engine.go` | 75 | |
+
+The core is the Go equivalent of the Svelte stores (`cluster`, `session`,
+`bottom-panel`, `notification`, `preferences`, `shortcuts`) plus the
+router, and every method runs on the UI thread. It reaches klados through
+a `Backend` interface of ten methods and the toolkit through two
+callbacks: `Post` (run on the UI thread, go-gui's `QueueCommand`) and
+`Changed` (redraw). Network calls (connect, namespaces, discovery) run on
+goroutines and come back through `Post`, so nothing in a frame waits. The
+palette, the dialogs' state, the settings validation and the shortcut
+table are core state, so they are tested without a window, and a second
+toolkit would redraw them rather than reimplement them.
+
+The go-gui layer keeps one page per tab (`Pages` makes them; the shell
+closes a page when its tab closes or navigates elsewhere), which is what
+lets a 100k list, an editor and a terminal sit in background tabs with
+their state.
+
+### Composition: the four widgets in one window
+
+They compose. Module versions agreed (all pin go-gui v0.101.0; one
+`go mod tidy`), the widgets were already values with a `View(w)` method
+and no window state of their own, and nothing conflicted between their
+canvases, popups or input handling. What it took:
+
+- **go-gui scopes IDs by their ancestors.** A widget's ID is joined to the
+  IDs of every ID-bearing container above it (`gui/id_resolve.go`), so the
+  editor's and terminal's `w.IsFocus(id)` and the list's `ScrollToIndex`
+  addressed nothing once they sat inside the shell's containers; the
+  palette's `SetFocus` failed the same way. The spikes had only ever run
+  at the top of a window. Fix, no code change in the widgets: give every
+  ID that code addresses a `:` (go-gui treats such an ID as absolute):
+  `list:3`, `detail:4-yaml`, `term:2`. A real app needs that as a rule.
+- **The list spike was a main package** welded to `gui.State[App]`; its
+  table is now a page value (230 lines, the same code). The editor,
+  terminal, log view and plugin renderer needed nothing.
+- **Global shortcuts.** The focused widget sees a key before anything
+  else, so Ctrl+K inside the editor or terminal never reached the window.
+  The shell registers its app-wide chords as go-gui global commands, which
+  run before focus dispatch (`gui/command.go`, `gui/window_event.go`), and
+  keeps unmodified shortcuts (`?`, `/`) away from text widgets.
+- **Theme.** The editor takes a colour set (a light one was added in the
+  demo); the terminal and log view keep the terminal spike's dark palette
+  in the light theme.
+- Smoothness while switching: the `tabs` and `routes` scenarios below
+  switch tab or route on every presented frame with all of them alive;
+  the frame build stays under 3.4 ms at p95.
+
+### Against today's app
+
+Today = the Svelte app; "not possible" = not possible on go-gui v0.101.0
+without changing go-gui.
+
+| Shell feature | Today | Native | Status |
+|---|---|---|---|
+| Routes `/`, `/c/<id>`, `/c/<id>/<gvr>`, `/c/<id>/<gvr>/<ns>/<name>`, settings | svelte-spa-router | Parsed and built by the core; events and port-forward pages not built | done |
+| Cluster switcher, connection dot | Header button to `/clusters` | Select over every context by display name, dot per state | done |
+| Namespace selector, multi-select, "All Namespaces" | Combobox | go-gui Select (multiple), session.json keeps one as today | done |
+| Plugin header widgets, drain pill | Yes | Not wired (the plugin spike renders the header slot) | missing |
+| Read-only toggle in the header | Toggle | Badge; the toggle is in settings | partial |
+| Sidebar from groups, discovery, Custom Resources, Helm | Yes | Yes; Custom Resources as a flat list by API group, not a tree | done |
+| Sidebar plugin categories, port-forward list | Yes | No | missing |
+| Sidebar resize 180–480, collapse, Ctrl+B | Yes | go-gui Splitter; collapse | done |
+| Tabs | Store exists, nothing opens one | Working tabs, history per tab, context menu, middle click | done (new) |
+| Tab drag to reorder | TabBar drag | Reorder by menu only | partial |
+| Bottom panel tabs, resize, collapse | Yes | Yes (Splitter, 0.8 of the window max) | done |
+| Pop-out panel windows | Wails window | Second OS window in-process, shared state, closed from either side | done |
+| Command palette | Substring, 20 results | Fuzzy with highlights, categories, keyboard only; no plugin commands | done |
+| Shortcuts with user overrides | Yes | Yes, conflicts detected; no capture UI | partial |
+| Help overlay | Yes | Yes | done |
+| Toasts: levels, details, 5 s, hover | Yes | Yes; no Copy action | done |
+| Typed delete confirmation | Yes | Yes | done |
+| Modal with dimmed backdrop and focus trap | Yes | go-gui Dialog plus the shell's scrim | done |
+| Context menus | Browser and custom | Rows, tabs, sidebar | done |
+| Context menu from the keyboard (menu key) | Browser | go-gui cannot open a context menu from code | not possible |
+| Tooltips | Yes | Yes (each needs its own ID) | done |
+| Settings: General and Appearance controls | Yes | A subset, every control kind; accent as a list of swatches, no colour picker | partial |
+| Settings: per-cluster, keybindings, filters, columns, plugins | Yes | No | missing |
+| Light, dark, system theme, live; accent, font size | Yes | Yes; "system" is not read from the desktop yet (go-gui has `FollowSystemAppearance`) | partial |
+| Focus traversal, visible focus | Browser | Tab order of the tree; ring on every focus, not only keyboard focus | done |
+| File open and save via the portal | Portal, then GTK | Portal on a goroutine, go-gui dialog as fallback | done |
+| Clipboard | Yes | Yes (PRIMARY exists too, unused) | done |
+| Window size and position restore | Not written today | Size; position on X11 only | done |
+| HiDPI, fractional scale | WebKit | Scale 2 (Wayland) and 1.5 (X11) verified; per-monitor not verified | done |
+| List page in a tab | ViewListPage | The list spike's table | done |
+| Detail page | Many panels | Overview, YAML (read-only here), plugin tab | partial |
+| Screen readers | Browser accessibility | Nothing reaches a screen reader (below) | not possible |
+| IME | Browser | Wired by go-gui, never exercised | partial |
+
+Summary: 21 done, 7 partial, 3 missing, 2 not possible on go-gui today.
+
+### go-gui gaps and workarounds
+
+| Gap | Where (go-gui v0.101.0) | Effect here | Workaround | Fork patch? |
+|---|---|---|---|---|
+| AT-SPI `Socket.Embed` sends its plug as `av`; the registry wants `(so)`, answers "Invalid arguments", the bridge closes | `gui/backend/atspi/atspi_linux.go` (`Init`) | No screen reader sees any go-gui window on Linux | `shell/patches/0001` (7 lines) | yes |
+| AT-SPI exports Name, ChildCount, Parent, Description as methods; no `org.freedesktop.DBus.Properties`, no `GetChildren`, `GetInterfaces`, `GetAttributes`, `Application`, `Cache`, `Text`, `EditableText`, `Selection` | `gui/backend/atspi/atspi_linux.go` | Even embedded, libatspi clients read no names or children | none | yes, large |
+| AT-SPI children are a contiguous range of a depth-first array | `atspi_linux.go` (`GetChildAtIndex`), `gui/a11y_tree.go` | Grandchildren appear as children (the probe's tree repeats nodes) | none | yes |
+| A drawing canvas is an image or a button with a label; no text, caret or selection | `gui/view_draw_canvas.go` | The editor, terminal and log view are opaque | none | yes, large |
+| No landmark, alert or status roles | `gui/shape.go` (`AccessRole*`) | Header, sidebar, toasts are plain groups | Groups with labels; toasts live regions | small |
+| IDs are scoped by ID-bearing ancestors | `gui/id_resolve.go` | Widgets addressed by leaf IDs break when nested | Absolute IDs (with `:`) | no (convention) |
+| A float with Fill sizing fits its content | `gui/layout_pipeline.go` (floats laid out as roots) | Full-window scrims and overlays collapse | Fixed window size from `WindowSize` | no |
+| The dialog draws no backdrop | `gui/view_dialog.go` | | The shell's scrim beneath the dialog layer | no |
+| A context menu wraps its content, takes every click, opens only on a right click | `gui/view_context_menu.go` | One wrapper per visible row; no menu key | Per-row wrappers | small (open at a point) |
+| No click count on events | `gui/event.go` | | Double click timed by hand | small |
+| File dialogs run zenity or kdialog synchronously on the frame thread; no portal | `gui/backend/filedialog/dialog_linux.go`, `gui/native_dialog.go` | The window stalls while a dialog is open | Own portal client on a goroutine; go-gui's dialog as fallback | worth upstreaming |
+| Focus ring on every focus, not only keyboard focus | `gui/focus_ring.go` | Clicked buttons keep a ring | Accepted | small |
+| No presented-frame hook | `gui/window_update.go` | Frame meters | `gogui/patches/0002` | yes (carried) |
+| Wayland ignores the first configure's size | `gui/backend/gl/wayland_linux.go` | Tiling compositors | `gogui/patches/0001` | yes (carried) |
+| No fontconfig, no text font shipped | go-glyph `discover_linux.go`, `gui/fonts.go` | No text without font dirs; fallback by scan | Ship fonts (DejaVu, Noto) on `XDG_DATA_DIRS` or `RegisterAppFont` | no (packaging) |
+| Compose: a built-in Latin table, no `~/.XCompose`; IME without surrounding text | `gui/backend/gl/compose_x11.go`, `wayland_ime_linux.go` | See text input | none | maybe |
+| Window position is a no-op on Wayland | `gui/window_placement.go` | Position not restored there | Protocol limit, not go-gui's | no |
+
+Corrections to the earlier sections: go-gui does have the Linux PRIMARY
+selection (`SetPrimary`/`GetPrimary`, `gui/window_clipboard.go`, over
+`zwp_primary_selection` and X11 PRIMARY); the editor and terminal spikes
+did not find it. go-gui also has `Splitter`, `ContextMenu`, `WithTooltip`,
+`Dialog`, `Select`, `Switch`, `SegmentedControl`, `RadioButtonGroup`,
+`Slider` and `NumericInput`, all used here as they are.
+
+**Patches a pinned fork would carry:** the two the list spike has (Wayland
+initial size, present hook), the Embed signature, and then the AT-SPI work
+(properties, `GetChildren`, `GetInterfaces`, `Application`, the tree
+order, `Text` for canvases, events), which is a rewrite of a 530-line
+file rather than a patch. Smaller, optional: open a context menu at a
+point, click counts, a keyboard-only focus ring, a portal file chooser.
+
+### System integration
+
+- **Several windows.** `gui.NewApp`, `backend.RunApp` and
+  `App.OpenWindow` run every window on one locked OS thread
+  (`gui/backend/gl/runapp_x11.go`), so both windows read and change the
+  same client state with no locking; the pop-out draws the panel tab's
+  existing page (the log view keeps following), the main window shows
+  "shown in its own window", and either side closes it. Closing the main
+  window ends the process (`ExitOnMainClose`); a pop-out's own close
+  button goes through `OnCloseRequest`, which Xvfb without a window manager
+  could not press.
+- **Clipboard**: copy name, GVR and route path work; PRIMARY is available
+  (above) and not used yet.
+- **File dialogs**: through the portal (the product's client, its tests on
+  a private bus); with no portal (the virtual display) go-gui's dialog
+  takes over.
+- **HiDPI**: under Weston at scale 2 the window is 3200x2000 pixels with
+  the layout at 1600x1000 and crisp text; under X11 with
+  `GOGUI_DEVICE_SCALE=1.5` everything scales. On Wayland go-gui uses
+  `wp_fractional_scale_v1` with a viewport, else `preferred_buffer_scale`,
+  else the output scale through surface enter and leave
+  (`gui/backend/gl/wayland_linux.go`), per surface, so a move to a monitor
+  of another scale should rescale. On X11, `Xft.dpi` wins for every
+  monitor; without it RandR's per-monitor DPI is re-read after a move
+  (`gui/backend/gl/dpi_x11.go`), and under XWayland without `Xft.dpi` the
+  scale is 1.0. A second monitor was not tested.
+- **Window geometry**: size restored from session.json by a second run
+  (1300x820 back as 1300x820); position on X11 only. A tiling compositor
+  decides the size anyway.
+
+### Accessibility
+
+Measured, not just read. `shell/demo/cmd/a11yprobe` runs a private D-Bus
+daemon (no service activation, never the session bus), stands in for the
+accessibility bus launcher, and either stands in for the AT-SPI registry
+or runs the real `at-spi2-registryd` (at-spi2-core 2.62.1) on that bus;
+then it reads the shell the way libatspi, and so Orca, reads an
+application (`screenshots/shell-a11y-*.txt`):
+
+- **Unpatched go-gui, real registry: nothing.** go-gui connects to the
+  accessibility bus on every window's first frame (there is no opt-out),
+  calls `Socket.Embed` with `av`, gets "Invalid arguments", and closes the
+  connection. The registry lists no application.
+- **With the 7-line Embed patch:** the registry lists the application,
+  and the first thing a client asks, the `Name` property, fails:
+  "Object does not implement the interface org.freedesktop.DBus.Properties".
+  `GetChildren`, `GetInterfaces` and `GetAttributes` are unknown methods;
+  there is no `Application` interface and no cache. A screen reader would
+  announce an unnamed application with nothing in it.
+- **Through go-gui's own methods** the tree exists and is mostly well
+  labelled: 500 nodes walked on the pod list page, 16 without a name, 404 of them labels;
+  roles toolbar, combo box, link, push button, page tab, list, entry,
+  scroll bar; names "Header", "Cluster", "Namespaces", "Close tab …". But
+  nodes repeat under the wrong parent (children are taken as a
+  contiguous range of a depth-first array), the table's cells are loose
+  labels with no grid or row structure, and the editor and terminal are a
+  named area with no text.
+
+macOS (`gui/backend/metal/a11y_darwin.go`: label, value, role, frame,
+press) and Windows (`gui/backend/gl/uia_windows.go`: invoke, value, range,
+selection, expand, toggle; no `TextPattern`) were read, not run; neither
+exposes text in a canvas either.
+
+What acceptable would take: on go-gui's side, a correct AT-SPI bridge
+(properties, children, interfaces, application, the cache interface,
+events, the tree order) and a `Text`/`EditableText` interface that a
+custom widget can feed (content, caret, selection, character extents);
+on klados' side, the table as a grid with rows and cells and the editor,
+terminal and log view providing their text through it. That is weeks of
+work in go-gui's backend (a fork, unless upstream takes it) plus a few
+days per widget, and only Orca on the owner's machine can tell whether
+it reads well.
+
+### Text input
+
+- **IME**: on Wayland go-gui speaks `zwp_text_input_v3` (preedit, commit,
+  cursor rectangle; no surrounding text); on X11 its own IBus client over
+  D-Bus (also fcitx5's IBus frontend), no XIM; on Windows IMM. Preedit is
+  drawn inline at the caret in `Input`. Wired, never exercised here: the
+  virtual displays have no input method.
+- **Compose and dead keys**: a built-in table of the common Latin
+  sequences on both X11 and Wayland (`gui/backend/gl/compose_x11.go`);
+  `~/.XCompose` and xkbcommon's compose tables are not read, so custom
+  compose sequences do nothing unless an IME daemon handles them.
+- **Bidi, CJK, emoji**: labels and inputs reorder and shape Hebrew and
+  Arabic correctly (numbers placed as the bidi algorithm says), CJK and
+  colour emoji render from Noto, combining marks attach
+  (`shell-text-samples.png`). Caret movement and selection inside RTL
+  text were not tested. The editor spike lays out lines itself and has no
+  bidi (its section above).
+- **Fonts**: no fontconfig. go-glyph scans `$XDG_DATA_HOME/fonts`,
+  `~/.fonts`, `$XDG_DATA_DIRS/*/fonts`, `/usr/local/share/fonts`,
+  `/usr/share/fonts`; picks the CJK fallback by `LC_ALL`/`LC_CTYPE`/`LANG`;
+  the module ships only an icon font. A packaged klados should ship its
+  text fonts (DejaVu or Inter, a Noto CJK and an emoji font) and register
+  them with `RegisterAppFont`, so it does not depend on the machine.
+
+**What only the owner can try**, on Hyprland with fcitx5 running:
+
+1. `mise run spike:shell`, open the palette (Ctrl+K), switch fcitx5 to
+   Pinyin or Mozc, type `zhongwen` and pick a candidate: the preedit should
+   underline at the caret, the candidate window should sit at the caret,
+   the commit should land in the field. Repeat in the list filter (`/`), a
+   settings text field, and the terminal (Shell in a pod's page).
+2. With a dead-key layout (`us(intl)`): `'` then `e` gives `é`. Then a
+   Compose sequence from your own `~/.XCompose`: expected not to work.
+3. Palette entry "Demo: Text Samples": put the caret in the Hebrew and
+   Arabic inputs and move with the arrows and Shift+arrows.
+4. Accessibility: build as is (the Embed patch is applied), start Orca
+   (`orca`), run `mise run spike:shell`, Tab through the header and
+   sidebar, and run `accerciser` to see the tree. Expected from the probe:
+   Orca finds the application but reads nothing; that is the gap to fix,
+   not a setup problem.
+
+### Measurements
+
+`SHELLTEST` under Xvfb on this machine, 1600x1000, Mesa llvmpipe, half
+the cores, the machine shared with other work: **submit and the intervals
+measure the CPU rasterizer and mean nothing for the owner's GPU**; the
+build (view, layout and render list on the CPU) carries over, as it did
+for the other spikes (the list built 2.4 ms here and 2.5 ms on the owner's
+4K screen). Two runs, the quieter first; build avg / p95 / max in ms:
+
+| Scenario (one change per presented frame) | Frames | Build, run 1 | Build, run 2 | Allocated per frame |
+|---|---|---|---|---|
+| Idle, redrawing (100k list shown, panel open) | 300 | 1.58 / 2.01 / 3.58 | 2.09 / 3.38 / 5.17 | 2.2–3.0 MB |
+| Switch between 4 tabs (list, YAML, plugin, settings) | 400 | 1.18 / 1.81 / 4.40 | 1.66 / 3.00 / 6.37 | 2.1–3.1 MB |
+| Switch routes (pods, deployments, overview, settings, home) | 250 | 0.81 / 1.16 / 2.97 | 1.23 / 2.51 / 5.93 | 1.7–2.3 MB |
+| Open and close the palette with a query | 300 | 1.47 / 2.06 / 2.41 | 2.13 / 3.32 / 6.96 | 2.4–3.1 MB |
+| Open and close the typed confirmation | 300 | 1.07 / 1.57 / 2.27 | 1.48 / 2.12 / 4.56 | 2.6–3.0 MB |
+| Move both splitters | 400 | 2.03 / 2.72 / 3.78 | 2.57 / 3.56 / 5.75 | 2.3–2.7 MB |
+| Resize the window | 240 | 1.91 / 2.91 / 3.62 | 2.10 / 3.21 / 4.48 | 2.6–3.1 MB |
+| All heavy widgets: list scrolling, terminal flooded, logs following in a pop-out, editor and plugin tab alive | 600 | 1.93 / 2.76 / 4.44 | 1.92 / 2.69 / 5.49 | 2.4–2.6 MB |
+
+Under llvmpipe the interval held 16–17 ms in the quiet run except for
+resizing (the X server reconfiguring), and the first open of go-gui's
+dialog cost one 72–133 ms submit (its shadow on the CPU rasterizer; watch
+it on the GPU).
+
+| Start and memory | Shell (Xvfb) | Without any UI (`--baseline`) |
+|---|---|---|
+| Process start to first presented frame | 344 ms (921 ms loaded) | |
+| Opening the pod list to 100,000 live rows | 13.4 s (27.9 s loaded) | 6.3 s |
+| Resident memory, idle | 301 MB at the home page | 85 MB (engine and fake cluster, no View) |
+| Resident memory, 100,000-pod list open | 1,816 MB | 1,531 MB |
+| Binary | 124 MB, 89 MB stripped | |
+
+Most of the memory is the fake cluster: its API server and its 100,000
+objects live in the same process, with the realtime Store; the UI's share
+is about 285 MB with the 100k list (go-gui, llvmpipe's buffers, fonts,
+five tabs and two panel tabs) and about 215 MB idle. The list's time to
+live rows doubles with the UI drawing on the same six cores under
+llvmpipe; on the GPU the UI's share of the CPU is the build column. The
+stripped binary is 3 MB more than the list spike's (86 MB) for the whole
+shell, editor, terminal, log view and plugin renderer.
+
+The webview app: no figures exist in the repository for its memory, start
+or frame times, and they are not comparable headless (WebKitGTK's
+footprint depends on its GPU process and the compositor). The Svelte
+bundle is 6.3 MB (section "klados serve and the browser"). For the owner:
+`SHELLTEST=1 mise run spike:shell` at 4K prints the same lines on the GPU;
+compare `ps -o rss` of the running `klados` with the shell demo showing
+the same 100k list.
+
+### Verdict
+
+**Nothing in the ordinary application is beyond go-gui, except
+accessibility.** The shell needed no go-gui patch to work: its widgets
+(splitter, select, switch, slider, dialogs, context menus, tooltips,
+tabs of our own) were there, the four hard widgets composed in one window
+after one convention (absolute IDs), state stayed per tab, two windows
+shared state on one thread, and the frame build stayed at 1–3 ms whatever
+the shell did around a live 100k list. The gaps that cost time were small
+and local (scoped IDs, floats that do not fill, no backdrop, no click
+count, menus only by right click, file dialogs that block the frame), each
+worked around in a few lines.
+
+Accessibility is the one thing go-gui cannot do today, on Linux at all:
+its AT-SPI bridge is refused by the real registry, and once let in it
+speaks a dialect no screen reader understands. Fixing it is a rewrite of
+its Linux bridge plus a text interface for canvases, which a pinned fork
+would carry unless upstream takes it. IME is the other open risk, and only
+the owner's fcitx5 run will settle it. If accessibility is a requirement,
+the native path costs that fork work on top of the estimates in the
+earlier sections; if it is not, go-gui can carry the whole klados UI.
