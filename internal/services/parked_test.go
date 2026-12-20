@@ -402,3 +402,19 @@ func TestPreviewParked(t *testing.T) {
 	testza.AssertEqual(t, `no settings are kept for "nope"`, err.Error())
 	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "a preview changes nothing")
 }
+
+// The issues report says why a held name waits: a doubtful file still
+// listed may yet load; one no longer listed never will, so the user
+// applies or discards.
+func TestIssues_DoubtListedOrNot(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	reason := func() string {
+		parked := p.svc.ListKubeconfigIssues().Parked
+		testza.AssertLen(t, parked, 1)
+		return parked[0].Reason
+	}
+	testza.AssertEqual(t, `A kubeconfig file listed before the first one defining "prod" did not load (`+p.a+`). It may define "prod" too, so it is not known which context these settings belong to until it loads. Apply them to a context, or discard them.`, reason())
+	_, err := p.svc.RemoveKubeconfigPath(p.a)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `A kubeconfig file that may have defined "prod" is no longer listed and never loaded (`+p.a+`), so it will not tell whose these settings are. Apply them to a context, or discard them.`, reason())
+}

@@ -323,6 +323,13 @@ func (m *Manager) SourceLoaded(canonical, name string) (loaded, defines bool) {
 	return loaded, loaded && defines
 }
 
+// SourceListed reports whether the file canonical names is listed.
+func (m *Manager) SourceListed(canonical string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.ContainsFunc(m.order, func(s listedSource) bool { return s.canonical == canonical })
+}
+
 // SourceOf is the canonical path of the file context id comes from: a
 // loaded context's, else the id memory's.
 func (m *Manager) SourceOf(id ContextID) (string, bool) {

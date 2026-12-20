@@ -408,7 +408,22 @@ func (a *AppService) parked() []ParkedContext {
 		case p.Held && len(p.Contested) > 0:
 			p.Reason = fmt.Sprintf("%s, listed before the context these settings were kept for, define %q too, so it is not known which context they belong to.", strings.Join(p.Contested, ", "), name)
 		case p.Held && len(p.Doubt) > 0:
-			p.Reason = fmt.Sprintf("A kubeconfig file listed before the first one defining %q did not load (%s). It may define %q too, so it is not known which context these settings belong to.", name, strings.Join(p.Doubt, ", "), name)
+			var listed, gone []string
+			for _, path := range p.Doubt {
+				if mgr.SourceListed(path) {
+					listed = append(listed, path)
+				} else {
+					gone = append(gone, path)
+				}
+			}
+			var parts []string
+			if len(listed) > 0 {
+				parts = append(parts, fmt.Sprintf("A kubeconfig file listed before the first one defining %q did not load (%s). It may define %q too, so it is not known which context these settings belong to until it loads.", name, strings.Join(listed, ", "), name))
+			}
+			if len(gone) > 0 {
+				parts = append(parts, fmt.Sprintf("A kubeconfig file that may have defined %q is no longer listed and never loaded (%s), so it will not tell whose these settings are.", name, strings.Join(gone, ", ")))
+			}
+			p.Reason = strings.Join(append(parts, "Apply them to a context, or discard them."), " ")
 		case p.Held && p.Target == nil:
 			p.Reason = fmt.Sprintf("The file of the context these settings were kept for was removed while other files might define %q, so it is not known which context they belong to.", name)
 		case p.Held && !p.TargetLoaded:

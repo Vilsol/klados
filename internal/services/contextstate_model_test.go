@@ -79,8 +79,9 @@ var (
 // its guard (parked twice, read-only now resolves under the global
 // setting). Contexts are picked by slot and name since 1708, so a seed
 // means the same sequence in every run; earlier ones ran other sequences
-// then.
-var modelRegressionSeeds = []uint64{465, 2623, 5071, 7504, 1708}
+// then. 714 catches a merge into the name's current first context instead
+// of the recorded one, which the default run missed (review).
+var modelRegressionSeeds = []uint64{465, 2623, 5071, 7504, 1708, 714}
 
 // modelSeen counts what the sequences reached, so that a long run that
 // never holds, ends a hold, applies or discards fails instead of passing
