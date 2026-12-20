@@ -356,32 +356,35 @@ func TestDrainService_ReadOnlyStopsADrainThatOnlyWaits(t *testing.T) {
 	}
 }
 
-// The stop report reads each pod as it is: gone (kubectl saw it go, it is
-// not found, or another pod has its name), terminating (its eviction was
-// accepted, or it is marked for deletion), else not evicted.
-func TestDrainGuard_ReportReadsEachPod(t *testing.T) {
+// The stop report reads the node's pods once: gone (kubectl saw it go, it
+// is no longer on the node, or another pod has its name), terminating (its
+// eviction was accepted, or it is marked for deletion), else not evicted;
+// when the list fails, unknown, except what the drain itself saw.
+func TestDrainGuard_ReportReadsTheNodesPodsOnce(t *testing.T) {
 	pod := func(name string) corev1.Pod {
 		return corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", UID: types.UID("uid-" + name)}}
 	}
 	g := &drainGuard{done: []string{"ns/seen"}, accepted: map[string]bool{"ns/accepted": true}}
-	lookup := func(_, name string) (*corev1.Pod, error) {
-		p := pod(name)
-		switch name {
-		case "notfound":
-			return nil, apierrors.NewNotFound(corev1.Resource("pods"), name)
-		case "replaced":
-			p.UID = "uid-new"
-		case "marked":
-			p.DeletionTimestamp = new(metav1.Now())
-		case "unreadable":
-			return nil, fmt.Errorf("connection refused")
-		}
-		return &p, nil
+	lists := 0
+	listNode := func() ([]corev1.Pod, error) {
+		lists++
+		replaced, marked := pod("replaced"), pod("marked")
+		replaced.UID = "uid-new"
+		marked.DeletionTimestamp = new(metav1.Now())
+		return []corev1.Pod{pod("seen"), replaced, pod("accepted"), marked, pod("untouched")}, nil
 	}
-	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("untouched"), pod("unreadable")}
-	got := g.report(errors.New("read-only"), pods, lookup)
+	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("untouched")}
+	got := g.report(errors.New("read-only"), pods, listNode)
+	testza.AssertEqual(t, 1, lists, "one read for every pod")
 	testza.AssertContains(t, got, "Evicted and gone: ns/notfound, ns/replaced, ns/seen.")
 	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted, ns/marked.")
-	testza.AssertContains(t, got, "Not evicted: ns/unreadable, ns/untouched.")
-	testza.AssertEqual(t, "Drain stopped before cordoning the node: read-only. Nothing was evicted.", g.report(errors.New("read-only"), nil, lookup))
+	testza.AssertContains(t, got, "Not evicted: ns/untouched.")
+	testza.AssertFalse(t, strings.Contains(got, "Unknown"))
+
+	got = g.report(errors.New("read-only"), pods, func() ([]corev1.Pod, error) { return nil, fmt.Errorf("connection refused") })
+	testza.AssertContains(t, got, "Evicted and gone: ns/seen.")
+	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted.")
+	testza.AssertContains(t, got, "Not evicted: none.")
+	testza.AssertContains(t, got, "Unknown, the node's pods could not be read (connection refused): ns/marked, ns/notfound, ns/replaced, ns/untouched.")
+	testza.AssertEqual(t, "Drain stopped before cordoning the node: read-only. Nothing was evicted.", g.report(errors.New("read-only"), nil, listNode))
 }

@@ -13,7 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	policyv1beta1 "k8s.io/api/policy/v1beta1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/client-go/kubernetes"
@@ -146,10 +145,16 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			return s.appService.readOnlyError(contextName, "draining")
 		}, cancel: cancel, accepted: map[string]bool{}}
 		go guard.poll(ctx)
-		lookup := func(ns, name string) (*corev1.Pod, error) {
+		// One list of the node's pods, bounded as a whole: the report must
+		// come quickly when the API server is slow or gone.
+		listNode := func() ([]corev1.Pod, error) {
 			rctx, done := context.WithTimeout(s.ctx, 5*time.Second)
 			defer done()
-			return conn.Clientset.CoreV1().Pods(ns).Get(rctx, name, metav1.GetOptions{})
+			list, err := conn.Clientset.CoreV1().Pods("").List(rctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + nodeName})
+			if err != nil {
+				return nil, err
+			}
+			return list.Items, nil
 		}
 
 		helper := &drain.Helper{
@@ -176,7 +181,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 			if reason == nil {
 				return false
 			}
-			emit(map[string]string{"type": "error", "message": guard.report(reason, pods, lookup)})
+			emit(map[string]string{"type": "error", "message": guard.report(reason, pods, listNode)})
 			emit(map[string]string{"type": "complete"})
 			return true
 		}
@@ -290,29 +295,40 @@ func (g *drainGuard) accept(ns, name string) {
 }
 
 // report says why the drain stopped and what became of each pod (review
-// N5): evicted and gone (kubectl saw it go, or it is not there, or another
-// pod has its name now), eviction accepted and still terminating (accepted,
-// or marked for deletion), or not evicted (never sent before the stop, or
-// refused). lookup reads a pod as it is now.
-func (g *drainGuard) report(reason error, pods []corev1.Pod, lookup func(ns, name string) (*corev1.Pod, error)) string {
+// N5): evicted and gone (kubectl saw it go, or it is no longer on the node,
+// or another pod has its name now), eviction accepted and still terminating
+// (accepted, or marked for deletion), not evicted (never sent before the
+// stop, or refused), or unknown when the node's pods could not be read.
+// listNode reads the node's pods as they are now, once.
+func (g *drainGuard) report(reason error, pods []corev1.Pod, listNode func() ([]corev1.Pod, error)) string {
 	if pods == nil {
 		return fmt.Sprintf("Drain stopped before cordoning the node: %s. Nothing was evicted.", reason)
 	}
 	g.mu.Lock()
 	done, accepted := slices.Clone(g.done), maps.Clone(g.accepted)
 	g.mu.Unlock()
-	var gone, terminating, rest []string
+	var now map[string]corev1.Pod
+	current, listErr := listNode()
+	if listErr == nil {
+		now = map[string]corev1.Pod{}
+		for _, p := range current {
+			now[p.Namespace+"/"+p.Name] = p
+		}
+	}
+	var gone, terminating, rest, unknown []string
 	for _, p := range pods {
 		name := p.Namespace + "/" + p.Name
-		if slices.Contains(done, name) {
-			gone = append(gone, name)
-			continue
-		}
-		now, err := lookup(p.Namespace, p.Name)
+		cur, there := now[name]
 		switch {
-		case apierrors.IsNotFound(err), err == nil && now.UID != p.UID:
+		case slices.Contains(done, name):
 			gone = append(gone, name)
-		case accepted[name], err == nil && now.DeletionTimestamp != nil:
+		case accepted[name]:
+			terminating = append(terminating, name)
+		case listErr != nil:
+			unknown = append(unknown, name)
+		case !there, cur.UID != p.UID:
+			gone = append(gone, name)
+		case cur.DeletionTimestamp != nil:
 			terminating = append(terminating, name)
 		default:
 			rest = append(rest, name)
@@ -325,8 +341,12 @@ func (g *drainGuard) report(reason error, pods []corev1.Pod, lookup func(ns, nam
 		slices.Sort(names)
 		return strings.Join(names, ", ")
 	}
-	return fmt.Sprintf("Drain stopped: %s. The node stays cordoned. Evictions are sent to every pod at once; the stop prevented those not sent yet and every retry of a refused one. Evicted and gone: %s. Eviction accepted, still terminating: %s. Not evicted: %s.",
+	out := fmt.Sprintf("Drain stopped: %s. The node stays cordoned. Evictions are sent to every pod at once; the stop prevented those not sent yet and every retry of a refused one. Evicted and gone: %s. Eviction accepted, still terminating: %s. Not evicted: %s.",
 		reason, list(gone), list(terminating), list(rest))
+	if len(unknown) > 0 {
+		out += fmt.Sprintf(" Unknown, the node's pods could not be read (%s): %s.", listErr, list(unknown))
+	}
+	return out
 }
 
 // evictionRecorder is the drain's client: it tells accepted which pod
