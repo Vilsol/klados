@@ -537,7 +537,7 @@ func (s *Shell) panel(w *gui.Window) gui.View {
 		idx, id := i, t.ID
 		title := t.Title()
 		if t.PoppedOut {
-			title += " ⧉"
+			title += " (own window)"
 		}
 		tabs = append(tabs, gui.Row(gui.ContainerCfg{
 			ID:        fmt.Sprintf("ptab-%d", id),

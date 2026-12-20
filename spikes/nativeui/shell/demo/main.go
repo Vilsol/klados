@@ -108,6 +108,7 @@ func main() {
 	app.Hooks.SaveFile = func() { d.saveFile() }
 	app.Hooks.FocusSearch = func() { d.focusSearch() }
 
+	d.demoCommands()
 	cfg := sh.WindowCfg("klados native shell on go-gui")
 	init := cfg.OnInit
 	cfg.OnInit = func(w *gui.Window) {
