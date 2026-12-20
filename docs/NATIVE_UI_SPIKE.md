@@ -1980,3 +1980,9 @@ would carry unless upstream takes it. IME is the other open risk, and only
 the owner's fcitx5 run will settle it. If accessibility is a requirement,
 the native path costs that fork work on top of the estimates in the
 earlier sections; if it is not, go-gui can carry the whole klados UI.
+
+### Owner's run of the shell demo (2026-12-20, 4K Wayland, NVIDIA)
+
+The owner ran `mise run spike:shell` by hand: "the spike shell works great".
+No `SHELLTEST` numbers were taken, and IME, compose keys and a screen reader
+were not reported on, so those stay open.

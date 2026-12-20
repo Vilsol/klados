@@ -1,8 +1,10 @@
 # Plan: porting klados to a native go-gui frontend
 
-Status: **a proposal for the owner, 2026-12-20.** No decision to migrate has
-been made. This plan is what that decision would rest on. Nothing here is
-built. Read at `main` 1bd258e.
+Status: **decisions answered by the owner on 2026-12-20** (section 10). The
+walking skeleton is **not started yet** (decision 1), and when it starts it
+must not wait on the plugin UI plan. No decision to migrate has been made;
+that is the go or no-go after the skeleton. Nothing here is built. Written at
+`main` 1bd258e.
 
 The question it answers: *what is left until we can start porting actual
 klados to the native UI?*
@@ -1044,6 +1046,28 @@ Ranked by how likely they are times how much they would cost.
 ---
 
 ## 10. Decisions for the owner
+
+**Owner's answers, 2026-12-20.**
+
+1. **Not yet, but do not block it on plugin UI.** The skeleton does not start
+   now. When it does, stage 1 and the stages that do not need templates
+   (1 to 3 and 5) must not wait for the plugin UI plan.
+2. As recommended, (a): the Svelte app serves `klados serve`, frozen at the
+   cut-over except fixes and templates; dropping serve or a WebAssembly build
+   is decided later.
+3. In process, (a).
+4. Yes, (a): all 27 simple object panels become built-in templates, the web
+   app included.
+5. A fork, (a). It needs one push by the owner; until then the two patches
+   stay in-tree under `spikes/nativeui/gogui/patches` and
+   `spikes/nativeui/shell/patches`.
+6. As recommended, (a): the bar of 6.4 before anyone else gets a native
+   build.
+7. As recommended, (a): Linux, macOS on Apple silicon, Windows.
+
+The owner also ran the shell demo (`mise run spike:shell`) on the real
+machine and reported that it "works great". IME and compose keys were not
+reported on.
 
 1. **Start the walking skeleton now?**
    - (a) Yes, now, beside the plugin UI wave 1; go or no-go for the full
