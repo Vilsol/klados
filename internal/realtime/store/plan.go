@@ -562,22 +562,10 @@ func (t *tx) current(s *step, rec *realtime.Record) *realtime.Record {
 	if rec.Columns == cols {
 		return rec
 	}
-	if cells, ok := remap(rec, cols); ok {
-		cp := withCells(rec, cols, cells)
-		cp.Version = rec.Version
-		s.entries[rec.UID] = cp
-		t.account(rec, cp)
-		return cp
-	}
-	if rec.Object == nil {
-		st.requestRelist()
+	cp := st.recompute(rec, cols, s.partial, st.intern, st.cplans)
+	if cp == nil {
 		return rec
 	}
-	obj, err := decode(rec.Object)
-	if err != nil {
-		return rec
-	}
-	cp := withCells(rec, cols, st.intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, s.partial)))
 	cp.Version = rec.Version
 	s.entries[rec.UID] = cp
 	t.account(rec, cp)

@@ -1,16 +1,21 @@
 <script lang="ts" module>
-  function badgeClass(value: string): string {
+  import type {Tone} from "$lib/plugins/ui/model";
+
+  // The list's badge heuristic, unchanged: a running state draws in the
+  // accent, which is the info tone's colour. toneOf (PLUGIN_UI.md 5.3) is
+  // what replaces it.
+  function badgeTone(value: string): Tone | undefined {
     const v = value.toLowerCase();
     if (["running", "active", "bound", "available", "true"].includes(v)) {
-      return "bg-accent/20 text-accent border-accent/30";
+      return "info";
     }
     if (["error", "crashloopbackoff", "failed", "oomkilled"].includes(v)) {
-      return "bg-destructive/20 text-destructive border-destructive/30";
+      return "error";
     }
     if (["pending", "terminating"].includes(v)) {
-      return "bg-muted/20 text-muted border-muted/30";
+      return "neutral";
     }
-    return "bg-muted/10 text-fg border-border";
+    return undefined;
   }
 
   const HEALTH_DOT = {healthy: "bg-emerald-500", unhealthy: "bg-destructive", progressing: "bg-amber-500"} as const;
@@ -19,11 +24,12 @@
 <script lang="ts">
   import type {Cell, Row} from "../../../gen/klados/v1/realtime_pb";
   import {CellState} from "../../../gen/klados/v1/realtime_pb";
-  import {formatAge} from "$lib/utils/age";
   import {cellState, cellStateLabel, cellText, cellTimeMs, containersCell, controllerCell, healthCell, type ControllerCell} from "../cells";
   import type {ViewColumn} from "../view-columns.svelte";
   import CellContainers from "./CellContainers.svelte";
   import PluginCell, {type PluginCellStore} from "$lib/plugins/PluginCell.svelte";
+  import {absoluteTime, relativeTime, relativeWords} from "$lib/plugins/ui/values/format";
+  import {TONE_BADGE} from "$lib/plugins/ui/values/tones";
 
   let {
     cell,
@@ -58,12 +64,11 @@
   } = $props();
 
   const cs = $derived(cellState(cell));
-  const text = $derived(column.renderType === "age" ? ageText(cell) : cellText(cell));
-
-  function ageText(c: Cell | undefined): string {
-    const ms = cellTimeMs(c);
-    return ms === undefined ? cellText(c) : formatAge(new Date(ms).toISOString(), now);
-  }
+  const text = $derived(cellText(cell));
+  // Badge and age cells are BadgeValue's pill and TimeValue's table form,
+  // drawn inline from the same tone table and formatters: a component
+  // instance per cell measurably slowed scrolling. ViewCell.dom.svelte.test.ts
+  // checks that both draw the same element.
 </script>
 
 {#if cs === CellState.PENDING && details === "loading"}
@@ -119,7 +124,10 @@
     onclick={(e) => { e.stopPropagation(); onnamespace?.(text) }}
   >{text}</button>
 {:else if column.renderType === "badge" && text}
-  <span class="px-1.5 py-0.5 text-xs rounded border {badgeClass(text)}" title={text}>{text}</span>
+  <span class="px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[badgeTone(text) ?? '']}" title={text}>{text}</span>
+{:else if column.renderType === "age" && cellTimeMs(cell) !== undefined}
+  {@const at = new Date(cellTimeMs(cell) ?? 0).toISOString()}
+  <time class="text-muted" datetime={at} title={absoluteTime(at)} aria-label={relativeWords(at, now)}>{relativeTime(at, now, true)}</time>
 {:else}
   <span class={column.renderType === "age" ? "text-muted" : ""} title={text}>{text}</span>
 {/if}

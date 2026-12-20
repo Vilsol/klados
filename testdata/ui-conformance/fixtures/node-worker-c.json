@@ -1,0 +1,53 @@
+{
+ "apiVersion": "v1",
+ "kind": "Node",
+ "metadata": {
+  "name": "worker-c",
+  "uid": "a0000000-0000-4000-8000-000000000003",
+  "creationTimestamp": "2026-10-01T00:00:00Z",
+  "labels": {
+   "kubernetes.io/hostname": "worker-c"
+  }
+ },
+ "spec": {
+  "taints": [
+   {
+    "key": "node.kubernetes.io/not-ready",
+    "effect": "NoExecute"
+   },
+   {
+    "key": "node.kubernetes.io/unreachable",
+    "effect": "NoExecute"
+   },
+   {
+    "key": "node.kubernetes.io/unreachable",
+    "effect": "NoSchedule"
+   }
+  ]
+ },
+ "status": {
+  "conditions": [
+   {
+    "type": "MemoryPressure",
+    "status": "False"
+   },
+   {
+    "type": "DiskPressure",
+    "status": "False"
+   },
+   {
+    "type": "Ready",
+    "status": "False",
+    "lastTransitionTime": "2026-12-14T08:00:00Z",
+    "reason": "KubeletNotReady"
+   }
+  ]
+ },
+ "plugins": {
+  "nodeAnnotator": {
+   "taintCount": 3,
+   "readinessSummary": "NotReady:KubeletNotReady",
+   "annotationPrefix": "klados.io"
+  }
+ }
+}

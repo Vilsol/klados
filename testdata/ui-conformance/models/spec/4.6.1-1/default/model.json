@@ -1,0 +1,75 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "view",
+      "title": "Nodes (14)",
+      "total": 14,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "ready",
+          "label": "Ready",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "taints",
+          "label": "Taints",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:metadata.name",
+            "cel:conditionStatus(self, 'Ready')",
+            "cel:size(spec.?taints.orValue([]))"
+          ],
+          "context": "k0a1b2c3d4e",
+          "gvr": "core.v1.nodes"
+        },
+        "columnIds": [
+          "cel:metadata.name",
+          "cel:conditionStatus(self, 'Ready')",
+          "cel:size(spec.?taints.orValue([]))"
+        ]
+      },
+      "defaultSort": {
+        "column": "name"
+      },
+      "search": true,
+      "select": "multi",
+      "empty": "Nothing to show",
+      "onRowClick": {
+        "t": "action",
+        "k": "0:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      },
+      "bulkActions": [
+        {
+          "t": "action",
+          "k": "0:bulk:cordon",
+          "id": "cordon",
+          "label": "Cordon",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true
+        }
+      ]
+    }
+  ]
+}

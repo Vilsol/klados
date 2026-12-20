@@ -1,0 +1,1 @@
+ui/tab.yaml:8:7: /blocks/0/table/let: a view table's columns are cells computed for each object, so they cannot read let; write the expression in each column, or use a rows table

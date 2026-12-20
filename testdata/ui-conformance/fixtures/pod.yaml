@@ -1,0 +1,23 @@
+# A Pod with two containers, for the spec's examples.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-7d9f8
+  namespace: shop
+  uid: p0000000-0000-4000-8000-000000000001
+  creationTimestamp: "2026-12-20T09:00:00Z"
+  labels: {app: web, tier: frontend}
+spec:
+  containers:
+    - {name: web, image: "ghcr.io/example/web:1.4.2"}
+    - {name: sidecar, image: "ghcr.io/example/proxy@sha256:4f2c9e1a"}
+  nodeName: worker-a
+status:
+  phase: Running
+  startTimestamp: "2026-12-20T09:00:05Z"
+  currentReplicas: 3
+  desiredReplicas: 4
+  allocatable: {memory: 65747000Ki}
+  conditions:
+    - {type: Ready, status: "True", lastTransitionTime: "2026-12-20T09:00:20Z"}
+    - {type: ContainersReady, status: "True", lastTransitionTime: "2026-12-20T09:00:20Z"}

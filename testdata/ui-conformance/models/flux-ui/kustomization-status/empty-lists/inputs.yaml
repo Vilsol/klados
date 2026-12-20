@@ -1,0 +1,4 @@
+object: kustomization.yaml
+patch:
+  spec: {dependsOn: null}
+  status: {conditions: [], inventory: {entries: []}}

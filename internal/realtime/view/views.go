@@ -351,6 +351,11 @@ type family struct {
 	// Debug logging only; nil otherwise.
 	d *famDiag
 
+	// The bound Stores that take backfill focus (realtime.BackfillFocus),
+	// for any goroutine; lastCols is the set the family goroutine saw last.
+	focusTo  atomic.Pointer[[]realtime.BackfillFocus]
+	lastCols *realtime.ColumnSet
+
 	// mu guards what readers see. Only the family goroutine writes it, and
 	// it reads without the lock.
 	mu          sync.RWMutex
@@ -517,7 +522,7 @@ func (f *family) sortState(r *realtime.Record) pendKind {
 	if f.sortID == "" {
 		return pendNone
 	}
-	c, ok := r.Cell(f.sortID)
+	c, ok := r.OwnCell(f.sortID)
 	switch {
 	case !ok:
 		if f.sortCheck {
@@ -634,6 +639,12 @@ func (f *family) step() {
 
 	members := *f.list.Load()
 	cols := f.views.proj.Columns(f.scope.GVR)
+	if cols != f.lastCols {
+		if f.lastCols != nil {
+			f.focusWindows(members)
+		}
+		f.lastCols = cols
+	}
 	sortCheck := f.sortID != "" && cols.Has(f.sortID)
 	recount := sortCheck != f.sortCheck
 	f.sortCheck = sortCheck
@@ -714,6 +725,42 @@ func (f *family) step() {
 	}
 }
 
+// focusStale asks the Stores to backfill first the rows of recs whose set is
+// behind (realtime.BackfillFocus). Any goroutine.
+func (f *family) focusStale(recs []*realtime.Record) {
+	var uids []string
+	for _, r := range recs {
+		if r.Columns.Latest() != r.Columns {
+			uids = append(uids, r.UID)
+		}
+	}
+	f.focus(uids)
+}
+
+func (f *family) focus(uids []string) {
+	to := f.focusTo.Load()
+	if len(uids) == 0 || to == nil {
+		return
+	}
+	for _, st := range *to {
+		st.FocusBackfill(uids)
+	}
+}
+
+// focusWindows asks the Stores to backfill first the rows the members served
+// last, after the column set changed.
+func (f *family) focusWindows(members []*member) {
+	var uids []string
+	for _, m := range members {
+		if last := m.lastWindow.Load(); last != nil {
+			for _, r := range *last {
+				uids = append(uids, r.UID)
+			}
+		}
+	}
+	f.focus(uids)
+}
+
 // bulkFloor is the batch size below which changes are always applied one by
 // one; above max(bulkFloor, n/8) a full rebuild is cheaper.
 var bulkFloor = 4096
@@ -733,6 +780,13 @@ func (f *family) bind(rebind bool, members []*member) {
 		f.covState = f.cov.Current()
 		f.stores = f.covState.Stores
 		f.upgraded = make([]bool, len(f.stores))
+		var focus []realtime.BackfillFocus
+		for _, st := range f.stores {
+			if bf, ok := st.(realtime.BackfillFocus); ok {
+				focus = append(focus, bf)
+			}
+		}
+		f.focusTo.Store(&focus)
 		f.covFilter = nil
 		if f.covState.Filter != nil {
 			f.covFilter = setOf(f.covState.Filter)

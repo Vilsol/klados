@@ -1,0 +1,316 @@
+package ui
+
+import "sort"
+
+// Actions (section 4.10). The model carries what a renderer draws and, for
+// the kinds it performs itself (open, navigate, copy, external, refresh,
+// dialog, openPanel), what it needs; the effects of the others (patch
+// bodies, apply objects, command arguments, download content) stay on the
+// server, where RunAction resolves them again (T15).
+
+var actionKinds = []string{"open", "navigate", "copy", "external", "download", "refresh", "dialog", "openPanel", "command", "patch", "apply", "delete", "saveSettings"}
+
+type actionCtx struct {
+	// row: in a rows table, per row.
+	row bool
+	// noTarget: the target is a view table's row, which RunAction reads.
+	noTarget bool
+	// deferWhen: when and disabledWhen read a row the model does not have
+	// (a view table's row and bulk actions): RunAction resolves them.
+	deferWhen bool
+	// noConfirm: the confirmation reads total, known only at invocation
+	// (bulk actions).
+	noConfirm bool
+}
+
+func actionKindOf(n *pnode) string {
+	for _, k := range actionKinds {
+		if n.has(k) {
+			return k
+		}
+	}
+	return ""
+}
+
+func (ev *ev) actions(list []*pnode, s *bind, k string, ac actionCtx) []*Action {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]*Action, 0, len(list))
+	for _, n := range list {
+		if ev.cut {
+			break
+		}
+		if a := ev.action(n, s, k, ac); a != nil {
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// action resolves one action; nil when its when is false. k is its
+// parent's key: the action's key is k:<id>.
+func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
+	if n == nil {
+		return nil
+	}
+	kind := actionKindOf(n)
+	id := n.litString("id")
+	if id == "" {
+		raw, _ := n.get("label").raw.(string)
+		id = slug(raw)
+	}
+	key := id
+	if k != "" {
+		key = k + ":" + id
+	}
+	a := &Action{T: "action", K: ev.out(key), ID: id, Kind: kind}
+	switch kind {
+	case "patch", "apply", "delete":
+		a.Mutates = true
+	case "command":
+		a.Mutates = n.litBool("mutates", false)
+	}
+	var e el
+	if r := ev.text(n.get("label"), s); e.take(r) {
+		a.Label = ev.out(r.str())
+	}
+	if !ac.deferWhen {
+		if f := n.get("when"); f != nil && f.expr != nil {
+			r := ev.eval(f.expr, s)
+			if r.ok() && r.v != true {
+				return nil
+			}
+			e.take(r)
+		}
+	}
+	if !ev.node() {
+		return nil
+	}
+	def := "default"
+	if kind == "delete" {
+		def = "danger"
+	}
+	intent, r := ev.word(n.get("intent"), s, []string{"default", "primary", "danger"}, def)
+	e.take(r)
+	a.Intent = intent
+	a.Icon = n.litString("icon")
+	if e.failed() {
+		return ev.failedAction(a, &e)
+	}
+	if a.Mutates && ev.in.Host.ReadOnly {
+		a.Disabled, a.ReadOnly = true, true
+		a.DisabledReason = ev.readOnly().Reason
+	} else if f := n.get("disabledWhen"); f != nil && f.expr != nil && !ac.deferWhen {
+		r := ev.eval(f.expr, s)
+		if e.take(r) && r.v == true {
+			a.Disabled = true
+			if dr := ev.text(n.get("disabledReason"), s); e.take(dr) {
+				a.DisabledReason = ev.out(dr.str())
+			}
+		}
+	}
+	if !ac.noTarget {
+		if f := n.get("target"); f != nil && f.expr != nil {
+			if r := ev.eval(f.expr, s); e.take(r) && !isEmpty(r.v) {
+				if ref, err := ev.ref(r.v); err != nil {
+					e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+				} else {
+					a.Target = ref
+				}
+			}
+		} else if kind == "patch" || kind == "delete" || kind == "command" || kind == "openPanel" {
+			a.Target = ev.selfRef(s)
+		}
+	}
+	if !ac.noConfirm {
+		a.Confirm = ev.confirm(n.get("confirm"), s, &e)
+		if a.Confirm == nil && kind == "delete" {
+			name := ""
+			if a.Target != nil {
+				name = " " + a.Target.Name
+			}
+			a.Confirm = &Confirm{Title: ev.out("Delete" + name + "?")}
+		}
+	}
+	if p := n.child("patch"); p != nil && p.has("undo") {
+		a.Undo = true
+	}
+	ev.payload(a, n, s, &e)
+	if e.failed() {
+		return ev.failedAction(a, &e)
+	}
+	return a
+}
+
+func (ev *ev) failedAction(a *Action, e *el) *Action {
+	return &Action{T: "action", K: a.K, State: e.st.state(), Error: e.msg, ID: a.ID, Label: a.Label, Kind: a.Kind, Mutates: a.Mutates, Disabled: true, DisabledReason: e.msg}
+}
+
+func (ev *ev) confirm(f *field, s *bind, e *el) *Confirm {
+	if f == nil {
+		return nil
+	}
+	if f.node == nil {
+		r := ev.text(f, s)
+		if !e.take(r) || r.str() == "" {
+			return nil
+		}
+		return &Confirm{Title: ev.out(r.str())}
+	}
+	n := f.node
+	c := &Confirm{Preview: n.litBool("preview", false)}
+	for _, key := range []string{"title", "body", "confirmLabel"} {
+		tf := n.get(key)
+		if tf == nil {
+			continue
+		}
+		r := ev.text(tf, s)
+		if !e.take(r) {
+			return nil
+		}
+		switch key {
+		case "title":
+			c.Title = ev.out(r.str())
+		case "body":
+			c.Body = ev.out(r.str())
+		case "confirmLabel":
+			c.ConfirmLabel = ev.out(r.str())
+		}
+	}
+	if tf := n.get("typeToConfirm"); tf != nil && tf.expr != nil {
+		r := ev.eval(tf.expr, s)
+		if !e.take(r) {
+			return nil
+		}
+		c.TypeToConfirm = ev.out(ev.textOf(r.v))
+	}
+	return c
+}
+
+// payload resolves what a renderer needs for the kinds it performs.
+func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
+	str := func(key string) string {
+		f := n.get(key)
+		if f == nil || f.expr == nil {
+			return ""
+		}
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return ""
+		}
+		return ev.out(ev.textOf(r.v))
+	}
+	switch a.Kind {
+	case "open":
+		f := n.get("open")
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return
+		}
+		if isEmpty(r.v) {
+			a.Disabled, a.DisabledReason = true, "Nothing to open"
+			return
+		}
+		ref, err := ev.ref(r.v)
+		if err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return
+		}
+		a.Ref, a.In = ref, orText(n.litString("in"), "drawer")
+	case "copy":
+		a.Text = str("copy")
+	case "external":
+		a.URL = str("external")
+		safe, _ := linkSafe(a.URL)
+		a.Safe = &safe
+		if !safe {
+			a.Disabled, a.DisabledReason = true, "Only http and https links open"
+		}
+	case "navigate":
+		nv := n.child("navigate")
+		out := &Navigate{To: nv.litString("to"), GVR: nv.litString("gvr"), Page: nv.litString("page"), Tab: nv.litString("tab")}
+		if f := nv.get("namespaces"); f != nil && f.expr != nil {
+			if r := ev.eval(f.expr, s); e.take(r) {
+				if list, ok := r.v.([]any); ok {
+					for _, x := range list {
+						out.Namespaces = append(out.Namespaces, ev.out(ev.textOf(x)))
+					}
+				}
+			}
+		}
+		if f := nv.get("labelSelector"); f != nil && f.expr != nil {
+			if r := ev.eval(f.expr, s); e.take(r) {
+				out.LabelSelector = ev.out(ev.textOf(r.v))
+			}
+		}
+		if f := nv.get("search"); f != nil {
+			if r := ev.text(f, s); e.take(r) {
+				out.Search = ev.out(r.str())
+			}
+		}
+		out.Params = ev.args(nv.child("params"), s, e)
+		a.Navigate = out
+	case "download":
+		d := n.child("download")
+		if r := ev.text(d.get("filename"), s); e.take(r) {
+			a.Filename = ev.out(r.str())
+		}
+		a.Mime = d.litString("mime")
+	case "refresh":
+		f := n.get("refresh")
+		a.Refresh = []string{}
+		if f != nil {
+			a.Refresh = append(a.Refresh, f.strs...)
+		}
+	case "dialog":
+		a.Dialog = n.litString("dialog")
+		a.Params = ev.args(n.child("params"), s, e)
+	case "openPanel":
+		a.Panel = n.litString("openPanel")
+		a.Container = str("container")
+	}
+}
+
+// args evaluates a map of CEL arguments, in key order.
+func (ev *ev) args(n *pnode, s *bind, e *el) map[string]any {
+	if n == nil || len(n.f) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(n.f))
+	for k := range n.f {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		f := n.f[k]
+		if f.expr == nil {
+			continue
+		}
+		r := ev.eval(f.expr, s)
+		if !e.take(r) {
+			return nil
+		}
+		out[k] = jsonSafe(r.v, 0)
+	}
+	return out
+}
+
+// entry resolves a sidebar entry (4.11).
+func (ev *ev) entry(n *pnode, s *bind) *Entry {
+	out := &Entry{Icon: n.litString("icon")}
+	if r := ev.text(n.get("category"), s); r.ok() {
+		out.Category = ev.out(r.str())
+	}
+	if r := ev.text(n.get("label"), s); r.ok() {
+		out.Label = ev.out(r.str())
+	}
+	to := n.child("to")
+	out.To = EntryTo{GVR: to.litString("gvr"), Page: to.litString("page")}
+	out.Badge = ev.value(n.get("badge"), s, valueCtx{key: "entry"})
+	return out
+}

@@ -382,7 +382,7 @@ A template's `data` map names the inputs that are not the object itself.
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
-| `metric` | `{metric: {query: "ALERTS{alertname='${spec.alert}'}", type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
+| `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
 
 Rules:
@@ -544,6 +544,301 @@ declared `params`. A template uses it as a block:
 | Dense expressions | Helper functions (section 5.3) and `let` |
 | Commands have no target or result, and a refused write reports success | Section 6.2 |
 | `ViewCell` drags RPC code into any importer | The renderer's value components become leaf modules with no imports from `plugins/` or `realtime/`. `ViewCell` uses them, not the reverse (task T21) |
+
+### 3.11 Protocol notes (T10, as built)
+
+Code: `proto/klados/v1/realtime.proto` (its comments are normative and win
+over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
+`internal/server/panels.go`, `frontend/src/lib/realtime/client.ts` and
+`panel-store.svelte.ts`. Decisions where 3.6 was silent or differs:
+
+- **Messages.** `OpenPanel` (client 18) carries `slot` and `template_id` as
+  two fields, `target {gvr, namespace, name}`, `params_json` and
+  `caps {model, missing}`; `ClosePanel` (19); `PanelState` (server 15)
+  carries `revision`, `status`, `message`, `model_json`. Per window:
+  `Limits.max_panels` 128 and `max_panels_per_plugin` 32.
+- **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
+  recovers by itself. What can never be served as asked is a `SubError`
+  (kind `PANEL`), after which the server holds nothing: unknown context,
+  plugin or template `NOT_FOUND`, disabled plugin `PERMISSION_DENIED`,
+  context not connected or plugin failed to load `UNAVAILABLE`, a malformed
+  request or a target that does not fit `INVALID_ARGUMENT`. An open panel
+  ends the same way when its context is disconnected (`UNAVAILABLE`) or
+  leaves the kubeconfig files, or its plugin or template goes away
+  (`NOT_FOUND`, `PERMISSION_DENIED`); the client does not reopen it.
+  "Unavailable" (an older server) is a client-side state only.
+- **The model travels as JSON bytes**, like every structured payload here.
+  Both renderers read it with the types generated from
+  `schemas/ui-model.v1.json`; proto messages for the recursive vocabulary
+  would be a third definition to keep in step, and unknown nodes (9.2) are
+  simplest in JSON. The Session only copies the bytes.
+- **Whole models, not patches.** Measured with `BenchmarkPanelUpdate`
+  (`internal/realtime/session`) on the experiment's resolved models and the
+  example of 3.8, one changed value per update:
+
+  | Model | Whole `PanelState` | Session CPU | RFC 6902 patch | Diff and encode |
+  |---|---|---|---|---|
+  | status bar, 3.8 example | 194 to 333 B | 0.5 to 1.4 µs | 73 to 97 B | 6 to 18 µs |
+  | detail tabs (4 models) | 1,588 to 3,162 B | 1.4 to 7 µs | 96 to 121 B | 72 to 135 µs |
+  | 200-row `rows` table (Flux inventory) | 57,752 B | 33 µs | 104 B | 3.3 ms |
+
+  With every tenth value changed, patches of the tabs grow to 590 to 1,045
+  B, and of the table to 27 KB. At the Session's ceiling of one state per
+  tick (20 per second), a tab costs a window at most 64 KB/s and its CPU
+  stays in microseconds. A patch must be relative to what that window last
+  applied; latest-wins delivery (a slow window skips states) and reconnects
+  then need per-window model state on the server and a resync path in both
+  renderers, for bytes that do not matter at these sizes. The one case
+  that matters is an unpaged 200-row table under a fast rollout: about
+  1.1 MB/s at the ceiling, which flow control caps to what the window
+  acks. Paged rows (T14) keep larger tables out of the model; should serve
+  mode over a slow link need more, the additive form is replacing blocks by
+  their `k`, behind a feature of its own.
+- **Revision** belongs to the server's panel, which windows share; a window
+  may see gaps, and it restarts at 1 when the panel is created anew. RunAction
+  (T15) names it.
+- **Negotiation.** `Welcome.features` lists "panels" with "model/1.N" (the
+  newest minor of each model major the host produces) and "ui/1.N" (the
+  template vocabulary). Clients announce nothing: opening a panel is the
+  announcement, so a client that never opens one is never sent a panel
+  message. `caps.model` is required; a major the host does not list is
+  refused, a newer minor is accepted (the host substitutes, 9.2). The client
+  checks `Welcome` before sending: no "panels", or no listed major, makes the
+  panel unavailable with the reason, because an older server ignores
+  unknown messages and the panel would wait forever. It is opened on a later
+  Session that offers it.
+- **First state at once.** A panel is fresh until the window has been sent a
+  state that is not `LOADING`. While it is, its notifications flush the
+  Session at once instead of at the next tick, so a cold tab costs the
+  evaluation, not the evaluation plus up to 50 ms. Every flush runs the same
+  code, and flushes already happen after any client message (acks, pongs),
+  so an extra one cannot reorder anything; a test checks that a view's LIVE
+  still follows its rows. The extra flushes are bounded by the fresh
+  panel's own notifications. Views and object watches keep the tick: safe
+  by the same argument, but a view's first notification is usually the first
+  batch of a cold Store, so an early flush would split its first page into
+  two states and two renders. Object watches are the candidate if the
+  drawer's cold open matters.
+- **Flow control.** `PanelState` is a data message. The Session keeps no
+  model: it reads the panel's newest state when it may send and skips a
+  revision the window has seen. A slow window costs an id, a revision and
+  two flags per panel, and receives only the newest state once it acks. An
+  ended panel is closed and reported (a control message) in every flush,
+  out of credit too, so it frees its evaluation at once.
+- **Provider.** The panel manager (T11) implements `realtime.Panels`
+  (`Versions`, `Open(ctx, req, notify)` returning `Current` and `Close`) and
+  is wired as `server.Deps.Panels`; until then it is nil and the Session has
+  no "panels". The server puts `panelGate` in front: the plugin is installed
+  and active, `(slot, id)` is a template it declares (not `listColumn`), the
+  target fits the template's `gvr` (`*` any kind; a global template takes at
+  most a `gvr`, for `host.gvr`), and the context is known and connected. It
+  ends panels on a disconnect and re-checks them on kubeconfig loads and
+  `plugins:loaded`. Tests and the contract server use
+  `realtimetest.Panels`, a scripted provider that shares panels as the
+  manager will.
+- **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
+  client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
+  across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
+  `PanelActionResult`, only if an action's outcome must reach the window
+  rather than RunAction's caller (T15, T19).
+- **Trust.** The frontend store parses `model_json` with `JSON.parse` into
+  plain data and checks it names its model version, slot and template; a
+  model that does not parse is an error, not drawn. No field is markup or
+  code.
+
+### 3.12 Evaluator notes
+
+Decisions task T7 took where sections 3 to 5 were open or ambiguous [code:
+`internal/plugin/ui/eval*.go`]. The models of every conformance template
+and spec example are goldens in `testdata/ui-conformance/models/`
+(`<plugin>/<template>/<case>/inputs.yaml` and `model.json`; fixtures in
+`testdata/ui-conformance/fixtures/`).
+
+- **Purity.** `ui.Evaluate(ctx, template, bindings)` reads no clock
+  (`Host.Now` is an input), does no I/O and keeps no state; the same inputs
+  give the same model byte for byte. `ctx` only carries the time budget.
+  Data sources, views, table windows, the selected tab and form values are
+  inputs (`Bindings`); `EvaluateDialog` evaluates a dialog as its own panel.
+- **Nodes.** The evaluator builds its own node structs, one per kind, with
+  `t` and `k` first in JSON; every model is validated against
+  `schemas/ui-model.v1.json` in the tests. The generated `model` types stay
+  the renderers' contract.
+- **Keys** are positions: `2.0` is the first block of the third; tabs
+  `<k>/<tab id>.<i>`, columns `<k>.c<i>.<j>`, repeat items `<k>[<item
+  key>].<i>`, actions `<parent>:<id>`, inputs `<form>:<id>`. A block's `key`
+  replaces its own segment. Duplicate item and row keys get `~2`, `~3`.
+- **States.** An element takes the worst state of its expressions: error,
+  then unavailable, then pending. A pending optional attribute (tooltip,
+  title, subtitle, sub, help, a progress label) is left out until it
+  resolves; errors always show. An error reads `<file>:<line>:<col>:
+  <message>` at the failing expression; a failed input (a let name, a data
+  source, plugin output) is reported at the expression that reads it.
+  Each failure is in `Result.Diagnostics` once per place and kind.
+- **Missing fields.** "No such key" and "no such attribute" are null, so
+  empty, as in the Projector; a field of something that is not a map is an
+  error. null, `""`, `[]` and `{}` are empty; `0` and `false` are values.
+- **when** that is false removes the element (a field row too); one that
+  is pending or fails puts the element in that state. Guard folding is
+  evaluation order: nothing inside a false `when` runs, so a guarded
+  expression never fails in evaluate mode. A template `when` that is pending
+  or fails is the panel's status.
+- **let** names are evaluated in the order written, kept as CEL values; a
+  failing name fails the expressions that read it (`let.x: …`). A table's
+  `let` runs once per row.
+- **Plugin output** binds when fresh or stale; values that read it are
+  `stale` once `Host.Now - StaleSince` is 2 s. Pending output makes them
+  pending, failed output an error, an unavailable plugin unavailable; values
+  that do not read `plugins` are unaffected. Data results work the same
+  (`DataResult.Since`), a source without a result is pending, a source
+  whose `when` is false is null. A declared view without a summary is
+  pending for the expressions that read it.
+- **Words or CEL.** A tone (and a time or number format, an intent) given
+  as CEL must give one of its words; null gives none; anything else is the
+  element's error. A badge without a tone takes `toneOf(text)`.
+- **Formatting.** Numbers are grouped by `host.locale` (default `en`):
+  `integer` for ints, `decimal` (2 places) for doubles, `percent` (0
+  places), `compact` (`humanize`); a unit follows a thin space. Text values
+  and `${}` format numbers the same way. Durations and quantities use the
+  helpers `formatDuration` and `formatQuantity`; a quantity with no suffix
+  or `m` is CPU (`250m`, `1.5 cores`), `of` shares the unit (`1.5 / 4 GiB`).
+  A time is a timestamp, an RFC 3339 string (an offset becomes UTC) or Unix
+  seconds; anything else is an error. `copy: true` copies the text shown;
+  a time copies its RFC 3339 form, a link its URL; collections, bars,
+  icons, images, secrets and sparklines have no default copy.
+- **Refs.** A ref is a map (4.1) or an object (`self`, a looked-up object):
+  an object refers to itself, and the panel's object keeps the template's
+  GVR. With discovery (`Bindings.Kinds`) an unserved kind is `served:
+  false` with the tooltip of 4.3.10. A link of another scheme than http(s)
+  is `safe: false`, drawn as text, and listed in the diagnostics.
+- **Tables.** A rows table draws at most 200 rows, with `total` the
+  source's length and a notice; rows carry typed sort keys (`sortBy` wins),
+  their resolved row actions and `onClick` (`TableRow.onClick` is new in the
+  model schema). A paged table keeps at most 10,000 rows and draws the
+  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows);
+  sort and search on the host are T14's. A view table carries its
+  `ViewQuery` (context, gvr, namespaces defaulting to `host.namespaces`,
+  `FIELD_LABEL` terms for equality selectors, `FIELD_OWNER_UID`,
+  `filter.cel`, `fieldSelector`) and each column's main expression as a
+  `cel:` id; view `names` and set-based selectors have no engine term yet
+  and make the table unavailable (T12). Its `total` comes from
+  `Bindings.Tables[k].Total`; a title or footer that reads `total` is left
+  out until it is known. Its row and bulk actions come without the `when`,
+  `disabledWhen` and confirmation that read the row or `total`: RunAction
+  resolves those. Column defaults: id from the label, align by value type,
+  width `auto`; `defaultSort` is the first column.
+- **Containers.** Only the selected tab (`Bindings.Tabs[k]`, else the first
+  visible) is evaluated; the others are `pending` without blocks. An
+  `include` is a `group` node holding the fragment's blocks, with `params`
+  from its arguments and the fragment's defaults. A fields, stats or actions
+  block with nothing visible is absent.
+- **Caps.** chips and labels 20 by default, list and timeline 50, repeat 50
+  (at most 200), conditions and steps 200, tree 500 nodes (at most 2,000)
+  and 32 levels. A timeline is sorted by time, newest first by default.
+- **Where T7 stops.** Markdown is kept as plain paragraphs until the host
+  parses it (T26). `code.source` carries the ref; fetching it is T24.
+  Charts carry data points and `usage`; PromQL series are `unavailable`
+  until T25. Host blocks carry their target (default the panel's object)
+  and options; their data is T24's. Forms carry inputs with their values
+  (given values, else `default` evaluated), `when`, `required`,
+  `disabledWhen`, options, constraints with the defaults of 4.8.2 and a
+  resource picker's query; `validate` and field errors are T27's, flows
+  (the step index) T29's. Actions carry what the renderer performs (open,
+  navigate, copy, external, refresh, dialog, openPanel) and never an
+  effect; read-only mode disables a mutating action before `disabledWhen`;
+  `delete` confirms with "Delete <name>?" by default.
+- **Limits** (5.6): at most 5,000 nodes and 512 KiB of JSON (a running
+  count of escaped string bytes plus 160 bytes a node; the model is
+  serialised and trimmed from the end only past half the limit); strings
+  over 64 KiB (code and diff: 1 MiB) are cut with "…". Each cut adds a
+  notice to the model once. The panel's cost budget is 2,000,000; past it,
+  or past `ctx`'s deadline (the panel manager's 20 ms), no expression runs
+  and the result is `TooExpensive` with "This view is too expensive to
+  draw", naming the plugin.
+- **Speed.** A plain field path (`status.phase`, `let.p`) is read without
+  CEL, as the Projector reads one. cel-go builds a cost tracker for every
+  evaluation and applies each cost option to a fresh map, so `celenv`
+  charges its helpers through one shared estimator instead of one option
+  per overload. Measured (`BenchmarkEvaluateConformance`, `taskset -c 6-11`,
+  `GOMAXPROCS=6`, load average 10 to 13 from other work, median of 5): the
+  cert-manager tab 66 µs and 612 allocations, the Flux tab 50 µs, the node
+  tab 16 µs, a status bar value 2 µs, the object already decoded; JSON
+  for the PanelState adds 20 to 25%. A 200-row expression table of four
+  columns with a per-row let takes 1.6 ms (8 µs a row for five CEL
+  evaluations), more than the spike's 1.27 ms, which had no sort keys,
+  tones or cost tracking. CEL evaluation and its allocations (GC is about a
+  third) dominate.
+- **Schema.** A block in state pending, error or unavailable carries only
+  `t`, `k`, `state` and `error`: its content fields are required only
+  otherwise (`$defs/Unresolved`).
+
+Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
+`internal/celenv/bounds.go`]:
+
+- **Data sources.** `const` is bound as written. The evaluator never
+  fetches: `ui.Sources(ctx, template, bindings)` evaluates each source's
+  `when` and arguments (the object, `host`, `params`) into requests, and
+  `ui.ResolveSources(ctx, requests, resolver, permissions)` reads lookups
+  through a `Resolver` (one object by an object watch; a list by a View
+  whose scope is the query and which requires no column, so no pass over a
+  kind) and returns the results the evaluator reads as `Bindings.Data`. fn
+  and metric results come from their own caches (T17, T25).
+- **What a lookup may read.** Kinds the manifest declares, checked again at
+  run time (`ManifestPermissions`: `get` for a lookup, `list` and `watch`
+  for a lookupAll), and only what the user may read: a Forbidden or
+  Unauthorized read is "Not permitted: <verb> on <gvr>" in the values that
+  read the source. A missing object is null, a lookup whose name is empty
+  reads nothing and is null, failing arguments are the source's error.
+  Results are stripped as the cache strips objects: no `managedFields`, no
+  last-applied annotation, Secret `data` and `stringData` and ConfigMap
+  `binaryData` blanked (keys kept).
+- **Limits.** 32 lookups a panel (the 33rd is an error); a lookupAll's
+  `max` is 500 at most and cuts what the resolver returns.
+- **Caching and invalidation, for T11.** A request's `Key` (kind, context
+  id, namespace, name, or the list query and `max`) is its identity: equal
+  keys are one read and one watch for every panel, window and serve client.
+  A change to a watched object or list is a new result for its key; the
+  last result stays, with `Since`, while a key is read again (stale after
+  2 s). `ReadsObject` marks requests whose key can change with the panel's
+  object: ask `Sources` again when it changes. `Template.Deps()` says what
+  else to watch: the plugin's output, the tick, the data sources, views and
+  form input the template reads.
+- **Budgets.** An expression over the cost limit of its place (cells 1,000,
+  panel values 10,000, lists 100,000, paged rows 1,000,000) is its
+  element's error, "too expensive: the expression costs more than N", and a
+  diagnostic of kind `cost`. Past the panel's 2,000,000, or the panel
+  manager's deadline, no expression runs: `Result.TooExpensive`, no model,
+  "This view is too expensive to draw: … (plugin <name>)"; switching the
+  template off after three is T11's.
+- **Calls that build before they are charged.** cel-go charges a call after
+  it returns. So `celenv` refuses, before building them, a `lists.range`
+  over 100,000 items, and a `replace`, `join`, `format` (precision
+  included), `strings.quote`, `regex.replace` (bound as if every position
+  matched) or `base64.encode` result over 1 MiB, and charges those results
+  0.1 per byte, as string `+` is charged. Without that, `lists.range(10^8)`
+  allocated 10 GB under a limit of 1,000, in templates and in the
+  Projector alike.
+- **Map order.** Go iterates a map in a random order, and so did every CEL
+  comprehension over a map: `m.map(k, k)` gave its keys in a different
+  order from one evaluation to the next, in templates and in Projector cells
+  alike. `celenv.Env.Parse` wraps the range of every comprehension (every
+  macro over a map expands to one: `map`, `filter`, `all`, `exists`,
+  `exists_one`, the two-variable forms, `transformList`, `transformMap`,
+  `transformMapEntry`, `countBy`, `groupBy`, `sumBy`) in `@ordered`, which
+  iterates a map in the order of its keys sorted (strings by bytes, numbers
+  by value); anything else passes through. It is planned as a plain node,
+  not a function call, so the cost tracker charges it nothing and a
+  comprehension over a list allocates nothing more: the Projector's pod
+  benchmarks keep their allocations (123 and 228 per object). The other ways
+  a map turns into ordered output already sort (string formatting,
+  `toJson`, `toYaml`, label selectors); `selectorString` errors, include
+  parameters and `let` failures are taken in key order.
+- **Hostile templates** (`eval_hostile_test.go`, measured under load):
+  repeat in repeat at 200 by 200 stops at 5,000 nodes in about 10 ms and 7
+  MiB; 10 MB strings in 30 fields give a 485 KiB model in 1 ms; includes
+  four deep, repeating, about 9 ms; 600 expressions near their limit stop at
+  the panel budget in about 100 ms and 56 MiB, or at the deadline; endless
+  tree children stop at `maxNodes`; a paged table of 50,000 rows keeps
+  10,000 and evaluates the window.
 
 ---
 
@@ -1375,7 +1670,7 @@ wizard progress.
 - steps: spec.strategy.canary.steps
   current: "status.?currentStepIndex.orValue(0)"
   failed: "status.?abort.orValue(false)"
-  item: {label: "has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'"}
+  item: {label: "${has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'}"}
 ```
 
 - **Accessibility:** a list; the current step has `aria-current="step"`.
@@ -1788,6 +2083,29 @@ Limits per plugin: 16 per-object slots per kind, 8 pages, 4 overview cards,
 | Plugin keyboard shortcuts | Conflicts with the app's own | `command` palette entries |
 | Colour picker, slider, rich-text editor inputs | Styling, or no Kubernetes use | `text`, `number`, `markdown` display |
 | Radial gauges | Styling of a level | `meter` |
+
+### 4.13 Renderer notes (web values, T21)
+
+Where 4.2 and 4.3 left the web renderer a choice, `frontend/src/lib/plugins/ui/values/` decided as follows.
+
+1. **Shape.** One component per value type draws the value; `Value.svelte` adds the state, the stale marker, `onClick` and `copy`, then dispatches on `t`. A value reports to its parent through callbacks (`onaction`, `oncopy`, `onopen(ref, event)`, `onexternal`, `onfilter`, `reveal`); without the callback the control is not drawn and the value is text.
+   `ViewCell` shares the badge and age with `BadgeValue` and `TimeValue` (table form) through the same tone table and formatters, and draws the element inline: one component instance per cell cost about a third more script time while scrolling a 100,000-row list. A test checks that the two draw the same element. Exported snippets would avoid the copy, but `svelte-check-native` cannot type them yet. `progress` stays text in lists: no built-in column uses it, and its cell holds no defined fraction.
+2. **States.** pending: a shimmer, `role="img"`, name "Loading", `aria-busy`, no animation under reduced motion. error: `!` as an image named "Error", the error text as its description. unavailable: a muted dash and the text "Not available: <why>". empty: the `empty` text, muted. stale: the value, a dot, and the description "updating". Read-only does not apply to values: `onClick` allows no mutating kind.
+3. **Tooltips** are `title`, which is the accessible description. Showing them on keyboard focus is one delegated layer at the panel root (T22), not a listener per value, so list cells stay as light as they were.
+4. **Tones.** `info` is the accent. `ok` and `warn` use the new `success` and `warning` tokens (`theme.css`), AA on their 20% tint and on the page in both themes (a test checks it). The older tokens on their tint are below AA: accent about 2.9:1 light and 3.8:1 dark, destructive about 2.9:1 light. They are every list's badge colours today, so raising them is the owner's call.
+5. **The list's badge heuristic** stays and maps to tones: running words to `info` (its accent colour), failures to `error`, pending and terminating to `neutral`. `toneOf` (5.3) replaces it.
+6. **Time.** `both` reads "3d ago (<absolute>)". The tooltip of `absolute` and `date` is the relative time in words. Words come from `Intl.RelativeTimeFormat` in the user's locale. `formatAge(ts, now, future)` reads "in 30d" only when asked; its other callers keep reading a future time as "0s". Less than a minute ahead reads "0s" in both list cells and `TimeValue`: that much is ordinary skew between the machine and the cluster, and the two share one formatter (and a test that they draw alike). A countdown that matters under a minute belongs in `duration` with `until`, which counts. The accessible name and the tooltip stay exact ("in 30 seconds", the absolute time). List age cells also became a `time` element with `datetime`, the absolute time as tooltip (it repeated the age before) and the age in words as accessible name; past ages read as before.
+7. **Clock.** A parent with a clock passes `now` (the list does). Otherwise one shared one-second interval serves every reader and stops after the last; the DOM changes only when the text does, which gives the cadence of 4.3.3.
+8. **Duration.** At most `precision` units, largest first, with zero units inside the span kept ("1h0m"); a live `until` stops at "0s".
+9. **progress and meter** take their accessible name from the parent (`name`, the field's label), else "Progress" and the label. progress draws its label, or the percentage, as text beside the bar, so the tone is not the only signal; indeterminate has no `aria-valuenow`. meter's bar takes the tone of the highest threshold reached; markers are ticks and are listed in the description ("desired at 60%").
+10. **ref** is a `button` with `role="link"`: the parent navigates. Its description is the kind; `showKind`'s prefix is part of the name, as it is visible. `onClick` is ignored on `ref`, `link`, `chips`, `labels` and `secret`, which are controls of their own.
+11. **link** is an anchor with `target="_blank"` and `rel="noopener noreferrer"`; `onexternal` replaces the default on the desktop. The renderer checks the scheme as well as `safe`; an unsafe link shows its URL as text.
+12. **image** draws only `/plugins/…` paths; anything else draws its alt text.
+13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64, and dropped after 60 s or on unmount.
+14. **sparkline** is an inline SVG line, not uPlot, to stay a leaf. A usage sparkline gets its points from the parent and is pending until it has some. Its name reads "CPU, min 80m, max 240m, latest 120m": the renderer does not know the window.
+15. **Icons** are the schema's 123 names, generated from lucide-svelte 1.0.1 (ISC; the Feather-derived ones MIT) into `icons.ts` (about 21 KB, 6 KB gzipped). A name the renderer lacks draws a dashed box with the icon's name in its tooltip. Sizes: xs 12 px, s 14, m 16, l 20, xl 24.
+16. **Numbers** align to the end in tables; the table (T23) does that, not the value.
+17. **Schema.** `chips` and `labels` carry `more` but neither `max` nor the items past it, so "+N more" cannot expand in the renderer: it is drawn as text. The fix is `max` (integer) on both, with every item sent up to the host's list cap. Text said 124 icon names; the schema lists 123.
 
 ---
 
@@ -2680,10 +2998,12 @@ templates, one mistake each with the exact message, is
 `testdata/ui-conformance/problems/`.
 
 - **`let` is a CEL keyword.** CEL reserves `let`, so `let.p` does not parse.
-  The loader rewrites a `let` that starts a name (not a field, not in a
-  string) to the variable `__let__` (`ui.LetVariable`) before parsing and
-  maps positions back; the evaluator binds that variable. Moving the
-  rewrite into `celenv.Env.Parse` would share it with every caller.
+  `celenv.Env.Parse`, under the template options (`Options.Let`), reads a
+  `let` that starts a name (not a field, not in a string) as the variable
+  `__let__` (`celenv.LetVariable`) and maps positions back
+  (`Parsed.SourceOffset`, `SyntaxError`), so every caller of the template
+  environment shares it; messages speak of `let`. The evaluator binds that
+  variable. The Projector's environment keeps CEL's grammar.
 - **Files.** A listed directory contributes the `*.yaml` directly in it,
   not its subdirectories (fixtures live in `ui/testdata/`). `*.yml` is
   ignored with a warning. Fragments are `fragments/*.yaml` beside the
@@ -2699,7 +3019,8 @@ templates, one mistake each with the exact message, is
   `ownerUid` and `names` the same. A `let` entry reads the entries written
   before it. A view table's columns, `rowKey`, `filter` and `facets` are
   cells: `self` and `row` are the row object, bare names its fields, plus
-  `plugins.<own>`; nothing else, so `let` on a view table is an error. Its
+  `plugins.<own>`; nothing else, so `let` on a view table is an error (the
+  schema says so: `TableSpec.dependentSchemas.let`). Its
   row actions are panel expressions with `row` bound to the object.
   `total` is also bound in `bulkActions` (the rows a run acts on; the
   example in 4.6.1). `input` is bound in a form, a dialog, `createForm`
@@ -2729,9 +3050,12 @@ templates, one mistake each with the exact message, is
   or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
   `command` actions and `fn` sources need a Wasm module; a command's id is
   the module's business and is not checked.
-- **PromQL.** `${}` may stand in a single- or double-quoted string inside
-  `{…}` (3.4 uses single quotes, 4.7.3 says double); the host must escape
-  both quote characters there (T25).
+- **PromQL.** `${}` stands inside a double-quoted label value within `{…}`
+  (4.7.3; 3.4's example said single quotes and now says double, decided
+  in T7/T8). The loader still accepts a single-quoted value as well. Note
+  for T25: make the loader refuse `${}` in a single-quoted value ("use
+  double quotes") and escape `\` and `"` in the interpolated result, so the
+  one quoting the spec allows is the one the host escapes.
 - **Places and slots.** A value's, card's, list item's or stat's `onClick`
   takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
   `onRowClick` and a status bar's or header widget's `onClick` take
@@ -3452,6 +3776,126 @@ processes of three reopens each, min / median / max; the harness is
 The remaining `cel:` cell time after is the pass its `Require` costs over
 the kind; T11 reads the output directly instead.
 
+#### 14.2.3 T12 as built (2026-12-20)
+
+Code: `internal/plugin/columns.go` (with the registry), the Projector in
+`internal/realtime/projection` (`governor.go` for the cost limit),
+`internal/realtime/view/terms.go`; the engine side, the incremental
+backfill, is `REALTIME_REDESIGN.md` 6.3.1. This is recommendation (a) of
+14.2.1 plus (c).
+
+**How template cells reach the column set.** When a plugin registers, the
+registry collects its template cells. Each is the expression of a view
+table's column (`value` and its parts, `sortBy`) or `rowKey`, or a view's
+`filter` or facet, in a template or a fragment it includes. The registry
+keeps one per kind and expression, in source order. `MergeDescriptor`, which
+the realtime Projector already reads, appends them to the kind's columns as
+`cel:<expr>` with the plugin's load number, and `ColumnGVRs` names their
+kinds. The plugin service already invalidates those kinds on load, reload,
+upgrade, disable and unload, so nothing else changed there. Not cells:
+`rows` tables, expressions that read `item` or `index` (a list inside a
+value), a `listColumn` template (T30), and per-object panel expressions
+(T11 evaluates them).
+
+- **Ids.** A cell's id is `cel:` + `Expr.Source`, exactly as written. A panel
+  puts that among a view's `column_ids`. Its sort key is `cel:` + the
+  `sortBy` expression, or the value's when there is none: the View requires
+  `sort:cel:<expr>`, an alias that costs nothing. A view's `filter` goes in as
+  `Filter.CEL` with the same text, which is the same cell. Guards are not
+  folded into ids: a value's `when` is a cell of its own.
+- **`self` and `row`** are the row object in every `cel:` cell; bare names are
+  its fields, and `plugins.<own>` is the plugin's output.
+- **Only declared kinds** (decision 5): the loader refuses a view of a kind
+  without `list` and `watch`, and the registry checks it again.
+- **Errors are local**: a cell that fails for an object is `CELL_STATE_ERROR`
+  for that object only.
+- **Structured scope terms**: `view.ScopeTerms` turns a view's evaluated
+  `labelSelector` (string or map) and `ownerUid` into `FilterTerm`s. Its
+  `namespaces` are the query's. It refuses what the terms cannot say: `in`
+  with several values, `gt` and `lt`, and `names`, since `FIELD_NAME` matches
+  a substring.
+
+**Limits.**
+
+- Count: 24 distinct cells per plugin per kind; past them the rest are left
+  out, with a warning on the plugin page naming the first left out. 48 per
+  kind for all plugins together, taken from the plugins in turn by name; past
+  them, a WARN log.
+- Cost: each cell keeps the cell cost limit of 5.6 (1,000). On top, a plugin's
+  cells may cost 1,000 cost units per object on average over windows of
+  1,024 objects, and all plugins' cells 2,000. A plugin over its budget, or
+  the costliest one while all are over theirs, has its cells of that kind
+  switched off until its next load: they leave the set, read
+  `CELL_STATE_UNAVAILABLE` and cost nothing, with a WARN log. Before the
+  switch-off, the worst a plugin can cost is one window: 1,024 objects times
+  24 cells at the cell limit, about one second of CPU.
+- Memory: 32 bytes per cell per object plus its text (3 to 9 MiB per cell
+  at 100,000 objects measured), so up to about 200 MiB for a plugin at its
+  count limit, counted against the cache budget like every other cell.
+
+**What happens to a warm Store.** The kinds in use need no pass of their own
+when templates are known before their lists load (the cold rows below).
+
+| Event | Effect |
+|---|---|
+| Plugin loaded or upgraded while the list is open | The new and changed cells are computed incrementally: only those cells, rows in open windows first |
+| Plugin reloaded, templates unchanged (hot reload, re-enable) | Nothing. The set returns to the earlier set, and Records still on it are current |
+| Plugin unloaded or disabled | Its cells are absent at once (`Record.Cell`); the memory is freed 30 s later by a remap with no decode; a reload within those 30 s costs nothing |
+| A plugin's cells switched off by the governor | As an unload, for that kind |
+
+**Measured**: `REALTIME_REDESIGN.md` 6.3.1 has the conditions and spread.
+100,000 pods, the T0 cells, before (main) and after, min / median / max
+of three runs:
+
+| Measurement | Before | After |
+|---|---|---|
+| Template cells known before the list loads: `Project` calls | 100,000 | 100,000 (no pass) |
+| Heap of the list with 4 template cells | 715 MiB, 680 MiB without | the same |
+| A sort and a filter on template cells, list warm | sort by a `cel:` id not possible; a filter is a pass | 0 calls (`TestTemplateCellsKnownAtLoadCostNoPass`) |
+| 1 cell added to the warm Store: 100 visible rows show it | 3.8 / 3.8 / 6.3 s | 18 / 18 / 44 ms |
+| Every pod has it; CPU | 3.8 / 3.9 / 6.3 s; 12.8 / 12.9 / 15.4 s | 3.2 / 3.4 / 5.9 s; 11.7 / 12.7 / 14.5 s |
+| Peak heap above the live heap (701 MiB) | 1,257 / 1,312 / 1,377 MiB | 278 MiB |
+| 4 cells added: visible rows; every pod; CPU | 4.1 / 4.1 / 4.7 s; same; 13.5 / 13.7 / 15.8 s | 18 / 24 / 47 ms; 3.8 / 3.9 / 5.9 s; 13.4 / 14.7 / 15.8 s |
+| Plugin reloaded, templates unchanged | a full pass | 0 calls |
+| The plain list (six runs): LIVE; sync CPU; rollout CPU | 5.70 / 6.67 / 9.02 s; 24.8 / 26.4 / 31.7 s; 0.35 / 0.36 / 0.39 cores | 5.59 / 6.59 / 16.33 s; 25.4 / 27.0 / 35.4 s; 0.35 / 0.35 / 0.46 cores |
+
+The cells cost 32 bytes per object plus their text: 3 MiB for the ready
+count, 34 MiB for all four at 100,000. A whole pass costs about what it did,
+because decoding the stored objects dominates it; what changed is that it
+runs only when a plugin's templates change while a list is open, shows the
+visible rows first, and stays within the memory budget.
+
+**For T11 (panel manager).**
+
+- Open view tables with the cell ids above, and do not `Require` them.
+- Per-object panels evaluate their object, as 14.2.1 says.
+- A cell that reads `plugins.<own>` reads null, not pending, until the
+  plugin has enriched the object. The enrichment layer
+  (`internal/plugin/enrichment.go`) marks only `<plugin>/<id>` columns
+  pending; giving template cells the same needs it to know a `cel:` cell's
+  plugin, which the registry has.
+- Unavailable cells, from an unloaded plugin, a switched-off one or one over
+  its count, arrive as `CELL_STATE_UNAVAILABLE`.
+
+**For T13 (facets on cells).** A view's facet expressions are cells from the
+plugin's load, so counting them costs no pass. Count them by
+`Record.OwnCell`, as the order index does: a facet table updated
+incrementally must not see a value change while the Record does not. Cells
+pending for a backfill have no value yet.
+
+**What the Session and proto would need** (not changed here):
+
+- **Held rows.** After a column-set change of a View's kind, the Session
+  should send its held rows again, or the client should forget them. The
+  Session resends a row only when its Record's version changes, so rows a
+  client holds keep showing a new column as unavailable (or a removed one's
+  last value) until their Record changes. The backfill reaches visible rows
+  first, within one chunk, so this lasts milliseconds for the window, and
+  until the pass ends for rows held outside it.
+- **Two filter terms**: an exact name match with several names
+  (`FIELD_NAME_EXACT`, or a repeated `values` on `FilterTerm` meaning any of
+  them) for `names`, and multi-value label `in` the same way.
+
 ### 14.3 Tasks
 
 Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
@@ -3470,7 +3914,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T9 | Keep the last plugin output per UID; stale marking. **Done** (14.2.2): retained after release, bounded; focus; direct read | `internal/plugin/enrichment.go`, `output_cache.go`, `output_read.go` | none |
 | T10 | Panel protocol: proto, Session plumbing, `Welcome.features` "panels" | `proto/klados/v1/realtime.proto`, `internal/realtime/session/`, `frontend/src/lib/realtime/client.ts` | T0 |
 | T11 | Panel manager: sharing, coalescing, cells mode over `WatchObject`, `tick` | `internal/plugin/ui/panel.go`, `internal/server/realtime.go` | T8, T10 |
-| T12 | View tables: `cel:` column ids on Views; structured scope terms | `internal/realtime/view/`, `engine/` | T0, T3 |
+| T12 | View tables: `cel:` column ids on Views; structured scope terms. **Done** (14.2.3): template cells in the column set from the plugin's load, the incremental backfill | `internal/realtime/view/`, `engine/` | T0, T3 |
 | T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
 | T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/plugin.go`, `frontend/src/api/…` | T8 |

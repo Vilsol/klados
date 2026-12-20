@@ -70,7 +70,16 @@ message ClientMessage {
     UnwatchObjects unwatch_objects = 16;
     // Feature "load_details".
     LoadDetails load_details = 17;
+    // Feature "panels".
+    OpenPanel open_panel = 18;
+    ClosePanel close_panel = 19;
   }
+  // Kept for the panel protocol's later messages (docs/PLUGIN_UI.md 3.6):
+  // 20 SetPanelWindow{panel_id, table_key, window, sort, search}, the window
+  // of a paged rows table (task T14); 21 UpdatePanelInput{panel_id,
+  // input_rev, input_json}, a form's current values (task T27). Each comes
+  // with a Welcome.features entry of its own.
+  reserved 20, 21;
 }
 
 // Every ServerMessage carries seq. Within a Session seq starts at 1 and
@@ -78,7 +87,7 @@ message ClientMessage {
 // client then drops the Session and reconnects.
 //
 // Credit classes (section 7.5): data messages (WindowState, ObjectState,
-// TopicEvents, KeysPage, ObjectsPage, Facets, ObjectEvents) consume credit. Control messages
+// TopicEvents, KeysPage, ObjectsPage, Facets, ObjectEvents, PanelState) consume credit. Control messages
 // (Welcome, ViewStatus, TopicsSubscribed, TopicOverflow, SubError, Ping) do
 // not; each is bounded by rate or by the client's own requests instead.
 message ServerMessage {
@@ -98,7 +107,15 @@ message ServerMessage {
     TopicsSubscribed topics_subscribed = 13;
     // Feature "object_stream"; a data message.
     ObjectEvents object_events = 14;
+    // Feature "panels"; a data message.
+    PanelState panel_state = 15;
   }
+  // Kept for the panel protocol's later messages, both data messages:
+  // 16 PanelRows{panel_id, table_key, window state}, the rows of a paged
+  // rows table (task T14); 17 PanelActionResult{panel_id, invocation_id,
+  // ...}, should an action's outcome need to reach the window that shows
+  // the panel rather than only RunAction's caller (tasks T15 and T19).
+  reserved 16, 17;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,9 +153,18 @@ message Welcome {
   // Additive capabilities beyond protocol_version 1, by name:
   // "object_stream" (WatchObjects, question 10); "load_details" (load plans,
   // section 22: ViewStatus.details_*, LoadDetails, ObjectFidelity on
-  // FetchedObject and ObjectEvent); "debug_log": the server logs at debug
+  // FetchedObject and ObjectEvent); "panels" (plugin UI panels: OpenPanel,
+  // ClosePanel, PanelState; docs/PLUGIN_UI.md 3.6), which always comes with
+  // the versions the host speaks (section 9): "model/1.N", the newest
+  // resolved-model minor of each major it can produce, and "ui/1.N", the
+  // template vocabulary it loads; "debug_log": the server logs at debug
   // level, so the client sends its rt.fe.* diagnostics (not a protocol
   // capability). A candidate is "cancel_request".
+  //
+  // Clients do not announce features: a client that never sends OpenPanel is
+  // never sent a panel message. A client that finds no "panels" here must
+  // not send OpenPanel (an older server would ignore it and the panel would
+  // wait forever); it reports the panel unavailable instead.
   repeated string features = 7;
 }
 
@@ -166,6 +192,9 @@ message Limits {
   // cover before it fails with RESOURCE_EXHAUSTED.
   uint32 max_object_streams = 10;
   uint32 max_object_stream_objects = 11;
+  // Feature "panels": panels open at once, in all and of one plugin.
+  uint32 max_panels = 12;
+  uint32 max_panels_per_plugin = 13;
 }
 
 // Acknowledges that every ServerMessage up to and including applied_seq has
@@ -217,6 +246,7 @@ enum SubKind {
   // ResolveKeys, FetchObjects and GetFacets share one request_id space.
   SUB_KIND_REQUEST = 4;
   SUB_KIND_OBJECT_STREAM = 5;
+  SUB_KIND_PANEL = 6;
 }
 
 enum ErrorCode {
@@ -677,6 +707,123 @@ enum ObjectFidelity {
   OBJECT_FIDELITY_METADATA = 2;
   // The object as the cache stores it (section 5.3).
   OBJECT_FIDELITY_FULL = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Panels (feature "panels"): plugin UI templates the host evaluates into a
+// view model (docs/PLUGIN_UI.md, sections 3.5 to 3.8 and the protocol notes
+// in 3.11). A panel is one open instance of one template: a detail tab, an
+// overview field, a status bar widget. Windows showing the same panel share
+// one evaluation on the server.
+// ---------------------------------------------------------------------------
+
+// Opens a panel. The server answers with PanelState: at once with what it
+// has (LOADING before the first model), then on every change. A panel's
+// first state that is not LOADING is sent as soon as it exists, without
+// waiting for the Session's coalescing tick; later changes are coalesced
+// like every other subscription.
+//
+// Refused with a SubError, never a PanelState, when it can never be served
+// as asked: NOT_FOUND for an unknown context id, plugin or template (by
+// slot and id), PERMISSION_DENIED for a disabled plugin, UNAVAILABLE for a
+// context that is not connected or a plugin that failed to load,
+// INVALID_ARGUMENT for a malformed request, a target that does not fit the
+// template, or a caps.model whose major the server does not produce,
+// RESOURCE_EXHAUSTED past Limits.max_panels or max_panels_per_plugin.
+// A panel the server holds is ended the same way when its context is
+// disconnected or leaves the kubeconfig files (UNAVAILABLE, NOT_FOUND) or
+// its plugin or template goes away (NOT_FOUND, PERMISSION_DENIED); the
+// client does not reopen it by itself.
+message OpenPanel {
+  uint32 panel_id = 1;
+  string plugin = 2;
+  // The template's slot ("detailTab") and id ("kustomization-status");
+  // together unique within the plugin.
+  string slot = 3;
+  string template_id = 4;
+  // Context id. Every panel has one, global slots included.
+  string context = 5;
+  // Per-object and per-kind slots: the object, or only gvr for slots that
+  // read host.gvr (listBanner, createForm). Unset for global slots.
+  PanelTarget target = 6;
+  // Pages and dialogs: their params (section 3.3), a JSON object. Empty
+  // otherwise.
+  bytes params_json = 7;
+  // What the renderer draws (section 9.2). Required.
+  RendererCaps caps = 8;
+  // 9 is kept for a form's initial input, so a dialog reopened after a
+  // reconnect keeps what the user typed (task T27).
+  reserved 9;
+}
+
+// The object a panel is about. Panels follow the name, as object watches
+// do: a recreated object is the same panel with a new model.
+message PanelTarget {
+  string gvr = 1;
+  // Empty for cluster-scoped kinds.
+  string namespace = 2;
+  // Empty for per-kind slots.
+  string name = 3;
+}
+
+message RendererCaps {
+  // The model version the renderer implements, "model/1.N". The host
+  // produces any minor of a major it lists in Welcome.features and leaves
+  // out, or replaces by their fallbacks, elements newer than N.
+  string model = 1;
+  // Elements and enum words the renderer lacks although its version has
+  // them ("graph", "chart.kind=stackedArea"); the host substitutes their
+  // fallbacks (section 9.2).
+  repeated string missing = 2;
+}
+
+// Closing an id the server does not hold is not an error.
+message ClosePanel {
+  uint32 panel_id = 1;
+}
+
+// The panel's current state; latest wins, like ObjectState. Each one
+// carries the whole model, never a patch (section 3.11 has the measurement):
+// applying one twice or skipping one is harmless, so a window that is out of
+// credit is sent only the newest state once it acks, and the server keeps
+// nothing per window but the revision it last sent.
+message PanelState {
+  uint32 panel_id = 1;
+  // Increases with every change of the state (model, status or message) of
+  // the server's panel, which windows share. A window may see gaps. It
+  // starts again at 1 when the server's panel is created anew, after the
+  // last window closed it or the server restarted. RunAction names it
+  // (task T15) so the server can tell which model an action was chosen from.
+  uint64 revision = 2;
+  PanelStatus status = 3;
+  // Human-readable, for ERROR and STALE: what failed or what is outdated.
+  string message = 4;
+  // The resolved view model, a JSON document of schemas/ui-model.v1.json
+  // (PanelModel). Empty only before the first model: LOADING, or ERROR when
+  // the template could not be evaluated at all. Renderers draw it as data:
+  // no field of it is markup or code.
+  bytes model_json = 5;
+  // 6 is kept for input_rev, the UpdatePanelInput revision the model was
+  // computed from (task T27).
+  reserved 6;
+}
+
+enum PanelStatus {
+  PANEL_STATUS_UNSPECIFIED = 0;
+  // No model yet, or the panel is being evaluated anew after its target
+  // changed identity; model_json, when set, is the previous one.
+  PANEL_STATUS_LOADING = 1;
+  PANEL_STATUS_LIVE = 2;
+  // The model is drawn from inputs older than they should be (plugin output
+  // kept for more than 2 s while a new one is computed, a lost connection to
+  // the cluster); message says which. Values inside the model carry their
+  // own state as well (section 3.8).
+  PANEL_STATUS_STALE = 3;
+  // The panel cannot be evaluated now (an evaluation budget exceeded, a
+  // failing data source the whole template needs); message says why. It
+  // recovers by itself when its inputs change. model_json, when set, is the
+  // last good model.
+  PANEL_STATUS_ERROR = 4;
 }
 
 // ---------------------------------------------------------------------------

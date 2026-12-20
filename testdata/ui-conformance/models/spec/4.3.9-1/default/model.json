@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Value",
+          "value": {
+            "t": "meter",
+            "value": 3,
+            "fraction": 0.2222222222222222,
+            "min": 1,
+            "max": 10,
+            "label": "3 / 10",
+            "thresholds": [
+              {
+                "at": 0.7,
+                "tone": "warn"
+              },
+              {
+                "at": 0.9,
+                "tone": "error"
+              }
+            ],
+            "markers": [
+              {
+                "at": 0.3333333333333333,
+                "label": "desired"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

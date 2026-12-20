@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {spec: {taints: [{key: dedicated, effect: NoSchedule}, {key: node.kubernetes.io/unreachable, effect: NoExecute}]}}

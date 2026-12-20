@@ -1,0 +1,3 @@
+dialog: health
+data:
+  health: {state: error, error: "k8s.list nodes: forbidden"}

@@ -41,6 +41,9 @@ type member struct {
 	status  realtime.Status
 
 	subs notifier
+
+	// The Records of the last window served, for backfill focus.
+	lastWindow atomic.Pointer[[]*realtime.Record]
 }
 
 // pendKind says why a cell a View reads is not known yet.
@@ -114,7 +117,7 @@ func (m *member) matches(r *realtime.Record) (bool, pendKind) {
 	if m.celID == "" {
 		return true, pendNone
 	}
-	c, has := r.Cell(m.celID)
+	c, has := r.OwnCell(m.celID)
 	switch {
 	case !has:
 		if m.celCheck {
@@ -204,6 +207,9 @@ func (m *member) Window(req realtime.WindowRequest) realtime.WindowResult {
 	}
 	if res.Offset < res.Total && req.Limit > 0 {
 		res.Records = o.appendRange(make([]*realtime.Record, 0, min(req.Limit, res.Total-res.Offset)), res.Offset, req.Limit)
+		recs := res.Records
+		m.lastWindow.Store(&recs)
+		m.fam.focusStale(recs)
 	}
 	return res
 }

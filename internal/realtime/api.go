@@ -239,4 +239,6 @@ type Backend struct {
 	Topics  Topics
 	// Optional; Welcome lists "object_stream" when set.
 	ObjectStreams ObjectStreams
+	// Optional; Welcome lists "panels" and Panels.Versions when set.
+	Panels Panels
 }

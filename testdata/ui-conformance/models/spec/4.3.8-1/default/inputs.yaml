@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {status: {notBefore: "2026-10-16T12:00:00Z", notAfter: "2027-01-14T12:00:00Z", renewalTime: "2026-12-15T12:00:00Z"}}

@@ -1,0 +1,34 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "steps",
+      "k": "0",
+      "steps": [
+        {
+          "label": "Weight 20%",
+          "state": "done"
+        },
+        {
+          "label": "Pause",
+          "state": "done"
+        },
+        {
+          "label": "Weight 50%",
+          "state": "current"
+        },
+        {
+          "label": "Analysis",
+          "state": "pending"
+        },
+        {
+          "label": "Weight 100%",
+          "state": "pending"
+        }
+      ],
+      "orientation": "horizontal"
+    }
+  ]
+}

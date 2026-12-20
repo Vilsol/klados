@@ -1,0 +1,17 @@
+{
+  "model": "model/1.0",
+  "slot": "command",
+  "template": "node-annotator-cluster-health",
+  "label": "Cluster Node Health",
+  "action": {
+    "t": "action",
+    "k": "action:cluster-node-health",
+    "id": "cluster-node-health",
+    "label": "Cluster Node Health",
+    "kind": "dialog",
+    "intent": "default",
+    "icon": "heart-pulse",
+    "mutates": false,
+    "dialog": "health"
+  }
+}

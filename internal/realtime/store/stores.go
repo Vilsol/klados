@@ -51,6 +51,11 @@ type Config struct {
 	AutoLimit     int
 	// Start every Store in rows-only mode, as the budget would (tests).
 	RowsOnly bool
+	// Objects per backfill chunk (backfill.go); default DefaultBackfillChunk.
+	BackfillChunk int
+	// How long a backfill waits before it remaps Records that only drop
+	// cells; default DefaultShrinkDelay, negative for none.
+	ShrinkDelay time.Duration
 }
 
 // Stores is the realtime.Stores of the app: shared, reference-counted Stores
@@ -93,6 +98,15 @@ func New(ctx context.Context, cfg Config) *Stores {
 	}
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = 256
+	}
+	if cfg.BackfillChunk <= 0 {
+		cfg.BackfillChunk = DefaultBackfillChunk
+	}
+	switch {
+	case cfg.ShrinkDelay == 0:
+		cfg.ShrinkDelay = DefaultShrinkDelay
+	case cfg.ShrinkDelay < 0:
+		cfg.ShrinkDelay = 0
 	}
 	s := &Stores{
 		ctx:       context.WithoutCancel(ctx),

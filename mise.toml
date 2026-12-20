@@ -20,7 +20,7 @@ pnpm = "10.33.0"
 go = "1.26.11"
 
 [tasks."generate:plugin-types"]
-description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, UI templates, UI model)"
+description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, UI templates, UI model) and the UI icon set"
 run = [
   # The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
   "cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json internal/plugin/schema/",
@@ -31,6 +31,7 @@ run = [
   "node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o frontend/src/lib/plugins/types/context.d.ts",
   "node_modules/.bin/json2ts -i schemas/ui.v1.json -o frontend/src/lib/plugins/ui/template.d.ts",
   "node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o frontend/src/lib/plugins/ui/model.d.ts",
+  "node frontend/scripts/ui-icons.mjs",
 ]
 
 [tasks."generate:proto"]
@@ -71,6 +72,21 @@ env = { GOMAXPROCS = "6" }
 run = [
   "go test -count=1 -run 'TestLoadPlanPods$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000",
   "go test -count=1 -run 'TestLoadPlanSecrets$' -v -timeout 10m ./internal/realtime/loadtest -args -load -helm=10000 -helm_kb=50 -secrets=2000",
+]
+
+# New columns on 100k pods (docs/REALTIME_REDESIGN.md, section 6.3.1): one
+# and four cel: columns known before the list loads, then added to the warm
+# Store (the incremental backfill), failing when the heap rises more than
+# 400 MiB above the live heap during the pass. On half the cores.
+[tasks."load:columns"]
+description = "Column load test: template columns at load and the incremental backfill at 100k pods (not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+env = { GOMAXPROCS = "6" }
+run = [
+  "go test -count=1 -run 'TestLoadColumns$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000 -columns=1 -cold",
+  "go test -count=1 -run 'TestLoadColumns$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000 -columns=4 -cold",
+  "go test -count=1 -run 'TestLoadColumns$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000 -columns=1 -max_peak_mib=400",
+  "go test -count=1 -run 'TestLoadColumns$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000 -columns=4 -max_peak_mib=400",
 ]
 
 # Not part of the gate: drives the real UI in headless Chromium against

@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "badge",
+            "text": "True",
+            "tone": "ok",
+            "copy": "True"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "text",
+            "text": "main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "mono": true,
+            "copy": "main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4"
+          }
+        },
+        {
+          "label": "Interval",
+          "value": {
+            "t": "duration",
+            "text": "10m",
+            "seconds": 600,
+            "copy": "10m"
+          }
+        }
+      ]
+    }
+  ]
+}

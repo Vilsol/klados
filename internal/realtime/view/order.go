@@ -42,7 +42,7 @@ func (s sorter) entry(r *realtime.Record) entry {
 	if s.id == "" {
 		return entry{rec: r}
 	}
-	c, _ := r.Cell(s.id)
+	c, _ := r.OwnCell(s.id)
 	return entry{key: c, rec: r}
 }
 

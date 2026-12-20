@@ -232,20 +232,6 @@ func decode(raw []byte) (*unstructured.Unstructured, error) {
 	return obj, nil
 }
 
-// remap rebuilds base's cells for cols without projecting, when every id of
-// cols is already computed in base. ok is false otherwise.
-func remap(base *realtime.Record, cols *realtime.ColumnSet) ([]realtime.Cell, bool) {
-	cells := make([]realtime.Cell, len(cols.IDs))
-	for i, id := range cols.IDs {
-		c, ok := base.Cell(id)
-		if !ok {
-			return nil, false
-		}
-		cells[i] = c
-	}
-	return cells, true
-}
-
 // Size estimate per Record (section 3.3): the Record struct, its index
 // entries and slot overhead, plus everything it owns.
 const (

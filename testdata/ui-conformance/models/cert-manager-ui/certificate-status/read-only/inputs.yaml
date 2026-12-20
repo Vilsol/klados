@@ -1,0 +1,2 @@
+object: certificate.yaml
+host: {clusterName: prod, readOnly: true}

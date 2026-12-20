@@ -89,8 +89,15 @@ type evaluator struct {
 	// and nulls: any other failure but the cost limit is a value of another
 	// type than the path expects, for which kubectl prints nothing.
 	jsonPath bool
-	logged   atomic.Uint32
+	// A cel: cell: self and row are the object itself (docs/PLUGIN_UI.md,
+	// 3.3); every other free identifier is a field of it, as for columns.
+	selfBound bool
+	limit     uint64
+	logged    atomic.Uint32
 }
+
+// selfNames are the identifiers a cel: cell reads the whole object by.
+var selfNames = []string{"self", "row"}
 
 // pluginsField is the identifier plugin output lives in (plugin.PluginsField).
 const pluginsField = "plugins"
@@ -98,10 +105,13 @@ const pluginsField = "plugins"
 // setReads keeps the identifiers of idents a metadata object may lack.
 func (e *evaluator) setReads(idents []string) {
 	for _, id := range idents {
-		switch id {
-		case "metadata", "apiVersion", "kind":
-		case pluginsField:
+		switch {
+		case id == "metadata" || id == "apiVersion" || id == "kind":
+		case id == pluginsField:
 			e.plugin = true
+		case e.selfBound && slices.Contains(selfNames, id):
+			// The whole object: never computable from a metadata one.
+			e.reads = append(e.reads, "\x00self")
 		default:
 			e.reads = append(e.reads, id)
 		}
@@ -127,7 +137,7 @@ func (e *evaluator) computable(fields []string) bool {
 // variable bound to the object's top-level field of that name, so
 // "involvedObject.name" and "provisioner" work as well as "spec.x".
 func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, error) {
-	ev := &evaluator{gvr: gvr, id: id, expr: expr, kind: kind}
+	ev := &evaluator{gvr: gvr, id: id, expr: expr, kind: kind, limit: c.limit, selfBound: strings.HasPrefix(id, "cel:")}
 	if strings.TrimSpace(expr) == "" {
 		cell := realtime.Cell{}
 		if kind == kindAction {
@@ -141,6 +151,13 @@ func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, err
 			return nil, err
 		}
 		ev.path = strings.Split(expr, ".")
+		if ev.selfBound && slices.Contains(selfNames, ev.path[0]) {
+			ev.path = ev.path[1:]
+			if len(ev.path) == 0 {
+				ev.setReads(selfNames[:1])
+				return ev, nil
+			}
+		}
 		ev.setReads(ev.path[:1])
 		return ev, nil
 	}
@@ -190,6 +207,20 @@ func (a activation) ResolveName(name string) (any, bool) {
 
 func (a activation) Parent() interpreter.Activation { return nil }
 
+// selfActivation is activation for a cel: cell: self and row are the
+// object.
+type selfActivation map[string]any
+
+func (a selfActivation) ResolveName(name string) (any, bool) {
+	if name == "self" || name == "row" {
+		return map[string]any(a), true
+	}
+	v, ok := a[name]
+	return v, ok
+}
+
+func (a selfActivation) Parent() interpreter.Activation { return nil }
+
 const (
 	logMissing uint32 = 1 << iota
 	logError
@@ -203,11 +234,41 @@ func (e *evaluator) eval(obj map[string]any, l *evalLog) realtime.Cell {
 	if e.path != nil {
 		return e.walk(obj, l)
 	}
-	val, _, err := e.prg.Eval(activation(obj))
+	var val ref.Val
+	var err error
+	if e.selfBound {
+		val, _, err = e.prg.Eval(selfActivation(obj))
+	} else {
+		val, _, err = e.prg.Eval(activation(obj))
+	}
 	if err != nil {
 		return e.failed(err, l)
 	}
 	return e.fromCEL(val, l)
+}
+
+// evalCost is eval with the cost-units it spent (a plain path counts 1, an
+// expression cut off at its limit the limit).
+func (e *evaluator) evalCost(obj map[string]any, l *evalLog) (realtime.Cell, int64) {
+	if e.fixed != nil {
+		return *e.fixed, 0
+	}
+	if e.path != nil {
+		return e.walk(obj, l), 1
+	}
+	var act interpreter.Activation = activation(obj)
+	if e.selfBound {
+		act = selfActivation(obj)
+	}
+	val, det, err := e.prg.Eval(act)
+	cost := int64(e.limit)
+	if c := det.ActualCost(); c != nil {
+		cost = int64(min(*c, e.limit))
+	}
+	if err != nil {
+		return e.failed(err, l), cost
+	}
+	return e.fromCEL(val, l), cost
 }
 
 func (e *evaluator) walk(obj map[string]any, l *evalLog) realtime.Cell {
