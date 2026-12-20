@@ -119,9 +119,15 @@ func New(opts Options) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core environment: %w", err)
 	}
+	if core, err = core.Extend(cel.Lib(boundsLib{env: core, guards: coreGuards})); err != nil {
+		return nil, fmt.Errorf("core environment bounds: %w", err)
+	}
 	full, err := core.Extend(fullOptions()...)
 	if err != nil {
 		return nil, fmt.Errorf("full environment: %w", err)
+	}
+	if full, err = full.Extend(cel.Lib(boundsLib{env: full, guards: fullGuards, rangeBound: true})); err != nil {
+		return nil, fmt.Errorf("full environment bounds: %w", err)
 	}
 	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, let: opts.Let}
 	coreFns := core.Functions()
