@@ -1,0 +1,317 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
+
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/realtime/transport"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
+)
+
+type gateContexts struct {
+	mu        sync.Mutex
+	known     map[string]bool
+	connected map[string]bool
+}
+
+func (c *gateContexts) isKnown(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.known[id]
+}
+
+type gateContextsView struct{ c *gateContexts }
+
+func (v gateContextsView) known(id string) bool { return v.c.isKnown(id) }
+
+func (v gateContextsView) connected(id string) bool {
+	v.c.mu.Lock()
+	defer v.c.mu.Unlock()
+	return v.c.connected[id]
+}
+
+func (gateContextsView) displayName(id string) string { return "ctx-" + id }
+
+func (c *gateContexts) set(id string, known, connected bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.known[id], c.connected[id] = known, connected
+}
+
+type gatePlugins struct {
+	mu   sync.Mutex
+	list []plugin.PluginInfo
+}
+
+func (p *gatePlugins) get() []plugin.PluginInfo {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]plugin.PluginInfo(nil), p.list...)
+}
+
+func (p *gatePlugins) setStatus(name string, status plugin.PluginStatus) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.list {
+		if p.list[i].Name == name {
+			p.list[i].Status = string(status)
+		}
+	}
+}
+
+func gateFixture() (*panelGate, *realtimetest.Panels, *gateContexts, *gatePlugins) {
+	ctxs := &gateContexts{known: map[string]bool{}, connected: map[string]bool{}}
+	ctxs.set("k1", true, true)
+	ctxs.set("k2", true, true)
+	ctxs.set("k3", true, false)
+	set := &ui.Set{Templates: []*ui.Template{
+		{Slot: "detailTab", ID: "tab", GVR: "core.v1.nodes"},
+		{Slot: "contextMenu", ID: "any", GVR: "*"},
+		{Slot: "statusBar", ID: "status"},
+		{Slot: "listBanner", ID: "banner"},
+		{Slot: "listColumn", ID: "col", GVR: "core.v1.nodes"},
+	}}
+	plugins := &gatePlugins{list: []plugin.PluginInfo{
+		{Name: "p", Status: string(plugin.StatusActive), UI: set},
+		{Name: "off", Status: string(plugin.StatusDisabled), UI: set},
+		{Name: "broken", Status: string(plugin.StatusErrored), Error: "bad manifest"},
+	}}
+	fake := realtimetest.NewPanels()
+	return newPanelGate(fake, plugins.get, gateContextsView{ctxs}), fake, ctxs, plugins
+}
+
+func nodeTab(plugin, context string) realtime.PanelRequest {
+	return realtime.PanelRequest{
+		Plugin: plugin, Slot: "detailTab", TemplateID: "tab", Context: context,
+		Target: &realtime.PanelTarget{GVR: "core.v1.nodes", Name: "worker-a"}, Caps: realtime.RendererCaps{Model: "model/1.0"},
+	}
+}
+
+func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
+	g, fake, _, _ := gateFixture()
+	with := func(req realtime.PanelRequest, edit func(*realtime.PanelRequest)) realtime.PanelRequest {
+		edit(&req)
+		return req
+	}
+	for name, tc := range map[string]struct {
+		req  realtime.PanelRequest
+		code realtime.ErrorCode
+		text string
+	}{
+		"unknown context":     {nodeTab("p", "k9"), realtime.CodeNotFound, `unknown cluster context "k9"`},
+		"not connected":       {nodeTab("p", "k3"), realtime.CodeUnavailable, "cluster ctx-k3 is not connected"},
+		"not installed":       {nodeTab("nope", "k1"), realtime.CodeNotFound, `plugin "nope" is not installed`},
+		"disabled":            {nodeTab("off", "k1"), realtime.CodePermissionDenied, `plugin "off" is disabled`},
+		"failed to load":      {nodeTab("broken", "k1"), realtime.CodeUnavailable, "bad manifest"},
+		"undeclared template": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "other" }), realtime.CodeNotFound, `no detailTab template "other"`},
+		"other slot":          {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot = "overviewField" }), realtime.CodeNotFound, "no overviewField template"},
+		"list column":         {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "listColumn", "col" }), realtime.CodeInvalidArgument, "list cells"},
+		"other kind":          {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.GVR = "core.v1.pods" }), realtime.CodeInvalidArgument, "is for core.v1.nodes, not core.v1.pods"},
+		"no object":           {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target = nil }), realtime.CodeInvalidArgument, "needs the object"},
+		"global with object":  {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "statusBar", "status" }), realtime.CodeInvalidArgument, "not about one object"},
+	} {
+		_, err := g.Open(context.Background(), tc.req, func() {})
+		testza.AssertEqual(t, tc.code, realtime.CodeOf(err), name)
+		testza.AssertContains(t, fmt.Sprint(err), tc.text, name)
+	}
+	opens, _ := fake.Counts()
+	testza.AssertEqual(t, 0, opens, "the manager saw a refused request")
+
+	for name, req := range map[string]realtime.PanelRequest{
+		"object": nodeTab("p", "k1"),
+		"any kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Slot, r.TemplateID, r.Target.GVR = "contextMenu", "any", "apps.v1.deployments"
+		}),
+		"global":   with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "statusBar", "status", nil }),
+		"per kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target.Name = "listBanner", "banner", "" }),
+	} {
+		p, err := g.Open(context.Background(), req, func() {})
+		testza.AssertNoError(t, err, name)
+		p.Close()
+	}
+}
+
+func TestPanelGateEndsPanelsWhoseContextOrPluginGoesAway(t *testing.T) {
+	g, fake, ctxs, plugins := gateFixture()
+	var notified atomic.Int32
+	open := func(name, ctxID string) realtime.Panel {
+		t.Helper()
+		p, err := g.Open(context.Background(), nodeTab(name, ctxID), func() { notified.Add(1) })
+		testza.AssertNoError(t, err)
+		return p
+	}
+	onK1, onK2 := open("p", "k1"), open("p", "k2")
+
+	g.disconnected("k1")
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(onK1.Current().Ended))
+	testza.AssertContains(t, onK1.Current().Ended.Error(), "ctx-k1 was disconnected")
+	testza.AssertNil(t, onK2.Current().Ended)
+	testza.AssertEqual(t, int32(1), notified.Load())
+	// The Session closes an ended panel; that releases the manager's.
+	onK1.Close()
+	testza.AssertEqual(t, 0, fake.Holders(realtimetest.PanelKey(nodeTab("p", "k1"))))
+
+	ctxs.set("k2", false, false)
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeNotFound, realtime.CodeOf(onK2.Current().Ended))
+	testza.AssertContains(t, onK2.Current().Ended.Error(), "no longer in the kubeconfig files")
+	onK2.Close()
+
+	ctxs.set("k2", true, true)
+	again := open("p", "k2")
+	plugins.setStatus("p", plugin.StatusDisabled)
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodePermissionDenied, realtime.CodeOf(again.Current().Ended))
+	again.Close()
+	testza.AssertEqual(t, 0, len(g.snapshot()))
+	testza.AssertEqual(t, 0, len(fake.Keys()))
+
+	// An ended panel stays ended and notifies once; a closed one never.
+	plugins.setStatus("p", plugin.StatusActive)
+	last := open("p", "k2")
+	before := notified.Load()
+	last.Close()
+	g.disconnected("k2")
+	testza.AssertEqual(t, before, notified.Load())
+}
+
+const panelPluginManifest = `{
+  "schemaVersion": 1,
+  "name": "panel-test",
+  "version": "1.0.0",
+  "displayName": "Panel Test",
+  "minHostVersion": "0.1.0",
+  "extensions": {"ui": ["ui/"]}
+}`
+
+const panelPluginTab = `schema: ui/1.0
+slot: detailTab
+id: node-info
+label: Info
+gvr: core.v1.nodes
+blocks:
+  - text: "Node ${metadata.name}"
+`
+
+// installPanelPlugin writes a plugin with one node tab into a fresh plugins
+// directory, which Bootstrap then loads.
+func installPanelPlugin(t *testing.T) {
+	t.Helper()
+	t.Cleanup(xdg.Reload)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	xdg.Reload()
+	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "panel-test")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o755))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(panelPluginManifest), 0o644))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "node-info.yaml"), []byte(panelPluginTab), 0o644))
+}
+
+// The whole path over the browser's WebSocket and the middleware: the gate
+// in front of a scripted panel manager, a real plugin's template, a context
+// the Manager knows.
+func TestPanelsOverTheServer(t *testing.T) {
+	installPanelPlugin(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	hub := NewHub(ctx)
+	deps, err := Bootstrap(ctx, hub, cfg, sessiontest.Load(t), Capabilities{Mode: "server"})
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() {
+		cancel()
+		deps.Shutdown()
+	})
+	info := deps.Plugin.ListPlugins()
+	testza.AssertEqual(t, 1, len(info))
+	testza.AssertEqual(t, string(plugin.StatusActive), info[0].Status, info[0].Error)
+	testza.AssertNotNil(t, info[0].UI.Template("detailTab", "node-info"), info[0].UI.Problems)
+
+	panels := realtimetest.NewPanels()
+	deps.Panels = panels
+	mgr := deps.App.ClusterManager()
+	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
+	srv := New(ctx, hub, deps, Options{
+		Addr: "127.0.0.1:0", Capabilities: Capabilities{Mode: "server"}, Assets: testAssets,
+		AllowedOrigins: []string{devOrigin}, LoopbackOnly: true, AuthToken: testToken,
+	})
+	testza.AssertNoError(t, srv.Start(ctx))
+	t.Cleanup(func() { _ = srv.Stop() })
+
+	tr := transport.NewClientTransport(fmt.Sprintf("ws://127.0.0.1:%d%s", srv.Port(), transport.Path), nil,
+		http.Header{"Cookie": {tokenCookie(srv)}, "Origin": {devOrigin}})
+	sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+	defer scancel()
+	stream, err := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(tr)).Session(sctx)
+	testza.AssertNoError(t, err)
+	defer stream.Close()
+	send := func(m *kladosv1.ClientMessage) { testza.AssertNoError(t, stream.Send(m)) }
+	next := func() *kladosv1.ServerMessage {
+		for {
+			msg, err := stream.Receive()
+			if err != nil {
+				t.Fatalf("session ended: %v", err)
+			}
+			if msg.GetPing() == nil {
+				return msg
+			}
+		}
+	}
+	open := func(id uint32, name, ctxID string) {
+		send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_OpenPanel{OpenPanel: &kladosv1.OpenPanel{
+			PanelId: id, Plugin: name, Slot: "detailTab", TemplateId: "node-info", Context: ctxID,
+			Target: &kladosv1.PanelTarget{Gvr: "core.v1.nodes", Name: "worker-a"}, Caps: &kladosv1.RendererCaps{Model: "model/1.0"},
+		}}})
+	}
+
+	send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
+	testza.AssertContains(t, next().GetWelcome().GetFeatures(), "panels")
+
+	open(1, "panel-test", "nowhere")
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_NOT_FOUND, next().GetSubError().GetCode())
+	open(2, "other", "kpanel00001")
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_NOT_FOUND, next().GetSubError().GetCode())
+
+	open(3, "panel-test", "kpanel00001")
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, next().GetPanelState().GetStatus())
+	key := panels.Keys()[0]
+	panels.Echo(key)
+	live := next().GetPanelState()
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LIVE, live.GetStatus())
+	testza.AssertContains(t, string(live.GetModelJson()), "worker-a")
+
+	// Disabling the plugin ends the panel.
+	testza.AssertNoError(t, deps.Plugin.DisablePlugin("panel-test"))
+	e := next().GetSubError()
+	testza.AssertEqual(t, kladosv1.SubKind_SUB_KIND_PANEL, e.GetKind())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_PERMISSION_DENIED, e.GetCode())
+	realtimetest.Eventually(t, "the manager's panel closed", func() bool { return len(panels.Keys()) == 0 })
+
+	// So does a disconnect.
+	testza.AssertNoError(t, deps.Plugin.EnablePlugin("panel-test"))
+	open(4, "panel-test", "kpanel00001")
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, next().GetPanelState().GetStatus())
+	testza.AssertNoError(t, mgr.Disconnect("kpanel00001"))
+	e = next().GetSubError()
+	testza.AssertEqual(t, uint32(4), e.GetId())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_UNAVAILABLE, e.GetCode())
+	realtimetest.Eventually(t, "the manager's panel closed", func() bool { return len(panels.Keys()) == 0 })
+}
