@@ -505,7 +505,16 @@ the name's first loaded definer in load order (every failed source for a
 name no file defines). A name whose old state the migration finds with a
 blocker is **held**: the blocker may define the name and be the context the
 state belonged to, so which context it belongs to is in doubt.
-`config.json` lists the held names, for both files, in `heldContextNames`.
+`config.json` lists the held names, for both files, in `heldContextNames`,
+and records for each, when it is parked, what its state belongs to
+(`heldContexts`, `config.HeldContext`, `Manager.HoldRecord`): the **recorded
+context**, its context in the first listed file known to define the name
+(a file that loaded by what it defines, a file that failed by the id
+memory), if there is one; and the **doubt**, the failed files before it the
+memory knew nothing of, any of which may define the name. A failed file
+the memory knows without the name did not define it. Re-homing keeps the
+recorded id (a moved file keeps its contexts' ids); a reorder changes
+nothing about it.
 
 - **Parked, never in effect.** While a name is held (and for any parked
   name), its state starts no port-forward, causes no connection or
@@ -524,31 +533,44 @@ state belonged to, so which context it belongs to is in doubt.
   exec, the volume browser), and `GetResolvedPrefs` returns it with
   `heldReadOnly` saying when the held entry is the reason, which the
   cluster settings page shows (below). A same-named cluster is
-  over-protected for the duration of a hold; nothing is ever less protected.
-  Nothing else changes a guard: a kubeconfig reload makes a context
-  writable only when its name's hold ended.
+  over-protected for the duration of a hold, which can always wait: the
+  guard holds as long as the entry is parked. Nothing else changes a guard:
+  a reload makes a context writable only when its name's hold ended, and
+  then only the contexts the state did not merge into (the merge keeps the
+  more protective read-only); the notice of the end names them.
 - **A hold ends in three ways**, and parked state leaves the park only by
   these or by decision 4 (below):
-  1. *By itself, when the doubt is gone*: after any load, a held name with
-     no blocker left (its earlier failed files load, or the user removes
-     them) merges into its first context in load order; a held name no
-     file defines stays parked, no longer held.
+  1. *By itself, into the recorded context only*: after any load, each
+     doubtful file that loaded leaves the doubt; one that defines the name
+     makes the state **contested**. Once the recorded context is loaded and
+     nothing is in doubt or contested, the state merges into it, and the
+     user is told: an `app:notice` the main window shows as a toast with a
+     link to the kubeconfig problems, and the summary in the issues report
+     (`merged`) for the rest of the run. Never into whichever context has
+     the name now: while the recorded context does not load, a doubtful
+     file never loads (it was removed from the list, or never comes back),
+     the state is contested, or no context was recorded, it stays parked
+     and held, guarding, until the user decides.
   2. *By the user*: the kubeconfig problems panel lists each parked name
-     with what is kept (kinds and counts, never values) and why, and
-     offers **Apply to…** (a loaded context of that name;
-     `ClusterService.ApplyParkedState`) and **Discard**
-     (`DiscardParkedState`). This is the way out of a hold that would never
-     end by itself: a stale `$KUBECONFIG` entry, a file that never comes
-     back.
-  3. *By removing the file known to define it*: `RemoveKubeconfigPath` of
-     the first listed file known to define the name (it loaded with the
-     name, or failed and the id memory remembers its context of the name:
-     `Manager.FirstKnownDefiner`, read before the path leaves the list)
-     discards the held name's parked state, as the old build deleted a
-     removed file's settings. A path the memory knows nothing of discards
-     nothing, and 1 or 2 applies. While a name is held the memory keeps
-     every remembered context of it (`configMemory.StoredIDs`), a missing
-     file's included, for this.
+     with what is kept (kinds and counts, never values), why, and the
+     context it was recorded for; **Apply to…** (a loaded context of that
+     name, the recorded one preselected; `ClusterService.ApplyParkedState`)
+     and **Discard** (`DiscardParkedState`) first show what they will do
+     (`PreviewParkedState`, `services.MergeSummary`: which context gets
+     which kinds of settings, which parked values its own drop, what does
+     not carry over, and which clusters stop being read-only) and run on
+     confirmation. This is the way out of every hold that does not end by
+     itself.
+  3. *By removing the recorded context's file*: `RemoveKubeconfigPath` of
+     the file the recorded context comes from (`Manager.SourceOf`, by the
+     id memory when it is not loaded) discards the held name's parked
+     state when nothing is in doubt or contested, as the old build deleted
+     a removed file's settings. When something is, the state may be
+     another file's: the recorded context is forgotten and the state stays
+     parked for the user (review M2). Removing any other file changes
+     nothing about whose the state is. While a name is held the memory
+     keeps every remembered context of it (`configMemory.StoredIDs`), a
+     missing file's included, for this.
 - **The conservative merge** (`config.Config.MergeParked`,
   `session.Session.MergeParked`), the same for every merge (the end of a
   hold, Apply, decision 4): the context's own values win field by field, at
@@ -565,21 +587,29 @@ state belonged to, so which context it belongs to is in doubt.
   keeps the file as it was before the migration.
 - **Strays.** On every load, before anything else, state a migrated file
   keeps under a key that is no context id (loaded, remembered, of an id's
-  form, or in-cluster) is parked and its name held (`config.Config.Park`,
+  form, or in-cluster) is parked (`config.Config.Park`,
   `session.Session.Park`; the held names' open tabs too): an interrupted
   first start, an older build's write after a downgrade, a `config.json`
-  restored from `.bak` or an older copy. Parked twice, the newer value wins
-  and the earlier fills what it lacks (read-only: the more protective;
-  forwards: both). The usual rules then hold or merge it in the same load.
+  restored from `.bak` or an older copy. A name a file is known to define
+  is held, with its record taken then (a name already held keeps its
+  record; one held by an earlier build without a record gets one); any
+  other stays legacy. Parked twice, the newer value wins and the earlier
+  fills what it lacks (read-only: the more protective; forwards: both).
+  The usual rules then merge it, or not, in the same load.
   Beside a `config.json` of a newer version nothing is parked.
-- **Order of writes and crashes.** A merge or a discard writes
-  `session.json` first and `config.json`, which holds the name, last; a
-  `config.json` that cannot be written changes nothing in memory either.
-  A crash or failed write in between leaves the name held with its
-  settings parked, and the next settling completes it into the same
-  context. The migration writes `config.json` (with `heldContextNames`)
+- **Order of writes and crashes.** A merge or a discard (the end of a
+  hold, Apply, Discard, decision 4) is decided in one write of
+  `config.json`: its part merged or deleted, the name no longer held, and
+  the outcome recorded (`parkedOutcomes`: into an id, or discarded). Then
+  `session.json` does its part and the outcome is cleared. The next
+  settling finishes any recorded outcome (`finishOutcomes`), so a crash at
+  any write leaves either the whole entry parked and held, or the decision
+  carried out into the context chosen, never split (review M3,
+  `TestCrash_ApplyAndDiscardNeverSplit`). A `config.json` that cannot be
+  written changes nothing, in memory either. The migration writes `config.json` (with `heldContextNames`)
   first; `session.json` migrates in the same start, parking its part. One
-  lock (`AppService.parkMu`) serialises settling, Apply and Discard; state
+  lock (`AppService.parkMu`) serialises settling, Apply and Discard
+  (`TestDiscardParked_TakesTheParkLock`); state
   writes by id need no lock with them, since nothing is ever keyed by a
   name a write could race.
 - **Limits.** A file the old build loaded but that is **not listed at all**
@@ -613,23 +643,35 @@ state belonged to, so which context it belongs to is in doubt.
   unless its name's hold ended, and `GetResolvedPrefs` and the issues panel
   agree (P2); every parked value is parked under its name, merged into
   exactly one context of that name by the conservative rule, or gone by a
-  discard, a removal of the file known to define it, or the context's own
-  value, and moves only when the rule allows (P3); every context's own
+  discard, a removal of the recorded context's file with nothing in doubt,
+  or the context's own value, and moves only when the rule allows (P3);
+  by itself a held name's state reaches only the one context the model
+  derives from the scenario (the first file defining the name when it was
+  parked, the failed files before it in doubt, kept through moves and
+  reorders, forgotten when its file is removed in doubt), and the issues
+  report must name that same context; every context's own
   state is what the user wrote by id and what merged into it (P4); nothing
   is stored under a name outside the park (P5). Its reference is its own:
   it knows each file's content and whether it is missing, broken or empty,
   and from that alone (load order, a name's first file, the failed files
-  before it) what the rule allows; where only an emptied file blocks, which
-  depends on the id memory, it accepts either answer. Every value it writes
-  is unique, so it finds where each went. 300 sequences in every test run,
-  `-model.runs=N` and `-model.from=N` for more; 10000 pass. It does not
+  before it) what the rule allows; where only an emptied file is in doubt,
+  or a context's file is unknown after the id memory changed, both of
+  which depend on the id memory, it accepts either answer and goes on from
+  what the product recorded. It generates an older build's write by name
+  only where the record it gets is determined. Every value it writes is
+  unique, so it finds where each went. 300 sequences in every test run,
+  `-model.runs=N` and `-model.from=N` for more; 10000 pass. On the earlier
+  rule (merge into the name's first context once nothing blocks it) it
+  fails seed 465 (a reorder during a hold), and with the earlier removal
+  rule seed 2. It does not
   generate `~/.kube/config` and the in-cluster context, imports, symlinks
   and a file listed twice, an unwritable or newer `config.json`, or
   `config.json` put back from `.bak` (`TestF2_ConfigRestoredOrOlder`).
   Tests by name: `internal/services/parked_test.go`,
   `parked_probes_test.go` (the reviewers' probes F1, N1 to N3, F2, R1, S1,
-  B1 under this rule), `contextstate_crash_test.go` (a crash before each
-  write of the first start and of the end of a hold), `contextkeys_test.go`.
+  B1, and M1 and M2 of the redesign's review, under this rule),
+  `contextstate_crash_test.go` (a crash before each write of the first
+  start and of the end of a hold), `contextkeys_test.go`.
 
 **Legacy attachment** (decision 4): a parked name that is not held merges,
 by the conservative rule above, only while `ResolveName` says
@@ -643,23 +685,26 @@ nothing merged starts anything: local to `config.mergeMember` and
 carry all of a context's state, see the risk under "Re-homing".
 
 **Holds in the issues report.** `ListKubeconfigIssues` returns
-`{"errors": [...], "parked": [...]}`. Each parked entry
+`{"errors": [...], "parked": [...], "merged": [...]}`. Each parked entry
 (`services.ParkedContext`) has the name, whether it is held and whether it
-makes every context of the name read-only, the blocking files, the reason
-("A kubeconfig file listed before the first one defining "prod" did not
-load (…)", "No loaded kubeconfig file defines …", "2 loaded kubeconfig files
-define …"), what is kept (`config.ParkedSettings`: the cluster settings'
-names, a Prometheus URL, the count of forwards, the startup cluster;
-`session.ParkedState`: a namespace, the count of tabs, a connection) and
-the loaded contexts of the name to apply it to. The failed source's own
-error says what it holds back and how to end it ("It may define prod:
+makes every context of the name read-only, the recorded context (`target`,
+and whether it is loaded), the files in doubt and the contested ones, the
+reason ("A kubeconfig file listed before the first one defining "prod" did
+not load (…)", "…, listed before the context these settings were kept for,
+define "prod" too", "They belong to a "prod" context whose file does not
+load now", "No loaded kubeconfig file defines …", "2 loaded kubeconfig
+files define …"), what is kept (`config.ParkedSettings`: the cluster
+settings' names, a Prometheus URL, the count of forwards, the startup
+cluster; `session.ParkedState`: a namespace, the count of tabs, a
+connection) and the loaded contexts of the name to apply it to. `merged`
+lists the summaries of entries merged by themselves in this run. The
+failed source's own error says what it holds back ("It may define prod:
 settings kept for them from before context ids apply to no context until
-it loads (see below). To end this, let the file load, or remove it from the
-kubeconfig list"; for a `$KUBECONFIG` entry "… or remove it from
-$KUBECONFIG and restart klados"; for `~/.kube/config` "let the file
-load"). A missing `$KUBECONFIG` entry (which kubectl ignores) or an empty
-file is listed only while it holds a name back ("file not found", "the
-file is empty"). The cluster list's issues badge counts both.
+it loads, or until you apply or discard them (see below). Removing it from
+the list leaves them for you to apply or discard"). A missing `$KUBECONFIG`
+entry (which kubectl ignores) or an empty file is listed only while it
+holds a name back ("file not found", "the file is empty"). The cluster
+list's issues badge counts the errors and the parked entries.
 
 **Backups and failures.**
 
