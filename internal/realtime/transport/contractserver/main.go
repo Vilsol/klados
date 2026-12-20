@@ -65,8 +65,12 @@ func main() {
 	realViews := view.New(ctx, loadStores, proj)
 	defer realViews.Close()
 
+	// Plugin panels: the scripted panel manager. POST /panel/echo publishes
+	// a new model on every open panel, /panel/end ends them all as a lost
+	// context would; both answer how many panels they touched.
+	panels := realtimetest.NewPanels()
 	server := connect.NewServer()
-	backend := realtime.Backend{Views: routedViews{scripted: views, real: realViews}, Topics: topics, Objects: objects, ObjectStreams: streams{stores}}
+	backend := realtime.Backend{Views: routedViews{scripted: views, real: realViews}, Topics: topics, Objects: objects, ObjectStreams: streams{stores}, Panels: panels}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
 	mux := http.NewServeMux()
 	transport.Mount(mux, server, []string{"*"})
@@ -173,6 +177,24 @@ func main() {
 	})
 	control.HandleFunc("POST /publish", func(w http.ResponseWriter, r *http.Request) {
 		topics.Publish(r.URL.Query().Get("topic"), []byte(r.URL.Query().Get("payload")))
+	})
+	control.HandleFunc("POST /panel/echo", func(w http.ResponseWriter, r *http.Request) {
+		n := 0
+		for _, key := range panels.Keys() {
+			if panels.Echo(key) {
+				n++
+			}
+		}
+		_, _ = fmt.Fprint(w, n)
+	})
+	control.HandleFunc("POST /panel/end", func(w http.ResponseWriter, r *http.Request) {
+		n := 0
+		for _, key := range panels.Keys() {
+			if panels.End(key, realtime.Errorf(realtime.CodeUnavailable, "%s", r.URL.Query().Get("message"))) {
+				n++
+			}
+		}
+		_, _ = fmt.Fprint(w, n)
 	})
 	control.HandleFunc("POST /stall", func(http.ResponseWriter, *http.Request) { p.each(func(c *pair) { c.stalled.Store(true) }) })
 	control.HandleFunc("POST /drop", func(http.ResponseWriter, *http.Request) { p.each((*pair).close) })
