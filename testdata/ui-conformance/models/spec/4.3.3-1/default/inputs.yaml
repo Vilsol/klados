@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {status: {notAfter: "2027-01-19T12:00:00Z"}}

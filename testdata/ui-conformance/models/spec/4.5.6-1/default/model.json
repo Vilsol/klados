@@ -1,0 +1,180 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "grid",
+      "k": "0",
+      "minWidth": "m",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "0.0",
+          "total": 2,
+          "items": [
+            {
+              "k": "0",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "0.0[0].0",
+                  "title": "shop.example.com",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "0.0[0].0.0",
+                      "source": "rows",
+                      "total": 2,
+                      "columns": [
+                        {
+                          "id": "path",
+                          "label": "Path",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "backend",
+                          "label": "Backend",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/",
+                              "mono": true,
+                              "sort": "/"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "web",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "web",
+                                "text": "web"
+                              },
+                              "sort": "web"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "1",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/api",
+                              "mono": true,
+                              "sort": "/api"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "api",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "api",
+                                "text": "api"
+                              },
+                              "sort": "api"
+                            }
+                          ]
+                        }
+                      ],
+                      "defaultSort": {
+                        "column": "path"
+                      },
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ],
+                  "actions": [
+                    {
+                      "t": "action",
+                      "k": "0.0[0].0:open",
+                      "id": "open",
+                      "label": "Open",
+                      "kind": "external",
+                      "intent": "default",
+                      "mutates": false,
+                      "url": "https://shop.example.com",
+                      "safe": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "0.0[1].0",
+                  "title": "*",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "0.0[1].0.0",
+                      "source": "rows",
+                      "total": 1,
+                      "columns": [
+                        {
+                          "id": "path",
+                          "label": "Path",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "backend",
+                          "label": "Backend",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/",
+                              "mono": true,
+                              "sort": "/"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "fallback",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "fallback",
+                                "text": "fallback"
+                              },
+                              "sort": "fallback"
+                            }
+                          ]
+                        }
+                      ],
+                      "defaultSort": {
+                        "column": "path"
+                      },
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Value",
+          "value": {
+            "t": "ref",
+            "text": "flux-system",
+            "ref": {
+              "group": "source.toolkit.fluxcd.io",
+              "kind": "GitRepository",
+              "namespace": "flux-system",
+              "name": "flux-system",
+              "text": "flux-system"
+            },
+            "showKind": true,
+            "copy": "flux-system"
+          }
+        }
+      ]
+    }
+  ]
+}

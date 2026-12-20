@@ -1,0 +1,30 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Value",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "dedicated:NoSchedule",
+                "tone": "warn"
+              },
+              {
+                "text": "node.kubernetes.io/unreachable:NoExecute",
+                "tone": "error"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

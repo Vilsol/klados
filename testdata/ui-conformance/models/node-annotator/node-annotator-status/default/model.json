@@ -1,0 +1,11 @@
+{
+  "model": "model/1.0",
+  "slot": "statusBar",
+  "template": "node-annotator-status",
+  "label": "Node Annotator",
+  "value": {
+    "t": "text",
+    "text": "Node Annotator v0.1.0",
+    "tone": "neutral"
+  }
+}

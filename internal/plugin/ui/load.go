@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
@@ -98,6 +99,17 @@ type Template struct {
 	// Words holds the bare words given where a word or CEL is allowed (tone:
 	// warn), by pointer.
 	Words map[string]string
+	// OwnKey is the plugin's key under plugins (Input.OwnKey).
+	OwnKey string
+	// Raw is the template as written (after fallbacks replaced blocks this
+	// host lacks): maps, lists, and scalars that are string, bool,
+	// json.Number or nil. Its pointers are the keys of Exprs, Texts and
+	// Words. FragmentRaw holds each included fragment the same way.
+	Raw         map[string]any
+	FragmentRaw map[string]map[string]any
+
+	planOnce sync.Once
+	plan     *plan
 }
 
 // Errors reports whether any problem is an error.
@@ -293,7 +305,16 @@ func (p *pluginLoad) flag(name string) bool {
 // verbs lists the verbs the manifest grants on a kind; nil when the kind is
 // not listed.
 func (p *pluginLoad) verbs(g schema.GroupVersionResource) []string {
-	perms := p.in.Manifest.Permissions
+	return manifestVerbs(p.in.Manifest, g)
+}
+
+// manifestVerbs lists the verbs a manifest declares on g: nil when it does
+// not list g at all.
+func manifestVerbs(m *types.ManifestV1Json, g schema.GroupVersionResource) []string {
+	if m == nil {
+		return nil
+	}
+	perms := m.Permissions
 	if perms == nil {
 		return nil
 	}
@@ -716,7 +737,7 @@ func (p *pluginLoad) plugin() {
 // walkTemplate runs passes 3 to 5 on one template and returns it when it
 // has no error.
 func (p *pluginLoad) walkTemplate(f *tfile) *Template {
-	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version,
+	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey,
 		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Words: map[string]string{}}
 	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
 		data: map[string]*node{}, views: map[string]string{}, dialogs: map[string]bool{}}
@@ -778,10 +799,13 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		return nil
 	}
 	t.Doc = doc
+	t.Raw, _ = root.instance().(map[string]any)
 	t.Fragments = map[string]*uitypes.Fragment{}
+	t.FragmentRaw = map[string]map[string]any{}
 	for name, fr := range p.frags[f.fragDir] {
 		if fr.used && fr.doc != nil {
 			t.Fragments[name] = fr.doc
+			t.FragmentRaw[name], _ = fr.root.instance().(map[string]any)
 		}
 	}
 	return t

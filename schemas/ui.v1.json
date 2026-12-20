@@ -1050,6 +1050,7 @@
       "dependentSchemas": {
         "paged": { "not": { "required": ["view"] } },
         "expand": { "not": { "required": ["view"] } },
+        "let": { "not": { "required": ["view"] } },
         "bulkActions": { "required": ["select"], "properties": { "select": { "type": "string", "const": "multi" } } }
       },
       "properties": {

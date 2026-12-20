@@ -1,0 +1,32 @@
+{
+ "apiVersion": "v1",
+ "kind": "Node",
+ "metadata": {
+  "name": "edge-1",
+  "uid": "a0000000-0000-4000-8000-000000000005",
+  "creationTimestamp": "2026-10-01T00:00:00Z",
+  "labels": {
+   "kubernetes.io/hostname": "edge-1"
+  }
+ },
+ "spec": {},
+ "status": {
+  "conditions": [
+   {
+    "type": "MemoryPressure",
+    "status": "False"
+   },
+   {
+    "type": "DiskPressure",
+    "status": "False"
+   }
+  ]
+ },
+ "plugins": {
+  "nodeAnnotator": {
+   "taintCount": 0,
+   "readinessSummary": "Unknown",
+   "annotationPrefix": "klados.io"
+  }
+ }
+}

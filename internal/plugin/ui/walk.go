@@ -487,7 +487,8 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	if !good {
 		return nil
 	}
-	if !w.chains(n, path, src, c, sc, o) {
+	rd, ok := w.chains(n, path, src, c, sc, o)
+	if !ok {
 		return nil
 	}
 	if !typeFits(want, c.out) {
@@ -507,7 +508,8 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		}
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
-	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards}
+	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
+		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews]}
 	key := w.ptr(path)
 	if o.text {
 		key = fmt.Sprintf("%s#%d", key, o.offset)
@@ -532,9 +534,13 @@ func offsetPlus(off, base int) int {
 // chains checks every name.field chain an expression reads against what the
 // template declares: let and data names, views and their fields, input ids,
 // fragment params, host fields, and plugins.<own>.
-func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o siteOpts) bool {
+//
+// It also returns, for data, let and views, the names the expression reads
+// ("" for a name chosen at run time).
+func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o siteOpts) (map[string][]string, bool) {
 	ok := true
 	free := c.free
+	reads := map[string][]string{}
 	report := func(name, msg, fix string) {
 		w.problem(n, offsetPlus(identOffset(src, name), o.offset), path, 3, SeverityError, msg, fix)
 		ok = false
@@ -550,6 +556,9 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 		next := ""
 		if len(chain) > 1 {
 			next = chain[1]
+		}
+		if (root == nData || root == nLet || root == nViews) && !slices.Contains(reads[root], next) {
+			reads[root] = append(reads[root], next)
 		}
 		switch root {
 		case nPlugins:
@@ -607,7 +616,10 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			}
 		}
 	})
-	return ok
+	for _, names := range reads {
+		slices.Sort(names)
+	}
+	return reads, ok
 }
 
 func orHint(a, b string) string {

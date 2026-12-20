@@ -31,6 +31,10 @@
       "enum": ["pending", "error", "unavailable", "stale", "empty"],
       "description": "Why a node is not drawn normally (section 4.2). pending: no result yet (values shimmer; blocks draw a skeleton after 150 ms). error: an expression or source failed; see error. unavailable: plugin degraded or kind not served; see error for why. stale: plugin output older than 2 s; draw the value with an updating marker. empty: null, \"\" or an empty list; draw the empty text."
     },
+    "Unresolved": {
+      "description": "A block that could not be resolved (pending, error or unavailable) carries only t, k, state and error: its content fields are absent.",
+      "required": ["state"], "properties": { "state": { "enum": ["pending", "error", "unavailable"] } }
+    },
     "ErrorText": { "type": "string", "description": "The first line of the failure, for state error or unavailable." },
     "Tone": { "enum": ["neutral", "ok", "warn", "error", "info"], "description": "A semantic colour." },
     "Sort": { "type": ["string", "number", "boolean", "null"], "description": "A typed sort key, for rows tables the renderer sorts itself." },
@@ -315,7 +319,7 @@
       "examples": [{ "t": "emptyState", "k": "e", "icon": "check", "title": "Nothing is failing" }]
     },
     "BlockFields": {
-      "type": "object", "description": "Label and value pairs.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "type": "object", "description": "Label and value pairs.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "fields" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "layout": { "enum": ["grid", "stack", "inline"] },
@@ -323,7 +327,7 @@
       }
     },
     "BlockStats": {
-      "type": "object", "description": "Stat tiles.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "type": "object", "description": "Stat tiles.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "stats" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "sub": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "sparkline": { "$ref": "#/$defs/ValueSparkline" }, "onClick": { "$ref": "#/$defs/Action" } } } }
@@ -347,7 +351,7 @@
       }
     },
     "BlockSection": {
-      "type": "object", "description": "A titled region.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "type": "object", "description": "A titled region.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["blocks"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "section" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "title": { "type": "string" }, "description": { "type": "string" }, "collapsible": { "type": "boolean" }, "collapsed": { "type": "boolean", "description": "The initial state." },
@@ -355,25 +359,25 @@
       }
     },
     "BlockGroup": {
-      "type": "object", "description": "No visual: draw the blocks in place.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "type": "object", "description": "No visual: draw the blocks in place.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["blocks"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "group" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } }
     },
     "BlockTabs": {
-      "type": "object", "description": "Tabs; a tab whose blocks are absent is not evaluated yet (state pending).", "required": ["t", "k", "tabs"], "additionalProperties": false,
+      "type": "object", "description": "Tabs; a tab whose blocks are absent is not evaluated yet (state pending).", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["tabs"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "tabs" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tabs": { "type": "array", "items": { "type": "object", "required": ["id", "label"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "badge": { "$ref": "#/$defs/Value" }, "state": { "$ref": "#/$defs/State" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } }
       }
     },
     "BlockColumns": {
-      "type": "object", "description": "Side-by-side columns.", "required": ["t", "k", "columns"], "additionalProperties": false,
+      "type": "object", "description": "Side-by-side columns.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["columns"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "columns" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "columns": { "type": "array", "items": { "type": "object", "required": ["width", "blocks"], "additionalProperties": false, "properties": { "width": { "type": "integer", "minimum": 1, "maximum": 4 }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } }
       }
     },
     "BlockGrid": {
-      "type": "object", "description": "Auto-filled cells.", "required": ["t", "k", "blocks"], "additionalProperties": false,
+      "type": "object", "description": "Auto-filled cells.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["blocks"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "grid" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "minWidth": { "enum": ["s", "m", "l"] }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } }
     },
     "BlockCard": {
@@ -385,7 +389,7 @@
       }
     },
     "BlockRepeat": {
-      "type": "object", "description": "One group of blocks per item, keyed; more counts the items past max.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "type": "object", "description": "One group of blocks per item, keyed; more counts the items past max.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "repeat" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "blocks"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } },
@@ -395,7 +399,7 @@
     "BlockTable": {
       "type": "object",
       "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView; its columns are cel: column ids.",
-      "required": ["t", "k", "source", "columns"], "additionalProperties": false,
+      "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["source", "columns"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "table" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "source": { "enum": ["rows", "paged", "view"] },
@@ -422,11 +426,12 @@
       "properties": {
         "k": { "$ref": "#/$defs/Key" }, "cells": { "type": "array", "items": { "$ref": "#/$defs/Value" } },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "This row's resolved row actions." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "A rows table's onRowClick, resolved for this row." },
         "expandable": { "type": "boolean" }, "expanded": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "description": "The expand blocks, once the row is open." }
       }
     },
     "BlockList": {
-      "type": "object", "description": "A compact list.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "type": "object", "description": "A compact list.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "list" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "title": { "type": "string" }, "subtitle": { "type": "string" }, "icon": { "type": "string" }, "accessories": { "type": "array", "items": { "$ref": "#/$defs/Value" } }, "ref": { "$ref": "#/$defs/Ref" }, "onClick": { "$ref": "#/$defs/Action" }, "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } } } } },
@@ -434,7 +439,7 @@
       }
     },
     "BlockTree": {
-      "type": "object", "description": "A tree; truncated when cut at maxNodes.", "required": ["t", "k", "nodes"], "additionalProperties": false,
+      "type": "object", "description": "A tree; truncated when cut at maxNodes.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["nodes"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "tree" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } }, "expandDepth": { "type": "integer", "minimum": 0 }, "truncated": { "type": "boolean" }, "empty": { "$ref": "#/$defs/Empty" }
@@ -445,7 +450,7 @@
       "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } } }
     },
     "BlockConditions": {
-      "type": "object", "description": "Conditions with their tones; drawn as a table.", "required": ["t", "k", "rows"], "additionalProperties": false,
+      "type": "object", "description": "Conditions with their tones; drawn as a table.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["rows"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "conditions" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "columns": { "type": "array", "items": { "enum": ["type", "status", "reason", "message", "lastTransitionTime", "lastUpdateTime", "observedGeneration"] } },
@@ -453,7 +458,7 @@
       }
     },
     "BlockTimeline": {
-      "type": "object", "description": "Ordered history.", "required": ["t", "k", "items"], "additionalProperties": false,
+      "type": "object", "description": "Ordered history.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "timeline" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "time", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "time": { "type": "string", "format": "date-time" }, "title": { "type": "string" }, "body": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } } } },
@@ -461,7 +466,7 @@
       }
     },
     "BlockSteps": {
-      "type": "object", "description": "Steps, each with its resolved state.", "required": ["t", "k", "steps"], "additionalProperties": false,
+      "type": "object", "description": "Steps, each with its resolved state.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["steps"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "steps" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "steps": { "type": "array", "items": { "type": "object", "required": ["label", "state"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "detail": { "type": "string" }, "state": { "enum": ["done", "current", "pending", "failed", "skipped"] } } } },
@@ -469,7 +474,7 @@
       }
     },
     "BlockEvents": {
-      "type": "object", "description": "The host's events list for an object.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "type": "object", "description": "The host's events list for an object.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "events" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "limit": { "type": "integer" }, "compact": { "type": "boolean" } }
     },
     "BlockLogs": {
@@ -482,7 +487,7 @@
       }
     },
     "BlockChart": {
-      "type": "object", "description": "A chart; series carry points or ask for the object's usage.", "required": ["t", "k", "series"], "additionalProperties": false,
+      "type": "object", "description": "A chart; series carry points or ask for the object's usage.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["series"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "chart" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "kind": { "enum": ["line", "area", "stackedArea", "bar"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"] }, "range": { "enum": ["15m", "1h", "6h", "24h", "7d"] }, "min": { "enum": ["zero", "auto"] }, "height": { "enum": ["s", "m", "l"] },
@@ -491,23 +496,23 @@
       }
     },
     "BlockTerminal": {
-      "type": "object", "description": "A shell, connected on a click.", "required": ["t", "k", "pod"], "additionalProperties": false,
+      "type": "object", "description": "A shell, connected on a click.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["pod"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "terminal" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "pod": { "$ref": "#/$defs/Ref" }, "container": { "type": "string" }, "command": { "type": "array", "items": { "type": "string" } }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
     },
     "BlockRelated": {
-      "type": "object", "description": "The host's related panel.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "type": "object", "description": "The host's related panel.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "related" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
     },
     "BlockMetadata": {
-      "type": "object", "description": "The host's metadata view.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "type": "object", "description": "The host's metadata view.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "metadata" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
     },
     "BlockYaml": {
-      "type": "object", "description": "The host's YAML view; readOnly disables editing.", "required": ["t", "k", "for"], "additionalProperties": false,
+      "type": "object", "description": "The host's YAML view; readOnly disables editing.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "yaml" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "editable": { "type": "boolean" }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
     },
     "BlockForm": {
-      "type": "object", "description": "A form; readOnly when its submit mutates on a read-only cluster (a callout at the top, inputs disabled).", "required": ["t", "k", "id", "inputs"], "additionalProperties": false,
+      "type": "object", "description": "A form; readOnly when its submit mutates on a read-only cluster (a callout at the top, inputs disabled).", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["id", "inputs"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "form" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "id": { "type": "string" }, "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" } },
@@ -518,7 +523,7 @@
       }
     },
     "BlockActions": {
-      "type": "object", "description": "A row of buttons.", "required": ["t", "k", "actions"], "additionalProperties": false,
+      "type": "object", "description": "A row of buttons.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["actions"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "actions" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "align": { "enum": ["start", "end"] } }
     },
 

@@ -1,0 +1,21 @@
+import type {Action, Ref, ValueSecret} from "../model";
+
+/**
+ * What a value reports to its parent. A value fetches nothing and navigates
+ * nowhere itself: without a handler, the matching control is not drawn, or
+ * the value draws as text.
+ */
+export interface ValueHandlers {
+  /** The value's onClick (open, navigate, external, copy, dialog, openPanel). */
+  onaction?: (action: Action) => void;
+  /** Copy text to the clipboard. */
+  oncopy?: (text: string) => void;
+  /** Open an object: the drawer, or the page when the event asks for it. */
+  onopen?: (ref: Ref, event: MouseEvent) => void;
+  /** Open an http(s) URL outside the app. */
+  onexternal?: (url: string) => void;
+  /** Open the list of gvr filtered by the label key=value. */
+  onfilter?: (gvr: string, key: string, value: string) => void;
+  /** Fetch a Secret value's base64 data (PLUGIN_UI.md 4.3.16). */
+  reveal?: (secret: ValueSecret) => Promise<string>;
+}

@@ -76,6 +76,18 @@ func TestEnumMirrors(t *testing.T) {
 	for v, name := range codes {
 		testza.AssertEqual(t, kladosv1.ErrorCode_value[name], int32(v), name)
 	}
+
+	panels := map[realtime.PanelStatus]string{
+		realtime.PanelUnspecified: "PANEL_STATUS_UNSPECIFIED",
+		realtime.PanelLoading:     "PANEL_STATUS_LOADING",
+		realtime.PanelLive:        "PANEL_STATUS_LIVE",
+		realtime.PanelStale:       "PANEL_STATUS_STALE",
+		realtime.PanelError:       "PANEL_STATUS_ERROR",
+	}
+	testza.AssertEqual(t, len(kladosv1.PanelStatus_name), len(panels))
+	for v, name := range panels {
+		testza.AssertEqual(t, kladosv1.PanelStatus_value[name], int32(v), name)
+	}
 }
 
 func TestCompareNatural(t *testing.T) {

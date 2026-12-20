@@ -9,6 +9,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts"],
     setupFiles: ["src/lib/__tests__/setup.ts"],
+    // The theme's tokens, read as text by the tone contrast test.
+    css: {include: [/theme\.css/]},
     server: {
       deps: {
         // Ships extensionless relative imports in its ESM dist; Node can't

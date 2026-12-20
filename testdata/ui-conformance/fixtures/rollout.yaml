@@ -1,0 +1,18 @@
+# An Argo Rollout part-way through its canary steps.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: checkout
+  namespace: shop
+  uid: r0000000-0000-4000-8000-000000000001
+spec:
+  strategy:
+    canary:
+      steps:
+        - {setWeight: 20}
+        - {pause: {duration: 10m}}
+        - {setWeight: 50}
+        - {analysis: {templates: [{templateName: success-rate}]}}
+        - {setWeight: 100}
+status:
+  currentStepIndex: 2

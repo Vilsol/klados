@@ -1,0 +1,2 @@
+host: {gvr: velero.io.v1.backups}
+input: {name: nightly, scope: ns, namespaces: [shop, payments]}

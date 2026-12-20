@@ -1,0 +1,6 @@
+dialog: health
+data:
+  health:
+    value: {ready: 3, total: 5, taintKeys: [{key: dedicated, effects: [NoSchedule], count: 1}, {key: node.kubernetes.io/unreachable, effects: [NoExecute, NoSchedule], count: 1}]}
+tables:
+  "dialog:health.1.0": {total: 5}

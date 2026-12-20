@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {status: {startTimestamp: "2026-12-20T11:55:48Z"}}

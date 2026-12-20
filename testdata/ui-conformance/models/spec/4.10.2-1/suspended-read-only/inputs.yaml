@@ -1,0 +1,3 @@
+object: kustomization.yaml
+patch: {spec: {suspend: true}}
+host: {clusterName: prod, readOnly: true}

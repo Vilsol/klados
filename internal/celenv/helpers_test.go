@@ -1,6 +1,7 @@
 package celenv
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,35 @@ func runCases(t *testing.T, vars map[string]any, cases []helperCase) {
 		got, err := toNative(val)
 		testza.AssertNoError(t, err, c.expr)
 		testza.AssertEqual(t, c.want, got, c.expr)
+		assertStable(t, c.expr, vars, got)
+	}
+}
+
+// assertStable evaluates expr 200 times more: Go iterates maps in a
+// different order each time, so any result that depends on map order
+// differs from the first (order.go).
+func assertStable(t *testing.T, expr string, vars map[string]any, first any) {
+	t.Helper()
+	want, _ := json.Marshal(first)
+	prg, err := program(Default(), expr)
+	if err != nil {
+		t.Errorf("%s: %v", expr, err)
+		return
+	}
+	if vars == nil {
+		vars = map[string]any{}
+	}
+	for i := 0; i < 200; i++ {
+		val, _, err := prg.Eval(vars)
+		if err != nil {
+			t.Errorf("%s: run %d failed: %v", expr, i, err)
+			return
+		}
+		n, _ := toNative(val)
+		if got, _ := json.Marshal(n); string(got) != string(want) {
+			t.Errorf("%s: run %d gave %s, run 0 %s", expr, i, got, want)
+			return
+		}
 	}
 }
 

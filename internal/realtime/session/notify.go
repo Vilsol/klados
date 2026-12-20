@@ -9,11 +9,17 @@ type notifier struct {
 	views   map[uint32]struct{}
 	watches map[uint32]struct{}
 	streams map[uint32]struct{}
+	panels  map[uint32]struct{}
 	wake    chan struct{}
+	// urgent wakes the loop for a flush that does not wait for the tick.
+	urgent chan struct{}
 }
 
 func newNotifier() *notifier {
-	return &notifier{views: map[uint32]struct{}{}, watches: map[uint32]struct{}{}, streams: map[uint32]struct{}{}, wake: make(chan struct{}, 1)}
+	return &notifier{
+		views: map[uint32]struct{}{}, watches: map[uint32]struct{}{}, streams: map[uint32]struct{}{}, panels: map[uint32]struct{}{},
+		wake: make(chan struct{}, 1), urgent: make(chan struct{}, 1),
+	}
 }
 
 func (n *notifier) poke() {
@@ -32,7 +38,23 @@ func (n *notifier) mark(set map[uint32]struct{}, id uint32) func() {
 	}
 }
 
-func (n *notifier) take() (views, watches, streams []uint32) {
+// markPanel marks panel id changed; urgent flushes without waiting for the
+// tick (panelSub.fresh).
+func (n *notifier) markPanel(id uint32, urgent bool) {
+	n.mu.Lock()
+	n.panels[id] = struct{}{}
+	n.mu.Unlock()
+	if !urgent {
+		n.poke()
+		return
+	}
+	select {
+	case n.urgent <- struct{}{}:
+	default:
+	}
+}
+
+func (n *notifier) take() (views, watches, streams, panels []uint32) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for id := range n.views {
@@ -44,14 +66,18 @@ func (n *notifier) take() (views, watches, streams []uint32) {
 	for id := range n.streams {
 		streams = append(streams, id)
 	}
+	for id := range n.panels {
+		panels = append(panels, id)
+	}
 	clear(n.views)
 	clear(n.watches)
 	clear(n.streams)
-	return views, watches, streams
+	clear(n.panels)
+	return views, watches, streams, panels
 }
 
 func (s *session) collectNotes() {
-	views, watches, streams := s.notes.take()
+	views, watches, streams, panels := s.notes.take()
 	for _, id := range streams {
 		if sub := s.streams[id]; sub != nil {
 			sub.dirty = true
@@ -69,6 +95,11 @@ func (s *session) collectNotes() {
 	for _, id := range watches {
 		if w := s.watches[id]; w != nil {
 			w.dirty = true
+		}
+	}
+	for _, id := range panels {
+		if p := s.panels[id]; p != nil {
+			p.dirty = true
 		}
 	}
 }

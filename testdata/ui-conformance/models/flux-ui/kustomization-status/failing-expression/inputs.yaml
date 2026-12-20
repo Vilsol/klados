@@ -1,0 +1,10 @@
+# An inventory entry whose id is not <namespace>_<name>_<group>_<kind>:
+# let.p[3] is out of range, so that row's cells are errors and the other
+# rows draw.
+object: kustomization.yaml
+patch:
+  status:
+    inventory:
+      entries:
+        - {id: shop_checkout_apps_Deployment, v: v1}
+        - {id: broken, v: v1}

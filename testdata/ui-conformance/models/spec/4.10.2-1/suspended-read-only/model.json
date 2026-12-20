@@ -1,0 +1,36 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "readOnly": {
+    "cluster": "prod",
+    "reason": "Read-only mode is on for prod"
+  },
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:reconcile-now",
+          "id": "reconcile-now",
+          "label": "Reconcile now",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "readOnly": true,
+          "target": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          }
+        }
+      ]
+    }
+  ]
+}

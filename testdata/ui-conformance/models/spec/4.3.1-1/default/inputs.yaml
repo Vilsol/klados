@@ -1,0 +1,2 @@
+object: kustomization.yaml
+patch: {spec: {containers: [{image: ghcr.io/fluxcd/kustomize-controller:v1.4.0}]}}

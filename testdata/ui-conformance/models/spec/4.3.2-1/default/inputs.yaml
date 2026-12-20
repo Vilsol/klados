@@ -1,0 +1,2 @@
+object: pod.yaml
+patch: {plugins: {certManagerUi: {state: Issuing}}}

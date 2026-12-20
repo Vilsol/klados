@@ -1,0 +1,22 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Value",
+          "value": {
+            "t": "time",
+            "state": "empty",
+            "empty": "—"
+          }
+        }
+      ]
+    }
+  ]
+}

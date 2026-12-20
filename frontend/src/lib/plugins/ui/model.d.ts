@@ -387,7 +387,7 @@ export interface BlockFields {
   state?: State;
   error?: ErrorText;
   layout?: "grid" | "stack" | "inline";
-  items: {
+  items?: {
     label: string;
     value: Value;
     help?: string;
@@ -753,7 +753,7 @@ export interface BlockStats {
   k: Key;
   state?: State;
   error?: ErrorText;
-  items: {
+  items?: {
     label: string;
     value: Value;
     sub?: string;
@@ -809,7 +809,7 @@ export interface BlockSection {
    */
   collapsed?: boolean;
   actions?: Action[];
-  blocks: Block[];
+  blocks?: Block[];
 }
 /**
  * No visual: draw the blocks in place.
@@ -819,7 +819,7 @@ export interface BlockGroup {
   k: Key;
   state?: State;
   error?: ErrorText;
-  blocks: Block[];
+  blocks?: Block[];
 }
 /**
  * Tabs; a tab whose blocks are absent is not evaluated yet (state pending).
@@ -829,7 +829,7 @@ export interface BlockTabs {
   k: Key;
   state?: State;
   error?: ErrorText;
-  tabs: {
+  tabs?: {
     id: string;
     label: string;
     badge?: Value;
@@ -845,7 +845,7 @@ export interface BlockColumns {
   k: Key;
   state?: State;
   error?: ErrorText;
-  columns: {
+  columns?: {
     width: number;
     blocks: Block[];
   }[];
@@ -859,7 +859,7 @@ export interface BlockGrid {
   state?: State;
   error?: ErrorText;
   minWidth?: "s" | "m" | "l";
-  blocks: Block[];
+  blocks?: Block[];
 }
 /**
  * A card.
@@ -885,7 +885,7 @@ export interface BlockRepeat {
   k: Key;
   state?: State;
   error?: ErrorText;
-  items: {
+  items?: {
     k: Key;
     blocks: Block[];
   }[];
@@ -901,11 +901,11 @@ export interface BlockTable {
   k: Key;
   state?: State;
   error?: ErrorText;
-  source: "rows" | "paged" | "view";
+  source?: "rows" | "paged" | "view";
   title?: string;
   footer?: string;
   total?: number;
-  columns: TableColumn[];
+  columns?: TableColumn[];
   rows?: TableRow[];
   /**
    * paged: which rows these are.
@@ -964,11 +964,111 @@ export interface TableRow {
    * This row's resolved row actions.
    */
   actions?: Action[];
+  onClick?: Action1;
   expandable?: boolean;
   /**
    * The expand blocks, once the row is open.
    */
   expanded?: Block[];
+}
+/**
+ * A resolved action. open carries ref and in. Client-side kinds (open, navigate, copy, external, refresh, dialog, openPanel) carry what the renderer needs; the rest run through RunAction and carry nothing of their effect. A disabled action stays visible with disabledReason; readOnly is set when read-only mode disabled it.
+ */
+export interface Action1 {
+  t: "action";
+  k: Key;
+  state?: State;
+  error?: ErrorText;
+  id: string;
+  label: string;
+  kind:
+    | "open"
+    | "navigate"
+    | "copy"
+    | "external"
+    | "download"
+    | "refresh"
+    | "dialog"
+    | "openPanel"
+    | "command"
+    | "patch"
+    | "apply"
+    | "delete"
+    | "saveSettings";
+  intent?: "default" | "primary" | "danger";
+  icon?: string;
+  mutates: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
+  readOnly?: boolean;
+  confirm?: Confirm;
+  /**
+   * The host offers Undo after success.
+   */
+  undo?: boolean;
+  target?: Ref;
+  ref?: Ref;
+  /**
+   * open: where.
+   */
+  in?: "drawer" | "page";
+  /**
+   * navigate: the resolved place.
+   */
+  navigate?: {
+    to: "list" | "page" | "overview" | "events" | "tab";
+    gvr?: string;
+    namespaces?: string[];
+    labelSelector?: string;
+    search?: string;
+    page?: string;
+    params?: {
+      [k: string]: unknown;
+    };
+    tab?: string;
+  };
+  /**
+   * copy: the text.
+   */
+  text?: string;
+  /**
+   * external: the URL.
+   */
+  url?: string;
+  /**
+   * external: false for any scheme but http(s); draw it disabled.
+   */
+  safe?: boolean;
+  /**
+   * download: the suggested name; the content comes from RunAction.
+   */
+  filename?: string;
+  /**
+   * download: its media type.
+   */
+  mime?: string;
+  /**
+   * refresh: the sources; empty means all.
+   */
+  refresh?: string[];
+  /**
+   * dialog: the dialog id.
+   */
+  dialog?: string;
+  /**
+   * dialog: its resolved params.
+   */
+  params?: {
+    [k: string]: unknown;
+  };
+  /**
+   * openPanel: the host panel.
+   */
+  panel?: "logs" | "terminal" | "portForward" | "yaml" | "edit";
+  /**
+   * openPanel: the container.
+   */
+  container?: string;
 }
 /**
  * A compact list.
@@ -978,7 +1078,7 @@ export interface BlockList {
   k: Key;
   state?: State;
   error?: ErrorText;
-  items: {
+  items?: {
     k: Key;
     title: string;
     subtitle?: string;
@@ -1000,7 +1100,7 @@ export interface BlockTree {
   k: Key;
   state?: State;
   error?: ErrorText;
-  nodes: TreeNode[];
+  nodes?: TreeNode[];
   expandDepth?: number;
   truncated?: boolean;
   empty?: Empty;
@@ -1034,7 +1134,7 @@ export interface BlockConditions {
     | "lastUpdateTime"
     | "observedGeneration"
   )[];
-  rows: {
+  rows?: {
     type: string;
     status: string;
     reason?: string;
@@ -1053,7 +1153,7 @@ export interface BlockTimeline {
   k: Key;
   state?: State;
   error?: ErrorText;
-  items: {
+  items?: {
     k: Key;
     time: string;
     title: string;
@@ -1073,7 +1173,7 @@ export interface BlockSteps {
   k: Key;
   state?: State;
   error?: ErrorText;
-  steps: {
+  steps?: {
     label: string;
     detail?: string;
     state: "done" | "current" | "pending" | "failed" | "skipped";
@@ -1088,7 +1188,7 @@ export interface BlockEvents {
   k: Key;
   state?: State;
   error?: ErrorText;
-  for: Ref;
+  for?: Ref;
   types?: ("Normal" | "Warning")[];
   limit?: number;
   compact?: boolean;
@@ -1127,7 +1227,7 @@ export interface BlockChart {
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
   min?: "zero" | "auto";
   height?: "s" | "m" | "l";
-  series: {
+  series?: {
     label: string;
     unit?: string;
     usage?: "cpu" | "memory";
@@ -1153,7 +1253,7 @@ export interface BlockTerminal {
   k: Key;
   state?: State;
   error?: ErrorText;
-  pod: Ref;
+  pod?: Ref;
   container?: string;
   command?: string[];
   readOnly?: ReadOnly;
@@ -1166,7 +1266,7 @@ export interface BlockRelated {
   k: Key;
   state?: State;
   error?: ErrorText;
-  for: Ref;
+  for?: Ref;
 }
 /**
  * The host's metadata view.
@@ -1176,7 +1276,7 @@ export interface BlockMetadata {
   k: Key;
   state?: State;
   error?: ErrorText;
-  for: Ref;
+  for?: Ref;
 }
 /**
  * The host's YAML view; readOnly disables editing.
@@ -1186,7 +1286,7 @@ export interface BlockYaml {
   k: Key;
   state?: State;
   error?: ErrorText;
-  for: Ref;
+  for?: Ref;
   editable?: boolean;
   readOnly?: ReadOnly;
 }
@@ -1198,8 +1298,8 @@ export interface BlockForm {
   k: Key;
   state?: State;
   error?: ErrorText;
-  id: string;
-  inputs: Input[];
+  id?: string;
+  inputs?: Input[];
   submit?: Action;
   live?: boolean;
   layout?: "stack" | "grid";
@@ -1315,7 +1415,7 @@ export interface BlockActions {
   k: Key;
   state?: State;
   error?: ErrorText;
-  actions: Action[];
+  actions?: Action[];
   align?: "start" | "end";
 }
 /**

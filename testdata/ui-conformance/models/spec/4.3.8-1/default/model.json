@@ -1,0 +1,25 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Lifetime used",
+          "value": {
+            "t": "progress",
+            "timeRange": {
+              "start": "2026-10-16T12:00:00Z",
+              "end": "2027-01-14T12:00:00Z"
+            },
+            "tone": "warn"
+          }
+        }
+      ]
+    }
+  ]
+}
