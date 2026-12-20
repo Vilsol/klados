@@ -2425,14 +2425,19 @@ async function heldChecks(browser) {
       await until("the cluster list", () => page.evaluate(() => location.hash === "#/"));
     });
 
-    await check("the kubeconfig problems panel lists what is kept and applies it to the context picked", async () => {
+    await check("the kubeconfig problems panel lists what is kept, says what applying does, and applies it to the context picked", async () => {
       const section = page.getByRole("region", {name: `Settings kept for ${HELD}`});
       await section.waitFor({timeout: 20_000});
       const text = await section.innerText();
       assert(text.includes(`every context named ${HELD} is read-only`) && text.includes("Kept: read-only, a cluster setting, a saved port-forward, a namespace, a connection."), text);
       assert(!text.includes("Kept\n") && !text.includes("15432"), `values shown: ${text}`);
       await section.getByRole("combobox").selectOption(b.id);
-      await section.getByRole("button", {name: "Apply"}).click();
+      await section.getByRole("button", {name: "Apply…"}).click();
+      const confirm = page.getByRole("alertdialog", {name: `Confirm for ${HELD}`});
+      await confirm.waitFor({timeout: 20_000});
+      const said = await confirm.innerText();
+      assert(said.includes(`Into ${b.displayName}:`) && said.includes(`No longer read-only: ${a.displayName}.`), `the confirmation: ${said}`);
+      await confirm.getByRole("button", {name: "Apply"}).click();
       await until("the kept settings gone from the panel", async () => (await page.getByRole("region", {name: `Settings kept for ${HELD}`}).count()) === 0);
       const pa = await prefs(a);
       const pb = await prefs(b);
