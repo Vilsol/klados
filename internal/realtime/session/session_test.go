@@ -206,7 +206,7 @@ func TestHeartbeat(t *testing.T) {
 	c.hello(0)
 
 	pings := 0
-	deadline := time.After(150 * time.Millisecond)
+	deadline := time.After(wait)
 	for pings < 3 {
 		select {
 		case msg := <-c.msgs:
@@ -441,7 +441,7 @@ func TestCreditExhaustion(t *testing.T) {
 		view.Set(recs(50, v+2)...)
 	}
 	pings := 0
-	deadline := time.After(150 * time.Millisecond)
+	deadline := time.After(wait)
 	for pings < 3 {
 		select {
 		case msg := <-c.msgs:
