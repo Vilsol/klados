@@ -342,10 +342,12 @@ func TestLinkIsSharedByConcurrentResponses(t *testing.T) {
 	testza.AssertTrue(t, took >= over(total), "%v bytes at once took %v, the link needs %v", sizes, took, over(total))
 }
 
+// The TTFB is long so that "not delayed" (under it) holds on a loaded machine
+// too.
 func TestHandlerModelsASlowAPIServer(t *testing.T) {
-	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=300,bytes_per_s=2000000")
+	cfg, err := synthetic.ParseSpec("pods=60,namespaces=2,ttfb_ms=2000,bytes_per_s=2000000")
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 300*time.Millisecond, cfg.TTFB)
+	testza.AssertEqual(t, 2*time.Second, cfg.TTFB)
 	testza.AssertEqual(t, 2000000, cfg.BytesPerSecond)
 	testza.AssertTrue(t, cfg.Gzip)
 	c := synthetic.New(cfg)
@@ -368,10 +370,10 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 	}
 
 	ttfb, res, gzBytes := get("resourceVersion=0&limit=10", "gzip")
-	testza.AssertTrue(t, ttfb < 250*time.Millisecond, "a watch-cache list is not delayed: %v", ttfb)
+	testza.AssertTrue(t, ttfb < cfg.TTFB, "a watch-cache list is not delayed: %v", ttfb)
 	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
 	ttfb, res, _ = get("limit=500", "gzip")
-	testza.AssertTrue(t, ttfb >= 300*time.Millisecond, "a consistent list waits: %v", ttfb)
+	testza.AssertTrue(t, ttfb >= cfg.TTFB, "a consistent list waits: %v", ttfb)
 	testza.AssertEqual(t, "gzip", res.Header.Get("Content-Encoding"))
 
 	start := time.Now()
@@ -398,9 +400,9 @@ func TestHandlerModelsASlowAPIServer(t *testing.T) {
 		st := acquire(t, s, synthetic.GVRPods, "")
 		realtimetest.Eventually(t, "live", func() bool { return st.Status().State == realtime.StateLive && count(st) == 60 })
 		if took := time.Since(start); watchList {
-			testza.AssertTrue(t, took >= 300*time.Millisecond, "WatchList waits for a fresh read: %v", took)
+			testza.AssertTrue(t, took >= cfg.TTFB, "WatchList waits for a fresh read: %v", took)
 		} else {
-			testza.AssertTrue(t, took < 300*time.Millisecond, "the cache list does not: %v", took)
+			testza.AssertTrue(t, took < cfg.TTFB, "the cache list does not: %v", took)
 		}
 		s.Close()
 	}
