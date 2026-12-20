@@ -68,22 +68,23 @@ func restore(t *testing.T, snapshot map[string][]byte) {
 	}
 }
 
-// assertHeldInEffect checks, after a restart, that prod's state is what the
-// guards and the frontend both see (review F1: never one without the other).
-func assertHeldInEffect(t *testing.T, app *AppService, svc *ClusterService) {
+// assertHeldParked checks, after a restart, that prod's state is parked and
+// whole (nothing lost: its settings and the session's namespace), and that
+// it guards b while held.
+func assertHeldParked(t *testing.T, app *AppService, svc *ClusterService, b string) {
 	t.Helper()
-	cs := NewConfigService(app.ctx, app.config)
-	cs.SetAppService(app)
-	snap, err := cs.GetConfig()
-	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, cs.GetResolvedPrefs("prod").ReadOnly, "the guard")
-	testza.AssertTrue(t, snap.Clusters["prod"] != nil && *snap.Clusters["prod"].ReadOnly, "what the frontend shows")
-	testza.AssertEqual(t, "payments", svc.GetActiveNamespace("prod"))
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	testza.AssertTrue(t, app.ReadOnly(idFrom(t, app.clusterMgr, "prod", b)), "the guard")
+	noNameKeys(t, app, "prod")
+	parked := svc.ListKubeconfigIssues().Parked
+	testza.AssertLen(t, parked, 1)
+	testza.AssertContains(t, parked[0].Settings.Settings, "readOnly")
+	testza.AssertTrue(t, parked[0].Session.Namespace)
 }
 
 // A crash before any write of the first start, or of the end of a hold,
-// leaves files that the next start completes: the state is in effect and
-// ends at the right context (review F1).
+// leaves files that the next start completes: the state is parked and
+// whole, and merges into the right context when the hold ends.
 func TestCrash_EveryWriteOfTheFirstStartAndARelease(t *testing.T) {
 	var firstStart, release int
 	t.Run("count", func(t *testing.T) {
@@ -111,10 +112,10 @@ func TestCrash_EveryWriteOfTheFirstStartAndARelease(t *testing.T) {
 			_, snapshot := crashAt(t, n, func() { startApp(t) })
 			restore(t, snapshot)
 			app, svc := startApp(t)
-			assertHeldInEffect(t, app, svc)
+			assertHeldParked(t, app, svc, b)
 			prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
 			app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-			assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+			assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 		})
 	}
 	for n := 1; n <= release; n++ {
@@ -129,14 +130,13 @@ func TestCrash_EveryWriteOfTheFirstStartAndARelease(t *testing.T) {
 			})
 			restore(t, snapshot)
 			app, _ = startApp(t)
-			assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+			assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 		})
 	}
 }
 
-// State under a name that no list holds, in a migrated file (a crash
-// between writes of the build before this fix), is held at the next start:
-// the guard reads what the frontend shows.
+// State under a name in a migrated file (a crash of an earlier build, an
+// older build's write) is parked and held at the next start.
 func TestCrash_NameKeyedStateWithoutAList(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
@@ -144,14 +144,17 @@ func TestCrash_NameKeyedStateWithoutAList(t *testing.T) {
 	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 	writeStateFiles(t, `{"schemaVersion":1,"kubeconfigPaths":["`+missing+`","`+b+`"],"clusters":{"prod":{"readOnly":true}}}`, `{"schemaVersion":1,"activeNamespaces":{"prod":"payments"}}`)
 	app, svc := startApp(t)
-	assertHeldInEffect(t, app, svc)
 	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	testza.AssertTrue(t, app.ReadOnly(idFrom(t, app.clusterMgr, "prod", b)))
+	noNameKeys(t, app, "prod")
+	parked := svc.ListKubeconfigIssues().Parked
+	testza.AssertLen(t, parked, 1)
+	testza.AssertTrue(t, parked[0].Session.Namespace)
 }
 
-// The same with the name in config.json alone (the state a crash of the F1
-// build left, review G1): it is held while a failed file comes before the
-// name's context, and moves to that context once nothing does; the guard
-// applies throughout.
+// The same with the name in config.json alone (review G1): it is held while
+// a failed file comes before the name's context, and merges into that
+// context once nothing does; the guard applies throughout.
 func TestCrash_NameKeyedStateInTheConfigAlone(t *testing.T) {
 	for _, blocked := range []bool{true, false} {
 		t.Run(fmt.Sprint("blocked: ", blocked), func(t *testing.T) {
@@ -170,14 +173,14 @@ func TestCrash_NameKeyedStateInTheConfigAlone(t *testing.T) {
 			testza.AssertTrue(t, cs.GetResolvedPrefs(id).ReadOnly, "the guard")
 			snap, err := cs.GetConfig()
 			testza.AssertNoError(t, err)
+			testza.AssertNil(t, snap.Clusters["prod"])
+			testza.AssertEqual(t, blocked, cs.GetResolvedPrefs(id).HeldReadOnly)
 			if blocked {
 				testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
-				testza.AssertTrue(t, *snap.Clusters["prod"].ReadOnly, "what the frontend shows")
 				return
 			}
 			testza.AssertLen(t, app.config.HeldNames(), 0)
-			testza.AssertNil(t, snap.Clusters["prod"])
-			testza.AssertTrue(t, *snap.Clusters[id].ReadOnly, "moved to the context")
+			testza.AssertTrue(t, *snap.Clusters[id].ReadOnly, "merged into the context")
 		})
 	}
 }
@@ -201,11 +204,11 @@ func TestReconcile_NewerConfigHoldsNothing(t *testing.T) {
 	app.wireContextState([]string{b})
 	mgr.ReloadKubeconfigs([]string{b})
 
-	testza.AssertLen(t, app.heldNames(), 0)
+	testza.AssertLen(t, app.config.HeldNames(), 0)
 	app.session.Read(func(s *session.Session) { testza.AssertEqual(t, "payments", s.ActiveNamespaces["prod"]) })
 	mu.Lock()
 	defer mu.Unlock()
-	testza.AssertFalse(t, strings.Contains(logs.String(), "holding it"), logs.String())
+	testza.AssertFalse(t, strings.Contains(logs.String(), "parked"), logs.String())
 }
 
 type lockedWriter struct {
@@ -220,8 +223,11 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 }
 
 // config.json that cannot be written at the first start, beside a writable
-// session.json: the session waits for the config, and nothing is stranded
-// (review F2).
+// session.json: both migrate, the session on disk and the config in memory,
+// and nothing is stranded: at the next start the config migrates again and
+// the name's state ends parked and held, or, once the missing file loads,
+// moved into its context (config.json by the migration, the session's part
+// parked until a context of its own is known).
 func TestF2_ConfigBlockedAtTheFirstStart(t *testing.T) {
 	for _, laterLoads := range []bool{false, true} {
 		t.Run(fmt.Sprint("missing file loads by the next start: ", laterLoads), func(t *testing.T) {
@@ -232,8 +238,7 @@ func TestF2_ConfigBlockedAtTheFirstStart(t *testing.T) {
 			testza.AssertNoError(t, os.Chmod(cfgDir, 0o500))
 			t.Cleanup(func() { _ = os.Chmod(cfgDir, 0o755) })
 			app, svc := startApp(t)
-			assertHeldInEffect(t, app, svc)
-			app.session.Read(func(s *session.Session) { testza.AssertEqual(t, 0, s.SchemaVersion, "the session waits") })
+			assertHeldParked(t, app, svc, b)
 			testza.AssertNoError(t, os.Chmod(cfgDir, 0o755))
 
 			if laterLoads {
@@ -241,13 +246,20 @@ func TestF2_ConfigBlockedAtTheFirstStart(t *testing.T) {
 			}
 			app, svc = startApp(t)
 			if laterLoads {
-				assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+				aID := idFrom(t, app.clusterMgr, "prod", a)
+				app.config.Read(func(c *config.Config) {
+					testza.AssertEqual(t, "A cluster", *c.Clusters[aID].DisplayName)
+					testza.AssertNil(t, c.LegacyContexts["prod"])
+				})
+				testza.AssertEqual(t, []string{"prod"}, app.session.LegacyNames(), "two files define prod: the session's part waits")
+				testza.AssertNoError(t, svc.ApplyParkedState("prod", aID))
+				testza.AssertEqual(t, "payments", svc.GetActiveNamespace(aID))
 				return
 			}
-			assertHeldInEffect(t, app, svc)
+			assertHeldParked(t, app, svc, b)
 			prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
 			app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-			assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+			assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 		})
 	}
 }
@@ -265,12 +277,12 @@ func TestF2_ConfigRestoredOrOlder(t *testing.T) {
 		testza.AssertNoError(t, err)
 		testza.AssertNoError(t, os.WriteFile(cfgPath(), bak, 0o600))
 		app, svc := startApp(t)
-		assertHeldInEffect(t, app, svc)
+		assertHeldParked(t, app, svc, b)
 		prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
 		app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-		assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+		assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 	})
-	t.Run("restored from .bak after the release", func(t *testing.T) {
+	t.Run("restored from .bak after the hold ended", func(t *testing.T) {
 		dir := heldState(t, "a.yaml", "b.yaml")
 		a := filepath.Join(dir, "a.yaml")
 		b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
@@ -281,7 +293,13 @@ func TestF2_ConfigRestoredOrOlder(t *testing.T) {
 		testza.AssertNoError(t, err)
 		testza.AssertNoError(t, os.WriteFile(cfgPath(), bak, 0o600))
 		app, _ = startApp(t)
-		assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+		aID := idFrom(t, app.clusterMgr, "prod", a)
+		app.config.Read(func(c *config.Config) {
+			testza.AssertEqual(t, "A cluster", *c.Clusters[aID].DisplayName, "the restored file migrates as before ids")
+			testza.AssertEqual(t, aID, c.StartupCluster)
+		})
+		testza.AssertLen(t, app.parkedNames(), 0)
+		noNameKeys(t, app, "prod")
 	})
 	t.Run("an older migrated copy", func(t *testing.T) {
 		dir := heldState(t, "a.yaml", "b.yaml")
@@ -294,87 +312,64 @@ func TestF2_ConfigRestoredOrOlder(t *testing.T) {
 		app.clusterMgr.ReloadKubeconfigs([]string{a, b})
 		testza.AssertNoError(t, os.WriteFile(cfgPath(), older, 0o600))
 		app, _ = startApp(t)
-		assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
+		assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 	})
 }
 
-// A write for the context a held name means (by its id, whose state key is
-// the name during the hold) that comes while the hold ends waits until the
-// held set follows the moved state, and lands under the id; the port-forward
-// manager's saves too (review Q01, Q02, Q14). The write starts between the
-// release and the refresh of the held set; without the state lock it would
-// land under the name and be lost.
-func TestHold_WriteDuringTheReleaseWaits(t *testing.T) {
-	cases := map[string]func(app *AppService, svc *ClusterService, id string) error{
-		"namespace": func(_ *AppService, svc *ClusterService, id string) error { return svc.SwitchNamespace(id, "orders") },
-		"forward": func(app *AppService, _ *ClusterService, id string) error {
-			return newPortForwards(app).SaveForward(id, config.SavedPortForward{ID: "pf-a", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5432, RemotePort: 5432, Enabled: false})
-		},
-	}
-	for name, write := range cases {
-		t.Run(name, func(t *testing.T) {
-			dir := heldState(t, "a.yaml", "b.yaml")
-			a := filepath.Join(dir, "a.yaml")
-			b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
-			app, svc := startApp(t)
-			bID := idFrom(t, app.clusterMgr, "prod", b)
-			testza.AssertEqual(t, "prod", app.clusterMgr.StateKey(bID), "held")
-			done := make(chan error, 1)
-			app.afterRelease = func() {
-				go func() { done <- write(app, svc, bID) }()
-				select {
-				case err := <-done:
-					done <- err
-				case <-time.After(200 * time.Millisecond):
-				}
+// Writes by id race the end of a hold without a lock between them: each
+// lands under its context's id, and the parked state merges into a.yaml's
+// prod, never under the name and never lost.
+func TestHold_WritesDuringTheEndOfAHold(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	a := filepath.Join(dir, "a.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	bID := idFrom(t, app.clusterMgr, "prod", b)
+	pf := newPortForwards(app)
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			default:
 			}
-			prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
-			app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-			testza.AssertNoError(t, <-done)
-			aID := idFrom(t, app.clusterMgr, "prod", a)
-			app.config.Read(func(c *config.Config) {
-				testza.AssertNil(t, c.PortForwards["prod"], "nothing stranded under the name")
-				testza.AssertTrue(t, c.PortForwards[aID][0].Enabled, "the held forward moved to a.yaml's prod")
-				if name == "forward" {
-					testza.AssertFalse(t, c.PortForwards[bID][0].Enabled, "the write landed under b.yaml's prod's id")
-				}
-			})
-			app.session.Read(func(s *session.Session) {
-				_, stranded := s.ActiveNamespaces["prod"]
-				testza.AssertFalse(t, stranded)
-				testza.AssertEqual(t, "payments", s.ActiveNamespaces[aID])
-				if name == "namespace" {
-					testza.AssertEqual(t, "orders", s.ActiveNamespaces[bID])
-				}
-			})
-		})
-	}
+			testza.AssertNoError(t, svc.SwitchNamespace(bID, fmt.Sprint("ns-", i)))
+			testza.AssertNoError(t, pf.SaveForward(bID, config.SavedPortForward{ID: "pf-b", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5433, RemotePort: 5432}))
+		}
+	})
+	prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
+	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
+	time.Sleep(20 * time.Millisecond)
+	close(done)
+	wg.Wait()
+	assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
+	app.config.Read(func(c *config.Config) { testza.AssertEqual(t, "pf-b", c.PortForwards[bID][0].ID) })
+	testza.AssertNotEqual(t, "", svc.GetActiveNamespace(bID))
 }
 
 func newPortForwards(app *AppService) *portforward.Manager {
 	return portforward.NewManager(app.clusterMgr, app.config, func(string, any) {}, app.ctx)
 }
 
-// config.json that cannot be written when a hold would end: nothing moves,
-// in memory or on disk, the session included; the hold ends once it can
-// (review F2: the session never releases ahead of the config).
+// config.json that cannot be written when a hold would end: the session's
+// part merges and the name stays held with its settings parked, guarding b;
+// the hold ends once the file can be written.
 func TestF2_ConfigBlockedAtTheRelease(t *testing.T) {
 	dir := heldState(t, "a.yaml", "b.yaml")
 	a := filepath.Join(dir, "a.yaml")
 	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
-	app, svc := startApp(t)
+	app, _ := startApp(t)
 	cfgDir := filepath.Join(xdg.ConfigHome, "klados")
 	testza.AssertNoError(t, os.Chmod(cfgDir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(cfgDir, 0o755) })
 	prodFile(t, dir, "a.yaml", "https://a.invalid:6443")
 	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-	testza.AssertEqual(t, []string{"prod"}, app.heldNames())
-	data, err := os.ReadFile(stateFiles()[1])
-	testza.AssertNoError(t, err)
-	testza.AssertContains(t, string(data), `"prod": "payments"`, "session.json kept it under the name")
+	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
+	testza.AssertTrue(t, app.ReadOnly(idFrom(t, app.clusterMgr, "prod", b)))
 
 	testza.AssertNoError(t, os.Chmod(cfgDir, 0o755))
 	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
-	assertMoved(t, app, idFrom(t, app.clusterMgr, "prod", a))
-	_ = svc
+	assertMerged(t, app, idFrom(t, app.clusterMgr, "prod", a))
 }

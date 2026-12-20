@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -243,7 +244,8 @@ func TestMigrateContextKeys_NewerFileIsNeverWritten(t *testing.T) {
 	cfg, p := loadFile(t, file)
 	testza.AssertNil(t, cfg.PendingContextKeys())
 	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"prod": "k1"}, nil))
-	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"prod": "k1"}))
+	testza.AssertNoError(t, cfg.MergeParked("prod", "k1"))
+	testza.AssertNoError(t, cfg.Park([]string{"prod"}))
 	err := cfg.Update(func(c *Config) { c.Theme = "light" })
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), "newer")
@@ -275,65 +277,112 @@ func TestMigrateContextKeys_NoUsableFile(t *testing.T) {
 	}
 }
 
-func TestAttachLegacy(t *testing.T) {
+func TestMergeParked_Legacy(t *testing.T) {
 	cfg, p := loadFile(t, readFixture(t))
 	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
 	before := members(t, members(t, fileBytes(t, p))["legacyContexts"])
 
-	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"gone-context": "k0000000007", "unrelated": "k9"}))
+	testza.AssertNoError(t, cfg.MergeParked("gone-context", "k0000000007"))
+	testza.AssertNoError(t, cfg.MergeParked("unrelated", "k9"), "nothing parked: nothing to do")
 	got := members(t, fileBytes(t, p))
 	gone := members(t, before["gone-context"])
 	sameJSON(t, gone["cluster"], members(t, got["clusters"])["k0000000007"])
 	sameJSON(t, gone["metrics"], members(t, got["metrics"])["k0000000007"])
-	sameJSON(t, gone["portForwards"], members(t, got["portForwards"])["k0000000007"])
 	_, hasStartup := got["startupCluster"]
-	testza.AssertFalse(t, hasStartup, "a legacy startup cluster never attaches: it would connect at the next start")
+	testza.AssertFalse(t, hasStartup, "a parked startup cluster never merges")
 	sameJSON(t, json.RawMessage(`{"in-cluster": {"cluster": {"readOnly": true}}}`), got["legacyContexts"])
 	testza.AssertEqual(t, "Gone", *cfg.Clusters["k0000000007"].DisplayName)
+	testza.AssertNil(t, cfg.Clusters["k9"])
 	testza.AssertEqual(t, "", cfg.StartupCluster)
 	testza.AssertEqual(t, []string{"in-cluster"}, cfg.LegacyNames())
 }
 
-// Attached saved port-forwards are disabled: attaching never opens one.
-func TestAttachLegacy_ForwardsAttachDisabled(t *testing.T) {
+// Merged saved port-forwards are disabled, every other member as it was:
+// merging never opens one. One the context has under the same id stays.
+func TestMergeParked_ForwardsJoinDisabled(t *testing.T) {
 	fwd := `"id": "pf", "namespace": "db", "resource": "pods", "targetKind": "pod", "targetName": "pg-0", "localPort": 5432, "remotePort": 5432, "future": 1`
-	cfg, p := loadFile(t, []byte(`{"portForwards": {"prod": [{`+fwd+`, "enabled": true}]}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, nil))
-	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"prod": "k1"}))
-	sameJSON(t, json.RawMessage(`[{`+fwd+`, "enabled": false}]`), members(t, members(t, fileBytes(t, p))["portForwards"])["k1"])
-	testza.AssertFalse(t, cfg.PortForwards["k1"][0].Enabled)
+	own := `{"id": "mine", "namespace": "", "resource": "", "targetKind": "", "targetName": "", "localPort": 1, "remotePort": 0, "enabled": true}, {"id": "same", "namespace": "", "resource": "", "targetKind": "", "targetName": "", "localPort": 2, "remotePort": 0, "enabled": true}`
+	cfg, p := loadFile(t, []byte(`{"portForwards": {"prod": [{`+fwd+`, "enabled": true}, {"id": "same", "localPort": 3, "enabled": true}], "k1": [`+own+`]}}`))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, nil))
+	testza.AssertNoError(t, cfg.MergeParked("prod", "k1"))
+	sameJSON(t, json.RawMessage(`[`+own+`, {`+fwd+`, "enabled": false}]`), members(t, members(t, fileBytes(t, p))["portForwards"])["k1"])
 }
 
-// A file newer than this version, or one not migrated, is never attached to.
-func TestAttachLegacy_OnlyCurrentVersion(t *testing.T) {
+// A file newer than this version, or one not migrated, is never merged
+// into.
+func TestMergeParked_OnlyCurrentVersion(t *testing.T) {
 	for _, file := range []string{
 		`{"schemaVersion": 2, "legacyContexts": {"prod": {"cluster": {"displayName": "P"}}}}`,
 		`{"legacyContexts": {"prod": {"cluster": {"displayName": "P"}}}}`,
 	} {
 		cfg, p := loadFile(t, []byte(file))
 		before := fileBytes(t, p)
-		_ = cfg.AttachLegacy(map[string]string{"prod": "k1"})
+		_ = cfg.MergeParked("prod", "k1")
+		_ = cfg.DiscardParked("prod")
 		testza.AssertNil(t, cfg.Clusters["k1"], file)
 		testza.AssertEqual(t, []string{"prod"}, cfg.LegacyNames())
 		testza.AssertEqual(t, string(before), string(fileBytes(t, p)))
 	}
 }
 
-func TestAttachLegacy_NeverOverwrites(t *testing.T) {
-	cfg, p := loadFile(t, readFixture(t))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(fixtureIDs, nil))
-	testza.AssertNoError(t, cfg.Update(func(c *Config) {
-		c.Clusters["k7"] = &ClusterPrefs{DisplayName: new("set since")}
-		c.StartupCluster = eksID
-	}))
+// The conservative merge, for every kind of member: the context's own
+// values win field by field at any depth; the parked ones fill only what it
+// has not set; read-only is the more protective of the two; forwards join
+// disabled; a startup cluster does not carry over.
+func TestMergeParked_Conservative(t *testing.T) {
+	parked := `{"readOnly": %s, "displayName": "P", "accentColor": "#111111", "favoriteNamespaces": ["p"],
+		"metrics": {"prometheusUrl": "http://p"},
+		"columnPrefs": {"core.v1.pods": {"order": ["P"]}, "apps.v1.deployments": {"order": ["D"]}},
+		"savedFilters": {"core.v1.pods": [{"name": "p"}], "apps.v1.deployments": [{"name": "d"}]},
+		"volumeBrowser": {"image": "p-img", "orphanCleanupOnStartup": "auto"},
+		"realtime": {"loading": {"metadataFirst": true}}, "future": {"x": 1}}`
+	own := `{%s "displayName": "O", "favoriteNamespaces": ["o"],
+		"columnPrefs": {"core.v1.pods": {"order": ["O"]}},
+		"savedFilters": {"core.v1.pods": [{"name": "o"}]},
+		"volumeBrowser": {"image": "o-img"}}`
+	want := `{%s "displayName": "O", "accentColor": "#111111", "favoriteNamespaces": ["o"],
+		"metrics": {"prometheusUrl": "http://p"},
+		"columnPrefs": {"core.v1.pods": {"columns": null, "order": ["O"]}, "apps.v1.deployments": {"columns": null, "order": ["D"]}},
+		"savedFilters": {"core.v1.pods": [{"name": "o"}], "apps.v1.deployments": [{"name": "d"}]},
+		"volumeBrowser": {"image": "o-img", "orphanCleanupOnStartup": "auto"},
+		"realtime": {"loading": {"metadataFirst": true}}, "future": {"x": 1}}`
+	for _, tc := range []struct {
+		name, global, parked, own, want string
+	}{
+		{"parked read-only, own unset", ``, `true`, ``, `"readOnly": true,`},
+		{"parked read-only, own writable", ``, `true`, `"readOnly": false,`, `"readOnly": true,`},
+		{"own read-only, parked writable", ``, `false`, `"readOnly": true,`, `"readOnly": true,`},
+		{"parked writable, own unset, global read-only: the global setting still applies", `"readOnly": true,`, `false`, ``, ``},
+		{"parked unset under a global read-only, own writable", `"readOnly": true,`, `null`, `"readOnly": false,`, `"readOnly": true,`},
+		{"parked unset, own writable, global writable", ``, `null`, `"readOnly": false,`, `"readOnly": false,`},
+		{"neither", ``, `false`, ``, ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, p := loadFile(t, []byte(fmt.Sprintf(`{"schemaVersion": 1, %s "heldContextNames": ["prod"], "startupCluster": "k9",
+				"clusters": {"k1": %s}, "metrics": {"k1": {"prometheusUrl": "http://o"}},
+				"legacyContexts": {"prod": {"cluster": %s, "metrics": {"prometheusUrl": "http://p", "future": 2}, "startupCluster": true}}}`,
+				tc.global, fmt.Sprintf(own, tc.own), fmt.Sprintf(parked, tc.parked))))
+			testza.AssertNoError(t, cfg.MergeParked("prod", "k1"))
+			got := members(t, fileBytes(t, p))
+			sameJSON(t, json.RawMessage(fmt.Sprintf(want, tc.want)), members(t, got["clusters"])["k1"])
+			sameJSON(t, json.RawMessage(`{"prometheusUrl": "http://o", "future": 2}`), members(t, got["metrics"])["k1"])
+			sameJSON(t, json.RawMessage(`"k9"`), got["startupCluster"])
+			_, held := got["heldContextNames"]
+			testza.AssertFalse(t, held)
+			_, parked := got["legacyContexts"]
+			testza.AssertFalse(t, parked, "merged into exactly one context")
+		})
+	}
+}
 
-	testza.AssertNoError(t, cfg.AttachLegacy(map[string]string{"gone-context": "k7"}))
+// A context with no entry of its own takes the parked one, read-only
+// included.
+func TestMergeParked_IntoNothing(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1, "legacyContexts": {"prod": {"cluster": {"readOnly": true, "displayName": "P"}, "metrics": {"prometheusUrl": "http://p"}}}}`))
+	testza.AssertNoError(t, cfg.MergeParked("prod", "k1"))
 	got := members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"displayName": "set since"}`), members(t, got["clusters"])["k7"])
-	sameJSON(t, json.RawMessage(`"`+eksID+`"`), got["startupCluster"], "a startup cluster chosen since wins")
-	testza.AssertNotNil(t, members(t, got["metrics"])["k7"])
-	legacy := members(t, got["legacyContexts"])
-	sameJSON(t, json.RawMessage(`{"cluster": {"displayName": "Gone"}}`), legacy["gone-context"], "the entry that did not attach stays")
+	sameJSON(t, json.RawMessage(`{"k1": {"readOnly": true, "displayName": "P"}}`), got["clusters"])
+	sameJSON(t, json.RawMessage(`{"k1": {"prometheusUrl": "http://p"}}`), got["metrics"])
 }
 
 // A file this version wrote keeps, through a load and a save, every member
@@ -362,54 +411,87 @@ func TestSave_KeepsUnknownMembers(t *testing.T) {
 	testza.AssertTrue(t, os.IsNotExist(err), "a current file needs no backup")
 }
 
-// A held name stays under the name, recorded as held (one list, for both
-// files), until it is released: then it moves to the id, the held entry
-// winning over one the id has meanwhile (that one becomes legacy), or
-// becomes legacy state, once.
-func TestHeldNames_MigrateAndRelease(t *testing.T) {
-	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "gone": {"displayName": "G"}, "k1": {"displayName": "id"}}, "metrics": {"dev": {"prometheusUrl": "http://d"}}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, []string{"prod", "dev", "absent"}))
-	testza.AssertNoError(t, cfg.HoldNames([]string{"prod", "dev", "absent"}))
+// The migration parks a held name's state like any name no loaded context
+// has, and lists it as held (one list, for both files).
+func TestHeldNames_MigrationParks(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}, "gone": {"displayName": "G"}, "k1": {"displayName": "id"}}, "metrics": {"prod": {"prometheusUrl": "http://p"}}}`))
+	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{"k1": "k1"}, []string{"prod", "absent"}))
 	got := members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"prod": {"displayName": "P"}, "dev": {"displayName": "D"}, "k1": {"displayName": "id"}}`), got["clusters"])
-	sameJSON(t, json.RawMessage(`"prod"`), got["startupCluster"])
-	sameJSON(t, json.RawMessage(`["absent", "dev", "prod"]`), got["heldContextNames"], "every held name: the session may store under it")
-	sameJSON(t, json.RawMessage(`{"gone": {"cluster": {"displayName": "G"}}}`), got["legacyContexts"])
-
-	// An edit during the hold goes to the held entry.
-	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["prod"].AccentColor = new("#ff0000") }))
-	// dev's id got an entry meanwhile (a write by id): the held one wins.
-	testza.AssertNoError(t, cfg.Update(func(c *Config) { c.Clusters["k-dev"] = &ClusterPrefs{DisplayName: new("since")} }))
-
-	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"prod": "k-prod"}, nil))
-	got = members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"displayName": "P", "accentColor": "#ff0000"}`), members(t, got["clusters"])["k-prod"])
-	sameJSON(t, json.RawMessage(`"k-prod"`), got["startupCluster"], "the startup cluster moves with the name")
-	sameJSON(t, json.RawMessage(`["absent", "dev"]`), got["heldContextNames"])
-	testza.AssertEqual(t, []string{"absent", "dev"}, cfg.HeldNames())
-
-	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"dev": "k-dev"}, []string{"absent"}))
-	got = members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"displayName": "D"}`), members(t, got["clusters"])["k-dev"], "the entry in effect during the hold wins")
-	sameJSON(t, json.RawMessage(`{"prometheusUrl": "http://d"}`), members(t, got["metrics"])["k-dev"])
-	sameJSON(t, json.RawMessage(`{"cluster": {"displayName": "since"}}`), members(t, got["legacyContexts"])["dev"], "the other is kept as legacy state")
-	_, still := got["heldContextNames"]
-	testza.AssertFalse(t, still, "the marks are cleared")
-	testza.AssertLen(t, cfg.HeldNames(), 0)
-
-	// Released names never move again.
-	before := fileBytes(t, p)
-	testza.AssertNoError(t, cfg.ReleaseHeld(map[string]string{"prod": "k-other", "dev": "k-other"}, []string{"prod"}))
-	testza.AssertEqual(t, string(before), string(fileBytes(t, p)))
+	sameJSON(t, json.RawMessage(`{"k1": {"displayName": "id"}}`), got["clusters"])
+	_, startup := got["startupCluster"]
+	testza.AssertFalse(t, startup)
+	sameJSON(t, json.RawMessage(`["absent", "prod"]`), got["heldContextNames"], "every held name: the session may keep state under it")
+	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}, "metrics": {"prometheusUrl": "http://p"}, "startupCluster": true}, "gone": {"cluster": {"displayName": "G"}}}`), got["legacyContexts"])
+	testza.AssertEqual(t, []string{"absent", "gone", "prod"}, cfg.ParkedNames())
+	testza.AssertEqual(t, ParkedSettings{Settings: []string{"displayName"}, PrometheusURL: true, StartupCluster: true}, cfg.Parked("prod"))
 }
 
-// A held name released with no context to move to becomes legacy state.
-func TestHeldNames_ReleaseToLegacy(t *testing.T) {
-	cfg, p := loadFile(t, []byte(`{"startupCluster": "prod", "clusters": {"prod": {"displayName": "P"}}}`))
-	testza.AssertNoError(t, cfg.MigrateContextKeys(map[string]string{}, []string{"prod"}))
-	testza.AssertNoError(t, cfg.HoldNames([]string{"prod"}))
-	testza.AssertNoError(t, cfg.ReleaseHeld(nil, []string{"prod"}))
+// Park moves state stored under names (an older build's, an older copy's)
+// into the park and holds the names; a member parked before is merged:
+// the newer value wins, the earlier fills, forwards are kept together.
+func TestPark_NameKeyedStateOfAMigratedFile(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1, "heldContextNames": ["dev"], "startupCluster": "prod",
+		"clusters": {"prod": {"displayName": "new"}, "k1": {"displayName": "id"}},
+		"portForwards": {"prod": [{"id": "b", "namespace": "", "resource": "", "targetKind": "", "targetName": "", "localPort": 0, "remotePort": 0, "enabled": true}]},
+		"legacyContexts": {"prod": {"cluster": {"displayName": "old", "accentColor": "#000000"}, "portForwards": [{"id": "a", "enabled": true}]}}}`))
+	before := fileBytes(t, p)
+	testza.AssertNoError(t, cfg.Park(nil))
+	testza.AssertEqual(t, string(before), string(fileBytes(t, p)), "nothing to park: nothing written")
+	testza.AssertNoError(t, cfg.Park([]string{"prod"}))
 	got := members(t, fileBytes(t, p))
-	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "P"}, "startupCluster": true}}`), got["legacyContexts"])
-	testza.AssertLen(t, cfg.HeldNames(), 0)
+	sameJSON(t, json.RawMessage(`{"k1": {"displayName": "id"}}`), got["clusters"])
+	sameJSON(t, json.RawMessage(`["dev", "prod"]`), got["heldContextNames"])
+	sameJSON(t, json.RawMessage(`{"prod": {"cluster": {"displayName": "new", "accentColor": "#000000"}, "portForwards": [{"id": "b", "namespace": "", "resource": "", "targetKind": "", "targetName": "", "localPort": 0, "remotePort": 0, "enabled": true}, {"id": "a", "enabled": true}], "startupCluster": true}}`), got["legacyContexts"])
+	_, startup := got["startupCluster"]
+	testza.AssertFalse(t, startup)
+}
+
+// A held name's parked settings resolve to read-only as the build before
+// ids resolved them: their own flag, else the global one. A name that is
+// not held guards nothing.
+func TestHeldReadOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+		want       bool
+	}{
+		{"held, read-only", `"heldContextNames": ["prod"], "legacyContexts": {"prod": {"cluster": {"readOnly": true}}}`, true},
+		{"held, writable under a global read-only", `"readOnly": true, "heldContextNames": ["prod"], "legacyContexts": {"prod": {"cluster": {"readOnly": false}}}`, false},
+		{"held, unset under a global read-only", `"readOnly": true, "heldContextNames": ["prod"], "legacyContexts": {"prod": {"cluster": {"displayName": "P"}}}`, true},
+		{"held, nothing parked in config.json, global read-only", `"readOnly": true, "heldContextNames": ["prod"]`, true},
+		{"held, unset", `"heldContextNames": ["prod"], "legacyContexts": {"prod": {"cluster": {}}}`, false},
+		{"parked, not held", `"legacyContexts": {"prod": {"cluster": {"readOnly": true}}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, _ := loadFile(t, []byte(`{"schemaVersion": 1, `+tc.file+`}`))
+			testza.AssertEqual(t, tc.want, cfg.HeldReadOnly("prod"))
+			testza.AssertFalse(t, cfg.HeldReadOnly("other"))
+		})
+	}
+}
+
+// Discard deletes what is parked and ends the hold; Unhold ends the hold
+// and keeps it parked.
+func TestDiscardAndUnhold(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1, "heldContextNames": ["dev", "prod"], "legacyContexts": {"prod": {"cluster": {"readOnly": true}}, "dev": {"cluster": {"displayName": "D"}}}}`))
+	testza.AssertNoError(t, cfg.DiscardParked("prod"))
+	got := members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`["dev"]`), got["heldContextNames"])
+	sameJSON(t, json.RawMessage(`{"dev": {"cluster": {"displayName": "D"}}}`), got["legacyContexts"])
+	testza.AssertNoError(t, cfg.Unhold("dev"))
+	got = members(t, fileBytes(t, p))
+	_, held := got["heldContextNames"]
+	testza.AssertFalse(t, held)
+	sameJSON(t, json.RawMessage(`{"dev": {"cluster": {"displayName": "D"}}}`), got["legacyContexts"])
+	testza.AssertEqual(t, []string{"dev"}, cfg.ParkedNames())
+}
+
+// A merge that cannot be saved changes nothing, in memory either.
+func TestMergeParked_UnwritableChangesNothing(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1, "heldContextNames": ["prod"], "legacyContexts": {"prod": {"cluster": {"readOnly": true}}}}`))
+	testza.AssertNoError(t, os.Chmod(filepath.Dir(p), 0o500))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(p), 0o700) })
+	testza.AssertNotNil(t, cfg.MergeParked("prod", "k1"))
+	testza.AssertNil(t, cfg.Clusters["k1"])
+	testza.AssertEqual(t, []string{"prod"}, cfg.HeldNames())
+	testza.AssertTrue(t, cfg.HeldReadOnly("prod"))
 }

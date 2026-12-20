@@ -131,8 +131,8 @@ func TestReadOnly_VolumeBrowserSpawnIsRefused(t *testing.T) {
 	assertReadOnlyRefusal(t, err, "starting a volume browser", "prod · b.yaml")
 }
 
-// A held name's read-only setting refuses writes to the context it resolves
-// to, addressed by id.
+// A held name's parked read-only setting refuses writes to every context
+// of the name, addressed by id.
 func TestReadOnly_HeldNameRefusesWritesByID(t *testing.T) {
 	freshState(t)
 	files := writeKubeconfigs(t, []string{"prod"}, "https://b.invalid:6443")
@@ -142,7 +142,6 @@ func TestReadOnly_HeldNameRefusesWritesByID(t *testing.T) {
 	testza.AssertNoError(t, os.WriteFile(cfgPath, []byte(`{"clusters":{"prod":{"readOnly":true}}}`), 0o600))
 	srv := startServer(t)
 	id := firstID(t, srv.deps.App.ClusterManager(), "prod")
-	testza.AssertEqual(t, "prod", srv.deps.App.ClusterManager().StateKey(id), "held")
 	_, err := inProcess(srv).resource.UpdateResourceRaw(context.Background(), &kladosv1.MutateResourceRequest{Context: id, Gvr: "core.v1.configmaps", Namespace: "ns", ObjectJson: []byte(`{}`)})
 	assertReadOnlyRefusal(t, err, "saving YAML", "prod")
 }

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -54,20 +53,8 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	conn := mgr.RealtimeConnector()
 	settings := cfg.RealtimeSettings()
 	// config.json keeps per-cluster loading settings by context id, and
-	// views reach the plans by id. A held name keeps its override under the
-	// name (contextkeys), in effect for the first context of the name: it
-	// goes under that id, over an entry the id itself may have. Which context
-	// a name means changes with kubeconfig loads, so every load refreshes the
-	// plans (below).
-	loading := func() config.LoadingSettings {
-		s := cfg.LoadingSettings()
-		for key, l := range maps.Clone(s.Clusters) {
-			if id, ok := mgr.ContextOfStateKey(key); ok && string(id) != key {
-				s.Clusters[string(id)] = l
-			}
-		}
-		return s
-	}
+	// views reach the plans by id.
+	loading := cfg.LoadingSettings
 	opts := source.DefaultOptions()
 	opts.WatchList = settings.WatchList
 	sources := source.NewFactory(conn, opts, map[string]realtime.SourceFactory{
@@ -134,7 +121,6 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		}
 	}
 	cancels := []func(){cancelDiscovery, hub.On("config:updated", poke), hub.On("plugins:loaded", poke)}
-	mgr.OnLoad(func() { poke(nil) })
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for {

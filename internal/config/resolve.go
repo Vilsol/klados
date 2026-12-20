@@ -6,11 +6,14 @@ import (
 )
 
 type ResolvedPrefs struct {
-	Theme                string                     `json:"theme"`
-	AccentColor          string                     `json:"accentColor"`
-	FontSize             int                        `json:"fontSize"`
-	CompactRows          bool                       `json:"compactRows"`
-	ReadOnly             bool                       `json:"readOnly"`
+	Theme       string `json:"theme"`
+	AccentColor string `json:"accentColor"`
+	FontSize    int    `json:"fontSize"`
+	CompactRows bool   `json:"compactRows"`
+	ReadOnly    bool   `json:"readOnly"`
+	// HeldReadOnly: read-only because the context's name is held and its
+	// parked settings are read-only (services.ConfigService.GetResolvedPrefs).
+	HeldReadOnly         bool                       `json:"heldReadOnly,omitempty"`
 	TerminalWebGL        bool                       `json:"terminalWebGL"`
 	Metrics              *MetricsConfig             `json:"metrics,omitempty"`
 	ColumnPrefs          map[string]*GVRColumnPrefs `json:"columnPrefs,omitempty"`

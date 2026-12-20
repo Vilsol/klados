@@ -278,9 +278,8 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	}
 
 	var manualURL string
-	key := s.appService.stateKey(clusterCtx)
 	s.appService.Config().Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[key]; ok && mc != nil {
+		if mc, ok := c.Metrics[clusterCtx]; ok && mc != nil {
 			manualURL = mc.PrometheusURL
 		}
 	})

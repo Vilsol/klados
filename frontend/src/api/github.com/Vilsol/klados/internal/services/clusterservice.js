@@ -63,6 +63,14 @@ export function ListKubeconfigIssues() {
     return cluster.listKubeconfigIssues({}).then((r) => fromJsonBytes(r.resultJson) ?? {errors: []});
 }
 
+export function ApplyParkedState(name, context) {
+    return cluster.applyParkedState({ name, context }).then(() => undefined);
+}
+
+export function DiscardParkedState(name) {
+    return cluster.discardParkedState({ name }).then(() => undefined);
+}
+
 export function GetClusterInfo(ctxName) {
     return cluster.getClusterInfo({ context: ctxName }).then((r) => fromJsonBytes(r.resultJson));
 }

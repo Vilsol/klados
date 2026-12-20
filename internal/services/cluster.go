@@ -37,7 +37,6 @@ func NewClusterService(appSvc *AppService, sess *session.Session) *ClusterServic
 		appService: appSvc,
 		session:    sess,
 	}
-	appSvc.clusterSvc = c
 	return c
 }
 
@@ -74,11 +73,8 @@ func (c *ClusterService) Connect(contextName string) error {
 		return err
 	}
 
-	c.appService.inState(func() {
-		key := c.appService.stateKey(contextName)
-		c.session.Update(func(s *session.Session) {
-			s.ConnectedClusters = appendUnique(s.ConnectedClusters, key)
-		})
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = appendUnique(s.ConnectedClusters, contextName)
 	})
 
 	if ps := c.appService.PluginService(); ps != nil {
@@ -101,11 +97,8 @@ func (c *ClusterService) Disconnect(contextName string) error {
 		return err
 	}
 
-	c.appService.inState(func() {
-		key := c.appService.stateKey(contextName)
-		c.session.Update(func(s *session.Session) {
-			s.ConnectedClusters = removeString(s.ConnectedClusters, key)
-		})
+	c.session.Update(func(s *session.Session) {
+		s.ConnectedClusters = removeString(s.ConnectedClusters, contextName)
 	})
 
 	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
@@ -162,9 +155,8 @@ func (c *ClusterService) SwitchNamespace(contextName, namespace string) error {
 }
 
 func (c *ClusterService) GetActiveNamespace(contextName string) string {
-	key := c.appService.stateKey(contextName)
 	var ns string
-	c.session.Read(func(s *session.Session) { ns = s.ActiveNamespaces[key] })
+	c.session.Read(func(s *session.Session) { ns = s.ActiveNamespaces[contextName] })
 	return ns
 }
 
@@ -222,99 +214,70 @@ func (c *ClusterService) AddKubeconfigPath(path string) ([]cluster.KubeContext, 
 	return c.ListContexts(), nil
 }
 
+// KubeconfigIssues is cluster.KubeconfigIssues and the parked state.
+type KubeconfigIssues struct {
+	cluster.KubeconfigIssues
+	Parked []ParkedContext `json:"parked,omitempty"`
+}
+
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
-// used.
-// A listed file that did not load (or loaded empty) and so holds context
-// state back also names those contexts and says what ends the hold; a
-// missing $KUBECONFIG entry, which kubectl ignores, is listed only then.
-func (c *ClusterService) ListKubeconfigIssues() cluster.KubeconfigIssues {
+// used, and the settings kept under context names that apply to no context
+// (parked state), with what each is waiting for. A listed file that did
+// not load and holds a name back says so; a missing $KUBECONFIG entry,
+// which kubectl ignores, is listed only then.
+func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 	mgr := c.manager()
-	issues := mgr.Issues()
+	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked()}
 	held := map[string][]string{}
-	waiting := map[string][]string{}
 	sources := map[string]cluster.FailedSource{}
-	for _, name := range c.appService.heldNames() {
-		for _, f := range mgr.Blockers(name) {
-			held[f.Path] = append(held[f.Path], name)
-			sources[f.Path] = f
-		}
-	}
-	for _, name := range c.legacyNames() {
-		if _, match := mgr.ResolveName(name); match != cluster.NameUnique {
+	for _, p := range out.Parked {
+		if !p.Held && len(p.Contexts) != 1 {
+			// Parked by no file: no context or several have the name.
 			continue
 		}
-		for _, f := range mgr.Blockers(name) {
-			waiting[f.Path] = append(waiting[f.Path], name)
+		for _, f := range mgr.Blockers(p.Name) {
+			held[f.Path] = append(held[f.Path], p.Name)
 			sources[f.Path] = f
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(sources)) {
 		f := sources[path]
-		i := slices.IndexFunc(issues.Errors, func(e cluster.SourceError) bool { return e.Path == path && e.Context == "" })
+		i := slices.IndexFunc(out.Errors, func(e cluster.SourceError) bool { return e.Path == path && e.Context == "" })
 		if i < 0 {
 			text := "file not found"
 			if f.Empty {
 				text = "the file is empty"
 			}
-			issues.Errors = append(issues.Errors, cluster.SourceError{Path: path, Error: text})
-			i = len(issues.Errors) - 1
+			out.Errors = append(out.Errors, cluster.SourceError{Path: path, Error: text})
+			i = len(out.Errors) - 1
 		}
-		issues.Errors[i].Error += ". " + holdNote(f, held[path], waiting[path])
+		out.Errors[i].Error += ". " + holdNote(f, held[path])
 	}
-	// Legacy state of a name that several loaded files define never
-	// attaches (decision 4): it would sit in config.json unseen (review N4).
-	for _, name := range c.legacyNames() {
-		if _, match := mgr.ResolveName(name); match != cluster.NameAmbiguous {
-			continue
-		}
-		var path string
-		var labels []string
-		for _, kc := range mgr.ListContexts() {
-			if kc.Name == name {
-				if path == "" {
-					path = kc.SourcePath
-				}
-				labels = append(labels, kc.DisplayName)
-			}
-		}
-		issues.Errors = append(issues.Errors, cluster.SourceError{Path: path, Context: name, Error: fmt.Sprintf(
-			"settings kept for it from before context ids are applied to no context, since %d kubeconfig files define %q (%s). Keep the name in one file only (rename the context in the others, or remove a file from the list): they then apply to that context where it has no settings of its own, with saved port-forwards turned off",
-			len(labels), name, strings.Join(labels, ", "))})
-	}
-	return issues
+	return out
 }
 
 // holdNote says what a failed source holds back and what ends it.
-func holdNote(f cluster.FailedSource, held, waiting []string) string {
-	var parts []string
-	if len(held) > 0 {
-		parts = append(parts, "It may define "+strings.Join(held, ", ")+", so their settings stay keyed by name, as before context ids, and apply to the context each name means now")
-	}
-	if len(waiting) > 0 {
-		parts = append(parts, "Settings saved for "+strings.Join(waiting, ", ")+" are not attached to a context until then")
-	}
-	var end string
+func holdNote(f cluster.FailedSource, names []string) string {
+	note := "It may define " + strings.Join(names, ", ") + ": settings kept for them from before context ids apply to no context until it loads (see below)"
 	switch {
 	case f.Default && os.Getenv(clientcmd.RecommendedConfigPathEnvVar) != "":
-		end = "To end this, let the file load, or remove it from $KUBECONFIG and restart klados"
+		return note + ". To end this, let the file load, or remove it from $KUBECONFIG and restart klados"
 	case f.Default:
-		end = "To end this, let the file load"
+		return note + ". To end this, let the file load"
 	default:
-		end = "To end this, let the file load, or remove it from the kubeconfig list"
+		return note + ". To end this, let the file load, or remove it from the kubeconfig list"
 	}
-	return strings.Join(append(parts, end), ". ")
 }
 
-func (c *ClusterService) legacyNames() []string {
-	var names []string
-	if cfg := c.appService.Config(); cfg != nil {
-		names = cfg.LegacyNames()
-	}
-	if c.session != nil {
-		names = append(names, c.session.LegacyNames()...)
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
+// ApplyParkedState merges the settings kept under name into the context
+// ref, a loaded context of that name.
+func (c *ClusterService) ApplyParkedState(name, ref string) error {
+	return c.appService.ApplyParked(name, ref)
+}
+
+// DiscardParkedState deletes the settings kept under name.
+func (c *ClusterService) DiscardParkedState(name string) error {
+	return c.appService.DiscardParked(name)
 }
 
 // contextIdentity is what makes a context in a new import the same as one in
@@ -515,6 +478,8 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 		}
 	}
 
+	// Before the path leaves the list: what the last load knows of it.
+	discard := c.appService.heldDefinedBy(path)
 	var paths []string
 	if err := c.appService.Config().Update(func(cfg *config.Config) {
 		filtered := cfg.KubeconfigPaths[:0]
@@ -533,6 +498,12 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 	// loaded: nothing of it is forgotten.
 	if !cluster.KubeconfigListed(path, paths) {
 		c.forgetContexts(path, c.manager().SourceContexts(path))
+		for _, name := range discard {
+			slox.Info(c.ctx, "forgetting the parked settings of a held context name: its removed kubeconfig defined it", "path", path, "context", name)
+			if err := c.appService.DiscardParked(name); err != nil {
+				slox.Warn(c.ctx, "forgetting parked settings of removed kubeconfig failed", "path", path, "context", name, "error", err)
+			}
+		}
 		// A removed file's contexts are not re-homed into another file.
 		c.manager().ForgetSource(path)
 	}
@@ -544,12 +515,8 @@ func (c *ClusterService) RemoveKubeconfigPath(path string) ([]cluster.KubeContex
 
 // forgetContexts drops what klados keeps about the contexts of a removed
 // kubeconfig, by id: their connection, settings (cluster preferences,
-// metrics, saved port-forwards, startup cluster) and session state. A held
-// name that means one of them (its first context in load order, whether or
-// not its state is in effect for it) loses its held state too, as removing the file
-// deleted the name's settings before context ids: it must not pass to the
-// next context of that name. Open tabs are the frontend's and stay; a tab of
-// a gone context shows an error.
+// metrics, saved port-forwards, startup cluster) and session state. Open
+// tabs are the frontend's and stay; a tab of a gone context shows an error.
 func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 	if len(ids) == 0 {
 		return
@@ -563,43 +530,26 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 			slox.Warn(c.ctx, "disconnecting context of removed kubeconfig failed", "id", id, "error", err)
 		}
 	}
-	c.manager().ChangeHeldState(func() {
-		var held []string
-		for _, name := range c.appService.heldNames() {
-			if id, match := c.manager().ResolveName(name); match != cluster.NameUnknown && slices.Contains(ids, id) {
-				held = append(held, name)
+	if err := c.appService.Config().Update(func(cfg *config.Config) {
+		for _, id := range ids {
+			delete(cfg.Clusters, string(id))
+			delete(cfg.Metrics, string(id))
+			delete(cfg.PortForwards, string(id))
+			if cfg.StartupCluster == string(id) {
+				cfg.StartupCluster = ""
 			}
 		}
-		if err := c.appService.Config().Update(func(cfg *config.Config) {
-			for _, id := range ids {
-				delete(cfg.Clusters, string(id))
-				delete(cfg.Metrics, string(id))
-				delete(cfg.PortForwards, string(id))
-				if cfg.StartupCluster == string(id) {
-					cfg.StartupCluster = ""
-				}
+	}); err != nil {
+		slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
+	}
+	c.session.Update(func(s *session.Session) {
+		for _, id := range ids {
+			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
+			delete(s.ActiveNamespaces, string(id))
+			if s.LastActiveContext == string(id) {
+				s.LastActiveContext = ""
 			}
-		}); err != nil {
-			slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
 		}
-		c.session.Update(func(s *session.Session) {
-			for _, id := range ids {
-				s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
-				delete(s.ActiveNamespaces, string(id))
-				if s.LastActiveContext == string(id) {
-					s.LastActiveContext = ""
-				}
-			}
-		})
-		if len(held) == 0 {
-			return
-		}
-		slox.Info(c.ctx, "forgetting held context state of removed kubeconfig", "path", path, "contexts", held)
-		if err := c.appService.Config().ForgetHeld(held); err != nil {
-			slox.Warn(c.ctx, "forgetting held settings of removed kubeconfig failed", "path", path, "error", err)
-		}
-		c.session.ForgetHeld(held)
-		c.appService.refreshHeld()
 	})
 }
 
@@ -630,7 +580,7 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 
 	info.ServerURL = c.manager().ServerURL(ctxName)
 
-	resolved := c.appService.Config().ResolveForCluster(c.appService.stateKey(ctxName))
+	resolved := c.appService.Config().ResolveForCluster(ctxName)
 	if resolved.Metrics != nil && resolved.Metrics.PrometheusURL != "" {
 		info.PrometheusURL = resolved.Metrics.PrometheusURL
 		info.PrometheusSource = "configured"

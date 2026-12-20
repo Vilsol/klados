@@ -13,6 +13,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/realtime/transport"
 )
@@ -64,18 +65,32 @@ func TestReadOnly_RefusedOverEveryProtocol(t *testing.T) {
 		}},
 		{"websocket", func() connect.Transport { return transport.NewClientTransport(wsURL, nil, header.Clone()) }},
 	}
-	for _, tc := range protocols {
-		t.Run(tc.name, func(t *testing.T) {
-			c := newRPCClients(connect.NewClient(tc.tr()))
-			_, err := c.resource.DeleteResource(ctx, &kladosv1.ResourceRefRequest{Context: p.second, Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
-			assertReadOnlyRefusal(t, err, "deleting a resource", "prod · b.yaml")
-			podThere(t)
+	refusedOverEvery := func(t *testing.T) {
+		for _, tc := range protocols {
+			t.Run(tc.name, func(t *testing.T) {
+				c := newRPCClients(connect.NewClient(tc.tr()))
+				_, err := c.resource.DeleteResource(ctx, &kladosv1.ResourceRefRequest{Context: p.second, Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
+				assertReadOnlyRefusal(t, err, "deleting a resource", "prod · b.yaml")
+				podThere(t)
 
-			c = newRPCClients(connect.NewClient(tc.tr()))
-			_, err = c.resource.ApplyManifest(ctx, &kladosv1.ApplyManifestRequest{Context: p.second, YamlContent: "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: default}\n"})
-			testza.AssertTrue(t, isPermissionDenied(err), "apply refused: %v", err)
-		})
+				c = newRPCClients(connect.NewClient(tc.tr()))
+				_, err = c.resource.ApplyManifest(ctx, &kladosv1.ApplyManifestRequest{Context: p.second, YamlContent: "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: default}\n"})
+				testza.AssertTrue(t, isPermissionDenied(err), "apply refused: %v", err)
+			})
+		}
 	}
+	t.Run("own setting", refusedOverEvery)
+	// The same refusal when the cluster's own setting is writable and a
+	// held name's parked settings are read-only: every context of the
+	// name is read-only while it is held.
+	t.Run("held name", func(t *testing.T) {
+		testza.AssertNoError(t, p.srv.deps.App.Config().Update(func(c *config.Config) {
+			c.Clusters[p.second].ReadOnly = new(false)
+			c.HeldContextNames = []string{"prod"}
+			c.LegacyContexts = map[string]*config.LegacyContext{"prod": {Cluster: []byte(`{"readOnly":true}`)}}
+		}))
+		refusedOverEvery(t)
+	})
 	_, err = p.c.resource.GetResource(ctx, &kladosv1.GetResourceRequest{Context: p.second, Gvr: "core.v1.configmaps", Namespace: "default", Name: "x"})
 	testza.AssertNotNil(t, err, "no ConfigMap was created")
 

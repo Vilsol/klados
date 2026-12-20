@@ -1,0 +1,288 @@
+package services
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/session"
+)
+
+// twoProds is kubeconfig paths [a.yaml (listed, missing), b.yaml (prod),
+// c.yaml (prod)] over state from before ids that keeps prod by name, so
+// prod is held and its state parked; heldJSON is prod's config entries.
+type twoProds struct {
+	dir, a, b, c string
+	app          *AppService
+	svc          *ClusterService
+	bID, cID     string
+
+	mu      sync.Mutex
+	notices []string
+}
+
+func newTwoProds(t *testing.T, heldJSON, globalJSON string) *twoProds {
+	t.Helper()
+	p := &twoProds{dir: t.TempDir()}
+	p.a = filepath.Join(p.dir, "a.yaml")
+	p.b = prodFile(t, p.dir, "b.yaml", "https://b.invalid:6443")
+	p.c = prodFile(t, p.dir, "c.yaml", "https://c.invalid:6443")
+	t.Setenv("KUBECONFIG", writeFile(t, p.dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
+	writeStateFiles(t, `{"kubeconfigPaths":["`+p.a+`","`+p.b+`","`+p.c+`"]`+globalJSON+`,`+heldJSON+`}`, `{}`)
+	p.start(t)
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames())
+	return p
+}
+
+func (p *twoProds) start(t *testing.T) {
+	t.Helper()
+	p.app, p.svc = startApp(t)
+	p.app.emit = func(name string, data any) {
+		if name != "app:notice" {
+			return
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if m, ok := data.(map[string]string); ok {
+			p.notices = append(p.notices, m["message"])
+		}
+	}
+	p.bID = idFrom(t, p.app.clusterMgr, "prod", p.b)
+	p.cID = idFrom(t, p.app.clusterMgr, "prod", p.c)
+}
+
+func (p *twoProds) reload() { p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.b, p.c}) }
+
+func (p *twoProds) connected(id string) bool {
+	_, err := p.app.clusterMgr.GetConnection(id)
+	return err == nil
+}
+
+// setOwn stores settings under the context's own id, as the cluster
+// settings page does.
+func (p *twoProds) setOwn(t *testing.T, id string, prefs *config.ClusterPrefs) {
+	t.Helper()
+	testza.AssertNoError(t, p.app.config.Update(func(cf *config.Config) {
+		if cf.Clusters == nil {
+			cf.Clusters = map[string]*config.ClusterPrefs{}
+		}
+		cf.Clusters[id] = prefs
+	}))
+}
+
+func (p *twoProds) breakB(t *testing.T, how string) {
+	t.Helper()
+	switch how {
+	case "half-written":
+		writeFile(t, p.dir, "b.yaml", "apiVersion: v1\nclusters: [::: half")
+	case "no longer defines prod":
+		writeFile(t, p.dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "other"))
+	}
+	p.reload()
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "a.yaml still fails: prod stays held")
+	id, _ := p.app.clusterMgr.ResolveName("prod")
+	testza.AssertEqual(t, p.cID, string(id), "prod now means c")
+}
+
+func (p *twoProds) restoreB(t *testing.T) {
+	t.Helper()
+	prodFile(t, p.dir, "b.yaml", "https://b.invalid:6443")
+	p.reload()
+	id, _ := p.app.clusterMgr.ResolveName("prod")
+	testza.AssertEqual(t, p.bID, string(id), "prod means b again")
+}
+
+func (p *twoProds) noticeCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.notices)
+}
+
+func (p *twoProds) configService() *ConfigService {
+	cs := NewConfigService(p.app.ctx, p.app.config)
+	cs.SetAppService(p.app)
+	return cs
+}
+
+// While a name is held, every loaded context of that name is read-only
+// when its own settings or the held entry resolve to read-only, whichever
+// file it comes from; nothing else changes it. Every reader agrees: the
+// guard, the exec guard, the volume browser and GetResolvedPrefs, which
+// also says when the held entry is the reason.
+func TestHeld_ReadOnlyIsOwnOrHeld(t *testing.T) {
+	cases := []struct {
+		name         string
+		held, global string
+		own          *config.ClusterPrefs
+		want, byHeld bool
+	}{
+		{"held read-only, own entry without the flag", `"readOnly":true`, ``, &config.ClusterPrefs{DisplayName: new("B")}, true, true},
+		{"held read-only, own explicitly writable", `"readOnly":true`, ``, &config.ClusterPrefs{ReadOnly: new(false)}, true, true},
+		{"own read-only, held explicitly writable", `"readOnly":false`, ``, &config.ClusterPrefs{ReadOnly: new(true)}, true, false},
+		{"global read-only, held explicitly writable, nothing of its own", `"readOnly":false`, `,"readOnly":true`, nil, true, false},
+		{"global read-only, held unset, own explicitly writable: the old build's resolution", `"displayName":"P"`, `,"readOnly":true`, &config.ClusterPrefs{ReadOnly: new(false)}, true, true},
+		{"global read-only, held explicitly writable, own explicitly writable", `"readOnly":false`, `,"readOnly":true`, &config.ClusterPrefs{ReadOnly: new(false)}, false, false},
+		{"neither", `"readOnly":false`, ``, &config.ClusterPrefs{DisplayName: new("B")}, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newTwoProds(t, `"clusters":{"prod":{`+tc.held+`}}`, tc.global)
+			cs := p.configService()
+			for _, id := range []string{p.bID, p.cID} {
+				if tc.own != nil {
+					p.setOwn(t, id, tc.own)
+				}
+				testza.AssertEqual(t, tc.want, p.app.ReadOnly(id))
+				testza.AssertEqual(t, tc.want, p.app.execGuard(id) != "")
+				testza.AssertEqual(t, tc.want, cs.GetResolvedPrefs(id).ReadOnly, "the frontend reads the guard")
+				testza.AssertEqual(t, tc.byHeld, cs.GetResolvedPrefs(id).HeldReadOnly)
+				vb := &VolumeBrowserService{appService: p.app, cfg: p.app.config}
+				testza.AssertEqual(t, tc.want, vb.readOnly(id))
+			}
+			testza.AssertEqual(t, strings.Contains(tc.global, "true"), p.app.ReadOnly(idFrom(t, p.app.clusterMgr, "unrelated", filepath.Join(p.dir, "unrelated.yaml"))), "a context of another name: its own settings only")
+		})
+	}
+}
+
+// An open shell ends while its cluster is read-only, whether its own
+// settings or a held entry of its name make it so; discarding the held
+// entry lifts the latter.
+func TestExecGuard_FollowsTheEffectiveSetting(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	testza.AssertEqual(t, `shell closed: cluster "prod · c.yaml" is read-only`, p.app.execGuard(p.cID))
+	no := false
+	testza.AssertNoError(t, p.configService().UpdateClusterSettings(p.cID, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: &no}}))
+	testza.AssertNotEqual(t, "", p.app.execGuard(p.cID), "the held entry still guards it")
+	testza.AssertNoError(t, p.svc.DiscardParkedState("prod"))
+	testza.AssertEqual(t, "", p.app.execGuard(p.cID))
+}
+
+// Apply to…: the user ends a hold by picking the context: the parked state
+// merges into it, conservatively, and the name is no longer held, so the
+// other context of the name follows its own settings again (rule 3b).
+func TestApplyParked(t *testing.T) {
+	p := newTwoProds(t, `"startupCluster":"prod","clusters":{"prod":{"readOnly":true,"favoriteNamespaces":["db"]}},`+probeHeldForward, ``)
+	p.setOwn(t, p.cID, &config.ClusterPrefs{FavoriteNS: []string{"mine"}})
+	testza.AssertNoError(t, p.svc.ApplyParkedState("prod", p.cID))
+	testza.AssertLen(t, p.app.config.HeldNames(), 0)
+	testza.AssertLen(t, p.app.parkedNames(), 0)
+	p.app.config.Read(func(c *config.Config) {
+		testza.AssertEqual(t, `{"readOnly":true,"favoriteNamespaces":["mine"]}`, asJSON(t, c.Clusters[p.cID]))
+		testza.AssertLen(t, c.PortForwards[p.cID], 1)
+		testza.AssertFalse(t, c.PortForwards[p.cID][0].Enabled)
+		testza.AssertNil(t, c.Clusters[p.bID])
+		testza.AssertEqual(t, "", c.StartupCluster)
+	})
+	testza.AssertTrue(t, p.app.ReadOnly(p.cID))
+	testza.AssertFalse(t, p.app.ReadOnly(p.bID), "the doubt is settled: b follows its own settings")
+
+	p.reload()
+	testza.AssertLen(t, p.app.config.HeldNames(), 0, "a.yaml still fails, but nothing is held any more")
+}
+
+// Apply to… takes a loaded context of the name only, and something parked.
+func TestApplyParked_Refusals(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	other := idFrom(t, p.app.clusterMgr, "unrelated", filepath.Join(p.dir, "unrelated.yaml"))
+	testza.AssertContains(t, p.svc.ApplyParkedState("prod", other).Error(), "a context of another name")
+	_, unknown := errors.AsType[*UnknownContextError](p.svc.ApplyParkedState("prod", "prod"))
+	testza.AssertTrue(t, unknown, "a name is no reference")
+	testza.AssertContains(t, p.svc.ApplyParkedState("unrelated", other).Error(), "no settings are kept")
+	testza.AssertContains(t, p.svc.DiscardParkedState("unrelated").Error(), "no settings are kept")
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "nothing changed")
+}
+
+// Discard: the user deletes the parked state, in both files; the hold
+// ends and nothing guards by it any more.
+func TestDiscardParked(t *testing.T) {
+	dir := heldState(t, "a.yaml", "b.yaml")
+	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
+	app, svc := startApp(t)
+	bID := idFrom(t, app.clusterMgr, "prod", b)
+	testza.AssertTrue(t, app.ReadOnly(bID))
+	testza.AssertNoError(t, svc.DiscardParkedState("prod"))
+	testza.AssertLen(t, app.config.HeldNames(), 0)
+	testza.AssertLen(t, app.parkedNames(), 0)
+	app.session.Read(func(s *session.Session) { testza.AssertNil(t, s.LegacyContexts["prod"]) })
+	testza.AssertFalse(t, app.ReadOnly(bID))
+	testza.AssertLen(t, svc.ListKubeconfigIssues().Parked, 0)
+
+	writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	app.clusterMgr.ReloadKubeconfigs([]string{filepath.Join(dir, "a.yaml"), b})
+	app.config.Read(func(c *config.Config) { testza.AssertNil(t, c.Clusters[bID], "nothing comes back") })
+}
+
+// Rule 3c is narrow: removing a path the id memory does not know to define
+// the held name, or one that is not its first known definer, discards
+// nothing.
+func TestHold_RemovingAnotherFileDiscardsNothing(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
+	extra := writeFile(t, p.dir, "extra.yaml", multiContextKubeconfig("https://x.invalid:6443", "x"))
+	_, err := p.svc.AddKubeconfigPath(extra)
+	testza.AssertNoError(t, err)
+	_, err = p.svc.RemoveKubeconfigPath(extra)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames())
+	_, err = p.svc.RemoveKubeconfigPath(p.c)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.HeldNames(), "c is not prod's first known file")
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+}
+
+// Parked state of a name two loaded files define never merges on its own
+// (decision 4): the issues panel lists it with both contexts to apply it
+// to, and once one file defines the name it merges.
+func TestIssues_ParkedStateOfANameTwoFilesDefine(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true,"favoriteNamespaces":["db"]}},`+probeHeldForward, ``)
+	testza.AssertNoError(t, p.app.config.Unhold("prod"))
+	p.reload()
+	testza.AssertEqual(t, []string{"prod"}, p.app.config.LegacyNames(), "not held: waits by decision 4")
+
+	parked := p.svc.ListKubeconfigIssues().Parked
+	testza.AssertLen(t, parked, 1)
+	testza.AssertEqual(t, `2 loaded kubeconfig files define "prod".`, parked[0].Reason)
+	testza.AssertEqual(t, []ParkedTarget{{ID: p.bID, DisplayName: "prod · b.yaml"}, {ID: p.cID, DisplayName: "prod · c.yaml"}}, parked[0].Contexts)
+	testza.AssertEqual(t, config.ParkedSettings{Settings: []string{"favoriteNamespaces", "readOnly"}, Forwards: 1}, parked[0].Settings)
+	testza.AssertFalse(t, p.app.ReadOnly(p.cID), "parked, not held: no guard")
+
+	writeFile(t, p.dir, "c.yaml", multiContextKubeconfig("https://c.invalid:6443", "staging"))
+	p.reload()
+	testza.AssertLen(t, p.svc.ListKubeconfigIssues().Parked, 1, "one file defines prod, after a.yaml, which does not load")
+	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	p.reload()
+	testza.AssertLen(t, p.svc.ListKubeconfigIssues().Parked, 0, "nothing in doubt: it merges")
+	testza.AssertTrue(t, p.app.ReadOnly(p.bID))
+}
+
+// A stray name-keyed entry in a migrated file (an older build's write, an
+// interrupted start, an older copy of the file) is parked and held at the
+// next load, never read as a context's: when nothing blocks the name it
+// merges at once into the name's first context, conservatively.
+func TestStray_NameKeyedStateIsParked(t *testing.T) {
+	p := newTwoProds(t, `"clusters":{"prod":{"displayName":"P"}}`, ``)
+	testza.AssertNoError(t, p.app.config.Update(func(c *config.Config) {
+		c.Clusters["dev"] = &config.ClusterPrefs{ReadOnly: new(true)}
+		c.PortForwards = map[string][]config.SavedPortForward{"dev": {{ID: "pf", Enabled: true}}}
+	}))
+	p.app.session.Update(func(s *session.Session) { s.LastActiveContext = "dev" })
+	p.reload()
+	testza.AssertEqual(t, []string{"dev", "prod"}, p.app.config.HeldNames(), "dev, defined by no loaded file, is held while a.yaml fails")
+	noNameKeys(t, p.app, "dev")
+	dev := writeFile(t, p.dir, "dev.yaml", multiContextKubeconfig("https://d.invalid:6443", "dev"))
+	_, err := p.svc.AddKubeconfigPath(dev)
+	testza.AssertNoError(t, err)
+	devID := idFrom(t, p.app.clusterMgr, "dev", dev)
+	testza.AssertTrue(t, p.app.ReadOnly(devID), "held behind a.yaml: its read-only guards dev")
+	writeFile(t, p.dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
+	p.app.clusterMgr.ReloadKubeconfigs([]string{p.a, p.b, p.c, dev})
+	p.app.config.Read(func(c *config.Config) {
+		testza.AssertTrue(t, *c.Clusters[devID].ReadOnly)
+		testza.AssertFalse(t, c.PortForwards[devID][0].Enabled)
+	})
+	p.app.session.Read(func(s *session.Session) { testza.AssertEqual(t, "", s.LastActiveContext) })
+}

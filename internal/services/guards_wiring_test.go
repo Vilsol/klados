@@ -15,7 +15,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
@@ -82,20 +81,4 @@ func TestBulk_RefusalNamesTheClusterByItsDisplayName(t *testing.T) {
 	var refusal *ReadOnlyError
 	testza.AssertTrue(t, errors.As(err, &refusal), err)
 	testza.AssertEqual(t, `deleting refused: cluster "prod · c.yaml" is read-only`, err.Error())
-}
-
-// The disconnect of a cluster a kubeconfig reload left less protected goes
-// through the cluster service, so the session forgets the connection too
-// (review R5, mutant N11).
-func TestHeld_DisconnectGoesThroughTheClusterService(t *testing.T) {
-	p := newTwoProds(t, `"clusters":{"prod":{"readOnly":true}}`, ``)
-	testza.AssertNoError(t, p.svc.Connect(p.cID))
-	p.breakB(t, "no longer defines prod")
-	testza.AssertTrue(t, p.app.ReadOnly(p.cID))
-	p.restoreB(t)
-	testza.AssertFalse(t, p.connected(p.cID))
-	p.app.session.Read(func(s *session.Session) {
-		testza.AssertNotContains(t, s.ConnectedClusters, p.cID)
-		testza.AssertNotContains(t, s.ConnectedClusters, "prod")
-	})
 }

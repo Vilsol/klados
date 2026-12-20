@@ -606,60 +606,41 @@ func TestContextID_SplitKubeconfigUsesTheContextsFile(t *testing.T) {
 	testza.AssertEqual(t, moved, kc.UserSourcePath)
 }
 
-// The state key of a context is its id, or its name while the name is held
-// and its state is in effect for the context; and the load hook that
-// attaches legacy state.
-func TestContextID_StateKeysAndOnLoad(t *testing.T) {
+// The load hook runs after the load is in place; the first listed file
+// known to define a name is the first that loads it, or a file that failed
+// whose contexts of that name the id memory keeps, and never a failed file
+// the memory knows nothing of.
+func TestContextID_OnLoadAndFirstKnownDefiner(t *testing.T) {
 	dir := t.TempDir()
+	mem := &memMemory{}
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
 	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("shared", "c", "https://b.invalid", "u", "token-b"))
-	m := newIDManager(t, nil, "", a, b)
+	missing := filepath.Join(dir, "missing.yaml")
+	m := newIDManager(t, mem, "", missing, a, b)
 	loads := 0
 	m.OnLoad(func() {
 		_, match := m.ResolveName("shared")
 		testza.AssertEqual(t, NameUnique, match, "the hook runs after the load is in place")
 		loads++
 	})
-	var fromA, fromB ContextID
-	for _, kc := range contextsNamed(m, "shared") {
-		if kc.SourcePath == a {
-			fromA = kc.ID
-		} else {
-			fromB = kc.ID
-		}
-	}
-
-	testza.AssertEqual(t, string(fromA), m.StateKey(string(fromA)))
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)))
-	testza.AssertEqual(t, "shared", m.StateKey("shared"), "a name is no context: as it is")
-	testza.AssertEqual(t, "gone", m.StateKey("gone"))
-	_, ok := m.ContextOfStateKey("shared")
-	testza.AssertFalse(t, ok, "a name that is not held means no context")
-
-	held := map[string]ContextID{"shared": fromA}
-	m.SetHeldNames(func(name string) (ContextID, bool) { id, ok := held[name]; return id, ok })
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromA)), "held: the context its state is in effect for")
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "held: in effect for the other context")
-	testza.AssertEqual(t, "shared", m.StateKey("shared"))
-	got, ok := m.ContextOfStateKey("shared")
+	src, ok := m.FirstKnownDefiner("shared")
 	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromA, got)
-	got, ok = m.ContextOfStateKey(string(fromB))
-	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromB, got)
-	_, ok = m.ContextOfStateKey("k0123456789")
+	testza.AssertTrue(t, SameSource(a, src), "the missing file is passed over: nothing is known of it")
+	testza.AssertFalse(t, SameSource(b, src))
+	_, ok = m.FirstKnownDefiner("nobody")
 	testza.AssertFalse(t, ok)
 
-	m.ReloadKubeconfigs([]string{b})
+	testza.AssertNoError(t, os.WriteFile(a, []byte("apiVersion: v1\nclusters: [::: half"), 0o600))
+	m.ReloadKubeconfigs([]string{missing, a, b})
 	testza.AssertEqual(t, 1, loads)
-	testza.AssertEqual(t, string(fromB), m.StateKey(string(fromB)), "a load alone moves no held state: the services place it")
-	_, ok = m.ContextOfStateKey("shared")
-	testza.AssertFalse(t, ok, "in effect for a context that is no longer loaded")
-	held["shared"] = fromB
-	testza.AssertEqual(t, "shared", m.StateKey(string(fromB)))
-	got, ok = m.ContextOfStateKey("shared")
+	src, ok = m.FirstKnownDefiner("shared")
 	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, fromB, got)
+	testza.AssertTrue(t, SameSource(a, src), "a failed file keeps the name by the id memory")
+
+	m.ForgetSource(a)
+	m.ReloadKubeconfigs([]string{missing, a, b})
+	src, _ = m.FirstKnownDefiner("shared")
+	testza.AssertTrue(t, SameSource(b, src), "a retired record counts for nothing")
 }
 
 // A tool rewriting the file (truncate, then write) can be read empty in
@@ -1050,8 +1031,9 @@ func TestContextID_ConnectDuringCredentialChange(t *testing.T) {
 }
 
 // The Prometheus URL a connection's metrics detection starts from is read
-// under the context's state key: a held name's while it is held.
-func TestPrometheusURL_HeldName(t *testing.T) {
+// under the context's id only: an entry under its name is parked state of
+// no context.
+func TestPrometheusURL_ByIDOnly(t *testing.T) {
 	dir := t.TempDir()
 	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("prod", "c", "https://p.invalid", "u", "t"))
 	t.Setenv("KUBECONFIG", "")
@@ -1059,14 +1041,9 @@ func TestPrometheusURL_HeldName(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Metrics = map[string]*config.MetricsConfig{"prod": {PrometheusURL: "http://held.invalid"}}
 	m := NewManager(func(string, any) {}, cfg, noopLogger())
-	held := true
-	var placed ContextID
-	m.SetHeldNames(func(name string) (ContextID, bool) { return placed, held && name == "prod" })
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{a}))
 	id := onlyID(t, m, "prod")
-	placed = id
-	testza.AssertEqual(t, "http://held.invalid", m.prometheusURL(id))
+	testza.AssertEqual(t, "", m.prometheusURL(id))
 	cfg.Metrics[string(id)] = &config.MetricsConfig{PrometheusURL: "http://id.invalid"}
-	held = false
 	testza.AssertEqual(t, "http://id.invalid", m.prometheusURL(id))
 }

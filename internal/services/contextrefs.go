@@ -15,14 +15,12 @@ func (a *AppService) ContextID(ref string) (string, bool) {
 
 // StateContextID is ContextID for calls that read or write a context's stored
 // state, which also exists for contexts that are not loaded: a remembered id
-// (one the frontend read from GetConfig) and a held name pass as they are.
-// The services key the state by stateKey and writeKey, which keep a held
-// name's state in effect for the id it resolves to.
+// (one the frontend read from GetConfig) passes as it is.
 func (a *AppService) StateContextID(ref string) (string, bool) {
 	if id, ok := a.ContextID(ref); ok {
 		return id, true
 	}
-	if a.isHeld(ref) || a.clusterMgr.Remembers(cluster.ContextID(ref)) {
+	if a.clusterMgr.Remembers(cluster.ContextID(ref)) {
 		return ref, true
 	}
 	return "", false

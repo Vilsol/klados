@@ -117,17 +117,17 @@ func (s *Session) PendingContextKeys() []string {
 }
 
 // MigrateContextKeys moves the per-context state of a file from before
-// context ids from names to ids: a name in ids moves to ids[name]; a name in
-// held stays under the name (config.json lists the held names; ReleaseHeld
-// moves it later); state under any other name is kept in LegacyContexts,
-// open tabs included (they leave openTabs; activeTab follows the tab it
-// pointed at, or its place). An activeNamespaces entry already under the id
-// stays, and the name's becomes legacy. A migrated or newer file is left
-// alone. The keys move in the JSON, so nothing the struct does not declare
-// is lost; the file is backed up first and replaced in one rename. When the
-// backup or the write fails the session is migrated in memory only and the
-// next start migrates the file again.
-func (s *Session) MigrateContextKeys(ids map[string]string, held []string) error {
+// context ids from names to ids: a name in ids moves to ids[name]; state
+// under any other name is parked in LegacyContexts (config.json lists the
+// held names among them), open tabs included (they leave openTabs;
+// activeTab follows the tab it pointed at, or its place). An
+// activeNamespaces entry already under the id stays, and the name's is
+// parked. A migrated or newer file is left alone. The keys move in the
+// JSON, so nothing the struct does not declare is lost; the file is backed
+// up first and replaced in one rename. When the backup or the write fails
+// the session is migrated in memory only and the next start migrates the
+// file again.
+func (s *Session) MigrateContextKeys(ids map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.SchemaVersion >= CurrentSchemaVersion {
@@ -137,41 +137,10 @@ func (s *Session) MigrateContextKeys(ids map[string]string, held []string) error
 	if err != nil {
 		return err
 	}
-	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return slices.Contains(held, k) }, false)
+	moved, kept := moveContextKeys(obj, ids, func(string) bool { return false })
 	obj.SetFirst("schemaVersion", json.RawMessage(fmt.Sprint(CurrentSchemaVersion)))
 	err = s.writeObjectLocked(obj)
-	slox.Info(context.Background(), "session migrated to context ids", "path", s.path, "moved", moved, "legacy", kept, "held", len(held), "saved", err == nil)
-	return err
-}
-
-// ReleaseHeld ends the hold of names, whatever the session keeps under them
-// (the held names are listed in config.json only): a name in ids moves to
-// ids[name], one in legacy becomes legacy state. The held entry was in
-// effect during the hold, so it wins over an activeNamespaces entry the id
-// has meanwhile, which goes to legacy state under the name.
-func (s *Session) ReleaseHeld(ids map[string]string, legacy []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.SchemaVersion != CurrentSchemaVersion || len(ids)+len(legacy) == 0 {
-		return nil
-	}
-	release := map[string]bool{}
-	for name := range ids {
-		release[name] = true
-	}
-	for _, name := range legacy {
-		release[name] = true
-	}
-	obj, err := s.objectLocked()
-	if err != nil {
-		return err
-	}
-	moved, kept := moveContextKeys(obj, ids, func(k string) bool { return !release[k] }, true)
-	if moved+kept == 0 {
-		return nil
-	}
-	err = s.writeObjectLocked(obj)
-	slox.Info(context.Background(), "session: held context state moved", "path", s.path, "contexts", slices.Sorted(maps.Keys(release)), "moved", moved, "legacy", kept, "saved", err == nil)
+	slox.Info(context.Background(), "session migrated to context ids", "path", s.path, "moved", moved, "legacy", kept, "saved", err == nil)
 	return err
 }
 
@@ -191,30 +160,15 @@ func (s *Session) ContextKeys() []string {
 	for _, k := range s.ConnectedClusters {
 		keys[k] = true
 	}
-	if s.LastActiveContext != "" {
-		keys[s.LastActiveContext] = true
-	}
+	keys[s.LastActiveContext] = true
+	delete(keys, "")
 	return slices.Sorted(maps.Keys(keys))
-}
-
-// ForgetHeld deletes the state of held names, as removing their file
-// deleted a name's state before context ids. Tabs are the frontend's.
-func (s *Session) ForgetHeld(names []string) {
-	s.Update(func(s *Session) {
-		for _, n := range names {
-			s.ConnectedClusters = slices.DeleteFunc(s.ConnectedClusters, func(c string) bool { return c == n })
-			delete(s.ActiveNamespaces, n)
-			if s.LastActiveContext == n {
-				s.LastActiveContext = ""
-			}
-		}
-	})
 }
 
 // moveContextKeys moves the per-context members of obj: a name in ids to
 // ids[name]; a key keep says stays; any other name, and a name whose id
-// already has an activeNamespaces entry, to legacyContexts.
-func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool, nameWins bool) (moved, kept int) {
+// already has an activeNamespaces entry, is parked in legacyContexts.
+func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(string) bool) (moved, kept int) {
 	legacy := subObject(obj, "legacyContexts")
 
 	if raw, ok := obj.Get("connectedClusters"); ok {
@@ -277,13 +231,6 @@ func moveContextKeys(obj *statefile.Object, ids map[string]string, keep func(str
 				id, ok := ids[k]
 				switch {
 				case ok && id == k, !ok && keep(k):
-				case ok && taken[id] && nameWins:
-					v, _ := entries.Get(id)
-					entries.Delete(id)
-					entries.Rename(k, id)
-					setLegacy(legacy, k, "activeNamespace", v)
-					moved++
-					kept++
 				case ok && !taken[id]:
 					entries.Rename(k, id)
 					taken[id] = true
@@ -380,101 +327,6 @@ func (s *Session) LegacyNames() []string {
 	return slices.Sorted(maps.Keys(s.LegacyContexts))
 }
 
-// AttachLegacy moves the legacy state of each name in ids to ids[name]
-// (callers pass only names exactly one loaded context has, decision 4). An
-// activeNamespaces entry the id already
-// has stays and the legacy one is kept. Nothing attached connects on its
-// own: a legacy connected or lastActive is dropped. Tabs attach only when
-// withTabs: a connected frontend saves its own tab list over the file, so
-// they wait for a start.
-func (s *Session) AttachLegacy(ids map[string]string, withTabs bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.SchemaVersion != CurrentSchemaVersion {
-		return nil
-	}
-	var names []string
-	for _, name := range slices.Sorted(maps.Keys(s.LegacyContexts)) {
-		if _, ok := ids[name]; ok {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	cur, err := s.currentLocked()
-	if err != nil {
-		return err
-	}
-	obj, err := statefile.ParseObject(cur)
-	if err != nil {
-		return err
-	}
-	legacy := subObject(obj, "legacyContexts")
-	attached, removed := 0, 0
-	for _, name := range names {
-		id := ids[name]
-		entry := subObject(legacy, name)
-		for _, key := range []string{"connected", "lastActive"} {
-			if _, ok := entry.Get(key); ok {
-				removed++
-				entry.Delete(key)
-			}
-		}
-		if v, ok := entry.Get("activeNamespace"); ok {
-			target := subObject(obj, "activeNamespaces")
-			if _, taken := target.Get(id); !taken {
-				target.Set(id, v)
-				setJSON(obj, "activeNamespaces", target)
-				entry.Delete("activeNamespace")
-				attached++
-			}
-		}
-		if v, ok := entry.Get("openTabs"); ok && withTabs {
-			var tabs, legacyTabs []json.RawMessage
-			if raw, ok := obj.Get("openTabs"); ok {
-				_ = json.Unmarshal(raw, &tabs)
-			}
-			if json.Unmarshal(v, &legacyTabs) == nil {
-				for _, raw := range legacyTabs {
-					tab, err := statefile.ParseObject(raw)
-					if err != nil {
-						continue
-					}
-					setJSON(tab, "clusterContext", id)
-					tabs = append(tabs, mustJSON(tab))
-					attached++
-				}
-				setJSON(obj, "openTabs", tabs)
-				entry.Delete("openTabs")
-			}
-		}
-		if entry.Len() == 0 {
-			legacy.Delete(name)
-		} else {
-			setJSON(legacy, name, entry)
-		}
-	}
-	if legacy.Len() == 0 {
-		obj.Delete("legacyContexts")
-	} else {
-		setJSON(obj, "legacyContexts", legacy)
-	}
-	if attached == 0 && removed == 0 {
-		return nil
-	}
-	out, err := obj.MarshalJSON()
-	if err != nil {
-		return err
-	}
-	if err := s.replaceLocked(out); err != nil {
-		return err
-	}
-	err = s.saveLocked()
-	slox.Info(context.Background(), "session: legacy context state attached", "path", s.path, "contexts", names, "attached", attached, "saved", err == nil)
-	return err
-}
-
 // subObject is the object under key, or an empty one.
 func subObject(o *statefile.Object, key string) *statefile.Object {
 	if raw, ok := o.Get(key); ok {
@@ -485,6 +337,9 @@ func subObject(o *statefile.Object, key string) *statefile.Object {
 	return statefile.NewObject()
 }
 
+// setLegacy parks v as member key of name's legacy entry; a member parked
+// before gives way to v, the newer (moveContextKeys adds open tabs to those
+// parked before).
 func setLegacy(legacy *statefile.Object, name, key string, v json.RawMessage) {
 	entry := subObject(legacy, name)
 	entry.Set(key, v)

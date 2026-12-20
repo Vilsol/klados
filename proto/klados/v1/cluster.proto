@@ -22,6 +22,17 @@ service ClusterService {
   rpc RemoveKubeconfigPath(KubeconfigPathRequest) returns (JsonResponse);
   rpc GetClusterInfo(ContextRequest) returns (JsonResponse);
   rpc ListKubeconfigIssues(EmptyRequest) returns (JsonResponse);
+  // Settings kept under a context name that apply to no context (parked):
+  // merge them into a loaded context of that name, or delete them.
+  rpc ApplyParkedState(ParkedStateRequest) returns (EmptyResponse);
+  rpc DiscardParkedState(ParkedStateRequest) returns (EmptyResponse);
+}
+
+message ParkedStateRequest {
+  // The kubeconfig context name the settings are kept under.
+  string name = 1;
+  // ApplyParkedState: the id of a loaded context called name.
+  string context = 2;
 }
 
 message SwitchNamespaceRequest {
