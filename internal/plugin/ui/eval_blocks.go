@@ -306,7 +306,7 @@ func (ev *ev) empty(f *field, s *bind, k, def string) any {
 func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 	b := &Block{T: "fields", K: k, Layout: orText(f.litString("layout"), "grid")}
 	items := make([]FieldItem, 0, len(f.list("items")))
-	for _, it := range f.list("items") {
+	for i, it := range f.list("items") {
 		if ev.cut {
 			break
 		}
@@ -320,7 +320,7 @@ func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 				continue
 			}
 		}
-		v := ev.value(it.get("value"), s, valueCtx{fields: true})
+		v := ev.value(it.get("value"), s, valueCtx{fields: true, key: childKey(k, i)})
 		if v == nil {
 			continue
 		}
@@ -371,7 +371,7 @@ func (ev *ev) stats(f *pnode, s *bind, k string) *Block {
 		if ev.cut {
 			break
 		}
-		v := ev.value(it.get("value"), s, valueCtx{})
+		v := ev.value(it.get("value"), s, valueCtx{key: childKey(k, i)})
 		if v == nil {
 			continue
 		}
@@ -557,7 +557,7 @@ func (ev *ev) tabs(n *pnode, s *bind, k string) *Block {
 		} else {
 			tab.Label, tab.State = id, r.st.state()
 		}
-		tab.Badge = ev.value(tn.get("badge"), s, valueCtx{})
+		tab.Badge = ev.value(tn.get("badge"), s, valueCtx{key: k + "/" + id})
 		if w := tn.get("when"); w != nil && w.expr != nil {
 			if r := ev.eval(w.expr, s); !r.ok() {
 				tab.State = r.st.state()
@@ -598,7 +598,7 @@ func (ev *ev) card(c *pnode, s *bind, k string) *Block {
 	if e.failed() {
 		return failed(b, &e)
 	}
-	b.Badge = ev.value(c.get("badge"), s, valueCtx{})
+	b.Badge = ev.value(c.get("badge"), s, valueCtx{key: k + ":badge"})
 	if oc := c.child("onClick"); oc != nil {
 		b.OnClick = ev.action(oc, s, k+":onClick", actionCtx{})
 	}

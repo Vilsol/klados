@@ -311,6 +311,6 @@ func (ev *ev) entry(n *pnode, s *bind) *Entry {
 	}
 	to := n.child("to")
 	out.To = EntryTo{GVR: to.litString("gvr"), Page: to.litString("page")}
-	out.Badge = ev.value(n.get("badge"), s, valueCtx{})
+	out.Badge = ev.value(n.get("badge"), s, valueCtx{key: "entry"})
 	return out
 }

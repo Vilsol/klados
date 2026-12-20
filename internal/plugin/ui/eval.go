@@ -396,8 +396,11 @@ func (ev *ev) template(dialog string) *Result {
 		m.Blocks = ev.blocks(root.list("blocks"), sc, "")
 	case root.has("steps"):
 		m.Dialog = ev.dialog(root, sc, "flow", root.get("submit"))
+		if m.Dialog.Title == "" {
+			m.Dialog.Title = m.Label
+		}
 	case root.has("value"):
-		m.Value = ev.value(root.get("value"), sc, valueCtx{})
+		m.Value = ev.value(root.get("value"), sc, valueCtx{key: "value"})
 		if f := root.get("onClick"); f != nil && f.node != nil {
 			m.OnClick = ev.action(f.node, sc, "onClick", actionCtx{})
 		}

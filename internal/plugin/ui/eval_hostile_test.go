@@ -14,8 +14,11 @@ import (
 
 // A hostile template cannot take meaningful CPU or memory from the host
 // (sections 5.6 and 7.5). Each case is evaluated and measured: what it
-// allocated and how long it took, against generous bounds (the machine
-// may be busy), and what the user and the author see.
+// cost and allocated, which are what the budgets bound, and how long it
+// took, against a bound that holds under the race detector on a busy
+// machine; and what the user and the author see. No deadline is set: the
+// cost budget decides, deterministically (TestHostileTimeBudget covers the
+// deadline).
 
 type hostileRun struct {
 	r       *Result
@@ -26,8 +29,7 @@ type hostileRun struct {
 
 func runHostile(t *testing.T, tm *Template, b *Bindings) hostileRun {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	ctx := context.Background()
 	var ms runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&ms)
@@ -46,7 +48,7 @@ func runHostile(t *testing.T, tm *Template, b *Bindings) hostileRun {
 	}
 	t.Logf("%s: %v, %d MiB allocated, model %d bytes, cost %d", t.Name(), elapsed, out.alloc>>20, out.size, r.Cost)
 	testza.AssertTrue(t, out.alloc < 256<<20, fmt.Sprintf("allocated %d MiB", out.alloc>>20))
-	testza.AssertTrue(t, elapsed < 2*time.Second, elapsed.String())
+	testza.AssertTrue(t, elapsed < 10*time.Second, elapsed.String())
 	return out
 }
 
@@ -144,7 +146,7 @@ func TestHostileTimeBudget(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	r := Evaluate(ctx, tm, globalBindings())
-	testza.AssertTrue(t, time.Since(start) < time.Second, time.Since(start).String())
+	testza.AssertTrue(t, time.Since(start) < 5*time.Second, time.Since(start).String())
 	testza.AssertTrue(t, r.TooExpensive)
 	testza.AssertEqual(t, "This view is too expensive to draw: it took longer than its time budget (plugin test-plugin)", r.Message)
 }

@@ -143,7 +143,7 @@ func TestValueTypes(t *testing.T) {
 		{"value when error", "{text: spec.image, when: \"int(spec.image) > 0\"}", `{"t":"text","state":"error","error":"ui/t.yaml:9:44: type conversion error from 'string' to 'int'"}`},
 		{"tooltip", "{text: spec.image, tooltip: \"'image ' + spec.image\"}", `{"t":"text","text":"nginx:1.27","tooltip":"image nginx:1.27"}`},
 		{"copy expression", "{text: spec.image, copy: \"'docker pull ' + spec.image\"}", `{"t":"text","text":"nginx:1.27","copy":"docker pull nginx:1.27"}`},
-		{"onClick", "{text: metadata.name, onClick: {label: Open, open: self}}", `{"t":"text","text":"web-1","onClick":{"t":"action","k":"open","id":"open","label":"Open","kind":"open","intent":"default","mutates":false,"ref":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1","text":"web-1"},"in":"drawer"}}`},
+		{"onClick", "{text: metadata.name, onClick: {label: Open, open: self}}", `{"t":"text","text":"web-1","onClick":{"t":"action","k":"0.0:open","id":"open","label":"Open","kind":"open","intent":"default","mutates":false,"ref":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1","text":"web-1"},"in":"drawer"}}`},
 		{"plugin output", "{badge: plugins.testPlugin.state}", `{"t":"badge","text":"Ready","tone":"ok"}`},
 	}
 	for _, c := range cases {

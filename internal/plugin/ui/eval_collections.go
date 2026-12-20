@@ -186,8 +186,8 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 			seen[key] = 1
 		}
 		row := TableRow{K: ev.out(key), Cells: make([]*Value, 0, len(cols))}
-		for _, c := range cols {
-			v := ev.value(c.get("value"), rs, valueCtx{sort: true})
+		for ci, c := range cols {
+			v := ev.value(c.get("value"), rs, valueCtx{sort: true, key: fmt.Sprintf("%s[%s].%d", k, key, ci)})
 			if v == nil {
 				v = &Value{T: valueTypeOf(c.get("value")), State: stateEmpty, Empty: "—"}
 			}
@@ -433,8 +433,8 @@ func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 		if e.failed() {
 			return failed(b, &e)
 		}
-		for _, a := range it.get("accessories").listOrNil() {
-			if v := ev.value(a, is, valueCtx{}); v != nil {
+		for ai, a := range it.get("accessories").listOrNil() {
+			if v := ev.value(a, is, valueCtx{key: fmt.Sprintf("%s[%s].%d", k, li.K, ai)}); v != nil {
 				li.Accessories = append(li.Accessories, v)
 			}
 		}
@@ -512,7 +512,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 			if e.failed() {
 				return out
 			}
-			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{})
+			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: k + "[" + tn.K + "]"})
 			if cf := t.get("children"); cf != nil && cf.expr != nil {
 				cr := ev.eval(cf.expr, is)
 				if !e.take(cr) {
