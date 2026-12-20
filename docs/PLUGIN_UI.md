@@ -2672,6 +2672,93 @@ ui/testdata/kustomization-status/
 - **Recipes.** Each UI in section 12 becomes a recipe with its full
   template. The ten spike UIs already exist as files.
 
+### 10.8 Loader notes
+
+Decisions tasks T5 and T6 took where sections 3 to 10 were open, ambiguous
+or in conflict [code: `internal/plugin/ui/`]. The corpus of broken
+templates, one mistake each with the exact message, is
+`testdata/ui-conformance/problems/`.
+
+- **`let` is a CEL keyword.** CEL reserves `let`, so `let.p` does not parse.
+  The loader rewrites a `let` that starts a name (not a field, not in a
+  string) to the variable `__let__` (`ui.LetVariable`) before parsing and
+  maps positions back; the evaluator binds that variable. Moving the
+  rewrite into `celenv.Env.Parse` would share it with every caller.
+- **Files.** A listed directory contributes the `*.yaml` directly in it,
+  not its subdirectories (fixtures live in `ui/testdata/`). `*.yml` is
+  ignored with a warning. Fragments are `fragments/*.yaml` beside the
+  template (beside a listed file), and include fragments of the same
+  directory. Every file is read through `os.Root` on the plugin directory:
+  a link that leaves it is refused, one inside it is followed.
+- **YAML.** Plain scalars are YAML 1.1, as kubectl reads them. Anchors,
+  aliases and merge keys are refused (fragments are the reuse mechanism,
+  and no alias bomb can expand); so are duplicate keys, more than one
+  document, nesting past 64 levels and bytes that are not UTF-8.
+- **Scopes.** A template's `when` and `label` read the object, `host` and
+  `params`; data sources and a view's `namespaces`, `labelSelector`,
+  `ownerUid` and `names` the same. A `let` entry reads the entries written
+  before it. A view table's columns, `rowKey`, `filter` and `facets` are
+  cells: `self` and `row` are the row object, bare names its fields, plus
+  `plugins.<own>`; nothing else, so `let` on a view table is an error. Its
+  row actions are panel expressions with `row` bound to the object.
+  `total` is also bound in `bulkActions` (the rows a run acts on; the
+  example in 4.6.1). `input` is bound in a form, a dialog, `createForm`
+  steps and their submit, and in every block of a panel that holds a live
+  form; `input.<id>` must name one of its inputs. `contextMenu` and
+  `objectAction` are per-object; a `command` with `target: picker` reads
+  the picked object. A listColumn declares no `data`, `views` or `let`.
+- **`host.now`** needs `tick` only where an expression is evaluated on
+  update. Action effects (`patch`, `apply`, `args`, `params`, `copy`,
+  `open`, `target`, `onSuccess` …) and an input's `default` are evaluated
+  when the action runs or the form opens.
+- **Fragments** expand per include site, in that site's scope, so a scope
+  mistake is reported for each use; their expressions are kept under
+  `<site>/@<fragment>`. Arguments are checked against the declared
+  parameters: unknown, missing required ones, and types where the
+  argument's type is known. An unused fragment is a warning; a broken one
+  refuses every template that includes it.
+- **Permissions (decision 5).** The template's own kind needs no verb.
+  Views, `lookupAll` and `resourcePicker` need `list` and `watch`; a
+  lookup and a YAML or code view of another object `get`; a `secret` value
+  `get` on `core.v1.secrets`; another object's events `list` and `watch`
+  on `core.v1.events`; editable YAML `update`. A `patch` or `delete` needs
+  its verb on the target's kind: the object, a view row, or a `target`
+  whose kind is constant (`ref('<gvr>', …)`, a map with a constant `gvr`).
+  `apply` needs constant `apiVersion` and `kind`; the resource is
+  Kubernetes' guess from the kind. `gvr: "*"` templates declare no views
+  or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
+  `command` actions and `fn` sources need a Wasm module; a command's id is
+  the module's business and is not checked.
+- **PromQL.** `${}` may stand in a single- or double-quoted string inside
+  `{…}` (3.4 uses single quotes, 4.7.3 says double); the host must escape
+  both quote characters there (T25).
+- **Places and slots.** A value's, card's, list item's or stat's `onClick`
+  takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
+  `onRowClick` and a status bar's or header widget's `onClick` take
+  anything that changes nothing; `onSuccess.navigate` takes `open`,
+  `navigate` or `external`; a form's or dialog's submit `patch`, `apply`,
+  `command` or `saveSettings`. The "Allowed" column of 4.11 is checked for
+  a template's top-level blocks and its `value`.
+- **Versions.** A file that declares a newer `ui/1.N` than the host has
+  its unknown blocks replaced by their `fallback`; what remains unknown is
+  one problem, as 9.2 words it. A major other than 1 is refused. No element
+  is newer than 1.0 yet, so `x-since` is not compared with the declared
+  version.
+- **Limits.** The 1,000 expressions of a template count every `${}` part,
+  after fragments. A plugin compiles at most 10,000 distinct expressions
+  (identical ones compile once), so many small templates cannot make a
+  reload slow. A template's cost limit follows its place (cells 1,000;
+  lists 100,000; paged rows 1,000,000; the rest 10,000); the static
+  estimate assumes 100 items and 1,024 characters and only warns. An image
+  is at most 512 KiB; sanitising SVG is T46's.
+- **Outcome.** A template with an error is refused; warnings (a word that
+  is no word of its field but reads as a field name; a high static cost)
+  do not refuse it. The plugin stays active with its other templates and
+  extensions; the plugin settings page lists every problem, and the log
+  has them once per load (ERROR, or WARN for warnings only). Guards are
+  not folded at load: every expression lists the `when`s around it for
+  the evaluator (3.10, T7).
+
 ---
 
 ## 11. Theming, density, i18n and accessibility

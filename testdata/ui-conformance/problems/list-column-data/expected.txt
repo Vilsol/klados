@@ -1,0 +1,1 @@
+ui/col.yaml:6:1: /data: a listColumn computes its cell for each object when it is listed, so it cannot declare data; read the object's fields and plugins.problems; compute more in the plugin's enricher

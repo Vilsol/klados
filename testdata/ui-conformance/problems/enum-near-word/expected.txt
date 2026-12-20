@@ -1,0 +1,1 @@
+ui/tab.yaml:8:15: /blocks/0/table/select: `mutli` is not one of the words select takes; did you mean multi?

@@ -1,0 +1,1 @@
+ui/tab.yaml:4:6: /gvr: `apps/v1/deployments` is not a GVR; write group.version.resource in lowercase, as apps.v1.deployments, or core.v1.pods for the core group (here: apps.v1.deployments)

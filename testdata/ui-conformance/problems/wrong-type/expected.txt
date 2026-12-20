@@ -1,0 +1,1 @@
+ui/tab.yaml:8:16: /blocks/0/table/columns: is a map; it must be a list; write columns as a list: one item per line starting with -

@@ -1,0 +1,1 @@
+ui/tab.yaml:8:61: /blocks/0/fields/items/0/value/number: syntax error: the expression ends where more is expected; check the expression's syntax (CEL)

@@ -1,0 +1,11 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - fields:
+      items:
+        - label: Replicas
+          value:
+            number: spec.replicas
+            onClick: {label: Scale to zero, patch: {body: "{'spec': {'replicas': 0}}"}}

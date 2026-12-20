@@ -1,0 +1,1 @@
+ui/tab.yaml:6:24: /blocks/0/text: input is only bound inside a form, a dialog, or next to a live form; move this into the form, or make the form live: true

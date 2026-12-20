@@ -1,0 +1,8 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: "*"
+data:
+  owner: {lookup: {gvr: apps.v1.deployments, name: metadata.name}}
+blocks:
+  - text: hi

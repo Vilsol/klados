@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "name": "problems",
+  "version": "0.1.0",
+  "displayName": "Problems",
+  "minHostVersion": "0.1.0",
+  "permissions": {
+    "resources": [
+      {
+        "group": "",
+        "version": "v1",
+        "resource": "nodes",
+        "verbs": [
+          "list",
+          "watch"
+        ]
+      }
+    ]
+  },
+  "extensions": {
+    "ui": [
+      "ui/"
+    ],
+    "enrichers": {
+      "wasm": "plugin.wasm",
+      "gvrs": [
+        "apps.v1.deployments"
+      ]
+    },
+    "data": [
+      {
+        "name": "health"
+      }
+    ]
+  }
+}

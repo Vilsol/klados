@@ -1,0 +1,8 @@
+schema: ui/1.0
+params:
+  ref: {type: map}
+  name: {type: string, required: false}
+blocks:
+  - fields:
+      items:
+        - {label: Source, value: {ref: params.ref}}

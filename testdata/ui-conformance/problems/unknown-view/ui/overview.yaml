@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: page
+id: overview
+views:
+  nodes: {gvr: core.v1.nodes}
+blocks:
+  - table: {view: node, columns: [{label: Name, value: metadata.name}]}

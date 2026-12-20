@@ -1,0 +1,3 @@
+schema: ui/1.0
+blocks:
+  - include: a

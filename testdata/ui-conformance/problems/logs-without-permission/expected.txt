@@ -1,0 +1,1 @@
+ui/tab.yaml:6:11: /blocks/0/logs: a logs block needs permissions.logs; set "logs": true under permissions in manifest.json

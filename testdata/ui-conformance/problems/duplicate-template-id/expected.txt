@@ -1,0 +1,1 @@
+ui/b.yaml:3:5: /id: ui/a.yaml already has a detailTab template with id tab; give each template of a slot its own id
