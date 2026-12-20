@@ -662,6 +662,60 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   `t`, `k`, `state` and `error`: its content fields are required only
   otherwise (`$defs/Unresolved`).
 
+Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
+`internal/celenv/bounds.go`]:
+
+- **Data sources.** `const` is bound as written. The evaluator never
+  fetches: `ui.Sources(ctx, template, bindings)` evaluates each source's
+  `when` and arguments (the object, `host`, `params`) into requests, and
+  `ui.ResolveSources(ctx, requests, resolver, permissions)` reads lookups
+  through a `Resolver` (one object by an object watch; a list by a View
+  whose scope is the query and which requires no column, so no pass over a
+  kind) and returns the results the evaluator reads as `Bindings.Data`. fn
+  and metric results come from their own caches (T17, T25).
+- **What a lookup may read.** Kinds the manifest declares, checked again at
+  run time (`ManifestPermissions`: `get` for a lookup, `list` and `watch`
+  for a lookupAll), and only what the user may read: a Forbidden or
+  Unauthorized read is "Not permitted: <verb> on <gvr>" in the values that
+  read the source. A missing object is null, a lookup whose name is empty
+  reads nothing and is null, failing arguments are the source's error.
+  Results are stripped as the cache strips objects: no `managedFields`, no
+  last-applied annotation, Secret `data` and `stringData` and ConfigMap
+  `binaryData` blanked (keys kept).
+- **Limits.** 32 lookups a panel (the 33rd is an error); a lookupAll's
+  `max` is 500 at most and cuts what the resolver returns.
+- **Caching and invalidation, for T11.** A request's `Key` (kind, context
+  id, namespace, name, or the list query and `max`) is its identity: equal
+  keys are one read and one watch for every panel, window and serve client.
+  A change to a watched object or list is a new result for its key; the
+  last result stays, with `Since`, while a key is read again (stale after
+  2 s). `ReadsObject` marks requests whose key can change with the panel's
+  object: ask `Sources` again when it changes. `Template.Deps()` says what
+  else to watch: the plugin's output, the tick, the data sources, views and
+  form input the template reads.
+- **Budgets.** An expression over the cost limit of its place (cells 1,000,
+  panel values 10,000, lists 100,000, paged rows 1,000,000) is its
+  element's error, "too expensive: the expression costs more than N", and a
+  diagnostic of kind `cost`. Past the panel's 2,000,000, or the panel
+  manager's deadline, no expression runs: `Result.TooExpensive`, no model,
+  "This view is too expensive to draw: … (plugin <name>)"; switching the
+  template off after three is T11's.
+- **Calls that build before they are charged.** cel-go charges a call after
+  it returns. So `celenv` refuses, before building them, a `lists.range`
+  over 100,000 items, and a `replace`, `join`, `format` (precision
+  included), `strings.quote`, `regex.replace` (bound as if every position
+  matched) or `base64.encode` result over 1 MiB, and charges those results
+  0.1 per byte, as string `+` is charged. Without that, `lists.range(10^8)`
+  allocated 10 GB under a limit of 1,000, in templates and in the
+  Projector alike.
+- **Hostile templates** (`eval_hostile_test.go`, measured under load):
+  repeat in repeat at 200 by 200 stops at 5,000 nodes in about 10 ms and 7
+  MiB; 10 MB strings in 30 fields give a 485 KiB model in 1 ms; includes
+  four deep, repeating, about 9 ms; 600 expressions near their limit stop at
+  the panel budget in about 100 ms and 56 MiB, or at the deadline; endless
+  tree children stop at `maxNodes`; a paged table of 50,000 rows keeps
+  10,000 and evaluates the window.
+
 ---
 
 ## 4. The vocabulary

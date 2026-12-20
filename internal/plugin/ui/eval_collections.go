@@ -211,7 +211,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		rows = append(rows, row)
 	}
 	b.Rows = rows
-	return len(list)
+	return total
 }
 
 // sortKey is a typed sort key: a number, a string, a bool or null.

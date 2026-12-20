@@ -482,24 +482,46 @@ func (ev *ev) out(s string) string {
 
 func (ev *ev) outLimit(s string, limit int) string {
 	if len(s) > limit {
-		cut := limit
-		for cut > 0 && cut < len(s) && s[cut]&0xC0 == 0x80 {
-			cut--
-		}
-		s = s[:cut] + "…"
+		s = cutString(s, limit)
 		ev.notice(fmt.Sprintf("A text longer than %d KiB was cut.", limit>>10))
 	}
-	ev.bytes += jsonLen(s)
-	if ev.bytes > MaxModelBytes && !ev.cut {
-		ev.cut = true
-		ev.notice(fmt.Sprintf("Content past %d KiB is not shown.", MaxModelBytes>>10))
+	n := jsonLen(s)
+	if ev.bytes+n > MaxModelBytes-modelSlack {
+		// The model is full: this string gets what is left, escaped at worst.
+		ev.full()
+		s = cutString(s, max(0, MaxModelBytes-modelSlack-ev.bytes)/6)
+		n = jsonLen(s)
 	}
+	ev.bytes += n
 	return s
 }
 
-// nodeBytes is what a node's field names and punctuation take, at most,
-// beside its strings: the running count stays above the serialised size.
-const nodeBytes = 160
+// modelSlack keeps room under MaxModelBytes for what the running count
+// does not see exactly (the notices, the last nodes' punctuation).
+const modelSlack = 16 << 10
+
+func (ev *ev) full() {
+	if !ev.cut {
+		ev.cut = true
+		ev.notice(fmt.Sprintf("Content past %d KiB is not shown.", MaxModelBytes>>10))
+	}
+}
+
+// cutString cuts s to at most n bytes at a character boundary and marks it
+// with "…".
+func cutString(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n] + "…"
+}
+
+// nodeBytes is what a node's field names and punctuation take, about,
+// beside its strings; fit corrects the rest.
+const nodeBytes = 48
 
 // jsonLen is s's length as JSON writes it: quotes, control characters and
 // <, > and & are escaped.
@@ -523,6 +545,10 @@ func (ev *ev) node() bool {
 	}
 	ev.nodes++
 	ev.bytes += nodeBytes
+	if ev.bytes > MaxModelBytes-modelSlack {
+		ev.full()
+		return false
+	}
 	if ev.nodes > MaxModelNodes {
 		ev.cut = true
 		ev.notice(fmt.Sprintf("Content past %d elements is not shown.", MaxModelNodes))

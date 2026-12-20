@@ -305,7 +305,16 @@ func (p *pluginLoad) flag(name string) bool {
 // verbs lists the verbs the manifest grants on a kind; nil when the kind is
 // not listed.
 func (p *pluginLoad) verbs(g schema.GroupVersionResource) []string {
-	perms := p.in.Manifest.Permissions
+	return manifestVerbs(p.in.Manifest, g)
+}
+
+// manifestVerbs lists the verbs a manifest declares on g: nil when it does
+// not list g at all.
+func manifestVerbs(m *types.ManifestV1Json, g schema.GroupVersionResource) []string {
+	if m == nil {
+		return nil
+	}
+	perms := m.Permissions
 	if perms == nil {
 		return nil
 	}

@@ -1,9 +1,18 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // Data sources (sections 3.4 and 6.1). The evaluator reads their results;
@@ -66,6 +75,10 @@ func (ev *ev) bindData(root *pnode, s *bind) {
 }
 
 func (ev *ev) bindSource(name string, src *pnode, s *bind) {
+	if c := src.get("const"); c != nil {
+		ev.data[name] = normalise(c.raw)
+		return
+	}
 	r, ok := ev.in.Data[name]
 	if !ok {
 		ev.blockSource(name, res{st: stPending})
@@ -165,3 +178,432 @@ func normalised(v any, depth int) any {
 }
 
 func sortStrings(s []string) { sort.Strings(s) }
+
+// Lookups (sections 3.4 and 7.5). The panel manager asks Sources what a
+// template's lookup and lookupAll sources need for the panel's object,
+// fetches them through a Resolver (ResolveSources) and passes the results
+// to Evaluate as Bindings.Data. Each request has a Key: equal keys are one
+// fetch, and one watch, however many panels and windows ask, and a change
+// to the object a lookup names, or to the objects a lookupAll lists,
+// reaches the evaluator as a new result for that key. A request whose
+// arguments read the panel's object (ReadsObject) may get another key when
+// the object changes; the panel manager then asks Sources again.
+
+// Limits of data sources (sections 3.4 and 7.5).
+const (
+	// MaxLookups bounds the lookups of one panel.
+	MaxLookups = 32
+	// MaxLookupAll bounds the objects of one lookupAll (its max).
+	MaxLookupAll = 500
+)
+
+// ObjectRef names one object of one context (an id, never a name).
+type ObjectRef struct {
+	Context, GVR, Namespace, Name string
+}
+
+// ListQuery names objects of a kind in one context: the scope of a View,
+// with no column ids, so no column is required of the kind.
+type ListQuery struct {
+	Context, GVR  string
+	Namespace     string
+	OwnerUID      string
+	LabelSelector string
+	Max           int
+}
+
+// SourceRequest is what one data source needs now.
+type SourceRequest struct {
+	Name string
+	// Kind is const, fn, metric, lookup or lookupAll.
+	Kind string
+	// Skip: the source's when is false; data.<name> is null, nothing is
+	// fetched.
+	Skip bool
+	// Key identifies what is fetched: equal keys share one result.
+	Key string
+	// Lookup and List are what a lookup and a lookupAll read. A lookup with
+	// an empty name reads nothing; data.<name> is null.
+	Lookup ObjectRef
+	List   ListQuery
+	// ReadsObject: the arguments read the panel's object, so a change of the
+	// object may change Key.
+	ReadsObject bool
+	// Failed: the arguments did not resolve; this is the source's result.
+	Failed *DataResult
+}
+
+// Sources evaluates the arguments of t's data sources for b: their when,
+// and a lookup's namespace and name or a lookupAll's scope. It reads b's
+// object, host and params only.
+func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
+	if b == nil {
+		b = &Bindings{}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ev := newEv(ctx, t, b)
+	decl := ev.p.root.child("data")
+	if decl == nil {
+		return nil
+	}
+	s := &bind{ev: ev, self: b.Object}
+	if b.Params != nil || t.Slot == "page" {
+		s.params, s.has = b.Params, s.has|hasParams
+		if s.params == nil {
+			s.params = map[string]any{}
+		}
+	}
+	names := make([]string, 0, len(decl.f))
+	for name := range decl.f {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]SourceRequest, 0, len(names))
+	for _, name := range names {
+		src := decl.child(name)
+		req := SourceRequest{Name: name, Kind: sourceKind(src)}
+		if w := src.get("when"); w != nil && w.expr != nil {
+			req.ReadsObject = readsObject(w.expr)
+			r := ev.eval(w.expr, s)
+			if !r.ok() {
+				req.Failed = failedResult(r)
+				out = append(out, req)
+				continue
+			}
+			if r.v != true {
+				req.Skip = true
+				out = append(out, req)
+				continue
+			}
+		}
+		str := func(n *pnode, key string) string {
+			f := n.get(key)
+			if f == nil || f.expr == nil || req.Failed != nil {
+				return ""
+			}
+			req.ReadsObject = req.ReadsObject || readsObject(f.expr)
+			r := ev.eval(f.expr, s)
+			if !r.ok() {
+				req.Failed = failedResult(r)
+				return ""
+			}
+			if r.v == nil {
+				return ""
+			}
+			return ev.textOf(r.v)
+		}
+		switch req.Kind {
+		case "lookup":
+			l := src.child("lookup")
+			req.Lookup = ObjectRef{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), Name: str(l, "name")}
+			req.Key = "lookup|" + strings.Join([]string{req.Lookup.Context, req.Lookup.GVR, req.Lookup.Namespace, req.Lookup.Name}, "|")
+		case "lookupAll":
+			l := src.child("lookupAll")
+			q := ListQuery{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), OwnerUID: str(l, "ownerUid"),
+				Max: min(max(src.litInt("max", MaxLookupAll), 1), MaxLookupAll)}
+			if f := l.get("labelSelector"); f != nil && f.expr != nil && req.Failed == nil {
+				req.ReadsObject = req.ReadsObject || readsObject(f.expr)
+				r := ev.eval(f.expr, s)
+				if !r.ok() {
+					req.Failed = failedResult(r)
+				} else if sel, err := selectorText(r.v); err != nil {
+					req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: %v", t.File, f.expr.Line, f.expr.Col, err)}
+				} else {
+					q.LabelSelector = sel
+				}
+			}
+			req.List = q
+			req.Key = fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+		}
+		out = append(out, req)
+	}
+	return out
+}
+
+func sourceKind(n *pnode) string {
+	for _, k := range []string{"const", "fn", "metric", "lookupAll", "lookup"} {
+		if n.has(k) {
+			return k
+		}
+	}
+	return ""
+}
+
+// readsObject reports whether an expression reads the panel's object.
+func readsObject(e *Expr) bool {
+	for _, r := range e.Reads {
+		if r != nHost && r != nParams {
+			return true
+		}
+	}
+	return false
+}
+
+func failedResult(r res) *DataResult {
+	switch r.st {
+	case stPending:
+		return &DataResult{State: DataPending}
+	case stUnavailable:
+		return &DataResult{State: DataUnavailable, Error: r.msg}
+	}
+	return &DataResult{State: DataError, Error: r.msg}
+}
+
+// selectorText turns a label selector (a string or a map) into its text.
+func selectorText(v any) (string, error) {
+	switch t := v.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return t, nil
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+"="+fmt.Sprint(t[k]))
+		}
+		return strings.Join(parts, ","), nil
+	}
+	return "", fmt.Errorf("a label selector is a string or a map, not %s", describeValue(v))
+}
+
+// Resolver reads objects for lookups, with the user's credentials through
+// the host's cache: Get through an object watch, List through a View whose
+// scope is the query and which requires no column (section 14.2.1: a
+// column requirement costs a pass over the kind).
+type Resolver interface {
+	// Get reads one object; nil and no error when it does not exist.
+	Get(ctx context.Context, ref ObjectRef) (map[string]any, error)
+	// List reads at most q.Max objects, in the engine's order.
+	List(ctx context.Context, q ListQuery) ([]map[string]any, error)
+}
+
+// ErrForbidden is what a Resolver returns when the user may not read a
+// kind (a Kubernetes Forbidden status works too).
+var ErrForbidden = errors.New("forbidden")
+
+// Permissions reports whether the plugin declared verb on gvr (decision 5).
+type Permissions func(gvr, verb string) bool
+
+// ManifestPermissions reads a plugin's declared verbs from its manifest.
+func ManifestPermissions(m *types.ManifestV1Json) Permissions {
+	return func(gvr, verb string) bool {
+		g, err := resource.ParseGVR(gvr)
+		if err != nil {
+			return false
+		}
+		for _, v := range manifestVerbs(m, g) {
+			if v == verb {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// ResolveSources fetches the lookups and lookupAlls of reqs through r, at
+// most MaxLookups lookups, each key once. Kinds the plugin did not declare
+// are refused here as at load, whatever the resolver could read. Results
+// are stripped as the cache strips objects: no managedFields, no
+// last-applied annotation, no Secret values. Other kinds of source are
+// left out: the evaluator binds const sources itself, and fn and metric
+// results come from their own caches (T17, T25).
+func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms Permissions) map[string]DataResult {
+	out := map[string]DataResult{}
+	byKey := map[string]DataResult{}
+	lookups := 0
+	for _, req := range reqs {
+		if req.Kind != "lookup" && req.Kind != "lookupAll" {
+			continue
+		}
+		switch {
+		case req.Failed != nil:
+			out[req.Name] = *req.Failed
+			continue
+		case req.Skip:
+			out[req.Name] = DataResult{State: DataReady}
+			continue
+		}
+		if res, ok := byKey[req.Key]; ok {
+			out[req.Name] = res
+			continue
+		}
+		var res DataResult
+		switch req.Kind {
+		case "lookup":
+			lookups++
+			res = resolveLookup(ctx, req.Lookup, r, perms, lookups)
+		case "lookupAll":
+			res = resolveList(ctx, req.List, r, perms)
+		}
+		byKey[req.Key] = res
+		out[req.Name] = res
+	}
+	return out
+}
+
+func resolveLookup(ctx context.Context, ref ObjectRef, r Resolver, perms Permissions, n int) DataResult {
+	switch {
+	case n > MaxLookups:
+		return DataResult{State: DataError, Error: fmt.Sprintf("a panel reads at most %d objects by lookup", MaxLookups)}
+	case perms == nil || !perms(ref.GVR, "get"):
+		return DataResult{State: DataError, Error: fmt.Sprintf("%s is not declared by the plugin (a lookup needs get)", ref.GVR)}
+	case ref.Name == "":
+		return DataResult{State: DataReady}
+	case r == nil:
+		return DataResult{State: DataUnavailable, Error: "lookups are not available here"}
+	}
+	obj, err := r.Get(ctx, ref)
+	if err != nil {
+		return failedRead(err, "get", ref.GVR)
+	}
+	if obj == nil {
+		return DataResult{State: DataReady}
+	}
+	return DataResult{State: DataReady, Value: strip(obj)}
+}
+
+func resolveList(ctx context.Context, q ListQuery, r Resolver, perms Permissions) DataResult {
+	switch {
+	case perms == nil || !perms(q.GVR, "list") || !perms(q.GVR, "watch"):
+		return DataResult{State: DataError, Error: fmt.Sprintf("%s is not declared by the plugin (a lookupAll needs list and watch)", q.GVR)}
+	case r == nil:
+		return DataResult{State: DataUnavailable, Error: "lookups are not available here"}
+	}
+	objs, err := r.List(ctx, q)
+	if err != nil {
+		return failedRead(err, "list", q.GVR)
+	}
+	if len(objs) > q.Max {
+		objs = objs[:q.Max]
+	}
+	list := make([]any, len(objs))
+	for i, o := range objs {
+		list[i] = strip(o)
+	}
+	return DataResult{State: DataReady, Value: list}
+}
+
+func failedRead(err error, verb, gvr string) DataResult {
+	switch {
+	case apierrors.IsNotFound(err):
+		if verb == "get" {
+			return DataResult{State: DataReady}
+		}
+	case errors.Is(err, ErrForbidden) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
+		return DataResult{State: DataError, Error: fmt.Sprintf("Not permitted: %s on %s", verb, gvr)}
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		return DataResult{State: DataPending}
+	}
+	return DataResult{State: DataError, Error: err.Error()}
+}
+
+// strip removes what the cache never keeps (REALTIME_REDESIGN.md 5.3): an
+// object read another way must not show a template more.
+func strip(obj map[string]any) map[string]any {
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		out[k] = v
+	}
+	if meta, ok := obj["metadata"].(map[string]any); ok {
+		m := make(map[string]any, len(meta))
+		for k, v := range meta {
+			if k != "managedFields" {
+				m[k] = v
+			}
+		}
+		if ann, ok := meta["annotations"].(map[string]any); ok {
+			if _, has := ann["kubectl.kubernetes.io/last-applied-configuration"]; has {
+				a := make(map[string]any, len(ann))
+				for k, v := range ann {
+					if k != "kubectl.kubernetes.io/last-applied-configuration" {
+						a[k] = v
+					}
+				}
+				m["annotations"] = a
+			}
+		}
+		out["metadata"] = m
+	}
+	apiVersion, _ := obj["apiVersion"].(string)
+	kind, _ := obj["kind"].(string)
+	blank := func(field string) {
+		if vals, ok := obj[field].(map[string]any); ok {
+			b := make(map[string]any, len(vals))
+			for k := range vals {
+				b[k] = ""
+			}
+			out[field] = b
+		}
+	}
+	switch {
+	case apiVersion == "v1" && kind == "Secret":
+		blank("data")
+		blank("stringData")
+	case apiVersion == "v1" && kind == "ConfigMap":
+		blank("binaryData")
+	}
+	return out
+}
+
+// Deps is what a template reads besides its object, for the panel manager
+// (T11): which changes must evaluate it again.
+type Deps struct {
+	// Output: an expression reads plugins.<own>; watch the plugin's output
+	// for the object.
+	Output bool
+	// Tick: the template reads host.now; evaluate it again this often while
+	// it is visible (section 3.7). Zero for none.
+	Tick time.Duration
+	// Input: an expression reads input (a form's values).
+	Input bool
+	// Data and Views name the sources and declared views it reads.
+	Data, Views []string
+}
+
+// Deps lists what t reads.
+func (t *Template) Deps() Deps {
+	var d Deps
+	data, views := map[string]bool{}, map[string]bool{}
+	for _, e := range t.Exprs {
+		for _, r := range e.Reads {
+			switch r {
+			case nPlugins:
+				d.Output = true
+			case nInput:
+				d.Input = true
+			}
+		}
+		for _, n := range e.Data {
+			data[n] = true
+		}
+		for _, n := range e.Views {
+			views[n] = true
+		}
+	}
+	if tick, ok := t.Raw["tick"].(string); ok {
+		d.Tick, _ = time.ParseDuration(tick)
+	}
+	if decl, ok := t.Raw["data"].(map[string]any); ok && data[""] {
+		for n := range decl {
+			data[n] = true
+		}
+	}
+	delete(data, "")
+	delete(views, "")
+	for n := range data {
+		d.Data = append(d.Data, n)
+	}
+	for n := range views {
+		d.Views = append(d.Views, n)
+	}
+	sort.Strings(d.Data)
+	sort.Strings(d.Views)
+	return d
+}

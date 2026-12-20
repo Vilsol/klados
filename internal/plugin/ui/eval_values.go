@@ -117,7 +117,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 			} else if ref, err := ev.ref(r.v); err != nil {
 				e.take(ev.fail(n.get("ref").expr, stError, err.Error(), "type"))
 			} else {
-				v.Ref, v.Text = ref, ref.Text
+				v.Ref, v.Text = ref, ev.out(ref.Text)
 				v.Sort = ref.Text
 				if ref.Served != nil && !*ref.Served {
 					v.Tooltip = fmt.Sprintf("Kind %s is not served by this cluster", orText(ref.Kind, ref.GVR))
@@ -186,6 +186,8 @@ func (ev *ev) finish(v *Value, e *el, n *pnode, s *bind, vc valueCtx, t string) 
 	}
 	if !vc.sort {
 		v.Sort = nil
+	} else if str, ok := v.Sort.(string); ok {
+		v.Sort = ev.out(str)
 	}
 	ev.copy(v, n, s, vc, e)
 	if e.failed() {
@@ -216,12 +218,12 @@ func (ev *ev) copy(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 	}
 	switch {
 	case v.T == "link":
-		v.Copy = v.d().URL
+		v.Copy = ev.out(v.d().URL)
 	case v.T == "time":
-		v.Copy = v.At
+		v.Copy = ev.out(v.At)
 	case v.T == "chips" || v.T == "labels" || v.T == "progress" || v.T == "meter" || v.T == "icon" || v.T == "image" || v.T == "secret" || v.T == "sparkline":
 	default:
-		v.Copy = v.Text
+		v.Copy = ev.out(v.Text)
 	}
 }
 
