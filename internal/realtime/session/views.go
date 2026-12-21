@@ -296,10 +296,8 @@ func clampCount(n int64) uint32 { return uint32(min(max(n, 0), math.MaxUint32)) 
 // flushViews sends a WindowState for every dirty view whose visible state
 // changed. blocked is true when the credit ran out.
 func (s *session) flushViews() (blocked bool, err error) {
-	ids := slices.Sorted(maps.Keys(s.views))
-	start, _ := slices.BinarySearch(ids, s.viewCursor+1)
-	for i := range ids {
-		v := s.views[ids[(start+i)%len(ids)]]
+	for _, id := range s.turn.order(classViews, keys(s.views)) {
+		v := s.views[id]
 		if !v.dirty {
 			continue
 		}
@@ -310,7 +308,6 @@ func (s *session) flushViews() (blocked bool, err error) {
 		if !sent {
 			return true, nil
 		}
-		s.viewCursor = v.id
 	}
 	return false, nil
 }
@@ -417,6 +414,7 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	if !sent || err != nil {
 		return sent, err
 	}
+	s.turn.sent(classViews, v.id)
 	s.queueRowStatus(v, st)
 
 	v.dirty = false

@@ -1,7 +1,6 @@
 package session
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/Vilsol/slox"
@@ -24,8 +23,8 @@ type watchSub struct {
 	lastUID     string
 	lastVersion uint64
 	// The newest column set of the Record's kind when it was sent.
-	lastCols *realtime.ColumnSet
-	lastStatus  realtime.Status
+	lastCols   *realtime.ColumnSet
+	lastStatus realtime.Status
 }
 
 func (s *session) watchObject(m *kladosv1.WatchObject) {
@@ -85,7 +84,7 @@ func (s *session) unwatch(id uint32) {
 }
 
 func (s *session) flushWatches() (blocked bool, err error) {
-	for _, id := range slices.Sorted(maps.Keys(s.watches)) {
+	for _, id := range s.turn.order(classWatches, keys(s.watches)) {
 		w := s.watches[id]
 		if !w.dirty {
 			continue
@@ -120,6 +119,7 @@ func (s *session) flushWatches() (blocked bool, err error) {
 		if err != nil || !sent {
 			return !sent, err
 		}
+		s.turn.sent(classWatches, id)
 		w.dirty, w.sentAny, w.lastUID, w.lastVersion, w.lastCols, w.lastStatus = false, true, uid, version, cols, st
 	}
 	return false, nil

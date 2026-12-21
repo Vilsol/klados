@@ -3,8 +3,6 @@ package session_test
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -23,17 +21,7 @@ import (
 // dialWS opens a Session over the WebSocket transport the browser uses.
 func dialWS(t *testing.T, backend realtime.Backend, cfg session.Config) *client {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	server := connect.NewServer()
-	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(ctx, backend, cfg))
-	mux := http.NewServeMux()
-	transport.Mount(mux, server, nil)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(func() {
-		cancel()
-		srv.Close()
-	})
-	return dialURL(t, "ws"+strings.TrimPrefix(srv.URL, "http")+transport.Path)
+	return dialURL(t, serveWS(t, context.Background(), backend, cfg))
 }
 
 func dialURL(t *testing.T, url string) *client {
