@@ -8,6 +8,9 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
 // Quitting with three plugins each in a looping command (allowed 10 s each)
@@ -35,19 +38,25 @@ func TestShutdownDoesNotWaitOnPlugins(t *testing.T) {
 	}
 	testza.AssertNoError(t, svc.Startup(t.Context()))
 
+	start := time.Now()
 	for _, name := range names {
 		rt, ok := svc.runtime(name)
 		testza.AssertTrue(t, ok, name)
 		testza.AssertNoError(t, rt.Command("", "loop"))
 		testza.AssertNoError(t, svc.SetPluginStorageKey(name, "quit", "saved"))
 	}
-	time.Sleep(50 * time.Millisecond)
+	for _, name := range names {
+		realtimetest.Eventually(t, name+" to loop", func() bool {
+			looping, _ := svc.GetPluginStorageKey(name, "loop")
+			return looping != ""
+		})
+	}
 
-	start := time.Now()
+	// No command ran for its whole allowance.
 	testza.AssertNoError(t, svc.Shutdown())
 	took := time.Since(start)
-	t.Logf("shutdown took %s", took)
-	testza.AssertTrue(t, took < pluginShutdownTimeout+time.Second, took)
+	t.Logf("from the first command to the end of the shutdown: %s", took)
+	testza.AssertTrue(t, took < plugin.DefaultLimits().CommandTimeout, took)
 
 	for _, name := range names {
 		stored, err := os.ReadFile(filepath.Join(pluginsDir, name, "storage.json"))
