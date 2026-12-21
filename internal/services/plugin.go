@@ -38,8 +38,14 @@ type PluginService struct {
 	pluginsDir  string
 	ctx         context.Context
 	pullFn      func(ref, destDir string, opts plugin.RemoteOpts) error
+	loadFn      func(dir string) (*plugin.LoadedPlugin, error)
+	startupWait time.Duration
+	loadWait    time.Duration
 
 	lc sync.Mutex
+	// closed, guarded by lc: Shutdown ran, so a plugin that is still loading
+	// does not start.
+	closed bool
 
 	mu          sync.RWMutex
 	runtimes    map[string]*plugin.WasmRuntime
@@ -55,6 +61,8 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		appService:  appSvc,
 		resourceSvc: resourceSvc,
 		enrichment:  plugin.NewEnrichment(context.Background()),
+		startupWait: startupWait,
+		loadWait:    loadWait,
 		runtimes:    map[string]*plugin.WasmRuntime{},
 		storages:    map[string]*plugin.PluginStorage{},
 		pluginPerms: map[string]plugin.PermissionSet{},
@@ -143,8 +151,6 @@ func (s *PluginService) columnsChanged(gvrs []string) {
 }
 
 func (s *PluginService) Startup(ctx context.Context) error {
-	s.lc.Lock()
-	defer s.lc.Unlock()
 	s.ctx = ctx
 
 	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
@@ -159,49 +165,12 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	}
 	s.loader = loader
 
-	loaded, errs := loader.Load()
-
-	var disabled []string
-	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
-
 	reg := plugin.NewRegistry(ctx)
-	descReg := s.resourceSvc.Registry()
-	var registered []*plugin.LoadedPlugin
-	for _, p := range loaded {
-		if err := reg.Register(p, descReg); err != nil {
-			s.listFailed(reg, p.Dir, err)
-			continue
-		}
-		s.mu.Lock()
-		s.pluginDirs[p.Manifest.Name] = p.Dir
-		s.mu.Unlock()
-		registered = append(registered, p)
-	}
-	for _, e := range errs {
-		var le *plugin.LoadError
-		if errors.As(e, &le) {
-			s.listFailed(reg, le.Dir, le.Err)
-			continue
-		}
-		slox.Warn(ctx, "plugin load error", "error", e)
-	}
 	s.registry = reg
 
 	if err := plugin.SetCompilationCacheDir(filepath.Join(xdg.CacheHome, "klados", "wasm")); err != nil {
 		slox.Warn(ctx, "plugin compilation cache unavailable, compiling in memory", "error", err)
 	}
-
-	// Disabled plugins never run any guest code (audit H2).
-	for _, p := range registered {
-		if slices.Contains(disabled, p.Manifest.Name) {
-			continue
-		}
-		s.initPluginRuntime(p)
-	}
-	if err := plugin.PruneCompilationCache(); err != nil {
-		slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
-	}
-
 	watcher, err := plugin.NewPluginWatcher(ctx, func(name string) {
 		if err := s.ReloadPlugin(name); err != nil {
 			slox.Warn(ctx, "plugin auto-reload failed", "plugin", name, "error", err)
@@ -211,42 +180,220 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		slox.Warn(ctx, "plugin watcher init failed", "error", err)
 	} else {
 		s.watcher = watcher
-		s.mu.RLock()
-		dirs := cloneDirs(s.pluginDirs)
-		s.mu.RUnlock()
-		for name, dir := range dirs {
-			if err := watcher.Watch(name, dir); err != nil {
-				slox.Warn(ctx, "plugin watcher add failed", "plugin", name, "error", err)
-			}
-		}
 		watcher.Start()
 	}
+	dirs, err := loader.Dirs()
+	if err != nil {
+		slox.Warn(ctx, "plugin load error", "error", err)
+	}
 
-	for _, name := range disabled {
-		reg.Deactivate(name)
-		reg.SetStatus(name, plugin.StatusDisabled, "")
+	// Plugins load beside the rest of klados, which does not wait longer than
+	// startupWait for them: what is ready by then is there when the window
+	// opens, and a slow one follows.
+	ready := make(chan struct{})
+	go func() {
+		s.loadAll(dirs, ready)
+		if err := plugin.PruneCompilationCache(); err != nil {
+			slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
+		}
+	}()
+	wait := time.NewTimer(s.startupWait)
+	defer wait.Stop()
+	select {
+	case <-ready:
+	case <-wait.C:
+		slox.Warn(ctx, "plugins are still loading; starting without them", "waited", s.startupWait)
 	}
 
 	s.appService.RegisterPluginsDir(pluginsDir)
-	s.columnsChanged(allColumnGVRs(reg))
 	s.appService.Emit("plugins:loaded", len(reg.GetPlugins()))
 	return nil
 }
 
-func cloneDirs(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
+const (
+	// startupWait is how long klados' start waits for plugins, and loadWait
+	// how long one plugin may take before the others go ahead of it.
+	startupWait = 5 * time.Second
+	loadWait    = 2 * time.Second
+	// maxLoadTime is how long a reload, an install or an enable waits for a
+	// plugin's files.
+	maxLoadTime = time.Minute
+)
+
+type loadResult struct {
+	dir string
+	p   *plugin.LoadedPlugin
+	err error
+}
+
+// loadAll loads the plugins in dirs and registers them in order, except that
+// one that is not loaded within loadWait is registered when it is. ready is
+// closed once the others are there. A plugin whose load never ends keeps a
+// goroutine and its place in the list, and nothing else waits for it.
+func (s *PluginService) loadAll(dirs []string, ready chan<- struct{}) {
+	disabled := s.disabledPlugins()
+	results := make(chan loadResult, len(dirs))
+	pending := map[string]bool{}
+	loaded := map[string]loadResult{}
+	for _, dir := range dirs {
+		// Nothing but the manifest of a disabled plugin is read: no template is
+		// compiled and no guest code runs (audit H2).
+		if d := s.loader.Disabled(dir); slices.Contains(disabled, d.Manifest.Name) {
+			loaded[dir] = loadResult{dir: dir, p: d}
+			continue
+		}
+		pending[dir] = true
+		go func() {
+			p, err := s.loadPlugin(dir)
+			results <- loadResult{dir, p, err}
+		}()
 	}
+	late := time.NewTimer(s.loadWait)
+	defer late.Stop()
+collect:
+	for len(pending) > 0 {
+		select {
+		case r := <-results:
+			loaded[r.dir] = r
+			delete(pending, r.dir)
+		case <-late.C:
+			break collect
+		}
+	}
+	for _, dir := range dirs {
+		if r, ok := loaded[dir]; ok {
+			s.adopt(r)
+		} else {
+			s.adoptPending(dir)
+		}
+	}
+	close(ready)
+	for range len(pending) {
+		s.adopt(<-results)
+		s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
+	}
+}
+
+func (s *PluginService) disabledPlugins() []string {
+	var out []string
+	s.appService.Config().Read(func(c *config.Config) { out = slices.Clone(c.DisabledPlugins) })
 	return out
 }
 
-func allColumnGVRs(reg *plugin.Registry) []string {
-	var out []string
-	for _, info := range reg.GetPlugins() {
-		out = append(out, reg.ColumnGVRs(info.Name)...)
+// adoptPending lists a plugin that is still loading.
+func (s *PluginService) adoptPending(dir string) {
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	if s.closed {
+		return
 	}
-	return out
+	slox.Warn(s.ctx, "a plugin is slow to load; the others go ahead of it", "dir", dir)
+	p := plugin.Failed(dir, errStillLoading)
+	if s.registry.RegisterFailed(p) != nil {
+		return // its name is taken; what it comes to is told when it is loaded
+	}
+	s.mu.Lock()
+	s.pluginDirs[p.Manifest.Name] = dir
+	s.mu.Unlock()
+}
+
+var errStillLoading = errors.New("still loading; it starts when it is done. If this does not end, disable it: a disabled plugin is not loaded when klados starts")
+
+// adopt registers a plugin that was loaded while klados starts, and starts
+// it.
+func (s *PluginService) adopt(r loadResult) {
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	if s.closed {
+		return
+	}
+	reg := s.registry
+	// The place adoptPending kept, unless the plugin was reloaded, disabled or
+	// removed since: then that stands.
+	if name, ok := s.nameOf(r.dir); ok {
+		if lp := reg.GetLoadedPlugin(name); lp == nil || lp.ErrorMessage != errStillLoading.Error() {
+			return
+		}
+		reg.Remove(name)
+		s.mu.Lock()
+		delete(s.pluginDirs, name)
+		s.mu.Unlock()
+	}
+	if r.err == nil && r.p.Status == plugin.StatusDisabled || r.p != nil && slices.Contains(s.disabledPlugins(), r.p.Manifest.Name) {
+		if err := reg.RegisterFailed(r.p); err != nil {
+			s.listFailed(reg, r.dir, err)
+			return
+		}
+		reg.SetStatus(r.p.Manifest.Name, plugin.StatusDisabled, "")
+		s.mu.Lock()
+		s.pluginDirs[r.p.Manifest.Name] = r.dir
+		s.mu.Unlock()
+		return
+	}
+	err := r.err
+	if err == nil {
+		err = reg.Register(r.p, s.resourceSvc.Registry())
+	}
+	if err != nil {
+		if name := s.listFailed(reg, r.dir, err); name != "" {
+			s.watch(name, r.dir)
+		}
+		return
+	}
+	name := r.p.Manifest.Name
+	s.mu.Lock()
+	s.pluginDirs[name] = r.dir
+	s.mu.Unlock()
+	s.initPluginRuntime(r.p)
+	s.watch(name, r.dir)
+	s.columnsChanged(reg.ColumnGVRs(name))
+}
+
+// nameOf is the name the plugin in dir is listed under.
+func (s *PluginService) nameOf(dir string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for name, d := range s.pluginDirs {
+		if d == dir {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func (s *PluginService) watch(name, dir string) {
+	if s.watcher == nil {
+		return
+	}
+	if err := s.watcher.Watch(name, dir); err != nil {
+		slox.Warn(s.ctx, "plugin watcher add failed", "plugin", name, "error", err)
+	}
+}
+
+// loadPlugin loads the files of a plugin; tests replace it.
+func (s *PluginService) loadPlugin(dir string) (*plugin.LoadedPlugin, error) {
+	if s.loadFn != nil {
+		return s.loadFn(dir)
+	}
+	return s.loader.LoadPlugin(dir)
+}
+
+// loadWithin is loadPlugin for a caller that waits: one that does not end is
+// given up on, so the plugins of the others can still be managed.
+func (s *PluginService) loadWithin(dir string) (*plugin.LoadedPlugin, error) {
+	done := make(chan loadResult, 1)
+	go func() {
+		p, err := s.loadPlugin(dir)
+		done <- loadResult{dir, p, err}
+	}()
+	wait := time.NewTimer(maxLoadTime)
+	defer wait.Stop()
+	select {
+	case r := <-done:
+		return r.p, r.err
+	case <-wait.C:
+		return nil, fmt.Errorf("its files took longer than %s to load", maxLoadTime)
+	}
 }
 
 func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
@@ -276,7 +423,7 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 		return
 	}
 	ec := p.Manifest.Extensions.Enrichers
-	wasmBytes, err := os.ReadFile(filepath.Join(p.Dir, ec.Wasm))
+	wasmBytes, err := plugin.ReadFile(filepath.Join(p.Dir, ec.Wasm), plugin.MaxWasm)
 	if err != nil {
 		var pe *fs.PathError
 		if errors.As(err, &pe) {
@@ -363,7 +510,7 @@ func (s *PluginService) listFailed(reg *plugin.Registry, dir string, err error) 
 // listed (listFailed) and its directory stays watched, so fixing it reloads
 // it.
 func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
-	p, err := s.loader.LoadPlugin(dir)
+	p, err := s.loadWithin(dir)
 	if err == nil {
 		err = s.registry.Register(p, s.resourceSvc.Registry())
 	}
@@ -455,6 +602,7 @@ func (c pluginContexts) ReadOnly(id string) bool {
 func (s *PluginService) Shutdown() error {
 	s.lc.Lock()
 	defer s.lc.Unlock()
+	s.closed = true
 	if s.watcher != nil {
 		s.watcher.Stop()
 	}
@@ -504,6 +652,9 @@ func (s *PluginService) ReloadPlugin(name string) error {
 }
 
 func (s *PluginService) reloadLocked(name string) error {
+	if slices.Contains(s.disabledPlugins(), name) {
+		return fmt.Errorf("plugin %q is disabled; enable it instead", name)
+	}
 	s.appService.Emit("plugin:reloading", map[string]string{"name": name})
 
 	dir, ok := s.dir(name)
