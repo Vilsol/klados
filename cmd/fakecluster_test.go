@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,6 +76,10 @@ func TestFakeClusterStats(t *testing.T) {
 	srv := httptest.NewServer(fakeClusterHandler(c))
 	defer srv.Close()
 	res, err := http.Get(srv.URL + "/api/v1/secrets")
+	testza.AssertNoError(t, err)
+	// A write is counted once it returned, and the body ends after the
+	// handler has: at EOF the counts are final.
+	_, err = io.Copy(io.Discard, res.Body)
 	testza.AssertNoError(t, err)
 	_ = res.Body.Close()
 
