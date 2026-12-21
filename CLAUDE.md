@@ -58,6 +58,15 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
+# The merge gate: ci, spike:check, e2e:migration and e2e:browser one after
+# another, reporting every failure. Run it before merging to main.
+mise run gate
+# Its parts that ci leaves out (each also runs alone):
+mise run spike:check     # builds the go-gui spikes, tests spike:core and
+                         # spike:pluginui: they import internal/
+mise run e2e:migration   # old config and session files, built binary
+mise run e2e:browser     # headless Chromium, fake cluster
+
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
 
