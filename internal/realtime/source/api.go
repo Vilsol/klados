@@ -22,6 +22,13 @@ import (
 // connected. The Source reports StateDisconnected and waits for Changed.
 var ErrDisconnected = errors.New("cluster is not connected")
 
+// UserMessager is an error with a message for the user of its own, which a
+// Source shows instead of what client-go wrapped around it.
+type UserMessager interface {
+	error
+	UserMessage() string
+}
+
 // API is the part of the Kubernetes API one Source reads. List streams the
 // items of one page to each, in order, without holding the page: each call
 // owns its object.

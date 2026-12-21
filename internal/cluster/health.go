@@ -84,7 +84,10 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 			{"/healthz", &health.APIServer.Healthz},
 		} {
 			body, err := rc.Get().AbsPath(probe.path).DoRaw(ctx)
-			if err != nil {
+			if ctx.Err() != nil || errors.IsForbidden(err) || errors.IsUnauthorized(err) {
+				// Not asked to the end, or not ours to know.
+				*probe.target = HealthUnknown
+			} else if err != nil {
 				slox.Warn(ctx, "health probe failed", "path", probe.path, "error", err)
 				*probe.target = HealthDegraded
 			} else if strings.TrimSpace(string(body)) == "ok" {
@@ -101,7 +104,9 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 		if errors.IsNotFound(err) || errors.IsMethodNotSupported(err) {
 			health.Components = []ComponentHealth{}
 		} else {
-			slox.Warn(ctx, "componentstatuses list failed", "error", err)
+			if ctx.Err() == nil {
+				slox.Warn(ctx, "componentstatuses list failed", "error", err)
+			}
 			health.Components = []ComponentHealth{}
 		}
 	} else if len(csList.Items) == 0 {
@@ -128,7 +133,7 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 	if err != nil {
 		if errors.IsForbidden(err) {
 			health.Nodes.PermissionDenied = true
-		} else {
+		} else if ctx.Err() == nil {
 			slox.Warn(ctx, "node list failed", "error", err)
 		}
 	} else {

@@ -161,11 +161,8 @@ func (c *ClusterService) GetActiveNamespace(contextName string) string {
 }
 
 func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus {
-	conn, err := c.manager().GetConnection(contextName)
-	if err != nil {
-		return cluster.StatusDisconnected
-	}
-	return conn.Status
+	status, _ := c.manager().ConnectionState(contextName)
+	return status
 }
 
 func (c *ClusterService) CreateNamespace(contextName, name string) error {
@@ -584,7 +581,7 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	}
 
 	conn, err := c.manager().GetConnection(ctxName)
-	if err == nil && conn.Status == cluster.StatusConnected {
+	if status, _ := c.manager().ConnectionState(ctxName); err == nil && status == cluster.StatusConnected {
 		cap := conn.MetricsCapability
 		if cap.HasMetricsServer {
 			info.MetricsServer = CapabilityAvailable
