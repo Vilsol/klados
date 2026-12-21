@@ -64,16 +64,8 @@ func TestDrainService_EvictionUsesPodGracePeriod(t *testing.T) {
 	})
 
 	done := make(chan struct{})
-	var events []map[string]string
-	emit := func(name string, data any) {
-		if name != "drain:ctx:node1" {
-			return
-		}
-		ev := data.(map[string]string)
-		mu.Lock()
-		events = append(events, ev)
-		mu.Unlock()
-		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+	emit := func(name string, _ any) {
+		if name == "drain:ended" {
 			close(done)
 		}
 	}
@@ -106,9 +98,8 @@ func TestDrainService_EvictionUsesPodGracePeriod(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, ev := range events {
-		testza.AssertNotEqual(t, "error", ev["type"], ev["message"])
-	}
+	report, _ := svc.Report("ctx", "node1")
+	testza.AssertEqual(t, DrainSucceeded, report.Outcome, "%+v", report)
 	testza.AssertLen(t, evictions, 1)
 	testza.AssertNotNil(t, evictions[0].DeleteOptions)
 	testza.AssertNil(t, evictions[0].DeleteOptions.GracePeriodSeconds)
@@ -180,16 +171,8 @@ func TestDrainService_ReadOnlyStopsBeforeTheNextEviction(t *testing.T) {
 	})
 
 	done := make(chan struct{})
-	var events []map[string]string
-	emit := func(name string, data any) {
-		if name != "drain:ctx:node1" {
-			return
-		}
-		ev := data.(map[string]string)
-		mu.Lock()
-		events = append(events, ev)
-		mu.Unlock()
-		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+	emit := func(name string, _ any) {
+		if name == "drain:ended" {
 			close(done)
 		}
 	}
@@ -207,18 +190,14 @@ func TestDrainService_ReadOnlyStopsBeforeTheNextEviction(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	testza.AssertEqual(t, 1, attempts["b"], "b's eviction is not tried again on a read-only cluster")
-	var report string
-	for _, ev := range events {
-		if ev["type"] == "error" {
-			report = ev["message"]
-		}
-	}
-	testza.AssertContains(t, report, `draining refused: cluster "ctx" is read-only`)
+	report, _ := svc.Report("ctx", "node1")
+	testza.AssertEqual(t, DrainReadOnly, report.Outcome)
+	testza.AssertContains(t, report.Message, `Draining refused: cluster "ctx" is read-only.`)
 	// a may or may not have been evicted before b's refusal turned
 	// read-only on: the evictions start concurrently.
-	notEvicted := report[strings.Index(report, "Not evicted: "):]
-	testza.AssertContains(t, notEvicted, "default/b")
-	testza.AssertEqual(t, "complete", events[len(events)-1]["type"])
+	b := report.PodsLeft[len(report.PodsLeft)-1]
+	testza.AssertEqual(t, "b", b.Name)
+	testza.AssertContains(t, b.Reason, "Not evicted: ")
 }
 
 // A drain stopped by read-only reports each pod as it is: evicted and gone,
@@ -273,18 +252,8 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 	})
 
 	done := make(chan struct{})
-	var report string
-	emit := func(name string, data any) {
-		ev, _ := data.(map[string]string)
-		if name != "drain:ctx:node1" || ev == nil {
-			return
-		}
-		mu.Lock()
-		if ev["type"] == "error" {
-			report = ev["message"]
-		}
-		mu.Unlock()
-		if ev["type"] == "complete" || ev["type"] == "cancelled" {
+	emit := func(name string, _ any) {
+		if name == "drain:ended" {
 			close(done)
 		}
 	}
@@ -300,10 +269,14 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	testza.AssertContains(t, report, "Evicted and gone: default/c.")
-	testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a, default/t.")
-	testza.AssertContains(t, report, "Not evicted: default/b.")
-	testza.AssertContains(t, report, "sent to every pod at once")
+	report, _ := svc.Report("ctx", "node1")
+	testza.AssertEqual(t, DrainReadOnly, report.Outcome)
+	testza.AssertEqual(t, []DrainPodLeft{
+		{"default", "a", "Evicted, still terminating"},
+		{"default", "b", "Not evicted: disruption budget"},
+		{"default", "t", "Evicted, still terminating"},
+	}, report.PodsLeft)
+	testza.AssertContains(t, report.Message, "3 of 4 pods are still on the node. The node stays cordoned.")
 }
 
 // Read-only turned on while a drain only waits for evicted pods to go, with
@@ -332,10 +305,10 @@ func TestDrainService_ReadOnlyStopsADrainThatOnlyWaits(t *testing.T) {
 		close(accepted)
 		return true, nil, nil // a terminates slowly
 	})
-	done := make(chan string, 1)
-	emit := func(name string, data any) {
-		if ev, _ := data.(map[string]string); name == "drain:ctx:node1" && ev != nil && ev["type"] == "error" {
-			done <- ev["message"]
+	done := make(chan struct{})
+	emit := func(name string, _ any) {
+		if name == "drain:ended" {
+			close(done)
 		}
 	}
 	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
@@ -348,43 +321,58 @@ func TestDrainService_ReadOnlyStopsADrainThatOnlyWaits(t *testing.T) {
 	start := time.Now()
 	cfg.Read(func(c *config.Config) { c.ReadOnly = true })
 	select {
-	case report := <-done:
+	case <-done:
 		testza.AssertTrue(t, time.Since(start) < 3*time.Second, time.Since(start))
-		testza.AssertContains(t, report, "Eviction accepted, still terminating: default/a.")
+		report, _ := svc.Report("ctx", "node1")
+		testza.AssertEqual(t, []DrainPodLeft{{"default", "a", "Evicted, still terminating"}}, report.PodsLeft)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the drain kept waiting on a read-only cluster")
 	}
 }
 
-// The stop report reads the node's pods once: gone (kubectl saw it go, it
-// is no longer on the node, or another pod has its name), terminating (its
-// eviction was accepted, or it is marked for deletion), else not evicted;
-// when the list fails, unknown, except what the drain itself saw.
-func TestDrainGuard_ReportReadsTheNodesPodsOnce(t *testing.T) {
+// The result reads the node's pods once: gone (kubectl saw it go, it is no
+// longer on the node, or another pod has its name), terminating (its eviction
+// was accepted, or it is marked for deletion), else not evicted; when the list
+// fails, not known, except what the drain itself saw.
+func TestDrainGuard_PodsLeftReadsTheNodesPodsOnce(t *testing.T) {
 	pod := func(name string) corev1.Pod {
 		return corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", UID: types.UID("uid-" + name)}}
 	}
-	g := &drainGuard{done: []string{"ns/seen"}, accepted: map[string]bool{"ns/accepted": true}}
+	g := &drainGuard{done: []string{"ns/seen"}, accepted: map[string]bool{"ns/accepted": true}, refused: map[string]string{"ns/held": "budget"}}
 	lists := 0
 	listNode := func() ([]corev1.Pod, error) {
 		lists++
 		replaced, marked := pod("replaced"), pod("marked")
 		replaced.UID = "uid-new"
 		marked.DeletionTimestamp = new(metav1.Now())
-		return []corev1.Pod{pod("seen"), replaced, pod("accepted"), marked, pod("untouched")}, nil
+		marked.Finalizers = []string{"example.com/f"}
+		return []corev1.Pod{pod("seen"), replaced, pod("accepted"), marked, pod("held"), pod("untouched")}, nil
 	}
-	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("untouched")}
-	got := g.report(errors.New("read-only"), pods, listNode)
+	pods := []corev1.Pod{pod("seen"), pod("notfound"), pod("replaced"), pod("accepted"), pod("marked"), pod("held"), pod("untouched")}
+	left, err := g.podsLeft(pods, listNode)
+	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, lists, "one read for every pod")
-	testza.AssertContains(t, got, "Evicted and gone: ns/notfound, ns/replaced, ns/seen.")
-	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted, ns/marked.")
-	testza.AssertContains(t, got, "Not evicted: ns/untouched.")
-	testza.AssertFalse(t, strings.Contains(got, "Unknown"))
+	testza.AssertEqual(t, []DrainPodLeft{
+		{"ns", "accepted", "Evicted, still terminating"},
+		{"ns", "marked", "Evicted, still terminating; finalizers: example.com/f"},
+		{"ns", "held", "Not evicted: budget"},
+		{"ns", "untouched", "Not evicted: the drain ended first"},
+	}, left)
 
-	got = g.report(errors.New("read-only"), pods, func() ([]corev1.Pod, error) { return nil, fmt.Errorf("connection refused") })
-	testza.AssertContains(t, got, "Evicted and gone: ns/seen.")
-	testza.AssertContains(t, got, "Eviction accepted, still terminating: ns/accepted.")
-	testza.AssertContains(t, got, "Not evicted: none.")
-	testza.AssertContains(t, got, "Unknown, the node's pods could not be read (connection refused): ns/marked, ns/notfound, ns/replaced, ns/untouched.")
-	testza.AssertEqual(t, "Drain stopped before cordoning the node: read-only. Nothing was evicted.", g.report(errors.New("read-only"), nil, listNode))
+	unread := "Not known: the node's pods could not be read"
+	refused := func() ([]corev1.Pod, error) { return nil, errors.New("connection refused") }
+	left, err = g.podsLeft(pods, refused)
+	testza.AssertEqual(t, "connection refused", err.Error())
+	testza.AssertEqual(t, []DrainPodLeft{
+		{"ns", "notfound", unread},
+		{"ns", "replaced", unread},
+		{"ns", "accepted", "Evicted, still terminating"},
+		{"ns", "marked", unread},
+		{"ns", "held", "Not evicted: budget"},
+		{"ns", "untouched", unread},
+	}, left)
+
+	got := g.result(DrainReadOnly, errors.New("read-only"), true, pods, refused)
+	testza.AssertEqual(t, "Read-only. Up to 6 of 7 pods are still on the node, which could not be read (connection refused). The node stays cordoned.", got.Message)
+	testza.AssertEqual(t, DrainResult{Outcome: DrainReadOnly, Message: "Read-only. Nothing was evicted."}, g.result(DrainReadOnly, errors.New("read-only"), false, nil, listNode))
 }

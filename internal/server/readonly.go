@@ -120,6 +120,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.DrainServiceCancelDrainProcedure:                  true,
 	kladosv1connect.DrainServiceIsActiveProcedure:                     true,
 	kladosv1connect.DrainServiceListActiveProcedure:                   true,
+	kladosv1connect.DrainServiceGetReportProcedure:                    true,
 	kladosv1connect.EventServiceSubscribeProcedure:                    true,
 	kladosv1connect.EventServicePublishProcedure:                      true,
 	kladosv1connect.ExecServiceCloseExecSessionProcedure:              true,

@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -79,7 +78,6 @@ type drainFixture struct {
 	api    *drainAPI
 	outage *clustertest.Outage
 	id     string
-	events func() []map[string]string
 }
 
 func drainEventually(t *testing.T, what string, cond func() bool) {
@@ -106,15 +104,7 @@ func drainInOutage(t *testing.T) drainFixture {
 	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
 	t.Cleanup(func() { _ = mgr.DisconnectAll() })
 
-	var mu sync.Mutex
-	var events []map[string]string
-	svc := NewDrainService(&AppService{clusterMgr: mgr, config: cfg, emit: func(name string, data any) {
-		if name == fmt.Sprintf("drain:%s:node1", id) {
-			mu.Lock()
-			events = append(events, data.(map[string]string))
-			mu.Unlock()
-		}
-	}})
+	svc := NewDrainService(&AppService{clusterMgr: mgr, config: cfg})
 	testza.AssertNoError(t, svc.Startup(context.Background()))
 	testza.AssertNoError(t, svc.StartDrain(id, "node1"))
 	drainEventually(t, "both evictions and a poll", func() bool {
@@ -125,23 +115,20 @@ func drainInOutage(t *testing.T) drainFixture {
 		s, _ := mgr.ConnectionState(id)
 		return s == cluster.StatusError
 	})
-	return drainFixture{svc: svc, mgr: mgr, cfg: cfg, api: api, outage: outage, id: id, events: func() []map[string]string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]map[string]string(nil), events...)
-	}}
+	return drainFixture{svc: svc, mgr: mgr, cfg: cfg, api: api, outage: outage, id: id}
 }
 
-func (f drainFixture) awaitEnd(t *testing.T) (last map[string]string, errs string) {
+func (f drainFixture) log() string {
+	r, _ := f.svc.Report(f.id, "node1")
+	return strings.Join(r.Log, "\n")
+}
+
+func (f drainFixture) awaitEnd(t *testing.T) DrainReport {
 	t.Helper()
 	drainEventually(t, "the drain to end", func() bool { return !f.svc.IsActive(f.id, "node1") })
-	for _, e := range f.events() {
-		if e["type"] == "error" {
-			errs += e["message"]
-		}
-		last = e
-	}
-	return last, errs
+	r, ok := f.svc.Report(f.id, "node1")
+	testza.AssertTrue(t, ok)
+	return r
 }
 
 // A drain goes on where it was when its cluster comes back, and sends no
@@ -151,16 +138,17 @@ func TestDrain_ContinuesAfterAnOutage(t *testing.T) {
 	// Longer than kubectl's pause between two polls, so that new calls meet
 	// the outage, not only the ones it caught under way.
 	time.Sleep(1500 * time.Millisecond)
-	testza.AssertTrue(t, f.svc.IsActive(f.id, "node1"), "the outage ended the drain: %v", f.events())
+	testza.AssertTrue(t, f.svc.IsActive(f.id, "node1"), "the outage ended the drain: %s", f.log())
+	testza.AssertContains(t, f.log(), `Waiting. Cluster "prod" is unreachable: `)
 	f.outage.Restore()
 	polls := 0
 	f.api.read(func() bool { polls = f.api.polls; return true })
 	drainEventually(t, "the drain to poll again", func() bool { return f.api.read(func() bool { return f.api.polls > polls+2 }) })
 	f.api.read(func() bool { f.api.gone = true; return true })
 
-	last, errs := f.awaitEnd(t)
-	testza.AssertEqual(t, "complete", last["type"])
-	testza.AssertEqual(t, "", errs)
+	report := f.awaitEnd(t)
+	testza.AssertEqual(t, DrainSucceeded, report.Outcome, "%+v", report)
+	testza.AssertContains(t, f.log(), "The cluster answers again")
 	testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, f.api.evictions)
 }
 
@@ -169,22 +157,26 @@ func TestDrain_ContinuesAfterAnOutage(t *testing.T) {
 func TestDrain_StopsDuringAnOutage(t *testing.T) {
 	for name, c := range map[string]struct {
 		stop func(f drainFixture) error
-		last string
-		errs string
+		want DrainOutcome
+		text string
 	}{
-		"cancel":     {func(f drainFixture) error { return f.svc.CancelDrain(f.id, "node1") }, "cancelled", ""},
-		"disconnect": {func(f drainFixture) error { return f.mgr.Disconnect(f.id) }, "complete", "error when waiting for pod"},
+		"cancel":     {func(f drainFixture) error { return f.svc.CancelDrain(f.id, "node1") }, DrainCancelled, "The drain was cancelled."},
+		"disconnect": {func(f drainFixture) error { return f.mgr.Disconnect(f.id) }, DrainDisconnected, `The connection to "prod" was closed.`},
 		"read-only": {func(f drainFixture) error {
 			f.cfg.Read(func(c *config.Config) { c.ReadOnly = true })
 			return nil
-		}, "complete", `draining refused: cluster "prod" is read-only`},
+		}, DrainReadOnly, `Draining refused: cluster "prod" is read-only`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := drainInOutage(t)
 			testza.AssertNoError(t, c.stop(f))
-			last, errs := f.awaitEnd(t)
-			testza.AssertEqual(t, c.last, last["type"])
-			testza.AssertContains(t, errs, c.errs)
+			report := f.awaitEnd(t)
+			testza.AssertEqual(t, c.want, report.Outcome)
+			testza.AssertContains(t, report.Message, c.text)
+			testza.AssertEqual(t, []DrainPodLeft{
+				{"default", "a", "Evicted, still terminating"},
+				{"default", "b", "Evicted, still terminating"},
+			}, report.PodsLeft)
 			testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, f.api.evictions)
 			s, _ := f.mgr.ConnectionState(f.id)
 			testza.AssertNotEqual(t, cluster.StatusConnected, s)
