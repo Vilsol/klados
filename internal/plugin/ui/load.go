@@ -201,9 +201,15 @@ type fragParam struct {
 
 // Load reads and checks a plugin's templates. A plugin without
 // extensions.ui gets nil. It never fails as a whole: what cannot load is a
-// problem in the result.
-func Load(in Input) *Set {
-	set, _ := load(in)
+// problem in the result, and so is a mistake of the loader itself, which
+// must not take klados down with it.
+func Load(in Input) (set *Set) {
+	defer func() {
+		if r := recover(); r != nil {
+			set = &Set{Problems: []Problem{{File: "manifest.json", Path: "/extensions/ui", Message: cutString(fmt.Sprintf("the templates cannot be loaded: %v", r), maxProblemText), Fix: "report this as a klados bug", Severity: SeverityError, Pass: 1}}}
+		}
+	}()
+	set, _ = load(in)
 	return set
 }
 

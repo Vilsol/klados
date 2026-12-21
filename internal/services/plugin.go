@@ -370,8 +370,14 @@ func (s *PluginService) watch(name, dir string) {
 	}
 }
 
-// loadPlugin loads the files of a plugin; tests replace it.
-func (s *PluginService) loadPlugin(dir string) (*plugin.LoadedPlugin, error) {
+// loadPlugin loads the files of a plugin; tests replace it. It runs in
+// goroutines of its own, where a panic would end klados.
+func (s *PluginService) loadPlugin(dir string) (p *plugin.LoadedPlugin, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			p, err = nil, fmt.Errorf("loading it failed: %v", r)
+		}
+	}()
 	if s.loadFn != nil {
 		return s.loadFn(dir)
 	}

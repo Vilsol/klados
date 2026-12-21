@@ -558,7 +558,8 @@ func (h *humanizer) unknown(loc []string, key, def string, m map[string]any, spe
 		return
 	}
 	// A map of names (data, views, let, dialogs) refuses a malformed name.
-	if pp, ok := m["patternProperties"].(map[string]any); ok && len(m["properties"].(map[string]any)) == 0 {
+	props, _ := m["properties"].(map[string]any)
+	if pp, ok := m["patternProperties"].(map[string]any); ok && len(props) == 0 {
 		for pat := range pp {
 			if pat != "^x-" {
 				h.add(schemaErr{loc: loc, key: key, class: "name", msg: fmt.Sprintf("%s is not a valid name", quoteWord(key)), fix: "use letters, digits and _, starting with a letter or _"})

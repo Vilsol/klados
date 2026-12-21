@@ -396,7 +396,7 @@ type detJob struct {
 
 // detJobs are every case of every conformance template and spec example,
 // and the lookup template with a Secret of 20 keys.
-func detJobs(t *testing.T) []detJob {
+func detJobs(t testing.TB) []detJob {
 	var jobs []detJob
 	add := func(dir, name string, tm *Template, plugin, version string) {
 		entries, _ := os.ReadDir(dir)

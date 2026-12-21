@@ -349,3 +349,18 @@ func TestProblemLines(t *testing.T) {
 	set := loadBody(t, podTab+"blocks:\n  - text: |\n      one\n        é ${spec.a} ${nope.}\n")
 	testza.AssertEqual(t, "ui/t.yaml:8:28", strings.Join(strings.SplitN(set.Problems[0].String(), ":", 4)[:3], ":"))
 }
+
+// A name that is no identifier is a problem wherever names are given; one
+// where the schema lists no fields beside them was a panic.
+func TestBadNamesAreProblems(t *testing.T) {
+	for _, body := range []string{
+		"let: {'a-b': x}\nblocks: []\n", "data: {'a b': {const: 1}}\nblocks: []\n", "views: {'1x': {gvr: core.v1.pods}}\nblocks: []\n",
+		"dialogs: {'a/b': {title: x, blocks: []}}\nblocks: []\n", "blocks:\n  - text: x\n    let: {'': x}\n",
+		"blocks:\n  - actions: [{label: a, command: b, args: {'a-b': x}, mutates: false}]\n", "blocks:\n  - include: f\n    params: {'a-b': x}\n",
+	} {
+		set := loadBody(t, podTab+body)
+		testza.AssertEqual(t, 0, len(set.Templates), body)
+		testza.AssertGreater(t, len(set.Problems), 0, body)
+		testza.AssertFalse(t, strings.Contains(problemLines(set.Problems), "cannot be loaded"), problemLines(set.Problems))
+	}
+}

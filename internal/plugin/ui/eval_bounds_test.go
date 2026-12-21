@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"math/rand"
 	"strings"
@@ -405,37 +404,22 @@ func TestViewTableActionsWaitForTheirRow(t *testing.T) {
 // Odd values in random places of every conformance case's object: no panic,
 // every model serialises, fits and is valid.
 func TestOddValuesGiveValidModels(t *testing.T) {
-	odd := []any{nil, "", int64(math.MaxInt64), int64(math.MinInt64), 1e308, -0.0, 5e-324, "\xff\xfe", "\u202e\u2028\x00", strings.Repeat("é", 300), []any{}, []any{nil, []any{nil}}, map[string]any{}, map[string]any{"": nil, "a.b/c": int64(1)}, true, "9999-12-31T23:59:59Z", "1e30000", "NaN", "0", "-1", "Infinity"}
 	rnd := rand.New(rand.NewSource(1))
-	var mutate func(v any) any
-	mutate = func(v any) any {
-		if rnd.Intn(9) == 0 {
-			return odd[rnd.Intn(len(odd))]
-		}
-		switch x := v.(type) {
-		case map[string]any:
-			out := maps.Clone(x)
-			for _, k := range sortedKeys(x) {
-				out[k] = mutate(x[k])
-			}
-			return out
-		case []any:
-			out := make([]any, len(x))
-			for i := range x {
-				out[i] = mutate(x[i])
-			}
-			return out
-		}
-		return v
-	}
 	schema := modelSchema(t)
 	for _, j := range detJobs(t) {
 		for range 25 {
+			input := make([]byte, maxChoices)
+			for i := range input {
+				if rnd.Intn(4) == 0 {
+					input[i] = byte(rnd.Intn(256))
+				}
+			}
+			c := newChoices(input)
 			b := *j.b
-			if o, ok := mutate(j.b.Object).(map[string]any); ok && j.b.Object != nil {
+			if o, ok := c.mutate(j.b.Object).(map[string]any); ok && j.b.Object != nil {
 				b.Object = o
 			}
-			b.Output.Value = mutate(j.b.Output.Value)
+			b.Output.Value = c.mutate(j.b.Output.Value)
 			var r *Result
 			if j.d != "" {
 				r = EvaluateDialog(context.Background(), j.tm, j.d, &b)
