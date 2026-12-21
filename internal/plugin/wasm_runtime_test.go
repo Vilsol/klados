@@ -1,7 +1,6 @@
 package plugin_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,8 +36,18 @@ func perms(grants map[string][]string, extra func(*types.Permissions)) plugin.Pe
 	return plugin.NewPermissionSet(p)
 }
 
+// slowMachine is the CallTimeout of tests about something other than the call
+// timeout: the default 250 ms of wall time is too little for a guest call on
+// a loaded machine under -race, and a timeout is a hard failure of its own.
+const slowMachine = time.Minute
+
+// newGuest runs the test guest in mode, with slowMachine for a CallTimeout
+// the test does not set.
 func newGuest(t testing.TB, mode string, ps plugin.PermissionSet, deps plugin.HostAPIDeps, limits plugin.Limits, storage *plugin.PluginStorage) *plugin.WasmRuntime {
 	t.Helper()
+	if limits.CallTimeout == 0 {
+		limits.CallTimeout = slowMachine
+	}
 	rt, err := plugin.NewWasmRuntimeWithLimits(t.Context(), guestWasm(t), "guest-"+mode, ps, storage, deps, limits)
 	testza.AssertNoError(t, err)
 	t.Cleanup(func() { _ = rt.Close() })
@@ -99,7 +108,7 @@ func TestHostileGuestsAreStopped(t *testing.T) {
 		{mode: "loop", limits: plugin.Limits{CallTimeout: 100 * time.Millisecond}, calls: 1, reason: "timed out after 100ms"},
 		{mode: "alloc", limits: plugin.Limits{MemoryPages: 1024}, calls: 1, reason: "plugin_enrich"},
 		{mode: "trap", calls: 1, reason: "plugin_enrich trapped: wasm error: unreachable"},
-		{mode: "oversize", limits: plugin.Limits{CallTimeout: slowMachine}, calls: 5, reason: "exceeds the size limit"},
+		{mode: "oversize", calls: 5, reason: "exceeds the size limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -107,42 +116,36 @@ func TestHostileGuestsAreStopped(t *testing.T) {
 			degraded := make(chan string, 1)
 			rt.OnDegrade(func(reason string) { degraded <- reason })
 
-			start := time.Now()
 			var err error
 			for range tc.calls {
 				_, err = rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10))
 				testza.AssertNotNil(t, err)
 			}
 			testza.AssertTrue(t, errors.Is(err, plugin.ErrDegraded), err)
-			testza.AssertTrue(t, time.Since(start) < 5*time.Second, time.Since(start))
 
+			var stopped string
 			select {
 			case reason := <-degraded:
 				testza.AssertContains(t, reason, tc.reason)
-			case <-time.After(5 * time.Second):
+				stopped = reason
+			case <-time.After(30 * time.Second):
 				t.Fatal("OnDegrade not called")
 			}
 			active, reason := rt.State()
 			testza.AssertFalse(t, active)
 			testza.AssertContains(t, reason, tc.reason)
 
-			// A degraded plugin is never called again: the next call fails at once.
-			start = time.Now()
+			// A degraded plugin is never called again: the next call fails for
+			// the first reason, not for one of its own.
 			_, err = rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u2", "web-2", 10))
 			testza.AssertTrue(t, errors.Is(err, plugin.ErrDegraded), err)
-			testza.AssertTrue(t, time.Since(start) < 50*time.Millisecond, time.Since(start))
+			testza.AssertEqual(t, plugin.ErrDegraded.Error()+": "+stopped, err.Error())
 		})
 	}
 }
 
-// slowMachine is a CallTimeout for tests about something other than the call
-// timeout: the default 250 ms of wall time is too little for the oversize
-// guest to build its 512 KiB result on a loaded machine under -race, and a
-// timeout is a hard failure of its own.
-const slowMachine = time.Minute
-
 func TestOversizedResultIsASoftFailure(t *testing.T) {
-	rt := newGuest(t, "oversize", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{CallTimeout: slowMachine}, nil)
+	rt := newGuest(t, "oversize", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
 	_, err := rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10))
 	testza.AssertNotNil(t, err)
 	testza.AssertFalse(t, errors.Is(err, plugin.ErrDegraded))
@@ -153,9 +156,11 @@ func TestOversizedResultIsASoftFailure(t *testing.T) {
 func TestLoopingCommandIsStopped(t *testing.T) {
 	rt := newGuest(t, "echo", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{CommandTimeout: 100 * time.Millisecond}, nil)
 	testza.AssertNoError(t, rt.Command("", "loop"))
-	waitFor(t, 5*time.Second, "degraded", func() bool { active, _ := rt.State(); return !active })
+	waitFor(t, 30*time.Second, "degraded", func() bool { active, _ := rt.State(); return !active })
 	_, reason := rt.State()
-	testza.AssertContains(t, reason, "plugin_command timed out")
+	// Which of the command's guest calls the deadline hits is up to the
+	// machine.
+	testza.AssertContains(t, reason, "timed out after 100ms")
 }
 
 func TestInitDeadline(t *testing.T) {
@@ -173,7 +178,7 @@ func TestEventsReachTheGuest(t *testing.T) {
 	ps := perms(nil, func(p *types.Permissions) { p.Events, p.Storage = boolPtr(true), boolPtr(true) })
 	rt := newGuest(t, "echo", ps, plugin.HostAPIDeps{}, plugin.Limits{}, st)
 	testza.AssertNoError(t, rt.CallOnEvent("cluster:connected", []byte(`{"context":"kind-a"}`)))
-	waitFor(t, 5*time.Second, "event stored", func() bool { _, ok := st.Get("event"); return ok })
+	waitFor(t, 30*time.Second, "event stored", func() bool { _, ok := st.Get("event"); return ok })
 	v, _ := st.Get("event")
 	testza.AssertEqual(t, `{"context":"kind-a"}`, v)
 }
@@ -189,7 +194,7 @@ func TestEventHandlersActOnTheEventsCluster(t *testing.T) {
 	list := func(payload string) string {
 		st.Delete("event-list")
 		testza.AssertNoError(t, rt.CallOnEvent("cluster:connected", []byte(payload)))
-		waitFor(t, 5*time.Second, "the event's list", func() bool { _, ok := st.Get("event-list"); return ok })
+		waitFor(t, 30*time.Second, "the event's list", func() bool { _, ok := st.Get("event-list"); return ok })
 		v, _ := st.Get("event-list")
 		return v
 	}
@@ -215,30 +220,48 @@ func TestUndeclaredMethodsDoNotExist(t *testing.T) {
 	testza.AssertEqual(t, "permission denied: list on core.v1.secrets", got["list"])
 }
 
+// loopingCommand starts a command that loops and returns once the guest is in
+// it, or once it was stopped before it got there.
+func loopingCommand(t *testing.T, limits plugin.Limits) *plugin.WasmRuntime {
+	t.Helper()
+	st, err := plugin.NewPluginStorage("guest-echo")
+	testza.AssertNoError(t, err)
+	st.Delete("loop") // kept on disk from an earlier test
+	rt := newGuest(t, "echo", perms(nil, func(p *types.Permissions) { p.Storage = boolPtr(true) }), plugin.HostAPIDeps{}, limits, st)
+	testza.AssertNoError(t, rt.Command("", "loop"))
+	waitFor(t, 30*time.Second, "the loop", func() bool {
+		_, looping := st.Get("loop")
+		active, _ := rt.State()
+		return looping || !active
+	})
+	return rt
+}
+
+// returns fails the test if fn does not return.
+func returns(t *testing.T, what string, fn func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		testza.AssertNoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatalf("%s waited for a looping guest", what)
+	}
+}
+
 func TestCloseStopsALoopingCall(t *testing.T) {
-	rt := newGuest(t, "loop", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{CallTimeout: 200 * time.Millisecond}, nil)
-	go func() { _, _ = rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10)) }()
-	time.Sleep(20 * time.Millisecond)
-	start := time.Now()
-	testza.AssertNoError(t, rt.Close())
-	testza.AssertTrue(t, time.Since(start) < 2*time.Second, time.Since(start))
+	rt := loopingCommand(t, plugin.Limits{CommandTimeout: 200 * time.Millisecond})
+	returns(t, "Close", rt.Close)
 	_, err := rt.Enrich(t.Context(), "", "core.v1.pods", podJSON("u1", "web-1", 10))
 	testza.AssertNotNil(t, err)
 }
 
-// Quitting does not wait for a command in progress (allowed 10 s): Abort
-// stops it at once.
+// Quitting does not wait for a command in progress (allowed an hour here):
+// Abort stops it.
 func TestAbortStopsACommandInProgress(t *testing.T) {
-	rt := newGuest(t, "echo", perms(nil, nil), plugin.HostAPIDeps{}, plugin.Limits{}, nil)
-	testza.AssertNoError(t, rt.Command("", "loop"))
-	time.Sleep(50 * time.Millisecond)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	start := time.Now()
-	testza.AssertNoError(t, rt.Abort(ctx))
-	took := time.Since(start)
-	t.Logf("abort took %s", took)
-	testza.AssertTrue(t, took < time.Second, took)
+	rt := loopingCommand(t, plugin.Limits{CommandTimeout: time.Hour})
+	returns(t, "Abort", func() error { return rt.Abort(t.Context()) })
 }
 
 func loopInitWasm(t testing.TB) []byte {

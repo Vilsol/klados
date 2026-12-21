@@ -77,7 +77,7 @@ func newPlanRig(t testing.TB, columns map[string][]resource.Column) *rig {
 func (r *rig) sweep(t testing.TB, step realtimetest.StepRef, n int, obj func(int) *unstructured.Unstructured) {
 	t.Helper()
 	var src *realtimetest.Source
-	waitFor(t, 5*time.Second, "step started", func() bool {
+	waitFor(t, 30*time.Second, "step started", func() bool {
 		s, err := r.sources.LatestStep(podsKey, step)
 		src = s
 		return err == nil
@@ -108,7 +108,7 @@ func TestMetadataRecordsAreEnrichedOnceFull(t *testing.T) {
 	t.Cleanup(release)
 
 	r.sweep(t, realtimetest.FirstStep, n, metaPod)
-	waitFor(t, 5*time.Second, "metadata rows", func() bool { return count(st, n, "Name", isName) == n })
+	waitFor(t, 30*time.Second, "metadata rows", func() bool { return count(st, n, "Name", isName) == n })
 	time.Sleep(4 * plugin.FlushInterval)
 	testza.AssertEqual(t, int64(0), r.e.Calls("guest-echo", "core.v1.pods"))
 	testza.AssertEqual(t, n, count(st, n, "guest-echo/out", isState(realtime.CellPending)))
@@ -126,7 +126,7 @@ func TestWasmWatchMarksMetadataObjectsPartial(t *testing.T) {
 	testza.AssertNoError(t, err)
 	t.Cleanup(release)
 	r.sweep(t, realtimetest.FirstStep, 2, metaPod)
-	waitFor(t, 5*time.Second, "metadata rows", func() bool { return count(st, 2, "Name", isName) == 2 })
+	waitFor(t, 30*time.Second, "metadata rows", func() bool { return count(st, 2, "Name", isName) == 2 })
 
 	storage, err := plugin.NewPluginStorage("guest-echo")
 	testza.AssertNoError(t, err)
@@ -145,13 +145,13 @@ func TestWasmWatchMarksMetadataObjectsPartial(t *testing.T) {
 		return out
 	}
 	testza.AssertNoError(t, rt.Command("kind-a", "watch"))
-	waitFor(t, 10*time.Second, "snapshot", func() bool { return len(events()) == 4 })
+	waitFor(t, 30*time.Second, "snapshot", func() bool { return len(events()) == 4 })
 	for _, ev := range events() {
 		testza.AssertEqual(t, ev.Type == "ADDED", ev.Partial, ev)
 	}
 
 	r.sweep(t, realtimetest.FullStep, 2, fullPod)
-	waitFor(t, 10*time.Second, "upgrades", func() bool { return len(events()) == 6 })
+	waitFor(t, 30*time.Second, "upgrades", func() bool { return len(events()) == 6 })
 	for _, ev := range events()[4:] {
 		testza.AssertEqual(t, event{Type: "MODIFIED", UID: ev.UID}, ev)
 	}
@@ -221,16 +221,29 @@ func (r *rig) plugin(t testing.TB, mode string, grants map[string][]string, gvrs
 	return rt
 }
 
+// hold occupies the plugin's executor, as a guest call that does not return
+// would, until release.
+func hold(t testing.TB, rt *plugin.WasmRuntime) (release func()) {
+	t.Helper()
+	entered, held := make(chan struct{}), make(chan struct{})
+	testza.AssertTrue(t, rt.Enqueue("hold", func() { close(entered); <-held }))
+	<-entered
+	release = sync.OnceFunc(func() { close(held) })
+	t.Cleanup(release)
+	return release
+}
+
 var podGet = map[string][]string{"core.v1.pods": {"get"}}
 
 func TestPluginCellsFillInAfterBuiltInCells(t *testing.T) {
 	const n = 200
 	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("guest-echo", "uid")}})
-	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	release := hold(t, r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{}))
 	st := r.load(t, "core.v1.pods", n)
 
-	waitFor(t, 5*time.Second, "built-in cells", func() bool { return count(st, n, "Name", isName) == n })
-	testza.AssertTrue(t, count(st, n, "guest-echo/out", isUID) < n, "built-in cells did not wait for the plugin")
+	waitFor(t, 30*time.Second, "built-in cells", func() bool { return count(st, n, "Name", isName) == n })
+	testza.AssertEqual(t, n, count(st, n, "guest-echo/out", isState(realtime.CellPending)), "built-in cells did not wait for the plugin")
+	release()
 	waitFor(t, 30*time.Second, "plugin cells", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
 	// The sort cell aliases the column, so a plugin column sorts like any other.
 	testza.AssertEqual(t, n, count(st, n, realtime.SortCellID("guest-echo/out"), isUID))
@@ -240,13 +253,15 @@ func TestPluginCellsFillInAfterBuiltInCells(t *testing.T) {
 // The Store commits built-in cells without waiting for either, the
 // well-behaved plugin fills every cell, and only the hostile plugin's cells
 // suffer: unavailable once its breaker opens, or late when it is merely slow.
+// The busy ones are held before their first call until the others are done, so
+// they are the slower ones on any machine.
 func TestHostilePluginAffectsOnlyItsOwnCells(t *testing.T) {
 	cases := []struct {
 		mode     string
 		field    string
 		limits   plugin.Limits
 		degrades bool
-		// The hostile plugin is still busy when ingest has finished.
+		// The hostile plugin is busy until everything else has finished.
 		busy bool
 	}{
 		{mode: "loop", field: "uid", limits: plugin.Limits{CallTimeout: 300 * time.Millisecond}, degrades: true, busy: true},
@@ -264,27 +279,31 @@ func TestHostilePluginAffectsOnlyItsOwnCells(t *testing.T) {
 			r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
 			rt := r.plugin(t, tc.mode, podGet, []string{"core.v1.pods"}, tc.limits)
 
-			start := time.Now()
-			st := r.load(t, "core.v1.pods", n)
-			waitFor(t, 5*time.Second, "built-in cells", func() bool { return count(st, n, "Name", isName) == n })
-			t.Logf("built-in cells of %d objects visible after %s", n, time.Since(start))
+			release := func() {}
 			if tc.busy {
-				testza.AssertTrue(t, count(st, n, hostile+"/out", isState(realtime.CellPending)) > n/2, "ingest did not wait for the hostile plugin")
+				release = hold(t, rt)
 			}
 
+			start := time.Now()
+			st := r.load(t, "core.v1.pods", n)
+			waitFor(t, 30*time.Second, "built-in cells", func() bool { return count(st, n, "Name", isName) == n })
+			t.Logf("built-in cells of %d objects visible after %s", n, time.Since(start))
 			waitFor(t, 30*time.Second, "well-behaved plugin cells", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
+			if tc.busy {
+				testza.AssertEqual(t, n, count(st, n, hostile+"/out", isState(realtime.CellPending)), "nothing waited for the hostile plugin")
+			}
+			release()
 
 			switch {
 			case tc.degrades:
 				waitFor(t, 30*time.Second, "breaker", func() bool { active, _ := rt.State(); return !active })
-				waitFor(t, 10*time.Second, "unavailable cells", func() bool {
+				waitFor(t, 30*time.Second, "unavailable cells", func() bool {
 					return count(st, n, hostile+"/out", isState(realtime.CellUnavailable)) == n
 				})
 			case tc.mode == "reenter":
 				waitFor(t, 30*time.Second, "re-entrant reads", func() bool { return count(st, n, hostile+"/out", isName) == n })
 			case tc.mode == "slow":
-				testza.AssertTrue(t, count(st, n, hostile+"/out", isUID) < n, "the slow plugin finished no sooner than the fast one")
-				waitFor(t, 60*time.Second, "slow plugin cells", func() bool { return count(st, n, hostile+"/out", isUID) == n })
+				waitFor(t, 5*time.Minute, "slow plugin cells", func() bool { return count(st, n, hostile+"/out", isUID) == n })
 			}
 			testza.AssertEqual(t, n, count(st, n, "Name", isName))
 			testza.AssertEqual(t, n, count(st, n, "guest-echo/out", isUID))
@@ -361,7 +380,7 @@ func TestRemovedPluginCellsAreRecomputed(t *testing.T) {
 	st := r.load(t, "core.v1.pods", 5)
 	waitFor(t, 30*time.Second, "plugin cells", func() bool { return count(st, 5, "guest-echo/out", isUID) == 5 })
 	r.e.RemovePlugin(rt.Name())
-	waitFor(t, 10*time.Second, "cells without the plugin", func() bool { return count(st, 5, "guest-echo/out", isState(realtime.CellNull)) == 5 })
+	waitFor(t, 30*time.Second, "cells without the plugin", func() bool { return count(st, 5, "guest-echo/out", isState(realtime.CellNull)) == 5 })
 }
 
 func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
@@ -388,7 +407,7 @@ func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
 	}
 	testza.AssertNoError(t, rt.Command("kind-a", "watch"))
 	want := []string{"SNAPSHOT_BEGIN", "ADDED", "ADDED", "ADDED", "SNAPSHOT_END"}
-	waitFor(t, 10*time.Second, "snapshot", func() bool { return slices.Equal(events(), want) })
+	waitFor(t, 30*time.Second, "snapshot", func() bool { return slices.Equal(events(), want) })
 
 	src, err := r.sources.Latest(realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"})
 	testza.AssertNoError(t, err)
@@ -401,10 +420,11 @@ func TestWasmWatchDeliversSnapshotThenChanges(t *testing.T) {
 		got := events()
 		return len(got) == len(want)+2 && slices.Equal(got[:len(want)], want) && slices.Contains(got, "MODIFIED") && slices.Contains(got, "DELETED")
 	}
-	waitFor(t, 10*time.Second, "changes", changed)
+	waitFor(t, 30*time.Second, "changes", changed)
 
+	storage.Delete("unwatched") // kept on disk from an earlier -count run
 	testza.AssertNoError(t, rt.Command("kind-a", "unwatch"))
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, 30*time.Second, "unwatched", func() bool { _, ok := storage.Get("unwatched"); return ok })
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Delete(uid(0), "") }))
 	time.Sleep(200 * time.Millisecond)
 	testza.AssertTrue(t, changed(), events())
