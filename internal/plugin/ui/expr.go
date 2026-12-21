@@ -222,7 +222,7 @@ func parseIssue(err error, src string) *celIssue {
 	msg = strings.TrimPrefix(msg, "Syntax error: ")
 	fix := "check the expression's syntax (CEL)"
 	switch {
-	case strings.Contains(msg, "recursion limit"):
+	case strings.Contains(msg, "recursion limit"), strings.Contains(msg, "recursion depth"):
 		return &celIssue{msg: fmt.Sprintf("the expression nests deeper than %d levels", celenv.TemplateParserRecursion), fix: "split it with let or a helper", offset: -1}
 	case strings.Contains(msg, "expression size") || strings.Contains(msg, "exceeds"):
 		return &celIssue{msg: fmt.Sprintf("the expression is longer than %d characters", celenv.TemplateExpressionLength), fix: "split it with let or a helper", offset: -1}

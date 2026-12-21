@@ -24,6 +24,9 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	if w.isBad(path) {
 		return sc
 	}
+	for _, key := range []string{"actions", "rowActions", "bulkActions"} {
+		w.uniqueActions(n.get(key), append(slices.Clone(path), key))
+	}
 	switch elem {
 	case "Dialog":
 		ids := inputIDs(n.get("form").get("inputs"))
@@ -47,6 +50,10 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		if sc.repeatDepth >= MaxRepeatDepth {
 			w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("repeat nests deeper than %d", MaxRepeatDepth), "flatten the data with let, or use a table")
 		}
+		if as, ok := n.get("as").str(); ok && as != nItem && slices.Contains(reservedNames, as) {
+			// An action on self would act on the item.
+			w.problem(n.get("as"), -1, append(slices.Clone(path), "as"), 4, SeverityError, fmt.Sprintf("the item cannot be called %s: the host binds that name", as), "choose another name, as "+as+"Item")
+		}
 	case "TableSpec":
 		w.checkTable(n, path, sc)
 	case "BlockTabs":
@@ -54,6 +61,9 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	case "ListSpec":
 		if name, ok := n.get("view").str(); ok && w.views[name] == "" {
 			w.problem(n.get("view"), -1, append(slices.Clone(path), "view"), 4, SeverityError, fmt.Sprintf("there is no view %s", name), orHint(didYouMean(name, sortedKeys(w.views)), "declare it under views:"))
+		}
+		if n.has("view") {
+			w.keyProblem(n, "view", path, 4, SeverityWarning, "this klados does not draw a list of a view yet; the block shows as unavailable", "use a table with view:, or a list of data: lookupAll items")
 		}
 	case "View":
 		w.checkView(n, path)
@@ -121,6 +131,15 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 	}
+	if strings.HasPrefix(elem, "Value") && sc.cell && sc.rowObject {
+		// The engine computes one cell for an expression, and nothing else.
+		if n.has("item") {
+			w.keyProblem(n, "item", path, 4, SeverityWarning, "a view table does not compute item: the chips show the list's items as text", "map the list itself, as chips: x.map(i, i.name), or use a rows table")
+		}
+		if n.has("onClick") {
+			w.keyProblem(n, "onClick", path, 4, SeverityWarning, "a value in a view table has no onClick", "use onRowClick or rowActions")
+		}
+	}
 	if strings.HasPrefix(elem, "Block") || elem == "Include" {
 		w.slotBlocks(elem, n, path)
 	}
@@ -164,6 +183,36 @@ func (w *tw) uniqueIDs(list *node, path []string, what string) {
 	}
 }
 
+// uniqueActions: an action is found by its id among its siblings, so each has
+// one of its own.
+func (w *tw) uniqueActions(list *node, path []string) {
+	if list == nil || list.kind != seqNode {
+		return
+	}
+	seen := map[string]bool{}
+	for i, it := range list.items {
+		if it.kind != mapNode {
+			continue
+		}
+		id, given := it.get("id").str()
+		if !given {
+			label, ok := it.get("label").str()
+			if !ok {
+				continue
+			}
+			id = slug(label)
+		}
+		at := append(slices.Clone(path), fmt.Sprint(i))
+		switch {
+		case id == "":
+			w.problem(it, -1, at, 4, SeverityError, "the action needs an id: its label has no letter a-z or digit to make one of", "add id: with letters, digits, - and _")
+		case seen[id]:
+			w.problem(it, -1, at, 4, SeverityError, fmt.Sprintf("two actions here have the id %s", id), "give one an id of its own")
+		}
+		seen[id] = true
+	}
+}
+
 func slug(s string) string {
 	var b strings.Builder
 	dash := false
@@ -194,7 +243,9 @@ func (w *tw) checkTable(n *node, path []string, sc scope) {
 				l, _ := c.get("label").str()
 				id = slug(l)
 			}
-			if seen[id] && id != "" {
+			if id == "" {
+				w.problem(c, -1, append(slices.Clone(path), "columns", fmt.Sprint(i)), 4, SeverityError, "the column needs an id: its label has no letter a-z or digit to make one of", "add id: with letters, digits, - and _")
+			} else if seen[id] {
 				w.problem(c, -1, append(slices.Clone(path), "columns", fmt.Sprint(i)), 4, SeverityError, fmt.Sprintf("two columns have the id %s", id), "give one an id of its own")
 			}
 			seen[id] = true
@@ -291,8 +342,11 @@ func (w *tw) refKind(n *node, path []string, sc scope, what string, verbs ...str
 		return
 	}
 	g, self := w.constRef(src, sc)
+	if g != "" && g != "*" {
+		w.target(path, g)
+	}
 	switch {
-	case self && sc.gvr != "*":
+	case self && sc.gvr != "*" && sc.gvr != "":
 		return
 	case g == "":
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s must name its kind as a constant, so the host can check permissions before the plugin runs", what), "write ref('<group>.<version>.<resource>', namespace, name)")
@@ -312,6 +366,9 @@ func (w *tw) constRef(src string, sc scope) (gvr string, self bool) {
 	e := p.Ast.NativeRep().Expr()
 	switch e.Kind() {
 	case ast.IdentKind:
+		if sc.isItem(e.AsIdent()) {
+			return "", false
+		}
 		switch e.AsIdent() {
 		case nSelf:
 			return sc.gvr, true
@@ -328,16 +385,46 @@ func (w *tw) constRef(src string, sc scope) (gvr string, self bool) {
 			}
 		}
 	case ast.MapKind:
-		for _, ent := range e.AsMap().Entries() {
-			me := ent.AsMapEntry()
-			if k, ok := literalString(me.Key()); ok && k == "gvr" {
-				if s, ok := literalString(me.Value()); ok {
-					return s, false
-				}
+		fields, ok := constantFields(e)
+		if !ok {
+			return "", false
+		}
+		for k := range fields {
+			if !slices.Contains([]string{"gvr", "namespace", "name", "text"}, k) {
+				return "", false
 			}
+		}
+		if g, ok := fields["gvr"]; ok {
+			s, _ := literalString(g)
+			return s, false
 		}
 	}
 	return "", false
+}
+
+// constantFields are the entries of a map literal by key. ok is false when a
+// key is computed, optional or written twice: which entry the map ends up
+// with is then not known.
+func constantFields(e ast.Expr) (fields map[string]ast.Expr, ok bool) {
+	fields = map[string]ast.Expr{}
+	for _, ent := range e.AsMap().Entries() {
+		me := ent.AsMapEntry()
+		k, ok := literalString(me.Key())
+		if _, twice := fields[k]; !ok || twice || me.IsOptional() {
+			return nil, false
+		}
+		fields[k] = me.Value()
+	}
+	return fields, true
+}
+
+// target records the kind whose verbs were checked for the expression at
+// path (Expr.Target).
+func (w *tw) target(path []string, gvr string) {
+	if w.targets == nil {
+		w.targets = map[string]string{}
+	}
+	w.targets[w.ptr(path)] = gvr
 }
 
 func literalString(e ast.Expr) (string, bool) {
@@ -359,20 +446,17 @@ func applyKind(src string) (string, bool) {
 	if e.Kind() != ast.MapKind {
 		return "", false
 	}
-	var apiVersion, kind string
-	for _, ent := range e.AsMap().Entries() {
-		me := ent.AsMapEntry()
-		k, ok := literalString(me.Key())
-		if !ok {
-			continue
-		}
-		switch k {
-		case "apiVersion":
-			apiVersion, _ = literalString(me.Value())
-		case "kind":
-			kind, _ = literalString(me.Value())
-		}
+	fields, ok := constantFields(e)
+	if !ok || fields["apiVersion"] == nil || fields["kind"] == nil {
+		return "", false
 	}
+	apiVersion, _ := literalString(fields["apiVersion"])
+	kind, _ := literalString(fields["kind"])
+	return gvrOfKind(apiVersion, kind)
+}
+
+// gvrOfKind guesses the resource of a kind as Kubernetes does.
+func gvrOfKind(apiVersion, kind string) (string, bool) {
 	if apiVersion == "" || kind == "" {
 		return "", false
 	}
@@ -386,6 +470,17 @@ func applyKind(src string) (string, bool) {
 		group = "core"
 	}
 	return group + "." + gv.Version + "." + plural.Resource, true
+}
+
+// CheckObject reports whether obj, which this expression gave for apply, is
+// of the kind the loader checked the plugin's permissions for.
+func (e *Expr) CheckObject(obj map[string]any) error {
+	apiVersion, _ := obj["apiVersion"].(string)
+	kind, _ := obj["kind"].(string)
+	if g, ok := gvrOfKind(apiVersion, kind); !ok || e.Target == "" || g != e.Target {
+		return fmt.Errorf("the object is a %s %s, but the template declared %s here", orText(apiVersion, "v?"), orText(kind, "?"), orText(e.Target, "no kind"))
+	}
+	return nil
 }
 
 // needVerbs requires verbs on gvr in permissions.resources (decision 5:
@@ -561,8 +656,9 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		if src, ok := obj.str(); ok {
 			g, ok := applyKind(src)
 			if !ok {
-				w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 5, SeverityError, "apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs", "write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}")
+				w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 5, SeverityError, "apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs", "write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}, every key once and as a constant")
 			} else {
+				w.target(append(slices.Clone(path), "apply", "object"), g)
 				verbs := []string{"create"}
 				if m, _ := n.get("apply").get("mode").str(); m == "serverSide" {
 					verbs = []string{"create", "patch"}

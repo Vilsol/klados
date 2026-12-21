@@ -15,17 +15,21 @@ type tstate struct {
 	slot, gvr, id string
 	tick          bool
 	readsNow      bool
-	count         int
-	data          map[string]*node
-	views         map[string]string
-	dialogs       map[string]bool
-	tmpl          *Template
-	problems      []Problem
-	seen          map[string]bool
-	errors        int
+	// count and nodes count the expressions and the nodes, fragments
+	// included.
+	count, nodes int
+	data         map[string]*node
+	views        map[string]string
+	dialogs      map[string]bool
+	tmpl         *Template
+	problems     []Problem
+	seen         map[string]bool
+	errors       int
 	// overCompiles: the plugin's compile limit refused an expression of
 	// this template (reported once).
 	overCompiles bool
+	// targets are the kinds checked for the expressions at these pointers.
+	targets map[string]string
 	// schemaBad holds the places pass 2 refused, by file and pointer: pass 3
 	// does not compile them again.
 	schemaBad map[string]bool

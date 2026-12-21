@@ -239,8 +239,9 @@ func TestHostileSymlinksEscape(t *testing.T) {
 		dir := plugin(t, map[string]string{"ui/tab.yaml": tabHead + "blocks:\n  - include: x\n"})
 		testza.AssertNoError(t, os.Symlink(filepath.Join(outside, "dir"), filepath.Join(dir, "ui", "fragments")))
 		set := loadPlugin(t, dir, manifest(t, hostileManifest))
-		testza.AssertEqual(t, 1, len(set.Problems), problemLines(set.Problems))
-		testza.AssertContains(t, set.Problems[0].Message, "there is no fragment x")
+		testza.AssertEqual(t, 2, len(set.Problems), problemLines(set.Problems))
+		testza.AssertContains(t, set.Problems[0].Message, "a link that leaves the plugin directory")
+		testza.AssertContains(t, set.Problems[1].Message, "there is no fragment x")
 	})
 	// A link inside the plugin is followed.
 	t.Run("inside", func(t *testing.T) {
