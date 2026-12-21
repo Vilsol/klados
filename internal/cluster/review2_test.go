@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -132,7 +133,13 @@ func TestReview2_QuestionsLeaveNoGoroutineWithCertificateFiles(t *testing.T) {
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "k"), []byte(key), 0o600))
 	f := connectThrough(t, syntheticAPI(), fmt.Sprintf("{client-certificate: %q, client-key: %q}", filepath.Join(dir, "c"), filepath.Join(dir, "k")), (*clustertest.Outage).Refuse)
 	f.await(t, StatusError)
-	count := func() int { runtime.GC(); time.Sleep(50 * time.Millisecond); runtime.GC(); time.Sleep(50 * time.Millisecond); return runtime.NumGoroutine() }
+	count := func() int {
+		runtime.GC()
+		time.Sleep(50 * time.Millisecond)
+		runtime.GC()
+		time.Sleep(50 * time.Millisecond)
+		return runtime.NumGoroutine()
+	}
 	before := count()
 	time.Sleep(6 * time.Second)
 	after := count()
@@ -190,4 +197,79 @@ func TestReview2_AskDoesNotTurnASuccessIntoAnError(t *testing.T) {
 	}
 	t.Logf("%d of 200", wrong)
 	testza.AssertEqual(t, 0, wrong)
+}
+
+// A library's write that finds the connection refused before the monitor
+// knows of the outage: nothing was sent, so waiting would repeat nothing.
+func TestReview2_AWriteThatNeverLeftWaitsToo(t *testing.T) {
+	api := &countingAPI{api: syntheticAPI()}
+	outage := clustertest.Serve(t, api)
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	defer func() { _ = m.DisconnectAll() }()
+	conn, _ := m.GetConnection(id)
+	pods, err := conn.Clientset.CoreV1().Pods("").List(context.TODO(), metav1.ListOptions{})
+	testza.AssertNoError(t, err)
+	outage.Refuse()
+	time.Sleep(50 * time.Millisecond) // the transport sees its connection closed
+	done := make(chan error, 1)
+	go func() {
+		p := pods.Items[0]
+		done <- conn.Clientset.CoreV1().Pods(p.Namespace).Delete(context.TODO(), p.Name, metav1.DeleteOptions{})
+	}()
+	time.AfterFunc(4*time.Second, outage.Restore)
+	err = <-done
+	t.Logf("requests that reached the server: %d; %v", api.count(http.MethodDelete), err)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// An upload's TCP connection is busy for long, and only it: the questions on
+// the shared connection wait behind it while new connections are answered.
+// The upload must not be cut.
+func TestReview2_ABusyConnectionIsNotDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{serve: after(10 * time.Millisecond)}
+		conn, log, stop := monitored(t, cluster)
+		defer stop()
+		time.Sleep(time.Second)
+		began := make(chan struct{})
+		cluster.set(func(ctx context.Context, n int) (int, error) {
+			if n >= 0 {
+				return http.StatusOK, nil
+			}
+			close(began)
+			select {
+			case <-time.After(3 * time.Minute):
+				return http.StatusOK, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		})
+		done := make(chan error, 1)
+		go func() { done <- callWith(context.Background(), conn) }()
+		<-began
+		testza.AssertNoError(t, <-done)
+		testza.AssertEqual(t, []string{"connected"}, log.statuses("c"))
+	})
+}
+
+// What a cluster that stays down costs in an hour: questions (each on a
+// transport of its own) and events.
+func TestReview2_AnHourDown(t *testing.T) {
+	for name, serve := range map[string]func(context.Context, int) (int, error){"refusing": nil, "silent": silent} {
+		synctest.Test(t, func(t *testing.T) {
+			cluster := &fakeCluster{serve: serve}
+			_, log, stop := monitored(t, cluster)
+			defer stop()
+			time.Sleep(time.Hour)
+			t.Logf("%s: %d questions, status events %v", name, len(cluster.times()), log.statuses("c"))
+			testza.AssertEqual(t, 1, len(log.statuses("c")))
+			testza.AssertEqual(t, 1, len(log.on("status:c:problem")))
+			testza.AssertTrue(t, len(cluster.times()) < 500)
+		})
+	}
 }
