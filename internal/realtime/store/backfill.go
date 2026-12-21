@@ -429,12 +429,14 @@ func (st *Store) urgent(limit int, more bool) []target {
 		entries := entriesOf(s)
 		bare := false
 		for uid := range s.redo {
-			rec := entries[uid]
-			switch {
+			if len(out) >= limit {
+				break
+			}
+			switch rec := entries[uid]; {
 			case rec == nil:
 			case rec.Object == nil:
 				bare = true
-			case len(out) < limit:
+			default:
 				out = append(out, target{s, uid})
 			}
 		}
