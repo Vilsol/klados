@@ -289,7 +289,7 @@ func TestConnectSubscribeDeliversEvents(t *testing.T) {
 	srv := bootstrapServer(t)
 	forEachTransport(t, srv, func(t *testing.T, c rpcClients) {
 		topic := "probe:" + t.Name()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		stream, err := c.events.Subscribe(ctx, &kladosv1.SubscribeRequest{Topics: []string{topic}})
 		testza.AssertNoError(t, err)

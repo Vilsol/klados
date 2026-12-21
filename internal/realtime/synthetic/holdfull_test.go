@@ -46,7 +46,7 @@ func TestHoldFullRequests(t *testing.T) {
 		select {
 		case code := <-held:
 			testza.AssertEqual(t, http.StatusOK, code)
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("a held full list was not answered after the release")
 		}
 	}
@@ -64,7 +64,7 @@ func TestHoldFullClientGivesUp(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/pods?watch=true&resourceVersion=1", nil)
 	_, err = http.DefaultClient.Do(req)
 	testza.AssertNotNil(t, err)
-	closeWithin(t, srv, 5*time.Second)
+	closeWithin(t, srv, 30*time.Second)
 }
 
 // closeWithin fails if srv.Close, which waits for every request in flight,

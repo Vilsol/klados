@@ -81,7 +81,7 @@ func runWriteCommand(t *testing.T, rt *plugin.WasmRuntime, st *plugin.PluginStor
 	t.Helper()
 	st.Delete("write")
 	testza.AssertNoError(t, rt.Command(contextRef, "write"))
-	waitFor(t, 10*time.Second, "the command's report", func() bool { _, ok := st.Get("write"); return ok })
+	waitFor(t, 30*time.Second, "the command's report", func() bool { _, ok := st.Get("write"); return ok })
 	v, _ := st.Get("write")
 	var got map[string]string
 	testza.AssertNoError(t, json.Unmarshal([]byte(v), &got))

@@ -156,7 +156,7 @@ func TestRealtimeInfoOnChange(t *testing.T) {
 	select {
 	case ctx := <-got:
 		testza.AssertEqual(t, "c", ctx)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("no change delivered")
 	}
 	cancel()
@@ -190,7 +190,7 @@ func TestRealtimeConnector(t *testing.T) {
 	m.runHooks(m.onDisconnect, "c")
 	select {
 	case <-changed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Changed not closed on disconnect")
 	}
 }

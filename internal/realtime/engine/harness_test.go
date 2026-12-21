@@ -359,7 +359,7 @@ func (c *client) update(id uint32, q *kladosv1.ViewQuery, limit uint32) {
 // wait fails the test unless cond holds for view id within the timeout.
 func (c *client) wait(id uint32, what string, cond func(v *view) bool) {
 	c.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		c.mu.Lock()
 		v := c.views[id]

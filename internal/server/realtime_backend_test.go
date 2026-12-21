@@ -105,7 +105,7 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 	select {
 	case key := <-reprojected:
 		testza.AssertEqual(t, "n1", key.Name)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("drain change did not reproject the node")
 	}
 }

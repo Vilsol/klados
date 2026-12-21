@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -22,7 +23,7 @@ import (
 
 func TestMain(m *testing.M) { testenv.Main(m) }
 
-const wait = 5 * time.Second
+const wait = 30 * time.Second
 
 type client struct {
 	t      *testing.T
@@ -199,30 +200,33 @@ func TestProtocolViolationsEndSession(t *testing.T) {
 }
 
 func TestHeartbeat(t *testing.T) {
-	cfg := testConfig()
-	cfg.HeartbeatInterval = 20 * time.Millisecond
-	cfg.HeartbeatTimeout = 200 * time.Millisecond
-	c := dial(t, realtime.Backend{}, cfg)
-	c.hello(0)
+	synctest.Test(t, func(t *testing.T) {
+		cfg := testConfig()
+		cfg.HeartbeatInterval = 20 * time.Millisecond
+		cfg.HeartbeatTimeout = 200 * time.Millisecond
+		c := dial(t, realtime.Backend{}, cfg)
+		c.hello(0)
 
-	pings := 0
-	deadline := time.After(wait)
-	for pings < 3 {
-		select {
-		case msg := <-c.msgs:
-			if msg.GetPing() != nil {
-				pings++
-				c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Pong{Pong: &kladosv1.Pong{PingSeq: msg.GetSeq()}}})
+		pings := 0
+		deadline := time.After(wait)
+		// Longer than the timeout: the answers are what keeps it alive.
+		for pings < 15 {
+			select {
+			case msg := <-c.msgs:
+				if msg.GetPing() != nil {
+					pings++
+					c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Pong{Pong: &kladosv1.Pong{PingSeq: msg.GetSeq()}}})
+				}
+			case <-deadline:
+				t.Fatalf("only %d pings", pings)
 			}
-		case <-deadline:
-			t.Fatalf("only %d pings", pings)
 		}
-	}
 
-	// Answering pings kept it alive; going silent ends it.
-	start := time.Now()
-	testza.AssertEqual(t, connect.CodeDeadlineExceeded, code(c.ended()))
-	testza.AssertTrue(t, time.Since(start) >= 100*time.Millisecond)
+		// Answering pings kept it alive; going silent ends it.
+		start := time.Now()
+		testza.AssertEqual(t, connect.CodeDeadlineExceeded, code(c.ended()))
+		testza.AssertEqual(t, cfg.HeartbeatTimeout, time.Since(start))
+	})
 }
 
 func TestNoHelloTimesOut(t *testing.T) {

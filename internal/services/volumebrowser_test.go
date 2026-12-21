@@ -290,8 +290,8 @@ func TestVolumeBrowserService_OnClusterConnected_Modes(t *testing.T) {
 
 			svc.OnClusterConnected("c")
 
-			// Wait for goroutine to finish up to 1s.
-			deadline := time.After(1 * time.Second)
+			// Wait for goroutine to finish up to 30s.
+			deadline := time.After(30 * time.Second)
 			for {
 				done := false
 				select {

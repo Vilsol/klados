@@ -331,7 +331,7 @@ func TestHold_WritesDuringTheEndOfAHold(t *testing.T) {
 	app, svc := startApp(t)
 	bID := idFrom(t, app.clusterMgr, "prod", b)
 	pf := newPortForwards(app)
-	done := make(chan struct{})
+	done, written := make(chan struct{}), make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for i := 0; ; i++ {
@@ -342,8 +342,13 @@ func TestHold_WritesDuringTheEndOfAHold(t *testing.T) {
 			}
 			testza.AssertNoError(t, svc.SwitchNamespace(bID, fmt.Sprint("ns-", i)))
 			testza.AssertNoError(t, pf.SaveForward(bID, config.SavedPortForward{ID: "pf-b", Namespace: "db", Resource: "svc", TargetKind: "Service", TargetName: "pg", LocalPort: 5433, RemotePort: 5432}))
+			if i == 0 {
+				close(written)
+			}
 		}
 	})
+	// b has values of its own before the hold ends.
+	<-written
 	writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "other"))
 	app.clusterMgr.ReloadKubeconfigs([]string{a, b})
 	time.Sleep(20 * time.Millisecond)

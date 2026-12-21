@@ -35,9 +35,7 @@ func TestPluginWatcher_DetectsFileChange(t *testing.T) {
 	// Modify a file
 	testza.AssertNil(t, os.WriteFile(filepath.Join(pluginDir, "manifest.json"), []byte(`{"v":2}`), 0o644))
 
-	// Wait for debounce + processing
-	time.Sleep(400 * time.Millisecond)
-	testza.AssertTrue(t, reloads.Load() >= 1)
+	waitFor(t, 30*time.Second, "a reload", func() bool { return reloads.Load() >= 1 })
 }
 
 func TestPluginWatcher_Debounce(t *testing.T) {
@@ -46,7 +44,10 @@ func TestPluginWatcher_Debounce(t *testing.T) {
 	testza.AssertNil(t, os.Mkdir(pluginDir, 0o755))
 
 	var reloads atomic.Int32
+	var last atomic.Pointer[time.Time]
 	w, err := plugin.NewPluginWatcher(t.Context(), func(name string) {
+		now := time.Now()
+		last.Store(&now)
 		reloads.Add(1)
 	})
 	testza.AssertNil(t, err)
@@ -56,16 +57,21 @@ func TestPluginWatcher_Debounce(t *testing.T) {
 	t.Cleanup(w.Stop)
 
 	// Write many files rapidly
+	start := time.Now()
 	for i := range 10 {
 		testza.AssertNil(t, os.WriteFile(filepath.Join(pluginDir, "file.js"), []byte{byte(i)}, 0o644))
 		time.Sleep(20 * time.Millisecond)
 	}
 
 	// Wait for debounce to settle
+	waitFor(t, 30*time.Second, "a reload", func() bool { return reloads.Load() >= 1 })
 	time.Sleep(400 * time.Millisecond)
 
-	// Should be 1 reload, not 10
-	testza.AssertTrue(t, reloads.Load() == 1)
+	// Each reload follows 200 ms without an event, so there is 1, not 10,
+	// unless the writes themselves were that far apart on a slow machine.
+	n := reloads.Load()
+	took := last.Load().Sub(start)
+	testza.AssertTrue(t, time.Duration(n)*200*time.Millisecond <= took, "%d reloads in %s", n, took)
 }
 
 func TestPluginWatcher_NewSubdir(t *testing.T) {
@@ -86,13 +92,13 @@ func TestPluginWatcher_NewSubdir(t *testing.T) {
 	// Create a new subdir
 	subDir := filepath.Join(pluginDir, "ui")
 	testza.AssertNil(t, os.Mkdir(subDir, 0o755))
-	time.Sleep(100 * time.Millisecond) // let watcher add the subdir
+	// The watcher adds the subdir before it schedules the reload for it.
+	waitFor(t, 30*time.Second, "a reload for the subdir", func() bool { return reloads.Load() >= 1 })
+	before := reloads.Load()
 
 	// Write a file inside it
 	testza.AssertNil(t, os.WriteFile(filepath.Join(subDir, "Component.js"), []byte("export default {}"), 0o644))
-	time.Sleep(400 * time.Millisecond)
-
-	testza.AssertTrue(t, reloads.Load() >= 1)
+	waitFor(t, 30*time.Second, "a reload for the file in it", func() bool { return reloads.Load() > before })
 }
 
 func TestPluginWatcher_Unwatch(t *testing.T) {

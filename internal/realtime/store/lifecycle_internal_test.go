@@ -17,16 +17,34 @@ import (
 type countedSources struct {
 	*realtimetest.Sources
 	running atomic.Int64
+
+	mu      sync.Mutex
+	perStep map[realtimetest.StepRef]int
+	// The most runs any step had alive at once.
+	maxPerStep int
 }
 
 type countedSource struct {
 	inner realtime.Source
+	step  realtimetest.StepRef
 	c     *countedSources
+}
+
+func (c *countedSources) count(step realtimetest.StepRef, d int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.perStep == nil {
+		c.perStep = map[realtimetest.StepRef]int{}
+	}
+	c.perStep[step] += d
+	c.maxPerStep = max(c.maxPerStep, c.perStep[step])
 }
 
 func (s countedSource) Run(ctx context.Context, sink realtime.Sink) {
 	s.c.running.Add(1)
 	defer s.c.running.Add(-1)
+	s.c.count(s.step, 1)
+	defer s.c.count(s.step, -1)
 	s.inner.Run(ctx, sink)
 	time.Sleep(50 * time.Millisecond)
 }
@@ -36,7 +54,7 @@ func (c *countedSources) factory(key realtime.SourceKey, step realtime.LoadStep)
 	if err != nil {
 		return nil, err
 	}
-	return countedSource{src, c}, nil
+	return countedSource{src, realtimetest.StepOf(step), c}, nil
 }
 
 type lifecycle struct {
@@ -97,7 +115,7 @@ func (l *lifecycle) closeAndCount() {
 	go func() { l.stores.Close(); close(closed) }()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		l.t.Fatalf("Close hung with %d Sources running", l.sources.running.Load())
 	}
 	if n := l.sources.running.Load(); n != 0 {
@@ -121,9 +139,11 @@ func TestNoSourceOutlivesItsStore(t *testing.T) {
 				wg.Go(st.restartSource)
 			}
 			wg.Wait()
-			time.Sleep(150 * time.Millisecond)
-			if n := l.sources.running.Load(); n != 2 {
-				t.Fatalf("%d Sources run for a Store of two steps", n)
+			realtimetest.Eventually(t, "one Source per step", func() bool { return l.sources.running.Load() == 2 })
+			l.sources.mu.Lock()
+			defer l.sources.mu.Unlock()
+			if n := l.sources.maxPerStep; n != 1 {
+				t.Fatalf("%d Sources ran for one step at once", n)
 			}
 		}},
 		"a relist racing a change of steps": {plan: secrets, run: func(t *testing.T, l *lifecycle, st *Store) {

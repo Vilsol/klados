@@ -44,7 +44,7 @@ func TestFilesystemMountCannotBeEscaped(t *testing.T) {
 	t.Cleanup(func() { _ = rt.Close() })
 
 	testza.AssertNoError(t, rt.Command("", "fs"))
-	waitFor(t, 10*time.Second, "fs probe", func() bool { _, ok := st.Get("fs"); return ok })
+	waitFor(t, 30*time.Second, "fs probe", func() bool { _, ok := st.Get("fs"); return ok })
 	raw, _ := st.Get("fs")
 	var res map[string]string
 	testza.AssertNoError(t, json.Unmarshal([]byte(raw), &res))

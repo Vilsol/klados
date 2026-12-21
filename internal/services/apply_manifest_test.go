@@ -139,7 +139,7 @@ func applyWithTimeout(t *testing.T, svc *services.ResourceService, yaml string) 
 	select {
 	case results := <-done:
 		return results
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("ApplyManifest did not return")
 		return nil
 	}

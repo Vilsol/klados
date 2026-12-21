@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -96,21 +97,23 @@ func (r *stateRecorder) saw(state realtime.SourceState) bool {
 }
 
 func TestWatchErrorBacksOff(t *testing.T) {
-	e := newEnv(t, testOptions(), store.Config{})
-	fc := e.conn.cluster("")
-	fc.put(pod("a", "ns", "a"))
-	fc.setWatchErr(func(int, metav1.ListOptions) error { return apierrors.NewInternalError(fmt.Errorf("etcd timeout")) })
-	st := e.acquire(podKey(""))
-	realtimetest.Eventually(t, "error state", func() bool { return st.Status().State == realtime.StateError })
-	time.Sleep(500 * time.Millisecond)
-	// 20 ms doubling to 200 ms over half a second is at most about seven
-	// attempts; a hot loop makes thousands.
-	calls := fc.watches.Load()
-	testza.AssertTrue(t, calls >= 2 && calls <= 10, "watch calls in 500 ms: %d", calls)
-	testza.AssertNotNil(t, st.Get("a"), "rows stay while the watch fails")
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t, testOptions(), store.Config{})
+		fc := e.conn.cluster("")
+		fc.put(pod("a", "ns", "a"))
+		fc.setWatchErr(func(int, metav1.ListOptions) error { return apierrors.NewInternalError(fmt.Errorf("etcd timeout")) })
+		st := e.acquire(podKey(""))
+		realtimetest.Eventually(t, "error state", func() bool { return st.Status().State == realtime.StateError })
+		time.Sleep(500 * time.Millisecond)
+		// 20 ms doubling to 200 ms over half a second is at most about seven
+		// attempts; a hot loop makes thousands.
+		calls := fc.watches.Load()
+		testza.AssertTrue(t, calls >= 2 && calls <= 10, "watch calls in 500 ms: %d", calls)
+		testza.AssertNotNil(t, st.Get("a"), "rows stay while the watch fails")
 
-	fc.setWatchErr(nil)
-	waitState(t, st, realtime.StateLive)
+		fc.setWatchErr(nil)
+		waitState(t, st, realtime.StateLive)
+	})
 }
 
 func TestForbiddenStopsRetrying(t *testing.T) {
@@ -381,7 +384,8 @@ func TestWatchListFallsBackToPagedList(t *testing.T) {
 }
 
 // A blocked object-watch subscriber and a slow Store listener must not pace
-// ingest: commits keep landing while they lag.
+// ingest: every commit lands while both are held in their first call, and
+// what piled up reaches the listener merged.
 func TestSlowSubscribersDoNotStallIngest(t *testing.T) {
 	e := newEnv(t, testOptions(), store.Config{})
 	fc := e.conn.cluster("")
@@ -401,14 +405,17 @@ func TestSlowSubscribersDoNotStallIngest(t *testing.T) {
 		<-block
 	})
 	defer cancelW()
+	fc.add(pod("w", "ns", "watched"))
+	realtimetest.Eventually(t, "the subscriber is held", entered.Load)
 
 	var calls atomic.Int32
-	slow := &slowListener{delay: 20 * time.Millisecond, calls: &calls}
+	slow := &slowListener{block: make(chan struct{}), calls: &calls}
+	unblock := sync.OnceFunc(func() { close(slow.block) })
+	defer unblock()
 	_, cancelSlow := st.Subscribe(slow)
 	defer cancelSlow()
 
 	const n = 3000
-	start := time.Now()
 	for i := range n {
 		uid := fmt.Sprintf("u%d", i)
 		fc.add(pod(uid, "ns", fmt.Sprintf("p%d", i)))
@@ -421,22 +428,29 @@ func TestSlowSubscribersDoNotStallIngest(t *testing.T) {
 		}
 	}
 	realtimetest.Eventually(t, "every commit applied", func() bool { return st.Get(fmt.Sprintf("u%d", n-1)) != nil })
-	elapsed := time.Since(start)
-	testza.AssertTrue(t, entered.Load(), "the blocked subscriber was called")
-	// One 20 ms call per commit would take a minute; merged deliveries take
-	// a handful of calls.
-	testza.AssertTrue(t, elapsed < 10*time.Second, "ingest took %v", elapsed)
+	realtimetest.Eventually(t, "the listener is held in its first call", func() bool { return calls.Load() == 1 })
+	unblock()
+	realtimetest.Eventually(t, "the listener got the last commit", func() bool { return slow.last.Load() == int32(n-1) })
 	testza.AssertTrue(t, calls.Load() < n/4, "slow listener calls: %d", calls.Load())
 }
 
+// slowListener is held in every call until block closes; last is the
+// highest N of the pods u<N> it got.
 type slowListener struct {
-	delay time.Duration
+	block chan struct{}
 	calls *atomic.Int32
+	last  atomic.Int32
 }
 
-func (s *slowListener) OnChanges([]realtime.Change) {
+func (s *slowListener) OnChanges(changes []realtime.Change) {
 	s.calls.Add(1)
-	time.Sleep(s.delay)
+	<-s.block
+	for _, c := range changes {
+		var n int32
+		if _, err := fmt.Sscanf(c.New.UID, "u%d", &n); err == nil {
+			s.last.Store(max(s.last.Load(), n))
+		}
+	}
 }
 
 func (s *slowListener) OnStatus(realtime.Status) {}

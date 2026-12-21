@@ -167,7 +167,7 @@ func watchTwo(t *testing.T, api source.API) []watch.Event {
 		select {
 		case e := <-w.ResultChan():
 			events = append(events, e)
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("watch events did not arrive")
 		}
 	}

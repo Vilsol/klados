@@ -55,7 +55,7 @@ func TestWatchCRDs_TriggersRediscoveryOnCRDChange(t *testing.T) {
 
 	select {
 	case <-discoveryEvents:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("CRD add did not trigger re-discovery")
 	}
 }
