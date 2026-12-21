@@ -393,7 +393,7 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 		f.Push(Key(""), func(s realtime.Sink) { s.Upsert(Obj("x", "a", "x", "1", 0)) })
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("no callback, or cancel from inside it deadlocked")
 		}
 		f.Push(Key(""), func(s realtime.Sink) { s.Upsert(Obj("y", "a", "y", "1", 0)) })

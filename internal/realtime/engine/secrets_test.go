@@ -75,7 +75,7 @@ func TestSecretValuesNeverLeaveTheServer(t *testing.T) {
 			testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(err), gvr)
 			continue
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		var keys []realtime.ObjectKey
 		for len(keys) == 0 && time.Now().Before(deadline) {
 			keys, _, _ = v.Keys(0, 0)

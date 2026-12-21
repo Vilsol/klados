@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -168,34 +169,36 @@ func TestChurnKeepsAtMostMaxIdleViews(t *testing.T) {
 }
 
 func TestFamilyOutlivesItsLastReferenceByTheGrace(t *testing.T) {
-	var views *Views
-	f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
-		views = NewWithOptions(context.Background(), deps.Stores, deps.Projector, Options{Grace: 150 * time.Millisecond})
-		return views
-	})
-	t.Cleanup(views.Close)
-	f.Acquire(realtimetest.Key(""))
-	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"})
-	q := realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n"}}
-	family := func() *family {
-		views.mu.Lock()
-		defer views.mu.Unlock()
-		for _, fam := range views.families {
-			return fam
+	synctest.Test(t, func(t *testing.T) {
+		var views *Views
+		f := realtimetest.NewViewsFixture(t, func(_ *testing.T, deps realtimetest.ViewsDeps) realtime.Views {
+			views = NewWithOptions(context.Background(), deps.Stores, deps.Projector, Options{Grace: 150 * time.Millisecond})
+			return views
+		})
+		t.Cleanup(views.Close)
+		f.Acquire(realtimetest.Key(""))
+		f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"})
+		q := realtime.Query{Scope: pods(), Sort: realtime.Sort{ColumnID: "spec.n"}}
+		family := func() *family {
+			views.mu.Lock()
+			defer views.mu.Unlock()
+			for _, fam := range views.families {
+				return fam
+			}
+			return nil
 		}
-		return nil
-	}
 
-	v, release := f.View(q)
-	realtimetest.Eventually(t, "live", func() bool { return v.Window(realtime.WindowRequest{Limit: 1}).Total == 1 })
-	first := family()
-	release()
-	time.Sleep(50 * time.Millisecond)
-	again, releaseAgain := f.View(q)
-	testza.AssertTrue(t, family() == first, "re-acquired within the grace period: same family")
-	testza.AssertEqual(t, 1, again.Window(realtime.WindowRequest{Limit: 1}).Total, "no rebuild needed")
-	releaseAgain()
-	realtimetest.Eventually(t, "family closed after the grace", func() bool { return family() == nil })
+		v, release := f.View(q)
+		realtimetest.Eventually(t, "live", func() bool { return v.Window(realtime.WindowRequest{Limit: 1}).Total == 1 })
+		first := family()
+		release()
+		time.Sleep(50 * time.Millisecond)
+		again, releaseAgain := f.View(q)
+		testza.AssertTrue(t, family() == first, "re-acquired within the grace period: same family")
+		testza.AssertEqual(t, 1, again.Window(realtime.WindowRequest{Limit: 1}).Total, "no rebuild needed")
+		releaseAgain()
+		realtimetest.Eventually(t, "family closed after the grace", func() bool { return family() == nil })
+	})
 }
 
 // A burst past the bulk threshold during the first load is rebuilt in one

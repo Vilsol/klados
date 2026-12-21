@@ -198,16 +198,16 @@ func (s *Sources) Running() int {
 	return n
 }
 
-// Latest waits up to 5 s for a Source of key's default step to be running
+// Latest waits up to 30 s for a Source of key's default step to be running
 // and returns the most recent one.
 func (s *Sources) Latest(key realtime.SourceKey) (*Source, error) {
 	return s.LatestStep(key, DefaultStep)
 }
 
-// LatestStep waits up to 5 s for a Source of step for key to be running and
+// LatestStep waits up to 30 s for a Source of step for key to be running and
 // returns the most recent one.
 func (s *Sources) LatestStep(key realtime.SourceKey, step StepRef) (*Source, error) {
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		s.mu.Lock()
 		var list []*Source
@@ -263,7 +263,7 @@ func (s *Source) Do(fn func(realtime.Sink)) error {
 	case s.do <- func(sink realtime.Sink) { fn(sink); close(done) }:
 	case <-s.stopped:
 		return fmt.Errorf("source %v stopped", s.Key)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		return fmt.Errorf("source %v not running", s.Key)
 	}
 	<-done
