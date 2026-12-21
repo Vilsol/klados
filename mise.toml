@@ -1,7 +1,5 @@
 [tools]
 "go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.0.0-alpha.92"
-# GitHub: github.com/omissis/go-jsonschema — Go module path is atombender (not yet updated in their go.mod)
-"go:github.com/atombender/go-jsonschema" = "latest"
 "go:github.com/go-task/task/v3/cmd/task" = "latest"
 node = "25.8.1"
 # Exact pins for everything the CI gate uses, so local and CI resolve the same
@@ -19,20 +17,34 @@ buf = "1.73.0"
 pnpm = "10.33.0"
 go = "1.26.11"
 
+# PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
+# go-jsonschema is not a [tools] entry: mise links a Go tool against the C
+# library of the machine that installs it, and on NixOS the binary stops
+# running when that store path is garbage-collected. `go run` without cgo
+# rebuilds a static one. (GitHub: omissis/go-jsonschema; the module path is
+# still atombender.)
 [tasks."generate:plugin-types"]
-description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, UI templates, UI model) and the UI icon set"
-run = [
-  # The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
-  "cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json internal/plugin/schema/",
-  "go-jsonschema --tags json -p types -o internal/plugin/types/manifest.go schemas/manifest.v1.json",
-  "go-jsonschema --tags json -p types -o internal/plugin/ui/types/template.go schemas/ui.v1.json",
-  "go-jsonschema --tags json -p model -o internal/plugin/ui/model/model.go schemas/ui-model.v1.json",
-  "node_modules/.bin/json2ts -i schemas/manifest.v1.json -o frontend/src/lib/plugins/types/manifest.d.ts",
-  "node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o frontend/src/lib/plugins/types/context.d.ts",
-  "node_modules/.bin/json2ts -i schemas/ui.v1.json -o frontend/src/lib/plugins/ui/template.d.ts",
-  "node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o frontend/src/lib/plugins/ui/model.d.ts",
-  "node frontend/scripts/ui-icons.mjs",
-]
+description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, context, UI templates, UI model) and the UI icon set"
+depends = ["install:frontend"]
+env = { CGO_ENABLED = "0" }
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+out="${PLUGIN_TYPES_OUT:-.}"
+plugin="$out/internal/plugin" web="$out/frontend/src/lib/plugins"
+mkdir -p "$plugin"/{schema,types,ui/types,ui/model} "$web"/{types,ui/values}
+gotypes() { go run github.com/atombender/go-jsonschema@v0.22.0 --tags json "$@"; }
+# The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
+cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json "$plugin/schema/"
+gotypes -p types -o "$plugin/types/manifest.go" schemas/manifest.v1.json
+gotypes -p types -o "$plugin/ui/types/template.go" schemas/ui.v1.json
+gotypes -p model -o "$plugin/ui/model/model.go" schemas/ui-model.v1.json
+node_modules/.bin/json2ts -i schemas/manifest.v1.json -o "$web/types/manifest.d.ts"
+node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o "$web/types/context.d.ts"
+node_modules/.bin/json2ts -i schemas/ui.v1.json -o "$web/ui/template.d.ts"
+node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o "$web/ui/model.d.ts"
+node frontend/scripts/ui-icons.mjs "$web/ui/values/icons.ts"
+'''
 
 [tasks."generate:proto"]
 description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"
@@ -47,7 +59,7 @@ run = "pnpm exec vitest run src/lib/registry/__tests__/generator.golden.test.ts 
 description = "Install pnpm workspace dependencies exactly as locked"
 run = "pnpm install --frozen-lockfile"
 
-# Not part of the gate: drives the whole realtime engine with a synthetic
+# Not part of ci: drives the whole realtime engine with a synthetic
 # cluster over HTTP and prints memory, sync, churn CPU and latency figures
 # (docs/REALTIME_REDESIGN.md, section 14.2). About 3 minutes in all: 30 s at
 # 100k pods, 40 s for 1M under the default 1 GiB budget (which refuses it as
@@ -89,7 +101,7 @@ run = [
   "go test -count=1 -run 'TestLoadColumns$' -v -timeout 20m ./internal/realtime/loadtest -args -load -pods=100000 -columns=4 -max_peak_mib=400",
 ]
 
-# Not part of the gate: drives the real UI in headless Chromium against
+# Not part of ci: drives the real UI in headless Chromium against
 # `klados serve --fake-cluster` (e2e/browser.mjs). Every server and the
 # browser get a throwaway HOME and XDG dirs; no real cluster or display is
 # used. Uses playwright-core from the tool pin above and a system `chromium`
@@ -103,7 +115,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 (cd frontend && pnpm build)
-work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-XXXXXX")"
+# Not under $TMPDIR: Chromium's singleton socket path must fit in 108 bytes.
+work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 (cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
@@ -132,7 +145,7 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS KLAD
   go test -tags e2e -count=1 -timeout 5m ./e2e/
 '''
 
-# Not part of the gate: frame times of the new list in headless Chromium at a
+# Not part of ci: frame times of the new list in headless Chromium at a
 # 4x CPU throttle (e2e/perf-scroll.mjs), at 1920x1080 and 3840x2160, against
 # `klados serve --fake-cluster pods=100000,churn=1000` in a throwaway HOME.
 # Each run waits up to 10 minutes for the 1-minute load to drop below 6 and
@@ -185,12 +198,32 @@ done
 [tasks.ci]
 description = "Run the full CI gate locally"
 depends = [
+  "ci:plugin-types",
   "ci:frontend-check",
   "ci:frontend-build",
   "ci:frontend-test",
   "ci:go-vet",
   "ci:go-test",
 ]
+
+# The merge gate: everything to run before merging to main. The groups run one
+# after another (e2e:browser builds frontend/dist too, and its checks are
+# timed), and a failure stops neither its group nor the next one.
+[tasks.gate]
+description = "Run ci, the spike checks and the end-to-end checks, and report every failure"
+run = '''
+#!/usr/bin/env bash
+trap 'exit 130' INT
+failed=
+for t in ci spike:check e2e:migration e2e:browser; do
+  mise run --continue-on-error "$t" || failed+=" $t"
+done
+if [ -n "$failed" ]; then
+  echo "gate failed in:$failed" >&2
+  exit 1
+fi
+echo "gate passed"
+'''
 
 # main.go embeds frontend/dist, so the root package does not compile until the
 # frontend is built. The CI Go job skips that build; give it something to embed.
@@ -211,6 +244,8 @@ run = [
 # Each test package isolates itself via internal/testenv. As a backstop the
 # tests also run under a throwaway HOME, and anything they leave there besides
 # the go command's own telemetry means a package escaped that isolation.
+# The timeout is per package and there to catch hangs: internal/plugin takes
+# about 5 minutes on a quiet machine and passes Go's default 10 on a busy one.
 [tasks."ci:go-test"]
 description = "Go unit tests with the race detector, in a sandboxed HOME"
 depends = ["generate:proto", "ci:embed-placeholder"]
@@ -223,11 +258,32 @@ trap 'rm -rf "$sandbox"' EXIT
 env -u KUBECONFIG -u DOCKER_CONFIG HOME="$sandbox" \
   XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_HOME="$sandbox/.local/state" \
   XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
-  go test -race ./...
+  go test -race -timeout 20m ./...
 leaks="$(find "$sandbox" -mindepth 1 -not -path "$sandbox/.config" -not -path "$sandbox/.config/go" -not -path "$sandbox/.config/go/*")"
 if [ -n "$leaks" ]; then
   echo "Go tests wrote to the user's HOME/XDG directories; give the package a TestMain calling testenv.Main:" >&2
   echo "$leaks" >&2
+  exit 1
+fi
+'''
+
+# Generates into a temporary directory, so it changes no file another check is
+# reading and works with uncommitted changes.
+[tasks."ci:plugin-types"]
+description = "The generated plugin types match their schemas"
+depends = ["install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+fresh="$(mktemp -d)"
+trap 'rm -rf "$fresh"' EXIT
+PLUGIN_TYPES_OUT="$fresh" mise run --skip-deps generate:plugin-types
+stale=0
+for f in $(cd "$fresh" && find * -type f); do
+  diff -u "$f" "$fresh/$f" || stale=1
+done
+if [ "$stale" = 1 ]; then
+  echo "Generated plugin types differ from schemas/; run: mise run generate:plugin-types" >&2
   exit 1
 fi
 '''
@@ -251,11 +307,26 @@ dir = "frontend"
 run = "pnpm build"
 
 # Native UI spikes (spikes/nativeui/README.md): nested Go modules that use the
-# realtime engine in process. Not part of the gate or the shipped binary.
-# SPIKE_FAKE_CLUSTER overrides the synthetic cluster spec.
+# realtime engine in process. Not part of ci or the shipped binary.
+# spike:check, a part of the merge gate, covers all but Gio and Qt, which need
+# their own nix shells. SPIKE_FAKE_CLUSTER overrides the synthetic cluster spec.
+# The tests wait for the builds: their live cases time out on busy cores.
+[tasks."spike:check"]
+description = "Build the spikes on go-gui and test the spike core and the plugin UI spike (not in ci)"
+depends = [
+  "spike:core:test",
+  "spike:pluginui:test",
+  "spike:gogui:build",
+  "spike:editor:build",
+  "spike:terminal:build",
+  "spike:shell:build",
+  "spike:pluginui:build",
+]
+
 [tasks."spike:core:test"]
 description = "Test the spikes' toolkit-agnostic core (race detector, throwaway HOME)"
 depends = ["generate:proto"]
+wait_for = ["spike:*:build", "spike:pluginui:test"]
 dir = "spikes/nativeui/core"
 run = '''
 #!/usr/bin/env bash
@@ -271,6 +342,7 @@ env -u KUBECONFIG HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_H
 [tasks."spike:pluginui:test"]
 description = "Test the plugin UI template spike: evaluator, schema, gallery, live wiring (race detector, throwaway HOME)"
 depends = ["generate:proto"]
+wait_for = ["spike:*:build"]
 dir = "spikes/pluginui"
 run = '''
 #!/usr/bin/env bash
@@ -357,7 +429,7 @@ exit "$rc"
 
 # The native YAML editor on go-gui (spikes/nativeui/editor, README there):
 # a toolkit-agnostic core module, the go-gui widget module and a demo that
-# wires them to klados in process. Not part of the gate.
+# wires them to klados in process. Not part of ci.
 [tasks."spike:editor:test"]
 description = "Test the native editor's core, widget and demo (race detector, sandboxed, half the cores); EDITOR_MODULES picks modules, TESTFLAGS adds go test flags, TESTARGS test binary args (-update)"
 depends = ["generate:proto"]
@@ -411,7 +483,7 @@ exit "$rc"
 # The native terminal and log view on go-gui (spikes/nativeui/terminal,
 # README there): a toolkit-agnostic core module (emulator, log view), the
 # go-gui widget module, a comparison module (cvt, go-term) and a demo that
-# wires them to klados' exec and log paths in process. Not part of the gate.
+# wires them to klados' exec and log paths in process. Not part of ci.
 [tasks."spike:terminal:test"]
 description = "Test the native terminal: core, comparison, widget (CPU renderer, fonts from the gogui shell) and klados exec/log integration (race detector, sandboxed, half the cores); TERMINAL_MODULES picks modules, TESTFLAGS adds go test flags"
 depends = ["generate:proto"]
@@ -483,7 +555,7 @@ SPIKE_EXTRA_FONTS="$fonts" nix shell --inputs-from "path:$PWD" nixpkgs#vim nixpk
 # The app shell on go-gui (spikes/nativeui/shell, README there): a
 # toolkit-agnostic client core (state, router, commands), the go-gui shell,
 # and a demo hosting the list, editor, terminal, log view and a plugin tab
-# over klados in process. Not part of the gate.
+# over klados in process. Not part of ci.
 [tasks."spike:shell:test"]
 description = "Test the native shell: client core, go-gui shell in go-gui's test window, the klados backend over real services and the portal client on a private bus (race detector, sandboxed, half the cores)"
 depends = ["generate:proto"]

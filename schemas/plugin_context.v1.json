@@ -41,28 +41,37 @@
       "$ref": "#/$defs/EventsContext"
     }
   },
+  "$comment": "tsType is json-schema-to-typescript's: the function signatures JSON Schema cannot express",
   "$defs": {
     "K8sContext": {
       "type": "object",
       "required": ["list", "get", "watch"],
       "properties": {
         "list": {
-          "description": "List resources by GVR and optional namespace"
+          "description": "List resources by GVR and optional namespace",
+          "tsType": "(gvr: string, ns?: string) => Promise<unknown[]>"
         },
         "get": {
-          "description": "Get a single resource by GVR, namespace, and name"
+          "description": "Get a single resource by GVR, namespace, and name",
+          "tsType": "(gvr: string, ns: string, name: string) => Promise<unknown>"
         },
         "watch": {
-          "description": "Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, again from SNAPSHOT_BEGIN after a reconnect; the server ends a watch above 2,000 objects (onError). Returns the unsubscribe function"
+          "description": "Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, again from SNAPSHOT_BEGIN after a reconnect; the server ends a watch above 2,000 objects (onError). Returns the unsubscribe function",
+          "tsType": "(gvr: string, ns: string, callback: (event: unknown) => void, onError?: (error: Error) => void) => () => void"
         }
       }
     },
     "LogsContext": {
       "type": "object",
-      "required": ["stream"],
+      "required": ["stream", "stop"],
       "properties": {
         "stream": {
-          "description": "Start a log stream for a container"
+          "description": "Start a log stream for a container",
+          "tsType": "(pod: string, ns: string, container: string, opts?: {follow?: boolean; previous?: boolean; tailLines?: number}) => Promise<string>"
+        },
+        "stop": {
+          "description": "Stop a log stream",
+          "tsType": "(streamID: string) => Promise<void>"
         }
       }
     },
@@ -71,7 +80,8 @@
       "required": ["open"],
       "properties": {
         "open": {
-          "description": "Open an exec session for a container"
+          "description": "Open an exec session for a container",
+          "tsType": "(pod: string, ns: string, container: string, shell?: string) => Promise<string>"
         }
       }
     },
@@ -80,13 +90,16 @@
       "required": ["get", "set", "delete"],
       "properties": {
         "get": {
-          "description": "Read a value from plugin-local storage"
+          "description": "Read a value from plugin-local storage",
+          "tsType": "(key: string) => Promise<unknown>"
         },
         "set": {
-          "description": "Write a value to plugin-local storage"
+          "description": "Write a value to plugin-local storage",
+          "tsType": "(key: string, value: unknown) => Promise<void>"
         },
         "delete": {
-          "description": "Delete a key from plugin-local storage"
+          "description": "Delete a key from plugin-local storage",
+          "tsType": "(key: string) => Promise<void>"
         }
       }
     },
@@ -95,7 +108,8 @@
       "required": ["subscribe"],
       "properties": {
         "subscribe": {
-          "description": "Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function"
+          "description": "Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function",
+          "tsType": "(eventName: string, callback: (payload: unknown) => void) => () => void"
         }
       }
     },
