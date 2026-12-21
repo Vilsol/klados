@@ -17,6 +17,7 @@ import {
   type ObjectKey,
   type ObjectState,
   type OpenPanelSchema,
+  type PanelHostSchema,
   type PanelState,
   RealtimeService,
   type ServerMessage,
@@ -100,6 +101,9 @@ export interface ObjectStreamHandlers {
 }
 
 export type OpenPanelInit = Omit<MessageInitShape<typeof OpenPanelSchema>, "panelId" | "$typeName">;
+
+/** What the window contributes to a panel: selected namespaces, locale, whether it is off screen. */
+export type PanelHostInit = Omit<MessageInitShape<typeof PanelHostSchema>, "$typeName">;
 
 /** A plugin UI panel (Welcome feature "panels"; docs/PLUGIN_UI.md 3.6 and 3.11). */
 export interface PanelHandlers {
@@ -1008,9 +1012,20 @@ export class PanelHandle implements Subscription {
   constructor(
     private readonly client: RealtimeClient,
     readonly id: number,
-    private readonly target: OpenPanelInit,
+    private target: OpenPanelInit,
     private readonly handlers: PanelHandlers,
   ) {}
+
+  /** Replaces the window's inputs; the next state is for them. A reconnect opens the panel with them. */
+  setHost(host: PanelHostInit): void {
+    if (this.closed) {
+      return;
+    }
+    const msg = clientMessage({case: "updatePanelHost", value: {panelId: this.id, host}});
+    this.client.checkSize(msg);
+    this.target = {...this.target, host};
+    this.client.send(msg);
+  }
 
   close(): void {
     if (this.closed) {

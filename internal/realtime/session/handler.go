@@ -470,6 +470,8 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.openPanel(m.OpenPanel)
 	case *kladosv1.ClientMessage_ClosePanel:
 		s.closePanel(m.ClosePanel.GetPanelId())
+	case *kladosv1.ClientMessage_UpdatePanelHost:
+		s.updatePanelHost(m.UpdatePanelHost)
 	default:
 		if !s.unknownLogged {
 			s.unknownLogged = true

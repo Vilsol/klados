@@ -25,7 +25,9 @@ import (
 // the panel manager (Deps.Panels) sees the request. It ends open panels
 // whose context is disconnected or leaves the kubeconfig files, and whose
 // plugin or template goes away; the Session then closes them with a
-// SubError.
+// SubError. A panel whose plugin was loaded anew and still has the template
+// goes on: the gate opens it again with the new load (PanelRequest.PluginLoad)
+// and closes the old one.
 type panelGate struct {
 	next     realtime.Panels
 	plugins  func() []plugin.PluginInfo
@@ -95,65 +97,63 @@ func gatePanels(ctx context.Context, hub *Hub, next realtime.Panels, mgr *cluste
 func (g *panelGate) Versions() []string { return g.next.Versions() }
 
 func (g *panelGate) Open(ctx context.Context, req realtime.PanelRequest, notify func()) (realtime.Panel, error) {
-	if err := g.check(req); err != nil {
-		return nil, err
-	}
-	p := &gatedPanel{g: g, req: req, notify: notify}
-	inner, err := g.next.Open(ctx, req, func() {
-		if !p.closed.Load() {
-			notify()
-		}
-	})
+	load, err := g.check(req)
 	if err != nil {
 		return nil, err
 	}
-	p.inner = inner
+	p := &gatedPanel{g: g, ctx: context.WithoutCancel(ctx), req: req, host: req.Host, notify: notify}
+	if err := p.open(load); err != nil {
+		return nil, err
+	}
 	g.mu.Lock()
 	g.open[p] = struct{}{}
 	g.mu.Unlock()
 	// A disconnect or plugin change between the check and the line above
 	// did not see p.
-	if err := g.check(req); err != nil {
+	load, err = g.check(req)
+	if err != nil {
 		p.Close()
 		return nil, err
 	}
+	p.reload(load)
 	return p, nil
 }
 
-// check refuses what can never be served as asked.
-func (g *panelGate) check(req realtime.PanelRequest) error {
+// check refuses what can never be served as asked, and returns the load of
+// the plugin that serves the rest.
+func (g *panelGate) check(req realtime.PanelRequest) (load uint64, err error) {
 	if !g.contexts.known(req.Context) {
-		return realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", req.Context)
+		return 0, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", req.Context)
 	}
 	if !g.contexts.connected(req.Context) {
-		return realtime.Errorf(realtime.CodeUnavailable, "cluster %s is not connected", g.contexts.displayName(req.Context))
+		return 0, realtime.Errorf(realtime.CodeUnavailable, "cluster %s is not connected", g.contexts.displayName(req.Context))
 	}
 	return g.checkTemplate(req)
 }
 
-func (g *panelGate) checkTemplate(req realtime.PanelRequest) error {
+func (g *panelGate) checkTemplate(req realtime.PanelRequest) (load uint64, err error) {
 	plugins := g.plugins()
 	i := slices.IndexFunc(plugins, func(p plugin.PluginInfo) bool { return p.Name == req.Plugin })
 	if i < 0 {
-		return realtime.Errorf(realtime.CodeNotFound, "plugin %q is not installed", req.Plugin)
+		return 0, realtime.Errorf(realtime.CodeNotFound, "plugin %q is not installed", req.Plugin)
 	}
 	switch info := plugins[i]; plugin.PluginStatus(info.Status) {
 	case plugin.StatusActive:
 	case plugin.StatusDisabled:
-		return realtime.Errorf(realtime.CodePermissionDenied, "plugin %q is disabled", req.Plugin)
+		return 0, realtime.Errorf(realtime.CodePermissionDenied, "plugin %q is disabled", req.Plugin)
 	default:
-		return realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
+		return 0, realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
 	}
 	if req.Slot == "listColumn" {
-		return realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
+		return 0, realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
 	}
 	// A template's dialog is a panel of its own, "<template>#<dialog>".
 	id, dialog, isDialog := strings.Cut(req.TemplateID, "#")
 	tmpl := plugins[i].UI.Template(req.Slot, id)
 	if tmpl == nil || (isDialog && !hasDialog(tmpl, dialog)) {
-		return realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
+		return 0, realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
 	}
-	return checkShape(req, tmpl.GVR, isDialog)
+	return plugins[i].Load, checkShape(req, tmpl.GVR, isDialog)
 }
 
 func hasDialog(t *ui.Template, id string) bool {
@@ -241,16 +241,20 @@ func (g *panelGate) disconnected(id string) {
 }
 
 // recheck ends the panels whose context left the kubeconfig files or whose
-// plugin or template went away.
+// plugin or template went away, and has those whose plugin was loaded anew
+// opened again.
 func (g *panelGate) recheck() {
 	for _, p := range g.snapshot() {
 		if !g.contexts.known(p.req.Context) {
 			p.end(realtime.Errorf(realtime.CodeNotFound, "cluster context %q is no longer in the kubeconfig files", p.req.Context))
 			continue
 		}
-		if err := g.checkTemplate(p.req); err != nil {
+		load, err := g.checkTemplate(p.req)
+		if err != nil {
 			p.end(err)
+			continue
 		}
+		p.reload(load)
 	}
 }
 
@@ -266,21 +270,76 @@ func (g *panelGate) snapshot() []*gatedPanel {
 
 // gatedPanel is one window's panel behind the gate. Once ended it reports
 // only that; the Session then closes it, which closes the manager's panel.
+// The manager is only ever called from the Session's goroutine, which stops
+// its panics: the gate's own calls, end and reload, mark and notify.
 type gatedPanel struct {
 	g      *panelGate
+	ctx    context.Context
 	req    realtime.PanelRequest
-	inner  realtime.Panel
 	notify func()
 	ended  atomic.Pointer[error]
 	closed atomic.Bool
 	once   sync.Once
+	// The load inner is of, and whether the plugin has another now.
+	load  atomic.Uint64
+	stale atomic.Bool
+
+	// The Session's goroutine only.
+	host  realtime.PanelHost
+	inner realtime.Panel
+}
+
+// open opens the manager's panel for load, then closes the one before.
+func (p *gatedPanel) open(load uint64) error {
+	req := p.req
+	req.PluginLoad, req.Host = load, p.host
+	inner, err := p.g.next.Open(p.ctx, req, func() {
+		if !p.closed.Load() {
+			p.notify()
+		}
+	})
+	if err != nil {
+		return err
+	}
+	old := p.inner
+	p.inner = inner
+	p.load.Store(load)
+	if old != nil {
+		old.Close()
+	}
+	return nil
+}
+
+// reload has the panel opened again if load is not the one it is of.
+func (p *gatedPanel) reload(load uint64) {
+	if p.load.Load() == load {
+		return
+	}
+	p.stale.Store(true)
+	if !p.closed.Load() {
+		p.notify()
+	}
 }
 
 func (p *gatedPanel) Current() realtime.PanelState {
 	if err := p.ended.Load(); err != nil {
 		return realtime.PanelState{Ended: *err}
 	}
+	if p.stale.Swap(false) {
+		load, err := p.g.check(p.req)
+		if err == nil && load != p.load.Load() {
+			err = p.open(load)
+		}
+		if err != nil {
+			return realtime.PanelState{Ended: err}
+		}
+	}
 	return p.inner.Current()
+}
+
+func (p *gatedPanel) Update(host realtime.PanelHost) {
+	p.host = host
+	p.inner.Update(host)
 }
 
 func (p *gatedPanel) end(err error) {

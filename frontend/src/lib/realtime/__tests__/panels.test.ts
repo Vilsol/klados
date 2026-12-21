@@ -83,6 +83,34 @@ describe("RealtimeClient panels", () => {
     expect(resets).toHaveBeenCalledTimes(2);
   });
 
+  it("sends the window's inputs when they change and opens with the newest after a reconnect", async () => {
+    const {server, client, scheduler} = setup();
+    const s0 = await server.session(0);
+    s0.welcome(45, PANELS);
+    await tick();
+    const panel = client.openPanel({...target, host: {namespaces: ["a"], locale: "de"}}, {});
+    await s0.waitFor("openPanel");
+    expect(s0.of("openPanel")[0]?.host).toMatchObject({namespaces: ["a"], locale: "de", hidden: false});
+    panel.setHost({namespaces: ["a", "b"], locale: "de", hidden: true});
+    await s0.waitFor("updatePanelHost");
+    expect(s0.of("updatePanelHost")[0]).toMatchObject({panelId: panel.id, host: {namespaces: ["a", "b"], locale: "de", hidden: true}});
+
+    s0.end();
+    await tick();
+    panel.setHost({namespaces: ["c"]});
+    await scheduler.advance(1000);
+    const s1 = await server.session(1);
+    s1.welcome(45, PANELS);
+    await s1.waitFor("openPanel");
+    expect(s1.of("openPanel")[0]?.host).toMatchObject({namespaces: ["c"], locale: "", hidden: false});
+    expect(s1.of("updatePanelHost")).toHaveLength(0);
+
+    panel.close();
+    panel.setHost({});
+    await s1.waitFor("closePanel");
+    expect(s1.of("updatePanelHost")).toHaveLength(0);
+  });
+
   it("reports an older server as unavailable instead of waiting, and opens on a newer one", async () => {
     const {server, client, scheduler} = setup();
     const s0 = await server.session(0);

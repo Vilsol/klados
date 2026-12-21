@@ -1,17 +1,21 @@
 package session
 
 import (
+	"cmp"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// FeaturePanels in Welcome.features: OpenPanel, ClosePanel and PanelState,
+// FeaturePanels in Welcome.features: OpenPanel, UpdatePanelHost, ClosePanel and PanelState,
 // with the versions of realtime.Panels.Versions next to it.
 const FeaturePanels = "panels"
 
@@ -111,18 +115,68 @@ func (s *session) panelRequest(m *kladosv1.OpenPanel) (realtime.PanelRequest, er
 		return realtime.PanelRequest{}, realtime.Errorf(realtime.CodeInvalidArgument,
 			"this window draws %s; this klados produces %s", model, strings.Join(produced, ", "))
 	}
+	missing := slices.Clone(m.GetCaps().GetMissing())
+	if len(missing) > realtime.MaxPanelMissing || slices.ContainsFunc(missing, func(e string) bool { return len(e) > realtime.MaxPanelMissingLen }) {
+		return realtime.PanelRequest{}, realtime.Errorf(realtime.CodeInvalidArgument, "caps.missing takes at most %d entries of %d bytes", realtime.MaxPanelMissing, realtime.MaxPanelMissingLen)
+	}
+	slices.Sort(missing)
+	host, err := panelHost(m.GetHost())
+	if err != nil {
+		return realtime.PanelRequest{}, err
+	}
 	req := realtime.PanelRequest{
 		Plugin:     m.GetPlugin(),
 		Slot:       m.GetSlot(),
 		TemplateID: m.GetTemplateId(),
 		Context:    m.GetContext(),
 		Params:     m.GetParamsJson(),
-		Caps:       realtime.RendererCaps{Model: model, Missing: slices.Clone(m.GetCaps().GetMissing())},
+		Caps:       realtime.RendererCaps{Model: model, Missing: slices.Compact(missing)},
+		Host:       host,
 	}
 	if t := m.GetTarget(); t != nil {
 		req.Target = &realtime.PanelTarget{GVR: t.GetGvr(), Namespace: t.GetNamespace(), Name: t.GetName()}
 	}
 	return req, nil
+}
+
+// localeTag is the shape of a BCP 47 tag; what the tag means is the
+// evaluator's business.
+var localeTag = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,8}$`)
+
+const defaultLocale = "en"
+
+// panelHost checks a window's inputs and brings them into canonical form.
+func panelHost(m *kladosv1.PanelHost) (realtime.PanelHost, error) {
+	host := realtime.PanelHost{Locale: cmp.Or(m.GetLocale(), defaultLocale), Hidden: m.GetHidden()}
+	if !localeTag.MatchString(host.Locale) {
+		return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.locale is not a language tag")
+	}
+	if len(m.GetNamespaces()) > realtime.MaxPanelNamespaces {
+		return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.namespaces takes at most %d namespaces", realtime.MaxPanelNamespaces)
+	}
+	for _, ns := range m.GetNamespaces() {
+		if len(validation.IsDNS1123Label(ns)) > 0 {
+			return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.namespaces holds a malformed name")
+		}
+	}
+	host.Namespaces = slices.Compact(slices.Sorted(slices.Values(m.GetNamespaces())))
+	return host, nil
+}
+
+func (s *session) updatePanelHost(m *kladosv1.UpdatePanelHost) {
+	id := m.GetPanelId()
+	p := s.panels[id]
+	if p == nil {
+		return
+	}
+	host, err := panelHost(m.GetHost())
+	if err != nil {
+		s.endPanel(id, err)
+		return
+	}
+	p.dirty = true
+	defer s.h.contain("panel update", func(error) { s.endPanel(id, errPanelPanicked) })
+	p.panel.Update(host)
 }
 
 // modelMajor reads the major of "model/<major>.<minor>".
@@ -202,6 +256,7 @@ func (s *session) flushPanels() (blocked bool, err error) {
 			Status:    kladosv1.PanelStatus(st.Status),
 			Message:   st.Message,
 			ModelJson: st.Model,
+			TargetUid: st.TargetUID,
 		}}})
 		if err != nil || !sent {
 			if settles {

@@ -122,17 +122,23 @@ func TestPanelFirstStateIsSentWithoutWaitingForTheTick(t *testing.T) {
 	testza.AssertEqual(t, uint32(4), st.GetPanelId())
 	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, st.GetStatus())
 	testza.AssertEqual(t, 0, len(st.GetModelJson()))
+	rev := st.GetRevision()
+	newer := func(st *kladosv1.PanelState) bool {
+		ok := st.GetRevision() > rev
+		rev = st.GetRevision()
+		return ok
+	}
 
 	// Still loading: a pending model goes out at once too.
 	panels.Publish(key, realtime.PanelLoading, "", []byte(`{"model":"model/1.0","slot":"detailTab","template":"info"}`))
-	testza.AssertEqual(t, uint64(2), c.next().GetPanelState().GetRevision())
+	testza.AssertTrue(t, newer(c.next().GetPanelState()))
 
 	// The first model: with an hour-long tick, it arrives only if it is sent
 	// at once.
 	panels.Echo(key)
 	st = c.next().GetPanelState()
 	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LIVE, st.GetStatus())
-	testza.AssertEqual(t, uint64(3), st.GetRevision())
+	testza.AssertTrue(t, newer(st))
 	var model map[string]any
 	testza.AssertNoError(t, json.Unmarshal(st.GetModelJson(), &model))
 	testza.AssertEqual(t, "model/1.0", model["model"])
@@ -143,7 +149,7 @@ func TestPanelFirstStateIsSentWithoutWaitingForTheTick(t *testing.T) {
 	panels.Echo(key)
 	c.quiet(50 * time.Millisecond)
 	c.ack()
-	testza.AssertEqual(t, uint64(5), c.next().GetPanelState().GetRevision())
+	testza.AssertContains(t, string(c.next().GetPanelState().GetModelJson()), "#5")
 	c.quiet(30 * time.Millisecond)
 }
 
@@ -220,7 +226,6 @@ func TestSlowWindowGetsOnlyTheNewestState(t *testing.T) {
 	c.quiet(50 * time.Millisecond)
 	c.ack()
 	st := c.next().GetPanelState()
-	testza.AssertEqual(t, uint64(51), st.GetRevision())
 	testza.AssertTrue(t, strings.Contains(string(st.GetModelJson()), "#51"))
 	c.quiet(30 * time.Millisecond)
 }
@@ -231,16 +236,19 @@ func TestPanelClose(t *testing.T) {
 	c.hello(0)
 	key := panelKey("p", "t")
 	c.send(openPanel(1, "p", "t"))
-	c.next()
+	first := c.next().GetPanelState()
 	c.send(closePanel(1))
 	c.send(closePanel(77))
 	realtimetest.Eventually(t, "the panel closed", func() bool { return panels.Holders(key) == 0 })
 	testza.AssertFalse(t, panels.Echo(key))
 	c.quiet(30 * time.Millisecond)
 
-	// The id is free again.
+	// The id is free again. The panel is another one, and no revision of the
+	// first names a state of it.
 	c.send(openPanel(1, "p", "t"))
-	testza.AssertEqual(t, uint64(1), c.next().GetPanelState().GetRevision())
+	again := c.next().GetPanelState()
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, again.GetStatus())
+	testza.AssertTrue(t, again.GetRevision() > first.GetRevision())
 }
 
 func TestPanelLimits(t *testing.T) {
@@ -298,6 +306,19 @@ func TestPanelRefusals(t *testing.T) {
 	noContext := openPanel(4, "p", "t")
 	noContext.GetOpenPanel().Context = ""
 	refused(noContext, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "context")
+
+	flood := openPanel(4, "p", "t")
+	flood.GetOpenPanel().Caps.Missing = make([]string, realtime.MaxPanelMissing+1)
+	refused(flood, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "caps.missing")
+	for text, host := range map[string]*kladosv1.PanelHost{
+		"language tag":    {Locale: "en_US; rm"},
+		"malformed name":  {Namespaces: []string{"ok", "Not A Namespace"}},
+		"5000 namespaces": {Namespaces: make([]string, realtime.MaxPanelNamespaces+1)},
+	} {
+		bad := openPanel(4, "p", "t")
+		bad.GetOpenPanel().Host = host
+		refused(bad, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, text)
+	}
 
 	// A later minor is fine: the host substitutes what it lacks.
 	later := openPanel(5, "p", "t")
@@ -357,7 +378,8 @@ func TestReconnectReopensWithAFullState(t *testing.T) {
 	first := dialWS(t, backend, panelConfig())
 	first.hello(0)
 	first.send(openPanel(3, "p", "t"))
-	testza.AssertEqual(t, uint64(2), first.next().GetPanelState().GetRevision())
+	seen := first.next().GetPanelState()
+	testza.AssertContains(t, string(seen.GetModelJson()), "#2")
 	testza.AssertNoError(t, first.stream.Close())
 	realtimetest.Eventually(t, "the first Session's panel closed", func() bool { return panels.Holders(key) == 1 })
 
@@ -366,6 +388,92 @@ func TestReconnectReopensWithAFullState(t *testing.T) {
 	again.hello(0)
 	again.send(openPanel(3, "p", "t"))
 	st := again.next().GetPanelState()
-	testza.AssertEqual(t, uint64(3), st.GetRevision())
-	testza.AssertTrue(t, strings.Contains(string(st.GetModelJson()), "#3"))
+	testza.AssertTrue(t, st.GetRevision() > seen.GetRevision())
+	testza.AssertContains(t, string(st.GetModelJson()), "#3")
+}
+
+func updateHost(id uint32, host *kladosv1.PanelHost) *kladosv1.ClientMessage {
+	return &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdatePanelHost{UpdatePanelHost: &kladosv1.UpdatePanelHost{PanelId: id, Host: host}}}
+}
+
+// Windows share an evaluation while they agree on namespaces and locale,
+// however they spell them. One that changes them gets the state for its new
+// inputs, and never one for the old ones after it.
+func TestPanelHostInputs(t *testing.T) {
+	panels := realtimetest.NewPanels()
+	backend := realtime.Backend{Panels: panels}
+	key := panelKey("p", "t")
+	open := func(host *kladosv1.PanelHost) *client {
+		c := dialWS(t, backend, testConfig())
+		c.hello(0)
+		m := openPanel(1, "p", "t")
+		m.GetOpenPanel().Host = host
+		c.send(m)
+		testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, c.next().GetPanelState().GetStatus())
+		return c
+	}
+	a := open(&kladosv1.PanelHost{Namespaces: []string{"b", "a", "b"}, Locale: "de-CH"})
+	b := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Hidden: true})
+	reqs := panels.Requests(key)
+	testza.AssertEqual(t, 1, len(reqs), "two windows with equal inputs share one evaluation")
+	testza.AssertEqual(t, []string{"a", "b"}, reqs[0].Host.Namespaces)
+	testza.AssertEqual(t, "de-CH", reqs[0].Host.Locale)
+	testza.AssertFalse(t, panels.Hidden(key))
+
+	panels.Echo(key)
+	live := a.next().GetPanelState()
+	testza.AssertEqual(t, live.GetRevision(), b.next().GetPanelState().GetRevision())
+
+	// Hidden everywhere: nothing about the evaluation or the state changes.
+	a.send(updateHost(1, &kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Hidden: true}))
+	realtimetest.Eventually(t, "hidden in every window", func() bool { return panels.Hidden(key) })
+	testza.AssertEqual(t, 1, len(panels.Requests(key)))
+	a.quiet(30 * time.Millisecond)
+
+	// Other namespaces: another evaluation, from LOADING. The defaults are
+	// every namespace and English.
+	a.send(updateHost(1, nil))
+	st := a.next().GetPanelState()
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, st.GetStatus())
+	testza.AssertNotEqual(t, live.GetRevision(), st.GetRevision())
+	reqs = panels.Requests(key)
+	testza.AssertEqual(t, 2, len(reqs))
+	for _, r := range reqs {
+		if len(r.Host.Namespaces) == 0 {
+			testza.AssertEqual(t, "en", r.Host.Locale)
+		}
+	}
+
+	// Back again: the state b holds, under the revision a saw before.
+	a.send(updateHost(1, &kladosv1.PanelHost{Namespaces: []string{"b", "a"}, Locale: "de-CH"}))
+	testza.AssertEqual(t, live.GetRevision(), a.next().GetPanelState().GetRevision())
+	testza.AssertEqual(t, 1, len(panels.Requests(key)))
+
+	// Inputs that would be refused at open end the panel; an id the server
+	// does not hold is ignored.
+	a.send(updateHost(9, nil))
+	a.send(updateHost(1, &kladosv1.PanelHost{Locale: "?"}))
+	e := a.next().GetSubError()
+	testza.AssertEqual(t, uint32(1), e.GetId())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, e.GetCode())
+	realtimetest.Eventually(t, "a's panel closed", func() bool { return panels.Holders(key) == 1 })
+}
+
+// A panel follows its target's name; the state says which object it is
+// about, so one created again under the name is told from the first.
+func TestPanelStateNamesItsObject(t *testing.T) {
+	panels := realtimetest.NewPanels()
+	c := dialWS(t, realtime.Backend{Panels: panels}, testConfig())
+	c.hello(0)
+	key := panelKey("p", "t")
+	c.send(openPanel(1, "p", "t"))
+	loading := c.next().GetPanelState()
+	testza.AssertEqual(t, "", loading.GetTargetUid())
+	panels.SetTarget(key, "uid-1")
+	first := c.next().GetPanelState()
+	testza.AssertEqual(t, "uid-1", first.GetTargetUid())
+	panels.SetTarget(key, "uid-2")
+	second := c.next().GetPanelState()
+	testza.AssertEqual(t, "uid-2", second.GetTargetUid())
+	testza.AssertTrue(t, loading.GetRevision() < first.GetRevision() && first.GetRevision() < second.GetRevision())
 }

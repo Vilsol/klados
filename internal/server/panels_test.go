@@ -80,6 +80,16 @@ func (p *gatePlugins) setStatus(name string, status plugin.PluginStatus) {
 	}
 }
 
+func (p *gatePlugins) setLoad(name string, load uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.list {
+		if p.list[i].Name == name {
+			p.list[i].Load = load
+		}
+	}
+}
+
 func gateFixture() (*panelGate, *realtimetest.Panels, *gateContexts, *gatePlugins) {
 	ctxs := &gateContexts{known: map[string]bool{}, connected: map[string]bool{}}
 	ctxs.set("k1", true, true)
@@ -226,6 +236,46 @@ func TestPanelGateEndsPanelsWhoseContextOrPluginGoesAway(t *testing.T) {
 	testza.AssertEqual(t, before, notified.Load())
 }
 
+// A plugin loaded anew with the same template keeps its panels, but not
+// their evaluation: the manager is asked again, for the new load and with the
+// window's current inputs, before it is told to close the old one.
+func TestPanelsFollowTheirPluginsLoad(t *testing.T) {
+	g, fake, _, plugins := gateFixture()
+	plugins.setLoad("p", 7)
+	var notified atomic.Int32
+	req := nodeTab("p", "k1")
+	key := realtimetest.PanelKey(req)
+	p, err := g.Open(context.Background(), req, func() { notified.Add(1) })
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, uint64(7), fake.Requests(key)[0].PluginLoad)
+	fake.Echo(key)
+	before := p.Current()
+	p.Update(realtime.PanelHost{Namespaces: []string{"a"}, Locale: "de"})
+
+	g.recheck()
+	testza.AssertEqual(t, uint64(7), fake.Requests(key)[0].PluginLoad)
+	notified.Store(0)
+	plugins.setLoad("p", 9)
+	g.recheck()
+	testza.AssertEqual(t, int32(1), notified.Load(), "the Session is asked to look")
+	st := p.Current()
+	testza.AssertNil(t, st.Ended)
+	testza.AssertEqual(t, realtime.PanelLoading, st.Status)
+	testza.AssertTrue(t, st.Revision > before.Revision)
+	reqs := fake.Requests(key)
+	testza.AssertEqual(t, 1, len(reqs))
+	testza.AssertEqual(t, uint64(9), reqs[0].PluginLoad)
+	testza.AssertEqual(t, realtime.PanelHost{Namespaces: []string{"a"}, Locale: "de"}, reqs[0].Host)
+
+	// Refused by the manager, the reopened panel ends.
+	fake.Refuse("p", realtime.Errorf(realtime.CodeUnavailable, "no"))
+	plugins.setLoad("p", 10)
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	p.Close()
+	testza.AssertEqual(t, 0, len(fake.Keys()))
+}
+
 const panelPluginManifest = `{
   "schemaVersion": 1,
   "name": "panel-test",
@@ -329,6 +379,15 @@ func TestPanelsOverTheServer(t *testing.T) {
 	live := next().GetPanelState()
 	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LIVE, live.GetStatus())
 	testza.AssertContains(t, string(live.GetModelJson()), "worker-a")
+
+	// Reloaded with the same template, the plugin keeps its panel, evaluated
+	// anew.
+	load := panels.Requests(key)[0].PluginLoad
+	testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
+	again := next().GetPanelState()
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, again.GetStatus())
+	testza.AssertTrue(t, again.GetRevision() > live.GetRevision())
+	testza.AssertTrue(t, panels.Requests(key)[0].PluginLoad > load)
 
 	// Disabling the plugin ends the panel.
 	testza.AssertNoError(t, deps.Plugin.DisablePlugin("panel-test"))

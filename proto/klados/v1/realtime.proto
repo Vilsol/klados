@@ -73,6 +73,7 @@ message ClientMessage {
     // Feature "panels".
     OpenPanel open_panel = 18;
     ClosePanel close_panel = 19;
+    UpdatePanelHost update_panel_host = 22;
   }
   // Kept for the panel protocol's later messages (docs/PLUGIN_UI.md 3.6):
   // 20 SetPanelWindow{panel_id, table_key, window, sort, search}, the window
@@ -732,32 +733,70 @@ enum ObjectFidelity {
 // RESOURCE_EXHAUSTED past Limits.max_panels or max_panels_per_plugin.
 // A panel the server holds is ended the same way when its context is
 // disconnected or leaves the kubeconfig files (UNAVAILABLE, NOT_FOUND) or
-// its plugin or template goes away (NOT_FOUND, PERMISSION_DENIED); the
-// client does not reopen it by itself.
+// its plugin or template goes away or stops running (NOT_FOUND,
+// PERMISSION_DENIED, UNAVAILABLE), and with INTERNAL when evaluating it hit a
+// bug; the client does not reopen it by itself. A plugin that is reloaded or
+// upgraded and still has the template keeps its panels: they are evaluated
+// anew, starting at LOADING.
 message OpenPanel {
   uint32 panel_id = 1;
   string plugin = 2;
   // The template's slot ("detailTab") and id ("kustomization-status");
-  // together unique within the plugin.
+  // together unique within the plugin. A dialog is a panel of its own, with
+  // the id "<template>#<dialog>".
   string slot = 3;
   string template_id = 4;
   // Context id. Every panel has one, global slots included.
   string context = 5;
   // Per-object and per-kind slots: the object, or only gvr for slots that
-  // read host.gvr (listBanner, createForm). Unset for global slots.
+  // read host.gvr (listBanner, createForm). Unset for global slots; a
+  // command has one when the user picked an object. Anything else is
+  // INVALID_ARGUMENT.
   PanelTarget target = 6;
-  // Pages and dialogs: their params (section 3.3), a JSON object. Empty
-  // otherwise.
+  // Pages and dialogs: their params (section 3.3), a JSON object of at most
+  // 64 KiB. Empty otherwise.
   bytes params_json = 7;
   // What the renderer draws (section 9.2). Required.
   RendererCaps caps = 8;
   // 9 is kept for a form's initial input, so a dialog reopened after a
   // reconnect keeps what the user typed (task T27).
   reserved 9;
+  // What the window contributes to the evaluation; unset is the default of
+  // every field.
+  PanelHost host = 10;
+}
+
+// The inputs of a panel that belong to the window showing it, not to the
+// plugin, the cluster or the target: expressions read them as host.* (section
+// 3.3). Windows share an evaluation only when they agree on namespaces and
+// locale.
+message PanelHost {
+  // host.namespaces: the namespaces selected in the window, empty for all.
+  // At most 5,000; order and repeats do not matter.
+  repeated string namespaces = 1;
+  // host.locale: a BCP 47 language tag, for plurals and number formats made
+  // on the server. Empty is "en".
+  string locale = 2;
+  // The panel is open but not on screen (a tab in the background, a minimised
+  // window). It still gets its states; what it re-evaluates on a timer (tick)
+  // pauses while every window showing it is hidden, and starts with an
+  // evaluation when one shows it again.
+  bool hidden = 3;
+}
+
+// Replaces the whole PanelHost of an open panel. The next PanelState sent is
+// for the new inputs, LOADING when they are not evaluated yet; one already on
+// its way may be for the old ones. INVALID_ARGUMENT ends the panel, as
+// OpenPanel would refuse it. For an id the server does not hold (it may just
+// have ended the panel) it is ignored, like ClosePanel.
+message UpdatePanelHost {
+  uint32 panel_id = 1;
+  PanelHost host = 2;
 }
 
 // The object a panel is about. Panels follow the name, as object watches
-// do: a recreated object is the same panel with a new model.
+// do: a recreated object is the same panel with a new model and another
+// PanelState.target_uid.
 message PanelTarget {
   string gvr = 1;
   // Empty for cluster-scoped kinds.
@@ -773,7 +812,7 @@ message RendererCaps {
   string model = 1;
   // Elements and enum words the renderer lacks although its version has
   // them ("graph", "chart.kind=stackedArea"); the host substitutes their
-  // fallbacks (section 9.2).
+  // fallbacks (section 9.2). At most 256, of at most 128 bytes each.
   repeated string missing = 2;
 }
 
@@ -789,11 +828,12 @@ message ClosePanel {
 // nothing per window but the revision it last sent.
 message PanelState {
   uint32 panel_id = 1;
-  // Increases with every change of the state (model, status or message) of
-  // the server's panel, which windows share. A window may see gaps. It
-  // starts again at 1 when the server's panel is created anew, after the
-  // last window closed it or the server restarted. RunAction names it
-  // (task T15) so the server can tell which model an action was chosen from.
+  // Names this state: a new one for every change of the model, status,
+  // message or target_uid, never used for another state of any panel while
+  // the server runs. It increases while a panel is open with one PanelHost,
+  // with gaps; after UpdatePanelHost the window may join an evaluation whose
+  // state is older, so compare it for equality only. RunAction names it (task
+  // T15) so the server can tell which model an action was chosen from.
   uint64 revision = 2;
   PanelStatus status = 3;
   // Human-readable, for ERROR and STALE: what failed or what is outdated.
@@ -806,6 +846,12 @@ message PanelState {
   // 6 is kept for input_rev, the UpdatePanelInput revision the model was
   // computed from (task T27).
   reserved 6;
+  // The UID of the target object this state is about, empty while it does
+  // not exist or is not known, and for panels about no object. Panels follow
+  // a name; an object deleted and created again has another UID, which
+  // RunAction names, so an action chosen for one object never runs on its
+  // successor.
+  string target_uid = 7;
 }
 
 enum PanelStatus {
