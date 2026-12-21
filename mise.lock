@@ -121,10 +121,6 @@ url = "https://dl.google.com/go/go1.26.11.windows-amd64.zip"
 version = "2.0.2"
 backend = "go:connectrpc.com/connect/v2/cmd/protoc-gen-connect-go"
 
-[[tools."go:github.com/atombender/go-jsonschema"]]
-version = "0.22.0"
-backend = "go:github.com/atombender/go-jsonschema"
-
 [[tools."go:github.com/go-task/task/v3/cmd/task"]]
 version = "3.51.1"
 backend = "go:github.com/go-task/task/v3/cmd/task"

@@ -1252,9 +1252,9 @@ state keys, route rewriting, labels), `frontend/src/lib/stores/cluster.svelte.ts
   held, then releases it and asserts as before. Test:
   `internal/realtime/synthetic/holdfull_test.go`. The other metadata-first
   checks still run on `PLAN_SPEC` timing.
-- The `e2e:browser` and `e2e:migration` tasks create their work directory
-  under `$TMPDIR` (default `/tmp`). Chromium's singleton socket must fit in
-  108 bytes, so `$TMPDIR` must be a short path.
+- The `e2e:browser` task creates its work directory in `/tmp` whatever
+  `$TMPDIR` says: Chromium's singleton socket must fit in 108 bytes.
+  `e2e:migration` starts no browser and uses `$TMPDIR` (default `/tmp`).
 - **Client-side storage.** The frontend keeps nothing per context in
   `localStorage`, `sessionStorage` or IndexedDB (searched: none is used);
   all per-context state is in `config.json` and `session.json`, which task 3
