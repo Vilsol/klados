@@ -94,7 +94,8 @@ func TestSupervisor(t *testing.T) {
 				saved := h.m.ListSavedForwards("ctx1")
 				testza.AssertLen(t, saved, 1)
 				testza.AssertTrue(t, saved[0].Enabled)
-				testza.AssertEqual(t, StatusTargetGone, h.lastSnapshot()[0].Status)
+				// The state changes before it is published.
+				testza.AssertTrue(t, eventually(hang, func() bool { return h.lastSnapshot()[0].Status == StatusTargetGone }))
 				h.evMu.Lock()
 				perForward, _ := h.events["portforward:ctx1:f"].(ForwardSpec)
 				h.evMu.Unlock()
@@ -259,19 +260,16 @@ func TestRecoveryKicksBackoff(t *testing.T) {
 func TestLateReadyFromDeadTunnelIsIgnored(t *testing.T) {
 	h := newHarness(t, makePod("p", "Running", true, time.Now()))
 	h.m.backoffMin = time.Hour
-	fired := make(chan struct{})
+	late := make(chan func(uint16), 1)
 	h.m.tunnel = func(_ context.Context, _ *cluster.Connection, _, _ string, _, _ int, onReady func(uint16)) error {
-		go func() {
-			time.Sleep(20 * time.Millisecond)
-			onReady(1234)
-			close(fired)
-		}()
+		late <- onReady
 		return errors.New("dial failed")
 	}
 	h.save(config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "p"})
 
 	h.m.ConnectContext("ctx1")
-	<-fired
+	h.waitStatus("f", StatusReconnecting)
+	(<-late)(1234)
 	testza.AssertEqual(t, StatusReconnecting, h.state("f").Status)
 	testza.AssertEqual(t, "dial failed", h.state("f").Error)
 }

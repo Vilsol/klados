@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -419,32 +420,34 @@ func TestBackfillTwoChangesInARow(t *testing.T) {
 // during a pass ends up consistent on the newest set.
 func TestBackfillReleaseAndRestart(t *testing.T) {
 	t.Run("release", func(t *testing.T) {
-		e := newBF(t, store.Config{BackfillChunk: 8, Grace: time.Millisecond})
-		st, release, err := e.f.Stores.Acquire(context.Background(), e.key)
-		testza.AssertNoError(t, err)
-		e.st = st.(*store.Store)
-		e.load(100)
-		before := e.gp.calls.Load()
-		open := e.gp.hold("A")
-		e.setUser("A=spec.n")
-		realtimetest.Eventually(t, "a chunk waits", func() bool { return e.gp.mark() > 0 })
-		release()
-		open()
-		realtimetest.Eventually(t, "store stopped", func() bool { return e.f.Stores.Lookup(e.key) == nil })
-		calls := e.gp.calls.Load()
-		for {
-			time.Sleep(50 * time.Millisecond)
-			if c := e.gp.calls.Load(); c == calls {
-				break
-			} else {
-				calls = c
+		synctest.Test(t, func(t *testing.T) {
+			e := newBF(t, store.Config{BackfillChunk: 8, Grace: time.Millisecond})
+			st, release, err := e.f.Stores.Acquire(context.Background(), e.key)
+			testza.AssertNoError(t, err)
+			e.st = st.(*store.Store)
+			e.load(100)
+			before := e.gp.calls.Load()
+			open := e.gp.hold("A")
+			e.setUser("A=spec.n")
+			realtimetest.Eventually(t, "a chunk waits", func() bool { return e.gp.mark() > 0 })
+			release()
+			open()
+			realtimetest.Eventually(t, "store stopped", func() bool { return e.f.Stores.Lookup(e.key) == nil })
+			calls := e.gp.calls.Load()
+			for {
+				time.Sleep(50 * time.Millisecond)
+				if c := e.gp.calls.Load(); c == calls {
+					break
+				} else {
+					calls = c
+				}
 			}
-		}
-		// The pass ends with the Store: no call once it stopped, and never
-		// more than the one pass would have made.
-		testza.AssertTrue(t, calls-before <= 100, "%d calls", calls-before)
-		time.Sleep(100 * time.Millisecond)
-		testza.AssertEqual(t, calls, e.gp.calls.Load(), "a stopped Store's pass goes on")
+			// The pass ends with the Store: no call once it stopped, and never
+			// more than the one pass would have made.
+			testza.AssertTrue(t, calls-before <= 100, "%d calls", calls-before)
+			time.Sleep(100 * time.Millisecond)
+			testza.AssertEqual(t, calls, e.gp.calls.Load(), "a stopped Store's pass goes on")
+		})
 	})
 	t.Run("restart", func(t *testing.T) {
 		e := newBF(t, store.Config{BackfillChunk: 8})
@@ -482,35 +485,37 @@ func TestBackfillReleaseAndRestart(t *testing.T) {
 // plugin reloaded), the Projector hands back the earlier set and nothing is
 // computed or remapped at all.
 func TestBackfillDefersShrinkAndReusesTheEarlierSet(t *testing.T) {
-	e := newBF(t, store.Config{ShrinkDelay: 300 * time.Millisecond})
-	e.acquire()
-	e.load(50)
-	e.setTemplates("p#1", "spec.n + 100")
-	realtimetest.Eventually(t, "backfilled", e.settled)
-	with := e.proj.Columns(e.key.GVR)
-	id := realtime.CELCellID("spec.n + 100")
-	before := e.st.BackfillStats()
+	synctest.Test(t, func(t *testing.T) {
+		e := newBF(t, store.Config{ShrinkDelay: 300 * time.Millisecond})
+		e.acquire()
+		e.load(50)
+		e.setTemplates("p#1", "spec.n + 100")
+		realtimetest.Eventually(t, "backfilled", e.settled)
+		with := e.proj.Columns(e.key.GVR)
+		id := realtime.CELCellID("spec.n + 100")
+		before := e.st.BackfillStats()
 
-	e.setTemplates("p#2")
-	without := e.proj.Columns(e.key.GVR)
-	testza.AssertFalse(t, without.Has(id))
-	_, ok := e.st.Get("-u1").Cell(id)
-	testza.AssertFalse(t, ok, "a dropped cell is hidden at once")
-	e.setTemplates("p#2", "spec.n + 100")
-	testza.AssertEqual(t, with, e.proj.Columns(e.key.GVR), "the earlier set comes back")
-	time.Sleep(500 * time.Millisecond)
-	after := e.st.BackfillStats()
-	testza.AssertEqual(t, before.Computed, after.Computed)
-	testza.AssertEqual(t, before.Remapped, after.Remapped)
-	c, _ := e.st.Get("-u1").Cell(id)
-	testza.AssertEqual(t, int64(101), c.Int())
+		e.setTemplates("p#2")
+		without := e.proj.Columns(e.key.GVR)
+		testza.AssertFalse(t, without.Has(id))
+		_, ok := e.st.Get("-u1").Cell(id)
+		testza.AssertFalse(t, ok, "a dropped cell is hidden at once")
+		e.setTemplates("p#2", "spec.n + 100")
+		testza.AssertEqual(t, with, e.proj.Columns(e.key.GVR), "the earlier set comes back")
+		time.Sleep(500 * time.Millisecond)
+		after := e.st.BackfillStats()
+		testza.AssertEqual(t, before.Computed, after.Computed)
+		testza.AssertEqual(t, before.Remapped, after.Remapped)
+		c, _ := e.st.Get("-u1").Cell(id)
+		testza.AssertEqual(t, int64(101), c.Int())
 
-	// A shrink that stays is remapped after the delay.
-	e.setTemplates("p#3")
-	time.Sleep(100 * time.Millisecond)
-	testza.AssertEqual(t, with, e.st.Get("-u1").Columns, "remapped before the delay")
-	realtimetest.Eventually(t, "remapped after it", e.settled)
-	testza.AssertEqual(t, before.Computed, e.st.BackfillStats().Computed)
+		// A shrink that stays is remapped after the delay.
+		e.setTemplates("p#3")
+		time.Sleep(100 * time.Millisecond)
+		testza.AssertEqual(t, with, e.st.Get("-u1").Columns, "remapped before the delay")
+		realtimetest.Eventually(t, "remapped after it", e.settled)
+		testza.AssertEqual(t, before.Computed, e.st.BackfillStats().Computed)
+	})
 }
 
 // A rows-only Store has no objects to compute new cells from: it relists.

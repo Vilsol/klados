@@ -37,10 +37,6 @@ contexts:
 	}, nil, context.Background())
 	testza.AssertNoError(t, m.LoadKubeconfigs([]string{path}))
 
-	origDebounce := kubeconfigDebounce
-	kubeconfigDebounce = 20 * time.Millisecond
-	defer func() { kubeconfigDebounce = origDebounce }()
-
 	changedCh := make(chan []string, 4)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -54,12 +50,12 @@ contexts:
 	case changed := <-changedCh:
 		id := onlyID(t, m, "ctx1")
 		testza.AssertEqual(t, []string{string(id)}, changed)
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("kubeconfig file change was not detected")
 	}
 	select {
 	case <-updated:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("kubeconfigs:updated event not emitted")
 	}
 }

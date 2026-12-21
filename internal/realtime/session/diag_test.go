@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -71,39 +72,41 @@ func dialLogged(t *testing.T, backend realtime.Backend, cfg session.Config, logs
 }
 
 func TestDebugLogFollowsAView(t *testing.T) {
-	logs := &lockedBuffer{}
-	views := realtimetest.NewViews()
-	view := views.View("pods")
-	view.Set(recs(20, 1)...)
-	c, closeSession := dialLogged(t, realtime.Backend{Views: views}, testConfig(), logs)
-	welcome := c.hello(1)
-	testza.AssertTrue(t, slices.Contains(welcome.GetFeatures(), session.FeatureDebugLog))
+	synctest.Test(t, func(t *testing.T) {
+		logs := &lockedBuffer{}
+		views := realtimetest.NewViews()
+		view := views.View("pods")
+		view.Set(recs(20, 1)...)
+		c, closeSession := dialLogged(t, realtime.Backend{Views: views}, testConfig(), logs)
+		welcome := c.hello(1)
+		testza.AssertTrue(t, slices.Contains(welcome.GetFeatures(), session.FeatureDebugLog))
 
-	c.send(openView(3, "pods", 0, 10))
-	testza.AssertEqual(t, 10, len(c.next().GetWindowState().GetRows()))
-	testza.AssertNotNil(t, c.next().GetViewStatus())
-	// Out of credit: changes wait for the ack.
-	view.Set(recs(20, 2)...)
-	time.Sleep(30 * time.Millisecond)
-	c.ack()
-	for c.next().GetWindowState() == nil {
-	}
-	c.ack()
-	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_CloseView{CloseView: &kladosv1.CloseView{ViewId: 3}}})
-	c.quiet(30 * time.Millisecond)
-	closeSession()
-	_ = c.ended()
-	realtimetest.Eventually(t, "close line", func() bool { return len(logs.lines("rt.session.close")) == 1 })
+		c.send(openView(3, "pods", 0, 10))
+		testza.AssertEqual(t, 10, len(c.next().GetWindowState().GetRows()))
+		testza.AssertNotNil(t, c.next().GetViewStatus())
+		// Out of credit: changes wait for the ack.
+		view.Set(recs(20, 2)...)
+		time.Sleep(30 * time.Millisecond)
+		c.ack()
+		for c.next().GetWindowState() == nil {
+		}
+		c.ack()
+		c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_CloseView{CloseView: &kladosv1.CloseView{ViewId: 3}}})
+		c.quiet(30 * time.Millisecond)
+		closeSession()
+		_ = c.ended()
+		realtimetest.Eventually(t, "close line", func() bool { return len(logs.lines("rt.session.close")) == 1 })
 
-	open := logs.lines("rt.session.view.open")
-	testza.AssertLen(t, open, 1)
-	testza.AssertContains(t, open[0], "view=3")
-	testza.AssertContains(t, open[0], "gvr=pods")
-	testza.AssertContains(t, logs.lines("rt.session.view.first_rows")[0], "total=20 rows=10")
-	testza.AssertLen(t, logs.lines("rt.session.view.live"), 1)
-	testza.AssertContains(t, logs.lines("rt.session.view.status")[0], "state=LIVE")
-	closed := logs.lines("rt.session.view.close")
-	testza.AssertLen(t, closed, 1)
-	testza.AssertContains(t, closed[0], "windows=2")
-	testza.AssertContains(t, logs.lines("rt.session.close")[0], "stalls=1")
+		open := logs.lines("rt.session.view.open")
+		testza.AssertLen(t, open, 1)
+		testza.AssertContains(t, open[0], "view=3")
+		testza.AssertContains(t, open[0], "gvr=pods")
+		testza.AssertContains(t, logs.lines("rt.session.view.first_rows")[0], "total=20 rows=10")
+		testza.AssertLen(t, logs.lines("rt.session.view.live"), 1)
+		testza.AssertContains(t, logs.lines("rt.session.view.status")[0], "state=LIVE")
+		closed := logs.lines("rt.session.view.close")
+		testza.AssertLen(t, closed, 1)
+		testza.AssertContains(t, closed[0], "windows=2")
+		testza.AssertContains(t, logs.lines("rt.session.close")[0], "stalls=1")
+	})
 }

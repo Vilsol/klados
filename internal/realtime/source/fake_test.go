@@ -86,10 +86,19 @@ func (c *fakeCluster) removeSilently(uid string) {
 	delete(c.objs, uid)
 }
 
+// emit sends to the open watches. It waits for one: a Store is LIVE, and a
+// watch call counted, a moment before the watch is open, and an event sent
+// in between would be lost.
 func (c *fakeCluster) emit(t watch.EventType, o runtime.Object) {
-	c.mu.Lock()
-	ws := slices.Clone(c.watchers)
-	c.mu.Unlock()
+	var ws []*watch.RaceFreeFakeWatcher
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		c.mu.Lock()
+		ws = slices.Clone(c.watchers)
+		c.mu.Unlock()
+		if slices.ContainsFunc(ws, func(w *watch.RaceFreeFakeWatcher) bool { return !w.IsStopped() }) {
+			break
+		}
+	}
 	for _, w := range ws {
 		if !w.IsStopped() {
 			w.Action(t, o.DeepCopyObject())
