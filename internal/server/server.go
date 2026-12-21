@@ -211,7 +211,7 @@ func (s *Server) registerConnect(mux *http.ServeMux) {
 func (s *Server) connectServer() *connect.Server {
 	var interceptors []connect.ServerInterceptor
 	if s.deps.App != nil {
-		interceptors = append(interceptors, contextInterceptor(s.deps.App))
+		interceptors = append(interceptors, contextInterceptor(s.deps.App), availabilityInterceptor(s.deps.App))
 	}
 	server := connect.NewServer(interceptors...)
 	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
