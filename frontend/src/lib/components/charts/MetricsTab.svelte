@@ -1,5 +1,6 @@
 <script lang="ts">
   import {untrack} from "svelte";
+  import {Events} from "@wailsio/runtime";
   import {
     GetCapabilities,
     GetResourceMetrics,
@@ -33,7 +34,18 @@
   // Plugin metric results keyed by plugin name
   let pluginMetrics: Record<string, import("./types").MetricResult[]> = $state({});
 
-  // Fetch capabilities once on mount
+  // Prometheus answers with history, metrics-server with the present values
+  // only, also where Prometheus has nothing for this object.
+  const live = $derived((response?.source ?? (capability?.hasPrometheus ? "prometheus" : "metrics-server")) === "metrics-server");
+
+  // A saved Prometheus URL, or a detection that ends after the tab opened,
+  // changes the sources.
+  $effect(() =>
+    Events.On(`metrics:${ctxName}:capabilities`, (event: {data: MetricsCapability}) => {
+      capability = event.data;
+    }),
+  );
+
   $effect(() => {
     capabilityLoading = true;
     capabilityError = null;
@@ -83,7 +95,7 @@
 
         const metricsRes = res as unknown as MetricsResponse;
 
-        if (capability?.hasPrometheus) {
+        if (metricsRes.source ? metricsRes.source === "prometheus" : capability?.hasPrometheus) {
           response = metricsRes;
         } else {
           // Accumulate rolling data for metrics-server live mode
@@ -149,7 +161,7 @@
       return [];
     }
 
-    if (!capability?.hasPrometheus && rollingData.size > 0) {
+    if (live && rollingData.size > 0) {
       // Build series from rolling data for this metric
       const containerMap = new Map<string, TimeSeriesPoint[]>();
       for (const [key, pts] of rollingData) {
@@ -224,7 +236,7 @@
           min: {forceZero ? '0' : 'auto'}
         </button>
       </div>
-      <span class="text-xs text-muted"> {capability.hasPrometheus ? 'prometheus' : 'metrics-server (live only)'} </span>
+      <span class="text-xs text-muted"> {live ? 'metrics-server (live only)' : 'prometheus'} </span>
     </div>
 
     {#if fetchError}
@@ -269,7 +281,7 @@
                 title="CPU"
                 unit="cores"
                 series={getContainerSeries(container, cpuName)}
-                thresholds={response?.thresholds?.filter((t) => t.label.toLowerCase().includes('cpu') && t.label.includes(`:${container}`)) ?? []}
+                thresholds={response?.thresholds?.filter((t) => t.label.toLowerCase().includes('cpu') && t.label.endsWith(`:${container}`)) ?? []}
                 annotations={response?.annotations ?? []}
                 height={120}
                 {forceZero}
@@ -280,7 +292,7 @@
                 title="Memory"
                 unit="bytes"
                 series={getContainerSeries(container, memName)}
-                thresholds={response?.thresholds?.filter((t) => (t.label.toLowerCase().includes('memory') || t.label.toLowerCase().includes('mem')) && t.label.includes(`:${container}`)) ?? []}
+                thresholds={response?.thresholds?.filter((t) => (t.label.toLowerCase().includes('memory') || t.label.toLowerCase().includes('mem')) && t.label.endsWith(`:${container}`)) ?? []}
                 annotations={response?.annotations ?? []}
                 height={120}
                 {forceZero}

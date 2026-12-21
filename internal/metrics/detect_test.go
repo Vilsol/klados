@@ -1,13 +1,18 @@
 package metrics_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/klados/internal/metrics"
+	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,6 +21,7 @@ import (
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	fakekube "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 )
 
 func TestDetectPrometheus_ManualURLTakesPrecedence(t *testing.T) {
@@ -31,33 +37,77 @@ func TestDetectPrometheus_ManualURLTakesPrecedence(t *testing.T) {
 	testza.AssertEqual(t, srv.URL, url)
 }
 
-func TestDetectPrometheus_WellKnownService(t *testing.T) {
-	// Create a fake Prometheus server
+// apiServer answers the service proxy of an API server: only the given
+// service and port lead to a Prometheus. It records the paths asked for.
+func apiServer(t *testing.T, proxied string) (*rest.Config, *[]string) {
+	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		paths = append(paths, r.URL.Path)
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/"+proxied+"/proxy/") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"3"]}]}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return &rest.Config{Host: srv.URL}, &paths
+}
+
+func service(ns, name string, ports ...corev1.ServicePort) *corev1.Service {
+	return &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: corev1.ServiceSpec{Ports: ports}}
+}
+
+func TestDetectPrometheus_WellKnownServicePort(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		ports []corev1.ServicePort
+		want  string
+	}{
+		{"community chart", []corev1.ServicePort{{Name: "http", Port: 80}}, "80"},
+		{"kube-prometheus-stack", []corev1.ServicePort{{Name: "reloader-web", Port: 8080}, {Name: "http-web", Port: 9090}}, "9090"},
+		{"custom port", []corev1.ServicePort{{Name: "grpc", Port: 10901}, {Name: "web", Port: 9091}}, "9091"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clientset := fakekube.NewClientset(service("monitoring", "prometheus-server", tt.ports...))
+			cfg, _ := apiServer(t, "monitoring/services/http:prometheus-server:"+tt.want)
+			c := metrics.Detect(context.Background(), clientset, clientset.Discovery(), nil, cfg, "")
+			testza.AssertTrue(t, c.HasPrometheus)
+			testza.AssertTrue(t, c.HasKSM)
+			testza.AssertTrue(t, strings.HasSuffix(c.PrometheusURL, "http:prometheus-server:"+tt.want+"/proxy"), c.PrometheusURL)
+		})
+	}
+}
+
+func TestDetectPrometheus_ManualURLOnTheAPIServerHasCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer t" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
 	}))
 	defer srv.Close()
+	clientset := fakekube.NewClientset()
+	_, found := metrics.DetectPrometheus(context.Background(), clientset, clientset.Discovery(), nil, &rest.Config{Host: srv.URL, BearerToken: "t"}, srv.URL+"/proxy")
+	testza.AssertTrue(t, found)
+}
 
-	// Create a fake service in the monitoring namespace matching well-known name
-	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "prometheus-server",
-			Namespace: "monitoring",
-		},
-		Spec: corev1.ServiceSpec{
-			Ports: []corev1.ServicePort{{Port: 9090}},
-		},
-	}
-
-	clientset := fakekube.NewSimpleClientset(svc)
-
-	// DetectPrometheus will find the service but the in-cluster URL won't resolve.
-	// Since we can't make in-cluster URLs work in a unit test, we verify detection
-	// returns false when the candidate URL is unreachable.
-	url, found := metrics.DetectPrometheus(context.Background(), clientset, clientset.Discovery(), nil, nil, "")
-	// The well-known service URL points to an in-cluster address which isn't reachable in tests
+func TestDetectPrometheus_StopsWithItsContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("asked after the connection ended") }))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	clientset := fakekube.NewClientset()
+	_, found := metrics.DetectPrometheus(ctx, clientset, clientset.Discovery(), nil, nil, srv.URL)
 	testza.AssertFalse(t, found)
-	testza.AssertEqual(t, "", url)
+}
+
+func TestDetectPrometheus_DoesNotLogCredentials(t *testing.T) {
+	var logs bytes.Buffer
+	ctx := slox.Into(context.Background(), slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	clientset := fakekube.NewClientset()
+	metrics.DetectPrometheus(ctx, clientset, clientset.Discovery(), nil, nil, "http://token:secret@127.0.0.1:1/p")
+	testza.AssertContains(t, logs.String(), "127.0.0.1:1/p")
+	testza.AssertNotContains(t, logs.String(), "secret")
+	testza.AssertNotContains(t, logs.String(), "token")
 }
 
 func TestDetectPrometheus_OperatorCRD(t *testing.T) {
@@ -88,10 +138,13 @@ func TestDetectPrometheus_OperatorCRD(t *testing.T) {
 		promCR,
 	)
 
-	// The CRD-derived URL won't be reachable in unit tests
-	url, found := metrics.DetectPrometheus(context.Background(), clientset, fd, dynClient, nil, "")
-	testza.AssertFalse(t, found)
-	testza.AssertEqual(t, "", url)
+	_, err := clientset.CoreV1().Services("monitoring").Create(context.Background(), service("monitoring", "prometheus-k8s", corev1.ServicePort{Name: "web", Port: 9095}), metav1.CreateOptions{})
+	testza.AssertNoError(t, err)
+	cfg, paths := apiServer(t, "monitoring/services/http:prometheus-k8s:9095")
+	url, found := metrics.DetectPrometheus(context.Background(), clientset, fd, dynClient, cfg, "")
+	testza.AssertTrue(t, found)
+	testza.AssertEqual(t, cfg.Host+"/api/v1/namespaces/monitoring/services/http:prometheus-k8s:9095/proxy", url)
+	testza.AssertLen(t, *paths, 1)
 }
 
 func TestDetectPrometheus_NoPrometheus(t *testing.T) {
