@@ -122,7 +122,9 @@ func (a answer) ok() bool { return a.err == nil }
 // open and no byte received by any call. If only the second is answered, the
 // old TCP connections are dead and not the cluster: calls move to the new
 // one, and nothing is refused. One answer, however late, or anything a call
-// receives, makes the cluster reachable again at once.
+// receives, makes the cluster reachable again at once. A cluster that only
+// traffic speaks for stays reachable while there is some every `silence`, and
+// has recovered when it answers a question (linkState.heard).
 type monitor struct {
 	conn *Connection
 	link *link
@@ -344,6 +346,9 @@ func (mo *monitor) askTwice(conn context.Context, fine, fresh bool) (_ answer, a
 		answer
 	}
 	start := mo.link.now()
+	if mo.link.openedByTraffic() {
+		start -= int64(mo.t.silence)
+	}
 	// Room for every question the round has time for.
 	replies := make(chan reply, 3+int(limit/mo.t.attempt))
 	var asked, open []*question
@@ -635,7 +640,9 @@ func (mo *monitor) credentialsChecked(a answer) {
 // publish makes a, with what is known of the credentials, the connection's
 // state.
 func (mo *monitor) publish(a answer) {
-	mo.report(mo.state(a))
+	st := mo.state(a)
+	st.heard = a.heard
+	mo.report(st)
 }
 
 func (mo *monitor) state(a answer) linkState {

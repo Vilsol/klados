@@ -813,7 +813,7 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 	// Under mu, so that a Disconnect that takes conn out after this closes
 	// the link after this.
 	prev, changed, recovered := conn.link.set(st)
-	if !changed {
+	if !changed && !recovered {
 		m.mu.Unlock()
 		m.statusMu.Unlock()
 		return
@@ -831,9 +831,11 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 	m.statusMu.Unlock()
 
 	args := []any{"context", conn.Name, "id", conn.ID, "status", st.status}
-	if p := st.problem; p != nil {
+	switch p := st.problem; {
+	case !changed:
+	case p != nil:
 		slox.Warn(m.ctx, "cluster status changed", append(args, "problem", p.Kind, "cause", p.Message)...)
-	} else {
+	default:
 		slox.Info(m.ctx, "cluster status changed", args...)
 	}
 	if recovered {

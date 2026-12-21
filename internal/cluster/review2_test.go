@@ -18,34 +18,6 @@ import (
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 )
 
-// The API server's listener is gone, and connections made before it went
-// still work (a graceful shutdown, a load balancer taking no new sessions):
-// a shell on one of them shows output every few seconds. Each recovery
-// relists every kind and redials every forward.
-func TestReview2_TrafficOnAnOldConnectionDoesNotFlap(t *testing.T) {
-	for _, every := range []time.Duration{time.Second, 4 * time.Second, 8 * time.Second} {
-		synctest.Test(t, func(t *testing.T) {
-			cluster := &fakeCluster{serve: after(10 * time.Millisecond)}
-			conn, log, stop := monitored(t, cluster)
-			defer stop()
-			time.Sleep(time.Second)
-			cluster.set(nil)
-			for range int(10 * time.Minute / every) {
-				time.Sleep(every)
-				conn.Heard()
-			}
-			n := 0
-			for _, s := range log.statuses("c")[1:] {
-				if s == "connected" {
-					n++
-				}
-			}
-			t.Logf("output every %s: %d recoveries in 10 minutes, %d questions", every, n, len(cluster.times()))
-			testza.AssertTrue(t, n <= 5, "output every %s: %d recoveries", every, n)
-		})
-	}
-}
-
 // balancer accepts every TCP connection and ends it at once while its
 // backend is down.
 func balancer(t *testing.T, backend string, down *atomic.Bool) string {

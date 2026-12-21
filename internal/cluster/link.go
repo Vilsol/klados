@@ -81,6 +81,9 @@ type linkState struct {
 	phase   phase
 	status  ConnectionStatus
 	problem *Problem
+	// heard: only traffic says so, on connections that may be older than the
+	// outage. Calls pass, and a recovery waits for an answered question.
+	heard bool
 }
 
 // link is the gate every call of a connection passes, and what the monitor
@@ -114,8 +117,8 @@ type link struct {
 	state linkState
 	// moved is closed and replaced at every phase change.
 	moved chan struct{}
-	// refused: calls were refused since they last passed, so that a recovery
-	// is one whatever came between.
+	// refused: calls were refused since a question was last answered, so that
+	// a recovery is one whatever came between.
 	refused bool
 	// waiting are the calls that want a verdict asked for after they failed.
 	waiting []chan struct{}
@@ -162,27 +165,38 @@ func (l *link) snapshot() (linkState, <-chan struct{}) {
 	return l.state, l.moved
 }
 
-// set applies a new state; changed is false when nothing changed or the link
-// is closed, recovered true when calls pass again that were refused.
+// set applies a new state; changed is false when nothing changed for calls or
+// the user or the link is closed, recovered true when calls were refused and
+// the cluster answers again.
 func (l *link) set(st linkState) (prev linkState, changed, recovered bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	prev = l.state
-	if prev.phase == phaseClosed || prev.phase == st.phase && prev.status == st.status && prev.problem.equal(st.problem) {
+	if prev.phase == phaseClosed {
 		return prev, false, false
 	}
 	l.state = st
+	if st.phase == phaseReady && !st.heard {
+		recovered, l.refused = l.refused, false
+	}
+	if prev.phase == st.phase && prev.status == st.status && prev.problem.equal(st.problem) {
+		return prev, false, recovered
+	}
 	if prev.phase != st.phase {
 		close(l.moved)
 		l.moved = make(chan struct{})
 	}
-	switch st.phase {
-	case phaseRefusing:
+	if st.phase == phaseRefusing {
 		l.refused = true
-	case phaseReady:
-		recovered, l.refused = l.refused, false
 	}
 	return prev, true, recovered
+}
+
+// openedByTraffic: calls pass again, and no question was answered yet.
+func (l *link) openedByTraffic() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.state.phase == phaseReady && l.refused
 }
 
 // close refuses every later call, and ends the ones in flight with their

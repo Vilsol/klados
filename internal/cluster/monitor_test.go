@@ -109,7 +109,10 @@ func monitored(t *testing.T, cluster *fakeCluster, change ...func(*monitorTiming
 	testza.AssertNoError(t, err)
 	conn.monitor.reportVersion = func(string) {}
 	conn.monitor.report = func(st linkState) {
-		prev, changed, _ := conn.link.set(st)
+		prev, changed, recovered := conn.link.set(st)
+		if recovered {
+			log.emit("recovered", time.Now())
+		}
 		if changed && !prev.problem.equal(st.problem) {
 			log.emit("status:c:problem", st.problem)
 		}
@@ -384,6 +387,47 @@ func TestMonitor_HearingFromTheClusterEndsTheRefusal(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// The API server's listener is gone, and connections made before it went
+// still work (a graceful shutdown, a load balancer that takes no new
+// sessions): a shell on one shows output now and then. Calls pass, and the
+// recovery, which relists every kind and redials every forward, waits for an
+// answered question.
+func TestMonitor_TrafficOnAnOldConnectionIsNoRecovery(t *testing.T) {
+	for _, every := range []time.Duration{time.Second, 4 * time.Second, 8 * time.Second} {
+		t.Run(every.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cluster := &fakeCluster{serve: after(10 * time.Millisecond)}
+				conn, log, stop := monitored(t, cluster)
+				defer stop()
+				time.Sleep(time.Second)
+				cluster.set(nil)
+				time.Sleep(30 * time.Second)
+				testza.AssertEqual(t, []string{"connected", "error"}, log.statuses("c"))
+				for range int(10 * time.Minute / every) {
+					conn.Heard()
+					synctest.Wait()
+					testza.AssertTrue(t, conn.link.ready())
+					time.Sleep(every)
+				}
+				testza.AssertEqual(t, []string{"connected", "error", "connected"}, log.statuses("c"))
+				testza.AssertLen(t, log.on("recovered"), 0)
+
+				cluster.set(after(10 * time.Millisecond))
+				time.Sleep(5 * time.Second)
+				testza.AssertEqual(t, []string{"connected", "error", "connected"}, log.statuses("c"))
+				testza.AssertLen(t, log.on("recovered"), 1)
+
+				// Without traffic nobody speaks for it.
+				cluster.set(nil)
+				time.Sleep(30 * time.Second)
+				conn.Heard()
+				time.Sleep(20 * time.Second)
+				testza.AssertEqual(t, []string{"connected", "error", "connected", "error", "connected", "error"}, log.statuses("c"))
+			})
+		})
 	}
 }
 
