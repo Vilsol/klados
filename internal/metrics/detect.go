@@ -3,10 +3,14 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Vilsol/slox"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
@@ -43,6 +47,33 @@ func APIProxyAccessor(restConfig *rest.Config) serviceAccessor {
 	}
 }
 
+// Detect finds the metric sources of the cluster behind restConfig. manualURL
+// is the Prometheus URL configured for it, if any.
+func Detect(
+	ctx context.Context,
+	clientset kubernetes.Interface,
+	disc discovery.DiscoveryInterface,
+	dyn dynamic.Interface,
+	restConfig *rest.Config,
+	manualURL string,
+) MetricsCapability {
+	c := MetricsCapability{HasMetricsServer: NewMetricsServerProvider(nil, disc).Available()}
+	c.PrometheusURL, c.HasPrometheus = DetectPrometheus(ctx, clientset, disc, dyn, restConfig, manualURL)
+	if !c.HasPrometheus {
+		return c
+	}
+	provider, err := NewPrometheusProvider(c.PrometheusURL, restConfig)
+	if err != nil {
+		return c
+	}
+	defer provider.Close()
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	series, err := provider.queryInstantRaw(probeCtx, "count(kube_pod_container_resource_requests)")
+	c.HasKSM = err == nil && len(series) > 0
+	return c
+}
+
 // DetectPrometheus attempts to find a reachable Prometheus endpoint.
 // Priority: manual URL > well-known services > Prometheus Operator CRDs.
 // Returns the URL and whether detection succeeded.
@@ -57,15 +88,12 @@ func DetectPrometheus(
 	slox.Debug(ctx, "starting Prometheus detection")
 
 	if manualURL != "" {
-		slox.Debug(ctx, "trying manually configured Prometheus endpoint", "url", manualURL)
-		provider, err := NewPrometheusProvider(manualURL, nil)
-		if err == nil {
-			if probeErr := provider.probe(); probeErr == nil {
-				slox.Info(ctx, "using manually configured Prometheus endpoint", "url", manualURL)
-				return manualURL, true
-			} else {
-				slox.Warn(ctx, "manual Prometheus endpoint not reachable", "url", manualURL, "reason", probeErr)
-			}
+		slox.Debug(ctx, "trying manually configured Prometheus endpoint", "url", RedactURL(manualURL))
+		if err := probeURL(ctx, manualURL, restConfig); err != nil {
+			slox.Warn(ctx, "manual Prometheus endpoint not usable", "url", RedactURL(manualURL), "reason", err)
+		} else {
+			slox.Info(ctx, "using manually configured Prometheus endpoint", "url", RedactURL(manualURL))
+			return manualURL, true
 		}
 	} else {
 		slox.Debug(ctx, "no manual Prometheus URL configured")
@@ -83,7 +111,7 @@ func DetectPrometheus(
 		slox.Debug(ctx, "no well-known Prometheus service found")
 
 		slox.Debug(ctx, "trying Prometheus Operator CRD discovery")
-		if url, ok := detectPrometheusOperator(ctx, disc, dyn, accessor); ok {
+		if url, ok := detectPrometheusOperator(ctx, clientset, disc, dyn, accessor); ok {
 			return url, true
 		}
 		slox.Debug(ctx, "no Prometheus Operator CR found")
@@ -91,6 +119,46 @@ func DetectPrometheus(
 
 	slox.Debug(ctx, "Prometheus detection exhausted — no endpoint found")
 	return "", false
+}
+
+func probeURL(ctx context.Context, rawURL string, restConfig *rest.Config) error {
+	provider, err := NewPrometheusProvider(rawURL, restConfig)
+	if err != nil {
+		return err
+	}
+	defer provider.Close()
+	return provider.probe(ctx)
+}
+
+const defaultPort = 9090
+
+// httpPort is the port a Prometheus service serves its API on: 9090 with the
+// operator, 80 (named http) with the community chart.
+func httpPort(ports []corev1.ServicePort) int {
+	for _, is := range []func(corev1.ServicePort) bool{
+		func(p corev1.ServicePort) bool { return p.Port == defaultPort },
+		func(p corev1.ServicePort) bool { return p.Name == "http" || p.Name == "web" || p.Name == "http-web" },
+		func(p corev1.ServicePort) bool { return p.Port == 80 },
+	} {
+		if i := slices.IndexFunc(ports, is); i >= 0 {
+			return int(ports[i].Port)
+		}
+	}
+	if len(ports) > 0 {
+		return int(ports[0].Port)
+	}
+	return defaultPort
+}
+
+// RedactURL is rawURL without its user name, password and query, any of which
+// may be a credential.
+func RedactURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "(invalid URL)"
+	}
+	u.User, u.RawQuery, u.Fragment = nil, "", ""
+	return u.String()
 }
 
 func detectWellKnownServices(ctx context.Context, clientset kubernetes.Interface, access serviceAccessor) (string, bool) {
@@ -107,13 +175,13 @@ func detectWellKnownServices(ctx context.Context, clientset kubernetes.Interface
 		for _, svc := range svcList.Items {
 			for _, wk := range wellKnownServices {
 				if svc.Name == wk {
-					provider, err := access(ctx, ns, svc.Name, 9090)
+					provider, err := access(ctx, ns, svc.Name, httpPort(svc.Spec.Ports))
 					if err != nil {
 						slox.Debug(ctx, "failed to create Prometheus provider for candidate", "service", svc.Name, "namespace", ns, "error", err)
 						continue
 					}
 					slox.Debug(ctx, "found well-known service name, probing endpoint", "service", svc.Name, "namespace", ns, "url", provider.baseURL)
-					if probeErr := provider.probe(); probeErr != nil {
+					if probeErr := provider.probe(ctx); probeErr != nil {
 						slox.Debug(ctx, "well-known service endpoint not reachable", "url", provider.baseURL, "reason", probeErr)
 						continue
 					}
@@ -126,7 +194,7 @@ func detectWellKnownServices(ctx context.Context, clientset kubernetes.Interface
 	return "", false
 }
 
-func detectPrometheusOperator(ctx context.Context, disc discovery.DiscoveryInterface, dyn dynamic.Interface, access serviceAccessor) (string, bool) {
+func detectPrometheusOperator(ctx context.Context, clientset kubernetes.Interface, disc discovery.DiscoveryInterface, dyn dynamic.Interface, access serviceAccessor) (string, bool) {
 	groups, err := disc.ServerGroups()
 	if err != nil {
 		slox.Debug(ctx, "could not fetch API groups for Operator CRD check", "error", err)
@@ -169,13 +237,19 @@ func detectPrometheusOperator(ctx context.Context, disc discovery.DiscoveryInter
 		candidateNames := []string{"prometheus-" + name, name}
 		slox.Debug(ctx, "probing Prometheus CR service candidates", "cr", name, "namespace", ns, "candidates", candidateNames)
 		for _, svcName := range candidateNames {
-			provider, err := access(ctx, ns, svcName, 9090)
+			port := defaultPort
+			if svc, err := clientset.CoreV1().Services(ns).Get(listCtx, svcName, metav1.GetOptions{}); err == nil {
+				port = httpPort(svc.Spec.Ports)
+			} else if apierrors.IsNotFound(err) {
+				continue
+			}
+			provider, err := access(ctx, ns, svcName, port)
 			if err != nil {
 				slox.Debug(ctx, "failed to create Prometheus provider for CR candidate", "service", svcName, "namespace", ns, "error", err)
 				continue
 			}
 			slox.Debug(ctx, "probing CR candidate", "url", provider.baseURL)
-			if probeErr := provider.probe(); probeErr != nil {
+			if probeErr := provider.probe(ctx); probeErr != nil {
 				slox.Debug(ctx, "Prometheus CR candidate endpoint not reachable", "url", provider.baseURL, "reason", probeErr)
 				continue
 			}

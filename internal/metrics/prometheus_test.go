@@ -3,6 +3,8 @@ package metrics_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -128,10 +130,10 @@ func TestQueryInstant_ParsesVectorResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp, err := provider.QueryInstant(context.Background(), "core.v1.pods", "default", "my-pod")
+	results, err := provider.QueryBuiltinInstant(context.Background(), "core.v1.pods", metrics.PodVars("default", "my-pod"))
 	testza.AssertNoError(t, err)
-	testza.AssertNotNil(t, resp)
-	testza.AssertTrue(t, len(resp.Metrics) > 0)
+	testza.AssertTrue(t, len(results) > 0)
+	testza.AssertEqual(t, 0.25, results[0].Series[0].Points[0].Value)
 }
 
 func TestQueryRange_ErrorOnNon200(t *testing.T) {
@@ -171,4 +173,110 @@ func TestQueryRange_ErrorOnHTTP500(t *testing.T) {
 	_, err := provider.QueryRange(context.Background(), "q", time.Now(), time.Now(), time.Second)
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), "500")
+}
+
+func vector(value string) string {
+	return `{"metric":{"container":"app"},"value":[1700000000,"` + value + `"]}`
+}
+
+// 0/0 is NaN: the CPU throttling of a container that did not run.
+func TestSamplesWithoutAValueAreGaps(t *testing.T) {
+	provider, srv := newTestPrometheus(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/query" {
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s,%s]}}`, vector("NaN"), vector("0.5"))
+			return
+		}
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
+			{"metric":{"container":"app"},"values":[[60,"1"],[120,"NaN"],[180,"+Inf"],[240,"-Inf"],[300,"2"]]},
+			{"metric":{"container":"idle"},"values":[[60,"NaN"],[120,"NaN"]]}]}}`)
+	}))
+	defer srv.Close()
+
+	series, err := provider.QueryRange(context.Background(), "q", time.Unix(60, 0), time.Unix(300, 0), time.Minute)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []metrics.TimeSeries{{
+		Labels: map[string]string{"container": "app"},
+		Points: []metrics.TimeSeriesPoint{{Timestamp: 60, Value: 1}, {Timestamp: 300, Value: 2}},
+	}}, series)
+	_, err = json.Marshal(series)
+	testza.AssertNoError(t, err)
+
+	series, err = provider.RawQueryInstant(context.Background(), "q")
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, series, 1)
+	testza.AssertEqual(t, 0.5, series[0].Points[0].Value)
+}
+
+func TestNoSeriesIsAnEmptyList(t *testing.T) {
+	provider, srv := newTestPrometheus(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+	}))
+	defer srv.Close()
+
+	results, err := provider.QueryBuiltinRange(context.Background(), "core.v1.pods", metrics.PodVars("a", "b"), time.Unix(0, 0), time.Unix(60, 0), time.Minute)
+	testza.AssertNoError(t, err)
+	raw, err := json.Marshal(results)
+	testza.AssertNoError(t, err)
+	testza.AssertNotContains(t, string(raw), "null")
+}
+
+func TestNewPrometheusProvider_URL(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+	}))
+	defer srv.Close()
+	// The settings page's own example ends in /api/v1.
+	for _, u := range []string{srv.URL, srv.URL + "/", srv.URL + "/api/v1", " " + srv.URL + "/api/v1/ "} {
+		provider, err := metrics.NewPrometheusProvider(u, nil)
+		testza.AssertNoError(t, err)
+		_, err = provider.RawQueryInstant(context.Background(), "up")
+		testza.AssertNoError(t, err)
+	}
+	testza.AssertEqual(t, []string{"/api/v1/query", "/api/v1/query", "/api/v1/query", "/api/v1/query"}, paths)
+
+	for _, u := range []string{"", "prometheus:9090", "/prometheus", "ftp://prometheus", "http://user:secret @host"} {
+		_, err := metrics.NewPrometheusProvider(u, nil)
+		testza.AssertNotNil(t, err, u)
+		testza.AssertNotContains(t, err.Error(), "secret")
+	}
+}
+
+func TestPrometheusErrorsKeepCredentialsOut(t *testing.T) {
+	provider, err := metrics.NewPrometheusProvider("http://token:secret@127.0.0.1:1", nil)
+	testza.AssertNoError(t, err)
+	_, err = provider.RawQueryInstant(context.Background(), "up")
+	testza.AssertNotNil(t, err)
+	testza.AssertNotContains(t, err.Error(), "secret")
+	testza.AssertNotContains(t, err.Error(), "token")
+
+	raw, err := json.Marshal(metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: "https://token:secret@prom.example/p?key=secret"})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"hasMetricsServer":false,"hasPrometheus":true,"prometheusUrl":"https://prom.example/p","hasKsm":false}`, string(raw))
+}
+
+func TestClose_DropsIdleConnections(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	provider, err := metrics.NewPrometheusProvider(srv.URL, nil)
+	testza.AssertNoError(t, err)
+	_, err = provider.RawQueryInstant(context.Background(), "up")
+	testza.AssertNoError(t, err)
+	select {
+	case <-closed:
+		t.Fatal("the connection is kept for the next query")
+	default:
+	}
+	provider.Close()
+	<-closed
 }
