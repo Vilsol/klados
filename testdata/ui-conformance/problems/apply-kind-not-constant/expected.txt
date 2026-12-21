@@ -1,1 +1,1 @@
-ui/tab.yaml:8:25: /blocks/0/actions/0/apply/object: apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs; write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}
+ui/tab.yaml:8:25: /blocks/0/actions/0/apply/object: apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs; write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}, every key once and as a constant

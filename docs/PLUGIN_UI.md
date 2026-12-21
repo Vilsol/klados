@@ -328,7 +328,7 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 
 | Name | Type | Bound in | Meaning |
 |---|---|---|---|
-| `self` | map | per-object slots | The object, stripped as the cache stores it (`REALTIME_REDESIGN.md` 5.3) |
+| `self` | map | per-object slots | The object, stripped as the cache stores it (`REALTIME_REDESIGN.md` 5.3), without any plugin's output |
 | `metadata`, `spec`, `status`, any top-level field | dyn | per-object slots | Shorthands for `self.<field>`, as descriptors use them today |
 | `plugins.<ownKey>` | map | per-object slots, view rows | This plugin's enricher output for the object. Other plugins' keys are refused at load |
 | `let.<name>` | dyn | the template | Named values from `let` |
@@ -337,7 +337,7 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 | `host` | map | everywhere except view rows | See below |
 | `input.<id>` | dyn | inside forms and dialogs, and blocks next to a live form | The current form values (section 4.8) |
 | `params.<name>` | dyn | pages, dialogs, fragments | Values passed in by a route, an action or an include |
-| `row` | dyn | table columns, row actions | The row: an object (view tables) or a list item (`rows` tables) |
+| `row` | dyn | table columns, row actions | The row: an object (view tables; as `self`, without plugin output) or a list item (`rows` tables) |
 | `item`, `index` | dyn, int | chips, lists, `repeat`, tree nodes | The current element and its position |
 | `total` | int | table and list titles, footers | Rows in the source |
 | `result` | map | `onSuccess` of an action | The action's result (section 6.3) |
@@ -666,7 +666,9 @@ and spec example are goldens in `testdata/ui-conformance/models/`
 - **Keys** are positions: `2.0` is the first block of the third; tabs
   `<k>/<tab id>.<i>`, columns `<k>.c<i>.<j>`, repeat items `<k>[<item
   key>].<i>`, actions `<parent>:<id>`, inputs `<form>:<id>`. A block's `key`
-  replaces its own segment. Duplicate item and row keys get `~2`, `~3`.
+  replaces its own segment. Keys are unique among siblings: a second `a` is
+  `a~2`, or `a~3` when there is an `a~2`. An item gives its key at most 128
+  bytes.
 - **States.** An element takes the worst state of its expressions: error,
   then unavailable, then pending. A pending optional attribute (tooltip,
   title, subtitle, sub, help, a progress label) is left out until it
@@ -711,20 +713,22 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   false` with the tooltip of 4.3.10. A link of another scheme than http(s)
   is `safe: false`, drawn as text, and listed in the diagnostics.
 - **Tables.** A rows table draws at most 200 rows, with `total` the
-  source's length and a notice; rows carry typed sort keys (`sortBy` wins),
+  source's length and a notice; rows carry typed sort keys (`sortBy` wins; a
+  text sorts by its first 256 bytes),
   their resolved row actions and `onClick` (`TableRow.onClick` is new in the
   model schema). A paged table keeps at most 10,000 rows and draws the
   window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows);
   sort and search on the host are T14's. A view table carries its
   `ViewQuery` (context, gvr, namespaces defaulting to `host.namespaces`,
   `FIELD_LABEL` terms for equality selectors, `FIELD_OWNER_UID`,
-  `filter.cel`, `fieldSelector`) and each column's main expression as a
-  `cel:` id; view `names` and set-based selectors have no engine term yet
+  `filter.cel`, `fieldSelector`) and, for each column, how to draw it from
+  the engine's cells (4.6.1, "What a view table's column carries"); view
+  `names` and set-based selectors have no engine term yet
   and make the table unavailable (T12). Its `total` comes from
   `Bindings.Tables[k].Total`; a title or footer that reads `total` is left
-  out until it is known. Its row and bulk actions come without the `when`,
-  `disabledWhen` and confirmation that read the row or `total`: RunAction
-  resolves those. Column defaults: id from the label, align by value type,
+  out until it is known. Its row and bulk actions and its `onRowClick` come
+  without the `when`, `disabledWhen`, effect and confirmation that read the
+  row or `total`: RunAction resolves those. Column defaults: id from the label, align by value type,
   width `auto`; `defaultSort` is the first column.
 - **Containers.** Only the selected tab (`Bindings.Tabs[k]`, else the first
   visible) is evaluated; the others are `pending` without blocks. An
@@ -746,10 +750,15 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   navigate, copy, external, refresh, dialog, openPanel) and never an
   effect; read-only mode disables a mutating action before `disabledWhen`;
   `delete` confirms with "Delete <name>?" by default.
-- **Limits** (5.6): at most 5,000 nodes and 512 KiB of JSON (a running
-  count of escaped string bytes plus 160 bytes a node; the model is
-  serialised and trimmed from the end only past half the limit); strings
-  over 64 KiB (code and diff: 1 MiB) are cut with "…". Each cut adds a
+- **Limits** (5.6): at most 5,000 nodes and 512 KiB of JSON. A running count
+  of everything the model holds (texts, errors, sort keys, params, points,
+  refs, queries, options) stops the evaluation in time; the finished model
+  is measured once more by its fields, then serialised and trimmed from the
+  end, so a field nobody counted cannot get past. `Result.JSON` is the model
+  as the window receives it. Strings over 64 KiB (code and diff: 1 MiB) are
+  cut with "…", error texts at 500 bytes. Names, namespaces, labels and
+  GVRs are never cut, because a name cut short is another name: over 512
+  bytes they are the element's error. Each cut adds a
   notice to the model once. The panel's cost budget is 2,000,000; past it,
   or past `ctx`'s deadline (the panel manager's 20 ms), no expression runs
   and the result is `TooExpensive` with "This view is too expensive to
@@ -761,8 +770,9 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   per overload. Measured (`BenchmarkEvaluateConformance`, `taskset -c 6-11`,
   `GOMAXPROCS=6`, load average 10 to 13 from other work, median of 5): the
   cert-manager tab 66 µs and 612 allocations, the Flux tab 50 µs, the node
-  tab 16 µs, a status bar value 2 µs, the object already decoded; JSON
-  for the PanelState adds 20 to 25%. A 200-row expression table of four
+  tab 16 µs, a status bar value 2 µs, the object already decoded; the
+  model's JSON, which `Evaluate` now makes too, adds 20 to 25%, and measuring
+  the model and metering the calls about 10%. A 200-row expression table of four
   columns with a per-row let takes 1.6 ms (8 µs a row for five CEL
   evaluations), more than the spike's 1.27 ms, which had no sort keys,
   tones or cost tracking. CEL evaluation and its allocations (GC is about a
@@ -772,7 +782,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   otherwise (`$defs/Unresolved`).
 
 Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
-`internal/celenv/bounds.go`]:
+`internal/celenv/meter.go`]:
 
 - **Data sources.** `const` is bound as written. The evaluator never
   fetches: `ui.Sources(ctx, template, bindings)` evaluates each source's
@@ -809,14 +819,28 @@ Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
   manager's deadline, no expression runs: `Result.TooExpensive`, no model,
   "This view is too expensive to draw: … (plugin <name>)"; switching the
   template off after three is T11's.
-- **Calls that build before they are charged.** cel-go charges a call after
-  it returns. So `celenv` refuses, before building them, a `lists.range`
-  over 100,000 items, and a `replace`, `join`, `format` (precision
-  included), `strings.quote`, `regex.replace` (bound as if every position
-  matched) or `base64.encode` result over 1 MiB, and charges those results
-  0.1 per byte, as string `+` is charged. Without that, `lists.range(10^8)`
-  allocated 10 GB under a limit of 1,000, in templates and in the
-  Projector alike.
+- **Work: calls are charged before they run** [code: `internal/celenv/`
+  `meter.go`, `work.go`]. cel-go's cost counts steps, after the fact: a call
+  is mostly one step however much it handles, and a value that holds the
+  same list twice at every level is terabytes when it is written out. So an
+  evaluation has a second budget, its **work**: the data its calls handle,
+  in units of about 1 ns. Before a call runs it is charged the bound its
+  function declares in `celenv.works`, from the sizes of its arguments;
+  over the budget it does not run, and the expression is "too expensive:
+  `<function>` handles too much data". The rule for a new function: give it
+  a bound there, or the environment does not build, and a bound that is too
+  low fails a test that calls every overload with hostile arguments and
+  compares what it allocated. Everything that walks a value, shared parts
+  each time (conversion, equality, `in`, `format`, `toJson`, a result a
+  caller takes), measures it first. Bounds on single calls stay beside it:
+  100,000 items for `lists.range`, 1 MiB for a built string, 10,000
+  instructions and 4,096 bytes for a regular expression, an exponent of 100
+  for a quantity, 200 levels for a built value.
+- **The deadline** is looked at every 64 KiB of work and every eighth step of
+  a loop. No single call may do more than the work limit, about 30 ms.
+- **Numbers that are not finite** (a division by zero) are the element's
+  error, at the one place where CEL numbers become plain ones. A model that
+  still does not serialise is the panel's error.
 - **Map order.** Go iterates a map in a random order, and so did every CEL
   comprehension over a map: `m.map(k, k)` gave its keys in a different
   order from one evaluation to the next, in templates and in Projector cells
@@ -1349,7 +1373,7 @@ Read-only code or YAML.
 | Field | Type | Default |
 |---|---|---|
 | `code` | `CEL<string or any>`; non-strings are serialised as YAML with stable key order | one of `code`, `source` |
-| `source` | `{ref: CEL<ref>, path?: CEL<string>}`: another object, live | |
+| `source` | `{ref: CEL<ref>, path?: CEL<string>}`: another object, live, or the part of it at `path` (written as `dig` takes it) | |
 | `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log` | `yaml` for objects, else `text` |
 | `maxLines` | int | 30, then "Show all" |
 | `wrap` | bool | `false` |
@@ -1578,6 +1602,51 @@ blocks:
         - {label: Cordon, patch: {body: "{'spec': {'unschedulable': true}}"}, confirm: "Cordon ${total} nodes?"}
 ```
 
+**What a view table's column carries.** The engine computes a view table's
+cells, so the model has no values for its rows; each column says how to draw
+one. This is the contract of the two renderers (`$defs/ColumnCell`):
+
+```json
+{"id": "state", "label": "State", "align": "start", "width": "auto",
+ "cell": {"t": "badge",
+          "parts": {"badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)", "tooltip": "cel:status.message"},
+          "options": {"variant": "pill", "empty": "—"}},
+ "sort": "cel:size(status.phase)", "sortable": true}
+```
+
+- **`t`** is the value type.
+- **`parts`** maps each computed field to the view column id of its cell,
+  **`options`** holds the constant ones with the defaults of 4.3 filled in.
+  Both go by the field names a template writes, a nested field with dots
+  (`meter.value`, `timeRange.start`, `markers.0.at`), so there is one
+  vocabulary and no mapping to learn. A field that takes a word or CEL
+  (`tone`, `format`) is in one or the other.
+- **`sort`** is the cell to sort by: `sortBy`, else the main part where that
+  has an order (text, badge, time, duration, number, bool, a fraction, a
+  range's end, a meter's value, a link). Without it the column does not
+  sort.
+- **Two cells are made by the loader**, as if the template had written them,
+  because a renderer must not need a table of words or a quantity parser: a
+  badge's default tone, `toneOf(<badge>)`, and the number a quantity sorts
+  by, `cores(<quantity>)`. They count among the plugin's cells (14.2.3).
+- **`view.columnIds`** is every id of the parts and sorts, once each; the
+  query asks for exactly those.
+- **States** are the cell's: a main part that is null or empty shows
+  `options.empty`; an error, pending or unavailable cell is that state of
+  the value; the part `when`, if false, draws nothing.
+- **The renderer formats** a view table's numbers, quantities, durations and
+  times, by `options` and the rules of 4.3. This is the one exception to
+  formatting on the host: the engine keeps values, which sort and filter,
+  not texts.
+- **Not in a view table:** `item` of chips (map the list itself), text with
+  `${}` inside a value, `onClick` on a value (use `onRowClick`). The loader
+  warns.
+
+Alternatives not taken: a value node with holes in it (its types would no
+longer say what a drawn value has), and one id per column with the rest left
+to the renderer (what the model did first: a renderer could not tell a badge
+from a time).
+
 - **Accessibility:** `role="grid"` with row and column headers. Arrow keys
   move between cells. Enter runs `onRowClick`; Space toggles selection.
   Sortable headers are buttons with `aria-sort`.
@@ -1597,6 +1666,8 @@ drawer. The item shape follows Raycast's list item [source].
 | `max` | int | 50 |
 | `empty` | text or `emptyState` | none |
 
+- A list of a `view` is not drawn yet: the loader warns, and the block is
+  unavailable. Use a view table.
 - **Accessibility:** a list; arrow keys move; Enter activates.
 - **go-gui:** `Listbox` / `Column`.
 
@@ -1935,14 +2006,14 @@ blocks:
 
 | Field | Type | Default |
 |---|---|---|
-| `id` | identifier | the label, slugged |
+| `id` | identifier, its own among the actions beside it | the label, slugged; required when the label has no letter a-z or digit |
 | `label` | text | required |
 | `icon` | icon name | none |
 | `intent` | `default`, `primary`, `danger` | `danger` for `delete`, else `default` |
 | `when` | `CEL<bool>` | `true`; hides the action |
 | `disabledWhen` + `disabledReason` | `CEL<bool>` + text; both or neither | none |
 | `confirm` | text, or `{title, body: text, confirmLabel, typeToConfirm: CEL<string>, preview: bool}` | none; `delete` always confirms |
-| `target` | `CEL<ref>` | the panel's object; `row` in row actions |
+| `target` | `CEL<ref>`; a `text` in it is dropped | the panel's object; `row` in row actions |
 | `mutates` | bool | derived: `true` for `patch`, `apply`, `delete`. **Required** on `command` |
 | `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound | a toast `"<label>: done"` |
 
@@ -2267,21 +2338,26 @@ roughly in proportion is [inferred].
 | Cost of a panel-only scalar expression | 10,000 | same |
 | Cost of an expression that builds a list (`rows`, `repeat`, `chips`, `options`, `nodes`) | 100,000 | The block is in its error state |
 | Cost of a paged `rows` expression | 1,000,000 | same |
-| Cost of one whole panel evaluation | 2,000,000, and 20 ms of wall time | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
+| Work of one cell expression (the data its calls handle, 3.12) | 1,048,576 units, about 1 ms | The value is in its error state |
+| Work of one panel expression | 33,554,432 units, about 30 ms | same |
+| Cost of one whole panel evaluation | 2,000,000, with 40 units of work counting as one of cost, and 20 ms of wall time | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
 | Expression length | 4,096 characters | Load error |
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
+| Parts of an expression, macros expanded | 10,000 (every expression, the Projector's too) | Load error |
+| Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
+| Elements of a template, fragments expanded | 50,000 | Load error |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
 | One string in the model | 64 KiB (`code` and `diff`: 1 MiB) | Truncated with a notice |
-| Template file | 256 KiB; 2 MiB of templates per plugin | Load error |
+| Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin | Load error |
 
 - **Static estimates.** At load, `Env.EstimateCost` with a size estimator
   (lists assumed at their caps) flags expressions whose worst case exceeds
   their limit. This is a warning, not an error, because the estimates are
   pessimistic [source].
-- **Cancellation.** `cel.InterruptCheckFrequency` stops runaway
-  comprehensions when the panel's 20 ms budget runs out [source].
+- **Cancellation.** The deadline stops an evaluation inside a loop and
+  between calls when the panel's 20 ms run out (3.12).
 
 ### 5.7 Errors at run time
 
@@ -2403,7 +2479,21 @@ Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
   Unknown.
 - **Costs.** Every helper declares a base cost plus a cost per unit of
   input size, for both the checker's estimate and the run-time tracker
-  (`helpers.go`). The Projector's expressions keep cel-go's costs.
+  (`helpers.go`), and a bound of its work (`work.go`, 3.12). Every other
+  function keeps cel-go's cost, in the Projector and in templates, so
+  `spec.hosts.join(', ')` costs 3 whatever it joins; its work, about 60,000 units for 600
+  hostnames, counts against the 1,048,576 of a cell.
+- **`optMap` and `optFlatMap`** bind what they are called on once. cel-go's
+  copy it, so a chain doubled at every link.
+- **Compile time.** The type checker compares the types an expression builds
+  over and over, so those are kept small: a literal's computed key is of
+  unknown type (`{x: x}` had a type twice as large as `x`'s, and a chain of
+  sixteen took seconds), and the depth is limited (5.6).
+- **Errors do not write out values.** A list or map where a string, a key or
+  an optional belongs is named by its type; cel-go wrote it whole, in Go's
+  map order, into the message.
+- **Keys.** A map with two keys that are the same as text (`{1: a, '1': b}`)
+  is an error wherever it is written as JSON or YAML.
 - **`controllerRef` and `health`** now also accept map literals.
 - **`self` in cells.** The Projector binds free identifiers to an object's
   top-level fields only, so a cell that reads `self` (`readiness(self)`)
@@ -2590,7 +2680,10 @@ ends the operation as `refused`.
 
 - Run code in the frontend. There is none to run.
 - Read another plugin's output, Secret values (except through a reveal the
-  user clicks), or kinds it did not declare.
+  user clicks), or kinds it did not declare. `self`, `row` and looked-up
+  objects hold no plugin output, in panels and in cells, so `toJson(self)`
+  or `self[x]` finds none; a Secret is blanked by the kind that was read,
+  whatever the object says it is.
 - Change anything without a declared verb. It cannot write to a read-only
   cluster in any way. It cannot write through a command that declared
   `mutates: false`.
@@ -2600,13 +2693,18 @@ ends the operation as `refused`.
   executor.
 - Draw outside its slot or imitate the app's own dialogs. Confirmation
   dialogs for plugin actions are drawn by the host and always name the
-  plugin: "cert-manager UI: Renew certificate web-tls?".
+  plugin: "cert-manager UI: Renew certificate web-tls?". Beside the
+  template's text the host writes the real target (kind, namespace, name),
+  which the model's `target` carries without any text of the template.
 
 ### 7.3 Why this is safe for untrusted plugins
 
 - **No plugin code reaches the user's session.** Templates are data.
-- **Expressions are bounded.** They run in cel-go, which has no I/O, under
-  cost limits and interrupts, over inputs the host chose.
+- **Expressions are bounded.** They run in cel-go, which has no I/O, over
+  inputs the host chose. Every call is charged for the data it handles
+  before it runs, every value is measured before it is written out, and a
+  deadline stops what is left (3.12). Loading a plugin takes work in
+  proportion to the size of its files (10.8).
 - **Output is typed.** It becomes a model of known node types. Renderers
   draw those types with the app's components and never interpret strings as
   markup.
@@ -2615,7 +2713,15 @@ ends the operation as `refused`.
 - **Every GVR is a constant.** Views, lookups, pickers, tree sources,
   `code.source` and `apply` objects (their `apiVersion` and `kind` must be
   constant in the expression) are checked statically. So the permission
-  summary is complete before the plugin runs.
+  summary is complete before the plugin runs. A constant kind is `self`,
+  `ref('<gvr>', …)`, or a map literal whose keys are constants, each written
+  once: for a ref only `gvr`, `namespace`, `name` and `text`. The kind that
+  was checked stays with the expression (`Expr.Target`), and the evaluator
+  refuses a ref to any other.
+- **RunAction checks again** (T15): it resolves the action, holds its target
+  to the checked kind (`Expr.CheckTarget`; `Expr.CheckObject` for the object
+  of an `apply`), and checks the manifest's verb on the object it resolved,
+  whatever the loader concluded.
 - **The Wasm half is unchanged:** wazero, deadlines, memory limits, the
   breaker, and the method table built from permissions.
 
@@ -2656,8 +2762,10 @@ On top of the expression limits in 5.6:
 | Action invocations per plugin per window | 5 per second |
 | Bulk action targets | 100 per run |
 | Operations per plugin | 4 running |
+| Start of klados | waits at most 5 s for plugins; one that takes over 2 s to load is listed as loading and starts when it is done |
 
-A plugin that keeps hitting limits is listed under "Problems" on its page.
+Of a disabled plugin only the manifest is read, so disabling one always
+helps. A plugin that keeps hitting limits is listed under "Problems" on its page.
 It is never silently throttled forever.
 
 ### 7.6 Serve mode
@@ -3044,7 +3152,10 @@ templates, one mistake each with the exact message, is
   `get` on `core.v1.secrets`; another object's events `list` and `watch`
   on `core.v1.events`; editable YAML `update`. A `patch` or `delete` needs
   its verb on the target's kind: the object, a view row, or a `target`
-  whose kind is constant (`ref('<gvr>', …)`, a map with a constant `gvr`).
+  whose kind is constant (`ref('<gvr>', …)`, a map literal with a constant
+  `gvr` and no key that is computed, optional, repeated or of another
+  shape; 7.3). The item of a `repeat` cannot be called `self` or any other
+  name the host binds.
   `apply` needs constant `apiVersion` and `kind`; the resource is
   Kubernetes' guess from the kind. `gvr: "*"` templates declare no views
   or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
@@ -3068,6 +3179,18 @@ templates, one mistake each with the exact message, is
   one problem, as 9.2 words it. A major other than 1 is refused. No element
   is newer than 1.0 yet, so `x-since` is not compared with the declared
   version.
+- **Validation goes through a key's content once.** The schema describes a
+  block's fields twice, in the union an editor completes and in the block's
+  own definition, and a validator would follow both, twice as often at every
+  level of nesting. The loader leaves one of the two out where a field can
+  hold another block, value or action (`validatorSchema`); a test counts the
+  validator's work by depth.
+- **Problems** are at most 100 for a file and 1,000 for a plugin, each text
+  at most 500 bytes; a last one says how many more there are. A syntax error
+  is reported on the line of the mistake.
+- **Files** are read when they are regular ones. A directory's names are
+  read whole, up to 10,000, sorted, and then limited to 256 templates and
+  fragments; the first one left out is named.
 - **Limits.** The 1,000 expressions of a template count every `${}` part,
   after fragments. A plugin compiles at most 10,000 distinct expressions
   (identical ones compile once), so many small templates cannot make a
@@ -3803,8 +3926,10 @@ value), a `listColumn` template (T30), and per-object panel expressions
   `sort:cel:<expr>`, an alias that costs nothing. A view's `filter` goes in as
   `Filter.CEL` with the same text, which is the same cell. Guards are not
   folded into ids: a value's `when` is a cell of its own.
-- **`self` and `row`** are the row object in every `cel:` cell; bare names are
-  its fields, and `plugins.<own>` is the plugin's output.
+- **`self` and `row`** are the row object, without any plugin's output, in every
+  `cel:` cell; bare names are its fields, and `plugins.<own>` is the plugin's
+  output. Two plugins with the same expression share its cell, which is why
+  `self` cannot hold the output of one of them.
 - **Only declared kinds** (decision 5): the loader refuses a view of a kind
   without `list` and `watch`, and the registry checks it again.
 - **Errors are local**: a cell that fails for an object is `CELL_STATE_ERROR`
@@ -3821,14 +3946,16 @@ value), a `listColumn` template (T30), and per-object panel expressions
   out, with a warning on the plugin page naming the first left out. 48 per
   kind for all plugins together, taken from the plugins in turn by name; past
   them, a WARN log.
-- Cost: each cell keeps the cell cost limit of 5.6 (1,000). On top, a plugin's
+- Cost: each cell keeps the cell cost and work limits of 5.6. On top, a plugin's
   cells may cost 1,000 cost units per object on average over windows of
-  1,024 objects, and all plugins' cells 2,000. A plugin over its budget, or
+  1,024 objects, their work included at 40 units for one, and all plugins'
+  cells 2,000. A plugin over its budget, or
   the costliest one while all are over theirs, has its cells of that kind
   switched off until its next load: they leave the set, read
   `CELL_STATE_UNAVAILABLE` and cost nothing, with a WARN log. Before the
-  switch-off, the worst a plugin can cost is one window: 1,024 objects times
-  24 cells at the cell limit, about one second of CPU.
+  switch-off, the worst a plugin can cost is the budget of one window, about
+  40 ms of CPU, and the objects being computed when it is passed: a window
+  ends as soon as its whole budget is spent.
 - Memory: 32 bytes per cell per object plus its text (3 to 9 MiB per cell
   at 100,000 objects measured), so up to about 200 MiB for a plugin at its
   count limit, counted against the cache budget like every other cell.

@@ -946,8 +946,11 @@ type BlockCode struct {
 	// MaxLines corresponds to the JSON schema field "maxLines".
 	MaxLines *int `json:"maxLines,omitempty"`
 
-	// Source corresponds to the JSON schema field "source".
+	// Another object, shown live as YAML.
 	Source *Ref `json:"source,omitempty"`
+
+	// source: only the part of it at this path, as dig reads one.
+	SourcePath *string `json:"sourcePath,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -2440,7 +2443,7 @@ func (j *BlockSteps) UnmarshalJSON(value []byte) error {
 
 // A table. source rows: rows are here, cells carry sort keys. paged: a window of
 // rows held on the host (SetPanelWindow). view: the renderer opens view.query with
-// OpenView; its columns are cel: column ids.
+// OpenView and draws each column as its cell says.
 type BlockTable struct {
 	// BulkActions corresponds to the JSON schema field "bulkActions".
 	BulkActions []Action `json:"bulkActions,omitempty"`
@@ -2466,7 +2469,8 @@ type BlockTable struct {
 	// OnRowClick corresponds to the JSON schema field "onRowClick".
 	OnRowClick *Action `json:"onRowClick,omitempty"`
 
-	// Actions for each row; the host resolves them per row on RunAction.
+	// Actions for each row; what reads the row (when, the effect, the confirmation)
+	// the host resolves per row on RunAction.
 	RowActions []Action `json:"rowActions,omitempty"`
 
 	// Rows corresponds to the JSON schema field "rows".
@@ -2592,7 +2596,8 @@ func (j *BlockTableSource) UnmarshalJSON(value []byte) error {
 
 // view: what to open.
 type BlockTableView struct {
-	// The view column id of each table column, in order.
+	// Every view column id the columns read (columns[].cell.parts and
+	// columns[].sort), once each; the query asks for the same.
 	ColumnIds []string `json:"columnIds,omitempty"`
 
 	// A realtime ViewQuery in protobuf JSON.
@@ -3119,6 +3124,476 @@ func (j *Chip) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = Chip(plain)
+	return nil
+}
+
+// How a view table's column draws a row. The engine computes the row's cells; the
+// host cannot, so it says which value type to draw (t), the view column id of each
+// computed field (parts) and the constant fields (options). Both go by the field
+// names of section 4.3 as a template writes them, a nested field with dots: badge,
+// tone, meter.value, timeRange.start, markers.0.at. A cell in error, pending or
+// unavailable is that state of the value; a null main part is the empty text;
+// when, if it is a part and false, draws nothing.
+type ColumnCell struct {
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnOptions `json:"options"`
+
+	// Field name to view column id (cel:<expression>); every id is in view.columnIds.
+	Parts ColumnCellParts `json:"parts"`
+
+	// The value type. sparkline is the renderer's own usage sparkline of the row's
+	// object.
+	T ColumnCellT `json:"t"`
+}
+
+// Field name to view column id (cel:<expression>); every id is in view.columnIds.
+type ColumnCellParts map[string]string
+
+type ColumnCellT string
+
+const ColumnCellTBadge ColumnCellT = "badge"
+const ColumnCellTBool ColumnCellT = "bool"
+const ColumnCellTChips ColumnCellT = "chips"
+const ColumnCellTDuration ColumnCellT = "duration"
+const ColumnCellTIcon ColumnCellT = "icon"
+const ColumnCellTImage ColumnCellT = "image"
+const ColumnCellTLabels ColumnCellT = "labels"
+const ColumnCellTLink ColumnCellT = "link"
+const ColumnCellTMeter ColumnCellT = "meter"
+const ColumnCellTNumber ColumnCellT = "number"
+const ColumnCellTProgress ColumnCellT = "progress"
+const ColumnCellTQuantity ColumnCellT = "quantity"
+const ColumnCellTRef ColumnCellT = "ref"
+const ColumnCellTSecret ColumnCellT = "secret"
+const ColumnCellTSparkline ColumnCellT = "sparkline"
+const ColumnCellTText ColumnCellT = "text"
+const ColumnCellTTime ColumnCellT = "time"
+
+var enumValues_ColumnCellT = []interface{}{
+	"text",
+	"badge",
+	"time",
+	"duration",
+	"number",
+	"quantity",
+	"bool",
+	"progress",
+	"meter",
+	"ref",
+	"link",
+	"chips",
+	"labels",
+	"icon",
+	"image",
+	"secret",
+	"sparkline",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnCellT) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnCellT {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnCellT, v)
+	}
+	*j = ColumnCellT(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnCell) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnCell: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnCell: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnCell: required")
+	}
+	type Plain ColumnCell
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnCell(plain)
+	return nil
+}
+
+// The constant fields of a column's value, defaults filled in; a field that is
+// computed is in parts instead.
+type ColumnOptions struct {
+	// image.
+	Alt *string `json:"alt,omitempty"`
+
+	// quantity: of bytes; absent, by the quantity's suffix.
+	Base *ColumnOptionsBase `json:"base,omitempty"`
+
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// secret.
+	Decode *ColumnOptionsDecode `json:"decode,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// labels: each filters the list of gvr.
+	FilterLink *bool `json:"filterLink,omitempty"`
+
+	// time, number. A number without one is integer for a whole number, else decimal.
+	Format *ColumnOptionsFormat `json:"format,omitempty"`
+
+	// labels: the rows' kind.
+	Gvr *string `json:"gvr,omitempty"`
+
+	// icon.
+	Icon *string `json:"icon,omitempty"`
+
+	// progress, meter, icon.
+	Label *string `json:"label,omitempty"`
+
+	// bool: the words for true and false.
+	Labels []string `json:"labels,omitempty"`
+
+	// meter: the i-th marker's label; its place is the part markers.<i>.at, in the
+	// meter's unit.
+	Markers []ColumnOptionsMarkersElem `json:"markers,omitempty"`
+
+	// chips, labels: items before +N.
+	Max *int `json:"max,omitempty"`
+
+	// text.
+	MaxLines *int `json:"maxLines,omitempty"`
+
+	// text.
+	Mono *bool `json:"mono,omitempty"`
+
+	// duration: units shown. number: decimals; without one 0 for integer and percent,
+	// 1 for compact, 2 for decimal.
+	Precision *int `json:"precision,omitempty"`
+
+	// ref.
+	ShowKind *bool `json:"showKind,omitempty"`
+
+	// image.
+	Size *ColumnOptionsSize `json:"size,omitempty"`
+
+	// image.
+	Src *string `json:"src,omitempty"`
+
+	// link: the link text; absent, the host and path.
+	Text *string `json:"text,omitempty"`
+
+	// meter: a fraction from which the bar has the tone.
+	Thresholds []ColumnOptionsThresholdsElem `json:"thresholds,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// number: text after the number. quantity, meter, sparkline: cpu, bytes, count or
+	// auto.
+	Unit *string `json:"unit,omitempty"`
+
+	// sparkline.
+	Usage *ColumnOptionsUsage `json:"usage,omitempty"`
+
+	// badge, chips.
+	Variant *ColumnOptionsVariant `json:"variant,omitempty"`
+}
+
+type ColumnOptionsBase string
+
+const ColumnOptionsBaseBinary ColumnOptionsBase = "binary"
+const ColumnOptionsBaseDecimal ColumnOptionsBase = "decimal"
+
+var enumValues_ColumnOptionsBase = []interface{}{
+	"binary",
+	"decimal",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsBase) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsBase {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsBase, v)
+	}
+	*j = ColumnOptionsBase(v)
+	return nil
+}
+
+type ColumnOptionsDecode string
+
+const ColumnOptionsDecodeAuto ColumnOptionsDecode = "auto"
+const ColumnOptionsDecodeHex ColumnOptionsDecode = "hex"
+const ColumnOptionsDecodeText ColumnOptionsDecode = "text"
+
+var enumValues_ColumnOptionsDecode = []interface{}{
+	"text",
+	"hex",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsDecode) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsDecode {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsDecode, v)
+	}
+	*j = ColumnOptionsDecode(v)
+	return nil
+}
+
+type ColumnOptionsFormat string
+
+const ColumnOptionsFormatAbsolute ColumnOptionsFormat = "absolute"
+const ColumnOptionsFormatBoth ColumnOptionsFormat = "both"
+const ColumnOptionsFormatCompact ColumnOptionsFormat = "compact"
+const ColumnOptionsFormatDate ColumnOptionsFormat = "date"
+const ColumnOptionsFormatDecimal ColumnOptionsFormat = "decimal"
+const ColumnOptionsFormatInteger ColumnOptionsFormat = "integer"
+const ColumnOptionsFormatPercent ColumnOptionsFormat = "percent"
+const ColumnOptionsFormatRelative ColumnOptionsFormat = "relative"
+
+var enumValues_ColumnOptionsFormat = []interface{}{
+	"relative",
+	"absolute",
+	"date",
+	"both",
+	"integer",
+	"decimal",
+	"percent",
+	"compact",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsFormat) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsFormat {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsFormat, v)
+	}
+	*j = ColumnOptionsFormat(v)
+	return nil
+}
+
+type ColumnOptionsMarkersElem struct {
+	// Label corresponds to the JSON schema field "label".
+	Label string `json:"label"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsMarkersElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in ColumnOptionsMarkersElem: required")
+	}
+	type Plain ColumnOptionsMarkersElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnOptionsMarkersElem(plain)
+	return nil
+}
+
+type ColumnOptionsSize string
+
+const ColumnOptionsSizeL ColumnOptionsSize = "l"
+const ColumnOptionsSizeM ColumnOptionsSize = "m"
+const ColumnOptionsSizeS ColumnOptionsSize = "s"
+
+var enumValues_ColumnOptionsSize = []interface{}{
+	"s",
+	"m",
+	"l",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsSize) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsSize {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsSize, v)
+	}
+	*j = ColumnOptionsSize(v)
+	return nil
+}
+
+type ColumnOptionsThresholdsElem struct {
+	// At corresponds to the JSON schema field "at".
+	At float64 `json:"at"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone Tone `json:"tone"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsThresholdsElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["at"]; raw != nil && !ok {
+		return fmt.Errorf("field at in ColumnOptionsThresholdsElem: required")
+	}
+	if _, ok := raw["tone"]; raw != nil && !ok {
+		return fmt.Errorf("field tone in ColumnOptionsThresholdsElem: required")
+	}
+	type Plain ColumnOptionsThresholdsElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnOptionsThresholdsElem(plain)
+	return nil
+}
+
+type ColumnOptionsUsage string
+
+const ColumnOptionsUsageCpu ColumnOptionsUsage = "cpu"
+const ColumnOptionsUsageMemory ColumnOptionsUsage = "memory"
+
+var enumValues_ColumnOptionsUsage = []interface{}{
+	"cpu",
+	"memory",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsUsage) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsUsage {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsUsage, v)
+	}
+	*j = ColumnOptionsUsage(v)
+	return nil
+}
+
+type ColumnOptionsVariant string
+
+const ColumnOptionsVariantChip ColumnOptionsVariant = "chip"
+const ColumnOptionsVariantDot ColumnOptionsVariant = "dot"
+const ColumnOptionsVariantPill ColumnOptionsVariant = "pill"
+const ColumnOptionsVariantSquare ColumnOptionsVariant = "square"
+
+var enumValues_ColumnOptionsVariant = []interface{}{
+	"pill",
+	"dot",
+	"chip",
+	"square",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptionsVariant) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnOptionsVariant {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsVariant, v)
+	}
+	*j = ColumnOptionsVariant(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnOptions: required")
+	}
+	type Plain ColumnOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Max != nil && 1 > *plain.Max {
+		return fmt.Errorf("field %s: must be >= %v", "max", 1)
+	}
+	if plain.MaxLines != nil && 0 > *plain.MaxLines {
+		return fmt.Errorf("field %s: must be >= %v", "maxLines", 0)
+	}
+	if plain.Precision != nil && 6 < *plain.Precision {
+		return fmt.Errorf("field %s: must be <= %v", "precision", 6)
+	}
+	if plain.Precision != nil && 0 > *plain.Precision {
+		return fmt.Errorf("field %s: must be >= %v", "precision", 0)
+	}
+	*j = ColumnOptions(plain)
 	return nil
 }
 
@@ -3962,6 +4437,9 @@ type TableColumn struct {
 	// Align corresponds to the JSON schema field "align".
 	Align *TableColumnAlign `json:"align,omitempty"`
 
+	// view: how to draw a row's value.
+	Cell *ColumnCell `json:"cell,omitempty"`
+
 	// Hidden corresponds to the JSON schema field "hidden".
 	Hidden *bool `json:"hidden,omitempty"`
 
@@ -3971,7 +4449,10 @@ type TableColumn struct {
 	// Label corresponds to the JSON schema field "label".
 	Label string `json:"label"`
 
-	// Sortable corresponds to the JSON schema field "sortable".
+	// view: the view column id to sort by; absent for a column that has no order.
+	Sort *string `json:"sort,omitempty"`
+
+	// view: whether sort is set.
 	Sortable *bool `json:"sortable,omitempty"`
 
 	// Width corresponds to the JSON schema field "width".

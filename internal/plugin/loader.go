@@ -69,7 +69,7 @@ func (e *LoadError) Unwrap() error { return e.Err }
 // is the directory's.
 func Failed(dir string, err error) *LoadedPlugin {
 	m := &types.ManifestV1Json{Name: filepath.Base(dir)}
-	if data, rerr := os.ReadFile(filepath.Join(dir, "manifest.json")); rerr == nil {
+	if data, rerr := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest); rerr == nil {
 		var id struct {
 			Name        string  `json:"name"`
 			Version     string  `json:"version"`
@@ -90,23 +90,16 @@ func Failed(dir string, err error) *LoadedPlugin {
 // alongside any per-plugin errors (*LoadError) so callers can warn without
 // aborting.
 func (l *Loader) Load() ([]*LoadedPlugin, []error) {
-	entries, err := os.ReadDir(l.pluginsDir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	dirs, err := l.Dirs()
 	if err != nil {
-		return nil, []error{fmt.Errorf("reading plugins dir: %w", err)}
+		return nil, []error{err}
 	}
 
 	var plugins []*LoadedPlugin
 	var errs []error
 
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		dir := filepath.Join(l.pluginsDir, entry.Name())
-		p, err := l.loadPlugin(dir)
+	for _, dir := range dirs {
+		p, err := l.LoadPlugin(dir)
 		if err != nil {
 			errs = append(errs, &LoadError{Dir: dir, Err: err})
 			continue
@@ -116,14 +109,51 @@ func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 	return plugins, errs
 }
 
-// LoadPlugin loads and validates a single plugin from the given directory.
-func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
-	return l.loadPlugin(dir)
+// Dirs lists the directories of the installed plugins, by name.
+func (l *Loader) Dirs() ([]string, error) {
+	entries, err := os.ReadDir(l.pluginsDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading plugins dir: %w", err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			dirs = append(dirs, filepath.Join(l.pluginsDir, entry.Name()))
+		}
+	}
+	return dirs, nil
 }
 
-func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
-	manifestPath := filepath.Join(dir, "manifest.json")
-	data, err := os.ReadFile(manifestPath)
+// Limits on the files of a plugin; a template's are the ui package's.
+const (
+	maxManifest   = 1 << 20
+	maxDescriptor = 1 << 20
+	// MaxWasm bounds a plugin's Wasm module.
+	MaxWasm = 256 << 20
+)
+
+// ReadFile reads a file of a plugin: a regular one (opening a named pipe
+// waits for a writer) of at most limit bytes.
+func ReadFile(path string, limit int64) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if fi.Size() > limit {
+		return nil, fmt.Errorf("%s is %d bytes; at most %d are read", filepath.Base(path), fi.Size(), limit)
+	}
+	return os.ReadFile(path)
+}
+
+// Manifest reads and checks the plugin's manifest.json, and nothing else.
+func (l *Loader) Manifest(dir string) (*types.ManifestV1Json, error) {
+	data, err := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest)
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest.json: %w", err)
 	}
@@ -139,6 +169,25 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 	var manifest types.ManifestV1Json
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, fmt.Errorf("unmarshaling manifest: %w", err)
+	}
+	return &manifest, nil
+}
+
+// Disabled is the entry of a plugin that is not to be loaded: what its
+// manifest says it is. No other file of it is read.
+func (l *Loader) Disabled(dir string) *LoadedPlugin {
+	m, err := l.Manifest(dir)
+	if err != nil {
+		return Failed(dir, err)
+	}
+	return &LoadedPlugin{Dir: dir, Manifest: m, Status: StatusDisabled}
+}
+
+// LoadPlugin loads and validates a single plugin from the given directory.
+func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
+	manifest, err := l.Manifest(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	hostSemver, err := semver.ParseTolerant(HostVersion)
@@ -166,11 +215,11 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 
 	// Templates load before any Wasm runs. A template with problems is left
 	// out of the set; the plugin loads either way.
-	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: &manifest, OwnKey: PluginKey(manifest.Name)})
+	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: manifest, OwnKey: PluginKey(manifest.Name)})
 
 	return &LoadedPlugin{
 		Dir:         dir,
-		Manifest:    &manifest,
+		Manifest:    manifest,
 		Descriptors: descriptors,
 		UI:          uiSet,
 	}, nil
@@ -202,7 +251,7 @@ func schemaViolations(err error) string {
 }
 
 func loadDescriptor(path string) (*resource.Descriptor, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadFile(path, maxDescriptor)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 package celenv
 
 import (
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/google/cel-go/cel"
@@ -25,51 +25,126 @@ import (
 // of a map (ext.Strings), toJson and toYaml, selectorString.
 const orderedFn = "@ordered"
 
-func orderedLib() cel.EnvOption {
-	return cel.Function(orderedFn, cel.Overload("klados_ordered",
-		[]*cel.Type{cel.TypeParamType("T")}, cel.TypeParamType("T"), cel.UnaryBinding(ordered)))
+func identity(name, id string, f func(ref.Val) ref.Val) cel.EnvOption {
+	return cel.Function(name, cel.Overload(id, []*cel.Type{cel.TypeParamType("T")}, cel.TypeParamType("T"), cel.UnaryBinding(f)))
 }
 
-// orderComprehensions wraps the range of every comprehension of a in
-// orderedFn. An expression without comprehensions is not changed.
-func orderComprehensions(a *cel.Ast) {
+// plannedNodes are the functions Parse writes into expressions; meterCalls
+// plans each as a plain node, not a call.
+func plannedNodes() []cel.EnvOption {
+	return []cel.EnvOption{
+		identity(orderedFn, "klados_ordered", ordered),
+		identity(optionalFn, "klados_optional", optionalItem),
+		// The key's type is not told: a literal {x: x} has a type twice as
+		// large as x's, so a chain of them doubles at every link, and the type
+		// checker with it.
+		cel.Function(keyFn, cel.Overload("klados_key", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(mapKey))),
+	}
+}
+
+// prepare rewrites a parsed expression: it orders its comprehensions and
+// checks what list and map literals are made of. An expression that has
+// neither is not changed.
+func prepare(a *cel.Ast) {
 	native := a.NativeRep()
-	var comps []ast.Expr
+	var changed []ast.Expr
 	ast.PostOrderVisit(native.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
-		if e.Kind() == ast.ComprehensionKind {
-			comps = append(comps, e)
+		switch e.Kind() {
+		case ast.ComprehensionKind, ast.ListKind, ast.MapKind:
+			changed = append(changed, e)
 		}
 	}))
-	if len(comps) == 0 {
+	if len(changed) == 0 {
 		return
 	}
 	fac := ast.NewExprFactory()
-	next := ast.MaxID(native) + 1
-	for _, e := range comps {
-		c := e.AsComprehension()
-		call := fac.NewCall(next, orderedFn, c.IterRange())
+	next := ast.MaxID(native)
+	wrap := func(fn string, e ast.Expr) ast.Expr {
 		next++
-		if c.HasIterVar2() {
-			e.SetKindCase(fac.NewComprehensionTwoVar(e.ID(), call, c.IterVar(), c.IterVar2(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
-		} else {
-			e.SetKindCase(fac.NewComprehension(e.ID(), call, c.IterVar(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
+		return fac.NewCall(next, fn, e)
+	}
+	for _, e := range changed {
+		switch e.Kind() {
+		case ast.ComprehensionKind:
+			c := e.AsComprehension()
+			call := wrap(orderedFn, c.IterRange())
+			if c.HasIterVar2() {
+				e.SetKindCase(fac.NewComprehensionTwoVar(e.ID(), call, c.IterVar(), c.IterVar2(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
+			} else {
+				e.SetKindCase(fac.NewComprehension(e.ID(), call, c.IterVar(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
+			}
+		case ast.ListKind:
+			l := e.AsList()
+			if len(l.OptionalIndices()) == 0 {
+				continue
+			}
+			elems := slices.Clone(l.Elements())
+			for _, i := range l.OptionalIndices() {
+				elems[i] = wrap(optionalFn, elems[i])
+			}
+			e.SetKindCase(fac.NewList(e.ID(), elems, l.OptionalIndices()))
+		case ast.MapKind:
+			entries, rewrite := slices.Clone(e.AsMap().Entries()), false
+			for i, ent := range entries {
+				me := ent.AsMapEntry()
+				k, v := me.Key(), me.Value()
+				if k.Kind() != ast.LiteralKind {
+					k = wrap(keyFn, k)
+				}
+				if me.IsOptional() {
+					v = wrap(optionalFn, v)
+				}
+				if k != me.Key() || v != me.Value() {
+					entries[i], rewrite = fac.NewMapEntry(ent.ID(), k, v, me.IsOptional()), true
+				}
+			}
+			if rewrite {
+				e.SetKindCase(fac.NewMap(e.ID(), entries))
+			}
 		}
 	}
 }
 
-// orderDecorator plans each orderedFn call as orderedEval, which is not a
+// optionalFn wraps what an optional entry of a literal ({?'a': x}, [?x]) is
+// given, and keyFn a computed key. cel-go puts a value that does not belong
+// there into its error message, whole, and a list or map is written in Go's
+// map order and expanded; the check names its type instead.
+const (
+	optionalFn = "@optional"
+	keyFn      = "@key"
+)
+
+func optionalItem(v ref.Val) ref.Val {
+	if _, ok := v.(*types.Optional); !ok && !isScalar(v) && !types.IsUnknownOrError(v) {
+		return errorf("cannot initialize an optional entry from a non-optional %s", v.Type().TypeName())
+	}
+	return v
+}
+
+func mapKey(v ref.Val) ref.Val {
+	if !isScalar(v) && !types.IsUnknownOrError(v) {
+		return errorf("a map key must be a string, a number or a bool, not a %s", v.Type().TypeName())
+	}
+	return v
+}
+
+// checkedEval is what meterCalls plans a call of optionalFn or keyFn as.
+type checkedEval struct {
+	id    int64
+	arg   interpreter.Interpretable
+	check func(ref.Val) ref.Val
+}
+
+func (c checkedEval) ID() int64 { return c.id }
+
+func (c checkedEval) Eval(a interpreter.Activation) ref.Val { return c.check(c.arg.Eval(a)) }
+
+// orderedEval is what meterCalls plans an orderedFn call as. It is no
 // function call to the cost tracker: as a call, every comprehension of the
 // Projector's cells cost two allocations per evaluation for the tracker's
 // argument bookkeeping (cel-go's evalUnary.Args and dropArgs), lists
-// included. orderedEval costs nothing and allocates nothing for a list.
-func orderDecorator(i interpreter.Interpretable) (interpreter.Interpretable, error) {
-	c, ok := i.(interpreter.InterpretableCall)
-	if !ok || c.Function() != orderedFn || len(c.Args()) != 1 {
-		return i, nil
-	}
-	return orderedEval{id: c.ID(), arg: c.Args()[0]}, nil
-}
-
+// included. orderedEval costs nothing and allocates nothing for a list; the
+// sort of a map's keys is charged as work.
 type orderedEval struct {
 	id  int64
 	arg interpreter.Interpretable
@@ -77,14 +152,28 @@ type orderedEval struct {
 
 func (o orderedEval) ID() int64 { return o.id }
 
-func (o orderedEval) Eval(a interpreter.Activation) ref.Val { return ordered(o.arg.Eval(a)) }
-
-func ordered(v ref.Val) ref.Val {
+func (o orderedEval) Eval(a interpreter.Activation) ref.Val {
+	v := o.arg.Eval(a)
 	m, ok := v.(traits.Mapper)
 	if !ok {
 		return v
 	}
-	if n, ok := m.Size().(types.Int); ok && n < 2 {
+	n, _ := m.Size().(types.Int)
+	if n < 2 {
+		return v
+	}
+	if work := int64(n) * sortKeyWork; work > freeWork {
+		meterOf(a).charge(work, "iterating a map")
+	}
+	return orderedMap{m}
+}
+
+// sortKeyWork is the work of taking one key of a map in order.
+const sortKeyWork = 128
+
+func ordered(v ref.Val) ref.Val {
+	m, ok := v.(traits.Mapper)
+	if !ok {
 		return v
 	}
 	return orderedMap{m}
@@ -95,12 +184,71 @@ func ordered(v ref.Val) ref.Val {
 type orderedMap struct{ traits.Mapper }
 
 func (m orderedMap) Iterator() traits.Iterator {
+	if n, ok := m.Mapper.Value().(map[string]any); ok {
+		keys := make([]string, 0, len(n))
+		for k := range n {
+			keys = append(keys, k)
+		}
+		return newKeyIterator(keys, strings.Compare, func(k string) ref.Val { return types.String(k) })
+	}
 	var keys []ref.Val
 	for it := m.Mapper.Iterator(); it.HasNext() == types.True; {
 		keys = append(keys, it.Next())
 	}
-	sort.Slice(keys, func(i, j int) bool { return keyLess(keys[i], keys[j]) })
-	return types.NewRefValList(types.DefaultTypeAdapter, keys).(traits.Lister).Iterator()
+	return newKeyIterator(keys, compareKeys, func(k ref.Val) ref.Val { return k })
+}
+
+// keyIterator gives keys in order. It looks for the first few one by one,
+// and sorts the rest only when they are asked for: exists and all often
+// stop early.
+type keyIterator[K any] struct {
+	traits.Iterator
+	keys    []K
+	next    int
+	sorted  bool
+	compare func(a, b K) int
+	val     func(K) ref.Val
+}
+
+const keysBeforeSort = 3
+
+func newKeyIterator[K any](keys []K, compare func(a, b K) int, val func(K) ref.Val) traits.Iterator {
+	return &keyIterator[K]{Iterator: types.NewRefValList(types.DefaultTypeAdapter, nil).(traits.Lister).Iterator(), keys: keys, compare: compare, val: val}
+}
+
+func (it *keyIterator[K]) HasNext() ref.Val { return types.Bool(it.next < len(it.keys)) }
+
+func (it *keyIterator[K]) Next() ref.Val {
+	if it.next >= len(it.keys) {
+		return nil
+	}
+	if rest := it.keys[it.next:]; !it.sorted {
+		if it.next < keysBeforeSort {
+			least := 0
+			for i := range rest {
+				if it.compare(rest[i], rest[least]) < 0 {
+					least = i
+				}
+			}
+			rest[0], rest[least] = rest[least], rest[0]
+		} else {
+			slices.SortFunc(rest, it.compare)
+			it.sorted = true
+		}
+	}
+	k := it.keys[it.next]
+	it.next++
+	return it.val(k)
+}
+
+func compareKeys(a, b ref.Val) int {
+	switch {
+	case keyLess(a, b):
+		return -1
+	case keyLess(b, a):
+		return 1
+	}
+	return 0
 }
 
 func keyLess(a, b ref.Val) bool {

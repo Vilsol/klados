@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ type schemas struct {
 }
 
 var loadSchemas = sync.OnceValues(func() (*schemas, error) {
-	c, err := schema.NewCompiler()
+	c, err := validatorSchema(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +61,95 @@ var loadSchemas = sync.OnceValues(func() (*schemas, error) {
 	}
 	return s, nil
 })
+
+// unions are the definitions whose elements have definitions of their own:
+// a Block with the key text is a BlockText, and every one has the fields of
+// BlockShared.
+var unions = []string{"Block", "ValueObject", "Action"}
+
+// validatorSchema compiles schemas/ui.v1.json so that the content of a key
+// is validated once. As written, a union describes the fields of all its
+// elements (what an editor completes, and the types are generated from) and
+// each element describes its own again, so a validator goes through a
+// section's blocks twice, the sections in them four times, and so on: every
+// level of nesting doubles the work. Where a field can hold another block,
+// value or action, one of the two descriptions is left out: the union's when
+// the field belongs to an element, the elements' when all share it.
+func validatorSchema(engine jsonschema.RegexpEngine) (*jsonschema.Compiler, error) {
+	raw, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema.UI))
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", schema.UIName, err)
+	}
+	doc := raw.(map[string]any)
+	defs := doc["$defs"].(map[string]any)
+	nests := nesting(defs)
+	drop := func(props map[string]any, key string) {
+		p := props[key].(map[string]any)
+		props[key] = map[string]any{"description": p["description"]}
+	}
+	for _, u := range unions {
+		own := defs[u].(map[string]any)["properties"].(map[string]any)
+		shared := defs[strings.TrimSuffix(u, "Object")+"Shared"].(map[string]any)["properties"].(map[string]any)
+		for key, p := range own {
+			if !nests(p) {
+				continue
+			}
+			if _, ok := shared[key]; ok {
+				drop(shared, key)
+			} else {
+				drop(own, key)
+			}
+		}
+	}
+	c := jsonschema.NewCompiler()
+	if engine != nil {
+		c.UseRegexpEngine(engine)
+	}
+	return c, c.AddResource(schema.UIName, doc)
+}
+
+// nesting tells whether a schema can hold a union's element, at any depth.
+func nesting(defs map[string]any) func(schema any) bool {
+	known := map[string]bool{}
+	for _, u := range unions {
+		known[u] = true
+	}
+	var holds func(v any, visiting map[string]bool) bool
+	holds = func(v any, visiting map[string]bool) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			if ref, ok := v["$ref"].(string); ok {
+				name := strings.TrimPrefix(ref, "#/$defs/")
+				if known[name] {
+					return true
+				}
+				if !visiting[name] {
+					visiting[name] = true
+					if holds(defs[name], visiting) {
+						return true
+					}
+				}
+			}
+			for k, x := range v {
+				switch k {
+				case "examples", "default", "const", "enum":
+				default:
+					if holds(x, visiting) {
+						return true
+					}
+				}
+			}
+		case []any:
+			for _, x := range v {
+				if holds(x, visiting) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return func(schema any) bool { return holds(schema, map[string]bool{}) }
+}
 
 // at returns the schema node a JSON pointer fragment ("/$defs/Block/oneOf/0")
 // names, or nil.
@@ -293,7 +383,14 @@ func unwrap(e *jsonschema.ValidationError) *jsonschema.ValidationError {
 	return e
 }
 
+// maxSchemaErrors is how many errors of one file are worked out; more are
+// not listed anyway (MaxFileProblems).
+const maxSchemaErrors = 10 * MaxFileProblems
+
 func (h *humanizer) walk(e *jsonschema.ValidationError) {
+	if len(h.out) >= maxSchemaErrors {
+		return
+	}
 	switch k := e.ErrorKind.(type) {
 	case *kind.OneOf:
 		if len(k.Subschemas) > 1 {
@@ -386,7 +483,7 @@ func (h *humanizer) leaf(e *jsonschema.ValidationError) {
 	switch k := e.ErrorKind.(type) {
 	case *kind.AdditionalProperties:
 		m := h.s.at(frag)
-		for _, p := range k.Properties {
+		for _, p := range k.Properties[:min(len(k.Properties), maxSchemaErrors)] {
 			h.unknown(loc, p, def, m, false)
 		}
 	case *kind.FalseSchema:
@@ -461,7 +558,8 @@ func (h *humanizer) unknown(loc []string, key, def string, m map[string]any, spe
 		return
 	}
 	// A map of names (data, views, let, dialogs) refuses a malformed name.
-	if pp, ok := m["patternProperties"].(map[string]any); ok && len(m["properties"].(map[string]any)) == 0 {
+	props, _ := m["properties"].(map[string]any)
+	if pp, ok := m["patternProperties"].(map[string]any); ok && len(props) == 0 {
 		for pat := range pp {
 			if pat != "^x-" {
 				h.add(schemaErr{loc: loc, key: key, class: "name", msg: fmt.Sprintf("%s is not a valid name", quoteWord(key)), fix: "use letters, digits and _, starting with a letter or _"})
@@ -772,25 +870,22 @@ func (h *humanizer) finish() []schemaErr {
 		seen[key] = true
 		out = append(out, e)
 	}
-	// An unknown field of an element is also "unevaluated" when a sibling
-	// failed; and a field that failed is reported as unevaluated too. Keep
-	// the unknown only when nothing else is wrong at or under it.
-	var final []schemaErr
+	// A field that failed is reported as unevaluated by its element too, as
+	// an unknown one. Keep the unknown only when nothing else is wrong at or
+	// under it.
+	wrong := map[string]bool{}
 	for _, e := range out {
 		if e.class == "unknown" && e.specific {
-			p := e.path()
-			other := false
-			for _, o := range out {
-				if o.class != "unknown" && strings.HasPrefix(o.path()+"/", p+"/") {
-					other = true
-				}
-			}
-			if other {
-				continue
-			}
-			// The union also lists the key when it is no field of any element.
+			continue
 		}
-		final = append(final, e)
+		for p := e.path(); !wrong[p]; {
+			wrong[p] = true
+			i := strings.LastIndexByte(p, '/')
+			if i <= 0 {
+				break
+			}
+			p = p[:i]
+		}
 	}
-	return final
+	return slices.DeleteFunc(out, func(e schemaErr) bool { return e.class == "unknown" && e.specific && wrong[e.path()] })
 }

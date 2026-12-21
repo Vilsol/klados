@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Vilsol/klados/internal/celenv"
 )
 
@@ -194,7 +196,7 @@ func (s *schemas) resolveFor(m map[string]any, def string, n *node) (map[string]
 
 // visit walks node n described by schema m (in definition def) at path.
 func (w *tw) visit(n *node, m map[string]any, def string, path []string, sc scope, owner, key string) {
-	if n == nil {
+	if n == nil || w.tooMany(n, path) {
 		return
 	}
 	m, def = w.s.resolveFor(m, def, n)
@@ -212,6 +214,16 @@ func (w *tw) visit(n *node, m map[string]any, def string, path []string, sc scop
 	case mapNode:
 		w.mapNode(n, m, def, path, sc, owner, key)
 	}
+}
+
+// tooMany counts a node of the expanded template; true once there are more
+// than MaxTemplateNodes, which is reported the first time.
+func (w *tw) tooMany(n *node, path []string) bool {
+	w.nodes++
+	if w.nodes == MaxTemplateNodes+1 {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("the template has more than %d elements (fragments included)", MaxTemplateNodes), "split it into several templates")
+	}
+	return w.nodes > MaxTemplateNodes
 }
 
 func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc scope, parentOwner, underKey string) {
@@ -254,6 +266,30 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		}
 		w.visit(child, p.schema, p.owner, cpath, csc, p.owner, k.raw)
 	}
+	if inner.cell && inner.rowObject {
+		switch {
+		case elem == "ValueBadge" && !n.has("tone"):
+			w.derivedCell(n.get("badge"), path, "badge", "tone", "toneOf", inner)
+		case elem == "ValueQuantity" && !w.root.at(path[:len(path)-1]).has("sortBy"):
+			w.derivedCell(n.get("quantity"), path, "quantity", "sort", "cores", inner)
+		}
+	}
+}
+
+// derivedCell adds, beside the cell of a view table value's main field, the
+// cell of fn over it under the key as, as if the template had written it: a
+// badge's default tone (4.3.2), and the number a quantity sorts by. The
+// engine computes the cells, and the renderers have no table of words and
+// parse no quantities.
+func (w *tw) derivedCell(n *node, path []string, field, as, fn string, sc scope) {
+	e := w.tmpl.Exprs[w.ptr(append(slices.Clone(path), field))]
+	if e == nil {
+		return
+	}
+	src := fn + "(" + e.Source + ")"
+	if w.p.cache.compile(src, celenv.CellCostLimit).err == nil {
+		w.compileSite(n, append(slices.Clone(path), as), src, "any", sc, siteOpts{})
+	}
 }
 
 func isLetSchema(m map[string]any) bool {
@@ -267,6 +303,8 @@ func (w *tw) letMap(n *node, path []string, sc scope) {
 	if n == nil || n.kind != mapNode {
 		return
 	}
+	before := len(sc.lets)
+	names := sc.withLets(keysOf(n)).lets
 	for i, k := range n.keys {
 		if strings.HasPrefix(k.raw, "x-") {
 			continue
@@ -275,7 +313,8 @@ func (w *tw) letMap(n *node, path []string, sc scope) {
 		if s, ok := v.str(); ok {
 			w.compileSite(v, append(slices.Clone(path), k.raw), s, "any", sc, siteOpts{})
 		}
-		sc = sc.withLets([]string{k.raw})
+		before++
+		sc.lets = names[:before:before]
 	}
 }
 
@@ -409,6 +448,9 @@ func (w *tw) text(n *node, path []string, s string, sc scope) {
 		w.problem(n, bad, path, 3, SeverityError, err.Error(), "close it with }, or write $${ for a literal ${")
 		return
 	}
+	if sc.cell && sc.rowObject {
+		w.problem(n, -1, path, 3, SeverityWarning, "a view table does not compute text with ${…} inside a value", "write plain text, or compute the whole text in the value's expression")
+	}
 	t := &Text{}
 	ok := true
 	for _, seg := range segs {
@@ -511,6 +553,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
 		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews]}
 	key := w.ptr(path)
+	e.Target = w.targets[key]
 	if o.text {
 		key = fmt.Sprintf("%s#%d", key, o.offset)
 	}
@@ -561,6 +604,10 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			reads[root] = append(reads[root], next)
 		}
 		switch root {
+		case nSelf, nRow:
+			if next == nPlugins && (root == nSelf || sc.rowObject) {
+				report(root, root+" holds the object's own fields, no plugin output", "write plugins."+w.p.ownKey+".<field>")
+			}
 		case nPlugins:
 			if next != w.p.ownKey {
 				if next == "" {
@@ -632,19 +679,9 @@ func orHint(a, b string) string {
 // identOffset finds the byte offset of the first use of identifier name in
 // src outside string literals, or -1.
 func identOffset(src, name string) int {
-	var quote byte
 	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if quote != 0 {
-			if c == '\\' {
-				i++
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
+		if end := celenv.SkipText(src, i); end > i {
+			i = end - 1
 			continue
 		}
 		if strings.HasPrefix(src[i:], name) {
@@ -663,14 +700,39 @@ func isIdentByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// blockPos is pos inside a literal block scalar (|), whose lines stand below
+// n as they are.
+func blockPos(lines []string, n *node, off int) (int, int) {
+	if off > len(n.raw) {
+		return n.line, n.col
+	}
+	before := n.raw[:off]
+	k := strings.Count(before, "\n")
+	col := off - (strings.LastIndexByte(before, '\n') + 1)
+	text, _, _ := strings.Cut(n.raw[off-col:], "\n")
+	if n.line+k >= len(lines) {
+		return n.line, n.col
+	}
+	line := strings.TrimSuffix(lines[n.line+k], "\r")
+	indent := len(line) - len(text)
+	if indent < 0 || line[indent:] != text || strings.TrimLeft(line[:indent], " ") != "" {
+		return n.line, n.col
+	}
+	return n.line + k + 1, indent + utf8.RuneCountInString(text[:col]) + 1
+}
+
 // pos maps a byte offset inside a scalar to its line and column in the file.
-// The offset is exact for single-line plain and quoted scalars written
-// without escapes; otherwise the scalar's start is given.
+// The offset is exact for literal block scalars, and for single-line plain
+// and quoted scalars written without escapes; otherwise the scalar's start
+// is given.
 func (w *tw) pos(n *node, off int) (int, int) {
 	if off < 0 || n.line < 1 {
 		return n.line, n.col
 	}
 	lines := w.lines()
+	if n.style&yaml.LiteralStyle != 0 {
+		return blockPos(lines, n, off)
+	}
 	if n.line > len(lines) || strings.ContainsRune(n.raw, '\n') {
 		return n.line, n.col
 	}

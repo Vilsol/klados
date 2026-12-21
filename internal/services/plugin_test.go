@@ -66,6 +66,9 @@ func newTestPluginService(t *testing.T) (*PluginService, *config.Config) {
 		enrichment:  plugin.NewEnrichment(context.Background()),
 		pluginsDir:  pluginsDir,
 		ctx:         context.Background(),
+		// Startup returns with every plugin loaded, however slow the machine.
+		startupWait: time.Hour,
+		loadWait:    time.Hour,
 	}
 	return svc, cfg
 }

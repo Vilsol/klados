@@ -2,6 +2,7 @@ package celenv
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,20 +11,105 @@ import (
 	"github.com/google/cel-go/common/types/traits"
 )
 
-// toNative converts a CEL value to plain Go of JSON's shapes: nil, bool,
-// int64, uint64, float64, string, []any and map[string]any. Timestamps
-// become RFC 3339 strings, durations Go duration strings, bytes base64, an
-// empty optional nil, and any other value (a Kubernetes quantity, a URL) its
-// string form. Lists and maps straight from an object are returned as they
-// are.
-func toNative(val ref.Val) (any, error) {
-	switch n := val.Value().(type) {
-	case map[string]any, []any:
-		return n, nil
+var (
+	errSameKey = errors.New("two keys of a map are the same as text")
+	errKeyType = errors.New("a map key must be a string, a number or a bool")
+)
+
+// ToNative converts a CEL value to plain Go of JSON's shapes: nil for null
+// and an empty optional, []any, map[string]any, and for any other value what
+// scalar gives. Lists and maps straight from an object are returned as they
+// are. Two keys of a map that become the same string are an error.
+//
+// It walks everything v holds, shared parts again each time, so v must have
+// been measured: a value Program.Eval returned is, and an argument of a
+// function that converts it is by the function's work bound.
+func ToNative(v ref.Val, scalar func(ref.Val) (any, error)) (any, error) {
+	if fromInput(v) {
+		return plainInput(v.Value(), scalar)
 	}
-	switch v := val.(type) {
+	switch t := v.(type) {
 	case types.Null:
 		return nil, nil
+	case *types.Optional:
+		if !t.HasValue() {
+			return nil, nil
+		}
+		return ToNative(t.GetValue(), scalar)
+	case *types.Err:
+		return nil, t
+	case traits.Mapper:
+		out := make(map[string]any, sizeOfList(t))
+		for it := t.Iterator(); it.HasNext() == types.True; {
+			k := it.Next()
+			item, err := ToNative(t.Get(k), scalar)
+			if err != nil {
+				return nil, err
+			}
+			name, ok := k.(types.String)
+			if !ok && !isScalar(k) {
+				return nil, errKeyType
+			}
+			if !ok {
+				name = types.String(fmt.Sprint(k.Value()))
+			}
+			if _, dup := out[string(name)]; dup {
+				return nil, errSameKey
+			}
+			out[string(name)] = item
+		}
+		return out, nil
+	case traits.Lister:
+		n := types.Int(sizeOfList(t))
+		out := make([]any, 0, n)
+		for i := types.Int(0); i < n; i++ {
+			item, err := ToNative(t.Get(i), scalar)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, item)
+		}
+		return out, nil
+	}
+	return scalar(v)
+}
+
+// plainInput is a list or map of the caller's, converted only where the
+// caller put CEL values into it (the let names of a template).
+func plainInput(v any, scalar func(ref.Val) (any, error)) (any, error) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return v, nil
+	}
+	var out map[string]any
+	for k, x := range m {
+		val, ok := x.(ref.Val)
+		if !ok {
+			continue
+		}
+		n, err := ToNative(val, scalar)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = make(map[string]any, len(m))
+			for k, x := range m {
+				out[k] = x
+			}
+		}
+		out[k] = n
+	}
+	if out == nil {
+		return m, nil
+	}
+	return out, nil
+}
+
+// JSONScalar writes a scalar as JSON does: timestamps are RFC 3339 strings,
+// durations Go duration strings, bytes base64, and any other value (a
+// Kubernetes quantity, a URL) its string form.
+func JSONScalar(val ref.Val) (any, error) {
+	switch v := val.(type) {
 	case types.Bool:
 		return bool(v), nil
 	case types.Int:
@@ -40,44 +126,11 @@ func toNative(val ref.Val) (any, error) {
 		return v.Time.UTC().Format(time.RFC3339Nano), nil
 	case types.Duration:
 		return v.Duration.String(), nil
-	case *types.Optional:
-		if !v.HasValue() {
-			return nil, nil
-		}
-		return toNative(v.GetValue())
-	case *types.Err:
-		return nil, v
-	case traits.Mapper:
-		out := map[string]any{}
-		for it := v.Iterator(); it.HasNext() == types.True; {
-			k := it.Next()
-			item, err := toNative(v.Get(k))
-			if err != nil {
-				return nil, err
-			}
-			if s, ok := k.(types.String); ok {
-				out[string(s)] = item
-			} else {
-				out[fmt.Sprint(k.Value())] = item
-			}
-		}
-		return out, nil
-	case traits.Lister:
-		out := []any{}
-		for it := v.Iterator(); it.HasNext() == types.True; {
-			item, err := toNative(it.Next())
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, item)
-		}
-		return out, nil
-	}
-	if s, ok := val.Value().(fmt.Stringer); ok {
-		return s.String(), nil
 	}
 	return fmt.Sprint(val.Value()), nil
 }
+
+func toNative(val ref.Val) (any, error) { return ToNative(val, JSONScalar) }
 
 // asMap is v as a map with string keys: an object's map as it is, a CEL map
 // literal converted.
@@ -91,4 +144,15 @@ func asMap(v ref.Val) (map[string]any, bool) {
 	n, err := toNative(v)
 	m, ok := n.(map[string]any)
 	return m, ok && err == nil
+}
+
+// NativeWithin is ToNative for a value kept from an earlier evaluation (a
+// template's let name): it is measured first, against at most work units.
+func NativeWithin(v ref.Val, work int64, scalar func(ref.Val) (any, error)) (any, int64, error) {
+	m := meter{left: work}
+	if err := m.chargeResult(v); err != nil {
+		return nil, work - m.left, err
+	}
+	n, err := ToNative(v, scalar)
+	return n, work - m.left, err
 }

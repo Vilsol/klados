@@ -3,6 +3,7 @@ package celenv
 import (
 	"math"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/cel-go/common/types"
@@ -43,10 +44,17 @@ func truncateRunes(s string, n int) string {
 	if n <= 0 {
 		return ""
 	}
-	if utf8.RuneCountInString(s) <= n {
-		return s
+	seen, cut := 0, 0
+	for i := range s {
+		if seen == n-1 {
+			cut = i
+		}
+		if seen == n {
+			return strings.ToValidUTF8(s[:cut], string(utf8.RuneError)) + "…"
+		}
+		seen++
 	}
-	return string([]rune(s)[:n-1]) + "…"
+	return s
 }
 
 // truncate(string, int) -> string: at most n characters, the last of them

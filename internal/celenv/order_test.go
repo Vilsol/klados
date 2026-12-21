@@ -44,10 +44,10 @@ func TestMapIterationIsOrdered(t *testing.T) {
 	}
 	for _, expr := range exprs {
 		first := ""
-		prg, err := program(Default(), expr)
+		prg, err := program(Default(), expr, PanelLimits(PanelScalarCostLimit))
 		testza.AssertNoError(t, err, expr)
 		for i := 0; i < 200; i++ {
-			v, _, err := prg.Eval(vars)
+			v, _, err := run(prg, vars)
 			got := ""
 			if err != nil {
 				got = "error: " + err.Error()

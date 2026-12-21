@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -13,6 +15,8 @@ import (
 	"github.com/google/cel-go/interpreter"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/yaml"
+
+	"github.com/Vilsol/klados/internal/celenv"
 )
 
 // Formatting on the host (section 4.3): values carry their text, so two
@@ -22,7 +26,7 @@ import (
 // duration value agree.
 
 // helper is a klados helper compiled once: x, y are its arguments.
-type helper struct{ prg cel.Program }
+type helper struct{ prg *celenv.Program }
 
 type helperArgs struct{ x, y any }
 
@@ -49,16 +53,13 @@ func compileHelper(src string) func() *helper {
 		if iss != nil && iss.Err() != nil {
 			panic(iss.Err())
 		}
-		prg, err := e.Program(a, cel.CostLimit(PanelScalarCost))
+		prg, err := celenv.Plan(e, a, celenv.PanelLimits(celenv.PanelScalarCostLimit))
 		if err != nil {
 			panic(err)
 		}
 		return &helper{prg}
 	})
 }
-
-// PanelScalarCost bounds a helper call made by the evaluator.
-const PanelScalarCost = 10_000
 
 var (
 	toneOfHelper         = compileHelper("toneOf(x)")
@@ -69,7 +70,7 @@ var (
 )
 
 func (h *helper) call(x, y any) (string, error) {
-	v, _, err := h.prg.Eval(&helperArgs{x, y})
+	v, _, err := h.prg.Eval(context.Background(), &helperArgs{x, y})
 	if err != nil {
 		return "", err
 	}
@@ -122,17 +123,44 @@ func (ev *ev) textOf(v any) string {
 	case []byte:
 		return string(t)
 	case []any:
-		parts := make([]string, len(t))
-		for i, x := range t {
-			parts[i] = ev.textOf(x)
-		}
-		return strings.Join(parts, ", ")
+		var b strings.Builder
+		ev.joined(&b, t)
+		return b.String()
+	}
+	if !ev.spendOn(v, jsonWork) {
+		return "{…}"
 	}
 	b, err := json.Marshal(jsonSafe(v, 0))
 	if err != nil {
 		return fmt.Sprint(v)
 	}
 	return string(b)
+}
+
+// jsonWork and yamlWork are the work of writing a value as JSON or YAML, for
+// each unit of its size.
+const (
+	jsonWork = 8
+	yamlWork = 30
+)
+
+// joined writes a list's items, up to what the longest text of a model
+// takes.
+func (ev *ev) joined(b *strings.Builder, list []any) {
+	for i, x := range list {
+		if b.Len() > MaxCodeBytes || ev.stopMsg != "" {
+			return
+		}
+		ev.spend(12)
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if sub, ok := x.([]any); ok {
+			ev.joined(b, sub)
+			continue
+		}
+		b.WriteString(ev.textOf(x))
+	}
 }
 
 // jsonSafe converts values json cannot write (times, durations, bytes) for
@@ -267,13 +295,16 @@ func splitUnit(s string) (string, string) {
 func readQuantity(v any) (resource.Quantity, error) {
 	switch t := v.(type) {
 	case string:
-		return resource.ParseQuantity(strings.TrimSpace(t))
+		return celenv.ParseQuantity(t)
 	case int64:
 		return *resource.NewQuantity(t, resource.DecimalSI), nil
 	case float64:
+		if math.Abs(t) > 1e100 {
+			return resource.Quantity{}, fmt.Errorf("%g is out of range", t)
+		}
 		return resource.ParseQuantity(strconv.FormatFloat(t, 'f', -1, 64))
 	case fmt.Stringer:
-		return resource.ParseQuantity(t.String())
+		return celenv.ParseQuantity(t.String())
 	}
 	return resource.Quantity{}, fmt.Errorf("%s is not a quantity", describeValue(v))
 }
@@ -281,10 +312,7 @@ func readQuantity(v any) (resource.Quantity, error) {
 func describeValue(v any) string {
 	switch t := v.(type) {
 	case string:
-		if len(t) > 40 {
-			t = t[:40] + "…"
-		}
-		return strconv.Quote(t)
+		return strconv.Quote(cutString(t, 40))
 	case nil:
 		return "null"
 	case bool:
@@ -306,6 +334,14 @@ func describeValue(v any) string {
 // readTime reads a time: a timestamp, an RFC 3339 string with or without
 // fractions or an offset, or Unix seconds (the helper t's rules, 5.9).
 func readTime(v any) (time.Time, error) {
+	t, err := parseTime(v)
+	if err == nil && (t.Year() < 1 || t.Year() > 9999) {
+		return time.Time{}, fmt.Errorf("%s is not a time: it is outside the years 1 to 9999 (seconds are expected, not milliseconds)", describeValue(v))
+	}
+	return t, err
+}
+
+func parseTime(v any) (time.Time, error) {
 	switch t := v.(type) {
 	case time.Time:
 		return t.UTC(), nil
@@ -362,7 +398,10 @@ func isEmpty(v any) bool {
 
 // toYAML writes a value as YAML with sorted keys, as code and diff show
 // objects (4.4.7).
-func toYAML(v any) (string, error) {
+func (ev *ev) toYAML(v any) (string, error) {
+	if !ev.spendOn(v, yamlWork) {
+		return "", errors.New("the value is too large to show as YAML")
+	}
 	b, err := yaml.Marshal(jsonSafe(v, 0))
 	if err != nil {
 		return "", err

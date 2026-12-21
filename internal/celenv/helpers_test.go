@@ -48,7 +48,7 @@ func runCases(t *testing.T, vars map[string]any, cases []helperCase) {
 func assertStable(t *testing.T, expr string, vars map[string]any, first any) {
 	t.Helper()
 	want, _ := json.Marshal(first)
-	prg, err := program(Default(), expr)
+	prg, err := program(Default(), expr, PanelLimits(PanelScalarCostLimit))
 	if err != nil {
 		t.Errorf("%s: %v", expr, err)
 		return
@@ -57,7 +57,7 @@ func assertStable(t *testing.T, expr string, vars map[string]any, first any) {
 		vars = map[string]any{}
 	}
 	for i := 0; i < 200; i++ {
-		val, _, err := prg.Eval(vars)
+		val, _, err := run(prg, vars)
 		if err != nil {
 			t.Errorf("%s: run %d failed: %v", expr, i, err)
 			return
@@ -399,18 +399,17 @@ func TestKubernetesHelpers(t *testing.T) {
 		{"dig(self, 'spec[-1]')", nil, "dig: index"},
 	})
 
-	// Past the cell's cost limit anyway; without one, the size limit holds.
+	// Past a cell's limits anyway; a panel's list expression could pay for it.
 	big := strings.Repeat(" ", MaxDecodeInput) + "1"
-	env, err := Default().Full().Extend(cel.Variable("s", cel.StringType))
-	testza.AssertNoError(t, err)
-	ast, iss := env.Compile("fromJson(s)")
-	testza.AssertNil(t, iss)
-	prg, err := env.Program(ast)
-	testza.AssertNoError(t, err)
-	_, _, err = prg.Eval(map[string]any{"s": big})
-	testza.AssertContains(t, err.Error(), "fromJson: input of 262145 bytes is over the 262144 byte limit")
-	_, err = eval(t, Default(), "fromJson(s)", map[string]any{"s": big})
-	testza.AssertContains(t, err.Error(), "cost limit")
+	for _, c := range []struct {
+		lim Limits
+		err string
+	}{{PanelLimits(ListCostLimit), "fromJson: input of 262145 bytes is over the 262144 byte limit"}, {CellLimits(CellCostLimit), "cost limit"}} {
+		prg, err := program(Default(), "fromJson(s)", c.lim)
+		testza.AssertNoError(t, err)
+		_, _, err = run(prg, map[string]any{"s": big})
+		testza.AssertContains(t, err.Error(), c.err)
+	}
 }
 
 func TestListMacros(t *testing.T) {
@@ -466,11 +465,11 @@ func TestHelperCosts(t *testing.T) {
 	cost := func(expr string, vars map[string]any) uint64 {
 		ast, iss := env.Compile(expr)
 		testza.AssertNil(t, iss, expr)
-		prg, err := env.Program(ast, cel.EvalOptions(cel.OptTrackCost))
+		prg, err := Plan(env, ast, PanelLimits(ListCostLimit))
 		testza.AssertNoError(t, err)
-		_, det, err := prg.Eval(vars)
+		_, used, err := run(prg, vars)
 		testza.AssertNoError(t, err, expr)
-		return *det.ActualCost()
+		return used.Cost
 	}
 	short, long := cost("truncate(s, 3)", map[string]any{"s": "abcd"}), cost("truncate(s, 3)", map[string]any{"s": strings.Repeat("a", 10_000)})
 	testza.AssertGreater(t, long, short+900)
@@ -480,9 +479,9 @@ func TestHelperCosts(t *testing.T) {
 		conds[i] = map[string]any{"type": "X", "status": "True"}
 	}
 	ast, _ := env.Compile("readiness(self).state")
-	prg, err := env.Program(ast, cel.CostLimit(CellCostLimit))
+	prg, err := Plan(env, ast, CellLimits(CellCostLimit))
 	testza.AssertNoError(t, err)
-	_, _, err = prg.Eval(map[string]any{"self": map[string]any{"status": map[string]any{"conditions": conds}}})
+	_, _, err = run(prg, map[string]any{"self": map[string]any{"status": map[string]any{"conditions": conds}}})
 	testza.AssertContains(t, err.Error(), "cost limit")
 }
 
@@ -523,7 +522,7 @@ func TestHelpersNeverPanic(t *testing.T) {
 			each = func(vars map[string]any, i int) {
 				if i == len(args) {
 					n++
-					_, _, err := prg.Eval(vars)
+					_, _, err := run(prg, vars)
 					if err != nil && strings.Contains(err.Error(), "internal error") {
 						t.Errorf("%s with %v: %v", expr, vars, err)
 					}
@@ -544,7 +543,7 @@ func TestHelpersNeverPanic(t *testing.T) {
 	}
 }
 
-func compileDyn(t *testing.T, expr string, names []string) cel.Program {
+func compileDyn(t *testing.T, expr string, names []string) *Program {
 	t.Helper()
 	opts := make([]cel.EnvOption, len(names))
 	for i, n := range names {
@@ -556,7 +555,7 @@ func compileDyn(t *testing.T, expr string, names []string) cel.Program {
 	if iss != nil && iss.Err() != nil {
 		t.Fatal(iss.Err())
 	}
-	prg, err := env.Program(ast, cel.CostLimit(PanelScalarCostLimit))
+	prg, err := Plan(env, ast, PanelLimits(PanelScalarCostLimit))
 	testza.AssertNoError(t, err)
 	return prg
 }

@@ -338,7 +338,7 @@
       "type": "object", "description": "Read-only code; truncated when cut at 1 MiB.", "required": ["t", "k"], "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "code" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
-        "text": { "type": "string" }, "language": { "type": "string" }, "maxLines": { "type": "integer" }, "wrap": { "type": "boolean" }, "truncated": { "type": "boolean" }, "source": { "$ref": "#/$defs/Ref" }
+        "text": { "type": "string" }, "language": { "type": "string" }, "maxLines": { "type": "integer" }, "wrap": { "type": "boolean" }, "truncated": { "type": "boolean" }, "source": { "$ref": "#/$defs/Ref", "description": "Another object, shown live as YAML." }, "sourcePath": { "type": "string", "description": "source: only the part of it at this path, as dig reads one." }
       },
       "examples": [{ "t": "code", "k": "c", "text": "replicas: 3\n", "language": "yaml", "maxLines": 30 }]
     },
@@ -398,7 +398,7 @@
     },
     "BlockTable": {
       "type": "object",
-      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView; its columns are cel: column ids.",
+      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.",
       "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["source", "columns"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "table" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
@@ -407,19 +407,60 @@
         "columns": { "type": "array", "items": { "$ref": "#/$defs/TableColumn" } },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" } },
         "window": { "type": "object", "required": ["offset", "count"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are." },
-        "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "The view column id of each table column, in order." } } },
+        "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same." } } },
         "defaultSort": { "type": "object", "required": ["column"], "additionalProperties": false, "properties": { "column": { "type": "string" }, "desc": { "type": "boolean" } } },
         "search": { "type": "boolean" }, "select": { "enum": ["none", "single", "multi"] },
         "empty": { "$ref": "#/$defs/Empty" },
         "onRowClick": { "$ref": "#/$defs/Action" },
-        "rowActions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions for each row; the host resolves them per row on RunAction." },
+        "rowActions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions for each row; what reads the row (when, the effect, the confirmation) the host resolves per row on RunAction." },
         "bulkActions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
       },
       "examples": [{ "t": "table", "k": "t", "source": "rows", "total": 1, "columns": [{ "id": "type", "label": "Type" }], "rows": [{ "k": "0", "cells": [{ "t": "text", "text": "Ready", "sort": "Ready" }] }] }]
     },
     "TableColumn": {
       "type": "object", "description": "A table column.", "required": ["id", "label"], "additionalProperties": false,
-      "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" }, "sortable": { "type": "boolean" } }
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" },
+        "sortable": { "type": "boolean", "description": "view: whether sort is set." },
+        "cell": { "$ref": "#/$defs/ColumnCell", "description": "view: how to draw a row's value." },
+        "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." }
+      },
+      "examples": [
+        { "id": "state", "label": "State", "align": "start", "width": "auto", "sortable": true, "sort": "cel:status.phase", "cell": { "t": "badge", "parts": { "badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)" }, "options": { "empty": "—", "variant": "pill" } } }
+      ]
+    },
+    "ColumnCell": {
+      "type": "object", "description": "How a view table's column draws a row. The engine computes the row's cells; the host cannot, so it says which value type to draw (t), the view column id of each computed field (parts) and the constant fields (options). Both go by the field names of section 4.3 as a template writes them, a nested field with dots: badge, tone, meter.value, timeRange.start, markers.0.at. A cell in error, pending or unavailable is that state of the value; a null main part is the empty text; when, if it is a part and false, draws nothing.", "required": ["t", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "enum": ["text", "badge", "time", "duration", "number", "quantity", "bool", "progress", "meter", "ref", "link", "chips", "labels", "icon", "image", "secret", "sparkline"], "description": "The value type. sparkline is the renderer's own usage sparkline of the row's object." },
+        "parts": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Field name to view column id (cel:<expression>); every id is in view.columnIds." },
+        "options": { "$ref": "#/$defs/ColumnOptions" }
+      }
+    },
+    "ColumnOptions": {
+      "type": "object", "description": "The constant fields of a column's value, defaults filled in; a field that is computed is in parts instead.", "required": ["empty"], "additionalProperties": false,
+      "properties": {
+        "tone": { "$ref": "#/$defs/Tone" },
+        "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." },
+        "copy": { "type": "boolean", "description": "A button that copies the text shown." },
+        "mono": { "type": "boolean", "description": "text." }, "maxLines": { "type": "integer", "minimum": 0, "description": "text." },
+        "variant": { "enum": ["pill", "dot", "chip", "square"], "description": "badge, chips." },
+        "format": { "enum": ["relative", "absolute", "date", "both", "integer", "decimal", "percent", "compact"], "description": "time, number. A number without one is integer for a whole number, else decimal." },
+        "precision": { "type": "integer", "minimum": 0, "maximum": 6, "description": "duration: units shown. number: decimals; without one 0 for integer and percent, 1 for compact, 2 for decimal." },
+        "unit": { "type": "string", "description": "number: text after the number. quantity, meter, sparkline: cpu, bytes, count or auto." },
+        "base": { "enum": ["binary", "decimal"], "description": "quantity: of bytes; absent, by the quantity's suffix." },
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "bool: the words for true and false." },
+        "label": { "type": "string", "description": "progress, meter, icon." },
+        "thresholds": { "type": "array", "items": { "type": "object", "required": ["at", "tone"], "additionalProperties": false, "properties": { "at": { "type": "number" }, "tone": { "$ref": "#/$defs/Tone" } } }, "description": "meter: a fraction from which the bar has the tone." },
+        "markers": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }, "description": "meter: the i-th marker's label; its place is the part markers.<i>.at, in the meter's unit." },
+        "showKind": { "type": "boolean", "description": "ref." },
+        "text": { "type": "string", "description": "link: the link text; absent, the host and path." },
+        "max": { "type": "integer", "minimum": 1, "description": "chips, labels: items before +N." },
+        "filterLink": { "type": "boolean", "description": "labels: each filters the list of gvr." }, "gvr": { "type": "string", "description": "labels: the rows' kind." },
+        "icon": { "type": "string", "description": "icon." },
+        "src": { "type": "string", "description": "image." }, "alt": { "type": "string", "description": "image." }, "size": { "enum": ["s", "m", "l"], "description": "image." },
+        "decode": { "enum": ["text", "hex", "auto"], "description": "secret." },
+        "usage": { "enum": ["cpu", "memory"], "description": "sparkline." }
+      }
     },
     "TableRow": {
       "type": "object", "description": "A row of a rows or paged table.", "required": ["k", "cells"], "additionalProperties": false,

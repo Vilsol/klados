@@ -43,6 +43,8 @@ type Ref struct {
 	Name      string `json:"name"`
 	Text      string `json:"text,omitzero"`
 	Served    *bool  `json:"served,omitzero"`
+	// own: the panel's own object, as the host bound it.
+	own bool
 }
 
 // TimeRange is a resolved time range, RFC 3339.
@@ -156,6 +158,7 @@ type Block struct {
 
 	ID          string        `json:"id,omitzero"`
 	Source      any           `json:"source,omitzero"`
+	SourcePath  string        `json:"sourcePath,omitzero"`
 	Title       string        `json:"title,omitzero"`
 	Footer      string        `json:"footer,omitzero"`
 	Subtitle    string        `json:"subtitle,omitzero"`
@@ -316,6 +319,55 @@ type TableColumn struct {
 	Width    string `json:"width,omitzero"`
 	Hidden   bool   `json:"hidden,omitzero"`
 	Sortable *bool  `json:"sortable,omitzero"`
+	// Cell and Sort: a view table, whose cells are the engine's.
+	Cell *ColumnCell `json:"cell,omitzero"`
+	Sort string      `json:"sort,omitzero"`
+}
+
+// ColumnCell is how a view table's column draws a row: the type of its
+// value, the view column id of each computed field by the field's name
+// (nested ones with dots: meter.value, markers.0.at), and the constant
+// fields.
+type ColumnCell struct {
+	T       string            `json:"t"`
+	Parts   map[string]string `json:"parts"`
+	Options *ColumnOptions    `json:"options"`
+}
+
+// ColumnOptions are the constant fields of a column's value, by the names of
+// section 4.3.
+type ColumnOptions struct {
+	Tone       string         `json:"tone,omitzero"`
+	Empty      string         `json:"empty"`
+	Copy       bool           `json:"copy,omitzero"`
+	Mono       bool           `json:"mono,omitzero"`
+	MaxLines   *int           `json:"maxLines,omitzero"`
+	Variant    string         `json:"variant,omitzero"`
+	Format     string         `json:"format,omitzero"`
+	Precision  *int           `json:"precision,omitzero"`
+	Unit       string         `json:"unit,omitzero"`
+	Base       string         `json:"base,omitzero"`
+	Labels     []string       `json:"labels,omitzero"`
+	Label      string         `json:"label,omitzero"`
+	Thresholds []Threshold    `json:"thresholds,omitzero"`
+	Markers    []ColumnMarker `json:"markers,omitzero"`
+	ShowKind   bool           `json:"showKind,omitzero"`
+	Text       string         `json:"text,omitzero"`
+	Max        *int           `json:"max,omitzero"`
+	FilterLink *bool          `json:"filterLink,omitzero"`
+	GVR        string         `json:"gvr,omitzero"`
+	Icon       string         `json:"icon,omitzero"`
+	Src        string         `json:"src,omitzero"`
+	Alt        string         `json:"alt,omitzero"`
+	Size       string         `json:"size,omitzero"`
+	Decode     string         `json:"decode,omitzero"`
+	Usage      string         `json:"usage,omitzero"`
+}
+
+// ColumnMarker is a marker of a meter column; its place is the cell of the
+// part markers.<i>.at.
+type ColumnMarker struct {
+	Label string `json:"label"`
 }
 
 type TableRow struct {
@@ -333,7 +385,8 @@ type Window struct {
 }
 
 // ViewRef is what a view table's renderer opens: a realtime ViewQuery in
-// protobuf JSON and the column id of each table column.
+// protobuf JSON, and the ids of every cell its columns read, which are the
+// query's columnIds.
 type ViewRef struct {
 	Query     map[string]any `json:"query"`
 	ColumnIDs []string       `json:"columnIds,omitzero"`
