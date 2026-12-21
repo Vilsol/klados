@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pnpm workspace (`pnpm-workspace.yaml`): `frontend/`, `packages/*`, `apps/*`. Use `pnpm install` (not npm).
 
-Tool versions managed by `mise.toml` (wails3, go-jsonschema, node 25, tinygo, pnpm).
+Tool versions managed by `mise.toml` (wails3, node 25, tinygo, pnpm).
 
 ## Build
 
@@ -39,7 +39,8 @@ docker build -t klados .        # see deploy/kubernetes/klados.yaml
 # proto/klados/v1/*.proto; outputs gen/ and frontend/src/gen/, both gitignored):
 buf generate
 
-# Regenerate plugin types from JSON Schemas:
+# Regenerate plugin types from JSON Schemas (required after editing schemas/;
+# no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
 
 # Type-check frontend:
@@ -50,11 +51,21 @@ cd frontend && pnpm check
 
 ```bash
 # The CI gate (.github/workflows/ci.yml) — codegen, go vet (both tags),
-# go test -race, pnpm check/test/build. Each CI step is one ci:* mise task.
+# go test -race, generated plugin types against their schemas, pnpm
+# check/test/build. Each CI step is one ci:* mise task.
 # Needs `mise install` once, plus GTK/WebKit dev headers for the desktop tag.
 mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
+
+# The merge gate: ci, spike:check, e2e:migration and e2e:browser one after
+# another, reporting every failure. Run it before merging to main.
+mise run gate
+# Its parts that ci leaves out (each also runs alone):
+mise run spike:check     # builds the go-gui spikes, tests spike:core and
+                         # spike:pluginui: they import internal/
+mise run e2e:migration   # old config and session files, built binary
+mise run e2e:browser     # headless Chromium, fake cluster
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v

@@ -18,13 +18,15 @@ concurrency:
 env:
   # mise.toml tools the gate never runs. wails3 compiles from source and tinygo
   # is a large download, so skipping them keeps a cold install short.
-  MISE_DISABLE_TOOLS: go:github.com/wailsapp/wails/v3/cmd/wails3,go:github.com/atombender/go-jsonschema,go:github.com/go-task/task/v3/cmd/task,aqua:tinygo-org/tinygo
+  MISE_DISABLE_TOOLS: go:github.com/wailsapp/wails/v3/cmd/wails3,go:github.com/go-task/task/v3/cmd/task,aqua:tinygo-org/tinygo
 
 jobs:
   go:
     name: Go
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Longer than setup, vet and ci:go-test's 20-minute limit per package, so a
+    # hang ends in Go's stack dump and not in a cancelled job.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +99,11 @@ jobs:
 
       # The remaining steps run even if an earlier check fails, so one PR run
       # reports every broken check.
+      - name: Generated plugin types match their schemas
+        run: mise run ci:plugin-types
+
       - name: Type check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run ci:frontend-check
 
       - name: Unit tests
