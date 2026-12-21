@@ -314,3 +314,112 @@ func TestDeploymentMetrics_AskForItsReplicaSets(t *testing.T) {
 	testza.AssertTrue(t, prom.seen(`api-7d9f8c6b5-`))
 	testza.AssertFalse(t, prom.seen(`api-other-`))
 }
+
+func TestOnePrometheusProviderPerConnection(t *testing.T) {
+	prom := newFakeProm(t, noSeries)
+	f := newMetricsFixture(t, promCap(prom.URL, false), nil)
+	for range 3 {
+		_, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+		testza.AssertNoError(t, err)
+	}
+	prom.mu.Lock()
+	testza.AssertEqual(t, 1, prom.opened)
+	prom.mu.Unlock()
+	first, err := f.getPrometheusProvider("ctx")
+	testza.AssertNoError(t, err)
+
+	// Another URL is another provider, and the connections to the old end.
+	other := newFakeProm(t, noSeries)
+	f.appService.clusterMgr.SetMetricsCapability("ctx", promCap(other.URL, false))
+	second, err := f.getPrometheusProvider("ctx")
+	testza.AssertNoError(t, err)
+	testza.AssertFalse(t, first == second)
+	<-prom.closed
+
+	_, err = f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	testza.AssertNoError(t, err)
+	f.conn.CloseForTest()
+	<-other.closed
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	testza.AssertLen(t, f.providers, 0)
+}
+
+// waitFor returns after the next event of the topic.
+func (f *metricsFixture) waitFor(topic string) {
+	for e := range f.events {
+		if e == topic {
+			return
+		}
+	}
+}
+
+func (f *metricsFixture) saveURL(t *testing.T, url string) {
+	t.Helper()
+	patch := config.ClusterSettingsPatch{PrometheusURL: config.Optional[string]{Set: true, Value: &url}}
+	// The manager of the test lists no context, so write past writeState.
+	testza.AssertNoError(t, f.cfg.config.UpdateClusterSettings("ctx", patch))
+}
+
+func TestPrometheusURL_AppliedWhenSaved(t *testing.T) {
+	first, second := newFakeProm(t, noSeries), newFakeProm(t, noSeries)
+	f := newMetricsFixture(t, internalmetrics.MetricsCapability{}, &rest.Config{Host: "http://127.0.0.1:1"})
+	testza.AssertFalse(t, f.GetCapabilities("ctx").HasPrometheus)
+
+	f.saveURL(t, first.URL)
+	f.waitFor("metrics:ctx:capabilities")
+	testza.AssertEqual(t, first.URL, f.GetCapabilities("ctx").PrometheusURL)
+
+	f.saveURL(t, second.URL)
+	f.waitFor("metrics:ctx:capabilities")
+	testza.AssertEqual(t, second.URL, f.GetCapabilities("ctx").PrometheusURL)
+	_, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, second.seen("container_memory_working_set_bytes"))
+
+	f.saveURL(t, "")
+	f.waitFor("metrics:ctx:capabilities")
+	testza.AssertFalse(t, f.GetCapabilities("ctx").HasPrometheus)
+}
+
+// A slow detection for an earlier URL does not undo a later one.
+func TestPrometheusURL_LatestWins(t *testing.T) {
+	probed := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(probed)
+		<-r.Context().Done()
+	}))
+	defer slow.Close()
+	prom := newFakeProm(t, noSeries)
+	f := newMetricsFixture(t, internalmetrics.MetricsCapability{}, &rest.Config{Host: "http://127.0.0.1:1"})
+	f.saveURL(t, slow.URL)
+	<-probed
+	f.saveURL(t, prom.URL)
+	f.waitFor("metrics:ctx:capabilities")
+	testza.AssertEqual(t, prom.URL, f.GetCapabilities("ctx").PrometheusURL)
+}
+
+// The URL has an older place in the config, which SetPrometheusEndpoint
+// writes and the settings page's field wins over.
+func TestPrometheusURL_TwoPlaces(t *testing.T) {
+	work := writeFile(t, t.TempDir(), "work.yaml", multiContextKubeconfig("https://work.invalid:6443", "prod"))
+	t.Setenv("KUBECONFIG", work)
+	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1}`)
+	app, _ := startApp(t)
+	settings := NewConfigService(app.ctx, app.config)
+	settings.SetAppService(app)
+	svc := &MetricsService{appService: app, ctx: app.ctx}
+	id := idFrom(t, app.clusterMgr, "prod", work)
+	save := func(url string) {
+		testza.AssertNoError(t, settings.UpdateClusterSettings(id, config.ClusterSettingsPatch{PrometheusURL: config.Optional[string]{Set: true, Value: &url}}))
+	}
+
+	_ = svc.SetPrometheusEndpoint(id, "http://older")
+	testza.AssertEqual(t, "http://older", svc.configuredURL(id))
+	save("http://page")
+	testza.AssertEqual(t, "http://page", svc.configuredURL(id))
+	_ = svc.SetPrometheusEndpoint(id, "http://rpc")
+	testza.AssertEqual(t, "http://rpc", svc.configuredURL(id))
+	save("")
+	testza.AssertEqual(t, "", svc.configuredURL(id))
+}

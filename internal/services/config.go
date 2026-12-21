@@ -233,7 +233,17 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
 	return c.appSvc.writeState(ctxName, func(key string) error {
-		return c.config.UpdateClusterSettings(key, patch)
+		if err := c.config.UpdateClusterSettings(key, patch); err != nil || !patch.PrometheusURL.Set {
+			return err
+		}
+		// The older place of the URL would apply again once this one is
+		// cleared.
+		older := false
+		c.config.Read(func(cfg *config.Config) { older = cfg.Metrics[key] != nil })
+		if !older {
+			return nil
+		}
+		return c.config.Update(func(cfg *config.Config) { delete(cfg.Metrics, key) })
 	})
 }
 

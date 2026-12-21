@@ -1,6 +1,9 @@
 package metrics
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+)
 
 var ErrNotSupported = errors.New("not supported by this provider")
 
@@ -90,4 +93,14 @@ type MetricsCapability struct {
 	HasPrometheus    bool   `json:"hasPrometheus"`
 	PrometheusURL    string `json:"prometheusUrl,omitempty"`
 	HasKSM           bool   `json:"hasKsm"` // kube-state-metrics is available
+}
+
+// MarshalJSON leaves the credentials out of the URL: a capability is sent to
+// the frontend and published as an event, and neither connects to Prometheus.
+func (c MetricsCapability) MarshalJSON() ([]byte, error) {
+	type plain MetricsCapability
+	if c.PrometheusURL != "" {
+		c.PrometheusURL = RedactURL(c.PrometheusURL)
+	}
+	return json.Marshal(plain(c))
 }

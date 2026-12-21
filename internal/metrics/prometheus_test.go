@@ -250,6 +250,10 @@ func TestPrometheusErrorsKeepCredentialsOut(t *testing.T) {
 	testza.AssertNotNil(t, err)
 	testza.AssertNotContains(t, err.Error(), "secret")
 	testza.AssertNotContains(t, err.Error(), "token")
+
+	raw, err := json.Marshal(metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: "https://token:secret@prom.example/p?key=secret"})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"hasMetricsServer":false,"hasPrometheus":true,"prometheusUrl":"https://prom.example/p","hasKsm":false}`, string(raw))
 }
 
 func TestClose_DropsIdleConnections(t *testing.T) {

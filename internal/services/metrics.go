@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
@@ -15,13 +16,32 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/slox"
+	"github.com/sasha-s/go-deadlock"
 )
 
 type MetricsService struct {
 	appService *AppService
 	pluginSvc  *PluginService
 	ctx        context.Context
+	stopWatch  func()
+
+	mu deadlock.Mutex
+	// providers holds the Prometheus client of each connection, by context
+	// id, until the connection ends or its URL changes.
+	providers map[string]*heldProvider
+	// detections holds the running detection of each context id.
+	detections map[string]*detection
 }
+
+type heldProvider struct {
+	*metrics.PrometheusProvider
+	conn *cluster.Connection
+	url  string
+	// forget stops waiting for the connection to end.
+	forget func() bool
+}
+
+type detection struct{ cancel context.CancelFunc }
 
 func NewMetricsService(appSvc *AppService) *MetricsService {
 	return &MetricsService{appService: appSvc}
@@ -34,11 +54,88 @@ func (s *MetricsService) SetPluginService(ps *PluginService) {
 
 func (s *MetricsService) Startup(ctx context.Context) error {
 	s.ctx = ctx
+
+	// The config's lock is held while the event is emitted, so the settings
+	// are read elsewhere.
+	changed := make(chan struct{}, 1)
+	unsubscribe := s.appService.On("config:updated", func([]byte) {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	watchCtx, cancel := context.WithCancel(ctx)
+	s.stopWatch = func() { unsubscribe(); cancel() }
+	urls := s.configuredURLs()
+	go func() {
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-changed:
+				urls = s.applyURLs(urls)
+			}
+		}
+	}()
 	return nil
 }
 
 func (s *MetricsService) Shutdown() error {
+	if s.stopWatch != nil {
+		s.stopWatch()
+	}
 	return nil
+}
+
+// configuredURLs is the Prometheus URL that applies to each context id that
+// has one.
+func (s *MetricsService) configuredURLs() map[string]string {
+	ids := map[string]bool{}
+	cfg := s.appService.Config()
+	cfg.Read(func(c *config.Config) {
+		for id := range c.Metrics {
+			ids[id] = true
+		}
+		for id := range c.Clusters {
+			ids[id] = true
+		}
+	})
+	urls := map[string]string{}
+	for id := range ids {
+		if url := s.configuredURL(id); url != "" {
+			urls[id] = url
+		}
+	}
+	return urls
+}
+
+func (s *MetricsService) configuredURL(clusterCtx string) string {
+	if m := s.appService.Config().ResolveForCluster(clusterCtx).Metrics; m != nil {
+		return m.PrometheusURL
+	}
+	return ""
+}
+
+// applyURLs detects the metric sources again of every connected context whose
+// configured Prometheus URL is not the one in before, however it was changed.
+func (s *MetricsService) applyURLs(before map[string]string) map[string]string {
+	now := s.configuredURLs()
+	ids := maps.Clone(before)
+	maps.Copy(ids, now)
+	for id := range ids {
+		if before[id] == now[id] {
+			continue
+		}
+		if _, err := s.appService.ClusterManager().GetConnection(id); err != nil {
+			continue // read when it connects
+		}
+		go func() {
+			if _, err := s.RedetectSources(id); err != nil {
+				slox.Warn(s.ctx, "applying the Prometheus URL failed", "context", id, "error", err)
+			}
+		}()
+	}
+	return now
 }
 
 func (s *MetricsService) GetCapabilities(clusterCtx string) metrics.MetricsCapability {
@@ -375,6 +472,12 @@ func (s *MetricsService) SetPrometheusEndpoint(clusterCtx, url string) error {
 	cfg := s.appService.Config()
 	if err := s.appService.writeState(clusterCtx, func(key string) error {
 		return cfg.Update(func(c *config.Config) {
+			// The settings page's entry, when there is one, wins over this.
+			if cp := c.Clusters[key]; cp != nil && cp.Metrics != nil {
+				cp = cp.Clone()
+				cp.Metrics.PrometheusURL = url
+				c.Clusters[key] = cp
+			}
 			if c.Metrics == nil {
 				c.Metrics = make(map[string]*config.MetricsConfig)
 			}
@@ -391,47 +494,46 @@ func (s *MetricsService) SetPrometheusEndpoint(clusterCtx, url string) error {
 	return err
 }
 
+// RedetectSources detects the context's metric sources again, with the
+// Prometheus URL configured now. A later call for the context replaces one
+// that still runs, which then returns what is known so far.
 func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCapability, error) {
-	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
+	mgr := s.appService.ClusterManager()
+	conn, err := mgr.GetConnection(clusterCtx)
 	if err != nil {
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
 
-	mc, err := metricsClientset.NewForConfig(conn.Config)
-	if err != nil {
-		return nil, fmt.Errorf("creating metrics client: %w", err)
+	ctx, cancel := context.WithCancel(conn.Context())
+	defer cancel()
+	this := &detection{cancel: cancel}
+	s.mu.Lock()
+	if running := s.detections[clusterCtx]; running != nil {
+		running.cancel()
 	}
-	msProvider := metrics.NewMetricsServerProvider(mc.MetricsV1beta1(), conn.Discovery)
-
-	cap := metrics.MetricsCapability{
-		HasMetricsServer: msProvider.Available(),
+	if s.detections == nil {
+		s.detections = map[string]*detection{}
 	}
+	s.detections[clusterCtx] = this
+	s.mu.Unlock()
 
-	var manualURL string
-	s.appService.Config().Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[clusterCtx]; ok && mc != nil {
-			manualURL = mc.PrometheusURL
-		}
-	})
+	cap := metrics.Detect(ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, s.configuredURL(clusterCtx))
 
-	if promURL, found := metrics.DetectPrometheus(s.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, manualURL); found {
-		cap.HasPrometheus = true
-		cap.PrometheusURL = promURL
-
-		// Probe for kube-state-metrics by querying a KSM-only metric
-		promProv, perr := metrics.NewPrometheusProvider(promURL, conn.Config)
-		if perr == nil {
-			probeCtx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			series, perr := promProv.RawQueryInstant(probeCtx, "kube_pod_container_resource_requests")
-			cancel()
-			cap.HasKSM = perr == nil && len(series) > 0
-		}
+	s.mu.Lock()
+	latest := s.detections[clusterCtx] == this
+	if latest {
+		delete(s.detections, clusterCtx)
 	}
-
-	s.appService.ClusterManager().SetMetricsCapability(clusterCtx, cap)
-
+	latest = latest && ctx.Err() == nil
+	if latest {
+		mgr.SetMetricsCapability(clusterCtx, cap)
+	}
+	s.mu.Unlock()
+	if !latest {
+		known := mgr.GetMetricsCapability(clusterCtx)
+		return &known, nil
+	}
 	s.appService.emitContext(clusterCtx, "metrics:", ":capabilities", cap)
-
 	return &cap, nil
 }
 
@@ -659,7 +761,33 @@ func (s *MetricsService) getPrometheusProvider(clusterCtx string) (*metrics.Prom
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
 
-	return metrics.NewPrometheusProvider(cap.PrometheusURL, conn.Config)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held := s.providers[clusterCtx]
+	if held != nil && held.conn == conn && held.url == cap.PrometheusURL {
+		return held.PrometheusProvider, nil
+	}
+	provider, err := metrics.NewPrometheusProvider(cap.PrometheusURL, conn.Config)
+	if err != nil {
+		return nil, err
+	}
+	if held != nil && held.forget() {
+		held.Close()
+	}
+	next := &heldProvider{PrometheusProvider: provider, conn: conn, url: cap.PrometheusURL}
+	next.forget = context.AfterFunc(conn.Context(), func() {
+		s.mu.Lock()
+		if s.providers[clusterCtx] == next {
+			delete(s.providers, clusterCtx)
+		}
+		s.mu.Unlock()
+		next.Close()
+	})
+	if s.providers == nil {
+		s.providers = map[string]*heldProvider{}
+	}
+	s.providers[clusterCtx] = next
+	return provider, nil
 }
 
 func (s *MetricsService) getMetricsServerProvider(clusterCtx string) (*metrics.MetricsServerProvider, error) {
