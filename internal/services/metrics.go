@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -10,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/slox"
@@ -45,70 +47,136 @@ func (s *MetricsService) GetCapabilities(clusterCtx string) metrics.MetricsCapab
 
 func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (*metrics.MetricsResponse, error) {
 	cap := s.GetCapabilities(clusterCtx)
-
-	if rangeMinutes > 0 && cap.HasPrometheus {
-		resp, err := s.queryPrometheusRange(clusterCtx, gvr, namespace, name, rangeMinutes)
-		switch {
-		case err != nil:
-			slox.Warn(s.ctx, "prometheus range query failed, falling back to metrics-server", "error", err)
-		case !resp.HasData():
-			// The query succeeded but matched nothing — usually the built-in
-			// PromQL's labels don't line up with how this cluster scrapes.
-			// Blank charts are worse than an instant value from metrics-server.
-			slox.Debug(s.ctx, "prometheus range query returned no series, falling back to metrics-server",
-				"gvr", gvr, "namespace", namespace, "name", name)
-		default:
-			return resp, nil
-		}
+	if !cap.HasPrometheus && !cap.HasMetricsServer {
+		return nil, s.noSource(clusterCtx)
 	}
-
-	if cap.HasMetricsServer {
-		provider, err := s.getMetricsServerProvider(clusterCtx)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := provider.QueryInstant(s.ctx, gvr, namespace, name)
-		if err != nil {
-			return nil, err
-		}
-		// Add pod spec threshold fallback for metrics-server-only clusters
-		end := time.Now()
-		start := end.Add(-time.Duration(rangeMinutes) * time.Minute)
-		if rangeMinutes <= 0 {
-			start = end.Add(-15 * time.Minute)
-		}
-		if thresholds, terr := s.collectThresholds(s.ctx, clusterCtx, cap, gvr, namespace, name, start, end); terr == nil {
-			resp.Thresholds = thresholds
-		}
-		return resp, nil
+	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
+	if err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
 	}
+	ctx := conn.Context()
+	vars := queryVars(ctx, conn, gvr, namespace, name)
 
+	var fromPrometheus *metrics.MetricsResponse
+	var promErr error
 	if cap.HasPrometheus {
-		provider, err := s.getPrometheusProvider(clusterCtx)
-		if err != nil {
-			return nil, err
+		if rangeMinutes > 0 {
+			fromPrometheus, promErr = s.queryPrometheusRange(ctx, clusterCtx, gvr, vars, rangeMinutes)
+		} else {
+			fromPrometheus, promErr = s.queryPrometheusInstant(ctx, clusterCtx, gvr, vars)
 		}
-		return provider.QueryInstant(s.ctx, gvr, namespace, name)
+		// A query that matches nothing succeeds: usually the built-in PromQL's
+		// labels don't line up with how this cluster scrapes.
+		if !cap.HasMetricsServer || fromPrometheus.HasData() {
+			return fromPrometheus, promErr
+		}
+		slox.Debug(ctx, "no samples from prometheus, falling back to metrics-server", "gvr", gvr, "namespace", namespace, "name", name, "error", promErr)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
+	provider, err := s.getMetricsServerProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
+	var resp *metrics.MetricsResponse
+	if vars["pods"] != "" {
+		resp, err = provider.QueryWorkloadMetrics(ctx, vars)
+	} else {
+		resp, err = provider.QueryInstant(ctx, gvr, namespace, name)
+	}
+	if err != nil {
+		// Neither source knows a pod that has ended or not started yet. One of
+		// them said so without failing.
+		if fromPrometheus != nil {
+			slox.Debug(ctx, "metrics-server has no samples either", "gvr", gvr, "namespace", namespace, "name", name, "error", err)
+			return fromPrometheus, nil
+		}
+		return nil, err
+	}
+	// Add pod spec threshold fallback for metrics-server-only clusters
+	if rangeMinutes <= 0 {
+		rangeMinutes = 15
+	}
+	end := time.Now()
+	start := end.Add(-time.Duration(rangeMinutes) * time.Minute)
+	if thresholds, terr := s.collectThresholds(ctx, clusterCtx, cap, gvr, namespace, name, start, end); terr == nil {
+		resp.Thresholds = thresholds
+	}
+	return resp, nil
+}
+
+func (s *MetricsService) noSource(clusterCtx string) error {
+	return fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
+}
+
+// queryVars are the variables of the built-in queries for an object. What the
+// cluster does not let us read is guessed from the name.
+func queryVars(ctx context.Context, conn *cluster.Connection, gvr, namespace, name string) map[string]string {
+	switch gvr {
+	case "core.v1.nodes":
+		node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			slox.Debug(ctx, "reading the node's addresses failed", "node", name, "error", err)
+			return metrics.NodeVars(name, nil)
+		}
+		return metrics.NodeVars(name, nodeHosts(node))
+	case "apps.v1.deployments":
+		sets, err := replicaSetsOf(ctx, conn, namespace, name)
+		if err != nil {
+			slox.Debug(ctx, "listing the deployment's ReplicaSets failed", "namespace", namespace, "name", name, "error", err)
+		}
+		return metrics.WorkloadVars(gvr, namespace, name, sets)
+	case "apps.v1.statefulsets", "apps.v1.daemonsets":
+		return metrics.WorkloadVars(gvr, namespace, name, nil)
+	}
+	return metrics.PodVars(namespace, name)
+}
+
+func nodeHosts(node *corev1.Node) []string {
+	hosts := make([]string, 0, len(node.Status.Addresses))
+	for _, a := range node.Status.Addresses {
+		hosts = append(hosts, a.Address)
+	}
+	return hosts
+}
+
+// replicaSetsOf names the ReplicaSets of a Deployment, the scaled-down ones
+// of old revisions too: their pods are in the chart's past.
+func replicaSetsOf(ctx context.Context, conn *cluster.Connection, namespace, name string) ([]string, error) {
+	dep, err := conn.Clientset.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	list, err := conn.Clientset.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{LabelSelector: metav1.FormatLabelSelector(dep.Spec.Selector)})
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for i := range list.Items {
+		if metav1.IsControlledBy(&list.Items[i], dep) {
+			names = append(names, list.Items[i].Name)
+		}
+	}
+	return names, nil
 }
 
 func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, rangeMinutes int) (*metrics.MetricsResponse, error) {
 	cap := s.GetCapabilities(clusterCtx)
-
-	if rangeMinutes > 0 && cap.HasPrometheus {
-		resp, err := s.queryPrometheusRange(clusterCtx, "namespace", namespace, "", rangeMinutes)
-		switch {
-		case err != nil:
-			slox.Warn(s.ctx, "prometheus namespace query failed, falling back", "error", err)
-		case !resp.HasData():
-			slox.Debug(s.ctx, "prometheus namespace query returned no series, falling back", "namespace", namespace)
-		default:
-			return resp, nil
-		}
+	if rangeMinutes <= 0 || !cap.HasPrometheus {
+		return s.namespaceFromMetricsServer(clusterCtx, namespace)
 	}
+	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
+	if err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
+	}
+	resp, err := s.queryPrometheusRange(conn.Context(), clusterCtx, "namespace", metrics.PodVars(namespace, ""), rangeMinutes)
+	if !cap.HasMetricsServer || resp.HasData() {
+		return resp, err
+	}
+	slox.Debug(s.ctx, "no namespace samples from prometheus, falling back to metrics-server", "namespace", namespace, "error", err)
+	return s.namespaceFromMetricsServer(clusterCtx, namespace)
+}
 
+func (s *MetricsService) namespaceFromMetricsServer(clusterCtx, namespace string) (*metrics.MetricsResponse, error) {
 	provider, err := s.getMetricsServerProvider(clusterCtx)
 	if err != nil {
 		return nil, err
@@ -116,79 +184,141 @@ func (s *MetricsService) GetNamespaceMetrics(clusterCtx, namespace string, range
 	return provider.QueryNamespaceMetrics(s.ctx, namespace)
 }
 
+// maxListed is how many resources a list's metrics cover.
+const maxListed = 200
+
+// GetListMetrics is the recent usage of each pod of a namespace, or of all of
+// them ("", metrics.PodKey has the keys), or of each node.
 func (s *MetricsService) GetListMetrics(clusterCtx, gvr, namespace string) (map[string][]metrics.MetricResult, error) {
-	sparklineKey := "sparkline:" + gvr
-	queries, ok := metrics.BuiltinQueries[sparklineKey]
-	if !ok {
+	if _, ok := metrics.BuiltinQueries["sparkline:"+gvr]; !ok {
 		return map[string][]metrics.MetricResult{}, nil
 	}
 
 	cap := s.GetCapabilities(clusterCtx)
-
-	// Prometheus path: range query over last 5 minutes, fan out by resource label
-	if cap.HasPrometheus {
-		provider, err := s.getPrometheusProvider(clusterCtx)
-		if err == nil {
-			result := make(map[string][]metrics.MetricResult)
-
-			// Determine the label key used to fan out series
-			labelKey := "pod"
-			if gvr == "core.v1.nodes" {
-				labelKey = "node"
-			}
-
-			vars := map[string]string{"namespace": namespace}
-			end := time.Now()
-			start := end.Add(-5 * time.Minute)
-			step := 15 * time.Second
-
-			for _, mq := range queries {
-				promQL := metrics.SubstituteVars(mq.Query, vars)
-				series, qerr := provider.QueryRange(s.ctx, promQL, start, end, step)
-				if qerr != nil {
-					slox.Warn(s.ctx, "sparkline query failed", "query", mq.Name, "error", qerr)
-					continue
-				}
-
-				for _, ts := range series {
-					resName := ts.Labels[labelKey]
-					if resName == "" {
-						continue
-					}
-					result[resName] = append(result[resName], metrics.MetricResult{
-						Name:   mq.Name,
-						Unit:   mq.Unit,
-						Series: []metrics.TimeSeries{ts},
-					})
-				}
-			}
-
-			// Check resource count cap after query
-			if len(result) > 200 {
-				return nil, metrics.ErrTooManyResources
-			}
-
-			return result, nil
-		}
-		slox.Warn(s.ctx, "prometheus sparkline query failed, falling back to metrics-server", "error", err)
+	if !cap.HasPrometheus && !cap.HasMetricsServer {
+		return nil, s.noSource(clusterCtx)
 	}
 
-	// metrics-server fallback
-	if cap.HasMetricsServer {
-		provider, err := s.getMetricsServerProvider(clusterCtx)
+	if cap.HasPrometheus {
+		result, err := s.listFromPrometheus(clusterCtx, gvr, namespace)
+		if len(result) > 0 || errors.Is(err, metrics.ErrTooManyResources) {
+			return result, err
+		}
+		if err != nil {
+			slox.Warn(s.ctx, "prometheus sparkline query failed", "error", err)
+		}
+		if !cap.HasMetricsServer {
+			return result, err
+		}
+	}
+
+	provider, err := s.getMetricsServerProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
+	switch gvr {
+	case "core.v1.pods":
+		return provider.ListPodMetrics(s.ctx, namespace)
+	case "core.v1.nodes":
+		return provider.ListNodeMetrics(s.ctx)
+	}
+	return nil, fmt.Errorf("unsupported GVR for metrics-server sparklines: %s", gvr)
+}
+
+func (s *MetricsService) listFromPrometheus(clusterCtx, gvr, namespace string) (map[string][]metrics.MetricResult, error) {
+	conn, err := s.appService.ClusterManager().GetConnection(clusterCtx)
+	if err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
+	}
+	provider, err := s.getPrometheusProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
+	ctx := conn.Context()
+	vars := metrics.PodVars(namespace, "")
+
+	// The range of every pod of a large cluster is not asked for only to be
+	// refused.
+	if gvr == "core.v1.pods" {
+		count, err := provider.RawQueryInstant(ctx, metrics.SubstituteVars(metrics.PodCountQuery, vars))
 		if err != nil {
 			return nil, err
 		}
-		switch gvr {
-		case "core.v1.pods":
-			return provider.ListPodMetrics(s.ctx, namespace)
-		case "core.v1.nodes":
-			return provider.ListNodeMetrics(s.ctx)
+		if len(count) > 0 && count[0].Points[0].Value > maxListed {
+			return nil, metrics.ErrTooManyResources
 		}
-		return nil, fmt.Errorf("unsupported GVR for metrics-server sparklines: %s", gvr)
 	}
 
-	return nil, fmt.Errorf("no metrics source available for %q", s.appService.ClusterManager().DisplayName(clusterCtx))
+	end := time.Now()
+	found, err := provider.QueryBuiltinRange(ctx, "sparkline:"+gvr, vars, end.Add(-5*time.Minute), end, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+
+	keyOf := func(labels map[string]string) string {
+		if labels["pod"] == "" {
+			return ""
+		}
+		return metrics.PodKey(namespace, labels["namespace"], labels["pod"])
+	}
+	if gvr == "core.v1.nodes" {
+		hosts, err := nodesByHost(ctx, conn, found)
+		if err != nil {
+			return nil, err
+		}
+		keyOf = func(labels map[string]string) string { return metrics.NodeOf(labels, hosts) }
+	}
+
+	result := make(map[string][]metrics.MetricResult)
+	for _, m := range found {
+		seen := map[string]bool{}
+		for _, ts := range m.Series {
+			key := keyOf(ts.Labels)
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			result[key] = append(result[key], metrics.MetricResult{Name: m.Name, Unit: m.Unit, Series: []metrics.TimeSeries{ts}})
+		}
+	}
+	if len(result) > maxListed {
+		return nil, metrics.ErrTooManyResources
+	}
+	return result, nil
+}
+
+// nodesByHost maps the names and addresses of the cluster's nodes to their
+// names, when a series needs it to tell its node.
+func nodesByHost(ctx context.Context, conn *cluster.Connection, found []metrics.MetricResult) (map[string]string, error) {
+	named, unnamed := map[string]bool{}, map[string]bool{}
+	for _, m := range found {
+		for _, ts := range m.Series {
+			if node := ts.Labels["node"]; node != "" {
+				named[node] = true
+			} else {
+				unnamed[ts.Labels["instance"]] = true
+			}
+		}
+	}
+	if len(named)+len(unnamed) > maxListed {
+		return nil, metrics.ErrTooManyResources
+	}
+	hosts := map[string]string{}
+	if len(unnamed) == 0 {
+		return hosts, nil
+	}
+	list, err := conn.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("listing nodes: %w", err)
+	}
+	for i := range list.Items {
+		node := &list.Items[i]
+		hosts[node.Name] = node.Name
+		for _, h := range nodeHosts(node) {
+			hosts[h] = node.Name
+		}
+	}
+	return hosts, nil
 }
 
 func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
@@ -305,50 +435,42 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	return &cap, nil
 }
 
-func (s *MetricsService) queryPrometheusRange(clusterCtx, gvr, namespace, name string, rangeMinutes int) (*metrics.MetricsResponse, error) {
-	queries, ok := metrics.BuiltinQueries[gvr]
-	if !ok {
-		return nil, fmt.Errorf("no built-in queries for %q", gvr)
+func (s *MetricsService) queryPrometheusInstant(ctx context.Context, clusterCtx, gvr string, vars map[string]string) (*metrics.MetricsResponse, error) {
+	provider, err := s.getPrometheusProvider(clusterCtx)
+	if err != nil {
+		return nil, err
 	}
+	results, err := provider.QueryBuiltinInstant(ctx, gvr, vars)
+	if err != nil {
+		return nil, err
+	}
+	return &metrics.MetricsResponse{Source: metrics.SourcePrometheus, Metrics: results}, nil
+}
 
+func (s *MetricsService) queryPrometheusRange(ctx context.Context, clusterCtx, gvr string, vars map[string]string, rangeMinutes int) (*metrics.MetricsResponse, error) {
 	provider, err := s.getPrometheusProvider(clusterCtx)
 	if err != nil {
 		return nil, err
 	}
 
-	vars := map[string]string{
-		"namespace": namespace,
-		"name":      name,
-	}
-
 	end := time.Now()
 	start := end.Add(-time.Duration(rangeMinutes) * time.Minute)
-	step := metrics.StepForRange(rangeMinutes)
-
-	var results []metrics.MetricResult
-	for _, mq := range queries {
-		promQL := metrics.SubstituteVars(mq.Query, vars)
-		series, err := provider.QueryRange(s.ctx, promQL, start, end, step)
-		if err != nil {
-			return nil, fmt.Errorf("range query %q: %w", mq.Name, err)
-		}
-		results = append(results, metrics.MetricResult{
-			Name:   mq.Name,
-			Unit:   mq.Unit,
-			Series: series,
-		})
+	results, err := provider.QueryBuiltinRange(ctx, gvr, vars, start, end, metrics.StepForRange(rangeMinutes))
+	if err != nil {
+		return nil, err
 	}
 
 	cap := s.GetCapabilities(clusterCtx)
-	thresholds, terr := s.collectThresholds(s.ctx, clusterCtx, cap, gvr, namespace, name, start, end)
+	namespace, name := vars["namespace"], vars["name"]
+	thresholds, terr := s.collectThresholds(ctx, clusterCtx, cap, gvr, namespace, name, start, end)
 	if terr != nil {
-		slox.Warn(s.ctx, "collectThresholds failed", "error", terr)
+		slox.Warn(ctx, "collectThresholds failed", "error", terr)
 	}
-	annotations, aerr := s.collectAnnotations(s.ctx, clusterCtx, cap, namespace, name, start, end)
+	annotations, aerr := s.collectAnnotations(ctx, clusterCtx, cap, namespace, name, start, end)
 	if aerr != nil {
-		slox.Warn(s.ctx, "collectAnnotations failed", "error", aerr)
+		slox.Warn(ctx, "collectAnnotations failed", "error", aerr)
 	}
-	return &metrics.MetricsResponse{Metrics: results, Thresholds: thresholds, Annotations: annotations}, nil
+	return &metrics.MetricsResponse{Source: metrics.SourcePrometheus, Metrics: results, Thresholds: thresholds, Annotations: annotations}, nil
 }
 
 // collectThresholds returns request/limit overlay lines for the given resource.
@@ -472,10 +594,7 @@ func (s *MetricsService) collectAnnotations(ctx context.Context, clusterCtx stri
 	if cap.HasPrometheus {
 		provider, perr := s.getPrometheusProvider(clusterCtx)
 		if perr == nil {
-			throttleQuery := fmt.Sprintf(
-				`rate(container_cpu_cfs_throttled_periods_total{namespace=%q, pod=%q}[1m]) / rate(container_cpu_cfs_periods_total{namespace=%q, pod=%q}[1m]) > 0.5`,
-				namespace, name, namespace, name,
-			)
+			throttleQuery := metrics.SubstituteVars(metrics.ThrottledQuery, metrics.PodVars(namespace, name))
 			step := metrics.StepForRange(int(end.Sub(start).Minutes()))
 			series, qerr := provider.QueryRange(ctx, throttleQuery, start, end, step)
 			if qerr == nil {
@@ -548,7 +667,7 @@ func (s *MetricsService) getMetricsServerProvider(clusterCtx string) (*metrics.M
 	if err != nil {
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
-	if !conn.MetricsCapability.HasMetricsServer {
+	if !s.GetCapabilities(clusterCtx).HasMetricsServer {
 		return nil, fmt.Errorf("metrics-server not available on %q", s.appService.ClusterManager().DisplayName(clusterCtx))
 	}
 	mc, err := metricsClientset.NewForConfig(conn.Config)

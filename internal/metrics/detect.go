@@ -60,7 +60,7 @@ func DetectPrometheus(
 		slox.Debug(ctx, "trying manually configured Prometheus endpoint", "url", manualURL)
 		provider, err := NewPrometheusProvider(manualURL, nil)
 		if err == nil {
-			if probeErr := provider.probe(); probeErr == nil {
+			if probeErr := provider.probe(ctx); probeErr == nil {
 				slox.Info(ctx, "using manually configured Prometheus endpoint", "url", manualURL)
 				return manualURL, true
 			} else {
@@ -113,7 +113,7 @@ func detectWellKnownServices(ctx context.Context, clientset kubernetes.Interface
 						continue
 					}
 					slox.Debug(ctx, "found well-known service name, probing endpoint", "service", svc.Name, "namespace", ns, "url", provider.baseURL)
-					if probeErr := provider.probe(); probeErr != nil {
+					if probeErr := provider.probe(ctx); probeErr != nil {
 						slox.Debug(ctx, "well-known service endpoint not reachable", "url", provider.baseURL, "reason", probeErr)
 						continue
 					}
@@ -175,7 +175,7 @@ func detectPrometheusOperator(ctx context.Context, disc discovery.DiscoveryInter
 				continue
 			}
 			slox.Debug(ctx, "probing CR candidate", "url", provider.baseURL)
-			if probeErr := provider.probe(); probeErr != nil {
+			if probeErr := provider.probe(ctx); probeErr != nil {
 				slox.Debug(ctx, "Prometheus CR candidate endpoint not reachable", "url", provider.baseURL, "reason", probeErr)
 				continue
 			}
