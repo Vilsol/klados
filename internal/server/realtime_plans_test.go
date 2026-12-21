@@ -131,7 +131,9 @@ func TestRealtimePlansFollowKubeconfigReloads(t *testing.T) {
 	testza.AssertNoError(t, deps.Config.UpdateClusterSettings(first, config.ClusterSettingsPatch{
 		MetadataFirst: config.Optional[bool]{Set: true, Value: new(false)},
 	}))
-	realtimetest.Eventually(t, "the first file's prod turns it off", func() bool { return plans.Plan(first, "core.v1.pods").First == nil })
+	realtimetest.Eventually(t, "on for all but the first file's prod", func() bool {
+		return plans.Plan("other", "core.v1.pods").First != nil && plans.Plan(first, "core.v1.pods").First == nil
+	})
 
 	t.Setenv("KUBECONFIG", files[1]+string(os.PathListSeparator)+files[0])
 	deps.App.ClusterManager().ReloadKubeconfigs(nil)
@@ -183,6 +185,8 @@ func TestRealtimePlansFollowPluginsLoaded(t *testing.T) {
 	// The plugin service's own plugins:loaded at startup may still be on its
 	// way; it refreshes once. Plans are cached, so a descriptor change shows
 	// only after a refresh: wait until one stays unseen.
+	changed := &contexts{}
+	defer plans.OnChange(changed.add)()
 	want := "metadata"
 	for range 3 {
 		register(want)
@@ -192,10 +196,7 @@ func TestRealtimePlansFollowPluginsLoaded(t *testing.T) {
 		}
 		want = map[string]string{"metadata": "full", "full": "metadata"}[want]
 	}
-	changed := &contexts{}
-	defer plans.OnChange(changed.add)()
-	before := fidelity()
 	hub.Emit("plugins:loaded", nil)
-	realtimetest.Eventually(t, "the new plan", func() bool { return fidelity() != before })
+	realtimetest.Eventually(t, "the new plan", func() bool { return (fidelity() == realtime.FidelityMetadata) == (want == "metadata") })
 	realtimetest.Eventually(t, "every context announced", func() bool { return changed.has("") })
 }
