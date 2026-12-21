@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sasha-s/go-deadlock"
+
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -15,7 +17,13 @@ import (
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
-func TestMain(m *testing.M) { testenv.Main(m) }
+func TestMain(m *testing.M) {
+	// go-deadlock keeps one timer for the whole process, which the
+	// conformance subtests that run in synctest bubbles may not share with
+	// the other tests. Its lock-order checks stay on.
+	deadlock.Opts.DeadlockTimeout = 0
+	testenv.Main(m)
+}
 
 // The suites each real piece passed alone, run on the real pairs.
 
