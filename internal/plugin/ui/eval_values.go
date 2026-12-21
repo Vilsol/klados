@@ -127,7 +127,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 		if r := ev.eval(n.get("ref").expr, s); e.take(r) {
 			if isEmpty(r.v) {
 				v.State = stateEmpty
-			} else if ref, err := ev.ref(r.v); err != nil {
+			} else if ref, err := ev.ref(n.get("ref").expr, r.v); err != nil {
 				e.take(ev.fail(n.get("ref").expr, stError, err.Error(), "type"))
 			} else {
 				v.Ref, v.Text = ref, ev.out(ref.Text)
@@ -693,9 +693,30 @@ func (ev *ev) meterLabel(val, maxV float64, unit string) string {
 	return ev.textOf(val) + " / " + ev.textOf(maxV)
 }
 
-// ref reads a ref map (4.1): {gvr | group+kind | apiVersion+kind,
-// namespace?, name, text?}.
-func (ev *ev) ref(x any) (*Ref, error) {
+// ref reads what an expression that gives a ref gave (4.1). When the loader
+// checked permissions for a kind there (Expr.Target), it is a ref to that
+// kind or an error.
+func (ev *ev) ref(e *Expr, x any) (*Ref, error) {
+	r, err := ev.anyRef(x)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.CheckTarget(r); err != nil {
+		return nil, err
+	}
+	if err := checkNames("ref", r.GVR, r.Group, r.Kind, r.Namespace, r.Name); err != nil {
+		return nil, err
+	}
+	for _, s := range []string{r.GVR, r.Group, r.Kind, r.Namespace, r.Name} {
+		ev.ident(s)
+	}
+	r.Text = ev.out(r.Text)
+	return r, nil
+}
+
+// anyRef reads a ref map {gvr | group+kind | apiVersion+kind, namespace?,
+// name, text?}, or an object, which stands for itself.
+func (ev *ev) anyRef(x any) (*Ref, error) {
 	m, ok := x.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("a ref is a map {gvr | group+kind, namespace?, name}, not %s", describeValue(x))
@@ -704,9 +725,13 @@ func (ev *ev) ref(x any) (*Ref, error) {
 		s, _ := m[k].(string)
 		return s
 	}
-	if meta, ok := m["metadata"].(map[string]any); ok && m["name"] == nil {
+	if meta, ok := m["metadata"].(map[string]any); ok && m["name"] == nil && m["gvr"] == nil {
 		// An object stands for itself: self, a looked-up object, a row.
-		return ev.objectRef(m, meta), nil
+		r := ev.objectRef(m, meta)
+		if r.Name == "" {
+			return nil, fmt.Errorf("a ref needs a name")
+		}
+		return r, nil
 	}
 	r := &Ref{GVR: str("gvr"), Group: str("group"), Kind: str("kind"), Namespace: str("namespace"), Name: str("name"), Text: str("text")}
 	if av := str("apiVersion"); av != "" && r.Group == "" {
@@ -737,8 +762,24 @@ func (ev *ev) ref(x any) (*Ref, error) {
 	if r.Text == "" {
 		r.Text = r.Name
 	}
-	r.Name, r.Text = ev.out(r.Name), ev.out(r.Text)
 	return r, nil
+}
+
+// CheckTarget reports whether r is of the kind the loader checked the
+// plugin's permissions for at this expression, and fills in the kind of a
+// ref to the panel's own object. Nothing may act on a ref that fails it; an
+// action checks the verb on the object it resolved besides (RunAction).
+func (e *Expr) CheckTarget(r *Ref) error {
+	if e.Target == "" {
+		return nil
+	}
+	if r.GVR == "" && r.own {
+		r.GVR = e.Target
+	}
+	if r.GVR != e.Target || !r.own && (r.Kind != "" || r.Group != "") {
+		return fmt.Errorf("the reference is to %s, but the template declared %s here", orText(r.GVR, orText(r.Kind, "no kind")), e.Target)
+	}
+	return nil
 }
 
 func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
@@ -847,7 +888,7 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
 					return
 				}
 				if !isEmpty(rr.v) {
-					ref, err := ev.ref(rr.v)
+					ref, err := ev.ref(rf.expr, rr.v)
 					if err != nil {
 						e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
 						return
@@ -961,7 +1002,7 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 		if len(pts) == 0 {
 			v.State = stateEmpty
 		}
-		v.d().Points = pts
+		v.d().Points = pts[:ev.points(len(pts), sparkPointBytes)]
 	case sp.has("metric"):
 		name := sp.litString("metric")
 		if r, bad := ev.dataSt[name]; bad {
@@ -976,9 +1017,16 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 		if len(pts) == 0 {
 			v.State = stateEmpty
 		}
-		v.d().Points = pts
+		v.d().Points = pts[:ev.points(len(pts), sparkPointBytes)]
 	}
 }
+
+// sparkPointBytes and chartPointBytes are what a point of a series takes in
+// JSON at most.
+const (
+	sparkPointBytes = 25
+	chartPointBytes = 60
+)
 
 // points reads a series: numbers, or {v} maps (a metric's samples).
 func points(x any) ([]float64, error) {
@@ -1023,7 +1071,7 @@ func (ev *ev) selfRef(s *bind) *Ref {
 	if gvr == "*" {
 		gvr = ev.in.Host.GVR
 	}
-	r := &Ref{GVR: gvr, Kind: kind, Namespace: ns, Name: name}
+	r := &Ref{GVR: gvr, Kind: kind, Namespace: ns, Name: name, own: true}
 	if gvr == "" || gvr == "*" {
 		r.GVR = ""
 		if av, _ := obj["apiVersion"].(string); av != "" {
@@ -1042,16 +1090,17 @@ func (ev *ev) objectRef(obj, meta map[string]any) *Ref {
 	name, _ := meta["name"].(string)
 	ns, _ := meta["namespace"].(string)
 	kind, _ := obj["kind"].(string)
-	r := &Ref{Kind: kind, Namespace: ns, Name: ev.out(name), Text: ev.out(name)}
+	r := &Ref{Kind: kind, Namespace: ns, Name: name, Text: name}
 	if av, _ := obj["apiVersion"].(string); av != "" {
 		if i := strings.LastIndexByte(av, '/'); i > 0 {
 			r.Group = av[:i]
 		}
 	}
-	if self := ev.in.Object; self != nil {
-		if sm, ok := self["metadata"].(map[string]any); ok && sm["uid"] != nil && sm["uid"] == meta["uid"] {
-			if s := ev.selfRef(&bind{self: self}); s != nil && s.GVR != "" {
-				r.GVR, r.Group = s.GVR, ""
+	if self := ev.self; self != nil {
+		if sm, ok := self["metadata"].(map[string]any); ok && sm["uid"] != nil && sm["uid"] == meta["uid"] && sm["name"] == meta["name"] && sm["namespace"] == meta["namespace"] {
+			if s := ev.selfRef(&bind{self: self}); s != nil {
+				s.Text = s.Name
+				return s
 			}
 		}
 	}

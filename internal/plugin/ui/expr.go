@@ -26,9 +26,10 @@ type Expr struct {
 	Type string `json:"type"`
 	Line int    `json:"line"`
 	Col  int    `json:"column"`
-	// Program is planned with the cost limit of its place (section 5.6).
-	Program   cel.Program `json:"-"`
-	CostLimit uint64      `json:"costLimit"`
+	// Program is planned with the cost limit of its place, and the work limit
+	// of a panel expression (section 5.6).
+	Program   *celenv.Program `json:"-"`
+	CostLimit uint64          `json:"costLimit"`
 	// Reads lists the free identifiers: host names and the object's fields.
 	// let stands for the CEL variable LetVariable.
 	Reads []string `json:"reads"`
@@ -41,6 +42,10 @@ type Expr struct {
 	// Guards are the pointers of the enclosing when expressions, outermost
 	// first: the evaluator folds them (section 3.10).
 	Guards []string `json:"guards,omitempty"`
+	// Target is the GVR the loader checked the plugin's verbs for, where the
+	// expression names the object a feature reads or an action changes: the
+	// evaluator and RunAction accept no other kind (CheckTarget, CheckObject).
+	Target string `json:"target,omitempty"`
 	// Data, Lets and Views name the data sources, let names and views the
 	// expression reads (data.<name>, let.<name>, views.<name>); "" means
 	// one chosen at run time (data[x]), that is any of them.
@@ -77,7 +82,7 @@ var functionNames = sync.OnceValue(func() []string {
 type compiled struct {
 	// free are the names the expression reads, let for LetVariable.
 	free   []string
-	prg    cel.Program
+	prg    *celenv.Program
 	parsed *celenv.Parsed
 	out    *cel.Type
 	err    *celIssue
@@ -171,7 +176,7 @@ func (c *exprCache) compileCEL(src string, limit uint64) *compiled {
 		ci.offset = p.SourceOffset(ci.offset)
 		return &compiled{parsed: p, err: ci}
 	}
-	prg, err := xenv.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(limit), cel.InterruptCheckFrequency(100))
+	prg, err := celenv.Plan(xenv, checked, celenv.PanelLimits(limit))
 	if err != nil {
 		return &compiled{parsed: p, err: &celIssue{msg: err.Error(), offset: -1}}
 	}

@@ -1,13 +1,10 @@
 package ui
 
 import (
-	"context"
-	"errors"
 	"fmt"
+	"math"
 	"strings"
-	"time"
 
-	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
@@ -197,59 +194,95 @@ func (ev *ev) evalVal(e *Expr, s *bind, raw bool) res {
 	if segs, ok := ev.p.paths[e]; ok {
 		return ev.walk(e, segs, s, raw)
 	}
-	var (
-		val ref.Val
-		det *cel.EvalDetails
-		err error
-	)
-	if ev.ctx.Done() == nil {
-		val, det, err = e.Program.Eval(s)
-	} else {
-		val, det, err = e.Program.ContextEval(ev.ctx, s)
-	}
-	if det != nil {
-		if c := det.ActualCost(); c != nil {
-			ev.cost += *c
-			if ev.cost > celenv.PanelCostBudget && ev.stopMsg == "" {
-				ev.stopMsg = fmt.Sprintf("this view is too expensive to draw: its expressions cost more than %d", celenv.PanelCostBudget)
-			}
-		}
-	}
+	left := ev.workLeft()
+	val, used, err := e.Program.EvalWithin(ev.ctx, s, left)
+	ev.spend(used.Total())
 	if err == nil {
 		if e2, ok := val.(*types.Err); ok {
 			err = e2
 		}
 	}
 	if err != nil {
-		msg := strings.ReplaceAll(err.Error(), LetVariable, nLet)
-		switch {
-		case missing(msg):
-			return ev.done(e, res{})
-		case strings.Contains(msg, "cost limit exceeded"):
-			return ev.fail(e, stError, fmt.Sprintf("too expensive: the expression costs more than %d", e.CostLimit), "cost")
-		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(msg, "operation interrupted"):
-			if ev.stopMsg == "" {
-				ev.stopMsg = "this view is too expensive to draw: it took longer than its time budget"
-			}
-			return ev.fail(e, stError, ev.stopMsg, "budget")
+		if celenv.LimitExceeded(err) && used.Cost < e.CostLimit && left < e.Program.Limits().Work {
+			// It ran out of what the panel had left, not of its own limit.
+			ev.overBudget()
 		}
-		return ev.fail(e, stError, msg, "error")
+		return ev.failEval(e, err)
 	}
 	if raw {
 		return ev.done(e, res{v: val})
 	}
-	v, err := native(val, 0)
+	v, err := celenv.ToNative(val, nativeScalar)
 	if err != nil {
 		return ev.fail(e, stError, err.Error(), "error")
 	}
 	return ev.done(e, res{v: v})
 }
 
+// failEval turns the error of an evaluation into the outcome of its
+// expression.
+func (ev *ev) failEval(e *Expr, err error) res {
+	msg := strings.ReplaceAll(err.Error(), LetVariable, nLet)
+	switch {
+	case celenv.LimitExceeded(err):
+		if _, what, ok := strings.Cut(msg, "limit exceeded: "); ok {
+			return ev.fail(e, stError, "too expensive: "+what, "cost")
+		}
+		return ev.fail(e, stError, fmt.Sprintf("too expensive: the expression costs more than %d", e.CostLimit), "cost")
+	case celenv.Interrupted(err):
+		if ev.stopMsg == "" {
+			ev.stopMsg = overTime
+		}
+		return ev.fail(e, stError, ev.stopMsg, "budget")
+	case missing(msg):
+		return ev.done(e, res{})
+	}
+	return ev.fail(e, stError, msg, "error")
+}
+
+// The panel's budget (section 5.6) is one number, in cost units: what its
+// expressions cost, the work they do, and what the evaluator does with
+// their values itself (spendOn).
+
+const overTime = "this view is too expensive to draw: it took longer than its time budget"
+
+func (ev *ev) spend(cost uint64) {
+	if ev.cost += cost; ev.cost > celenv.PanelCostBudget {
+		ev.overBudget()
+	}
+}
+
+func (ev *ev) overBudget() {
+	if ev.stopMsg == "" {
+		ev.stopMsg = fmt.Sprintf("this view is too expensive to draw: its expressions cost more than %d", celenv.PanelCostBudget)
+	}
+}
+
+func (ev *ev) workLeft() int64 {
+	return int64(celenv.PanelCostBudget-min(ev.cost, celenv.PanelCostBudget)) * celenv.WorkPerCost
+}
+
+// spendOn charges what walking v costs, factor units for each unit of its
+// size, before it is done. false: it is more than one expression may do, or
+// than the panel has left.
+func (ev *ev) spendOn(v any, factor int64) bool {
+	limit := min(celenv.PanelWorkLimit, ev.workLeft()) / factor
+	n := celenv.SizeOf(v, limit)
+	if n > limit {
+		if limit < celenv.PanelWorkLimit/factor {
+			ev.overBudget()
+		}
+		return false
+	}
+	ev.spend(uint64(n * factor / celenv.WorkPerCost))
+	return true
+}
+
 // walk evaluates a plain field path without CEL: a missing name or field
 // is null, as in CEL with the missing-field rule; a field of something that
 // is not a map is an error, as CEL says it.
 func (ev *ev) walk(e *Expr, segs []string, s *bind, raw bool) res {
-	ev.cost += uint64(len(segs))
+	ev.spend(uint64(len(segs)))
 	cur, ok := s.ResolveName(segs[0])
 	if !ok {
 		return ev.done(e, res{})
@@ -257,11 +290,14 @@ func (ev *ev) walk(e *Expr, segs []string, s *bind, raw bool) res {
 	for _, seg := range segs[1:] {
 		if v, isVal := cur.(ref.Val); isVal {
 			// A let value kept as CEL holds it.
-			n, err := native(v, 0)
-			if err != nil {
+			cur = valField(v, seg)
+			if err, bad := cur.(error); bad {
 				return ev.fail(e, stError, err.Error(), "error")
 			}
-			cur = n
+			if cur == nil {
+				return ev.done(e, res{})
+			}
+			continue
 		}
 		switch m := cur.(type) {
 		case map[string]any:
@@ -275,13 +311,44 @@ func (ev *ev) walk(e *Expr, segs []string, s *bind, raw bool) res {
 		}
 	}
 	if v, isVal := cur.(ref.Val); isVal && !raw {
-		n, err := native(v, 0)
+		n, work, err := celenv.NativeWithin(v, min(ev.workLeft(), celenv.PanelWorkLimit), nativeScalar)
+		ev.spend(uint64(work / celenv.WorkPerCost))
 		if err != nil {
-			return ev.fail(e, stError, err.Error(), "error")
+			return ev.failEval(e, err)
 		}
 		cur = n
 	}
 	return ev.done(e, res{v: cur})
+}
+
+// valField is one field of a CEL value: nil when it has none, an error when it
+// has no fields.
+func valField(v ref.Val, name string) any {
+	if o, ok := v.(*types.Optional); ok {
+		if !o.HasValue() {
+			return nil
+		}
+		v = o.GetValue()
+	}
+	if v == types.NullValue {
+		return nil
+	}
+	m, ok := v.(traits.Mapper)
+	if !ok {
+		n, err := celenv.ToNative(v, nativeScalar)
+		if _, list := v.(traits.Lister); list {
+			n, err = []any{}, nil
+		}
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("no field %s on %s", name, describeValue(n))
+	}
+	x, found := m.Find(types.String(name))
+	if !found {
+		return nil
+	}
+	return x
 }
 
 // done marks an outcome stale when the expression read plugin output that
@@ -303,7 +370,7 @@ func (ev *ev) stopped() bool {
 		return true
 	}
 	if ev.ctx.Err() != nil {
-		ev.stopMsg = "this view is too expensive to draw: it took longer than its time budget"
+		ev.stopMsg = overTime
 		return true
 	}
 	return false
@@ -321,6 +388,7 @@ func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {
 		msg = msg[:i]
 	}
+	msg = cutString(msg, maxErrorText)
 	full := pos + ": " + msg
 	if st == stError {
 		k := pos + "\x00" + kind
@@ -334,6 +402,9 @@ func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
 	}
 	return res{st: st, msg: full}
 }
+
+// maxErrorText bounds an error's text: a message may quote its arguments.
+const maxErrorText = 500
 
 func reads(e *Expr, name string) bool {
 	for _, r := range e.Reads {
@@ -462,16 +533,13 @@ func (r res) str() string {
 	return s
 }
 
-// native turns a CEL value into plain Go: nil, string, int64, uint64,
-// float64, bool, time.Time, time.Duration, []byte, []any, map[string]any.
-// Maps and lists that came from the input are returned as they are.
-func native(v ref.Val, depth int) (any, error) {
-	if depth > 64 {
-		return nil, errors.New("the value nests too deeply")
-	}
+// nativeScalar is what a scalar CEL value is in plain Go: string, int64,
+// uint64, float64, bool, time.Time, time.Duration, []byte, and the text of
+// any other. Every number of a template passes here, so here one that is not
+// finite is an error: JSON has no such number, and one would lose the whole
+// model.
+func nativeScalar(v ref.Val) (any, error) {
 	switch t := v.(type) {
-	case types.Null:
-		return nil, nil
 	case types.String:
 		return string(t), nil
 	case types.Int:
@@ -479,6 +547,9 @@ func native(v ref.Val, depth int) (any, error) {
 	case types.Uint:
 		return uint64(t), nil
 	case types.Double:
+		if f := float64(t); math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, fmt.Errorf("the number is not finite (%g): a division by zero, or out of range", f)
+		}
 		return float64(t), nil
 	case types.Bool:
 		return bool(t), nil
@@ -488,49 +559,6 @@ func native(v ref.Val, depth int) (any, error) {
 		return t.Duration, nil
 	case types.Bytes:
 		return []byte(t), nil
-	case *types.Optional:
-		if !t.HasValue() {
-			return nil, nil
-		}
-		return native(t.GetValue(), depth+1)
-	case *types.Err:
-		return nil, t
-	}
-	switch n := v.Value().(type) {
-	case map[string]any, []any, string, int64, float64, bool, nil:
-		return n, nil
-	}
-	switch t := v.(type) {
-	case traits.Mapper:
-		out := map[string]any{}
-		for it := t.Iterator(); it.HasNext() == types.True; {
-			k := it.Next()
-			item, err := native(t.Get(k), depth+1)
-			if err != nil {
-				return nil, err
-			}
-			ks, err := native(k, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			out[fmt.Sprint(ks)] = item
-		}
-		return out, nil
-	case traits.Lister:
-		n, _ := t.Size().(types.Int)
-		out := make([]any, 0, int(n))
-		for it := t.Iterator(); it.HasNext() == types.True; {
-			item, err := native(it.Next(), depth+1)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, item)
-		}
-		return out, nil
-	}
-	switch n := v.Value().(type) {
-	case time.Time, time.Duration, []byte, uint64, int, int32, float32:
-		return n, nil
 	}
 	return fmt.Sprint(v.Value()), nil
 }

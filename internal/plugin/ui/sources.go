@@ -248,7 +248,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if decl == nil {
 		return nil
 	}
-	s := &bind{ev: ev, self: b.Object}
+	s := &bind{ev: ev, self: ev.self}
 	if b.Params != nil || t.Slot == "page" {
 		s.params, s.has = b.Params, s.has|hasParams
 		if s.params == nil {
@@ -366,7 +366,11 @@ func selectorText(v any) (string, error) {
 		sort.Strings(keys)
 		parts := make([]string, 0, len(keys))
 		for _, k := range keys {
-			parts = append(parts, k+"="+fmt.Sprint(t[k]))
+			v, err := labelValue(k, t[k])
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, ","), nil
 	}

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/cel-go/cel"
+
+	"github.com/Vilsol/klados/internal/celenv"
 )
 
 func reviewEval(t *testing.T, tm *Template, b *Bindings, deadline time.Duration) (*Result, time.Duration, uint64) {
@@ -236,11 +238,11 @@ func TestReviewApplyKindBypass(t *testing.T) {
 		return
 	}
 	e := set.Templates[0].Exprs["/blocks/0/actions/0/apply/object"]
-	v, _, err := e.Program.Eval(cel.NoVars())
+	v, _, err := e.Program.Eval(context.Background(), cel.NoVars())
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, _ := native(v, 0)
+	n, _ := celenv.ToNative(v, nativeScalar)
 	t.Errorf("loads with only create on configmaps; the object evaluates to %s", jsonOf(t, n))
 }
 

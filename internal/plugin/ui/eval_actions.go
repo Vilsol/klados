@@ -116,9 +116,12 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	if !ac.noTarget {
 		if f := n.get("target"); f != nil && f.expr != nil {
 			if r := ev.eval(f.expr, s); e.take(r) && !isEmpty(r.v) {
-				if ref, err := ev.ref(r.v); err != nil {
+				if ref, err := ev.ref(f.expr, r.v); err != nil {
 					e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 				} else {
+					// The text a template gives a ref is not what an action is
+					// done to.
+					ref.Text = ""
 					a.Target = ref
 				}
 			}
@@ -147,7 +150,7 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 }
 
 func (ev *ev) failedAction(a *Action, e *el) *Action {
-	return &Action{T: "action", K: a.K, State: e.st.state(), Error: e.msg, ID: a.ID, Label: a.Label, Kind: a.Kind, Mutates: a.Mutates, Disabled: true, DisabledReason: e.msg}
+	return &Action{T: "action", K: a.K, State: e.st.state(), Error: ev.out(e.msg), ID: a.ID, Label: a.Label, Kind: a.Kind, Mutates: a.Mutates, Disabled: true, DisabledReason: ev.out(e.msg)}
 }
 
 func (ev *ev) confirm(f *field, s *bind, e *el) *Confirm {
@@ -215,7 +218,7 @@ func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
 			a.Disabled, a.DisabledReason = true, "Nothing to open"
 			return
 		}
-		ref, err := ev.ref(r.v)
+		ref, err := ev.ref(f.expr, r.v)
 		if err != nil {
 			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 			return
@@ -237,7 +240,13 @@ func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
 			if r := ev.eval(f.expr, s); e.take(r) {
 				if list, ok := r.v.([]any); ok {
 					for _, x := range list {
-						out.Namespaces = append(out.Namespaces, ev.out(ev.textOf(x)))
+						if ev.cut {
+							break
+						}
+						out.Namespaces = append(out.Namespaces, ev.ident(ev.textOf(x)))
+					}
+					if err := checkNames("namespaces", out.Namespaces...); err != nil {
+						e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 					}
 				}
 			}
@@ -295,7 +304,12 @@ func (ev *ev) args(n *pnode, s *bind, e *el) map[string]any {
 		if !e.take(r) {
 			return nil
 		}
-		out[k] = jsonSafe(r.v, 0)
+		v, ok := ev.jsonValue(r.v)
+		if !ok {
+			e.take(ev.fail(f.expr, stError, "the value does not fit in the view", "limit"))
+			return nil
+		}
+		out[k] = v
 	}
 	return out
 }

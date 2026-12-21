@@ -35,11 +35,19 @@ func childKey(parent string, i int) string {
 
 func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 	out := make([]*Block, 0, len(list))
+	var keys map[string]bool
 	for i, n := range list {
 		if ev.cut || ev.stopMsg != "" {
 			break
 		}
-		if b := ev.block(n, s, parent, childKey(parent, i)); b != nil {
+		if keys == nil && n.has("key") {
+			// The blocks without a key have their places as keys.
+			keys = make(map[string]bool, len(list))
+			for i := range list {
+				keys[strconv.Itoa(i)] = true
+			}
+		}
+		if b := ev.block(n, s, parent, childKey(parent, i), keys); b != nil {
 			out = append(out, b)
 		}
 	}
@@ -47,14 +55,29 @@ func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 }
 
 // failed puts a block in its element's state.
-func failed(b *Block, e *el) *Block {
+func (ev *ev) failed(b *Block, e *el) *Block {
 	if !e.failed() {
 		return b
 	}
-	return &Block{T: b.T, K: b.K, State: e.st.state(), Error: e.msg}
+	return &Block{T: b.T, K: b.K, State: e.st.state(), Error: ev.out(e.msg)}
 }
 
-func (ev *ev) block(n *pnode, s *bind, parent, k string) *Block {
+// maxKey bounds the text an item gives its key: keys repeat in the keys of
+// everything inside.
+const maxKey = 128
+
+// uniqueKey is key, or key~2, key~3 when seen holds it, and adds it.
+func uniqueKey(seen map[string]bool, key string) string {
+	key = cutString(key, maxKey)
+	k := key
+	for n := 2; seen[k]; n++ {
+		k = key + "~" + strconv.Itoa(n)
+	}
+	seen[k] = true
+	return k
+}
+
+func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *Block {
 	t := blockType(n)
 	for i := 0; i < MaxDepth && ev.missing[t]; i++ {
 		fb := n.child("fallback")
@@ -75,18 +98,18 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string) *Block {
 			if !ev.node() {
 				return nil
 			}
-			return &Block{T: t, K: k, State: r.st.state(), Error: r.msg}
+			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
 		}
 	}
 	if f := n.get("key"); f != nil && f.expr != nil && t != "repeat" {
 		r := ev.eval(f.expr, s)
 		if !r.ok() {
-			return &Block{T: t, K: k, State: r.st.state(), Error: r.msg}
+			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
 		}
 		if !isEmpty(r.v) {
-			k = parent + "." + ev.textOf(r.v)
-			if parent == "" {
-				k = ev.textOf(r.v)
+			key := uniqueKey(keys, ev.textOf(r.v))
+			if k = key; parent != "" {
+				k = parent + "." + key
 			}
 		}
 	}
@@ -110,7 +133,7 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string) *Block {
 		if e.stale && !e.failed() {
 			b.State = stateStale
 		}
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	case "markdown":
 		return ev.markdown(n, s, k)
 	case "callout":
@@ -183,7 +206,7 @@ func (ev *ev) include(n *pnode, s *bind, k string) *Block {
 		if g := given.get(name); g != nil && g.expr != nil {
 			r := ev.eval(g.expr, s)
 			if !e.take(r) {
-				return failed(b, &e)
+				return ev.failed(b, &e)
 			}
 			params[name] = r.v
 			continue
@@ -191,7 +214,7 @@ func (ev *ev) include(n *pnode, s *bind, k string) *Block {
 		if def != nil && def.expr != nil {
 			r := ev.eval(def.expr, s)
 			if !e.take(r) {
-				return failed(b, &e)
+				return ev.failed(b, &e)
 			}
 			params[name] = r.v
 		} else {
@@ -212,13 +235,13 @@ func (ev *ev) markdown(n *pnode, s *bind, k string) *Block {
 	if f.expr != nil {
 		r := ev.eval(f.expr, s)
 		if !e.take(r) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		src = ev.textOf(r.v)
 	} else if r := ev.text(f, s); e.take(r) {
 		src = r.str()
 	} else {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	limit := min(max(n.litInt("maxLength", 32<<10), 1), MaxCodeBytes)
 	if len(src) > limit {
@@ -273,7 +296,7 @@ func (ev *ev) callout(n *pnode, s *bind, k string) *Block {
 	if e.stale && !e.failed() {
 		b.State = stateStale
 	}
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 func (ev *ev) emptyState(c *pnode, s *bind, k string) *Block {
@@ -290,7 +313,7 @@ func (ev *ev) emptyState(c *pnode, s *bind, k string) *Block {
 	if a := c.child("action"); a != nil {
 		b.Action = ev.action(a, s, k+":action", actionCtx{})
 	}
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 // empty resolves a collection's empty: text, or an emptyState block.
@@ -323,7 +346,7 @@ func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 				continue
 			}
 			if !r.ok() {
-				items = append(items, FieldItem{Label: ev.label(it, s), Value: &Value{T: valueTypeOf(it.get("value")), State: r.st.state(), Error: r.msg}})
+				items = append(items, FieldItem{Label: ev.label(it, s), Value: &Value{T: valueTypeOf(it.get("value")), State: r.st.state(), Error: ev.out(r.msg)}})
 				continue
 			}
 		}
@@ -336,7 +359,7 @@ func (ev *ev) fields(f *pnode, s *bind, k string) *Block {
 		if r := ev.text(it.get("label"), s); e.take(r) {
 			fi.Label = ev.out(r.str())
 		} else {
-			fi.Value = &Value{T: v.T, State: e.st.state(), Error: e.msg}
+			fi.Value = &Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
 		}
 		if hf := it.get("help"); hf != nil {
 			if r := ev.text(hf, s); r.ok() {
@@ -400,7 +423,7 @@ func (ev *ev) stats(f *pnode, s *bind, k string) *Block {
 			var se el
 			ev.sparklineValue(spv, sp, s, &se)
 			if se.failed() {
-				spv = &Value{T: "sparkline", State: se.st.state(), Error: se.msg}
+				spv = &Value{T: "sparkline", State: se.st.state(), Error: ev.out(se.msg)}
 			}
 			si.Sparkline = spv
 		}
@@ -408,7 +431,7 @@ func (ev *ev) stats(f *pnode, s *bind, k string) *Block {
 			si.OnClick = ev.action(oc, s, k+":"+strconv.Itoa(i), actionCtx{})
 		}
 		if e.failed() {
-			si.Value = &Value{T: v.T, State: e.st.state(), Error: e.msg}
+			si.Value = &Value{T: v.T, State: e.st.state(), Error: ev.out(e.msg)}
 		}
 		items = append(items, si)
 	}
@@ -427,11 +450,11 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 	if src := n.child("source"); src != nil {
 		r := ev.eval(src.get("ref").expr, s)
 		if !e.take(r) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		if isEmpty(r.v) {
 			b.State = stateEmpty
-		} else if ref, err := ev.ref(r.v); err != nil {
+		} else if ref, err := ev.ref(src.get("ref").expr, r.v); err != nil {
 			e.take(ev.fail(src.get("ref").expr, stError, err.Error(), "type"))
 		} else {
 			b.Source = ref
@@ -440,14 +463,14 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 	} else {
 		r := ev.eval(n.get("code").expr, s)
 		if !e.take(r) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		text, isText := r.v.(string)
 		if !isText && r.v != nil {
-			y, err := toYAML(r.v)
+			y, err := ev.toYAML(r.v)
 			if err != nil {
 				e.take(ev.fail(n.get("code").expr, stError, err.Error(), "type"))
-				return failed(b, &e)
+				return ev.failed(b, &e)
 			}
 			text = y
 			lang = orText(lang, "yaml")
@@ -464,7 +487,7 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 	ml := n.litInt("maxLines", 30)
 	b.MaxLines = &ml
 	b.Wrap = n.litBool("wrap", false)
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 func (ev *ev) diff(n *pnode, s *bind, k string) *Block {
@@ -476,14 +499,14 @@ func (ev *ev) diff(n *pnode, s *bind, k string) *Block {
 		f := d.get(key)
 		r := ev.eval(f.expr, s)
 		if !e.take(r) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		text, ok := r.v.(string)
 		if !ok && r.v != nil {
-			y, err := toYAML(r.v)
+			y, err := ev.toYAML(r.v)
 			if err != nil {
 				e.take(ev.fail(f.expr, stError, err.Error(), "type"))
-				return failed(b, &e)
+				return ev.failed(b, &e)
 			}
 			text = y
 		}
@@ -501,7 +524,7 @@ func (ev *ev) diff(n *pnode, s *bind, k string) *Block {
 	if r := ev.text(n.get("rightLabel"), s); e.take(r) && n.has("rightLabel") {
 		b.RightLabel = ev.out(r.str())
 	}
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 func (ev *ev) section(sec *pnode, s *bind, k string) *Block {
@@ -523,7 +546,7 @@ func (ev *ev) section(sec *pnode, s *bind, k string) *Block {
 		}
 	}
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	b.Actions = ev.actions(sec.list("actions"), s, k, actionCtx{})
 	b.Blocks = ev.blocks(sec.list("blocks"), s, k)
@@ -603,7 +626,7 @@ func (ev *ev) card(c *pnode, s *bind, k string) *Block {
 		}
 	}
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	b.Badge = ev.value(c.get("badge"), s, valueCtx{key: k + ":badge"})
 	if oc := c.child("onClick"); oc != nil {
@@ -622,7 +645,7 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 	f := n.get("repeat")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	var list []any
 	switch x := r.v.(type) {
@@ -631,14 +654,14 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 		list = x
 	default:
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("repeat needs a list, not %s", describeValue(r.v)), "type"))
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	total := len(list)
 	b.Total = &total
 	max := min(max(n.litInt("max", 50), 1), MaxListItems)
 	as := orText(n.litString("as"), nItem)
 	items := make([]RepeatItem, 0, min(total, max))
-	seen := map[string]int{}
+	seen := map[string]bool{}
 	for i, x := range list {
 		if i >= max {
 			b.More = total - max
@@ -652,19 +675,13 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 		if kf := n.get("key"); kf != nil && kf.expr != nil {
 			kr := ev.eval(kf.expr, is)
 			if !kr.ok() {
-				return &Block{T: "repeat", K: k, State: kr.st.state(), Error: kr.msg}
+				return &Block{T: "repeat", K: k, State: kr.st.state(), Error: ev.out(kr.msg)}
 			}
 			if !isEmpty(kr.v) {
 				key = ev.textOf(kr.v)
 			}
 		}
-		if c := seen[key]; c > 0 {
-			seen[key] = c + 1
-			key = fmt.Sprintf("%s~%d", key, c+1)
-		} else {
-			seen[key] = 1
-		}
-		key = ev.out(key)
+		key = ev.out(uniqueKey(seen, key))
 		items = append(items, RepeatItem{K: key, Blocks: ev.blocks(n.list("blocks"), is, k+"["+key+"]")})
 	}
 	b.Items = items

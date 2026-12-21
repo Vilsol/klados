@@ -43,6 +43,8 @@ type Ref struct {
 	Name      string `json:"name"`
 	Text      string `json:"text,omitzero"`
 	Served    *bool  `json:"served,omitzero"`
+	// own: the panel's own object, as the host bound it.
+	own bool
 }
 
 // TimeRange is a resolved time range, RFC 3339.
