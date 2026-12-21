@@ -5,26 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/MarvinJWendt/testza"
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/ext"
 
 	"github.com/Vilsol/klados/internal/celenv"
+	"github.com/Vilsol/klados/internal/realtime"
 )
-
-// Reproductions and checks of docs/audit/plugin-ui-review-loader-evaluator.md;
-// they run only with KLADOS_REVIEW=1.
-func review(t testing.TB) {
-	t.Helper()
-	if os.Getenv("KLADOS_REVIEW") == "" {
-		t.Skip("from the loader and evaluator review; set KLADOS_REVIEW=1")
-	}
-}
 
 type outcome struct {
 	val, err string
@@ -50,27 +43,40 @@ func before(t testing.TB, base *cel.Env, expr string, free []string, obj map[str
 	if err != nil {
 		return outcome{err: err.Error()}
 	}
-	return outcomeOf(prg, obj)
+	v, det, err := prg.Eval(activation(obj))
+	return outcomeOf(v, *det.ActualCost(), err)
 }
 
-func outcomeOf(prg cel.Program, obj map[string]any) outcome {
-	v, det, err := prg.Eval(activation(obj))
-	var o outcome
-	if det != nil && det.ActualCost() != nil {
-		o.cost = *det.ActualCost()
-	}
+func outcomeOf(v ref.Val, cost uint64, err error) outcome {
+	o := outcome{cost: min(cost, DefaultCostLimit)}
 	if err != nil {
 		o.err = err.Error()
 		return o
 	}
-	n, err := toJSONValue(v)
-	if err != nil {
-		o.err = err.Error()
-		return o
-	}
-	js, _ := json.Marshal(n)
+	js, _ := json.Marshal(plain(v))
 	o.val = v.Type().TypeName() + string(js)
 	return o
+}
+
+// plain converts v item by item: cel-go's own Value of two lists added gives
+// an empty list among their items as null.
+func plain(v ref.Val) any {
+	switch l := v.(type) {
+	case traits.Mapper:
+		out := map[string]any{}
+		for it := l.Iterator(); it.HasNext() == types.True; {
+			k := it.Next()
+			out[fmt.Sprint(k.Value())] = plain(l.Get(k))
+		}
+		return out
+	case traits.Lister:
+		out := []any{}
+		for it := l.Iterator(); it.HasNext() == types.True; {
+			out = append(out, plain(it.Next()))
+		}
+		return out
+	}
+	return v.Value()
 }
 
 func now(t testing.TB, c *compiler, expr string, obj map[string]any) outcome {
@@ -81,7 +87,8 @@ func now(t testing.TB, c *compiler, expr string, obj map[string]any) outcome {
 	if ev.prg == nil {
 		return outcome{val: "path"}
 	}
-	return outcomeOf(ev.prg, obj)
+	v, used, err := ev.prg.Eval(context.Background(), activation(obj))
+	return outcomeOf(v, used.Cost, err)
 }
 
 type gen struct{ r *rand.Rand }
@@ -116,10 +123,10 @@ func (g gen) list(d int) string {
 	return g.pick(g.list(d-1)+" + "+g.list(d-1), g.list(d-1)+".map(x, "+g.num(d-1)+")", g.list(d-1)+".filter(x, "+g.boolean(d-1)+")", "["+g.num(d-1)+", "+g.num(d-1)+"]", g.str(d-1)+".split('-')", g.list(d-1)+".map(x, "+g.list(d-1)+".map(x, "+g.num(d-1)+"))")
 }
 
-// The Projector's expressions give the value, the error and the cost they
-// gave before the shared environment (functions T8 bounds are left out).
-func TestReviewSameAsBefore(t *testing.T) {
-	review(t)
+// The Projector's expressions give the value, the error and the cost cel-go
+// gives them, whatever this package adds: random expressions against the
+// environment as it was before celenv.
+func TestExpressionsEvaluateAsInPlainCEL(t *testing.T) {
 	base, err := cel.NewEnv(ext.Strings(), ext.Bindings(), cel.OptionalTypes())
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +136,7 @@ func TestReviewSameAsBefore(t *testing.T) {
 	c := newCompiler(0)
 	g := gen{rand.New(rand.NewSource(20261221))}
 	bad, ran, failed := 0, 0, 0
-	for i := range 20_000 {
+	for i := range 2_400 {
 		d := 1 + i%3
 		expr := []func(int) string{g.num, g.str, g.boolean, g.list}[i%4](d)
 		p, err := celenv.Default().Parse(expr)
@@ -150,29 +157,30 @@ func TestReviewSameAsBefore(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d expressions compared, %d of them failing ones, %d differ", ran, failed, bad)
+	if ran < 1_500 || failed < 100 {
+		t.Errorf("only %d expressions compared, %d of them failing ones", ran, failed)
+	}
 }
 
-// Expressions whose cost T8 changed: what a list column shows.
-func TestReviewBoundedCosts(t *testing.T) {
-	review(t)
+// Long strings in a list column cost what cel-go says, within the work a
+// cell may do.
+func TestLongStringsInCells(t *testing.T) {
 	base, _ := cel.NewEnv(ext.Strings(), ext.Bindings(), cel.OptionalTypes())
 	hosts := make([]any, 600)
 	for i := range hosts {
 		hosts[i] = fmt.Sprintf("host-%04d.example.com", i)
 	}
 	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "spec": map[string]any{"hosts": hosts, "note": strings.Repeat("line\n", 2500)}}
-	for _, expr := range []string{"spec.hosts.join(', ')", "spec.note.replace('\\n', ' ').substring(0, 80)", "'%s'.format([spec.note])"} {
+	for _, expr := range []string{"spec.hosts.join(', ')", "spec.note.replace('\\n', ' ').substring(0, 80)", "'%s'.format([spec.note])", "spec.note.split('\\n').size()"} {
 		a, b := before(t, base, expr, []string{"spec"}, obj), now(t, newCompiler(0), expr, obj)
-		if (a.err == "") != (b.err == "") {
-			t.Errorf("%s: before cost %d error %q; now cost %d error %q", expr, a.cost, a.err, b.cost, b.err)
-		}
+		testza.AssertEqual(t, "", b.err, expr)
+		testza.AssertEqual(t, a, b, expr)
 	}
 }
 
-// One cell of one object, under DefaultCostLimit.
-func TestReviewHostileCells(t *testing.T) {
-	review(t)
+// A cell cannot do more for an object than the work of a cell, whatever it
+// calls and however often it holds the same list; its cost says what it did.
+func TestCostlyCellsAreCutOff(t *testing.T) {
 	list := func(n int, width int) string {
 		s, prev := "", "[1]"
 		for i := range n {
@@ -181,79 +189,76 @@ func TestReviewHostileCells(t *testing.T) {
 		}
 		return s + prev + strings.Repeat(")", n)
 	}
-	eq := func(n int) string {
-		return list(n, 4) + " == " + list(n, 4)
-	}
-	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "spec": map[string]any{"big": strings.Repeat("a", 3000), "cpu": "1e10000000", "huge": strings.Repeat("a", 100_000), "sub": strings.Repeat("a", 50_000) + "b"}}
+	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "spec": map[string]any{
+		"big": strings.Repeat("a", 3000), "cpu": "1e10000000", "huge": strings.Repeat("a", 100_000), "sub": strings.Repeat("a", 50_000) + "b"}}
 	c := newCompiler(0)
-	for name, expr := range map[string]string{
-		"shared list, 5 levels of 10": list(5, 10),
-		"shared list, 6 levels of 10": list(6, 10),
-		"equality, 9 levels of 4":     eq(9),
-		"equality, 11 levels of 4":    eq(11),
-		"matches":                     "spec.big.matches('(.?){1000}b')",
-		"indexOf":                     "spec.huge.indexOf(spec.sub)",
-		"byteCount":                   "byteCount(spec.cpu)",
-		"quantity":                    "quantity(spec.cpu).isGreaterThan(quantity('1'))",
+	for _, expr := range []string{
+		list(6, 10), list(9, 10), list(9, 4) + " == " + list(9, 4), list(30, 2),
+		"spec.big.matches('(.?){1000}b')", "spec.huge.indexOf(spec.sub)",
+		"byteCount(spec.cpu)", "quantity(spec.cpu).isGreaterThan(quantity('1'))",
 	} {
 		ev, err := c.compile("", "", expr, kindValue)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		start := time.Now()
+		testza.AssertNoError(t, err)
 		cell, cost := ev.evalCost(obj, testLog())
-		t.Logf("%s: %s, cost %d, cell state %v, %d bytes", name, time.Since(start), cost, cell.Kind(), len(cell.Str()))
+		name := expr[max(0, len(expr)-60):]
+		testza.AssertEqual(t, realtime.CellError, cell.Kind(), name)
+		testza.AssertTrue(t, cost <= DefaultCostLimit+celenv.CellWorkLimit/celenv.WorkPerCost, name, cost)
+	}
+	ev, err := c.compile("", "", "[spec.big.lowerAscii(), spec.huge.lowerAscii().size()]", kindValue)
+	testza.AssertNoError(t, err)
+	_, cost := ev.evalCost(obj, testLog())
+	testza.AssertGreater(t, cost, int64(DefaultCostLimit), "the governor sees the work of a cell, not only its steps")
+}
+
+// A chain of optMap doubled at every link and never compiled.
+func TestLongMacroChainsCompile(t *testing.T) {
+	testza.AssertNoError(t, CheckExpr("spec.?a"+strings.Repeat(".optMap(x, x)", 100)))
+}
+
+// A cell's self and row hold no plugin output, in any way an expression can
+// look for it; plugins.<own> is how a template names its own.
+func TestCellsDoNotReadPluginOutputThroughSelf(t *testing.T) {
+	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "plugins": map[string]any{"mine": map[string]any{"x": "own"}, "other": map[string]any{"token": "s3cret"}}}
+	for _, expr := range []string{"self.plugins.other.token", "row.plugins.other.token", "self", "toJson(self)", "self[?'plug' + 'ins'].hasValue()", "self.map(k, k)", "[row]"} {
+		ev, err := newCompiler(0).compile("", "cel:"+expr, expr, kindValue)
+		testza.AssertNoError(t, err, expr)
+		c := ev.eval(obj, testLog())
+		text := c.Str() + string(c.JSON())
+		testza.AssertFalse(t, strings.Contains(text, "s3cret") || strings.Contains(text, "plugins") || c.Kind() == realtime.CellBool && c.Bool(), expr+": "+text)
+	}
+	ev, err := newCompiler(0).compile("", "cel:plugins.mine.x", "plugins.mine.x", kindValue)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "own", ev.eval(obj, testLog()).Str())
+	testza.AssertNotNil(t, obj["plugins"], "the object itself keeps them")
+}
+
+// Two keys that read the same as text gave one or the other.
+func TestCellWithCollidingKeysIsAnError(t *testing.T) {
+	for range 20 {
+		ev, err := newCompiler(0).compile("", "", "{1: 'int', '1': 'string'}", kindValue)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, realtime.CellError, ev.eval(map[string]any{}, testLog()).Kind())
 	}
 }
 
-func TestReviewOptMapColumn(t *testing.T) {
-	review(t)
-	for _, n := range []int{6, 8, 10} {
-		start := time.Now()
-		err := CheckExpr("spec.?a" + strings.Repeat(".optMap(x, x)", n))
-		t.Logf("%d links: CheckExpr took %s, %v", n, time.Since(start), err)
-	}
-}
-
-// A cell reads another plugin's output through self.
-func TestReviewCellReadsOtherPlugin(t *testing.T) {
-	review(t)
-	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "plugins": map[string]any{"mine": map[string]any{}, "other": map[string]any{"token": "s3cret"}}}
-	ev, err := newCompiler(0).compile("", "cel:self.plugins.other.token", "self.plugins.other.token", kindValue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := ev.eval(obj, testLog()); c.Str() == "s3cret" {
-		t.Errorf("the cell holds the other plugin's %q", c.Str())
-	}
-}
-
-// Sorting a map's keys for a loop that stops at the first one.
-func BenchmarkReviewMapExists(b *testing.B) {
+// BenchmarkMapExists sorts a map's keys for a loop that stops at the first.
+func BenchmarkMapExists(b *testing.B) {
 	m := map[string]any{}
 	for i := range 1000 {
 		m[fmt.Sprintf("key-%d", i)] = "v"
 	}
 	obj := map[string]any{"data": m}
-	base, _ := cel.NewEnv(ext.Strings(), cel.Variable("data", cel.DynType))
-	a, _ := base.Compile("data.exists(k, true)")
-	old, _ := base.Program(a, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(DefaultCostLimit))
-	ev, err := newCompiler(0).compile("", "", "data.exists(k, true)", kindValue)
-	if err != nil {
-		b.Fatal(err)
+	for _, expr := range []string{"data.exists(k, true)", "data.all(k, k != 'x') || size(data) > 0"} {
+		ev, err := newCompiler(0).compile("", "", expr, kindValue)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(expr, func(b *testing.B) {
+			for b.Loop() {
+				ev.eval(obj, testLog())
+			}
+		})
 	}
-	b.Run("before", func(b *testing.B) {
-		for b.Loop() {
-			_, _, _ = old.Eval(activation(obj))
-		}
-	})
-	b.Run("now", func(b *testing.B) {
-		for b.Loop() {
-			_, _, _ = ev.prg.Eval(activation(obj))
-		}
-	})
-	_ = types.True
 }
 
 func testLog() *evalLog { return &evalLog{once: &logOnce{ctx: context.Background()}} }
