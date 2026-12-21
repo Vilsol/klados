@@ -1052,6 +1052,9 @@ Ranked by how likely they are times how much they would cost.
 1. **Not yet, but do not block it on plugin UI.** The skeleton does not start
    now. When it does, stage 1 and the stages that do not need templates
    (1 to 3 and 5) must not wait for the plugin UI plan.
+   **Updated 2026-12-22:** stage 1 is approved. It starts once the
+   connection state work (one monitored state per cluster) is on main. The
+   go or no-go for the full port stays at stage 1's gate.
 2. As recommended, (a): the Svelte app serves `klados serve`, frozen at the
    cut-over except fixes and templates; dropping serve or a WebAssembly build
    is decided later.
