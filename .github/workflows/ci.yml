@@ -18,7 +18,7 @@ concurrency:
 env:
   # mise.toml tools the gate never runs. wails3 compiles from source and tinygo
   # is a large download, so skipping them keeps a cold install short.
-  MISE_DISABLE_TOOLS: go:github.com/wailsapp/wails/v3/cmd/wails3,go:github.com/atombender/go-jsonschema,go:github.com/go-task/task/v3/cmd/task,aqua:tinygo-org/tinygo
+  MISE_DISABLE_TOOLS: go:github.com/wailsapp/wails/v3/cmd/wails3,go:github.com/go-task/task/v3/cmd/task,aqua:tinygo-org/tinygo
 
 jobs:
   go:
@@ -97,7 +97,11 @@ jobs:
 
       # The remaining steps run even if an earlier check fails, so one PR run
       # reports every broken check.
+      - name: Generated plugin types match their schemas
+        run: mise run ci:plugin-types
+
       - name: Type check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run ci:frontend-check
 
       - name: Unit tests

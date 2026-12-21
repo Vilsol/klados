@@ -51,7 +51,8 @@ cd frontend && pnpm check
 
 ```bash
 # The CI gate (.github/workflows/ci.yml) — codegen, go vet (both tags),
-# go test -race, pnpm check/test/build. Each CI step is one ci:* mise task.
+# go test -race, generated plugin types against their schemas, pnpm
+# check/test/build. Each CI step is one ci:* mise task.
 # Needs `mise install` once, plus GTK/WebKit dev headers for the desktop tag.
 mise run ci
 # ...and report every failure rather than stopping at the first:
