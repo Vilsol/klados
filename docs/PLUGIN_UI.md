@@ -782,7 +782,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   otherwise (`$defs/Unresolved`).
 
 Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
-`internal/celenv/bounds.go`]:
+`internal/celenv/meter.go`]:
 
 - **Data sources.** `const` is bound as written. The evaluator never
   fetches: `ui.Sources(ctx, template, bindings)` evaluates each source's

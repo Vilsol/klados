@@ -193,6 +193,8 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	ready := make(chan struct{})
 	go func() {
 		s.loadAll(dirs, ready)
+		s.lc.Lock()
+		defer s.lc.Unlock()
 		if err := plugin.PruneCompilationCache(); err != nil {
 			slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
 		}
