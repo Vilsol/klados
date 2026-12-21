@@ -3,6 +3,7 @@
   import uPlot from "uplot";
   import "uplot/dist/uPlot.min.css";
   import type {TimeSeries, ThresholdLine, Annotation} from "./types";
+  import {toColumnar} from "./columnar";
   import {getFormatter} from "./units";
 
   const reThresholdLabel = /:(.*?)$/;
@@ -69,17 +70,6 @@
       legendToggles = Array.from({length: len}, (_, i) => legendToggles[i] !== false);
     });
   });
-
-  function toColumnar(series: TimeSeries[]): uPlot.AlignedData {
-    if (!(series.length > 0 && series[0].points.length > 0)) {
-      return [new Float64Array(), ...series.map(() => new Float64Array())];
-    }
-
-    // Use first series timestamps as x-axis
-    const timestamps = new Float64Array(series[0].points.map((p) => p.t));
-    const values = series.map((s) => new Float64Array(s.points.map((p) => p.v)));
-    return [timestamps, ...values];
-  }
 
   function seriesLabel(s: TimeSeries, i: number): string {
     return (
@@ -473,7 +463,7 @@
 
   $effect(() => {
     // Reactive data update — do NOT recreate chart
-    const newData = toColumnar(series);
+    const newData: uPlot.AlignedData = toColumnar(series);
     untrack(() => {
       if (!chart) {
         return;

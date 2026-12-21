@@ -26,6 +26,7 @@ export interface Annotation {
 }
 
 export interface MetricsResponse {
+  source?: "prometheus" | "metrics-server";
   metrics: MetricResult[];
   thresholds: ThresholdLine[];
   annotations: Annotation[];
