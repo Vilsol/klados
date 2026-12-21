@@ -679,19 +679,9 @@ func orHint(a, b string) string {
 // identOffset finds the byte offset of the first use of identifier name in
 // src outside string literals, or -1.
 func identOffset(src, name string) int {
-	var quote byte
 	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if quote != 0 {
-			if c == '\\' {
-				i++
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
+		if end := celenv.SkipText(src, i); end > i {
+			i = end - 1
 			continue
 		}
 		if strings.HasPrefix(src[i:], name) {

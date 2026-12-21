@@ -316,6 +316,19 @@ func TestParseReadsLetInTemplates(t *testing.T) {
 	testza.AssertEqual(t, 3, p.SourceOffset(7))
 	testza.AssertEqual(t, len("let.p[0] + 'let' + spec.let + "), p.SourceOffset(len("__let__.p[0] + 'let' + spec.let + ")))
 
+	for in, want := range map[string]string{
+		`'''it's let''' + let.a`:       `'''it's let''' + __let__.a`,
+		`"""a "let" b""" + let.a`:      `"""a "let" b""" + __let__.a`,
+		`r'\' + let.a`:                 `r'\' + __let__.a`,
+		`br'\' == b'' || let.a`:       `br'\' == b'' || __let__.a`,
+		`'\'let' + let.a`:              `'\'let' + __let__.a`,
+		"let.a // don't let\n + let.b": "__let__.a // don't let\n + __let__.b",
+		`bar'let' + let.a`:             `bar'let' + __let__.a`,
+	} {
+		got, _ := rewriteLet(in)
+		testza.AssertEqual(t, want, got)
+	}
+
 	_, err = env.Parse("let.p +")
 	var se *SyntaxError
 	testza.AssertTrue(t, errors.As(err, &se))
