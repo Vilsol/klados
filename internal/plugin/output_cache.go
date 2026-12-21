@@ -28,8 +28,9 @@ import (
 //     the Stores: one per Record of an attached Store that has object bytes
 //     (a rows-only Store keeps none, and its objects are not enriched).
 //
-// Secret outputs are never retained: when the last Store holding a Secret
-// is released its plugin outputs are dropped.
+// Never retained: Secret outputs, outputs of a context that is disconnected
+// (forgotten), and the output of an object deleted while it was computed.
+// Those are dropped once no Store holds the object.
 type cacheLimits struct {
 	PluginBytes    int64
 	TotalBytes     int64
@@ -175,6 +176,11 @@ type pluginOutputs struct {
 	lru      lru
 	removed  bool
 	warned   bool
+	// The object the plugin is being called for, and whether it was deleted
+	// since the call began: its output is then no longer wanted. A plugin
+	// has one executor, so one call at a time.
+	calling *objectID
+	deleted bool
 }
 
 func (po *pluginOutputs) get(k kindKey, uid string) *entry { return po.out[k][uid] }
@@ -185,10 +191,20 @@ type outputCache struct {
 	bytes    int64
 	retained int
 	plugins  map[*enrichedPlugin]struct{}
+	// Contexts whose cluster disconnected and did not connect again.
+	forgotten map[string]bool
 }
 
 func newOutputCache() *outputCache {
-	return &outputCache{limits: defaultCacheLimits, plugins: map[*enrichedPlugin]struct{}{}}
+	return &outputCache{limits: defaultCacheLimits, plugins: map[*enrichedPlugin]struct{}{}, forgotten: map[string]bool{}}
+}
+
+// retainable reports whether outputs of k are kept once no Store follows
+// the object. A plugin may put anything in its output, including what it
+// read about a Secret; those outputs live only as long as a Store shows the
+// Secret. Callers hold mu.
+func (c *outputCache) retainable(k kindKey) bool {
+	return k.gvr != "core.v1.secrets" && !c.forgotten[k.ctx]
 }
 
 func (c *outputCache) add(p *enrichedPlugin) {

@@ -304,13 +304,15 @@ A detail tab or overview-field component therefore cannot read its plugin's outp
 
 On the server, `Enrichment.Output` reads one object's output directly, for the template panels of docs/PLUGIN_UI.md (task T11); no protocol carries it yet. See "Reading one object's output" below.
 
+**One key, one plugin.** `<pluginKey>` drops the hyphens of the name, so `cert-manager` and `cert--manager`, or `flux-2` and `flux2`, would share one. `Registry.Register` refuses a plugin whose key a registered plugin already has, disabled ones included; it stays listed with the reason. Outputs are kept and read by plugin name.
+
 #### Retained output
 
 The enrichment keeps the **last output of each object per plugin** (`internal/plugin/output_cache.go`), by (context id, GVR, UID), not by resourceVersion:
 
 - **While a Store follows the object** (an attached Store holds it), the entry is *live*. A change of the object leaves the entry in place until the new output replaces it in one update; the entry is then *stale* (computed for an older resourceVersion) and its re-enrichment is queued.
 - **When the last Store holding the object is released**, the entry is *retained*: a reopened list, drawer or tab shows it at once, and an object whose resourceVersion has not changed is not enriched again (a plugin's output is a function of the object, as it already was for an attached Store). Objects that changed while nobody followed them are re-enriched when a Store holds them again; until then a list shows their plugin cells `PENDING`, not the old value: it may be arbitrarily old, and a list cell cannot say so. The direct read offers it, marked stale.
-- **Dropped** when the object is deleted (the last Store holding it reports the delete; a Store restart's spurious deletes cost a re-enrichment, as before), when the plugin is unloaded, reloaded, upgraded or its permissions change (`SetPlugin` and `RemovePlugin` start from an empty cache), and, for retained entries, when the cluster disconnects (`ForgetContext`, wired to `cluster.Manager.OnDisconnect`). Live entries survive a disconnect with their Stores' Records; reconnecting re-enriches what changed.
+- **Dropped** when the object is deleted (the last Store holding it reports the delete; a Store restart's spurious deletes cost a re-enrichment, as before), when the plugin is unloaded, reloaded, upgraded or its permissions change (`SetPlugin` and `RemovePlugin` start from an empty cache), and, for retained entries, when the cluster disconnects (`ForgetContext`, wired to `cluster.Manager.OnDisconnect`). An object deleted while the plugin is being called for it gets no entry. Live entries survive a disconnect with their Stores' Records and are dropped, not retained, when those Stores are released, until the cluster connects again (`RememberContext`, on `OnConnect`); reconnecting re-enriches what changed.
 - **Secrets are never retained**: when the last Store holding a Secret is released, its outputs go. A plugin's output can hold anything the plugin read.
 - **Bounds.** Value bytes (the estimated heap of the decoded outputs, live and retained) per plugin (128 MiB) and in total (384 MiB); retained entries per plugin (100,000) and in total (250,000). Retained entries are evicted oldest released first; live entries never are. An output that does not fit even after evicting every retained entry is refused: the object's cells show `ERROR` ("does not fit in its memory budget"), logged once per plugin. Live entries are bounded by the Stores: one per Record with object bytes. A rows-only Store (the 1,000,000-object case) keeps no bytes, so its objects are not enriched and no entry is kept for them; before, each got a failure entry.
 - **Cost.** An entry costs 208 bytes of its own (the entry and its map slot; the UID and resourceVersion strings are the Store Record's) plus its value. The value is charged by its shape (`valueCost`: map slots, keys, boxed strings and numbers), which `TestEntryCostMatchesTheHeap` checks against the heap, 20,000 entries per shape:
@@ -326,7 +328,7 @@ The enrichment keeps the **last output of each object per plugin** (`internal/pl
 
 #### Reading one object's output
 
-`Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})` returns the output and its state without requiring a column or projecting anything (`TestOutputReadAddsNoColumnRequirement`: the Projector's counters do not move; a `cel:plugins.<key>` cell on an object watch costs a pass over the kind):
+`Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})`, with the plugin's name, returns the output and its state without requiring a column or projecting anything (`TestOutputReadAddsNoColumnRequirement`: the Projector's counters do not move; a `cel:plugins.<key>` cell on an object watch costs a pass over the kind):
 
 | State | When | Value |
 |---|---|---|
@@ -730,6 +732,7 @@ stores := enr.WrapStores(store.New(ctx, store.Config{Projector: wrapped, ...}))
 objects := enr.WrapObjects(store.NewObjects(stores, wrapped))
 pluginSvc.SetRealtime(stores, proj.Invalidate)
 clusterMgr.OnDisconnect(enr.ForgetContext)
+clusterMgr.OnConnect(enr.RememberContext)
 ```
 
 `engine.Config` takes the three wrappers (`WrapProjector`, `WrapStores`, `WrapObjects`); `internal/server/realtime.go` passes them and the disconnect hook.

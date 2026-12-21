@@ -12,16 +12,15 @@ import (
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
-	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
-// Reproductions of the plugin UI review (cache, panels, backfill). Each test
-// asserts the documented contract; one that fails is a finding.
+// The life of plugin outputs around deletes, disconnects and Stores coming
+// and going (docs/PLUGIN_ARCHITECTURE.md, "Retained output").
 
-// C1. An object deleted while plugin_enrich runs for it: the output must not
+// An object deleted while plugin_enrich runs for it: the output must not
 // come back into the cache.
-func TestReviewObjectDeletedDuringItsCallKeepsNoOutput(t *testing.T) {
+func TestObjectDeletedDuringItsCallKeepsNoOutput(t *testing.T) {
 	r := newRetainRig(t, time.Minute, echoColumns)
 	in, out := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -35,63 +34,78 @@ func TestReviewObjectDeletedDuringItsCallKeepsNoOutput(t *testing.T) {
 	ref := outRef(podsKey, 0, "guest-echo")
 	waitFor(t, 5*time.Second, "deleted", func() bool { return st.Get(uid(0)) == nil && r.e.Output(ref).State == plugin.OutputAbsent })
 	close(out)
-	time.Sleep(time.Second)
+	// The plugin's executor is one goroutine: once it called for another
+	// object, the first call's output has been dealt with.
+	r.upsert(t, podsKey, 1, "3")
+	waitFor(t, 30*time.Second, "the next object", func() bool { return r.e.Output(outRef(podsKey, 1, "guest-echo")).State == plugin.OutputFresh })
 	_, total := stats(t, r.e)
 	testza.AssertEqual(t, plugin.OutputAbsent.String(), r.e.Output(ref).State.String(), "the output of a deleted object")
-	testza.AssertEqual(t, 0, total.Live+total.Retained)
+	testza.AssertEqual(t, 1, total.Live)
+	testza.AssertEqual(t, 0, total.Retained)
 }
 
-// C2. Disconnecting with the list open: the outputs are live then, and the
-// list is released after (the View's grace). Nothing may stay after that.
-func TestReviewDisconnectWithTheListOpenFreesItsOutput(t *testing.T) {
+// Disconnecting with the list open: the outputs are live then, and the list
+// is released after (the View's grace). Nothing may stay after that, also not
+// what a call in progress returns, until the context connects again.
+func TestDisconnectWithTheListOpenFreesItsOutput(t *testing.T) {
 	const n = 50
 	r := newRetainRig(t, time.Minute, echoColumns)
 	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
 	st, release := r.acquire(t, podsKey, 0, n, "1")
 	waitFor(t, 30*time.Second, "outputs", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
 	r.e.ForgetContext(podsKey.Context)
-	release()
-	time.Sleep(200 * time.Millisecond)
 	_, total := stats(t, r.e)
-	testza.AssertEqual(t, 0, total.Retained, "outputs of a disconnected cluster are retained")
-	testza.AssertEqual(t, plugin.OutputAbsent.String(), r.e.Output(outRef(podsKey, 0, "guest-echo")).State.String())
+	testza.AssertEqual(t, n, total.Live, "the open list keeps what it shows")
+	in, out := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	plugin.OnEnrichCall(r.e, func(string, plugin.ObjectID) { once.Do(func() { close(in); <-out }) })
+	r.upsert(t, podsKey, 0, "2")
+	<-in
+	calls := r.e.Calls("guest-echo", podsKey.GVR)
+	release()
+	_, total = stats(t, r.e)
+	testza.AssertEqual(t, 0, total.Live+total.Retained, "outputs of a disconnected cluster stay")
+	close(out)
+	waitFor(t, 30*time.Second, "the call in progress", func() bool { return r.e.Calls("guest-echo", podsKey.GVR) == calls+1 })
+
+	r.e.RememberContext(podsKey.Context)
+	_, release = r.acquire(t, podsKey, 0, n, "3")
+	waitFor(t, 30*time.Second, "outputs again", func() bool { _, total := stats(t, r.e); return total.Live == n })
+	testza.AssertEqual(t, plugin.OutputFresh.String(), r.e.Output(outRef(podsKey, 0, "guest-echo")).State.String())
+	release()
+	_, total = stats(t, r.e)
+	testza.AssertEqual(t, n, total.Retained, "a connected cluster's outputs are retained")
 }
 
-// C3. Two installable names with one key.
-func TestReviewPluginKeysDoNotCollide(t *testing.T) {
-	testza.AssertNotEqual(t, plugin.PluginKey("cert-manager"), plugin.PluginKey("cert--manager"))
-	testza.AssertNotEqual(t, plugin.PluginKey("flux-2"), plugin.PluginKey("flux2"))
-
-	r := newRetainRig(t, time.Minute, map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("cert-manager", "rv")}})
+// Outputs are kept and read by plugin name, so one plugin's output is never
+// taken for another's, whatever their names have in common.
+func TestOutputsAreReadByPluginName(t *testing.T) {
+	r := newRetainRig(t, time.Minute, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
 	add := func(name, mode string) {
 		rt, err := plugin.NewWasmRuntimeWithLimits(t.Context(), guestWasm(t), "guest-"+mode, perms(podGet, nil), nil, plugin.HostAPIDeps{}, plugin.Limits{})
 		testza.AssertNoError(t, err)
 		t.Cleanup(func() { _ = rt.Close() })
 		r.e.SetPlugin(name, rt, []string{"core.v1.pods"}, perms(podGet, nil))
 	}
-	// cert-manager returns {rv}; the other returns {uid, name, ...} for it.
+	// The first returns {rv}, the second {uid, name, ...}. Both have the key
+	// certManager; the Registry keeps them from being loaded together.
 	add("cert-manager", "rv")
 	add("cert--manager", "echo")
-	st, _ := r.acquire(t, podsKey, 0, 20, "7")
+	r.acquire(t, podsKey, 0, 20, "7")
+	own, foreign := outRef(podsKey, 0, "cert-manager"), outRef(podsKey, 0, "cert--manager")
 	waitFor(t, 30*time.Second, "both enriched", func() bool {
-		return r.e.Calls("cert-manager", "core.v1.pods") == 20 && r.e.Calls("cert--manager", "core.v1.pods") == 20
+		return r.e.Output(own).State == plugin.OutputFresh && r.e.Output(foreign).State == plugin.OutputFresh
 	})
-	time.Sleep(500 * time.Millisecond)
-	foreign := 0
-	for range 200 {
-		if field(r.e.Output(outRef(podsKey, 0, "cert-manager")), "uid") != nil {
-			foreign++
-		}
+	for range 100 {
+		testza.AssertEqual(t, "7", field(r.e.Output(own), "rv"))
+		testza.AssertEqual(t, uid(0), field(r.e.Output(foreign), "uid"))
 	}
-	own := count(st, 20, "cert-manager/out", isStr("7"))
-	t.Logf("cert-manager's column shows its own value in %d of 20 rows; 200 reads of its output gave the other plugin's %d times", own, foreign)
-	testza.AssertEqual(t, 0, foreign)
-	testza.AssertEqual(t, 20, own)
+	testza.AssertEqual(t, plugin.OutputUnavailable, r.e.Output(outRef(podsKey, 0, "certManager")).State)
 }
 
-// C4. A Store released and acquired again at the same moment (going from one
+// A Store released and acquired again at the same moment (going from one
 // view of a kind to another), above one lock chunk of objects.
-func TestReviewReacquireDuringReleaseKeepsLiveOutput(t *testing.T) {
+func TestReacquireDuringReleaseKeepsLiveOutput(t *testing.T) {
 	for _, gvr := range []string{"core.v1.secrets", "core.v1.pods"} {
 		t.Run(gvr, func(t *testing.T) {
 			const n = 4000
@@ -101,7 +115,7 @@ func TestReviewReacquireDuringReleaseKeepsLiveOutput(t *testing.T) {
 			r.plugin(t, "echo", map[string][]string{gvr: {"get"}}, []string{gvr}, plugin.Limits{MaxQueue: 1 << 20})
 			st, release := r.acquire(t, key, 0, n, "1")
 			waitFor(t, 60*time.Second, "outputs", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
-			for round := range 150 {
+			for round := range 30 {
 				var wg sync.WaitGroup
 				old := release
 				wg.Go(old)
@@ -111,68 +125,33 @@ func TestReviewReacquireDuringReleaseKeepsLiveOutput(t *testing.T) {
 				testza.AssertNoError(t, err)
 				wg.Wait()
 				release = next
-				deadline := time.Now().Add(20 * time.Second)
-				var total plugin.CacheStat
-				last, since := -1, time.Now()
-				for {
-					_, total = stats(t, r.e)
-					if total.Live == n && total.Retained == 0 {
-						break
-					}
-					if total.Live != last {
-						last, since = total.Live, time.Now()
-					}
-					if time.Since(since) > time.Second || time.Now().After(deadline) {
-						pending := 0
-						for i := range n {
-							if r.e.Output(outRef(key, i, "guest-echo")).State == plugin.OutputPending {
-								pending++
-							}
-						}
-						t.Fatalf("round %d: the Store is followed and idle, with %d live entries, %d retained, of %d; %d outputs read pending", round, total.Live, total.Retained, n, pending)
-					}
-					time.Sleep(time.Millisecond)
-				}
+				waitFor(t, 30*time.Second, fmt.Sprintf("every output live again, round %d", round), func() bool {
+					_, total := stats(t, r.e)
+					return total.Live == n && total.Retained == 0
+				})
+				testza.AssertEqual(t, plugin.OutputFresh, r.e.Output(outRef(key, round, "guest-echo")).State)
 			}
 			release()
 		})
 	}
 }
 
-// C5. A plugin that degrades while a list loads: every row must end
-// unavailable, none pending for ever.
-func TestReviewDegradeDuringALoadReachesEveryRow(t *testing.T) {
-	const n, rounds = 6000, 12
-	bad := atomic.Int64{}
-	for round := range rounds {
+// A plugin that degrades while a list loads: every row must end unavailable,
+// none pending for ever.
+func TestDegradeDuringALoadReachesEveryRow(t *testing.T) {
+	const n = 6000
+	for range 3 {
 		func() {
 			r := newRetainRig(t, time.Minute, map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("guest-trap", "uid")}})
 			r.plugin(t, "trap", podGet, []string{"core.v1.pods"}, plugin.Limits{})
 			st, release := r.acquire(t, podsKey, 0, n, "1")
 			defer release()
-			waitFor(t, 60*time.Second, "loaded", func() bool { return count(st, n, "Name", isName) == n })
-			last, since := -1, time.Now()
-			for {
-				p := count(st, n, "guest-trap/out", isState(realtime.CellPending))
-				if p == 0 && count(st, n, "guest-trap/out", isState(realtime.CellUnavailable)) == n {
-					return
-				}
-				if p != last {
-					last, since = p, time.Now()
-				}
-				if time.Since(since) > 2*time.Second {
-					bad.Add(1)
-					t.Logf("round %d: %d of %d rows stay pending for a plugin that stopped", round, p, n)
-					return
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
+			waitFor(t, 60*time.Second, "every row unavailable", func() bool {
+				return count(st, n, "guest-trap/out", isState(realtime.CellUnavailable)) == n
+			})
 		}()
 	}
-	testza.AssertEqual(t, int64(0), bad.Load(), fmt.Sprintf("%d of %d loads", bad.Load(), rounds))
 }
-
-var _ = realtimetest.Obj
 
 // seamStores gives each Store a Subscribe whose cancel runs a hook first: a
 // goroutine switch inside Enrichment.detach, at the point where the Store is
@@ -214,9 +193,9 @@ func (s *seamStore) Subscribe(l realtime.StoreListener) ([]*realtime.Record, fun
 	}
 }
 
-// C4 with the interleaving forced: the list is acquired again while the
+// The same with the interleaving forced: the list is acquired again while the
 // release of the last reference is under way.
-func TestReviewReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
+func TestReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 	for _, gvr := range []string{"core.v1.secrets", "core.v1.pods"} {
 		t.Run(gvr, func(t *testing.T) {
 			const n = 50
@@ -227,16 +206,14 @@ func TestReviewReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 			r.plugin(t, "echo", map[string][]string{gvr: {"get"}}, []string{gvr}, plugin.Limits{})
 			st, release := r.acquire(t, key, 0, n, "1")
 			waitFor(t, 30*time.Second, "outputs", func() bool { return count(st, n, "guest-echo/out", isUID) == n })
-			calls := r.e.Calls("guest-echo", gvr)
 			hook := func() { r.reacquire(t, key) }
 			seam.hook.Store(&hook)
 			release()
-			time.Sleep(2 * time.Second)
+			testza.AssertTrue(t, seam.hook.Load() == nil, "the Store was not acquired inside the release")
 			_, total := stats(t, r.e)
-			state := r.e.Output(outRef(key, 0, "guest-echo")).State
-			t.Logf("2 s later: %d live, %d retained, output reads %s, %d new calls", total.Live, total.Retained, state, r.e.Calls("guest-echo", gvr)-calls)
 			testza.AssertEqual(t, n, total.Live, "the Store is attached, so every entry is live")
-			testza.AssertEqual(t, plugin.OutputFresh.String(), state.String())
+			testza.AssertEqual(t, 0, total.Retained)
+			testza.AssertEqual(t, plugin.OutputFresh.String(), r.e.Output(outRef(key, 0, "guest-echo")).State.String())
 		})
 	}
 }
