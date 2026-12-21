@@ -2,15 +2,21 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/sasha-s/go-deadlock"
+	"k8s.io/apimachinery/pkg/api/validation/path"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/store"
 )
 
 // panelGate is the realtime.Panels the Session sees. It lets a window open
@@ -69,9 +75,11 @@ func gatePanels(ctx context.Context, hub *Hub, next realtime.Panels, mgr *cluste
 	}
 	mgr.OnDisconnect(g.disconnected)
 	mgr.OnLoad(poke)
-	cancel := hub.On("plugins:loaded", func([]byte) { poke() })
+	// A plugin whose Wasm module degrades announces plugin:error only.
+	loaded, failed := hub.On("plugins:loaded", func([]byte) { poke() }), hub.On("plugin:error", func([]byte) { poke() })
 	go func() {
-		defer cancel()
+		defer loaded()
+		defer failed()
 		for {
 			select {
 			case <-ctx.Done():
@@ -134,25 +142,90 @@ func (g *panelGate) checkTemplate(req realtime.PanelRequest) error {
 	case plugin.StatusDisabled:
 		return realtime.Errorf(realtime.CodePermissionDenied, "plugin %q is disabled", req.Plugin)
 	default:
-		return realtime.Errorf(realtime.CodeUnavailable, "plugin %q did not load: %s", req.Plugin, info.Error)
+		return realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
 	}
 	if req.Slot == "listColumn" {
 		return realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
 	}
-	tmpl := plugins[i].UI.Template(req.Slot, req.TemplateID)
-	if tmpl == nil {
+	// A template's dialog is a panel of its own, "<template>#<dialog>".
+	id, dialog, isDialog := strings.Cut(req.TemplateID, "#")
+	tmpl := plugins[i].UI.Template(req.Slot, id)
+	if tmpl == nil || (isDialog && !hasDialog(tmpl, dialog)) {
 		return realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
 	}
+	return checkShape(req, tmpl.GVR, isDialog)
+}
+
+func hasDialog(t *ui.Template, id string) bool {
+	if t.Doc == nil || t.Doc.Dialogs == nil {
+		return false
+	}
+	_, ok := (*t.Doc.Dialogs)[id]
+	return ok
+}
+
+// What a panel of each slot is about (docs/PLUGIN_UI.md, 4.11): one object,
+// a kind, or neither. A command may be about an object the user picked.
+const (
+	slotGlobal = iota
+	slotKind
+	slotObject
+	slotAny
+)
+
+var slotTargets = map[string]int{
+	"sidebarEntry": slotGlobal, "page": slotGlobal, "overviewCard": slotGlobal, "statusBar": slotGlobal,
+	"headerWidget": slotGlobal, "settings": slotGlobal,
+	"listBanner": slotKind, "createForm": slotKind,
+	"detailTab": slotObject, "overviewField": slotObject, "contextMenu": slotObject, "objectAction": slotObject,
+	"command": slotAny,
+}
+
+// maxPanelParams bounds the params of a page or dialog.
+const maxPanelParams = 64 << 10
+
+// checkShape refuses a request that names something else than its slot is
+// about, or that is malformed: nothing of it reaches the panel manager. gvr
+// is the template's, "*" for every kind.
+func checkShape(req realtime.PanelRequest, gvr string, dialog bool) error {
+	refuse := func(format string, args ...any) error {
+		return realtime.Errorf(realtime.CodeInvalidArgument, "%s template %q "+format, append([]any{req.Slot, req.TemplateID}, args...)...)
+	}
+	about := slotTargets[req.Slot]
 	t := req.Target
+	if t == nil {
+		t = &realtime.PanelTarget{}
+	}
 	switch {
-	case tmpl.GVR == "":
-		if t != nil && t.Name != "" {
-			return realtime.Errorf(realtime.CodeInvalidArgument, "%s template %q is not about one object", req.Slot, req.TemplateID)
-		}
-	case t == nil || t.GVR == "":
-		return realtime.Errorf(realtime.CodeInvalidArgument, "%s template %q needs the object it is about", req.Slot, req.TemplateID)
-	case tmpl.GVR != "*" && tmpl.GVR != t.GVR:
-		return realtime.Errorf(realtime.CodeInvalidArgument, "%s template %q is for %s, not %s", req.Slot, req.TemplateID, tmpl.GVR, t.GVR)
+	case t.GVR == "" && (t.Name != "" || t.Namespace != ""):
+		return refuse("got an object without its kind")
+	case t.GVR != "" && !store.ValidGVR(t.GVR):
+		return refuse("got a malformed kind %q", t.GVR)
+	case t.Name != "" && len(path.IsValidPathSegmentName(t.Name)) > 0,
+		t.Namespace != "" && len(validation.IsDNS1123Label(t.Namespace)) > 0:
+		return refuse("got a malformed object name")
+	case t.Name == "" && t.Namespace != "":
+		return refuse("got a namespace without an object")
+	case t.Name != "" && (about == slotGlobal || about == slotKind):
+		return refuse("is not about one object")
+	case about == slotObject && t.Name == "":
+		return refuse("needs the object it is about")
+	case about == slotKind && t.GVR == "":
+		return refuse("needs the kind it is about")
+	case gvr != "" && gvr != "*" && t.GVR != "" && gvr != t.GVR:
+		return refuse("is for %s, not %s", gvr, t.GVR)
+	}
+	if len(req.Params) == 0 {
+		return nil
+	}
+	var params map[string]json.RawMessage
+	switch {
+	case req.Slot != "page" && !dialog:
+		return refuse("takes no params")
+	case len(req.Params) > maxPanelParams:
+		return refuse("got more than %d bytes of params", maxPanelParams)
+	case json.Unmarshal(req.Params, &params) != nil || params == nil:
+		return refuse("got params that are not a JSON object")
 	}
 	return nil
 }

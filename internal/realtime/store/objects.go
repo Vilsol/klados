@@ -29,7 +29,7 @@ func NewObjects(stores realtime.Stores, projector realtime.Projector) *Objects {
 func ObjectKey(ref realtime.ObjectRef) realtime.SourceKey { return realtime.SingleObjectKey(ref) }
 
 func (o *Objects) Watch(ctx context.Context, ref realtime.ObjectRef, need realtime.Fidelity, cellIDs []string) (realtime.ObjectWatch, func(), error) {
-	if !validGVR(ref.GVR) {
+	if !ValidGVR(ref.GVR) {
 		return nil, nil, realtime.Errorf(realtime.CodeInvalidArgument, "malformed GVR %q", ref.GVR)
 	}
 	if ref.Name == "" {

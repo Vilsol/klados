@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	uitypes "github.com/Vilsol/klados/internal/plugin/ui/types"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/transport"
@@ -83,11 +85,15 @@ func gateFixture() (*panelGate, *realtimetest.Panels, *gateContexts, *gatePlugin
 	ctxs.set("k1", true, true)
 	ctxs.set("k2", true, true)
 	ctxs.set("k3", true, false)
+	dialogs := map[string]uitypes.Dialog{"edit": {}}
 	set := &ui.Set{Templates: []*ui.Template{
+		{Slot: "page", ID: "home"},
+		{Slot: "command", ID: "sync"},
+		{Slot: "contextMenu", ID: "menu", GVR: "core.v1.nodes", Doc: &uitypes.UiV1Json{Dialogs: &dialogs}},
 		{Slot: "detailTab", ID: "tab", GVR: "core.v1.nodes"},
 		{Slot: "contextMenu", ID: "any", GVR: "*"},
 		{Slot: "statusBar", ID: "status"},
-		{Slot: "listBanner", ID: "banner"},
+		{Slot: "listBanner", ID: "banner", GVR: "core.v1.nodes"},
 		{Slot: "listColumn", ID: "col", GVR: "core.v1.nodes"},
 	}}
 	plugins := &gatePlugins{list: []plugin.PluginInfo{
@@ -112,22 +118,42 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		edit(&req)
 		return req
 	}
+	page := func(params string) realtime.PanelRequest {
+		return with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Slot, r.TemplateID, r.Target, r.Params = "page", "home", nil, []byte(params)
+		})
+	}
 	for name, tc := range map[string]struct {
 		req  realtime.PanelRequest
 		code realtime.ErrorCode
 		text string
 	}{
-		"unknown context":     {nodeTab("p", "k9"), realtime.CodeNotFound, `unknown cluster context "k9"`},
-		"not connected":       {nodeTab("p", "k3"), realtime.CodeUnavailable, "cluster ctx-k3 is not connected"},
-		"not installed":       {nodeTab("nope", "k1"), realtime.CodeNotFound, `plugin "nope" is not installed`},
-		"disabled":            {nodeTab("off", "k1"), realtime.CodePermissionDenied, `plugin "off" is disabled`},
-		"failed to load":      {nodeTab("broken", "k1"), realtime.CodeUnavailable, "bad manifest"},
-		"undeclared template": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "other" }), realtime.CodeNotFound, `no detailTab template "other"`},
-		"other slot":          {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot = "overviewField" }), realtime.CodeNotFound, "no overviewField template"},
-		"list column":         {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "listColumn", "col" }), realtime.CodeInvalidArgument, "list cells"},
-		"other kind":          {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.GVR = "core.v1.pods" }), realtime.CodeInvalidArgument, "is for core.v1.nodes, not core.v1.pods"},
-		"no object":           {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target = nil }), realtime.CodeInvalidArgument, "needs the object"},
-		"global with object":  {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "statusBar", "status" }), realtime.CodeInvalidArgument, "not about one object"},
+		"unknown context":       {nodeTab("p", "k9"), realtime.CodeNotFound, `unknown cluster context "k9"`},
+		"not connected":         {nodeTab("p", "k3"), realtime.CodeUnavailable, "cluster ctx-k3 is not connected"},
+		"not installed":         {nodeTab("nope", "k1"), realtime.CodeNotFound, `plugin "nope" is not installed`},
+		"disabled":              {nodeTab("off", "k1"), realtime.CodePermissionDenied, `plugin "off" is disabled`},
+		"failed to load":        {nodeTab("broken", "k1"), realtime.CodeUnavailable, `plugin "broken" is not running: bad manifest`},
+		"undeclared template":   {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "other" }), realtime.CodeNotFound, `no detailTab template "other"`},
+		"other slot":            {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot = "overviewField" }), realtime.CodeNotFound, "no overviewField template"},
+		"list column":           {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "listColumn", "col" }), realtime.CodeInvalidArgument, "list cells"},
+		"other kind":            {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.GVR = "core.v1.pods" }), realtime.CodeInvalidArgument, "is for core.v1.nodes, not core.v1.pods"},
+		"no object":             {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target = nil }), realtime.CodeInvalidArgument, "needs the object"},
+		"global with object":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "statusBar", "status" }), realtime.CodeInvalidArgument, "not about one object"},
+		"kind but no object":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.Name = "" }), realtime.CodeInvalidArgument, "needs the object"},
+		"object but no kind":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.GVR = "" }), realtime.CodeInvalidArgument, "without its kind"},
+		"no kind":               {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "listBanner", "banner", nil }), realtime.CodeInvalidArgument, "needs the kind"},
+		"kind slot with object": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "listBanner", "banner" }), realtime.CodeInvalidArgument, "not about one object"},
+		"malformed kind": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Slot, r.TemplateID, r.Target.GVR = "contextMenu", "any", "not a gvr"
+		}), realtime.CodeInvalidArgument, `malformed kind "not a gvr"`},
+		"malformed name":         {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.Name = "a/../b" }), realtime.CodeInvalidArgument, "malformed object name"},
+		"malformed namespace":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.Namespace = "A b" }), realtime.CodeInvalidArgument, "malformed object name"},
+		"params on a tab":        {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Params = []byte(`{"a":1}`) }), realtime.CodeInvalidArgument, "takes no params"},
+		"params not JSON":        {page(`{"a":`), realtime.CodeInvalidArgument, "not a JSON object"},
+		"params not an object":   {page(`null`), realtime.CodeInvalidArgument, "not a JSON object"},
+		"params too large":       {page(`{"a":"` + strings.Repeat("x", 64<<10) + `"}`), realtime.CodeInvalidArgument, "more than 65536 bytes"},
+		"undeclared dialog":      {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "contextMenu", "menu#other" }), realtime.CodeNotFound, `no contextMenu template "menu#other"`},
+		"dialog without dialogs": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "tab#edit" }), realtime.CodeNotFound, `no detailTab template "tab#edit"`},
 	} {
 		_, err := g.Open(context.Background(), tc.req, func() {})
 		testza.AssertEqual(t, tc.code, realtime.CodeOf(err), name)
@@ -143,6 +169,12 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		}),
 		"global":   with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "statusBar", "status", nil }),
 		"per kind": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target.Name = "listBanner", "banner", "" }),
+		"params":   page(`{"tab": "a"}`),
+		"command":  with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "command", "sync", nil }),
+		"picked":   with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "command", "sync" }),
+		"dialog": with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Slot, r.TemplateID, r.Params = "contextMenu", "menu#edit", []byte(`{"a":1}`)
+		}),
 	} {
 		p, err := g.Open(context.Background(), req, func() {})
 		testza.AssertNoError(t, err, name)
@@ -314,4 +346,81 @@ func TestPanelsOverTheServer(t *testing.T) {
 	testza.AssertEqual(t, uint32(4), e.GetId())
 	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_UNAVAILABLE, e.GetCode())
 	realtimetest.Eventually(t, "the manager's panel closed", func() bool { return len(panels.Keys()) == 0 })
+}
+
+// What the plugin service announces when a plugin's Wasm module degrades is
+// plugin:error alone. The plugin's open panels end, as new ones are refused.
+func TestADegradedPluginsPanelsEnd(t *testing.T) {
+	_, fake, _, plugins := gateFixture()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub := NewHub(ctx)
+	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, ctx)
+	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
+	g := gatePanels(ctx, hub, fake, mgr, plugins.get)
+	p, err := g.Open(ctx, nodeTab("p", "kpanel00001"), func() {})
+	testza.AssertNoError(t, err)
+	plugins.setStatus("p", plugin.StatusErrored)
+	hub.Emit("plugin:error", map[string]string{"name": "p", "error": "trap"})
+	realtimetest.Eventually(t, "the open panel ended", func() bool { return p.Current().Ended != nil })
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	_, err = g.Open(ctx, nodeTab("p", "kpanel00001"), func() {})
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+}
+
+// Panels opened while their plugin reloads, disables and enables: no data
+// race, no panel left open for a plugin that is gone, no lock taken twice.
+func TestPanelsOpenedWhileThePluginReloads(t *testing.T) {
+	installPanelPlugin(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	hub := NewHub(ctx)
+	deps, err := Bootstrap(ctx, hub, cfg, sessiontest.Load(t), Capabilities{Mode: "server"})
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { cancel(); deps.Shutdown() })
+	mgr := deps.App.ClusterManager()
+	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
+	fake := realtimetest.NewPanels()
+	g := gatePanels(ctx, hub, fake, mgr, deps.Plugin.ListPlugins)
+	req := realtime.PanelRequest{Plugin: "panel-test", Slot: "detailTab", TemplateID: "node-info", Context: "kpanel00001",
+		Target: &realtime.PanelTarget{GVR: "core.v1.nodes", Name: "worker-a"}, Caps: realtime.RendererCaps{Model: "model/1.0"}}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	var open []realtime.Panel
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if p, err := g.Open(ctx, req, func() {}); err == nil {
+				open = append(open, p)
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
+	for range 15 {
+		testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
+		testza.AssertNoError(t, deps.Plugin.DisablePlugin("panel-test"))
+		testza.AssertNoError(t, deps.Plugin.EnablePlugin("panel-test"))
+	}
+	testza.AssertNoError(t, deps.Plugin.DisablePlugin("panel-test"))
+	close(stop)
+	<-done
+	realtimetest.Eventually(t, "every open panel ended", func() bool {
+		for _, p := range open {
+			if p.Current().Ended == nil {
+				return false
+			}
+		}
+		return true
+	})
+	for _, p := range open {
+		p.Close()
+	}
+	testza.AssertEqual(t, 0, len(g.snapshot()))
+	testza.AssertEqual(t, 0, len(fake.Keys()))
 }

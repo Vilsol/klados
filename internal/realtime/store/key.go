@@ -15,13 +15,13 @@ type nsName struct{ ns, name string }
 
 type contextGVR struct{ context, gvr string }
 
-// validGVR accepts only the one spelling discovery gives a resource: group
+// ValidGVR accepts only the one spelling discovery gives a resource: group
 // ("core" for the empty group), version and resource, each lowercase DNS
 // syntax. Anything looser names one resource several ways, because client-go
 // lowercases the resource and path-joins the version: "core.v1.Secrets" and
 // "core.v1/.secrets" both reach /api/v1/secrets, each under a Store of its
 // own.
-func validGVR(gvr string) bool {
+func ValidGVR(gvr string) bool {
 	i := strings.LastIndexByte(gvr, '.')
 	if i < 0 {
 		return false
@@ -68,7 +68,7 @@ var selectorFields = map[string][]string{
 }
 
 func validateKey(gvr, fieldSelector string) error {
-	if !validGVR(gvr) {
+	if !ValidGVR(gvr) {
 		return realtime.Errorf(realtime.CodeInvalidArgument, "malformed GVR %q", gvr)
 	}
 	if fieldSelector == "" {
