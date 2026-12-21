@@ -102,8 +102,9 @@ type Connection struct {
 	Dynamic           dynamic.Interface
 	Discovery         discovery.DiscoveryInterface
 	MetricsCapability metrics.MetricsCapability
-	// metricsSet counts the changes of MetricsCapability.
-	metricsSet  int
+	// metricsRun numbers the detections and settings of MetricsCapability;
+	// the latest to start wins.
+	metricsRun  int
 	Permissions PermissionSet
 	cancel      context.CancelFunc
 	connCtx     context.Context
@@ -746,7 +747,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	id := ContextID(contextRef)
 	if conn, ok := m.connections[id]; ok {
 		m.mu.Unlock()
-		conn.link.retry()
+		conn.link.retry(true)
 		return nil
 	}
 	if call, ok := m.connecting[id]; ok {
@@ -811,7 +812,7 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 	}
 	// Under mu, so that a Disconnect that takes conn out after this closes
 	// the link after this.
-	prev, changed := conn.link.set(st)
+	prev, changed, recovered := conn.link.set(st)
 	if !changed {
 		m.mu.Unlock()
 		m.statusMu.Unlock()
@@ -835,7 +836,7 @@ func (m *Manager) setLinkState(conn *Connection, st linkState) {
 	} else {
 		slox.Info(m.ctx, "cluster status changed", args...)
 	}
-	if prev.phase == phaseRefusing && st.phase == phaseReady {
+	if recovered {
 		// Not only what asks again by itself: watches that looked up may be
 		// half-open after the outage.
 		go m.runHooks(hooks, conn.ID)
@@ -874,19 +875,6 @@ func (m *Manager) ConnectionState(contextRef string) (ConnectionStatus, *Problem
 		return conn.Status, conn.Problem
 	}
 	return StatusDisconnected, nil
-}
-
-// AwaitRefusal waits until the context's cluster turns unreachable (or its
-// credentials go missing) after the call, and returns the
-// *UnavailableError; nil when ctx ends first or there is no connection. It is
-// for callers that must not wait for a call that was already sent: the gate
-// lets those run (link.go).
-func (m *Manager) AwaitRefusal(ctx context.Context, contextRef string) error {
-	conn, err := m.GetConnection(contextRef)
-	if err != nil {
-		return nil
-	}
-	return conn.link.awaitRefusal(ctx)
 }
 
 // dialedCurrentLocked reports whether conn was made from what id is now.
@@ -992,6 +980,14 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 		limiter = flowcontrol.NewFakeAlwaysRateLimiter()
 	}
 	link := newLink(kc.ID, name, connCtx, t)
+	bare := rest.CopyConfig(restCfg)
+	link.build = func() (*pool, error) { return newPool(connCtx, bare) }
+	first, err := link.build()
+	if err != nil {
+		return nil, fmt.Errorf("creating transport: %w", err)
+	}
+	link.pools[first] = struct{}{}
+	link.pool = first
 	restCfg.RateLimiter = &linkLimiter{RateLimiter: limiter, link: link, plugin: restCfg.ExecProvider != nil}
 	restCfg.Wrap(link.transportWrapper)
 
@@ -1003,7 +999,7 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 	if conn.Dynamic, err = dynamic.NewForConfig(restCfg); err != nil {
 		return nil, fmt.Errorf("creating dynamic client: %w", err)
 	}
-	if conn.Discovery, err = discovery.NewDiscoveryClientForConfig(restCfg); err != nil {
+	if conn.Discovery, err = discovery.NewDiscoveryClientForConfig(conn.markedConfig(FailFast)); err != nil {
 		return nil, fmt.Errorf("creating discovery client: %w", err)
 	}
 	if conn.monitor, err = newMonitor(conn, t); err != nil {
@@ -1036,17 +1032,18 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	if conn.activated {
 		m.mu.Unlock()
 		if refused {
-			conn.link.retry()
+			conn.link.retry(false)
 		}
 		return nil
 	}
-	monitorCtx, cancel := context.WithCancel(conn.connCtx)
+	// What klados asks for by itself is asked again after a recovery.
+	monitorCtx, cancel := context.WithCancel(FailFast(conn.connCtx))
 	conn.monitorCtx, conn.monitorCancel = monitorCtx, cancel
 	conn.activated = true
 	m.mu.Unlock()
 
 	if refused {
-		conn.link.retry()
+		conn.link.retry(false)
 	}
 	m.refresh(conn)
 	go m.startHealthPoller(monitorCtx, conn)
@@ -1071,16 +1068,18 @@ func (m *Manager) refresh(conn *Connection) {
 	go m.detectMetrics(ctx, conn)
 }
 
-// detectMetrics finds the cluster's metric sources. A source set meanwhile
-// (SetMetricsCapability) or a Prometheus URL saved meanwhile is newer than
-// what it found, which it then drops: saving a URL detects by itself.
+// detectMetrics finds the cluster's metric sources. A detection started
+// later, a source set meanwhile (SetMetricsCapability) or a Prometheus URL
+// saved meanwhile is newer than what it found, which it then drops: saving a
+// URL detects by itself.
 func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
 	if conn.link.awaitReady(ctx) != nil {
 		return
 	}
-	m.mu.RLock()
-	before := conn.metricsSet
-	m.mu.RUnlock()
+	m.mu.Lock()
+	conn.metricsRun++
+	run := conn.metricsRun
+	m.mu.Unlock()
 	url := m.prometheusURL(conn.ID)
 	cap := metrics.Detect(ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, url)
 	if ctx.Err() != nil || !conn.link.ready() {
@@ -1091,10 +1090,9 @@ func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
 		return
 	}
 	m.mu.Lock()
-	latest := m.connections[conn.ID] == conn && conn.metricsSet == before
+	latest := m.connections[conn.ID] == conn && conn.metricsRun == run
 	if latest {
 		conn.MetricsCapability = cap
-		conn.metricsSet++
 	}
 	m.mu.Unlock()
 	if !latest {
@@ -1305,8 +1303,10 @@ func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 // from, for libraries that build their own clients (Helm): a copy of the
 // connection's rest.Config, and a kubeconfig loader over the same cluster and
 // user definitions whose namespace is namespace, or the context's own when
-// empty. Nothing is read from kubeconfig files again.
-func (m *Manager) ResolvedClient(contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
+// empty. Nothing is read from kubeconfig files again. The configuration
+// carries ctx's mark (FailFast, ThroughOutages, a Request's write) to the
+// calls of a library that brings its own contexts, so take one per operation.
+func (m *Manager) ResolvedClient(ctx context.Context, contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
 	conn, err := m.GetConnection(contextRef)
 	if err != nil {
 		return nil, nil, err
@@ -1321,7 +1321,13 @@ func (m *Manager) ResolvedClient(contextRef, namespace string) (*rest.Config, cl
 	} else {
 		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), conn.Name, overrides, nil)
 	}
-	return rest.CopyConfig(conn.Config), loader, nil
+	how := mannerOf(ctx)
+	if how == (manner{}) {
+		return rest.CopyConfig(conn.Config), loader, nil
+	}
+	return conn.markedConfig(func(ctx context.Context) context.Context {
+		return context.WithValue(ctx, mannerKey{}, how)
+	}), loader, nil
 }
 
 func (m *Manager) GetMetricsCapability(contextRef string) metrics.MetricsCapability {
@@ -1338,7 +1344,7 @@ func (m *Manager) SetMetricsCapability(contextRef string, cap metrics.MetricsCap
 	defer m.mu.Unlock()
 	if conn, ok := m.connectionLocked(contextRef); ok {
 		conn.MetricsCapability = cap
-		conn.metricsSet++
+		conn.metricsRun++
 	}
 }
 

@@ -66,9 +66,9 @@ func (h *VolumeBrowserHandler) Spawn(ctx context.Context, req *kladosv1.VolumeBr
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.svc.Spawn(dto)
+	result, err := h.svc.Serve(ctx, dto.ContextName, func(svc *services.VolumeBrowserService) (services.SpawnResult, error) { return svc.Spawn(dto) })
 	if err != nil {
-		return nil, spawnError(err)
+		return nil, unavailableError(spawnError(err))
 	}
 	return jsonResponse(result)
 }
@@ -82,9 +82,11 @@ func (h *VolumeBrowserHandler) Replace(ctx context.Context, req *kladosv1.Volume
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.svc.Replace(req.GetId(), dto)
+	result, err := h.svc.Serve(ctx, dto.ContextName, func(svc *services.VolumeBrowserService) (services.SpawnResult, error) {
+		return svc.Replace(req.GetId(), dto)
+	})
 	if err != nil {
-		return nil, spawnError(err)
+		return nil, unavailableError(spawnError(err))
 	}
 	return jsonResponse(result)
 }
@@ -98,7 +100,7 @@ func (h *VolumeBrowserHandler) ListManaged(ctx context.Context, req *kladosv1.Co
 }
 
 func (h *VolumeBrowserHandler) ScanOrphans(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.ScanOrphans(req.GetContext())
+	result, err := h.svc.For(ctx).ScanOrphans(req.GetContext())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
@@ -106,11 +108,11 @@ func (h *VolumeBrowserHandler) ScanOrphans(ctx context.Context, req *kladosv1.Co
 }
 
 func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.CleanupOrphans(req.GetContext()))
+	return emptyResponse(h.svc.For(ctx).CleanupOrphans(req.GetContext()))
 }
 
 func (h *VolumeBrowserHandler) TriggerOrphanScan(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.TriggerOrphanScan(req.GetContext())
+	result, err := h.svc.For(ctx).TriggerOrphanScan(req.GetContext())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}

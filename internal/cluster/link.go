@@ -92,12 +92,14 @@ type linkState struct {
 //
 // Invariants:
 //   - The gate stops calls only before they are sent. A call that was sent
-//     runs until it ends by itself or the connection closes: a failed probe
-//     never cuts it.
+//     runs until it ends by itself, its TCP connection proves dead, or the
+//     connection closes: a failed probe never cuts it.
 //   - Only the monitor changes the phase, except that close ends it for good.
-//   - A call waits at the gate only while there is no verdict
-//     (phaseChecking), which the monitor bounds, or because its operation
-//     asked for it (ThroughOutages).
+//   - A call waits at the gate while there is no verdict (phaseChecking),
+//     which the monitor bounds. While the cluster is down it waits or is
+//     refused by its manner (serve.go).
+//   - A read whose connection broke is sent again after a new verdict. A
+//     write is never sent twice.
 //
 // A nil link lets everything pass (connections built by tests).
 type link struct {
@@ -112,10 +114,16 @@ type link struct {
 	state linkState
 	// moved is closed and replaced at every phase change.
 	moved chan struct{}
-	// calls in flight, and the transports to drop connections of once a
-	// closed link has none left.
-	calls      int
-	transports map[http.RoundTripper]struct{}
+	// refused: calls were refused since they last passed, so that a recovery
+	// is one whatever came between.
+	refused bool
+	// waiting are the calls that want a verdict asked for after they failed.
+	waiting []chan struct{}
+	// pool is what calls are sent on. pools also holds the older ones that
+	// still carry some, and those the monitor tries.
+	pool  *pool
+	pools map[*pool]struct{}
+	build func() (*pool, error)
 
 	epoch time.Time
 	// When a call last heard from the cluster and last reached the wire:
@@ -129,20 +137,24 @@ type link struct {
 	wake         chan struct{}
 	recheckCreds atomic.Bool
 	byUser       atomic.Bool
+	insist       atomic.Bool
 }
 
 func newLink(id ContextID, name func() string, conn context.Context, t monitorTiming) *link {
 	return &link{
 		id: id, name: name, conn: conn, quiet: t.quiet, outage: t.outage,
-		state:      linkState{phase: phaseChecking, status: StatusConnecting},
-		moved:      make(chan struct{}),
-		transports: map[http.RoundTripper]struct{}{},
-		epoch:      time.Now().Add(-time.Nanosecond),
-		wake:       make(chan struct{}, 1),
+		state: linkState{phase: phaseChecking, status: StatusConnecting},
+		moved: make(chan struct{}),
+		pools: map[*pool]struct{}{},
+		epoch: time.Now().Add(-time.Nanosecond),
+		wake:  make(chan struct{}, 1),
 	}
 }
 
 func (l *link) now() int64 { return int64(time.Since(l.epoch)) }
+
+// at is t as now would have told it.
+func (l *link) at(t time.Time) int64 { return int64(t.Sub(l.epoch)) }
 
 func (l *link) snapshot() (linkState, <-chan struct{}) {
 	l.mu.Lock()
@@ -150,66 +162,96 @@ func (l *link) snapshot() (linkState, <-chan struct{}) {
 	return l.state, l.moved
 }
 
-// set applies a new state; false when nothing changed or the link is closed.
-func (l *link) set(st linkState) (prev linkState, changed bool) {
+// set applies a new state; changed is false when nothing changed or the link
+// is closed, recovered true when calls pass again that were refused.
+func (l *link) set(st linkState) (prev linkState, changed, recovered bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	prev = l.state
 	if prev.phase == phaseClosed || prev.phase == st.phase && prev.status == st.status && prev.problem.equal(st.problem) {
-		return prev, false
+		return prev, false, false
 	}
 	l.state = st
 	if prev.phase != st.phase {
 		close(l.moved)
 		l.moved = make(chan struct{})
 	}
-	return prev, true
+	switch st.phase {
+	case phaseRefusing:
+		l.refused = true
+	case phaseReady:
+		recovered, l.refused = l.refused, false
+	}
+	return prev, true, recovered
 }
 
-// close refuses every later call. The calls in flight end with the
-// connection's context, and then the idle connections go.
+// close refuses every later call, and ends the ones in flight with their
+// TCP connections.
 func (l *link) close() {
 	if l == nil {
 		return
 	}
 	l.set(linkState{phase: phaseClosed, status: StatusDisconnected})
-	l.dropIdle(50 * time.Millisecond)
+	l.mu.Lock()
+	pools := l.pools
+	l.pools = nil
+	l.mu.Unlock()
+	for p := range pools {
+		p.close()
+	}
 }
 
-// dropIdle closes the idle connections of a closed link without calls. An
-// HTTP/2 connection counts as idle only a moment after its last call
-// returned, and nothing says when, so it tries again for a few seconds.
-func (l *link) dropIdle(again time.Duration) {
+// newPool makes a pool without connections for the monitor to try; adopt or
+// drop it. It is the current one when none can be made.
+func (l *link) newPool() *pool {
+	p, err := l.build()
 	l.mu.Lock()
-	var drop []http.RoundTripper
-	if l.state.phase == phaseClosed && l.calls == 0 {
-		for rt := range l.transports {
-			drop = append(drop, rt)
+	defer l.mu.Unlock()
+	if err != nil {
+		return l.pool
+	}
+	if l.pools == nil {
+		p.close()
+		return p
+	}
+	l.pools[p] = struct{}{}
+	return p
+}
+
+// adopt sends calls on p from now on. The ones in flight stay where they
+// are.
+func (l *link) adopt(p *pool) {
+	l.mu.Lock()
+	old := l.pool
+	l.pool = p
+	for q := range l.pools {
+		if q != p && q != old && q.empty() {
+			delete(l.pools, q)
 		}
 	}
 	l.mu.Unlock()
-	for _, rt := range drop {
-		utilnet.CloseIdleConnectionsFor(rt)
-	}
-	if len(drop) > 0 && again < 10*time.Second {
-		time.AfterFunc(again, func() { l.dropIdle(2 * again) })
+	if old != nil && old != p {
+		utilnet.CloseIdleConnectionsFor(old.rt)
 	}
 }
 
-func (l *link) begin() {
+// drop ends a pool that was tried and not adopted.
+func (l *link) drop(p *pool) {
 	l.mu.Lock()
-	l.calls++
+	current := l.pool == p
+	if !current {
+		delete(l.pools, p)
+	}
 	l.mu.Unlock()
+	if !current {
+		p.close()
+	}
 }
 
-func (l *link) end() {
+func (l *link) currentPool() *pool {
 	l.mu.Lock()
-	l.calls--
-	last := l.calls == 0 && l.state.phase == phaseClosed
-	l.mu.Unlock()
-	if last {
-		l.dropIdle(50 * time.Millisecond)
-	}
+	defer l.mu.Unlock()
+	return l.pool
 }
 
 func (l *link) refusal(st linkState) error {
@@ -222,25 +264,25 @@ func (l *link) refusal(st linkState) error {
 	return &UnavailableError{Context: l.id, Cluster: l.name(), Problem: *st.problem}
 }
 
-// admit lets a call pass, waits for the first verdict, or refuses. The
-// monitor's own requests always pass.
+// admit lets a call pass, waits, or refuses: for the first verdict every call
+// waits, and while the cluster is down the call's manner decides (serve.go).
+// The monitor's own requests always pass.
 func (l *link) admit(ctx context.Context) error {
 	if l == nil || probeOf(ctx) != nil {
 		return nil
 	}
-	op, _ := ctx.Value(operationKey{}).(*atomic.Bool)
+	how := mannerOf(ctx)
 	var over <-chan time.Time
 	gaveUp := false
 	for {
 		st, moved := l.snapshot()
 		switch st.phase {
 		case phaseReady:
-			if op != nil {
-				op.Store(true)
-			}
 			return nil
+		case phaseClosed:
+			return l.refusal(st)
 		case phaseRefusing:
-			if op == nil || !op.Load() || gaveUp {
+			if how.failFast || gaveUp || how.op != nil && !how.op.hasBegun() {
 				return l.refusal(st)
 			}
 			if over == nil {
@@ -248,8 +290,6 @@ func (l *link) admit(ctx context.Context) error {
 				defer t.Stop()
 				over = t.C
 			}
-		case phaseClosed:
-			return l.refusal(st)
 		}
 		select {
 		case <-moved:
@@ -261,22 +301,9 @@ func (l *link) admit(ctx context.Context) error {
 	}
 }
 
-type operationKey struct{}
-
-// ThroughOutages returns the context of a long operation of many calls (a
-// drain) on one cluster, which an outage must not end: once a call made with
-// it, or with a context derived from it, went through, later ones wait for
-// the cluster to be back instead of being refused. The first is refused like
-// any other. Cancelling ctx or disconnecting ends a wait at once; otherwise
-// a call waits for monitorTiming.outage and is then refused with the cause,
-// so that an operation without a timeout ends too. Give each operation its
-// own, and never use it for an RPC the user waits for.
-func ThroughOutages(ctx context.Context) context.Context {
-	return context.WithValue(ctx, operationKey{}, new(atomic.Bool))
-}
-
-// refused is what a call gets now, nil while calls pass or wait.
-func (l *link) refused() error {
+// refusing is what a call that fails fast gets now, nil while calls pass or
+// wait for the first verdict.
+func (l *link) refusing() error {
 	if l == nil {
 		return nil
 	}
@@ -316,31 +343,56 @@ func (l *link) awaitReady(ctx context.Context) error {
 	}
 }
 
-// awaitRefusal waits for calls to be refused from now on, and returns the
-// refusal; nil when ctx ends first or the connection closes. A link that
-// refuses already is no change: the caller's own calls are refused.
+// awaitRefusal waits until calls are refused and returns the refusal; nil
+// when ctx ends first or the connection closes.
 func (l *link) awaitRefusal(ctx context.Context) error {
-	if l == nil {
-		<-ctx.Done()
-		return nil
-	}
-	first, moved := l.snapshot()
-	for prev := first.phase; ; {
+	for {
+		st, moved := l.snapshot()
+		switch st.phase {
+		case phaseClosed:
+			return nil
+		case phaseRefusing:
+			return l.refusal(st)
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-moved:
 		}
-		var st linkState
-		st, moved = l.snapshot()
-		switch {
-		case st.phase == phaseClosed:
-			return nil
-		case st.phase == phaseRefusing && prev != phaseRefusing:
-			return l.refusal(st)
-		}
-		prev = st.phase
 	}
+}
+
+// verdict waits for the answer to a question asked from now on, so that a
+// call whose connection broke knows whether the cluster is there; false when
+// none came.
+func (l *link) verdict(ctx context.Context) bool {
+	l.mu.Lock()
+	if l.state.phase != phaseReady {
+		l.mu.Unlock()
+		return true
+	}
+	done := make(chan struct{})
+	l.waiting = append(l.waiting, done)
+	l.mu.Unlock()
+	l.doubt()
+	t := time.NewTimer(l.outage)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+	case <-ctx.Done():
+	case <-l.conn.Done():
+	}
+	return false
+}
+
+func (l *link) takeWaiting() []chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.waiting
+	l.waiting = nil
+	return w
 }
 
 // poke asks the monitor for a probe now.
@@ -351,10 +403,14 @@ func (l *link) poke() {
 	}
 }
 
-// retry is the user asking to try again now.
-func (l *link) retry() {
+// retry is the user asking to try again now; insist, by name and not by
+// opening the cluster.
+func (l *link) retry(insist bool) {
 	if l == nil {
 		return
+	}
+	if insist {
+		l.insist.Store(true)
 	}
 	l.byUser.Store(true)
 	l.recheckCreds.Store(true)
@@ -374,21 +430,24 @@ func (l *link) doubtCredentials() {
 	l.poke()
 }
 
-func (l *link) heard() { l.heardAt.Store(l.now()) }
-
-// transportWrapper is the rest.Config wrapper of the link.
-func (l *link) transportWrapper(rt http.RoundTripper) http.RoundTripper {
-	if closesIdle(rt) {
-		l.mu.Lock()
-		l.transports[rt] = struct{}{}
-		l.mu.Unlock()
+// heard: a call got something from the cluster, so it is there. While calls
+// are refused that ends the refusal at once.
+func (l *link) heard() {
+	l.heardAt.Store(l.now())
+	if st, _ := l.snapshot(); st.phase == phaseRefusing && st.problem != nil && st.problem.Kind == ProblemUnreachable {
+		l.poke()
 	}
-	return &linkTransport{link: l, rt: rt}
 }
 
-// closesIdle reports whether rt pools connections (an upgrade round tripper,
-// made anew for every shell, does not).
-func closesIdle(rt http.RoundTripper) bool {
+// transportWrapper is the rest.Config wrapper of the link. Clients send on
+// the link's pool instead of the transport client-go gave them, except an
+// upgrade's (a shell, a port-forward), which has a connection of its own.
+func (l *link) transportWrapper(rt http.RoundTripper) http.RoundTripper {
+	return &linkTransport{link: l, rt: rt, pooled: pools(rt)}
+}
+
+// pools reports whether rt pools connections.
+func pools(rt http.RoundTripper) bool {
 	for {
 		if _, ok := rt.(interface{ CloseIdleConnections() }); ok {
 			return true
@@ -402,39 +461,70 @@ func closesIdle(rt http.RoundTripper) bool {
 }
 
 type linkTransport struct {
-	link *link
-	rt   http.RoundTripper
+	link   *link
+	rt     http.RoundTripper
+	pooled bool
 }
 
 var _ utilnet.RoundTripperWrapper = (*linkTransport)(nil)
 
 func (t *linkTransport) WrappedRoundTripper() http.RoundTripper { return t.rt }
 
+// A read is sent at most this often.
+const readAttempts = 3
+
 func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	l := t.link
-	if err := l.admit(req.Context()); err != nil {
-		if req.Body != nil {
-			_ = req.Body.Close()
+	l, ctx := t.link, req.Context()
+	if mark := probeOf(ctx); mark != nil {
+		mark.reached()
+		p := mark.pool
+		if p == nil {
+			p = l.currentPool()
 		}
-		return nil, err
-	}
-	probe := probeOf(req.Context())
-	if probe != nil {
-		probe.reached()
-	} else {
-		l.sentAt.Store(l.now())
+		return t.send(req, p, true)
 	}
 
-	l.begin()
-	ctx, cancel := context.WithCancel(req.Context())
-	stop := context.AfterFunc(l.conn, cancel)
-	release := sync.OnceFunc(func() {
-		stop()
-		l.end()
-	})
+	op, write := mannerOf(ctx).op, isWrite(req)
+	var wire atomic.Bool
+	if write && op != nil {
+		req = req.WithContext(withWireTrace(ctx, op, &wire))
+	}
+	for attempt := 1; ; attempt++ {
+		err := l.admit(ctx)
+		if err == nil && write {
+			err = op.write()
+		}
+		if err != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, err
+		}
+		resp, err := t.send(req, l.currentPool(), false)
+		if err == nil {
+			op.read(func() { op.begun = true })
+			return resp, nil
+		}
+		if write {
+			op.read(func() { op.lost = wire.Load() })
+			return nil, err
+		}
+		if !t.pooled || req.Method != http.MethodGet && req.Method != http.MethodHead ||
+			attempt == readAttempts || ctx.Err() != nil || !l.verdict(ctx) {
+			return nil, err
+		}
+	}
+}
 
-	if probe == nil {
-		start := l.now()
+// send is one attempt of a request.
+func (t *linkTransport) send(req *http.Request, p *pool, probe bool) (*http.Response, error) {
+	l, rt := t.link, t.rt
+	if t.pooled {
+		rt = p.rt
+	}
+	start := l.now()
+	if !probe {
+		l.sentAt.Store(start)
 		quiet := time.AfterFunc(l.quiet, func() {
 			if l.heardAt.Load() < start {
 				l.doubt()
@@ -442,29 +532,37 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		})
 		defer quiet.Stop()
 	}
-	resp, err := t.rt.RoundTrip(req.WithContext(ctx))
+	ctx, cancel := context.WithCancel(req.Context())
+	stop := context.AfterFunc(l.conn, cancel)
+	resp, err := rt.RoundTrip(req.WithContext(ctx))
 	if err != nil {
+		stop()
 		cancel()
-		release()
-		if probe == nil && req.Context().Err() == nil {
+		if !probe && req.Context().Err() == nil {
 			l.doubt()
 		}
 		return nil, err
 	}
-	l.heard()
-	if probe == nil {
+	if !probe {
+		l.heard()
 		l.judge(resp.StatusCode)
 	}
-	// An upgraded connection (a shell, a port-forward) belongs to its owner
-	// from here on, who closes it.
-	if resp.StatusCode == http.StatusSwitchingProtocols || resp.Body == nil {
-		release()
+	if resp.StatusCode == http.StatusSwitchingProtocols {
+		// The upgraded connection belongs to its owner from here on.
+		stop()
+		if rw, ok := resp.Body.(io.ReadWriteCloser); ok {
+			resp.Body = &linkUpgrade{ReadWriteCloser: rw, link: l}
+		} else if resp.Body != nil {
+			resp.Body = &linkBody{ReadCloser: resp.Body, link: l, done: func() {}}
+		}
 		return resp, nil
 	}
-	resp.Body = &linkBody{ReadCloser: resp.Body, link: l, done: func() {
-		cancel()
-		release()
-	}}
+	if resp.Body != nil {
+		resp.Body = &linkBody{ReadCloser: resp.Body, link: l, probe: probe, done: func() {
+			stop()
+			cancel()
+		}}
+	}
 	return resp, nil
 }
 
@@ -486,14 +584,29 @@ func (l *link) judge(status int) {
 // hearing from the cluster.
 type linkBody struct {
 	io.ReadCloser
-	link *link
-	done func()
+	link  *link
+	probe bool
+	done  func()
 }
 
 func (b *linkBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if n > 0 {
+	if n > 0 && !b.probe {
 		b.link.heard()
+	}
+	return n, err
+}
+
+// linkUpgrade is the same for a connection that was upgraded.
+type linkUpgrade struct {
+	io.ReadWriteCloser
+	link *link
+}
+
+func (u *linkUpgrade) Read(p []byte) (int, error) {
+	n, err := u.ReadWriteCloser.Read(p)
+	if n > 0 {
+		u.link.heard()
 	}
 	return n, err
 }
@@ -511,9 +624,12 @@ type linkLimiter struct {
 	// plugin: the connection's credentials come from a plugin, which a call
 	// that passed the limiter may be waiting for.
 	plugin bool
+	// mark is put on calls without a manner (Connection.markedConfig).
+	mark func(context.Context) context.Context
 }
 
 func (r *linkLimiter) Wait(ctx context.Context) error {
+	ctx = marked(ctx, r.mark)
 	if err := r.link.admit(ctx); err != nil {
 		return err
 	}
@@ -537,8 +653,12 @@ type probeKey struct{}
 // and sent tells a failure to get credentials (the request never reached
 // the wire) from a failure of the network.
 type probeMark struct {
+	// pool to send on, nil for the current one.
+	pool   *pool
 	sent   atomic.Bool
 	onSent func()
+	// conn is the TCP connection the request went out on.
+	conn atomic.Pointer[pooledConn]
 }
 
 func (p *probeMark) reached() {
@@ -563,8 +683,16 @@ func (c *Connection) Usable() error {
 	if c.link.ready() {
 		return nil
 	}
-	if err := c.link.refused(); err != nil {
+	if err := c.link.refusing(); err != nil {
 		return err
 	}
 	return fmt.Errorf("still connecting to %q", c.link.name())
+}
+
+// Heard tells the connection that something arrived from its cluster over a
+// connection the caller holds by itself (a shell, a port-forward).
+func (c *Connection) Heard() {
+	if c.link != nil {
+		c.link.heard()
+	}
 }

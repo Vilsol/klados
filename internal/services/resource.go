@@ -70,6 +70,14 @@ func (s *ResourceService) Startup(ctx context.Context) error {
 	return nil
 }
 
+// For is the service with ctx as the context of its calls to clusters: what
+// ends ctx ends them, and its marks (cluster.Request) are theirs.
+func (s *ResourceService) For(ctx context.Context) *ResourceService {
+	c := *s
+	c.ctx = ctx
+	return &c
+}
+
 func (s *ResourceService) Shutdown() error {
 	return nil
 }
@@ -570,7 +578,7 @@ func (s *ResourceService) GetTemplates(contextName, gvr string) ([]resource.Temp
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			t, schemaErr := s.templateReg.GenerateFromSchema(ctx, gvr, conn.Clientset.Discovery())
+			t, schemaErr := s.templateReg.GenerateFromSchema(ctx, gvr, conn.Discovery)
 			if schemaErr == nil {
 				return []resource.Template{t}, nil
 			}

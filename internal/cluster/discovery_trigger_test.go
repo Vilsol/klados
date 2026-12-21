@@ -236,3 +236,55 @@ func TestDetectMetrics_NeverOverwritesANewerSave(t *testing.T) {
 		})
 	}
 }
+
+// Of two detections that overlap the one started later is right about the
+// cluster as it is now, whichever ends first.
+func TestDetectMetrics_LatestStartedWins(t *testing.T) {
+	arrived, releaseOld, releaseLatest := make(chan struct{}, 16), make(chan struct{}), make(chan struct{})
+	var n atomic.Int32
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mine := n.Add(1)
+		arrived <- struct{}{}
+		if mine == 1 {
+			<-releaseOld
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if mine > 2 {
+			// The old one asks once more.
+			select {
+			case <-releaseLatest:
+			default:
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
+		<-releaseLatest
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+	}))
+	defer prom.Close()
+	cfg := config.DefaultConfig()
+	cfg.Clusters = map[string]*config.ClusterPrefs{"c": {Metrics: &config.MetricsConfig{PrometheusURL: prom.URL}}}
+	m := NewManager(nil, cfg, noopLogger())
+	cs := fake.NewClientset()
+	conn := NewTestConnection(nil, cs.Discovery())
+	defer conn.CloseForTest()
+	conn.Clientset = cs
+	m.SetConnectionForTest("c", conn)
+	detect := func() chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			m.detectMetrics(conn.Context(), conn)
+		}()
+		<-arrived
+		return done
+	}
+	old := detect()
+	latest := detect()
+	close(releaseOld)
+	<-old
+	close(releaseLatest)
+	<-latest
+	testza.AssertTrue(t, m.GetMetricsCapability("c").HasPrometheus)
+}

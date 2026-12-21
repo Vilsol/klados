@@ -4,6 +4,7 @@
 package clustertest
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -27,6 +28,8 @@ type Outage struct {
 	mu     sync.Mutex
 	ln     net.Listener
 	silent bool
+	// epoch counts the times the network forgot its connections.
+	epoch int
 	// speaks is closed when the network speaks again.
 	speaks chan struct{}
 	conns  map[net.Conn]struct{}
@@ -34,9 +37,14 @@ type Outage struct {
 
 // Serve puts an Outage in front of h, served like an API server serves: over
 // TLS and HTTP/2 (without TLS, client-go sends no credentials).
-func Serve(t testing.TB, h http.Handler) *Outage {
+func Serve(t testing.TB, h http.Handler) *Outage { return ServeConns(t, h, nil) }
+
+// ServeConns is Serve with an http.Server.ConnContext, for handlers that
+// tell connections apart.
+func ServeConns(t testing.TB, h http.Handler, conn func(context.Context, net.Conn) context.Context) *Outage {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(h)
+	srv.Config.ConnContext = conn
 	srv.EnableHTTP2 = true
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
@@ -80,9 +88,10 @@ func (o *Outage) proxy(client net.Conn) {
 	}
 	o.mu.Lock()
 	o.conns[client] = struct{}{}
+	epoch := o.epoch
 	o.mu.Unlock()
-	go o.pipe(client, server, nil)
-	o.pipe(server, client, func() {
+	go o.pipe(client, server, epoch, nil)
+	o.pipe(server, client, epoch, func() {
 		o.mu.Lock()
 		delete(o.conns, client)
 		o.mu.Unlock()
@@ -92,7 +101,7 @@ func (o *Outage) proxy(client net.Conn) {
 // pipe copies what src sends to dst until src closes. While the network is
 // silent it holds what it read, a close by the server included; closed, for
 // the client's side, runs at once.
-func (o *Outage) pipe(dst, src net.Conn, closed func()) {
+func (o *Outage) pipe(dst, src net.Conn, epoch int, closed func()) {
 	held := make(chan []byte, 1024)
 	go func() {
 		defer close(held)
@@ -113,11 +122,28 @@ func (o *Outage) pipe(dst, src net.Conn, closed func()) {
 	defer dst.Close()
 	for b := range held {
 		o.passes()
+		if o.forgot(epoch) {
+			continue
+		}
 		if _, err := dst.Write(b); err != nil {
 			_ = src.Close()
 		}
 	}
 	o.passes()
+}
+
+func (o *Outage) forgot(epoch int) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.epoch != epoch
+}
+
+// Forget makes the connections there are carry nothing more, without closing
+// them, while new ones work: what a NAT or a VPN does over a suspend.
+func (o *Outage) Forget() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.epoch++
 }
 
 // passes waits for the end of a silence.

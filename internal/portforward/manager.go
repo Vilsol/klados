@@ -429,7 +429,8 @@ func (m *Manager) ensure(ctxID, id string) {
 		m.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithCancel(m.ctx)
+	// The supervisor reports a refusal and tries again.
+	ctx, cancel := context.WithCancel(cluster.FailFast(m.ctx))
 	sup := &supervisor{cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1)}
 	spec := specFromSaved(ctxID, saved)
 	spec.Status = StatusConnecting

@@ -3,11 +3,9 @@ package helm
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -93,88 +91,51 @@ func (a *secretAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A rollback is under way when the network goes silent for some 15 to 25
-// seconds and comes back with every TCP connection intact (a VPN blip). With
-// the gate, and without it (the way it was).
-func TestReview_HelmRollbackThroughASilence(t *testing.T) {
-	if os.Getenv("REVIEW_SLOW") == "" {
-		t.Skip("REVIEW_SLOW=1 runs it (under a minute)")
+// The network goes silent in the middle of a rollback, after the new revision
+// was stored, and comes back. Helm makes its calls with contexts of its own;
+// the rollback goes on where it was, and the release does not stay locked in
+// pending-rollback.
+func TestRollback_ContinuesAfterAnOutage(t *testing.T) {
+	api := &secretAPI{secrets: map[string]corev1.Secret{}}
+	for rev, st := range map[int]common.Status{1: common.StatusSuperseded, 2: common.StatusDeployed} {
+		s := makeReleaseSecret(t, "app", "default", rev, st, nil, "")
+		s.Kind, s.APIVersion = "Secret", "v1"
+		s.Labels["status"] = st.String()
+		api.secrets[s.Name] = s
 	}
-	const n = 4
-	type rig struct {
-		api    *secretAPI
-		outage *clustertest.Outage
-		silent chan struct{}
-	}
-	rigs := map[string]*rig{}
-	urls := map[string]string{}
-	for _, mode := range []string{"gated", "ungated"} {
-		for i := range n {
-			r := &rig{api: &secretAPI{secrets: map[string]corev1.Secret{}}, silent: make(chan struct{})}
-			for rev, st := range map[int]common.Status{1: common.StatusSuperseded, 2: common.StatusDeployed} {
-				s := makeReleaseSecret(t, "app", "default", rev, st, nil, "")
-				s.Kind, s.APIVersion = "Secret", "v1"
-				s.Labels["status"] = st.String()
-				r.api.secrets[s.Name] = s
-			}
-			r.outage = clustertest.Serve(t, r.api)
-			r.api.afterCreate = func() { r.outage.Silence(); close(r.silent) }
-			name := fmt.Sprintf("%s-%d", mode, i)
-			rigs[name], urls[name] = r, r.outage.URL()
-		}
-	}
-	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", urls))
+	outage := clustertest.Serve(t, api)
+	silent := make(chan struct{})
+	api.afterCreate = func() { outage.Silence(); close(silent) }
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", map[string]string{"prod": outage.URL()}))
 	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
+	mgr.QuickMonitorForTest()
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 	defer func() { _ = mgr.DisconnectAll() }()
+	id := string(mgr.ListContexts()[0].ID)
+	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
 
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	got := map[string][]string{}
-	for _, kc := range mgr.ListContexts() {
-		wg.Go(func() {
-			r, id := rigs[kc.Name], string(kc.ID)
-			mode, num, _ := strings.Cut(kc.Name, "-")
-			if err := mgr.Connect(context.Background(), id); err != nil {
-				t.Error(err)
-				return
-			}
-			actions := NewActions(NewClientCache(), func(c, ns string) (genericclioptions.RESTClientGetter, error) {
-				cfg, loader, err := mgr.ResolvedClient(c, ns)
-				if err == nil && mode == "ungated" {
-					cfg.WrapTransport, cfg.RateLimiter = nil, nil
-				}
-				return NewRESTClientGetter(cfg, loader), err
-			}, slog.DiscardHandler, nil)
-			done := make(chan error, 1)
-			go func() {
-				done <- actions.Rollback(context.Background(), id, "default", "app", 1, RollbackOpts{Timeout: 5 * time.Minute})
-			}()
-			select {
-			case <-r.silent:
-			case err := <-done:
-				t.Errorf("%s: ended before the silence: %v; %v", kc.Name, err, r.api.log)
-				return
-			case <-time.After(60 * time.Second):
-				t.Errorf("%s: never got there", kc.Name)
-				return
-			}
-			time.Sleep(15*time.Second + time.Duration(num[0]-'0')*2500*time.Millisecond)
-			r.outage.Restore()
-			err := <-done
-			r.api.mu.Lock()
-			status := r.api.secrets["sh.helm.release.v1.app.v3"].Labels["status"]
-			r.api.mu.Unlock()
-			mu.Lock()
-			got[mode] = append(got[mode], fmt.Sprintf("revision 3 %s, err %v", status, err))
-			mu.Unlock()
+	actions := NewActions(NewClientCache(), func(ctx context.Context, c, ns string) (genericclioptions.RESTClientGetter, error) {
+		cfg, loader, err := mgr.ResolvedClient(ctx, c, ns)
+		return NewRESTClientGetter(cfg, loader), err
+	}, slog.DiscardHandler, nil)
+	answered, done := make(chan error, 1), make(chan error, 1)
+	go func() {
+		answered <- mgr.Serve(context.Background(), cluster.Request{Context: id, Write: "rolling back a Helm release"}, func(ctx context.Context) error {
+			err := actions.Rollback(ctx, id, "default", "app", 1, RollbackOpts{Timeout: 5 * time.Minute})
+			done <- err
+			return err
 		})
+	}()
+	<-silent
+	testza.AssertContains(t, (<-answered).Error(), "rolling back a Helm release was already sent and may still take effect")
+	select {
+	case err := <-done:
+		t.Fatalf("the outage ended the rollback: %v", err)
+	case <-time.After(time.Second):
 	}
-	wg.Wait()
-	for mode, lines := range got {
-		for _, l := range lines {
-			t.Log(mode+":", l)
-			testza.AssertContains(t, l, "revision 3 deployed")
-		}
-	}
+	outage.Restore()
+	testza.AssertNoError(t, <-done)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	testza.AssertEqual(t, "deployed", api.secrets["sh.helm.release.v1.app.v3"].Labels["status"])
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"k8s.io/client-go/rest"
+
+	"github.com/Vilsol/klados/internal/metrics"
 )
 
 // Tests of the monitor's pace, with its real timing on synctest's fake
@@ -66,6 +69,9 @@ func (c *fakeCluster) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"gitVersion":"v1"}`)), Request: req}, nil
 }
 
+// CloseIdleConnections is what tells a pooling transport.
+func (c *fakeCluster) CloseIdleConnections() {}
+
 func (c *fakeCluster) times() []time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -103,7 +109,7 @@ func monitored(t *testing.T, cluster *fakeCluster, change ...func(*monitorTiming
 	testza.AssertNoError(t, err)
 	conn.monitor.reportVersion = func(string) {}
 	conn.monitor.report = func(st linkState) {
-		prev, changed := conn.link.set(st)
+		prev, changed, _ := conn.link.set(st)
 		if changed && !prev.problem.equal(st.problem) {
 			log.emit("status:c:problem", st.problem)
 		}
@@ -122,7 +128,7 @@ func monitored(t *testing.T, cluster *fakeCluster, change ...func(*monitorTiming
 	}
 }
 
-func call(conn *Connection) error { return callWith(context.Background(), conn) }
+func call(conn *Connection) error { return callWith(FailFast(context.Background()), conn) }
 
 func callWith(ctx context.Context, conn *Connection) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://api.test/api/v1/pods", nil)
@@ -249,6 +255,7 @@ func TestMonitor_OperationGivesUpOnALongOutage(t *testing.T) {
 		cluster := &fakeCluster{serve: after(0)}
 		conn, _, stop := monitored(t, cluster)
 		defer stop()
+		// The plain context is a library's that knows of no gate.
 		op := ThroughOutages(context.Background())
 		testza.AssertNoError(t, callWith(op, conn))
 		cluster.set(nil)
@@ -257,6 +264,10 @@ func TestMonitor_OperationGivesUpOnALongOutage(t *testing.T) {
 		u, refused := Unavailable(callWith(op, conn))
 		testza.AssertTrue(t, refused)
 		testza.AssertEqual(t, "api.test: connection refused", u.Problem.Message)
+		testza.AssertEqual(t, defaultMonitorTiming.outage, time.Since(start))
+		start = time.Now()
+		_, refused = Unavailable(callWith(context.Background(), conn))
+		testza.AssertTrue(t, refused)
 		testza.AssertEqual(t, defaultMonitorTiming.outage, time.Since(start))
 	})
 }
@@ -304,7 +315,7 @@ func TestMonitor_RetryNow(t *testing.T) {
 		defer stop()
 		time.Sleep(time.Hour)
 		cluster.set(after(0))
-		conn.link.retry()
+		conn.link.retry(true)
 		synctest.Wait()
 		testza.AssertEqual(t, []string{"error", "connected"}, log.statuses("c"))
 	})
@@ -325,5 +336,134 @@ func TestMonitor_CausesAreStable(t *testing.T) {
 		"getting credentials: exec: executable aws failed with exit code 255": wrap(errors.New("getting credentials: exec: executable aws failed with exit code 255")),
 	} {
 		testza.AssertEqual(t, want, mo.cause(err))
+	}
+}
+
+// "Retry now" while a question is open: the question may be lost with the
+// old network, so a new one is asked at once.
+func TestMonitor_RetryNowAbandonsAnOpenQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{serve: silent}
+		conn, log, stop := monitored(t, cluster)
+		defer stop()
+		time.Sleep(6 * time.Second)
+		cluster.set(after(10 * time.Millisecond))
+		conn.link.retry(true)
+		time.Sleep(20 * time.Millisecond)
+		testza.AssertEqual(t, []string{"error", "connected"}, log.statuses("c"))
+	})
+}
+
+// The answer to a call that was under way ends the refusal, wherever the
+// monitor is in its backoff or in a question.
+func TestMonitor_HearingFromTheClusterEndsTheRefusal(t *testing.T) {
+	for _, down := range []time.Duration{20 * time.Second, 40 * time.Second, 60 * time.Second, 75 * time.Second, 90 * time.Second, 110 * time.Second} {
+		for name, probe := range map[string]func(context.Context, int) (int, error){"refused": func(context.Context, int) (int, error) { return 0, errRefused }, "silent": silent} {
+			t.Run(name+" "+down.String(), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					cluster := &fakeCluster{serve: after(0)}
+					conn, _, stop := monitored(t, cluster)
+					defer stop()
+					time.Sleep(time.Second)
+					back := make(chan struct{})
+					cluster.set(func(ctx context.Context, n int) (int, error) {
+						if n >= 0 {
+							return probe(ctx, n)
+						}
+						<-back
+						return http.StatusOK, nil
+					})
+					answered := make(chan error, 1)
+					go func() { answered <- call(conn) }()
+					time.Sleep(down)
+					testza.AssertFalse(t, conn.link.ready())
+					close(back)
+					testza.AssertNoError(t, <-answered)
+					synctest.Wait()
+					testza.AssertTrue(t, conn.link.ready())
+				})
+			})
+		}
+	}
+}
+
+// An upgraded connection (a shell, a port-forward) that carries data proves
+// the cluster alive like any other.
+func TestMonitor_UpgradedConnectionCounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{serve: after(0)}
+		conn, log, stop := monitored(t, cluster)
+		defer stop()
+		time.Sleep(time.Second)
+		pr, pw := io.Pipe()
+		resp, err := conn.link.transportWrapper(roundTrip(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: http.Header{}, Body: pr, Request: r}, nil
+		})).RoundTrip(httptest.NewRequest(http.MethodPost, "http://api.test/exec", nil))
+		testza.AssertNoError(t, err)
+		go func() { _, _ = io.Copy(io.Discard, resp.Body) }()
+		cluster.set(silent)
+		for range 300 {
+			time.Sleep(200 * time.Millisecond)
+			_, _ = pw.Write([]byte("data"))
+		}
+		_ = pw.Close()
+		testza.AssertEqual(t, []string{"connected"}, log.statuses("c"))
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func proxied(t *testing.T, proxy func(*http.Request) (*url.URL, error)) *Connection {
+	t.Helper()
+	conn, err := newConnection(context.Background(), &rest.Config{Host: "https://api.example.test:6443", Proxy: proxy}, defaultMonitorTiming, KubeContext{ID: "c", Name: "c"}, func() string { return "c" })
+	testza.AssertNoError(t, err)
+	t.Cleanup(conn.cancel)
+	return conn
+}
+
+func TestMonitor_CauseNamesTheProxy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	testza.AssertNoError(t, err)
+	proxy := ln.Addr().String()
+	testza.AssertNoError(t, ln.Close())
+	mo := proxied(t, func(*http.Request) (*url.URL, error) { return url.Parse("http://" + proxy) }).monitor
+	a := mo.ask(context.Background(), mo.question(nil), nil)
+	testza.AssertEqual(t, "proxy "+proxy+": connection refused", mo.cause(a.err))
+}
+
+// client-go gives every client behind a proxy-url a transport of its own; a
+// connection does not collect them.
+func TestLink_ShortLivedClientsLeaveNothing(t *testing.T) {
+	conn := proxied(t, func(*http.Request) (*url.URL, error) { return nil, nil })
+	for range 100 {
+		p, err := metrics.NewPrometheusProvider("https://api.example.test:6443/api/v1/namespaces/m/services/http:p:80/proxy", conn.Config)
+		testza.AssertNoError(t, err)
+		p.Close()
+	}
+	testza.AssertLen(t, conn.link.pools, 1)
+}
+
+// How long a cluster that is back stays refused when nobody asks: whatever
+// was sent during the outage is lost for good.
+func TestMonitor_NoticesTheReturnSoon(t *testing.T) {
+	const most = 13 * time.Second
+	for name, down := range map[string]func(context.Context, int) (int, error){"silent": silent, "refused": func(context.Context, int) (int, error) { return 0, errRefused }} {
+		for at := 20 * time.Second; at < 3*time.Minute; at += 7 * time.Second {
+			synctest.Test(t, func(t *testing.T) {
+				cluster := &fakeCluster{serve: after(0)}
+				conn, _, stop := monitored(t, cluster)
+				defer stop()
+				time.Sleep(time.Second)
+				cluster.set(down)
+				time.Sleep(at)
+				cluster.set(after(0))
+				start := time.Now()
+				for conn.link.awaitReady(context.Background()) == nil && !conn.link.ready() {
+				}
+				testza.AssertTrue(t, time.Since(start) <= most, "%s for %s: refused for another %s", name, at, time.Since(start))
+			})
+		}
 	}
 }

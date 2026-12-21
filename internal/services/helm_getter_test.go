@@ -82,7 +82,7 @@ func TestHelmGetter_UsesTheConnectionsResolvedConfig(t *testing.T) {
 	ctxB := idOf(t, mgr, "ctx-b")
 	s := helmServiceFor(t, mgr)
 
-	getter, err := s.getterFor(ctxB, "")
+	getter, err := s.getterFor(context.Background(), ctxB, "")
 	testza.AssertNoError(t, err)
 	cfg, err := getter.ToRESTConfig()
 	testza.AssertNoError(t, err)
@@ -104,13 +104,13 @@ func TestHelmGetter_UsesTheConnectionsResolvedConfig(t *testing.T) {
 	ns, _, err := getter.ToRawKubeConfigLoader().Namespace()
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "team-b", ns, "the context's namespace when none is asked for")
-	getter, err = s.getterFor(ctxB, "apps")
+	getter, err = s.getterFor(context.Background(), ctxB, "apps")
 	testza.AssertNoError(t, err)
 	ns, _, err = getter.ToRawKubeConfigLoader().Namespace()
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "apps", ns)
 
-	getter, err = s.getterFor(idOf(t, mgr, "ctx-exec"), "")
+	getter, err = s.getterFor(context.Background(), idOf(t, mgr, "ctx-exec"), "")
 	testza.AssertNoError(t, err)
 	cfg, err = getter.ToRESTConfig()
 	testza.AssertNoError(t, err)
@@ -139,7 +139,7 @@ contexts:
 
 	for name, call := range map[string]func() error{
 		"getter": func() error {
-			_, err := s.getterFor(splitID, "")
+			_, err := s.getterFor(context.Background(), splitID, "")
 			return err
 		},
 		"rollback": func() error {
@@ -174,14 +174,14 @@ func TestHelmClientCache_EvictedOnDisconnect(t *testing.T) {
 	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
 	s := helmServiceFor(t, mgr)
 
-	getter, err := s.getterFor(ref, "apps")
+	getter, err := s.getterFor(context.Background(), ref, "apps")
 	testza.AssertNoError(t, err)
 	first, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
 	testza.AssertNoError(t, err)
 
 	testza.AssertNoError(t, mgr.Disconnect(ref))
 	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
-	getter, err = s.getterFor(ref, "apps")
+	getter, err = s.getterFor(context.Background(), ref, "apps")
 	testza.AssertNoError(t, err)
 	second, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
 	testza.AssertNoError(t, err)

@@ -2,10 +2,25 @@ package cluster
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"io"
+	stdlog "log"
+	"math/big"
+	mathrand "math/rand/v2"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +30,8 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -105,7 +122,12 @@ func (f linkFixture) await(t *testing.T, want ConnectionStatus) {
 	eventually(t, "status "+want.String(), func() bool { return f.status() == want })
 }
 
+// listPods is a call that fails fast unless ctx says otherwise.
 func (f linkFixture) listPods(ctx context.Context) error {
+	return f.listPodsAs(marked(ctx, FailFast))
+}
+
+func (f linkFixture) listPodsAs(ctx context.Context) error {
 	conn, err := f.m.GetConnection(f.id)
 	if err != nil {
 		return err
@@ -498,19 +520,297 @@ func TestLink_DisconnectDuringCredentialPlugin(t *testing.T) {
 	testza.AssertFalse(t, slices.Contains(statuses, "error"))
 }
 
-// AwaitRefusal answers only for a cluster that turns unavailable after the
-// call, and ends with the connection.
-func TestManager_AwaitRefusal(t *testing.T) {
-	f := connectThrough(t, syntheticAPI(), "{}", nil)
-	f.await(t, StatusConnected)
-	turned := make(chan error, 1)
-	go func() { turned <- f.m.AwaitRefusal(context.Background(), f.id) }()
-	f.outage.Refuse()
-	assertRefused(t, <-turned, ProblemUnreachable)
+// A cluster that was down when it was connected to recovers like any other,
+// also when its credentials take another step first.
+func TestLink_RecoveryHooksRunWhateverTheCredentials(t *testing.T) {
+	for name, user := range map[string]func(t *testing.T) string{
+		"token":  func(*testing.T) string { return "{token: t0ken}" },
+		"plugin": func(t *testing.T) string { p := newPlugin(t); p.touch(t, "ok"); return p.user() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := connectThrough(t, syntheticAPI(), user(t), (*clustertest.Outage).Refuse)
+			recovered := make(chan string, 8)
+			f.m.OnRecovery(func(id string) { recovered <- id })
+			f.await(t, StatusError)
+			f.outage.Restore()
+			testza.AssertEqual(t, f.id, <-recovered)
+			testza.AssertNoError(t, f.listPods(context.Background()))
+			testza.AssertLen(t, recovered, 0)
+		})
+	}
+}
 
-	ended := make(chan error, 1)
-	go func() { ended <- f.m.AwaitRefusal(context.Background(), f.id) }()
-	testza.AssertNoError(t, f.m.Disconnect(f.id))
-	testza.AssertNil(t, <-ended)
-	testza.AssertNil(t, f.m.AwaitRefusal(context.Background(), f.id))
+// countingAPI is a synthetic API that counts requests by method and can hold
+// those a filter picks.
+type countingAPI struct {
+	api http.Handler
+	// hold, when set, is asked for each request and runs before its answer.
+	hold func(r *http.Request)
+
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (c *countingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/version" {
+		c.mu.Lock()
+		if c.n == nil {
+			c.n = map[string]int{}
+		}
+		c.n[r.Method]++
+		c.mu.Unlock()
+		if c.hold != nil {
+			c.hold(r)
+		}
+	}
+	c.api.ServeHTTP(w, r)
+}
+
+func (c *countingAPI) count(method string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n[method]
+}
+
+// A client that knows nothing of the gate and passes no context makes a read
+// and then a write. An outage between the two does not leave its work half
+// done: the write waits and goes out once.
+func TestLink_LibraryWithoutAContextIsNotCutHalfWay(t *testing.T) {
+	for name, fail := range map[string]func(*clustertest.Outage){"silent": (*clustertest.Outage).Silence, "refusing": (*clustertest.Outage).Refuse} {
+		t.Run(name, func(t *testing.T) {
+			api := &countingAPI{api: syntheticAPI()}
+			f := connectThrough(t, api, "{token: t0ken}", nil)
+			conn, err := f.m.GetConnection(f.id)
+			testza.AssertNoError(t, err)
+			client, err := kubernetes.NewForConfig(conn.Config)
+			testza.AssertNoError(t, err)
+			pods, err := client.CoreV1().Pods("").List(context.TODO(), metav1.ListOptions{})
+			testza.AssertNoError(t, err)
+			fail(f.outage)
+			f.await(t, StatusError)
+
+			done := make(chan error, 1)
+			go func() {
+				p := pods.Items[0]
+				done <- client.CoreV1().Pods(p.Namespace).Delete(context.TODO(), p.Name, metav1.DeleteOptions{})
+			}()
+			assertRefused(t, f.listPods(context.Background()), ProblemUnreachable)
+			select {
+			case err := <-done:
+				t.Fatalf("the write was refused half-way: %v", err)
+			default:
+			}
+			testza.AssertEqual(t, 0, api.count(http.MethodDelete))
+			f.outage.Restore()
+			testza.AssertNoError(t, <-done)
+			testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+		})
+	}
+}
+
+// The connection breaks under a read and a write, before anybody knows of an
+// outage. The read is sent again when the cluster is back; the write never.
+func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
+	arrived, release := make(chan struct{}, 8), make(chan struct{})
+	api := &countingAPI{api: syntheticAPI(), hold: func(*http.Request) {
+		select {
+		case <-release:
+		default:
+			arrived <- struct{}{}
+			<-release
+		}
+	}}
+	f := connectThrough(t, api, "{token: t0ken}", nil)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	read, write := make(chan error, 1), make(chan error, 1)
+	go func() { read <- f.listPodsAs(context.Background()) }()
+	go func() {
+		write <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+	}()
+	<-arrived
+	<-arrived
+	f.outage.Refuse()
+	testza.AssertNotNil(t, <-write)
+	f.await(t, StatusError)
+	close(release)
+	f.outage.Restore()
+	testza.AssertNoError(t, <-read)
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// The TCP connections died (a suspend, a NAT) and the cluster is fine: no
+// call is refused, the ones under way are answered on a new connection if
+// they may be sent again, and the dead connection is closed.
+func TestLink_DeadConnectionIsNotADeadCluster(t *testing.T) {
+	arrived := make(chan struct{}, 8)
+	api := &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		if r.URL.Query().Get("limit") == "7" {
+			arrived <- struct{}{}
+		}
+	}}
+	outage := clustertest.Serve(t, api)
+	log := &eventLog{}
+	m := NewManager(log.emit, nil, noopLogger())
+	m.QuickMonitorForTest()
+	// Long enough that a loaded machine answers on a new connection in time.
+	m.timing.silence, m.timing.attempt, m.timing.patient = 6*time.Second, 10*time.Second, 20*time.Second
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	defer func() { _ = m.DisconnectAll() }()
+	f := linkFixture{m: m, log: log, outage: outage, id: id}
+	testza.AssertNoError(t, f.listPods(context.Background()))
+
+	outage.Forget()
+	conn, _ := m.GetConnection(id)
+	dead := conn.link.currentPool()
+	_, err := conn.Clientset.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{Limit: 7})
+	testza.AssertNoError(t, err)
+	<-arrived
+	for range 5 {
+		testza.AssertNoError(t, f.listPods(context.Background()))
+	}
+	eventually(t, "the dead connection to be closed", dead.empty)
+	testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
+}
+
+// gateway is an API server that takes only clients with a certificate. A
+// client without one is told so by a TLS alert, or dropped without a word.
+func gateway(t *testing.T, pool *x509.CertPool, alert bool) string {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(syntheticAPI())
+	srv.EnableHTTP2 = true
+	srv.Config.ErrorLog = stdlog.New(io.Discard, "", 0)
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool}
+	if !alert {
+		srv.TLS.ClientAuth = tls.VerifyClientCertIfGiven
+		srv.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+			tc := c.(*tls.Conn)
+			if tc.HandshakeContext(ctx) == nil && len(tc.ConnectionState().PeerCertificates) == 0 {
+				_ = tc.NetConn().(*net.TCPConn).SetLinger(0)
+				_ = tc.NetConn().Close()
+			}
+			return ctx
+		}
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func clientCert(t *testing.T) (certPEM, keyPEM string, pool *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	testza.AssertNoError(t, err)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "user"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	testza.AssertNoError(t, err)
+	kb, err := x509.MarshalECPrivateKey(key)
+	testza.AssertNoError(t, err)
+	certPEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}))
+	pool = x509.NewCertPool()
+	pool.AppendCertsFromPEM([]byte(certPEM))
+	return certPEM, keyPEM, pool
+}
+
+// A gateway that demands a client certificate, which the plugin delivers:
+// the probes without credentials do not take it for an outage, however it
+// ends them.
+func TestLink_GatewayThatDemandsAClientCertificate(t *testing.T) {
+	cert, key, pool := clientCert(t)
+	dir := t.TempDir()
+	cred, err := json.Marshal(map[string]any{"apiVersion": "client.authentication.k8s.io/v1", "kind": "ExecCredential",
+		"status": map[string]any{"clientCertificateData": cert, "clientKeyData": key}})
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "cred"), cred, 0o600))
+	cmd := filepath.Join(dir, "login")
+	testza.AssertNoError(t, os.WriteFile(cmd, []byte("#!/bin/sh\ncat \"$(dirname \"$0\")/cred\"\n"), 0o755))
+
+	for name, alert := range map[string]bool{"alert": true, "dropped": false} {
+		t.Run(name, func(t *testing.T) {
+			log := &eventLog{}
+			m := NewManager(log.emit, nil, noopLogger())
+			m.QuickMonitorForTest()
+			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{exec: {apiVersion: client.authentication.k8s.io/v1, command: "+cmd+", interactiveMode: Never}}",
+				map[string]string{"prod": gateway(t, pool, alert)}))
+			testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+			id := string(onlyID(t, m, "prod"))
+			testza.AssertNoError(t, m.Connect(context.Background(), id))
+			defer func() { _ = m.DisconnectAll() }()
+			f := linkFixture{m: m, log: log, id: id}
+			f.await(t, StatusConnected)
+
+			conn, _ := m.GetConnection(id)
+			for range 100 {
+				a := conn.monitor.ask(context.Background(), conn.monitor.question(nil), rest.AnonymousClientConfig(conn.Config))
+				testza.AssertTrue(t, a.ok(), "taken for an outage: %v", a.err)
+			}
+			testza.AssertNoError(t, f.listPods(context.Background()))
+			testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
+		})
+	}
+}
+
+// Everything at once, at any moment: the last event matches the state, and a
+// disconnect leaves no goroutine.
+func TestLink_ChurnLeavesNothing(t *testing.T) {
+	log := &eventLog{}
+	m := NewManager(log.emit, nil, noopLogger())
+	m.QuickMonitorForTest()
+	outs, urls := map[string]*clustertest.Outage{}, map[string]string{}
+	for _, n := range []string{"a", "b"} {
+		outs[n] = clustertest.Serve(t, syntheticAPI())
+		urls[n] = outs[n].URL()
+	}
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", urls))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	ctx := context.Background()
+	before := runtime.NumGoroutine()
+	var wg sync.WaitGroup
+	for _, kc := range m.ListContexts() {
+		id, out := string(kc.ID), outs[kc.Name]
+		for w := range 3 {
+			wg.Go(func() {
+				rnd := mathrand.New(mathrand.NewPCG(uint64(w), uint64(kc.Name[0])))
+				for range 60 {
+					switch op := rnd.IntN(8); {
+					case op == 0:
+						_ = m.Connect(ctx, id)
+					case op == 1:
+						_ = m.Disconnect(id)
+					case op == 2:
+						_ = m.Activate(ctx, id)
+					case op == 3:
+						m.Deactivate(id)
+					case op == 4:
+						go func() { _ = linkFixture{m: m, id: id}.listPods(ctx) }()
+					case w > 0:
+					case op == 5:
+						out.Silence()
+					case op == 6:
+						out.Refuse()
+					default:
+						out.Restore()
+						out.Forget()
+					}
+					time.Sleep(time.Duration(rnd.IntN(40)) * time.Millisecond)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	for _, kc := range m.ListContexts() {
+		id := string(kc.ID)
+		outs[kc.Name].Restore()
+		testza.AssertNoError(t, m.Connect(ctx, id))
+		f := linkFixture{m: m, log: log, id: id}
+		f.await(t, StatusConnected)
+		eventually(t, "the event of the last state", func() bool { st := log.statuses(id); return st[len(st)-1] == "connected" })
+	}
+	testza.AssertNoError(t, m.DisconnectAll())
+	eventually(t, "every goroutine to end", func() bool { return runtime.NumGoroutine() <= before })
 }

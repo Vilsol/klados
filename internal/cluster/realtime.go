@@ -245,7 +245,7 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 	if err != nil {
 		return nil, source.ErrDisconnected
 	}
-	if err := conn.link.refused(); err != nil {
+	if err := conn.link.refusing(); err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
@@ -265,7 +265,7 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 			break
 		}
 	}
-	api, err := source.NewRESTAPI(conn.Config, key, kind)
+	api, err := source.NewRESTAPI(conn.markedConfig(FailFast), key, kind)
 	if err != nil {
 		return nil, err
 	}

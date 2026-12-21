@@ -55,6 +55,14 @@ func (c *ClusterService) Startup(ctx context.Context) error {
 	return nil
 }
 
+// For is the service with ctx as the context of its calls to clusters
+// (ResourceService.For). Connect and Activate use their own.
+func (c *ClusterService) For(ctx context.Context) *ClusterService {
+	bound := *c
+	bound.ctx = ctx
+	return &bound
+}
+
 func (c *ClusterService) Shutdown() error {
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/volumebrowser"
 )
@@ -56,6 +57,25 @@ func (s *VolumeBrowserService) Startup(ctx context.Context) error {
 	s.emitEvent = s.appService.Emit
 	return nil
 }
+
+// For is the service with ctx as the context of its calls to clusters
+// (ResourceService.For).
+func (s *VolumeBrowserService) For(ctx context.Context) *VolumeBrowserService {
+	c := *s
+	c.ctx = ctx
+	return &c
+}
+
+// Serve runs the start of a volume browser through cluster.Manager.Serve.
+func (s *VolumeBrowserService) Serve(ctx context.Context, contextName string, fn func(*VolumeBrowserService) (SpawnResult, error)) (SpawnResult, error) {
+	if s.readOnly(contextName) {
+		return SpawnResult{}, s.appService.readOnlyError(contextName, startingVolumeBrowser)
+	}
+	return cluster.Ask(ctx, s.appService.ClusterManager(), cluster.Request{Context: contextName, Write: startingVolumeBrowser},
+		func(ctx context.Context) (SpawnResult, error) { return fn(s.For(ctx)) })
+}
+
+const startingVolumeBrowser = "starting a volume browser"
 
 func (s *VolumeBrowserService) Shutdown() error {
 	if s.manager == nil {
@@ -171,7 +191,7 @@ func dtoToOverrides(dto *SpawnOverridesDTO) *volumebrowser.SpawnOverrides {
 
 func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 	if s.readOnly(req.ContextName) {
-		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, "starting a volume browser")
+		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, startingVolumeBrowser)
 	}
 	resolved := s.cfg.ResolveForCluster(req.ContextName)
 
@@ -219,7 +239,7 @@ func (s *VolumeBrowserService) Stop(id string) error {
 // Used when the user changes overrides for an already-attached browser pod.
 func (s *VolumeBrowserService) Replace(id string, req SpawnRequestDTO) (SpawnResult, error) {
 	if s.readOnly(req.ContextName) {
-		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, "starting a volume browser")
+		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, startingVolumeBrowser)
 	}
 	if err := s.manager.Stop(s.ctx, id); err != nil {
 		return SpawnResult{}, fmt.Errorf("stopping existing pod: %w", err)

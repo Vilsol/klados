@@ -1,0 +1,230 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
+)
+
+// heldAPI answers /version and holds every other request until release.
+func heldAPI() (h *countingAPI, arrived chan struct{}, release chan struct{}) {
+	arrived, release = make(chan struct{}, 16), make(chan struct{})
+	return &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		arrived <- struct{}{}
+		<-release
+	}}, arrived, release
+}
+
+// The cluster goes silent under a read: the caller is told at once, and the
+// read is cancelled.
+func TestServe_ReadIsAnsweredEarlyAndCancelled(t *testing.T) {
+	api, arrived, release := heldAPI()
+	f := connectThrough(t, api, "{}", nil)
+	defer close(release)
+	ended := make(chan error, 1)
+	type result struct {
+		n   int
+		err error
+	}
+	answered := make(chan result, 1)
+	go func() {
+		n, err := Ask(context.Background(), f.m, Request{Context: f.id}, func(ctx context.Context) (int, error) {
+			err := f.listPodsAs(ctx)
+			ended <- ctx.Err()
+			return 7, err
+		})
+		answered <- result{n, err}
+	}()
+	<-arrived
+	f.outage.Silence()
+	r := <-answered
+	assertRefused(t, r.err, ProblemUnreachable)
+	testza.AssertErrorIs(t, <-ended, context.Canceled)
+
+	// While the cluster is down a request does not even start.
+	_, err := Ask(context.Background(), f.m, Request{Context: f.id, Write: "deleting a resource"}, func(context.Context) (int, error) {
+		t.Error("the request started")
+		return 0, nil
+	})
+	assertRefused(t, err, ProblemUnreachable)
+	local, err := Ask(context.Background(), f.m, Request{Context: f.id, Local: true}, func(context.Context) (int, error) { return 3, nil })
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 3, local)
+}
+
+// A write of two calls: the first was sent when the cluster went silent. The
+// caller is told that it may take effect; the write goes on to its end, its
+// second call waiting for the cluster, and each is sent once. The second
+// call is a library's that brings no context.
+func TestServe_WriteUnderWayGoesOn(t *testing.T) {
+	api, arrived, release := heldAPI()
+	f := connectThrough(t, api, "{}", nil)
+	ctx, leave := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	answered := make(chan error, 1)
+	go func() {
+		answered <- f.m.Serve(ctx, Request{Context: f.id, Write: "deleting a resource"}, func(ctx context.Context) error {
+			cfg, _, err := f.m.ResolvedClient(ctx, f.id, "")
+			if err != nil {
+				return err
+			}
+			library, err := kubernetes.NewForConfig(cfg)
+			if err != nil {
+				return err
+			}
+			for range 2 {
+				_ = library.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+			}
+			done <- ctx.Err()
+			return nil
+		})
+	}()
+	<-arrived
+	f.outage.Silence()
+	err := <-answered
+	leave()
+	assertRefused(t, err, ProblemUnreachable)
+	uncertain, ok := errors.AsType[*UncertainWriteError](err)
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, "deleting a resource was already sent and may still take effect", uncertain.Note())
+	close(release)
+	f.outage.Restore()
+	testza.AssertNoError(t, <-done)
+	testza.AssertEqual(t, 2, api.count(http.MethodDelete))
+}
+
+// A write whose cluster goes down before it sent anything is over: the
+// refusal says nothing of effects, and it is not sent when the cluster is
+// back.
+func TestServe_WriteThatSentNothingNeverWill(t *testing.T) {
+	api, arrived, release := heldAPI()
+	f := connectThrough(t, api, "{}", nil)
+	started, goOn := make(chan struct{}), make(chan struct{})
+	late := make(chan error, 1)
+	answered := make(chan error, 1)
+	go func() {
+		answered <- f.m.Serve(context.Background(), Request{Context: f.id, Write: "deleting a resource"}, func(ctx context.Context) error {
+			_ = f.listPodsAs(ctx)
+			close(started)
+			<-goOn
+			conn, err := f.m.GetConnection(f.id)
+			if err == nil {
+				err = conn.Clientset.CoreV1().Pods("ns").Delete(ctx, "x", metav1.DeleteOptions{})
+			}
+			late <- err
+			return err
+		})
+	}()
+	<-arrived
+	close(release)
+	<-started
+	f.outage.Refuse()
+	err := <-answered
+	assertRefused(t, err, ProblemUnreachable)
+	_, uncertain := errors.AsType[*UncertainWriteError](err)
+	testza.AssertFalse(t, uncertain, "%v", err)
+	f.outage.Restore()
+	f.await(t, StatusConnected)
+	close(goOn)
+	testza.AssertNotNil(t, <-late)
+	testza.AssertEqual(t, 0, api.count(http.MethodDelete))
+}
+
+// Its connection breaks under a write: the error says that it may have taken
+// effect. A write that never got a connection does not say so.
+func TestServe_LostAnswerOfAWrite(t *testing.T) {
+	api, arrived, release := heldAPI()
+	f := connectThrough(t, api, "{}", nil)
+	del := func() error {
+		return f.m.Serve(context.Background(), Request{Context: f.id, Write: "deleting a resource"}, func(ctx context.Context) error {
+			conn, err := f.m.GetConnection(f.id)
+			if err != nil {
+				return err
+			}
+			return conn.Clientset.CoreV1().Pods("ns").Delete(ctx, "x", metav1.DeleteOptions{})
+		})
+	}
+	answered := make(chan error, 1)
+	go func() { answered <- del() }()
+	<-arrived
+	f.outage.Refuse()
+	testza.AssertContains(t, (<-answered).Error(), "deleting a resource was already sent and may still take effect")
+	close(release)
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+
+	f.await(t, StatusError)
+	testza.AssertNotContains(t, del().Error(), "may still take effect")
+}
+
+type firstConn struct{}
+
+// firstConnContext marks the requests of the first connection.
+func firstConnContext() func(context.Context, net.Conn) context.Context {
+	var n atomic.Int32
+	return func(ctx context.Context, _ net.Conn) context.Context {
+		if n.Add(1) == 1 {
+			ctx = context.WithValue(ctx, firstConn{}, true)
+		}
+		return ctx
+	}
+}
+
+// A call that takes long on a healthy connection is not taken for one on a
+// dead connection because the API server is slow to answer the monitor too.
+func TestLink_SlowServerLosesNoConnection(t *testing.T) {
+	api, arrived, release := heldAPI()
+	slow := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-slow:
+			// Only a request on a connection of its own is answered.
+			if r.URL.Path == "/version" && r.Context().Value(firstConn{}) != nil {
+				<-r.Context().Done()
+				return
+			}
+		default:
+		}
+		api.ServeHTTP(w, r)
+	})
+	outage := clustertest.ServeConns(t, h, firstConnContext())
+	log := &eventLog{}
+	m := NewManager(log.emit, nil, noopLogger())
+	m.QuickMonitorForTest()
+	m.timing.silence, m.timing.attempt, m.timing.patient = 4*time.Second, 6*time.Second, 6*time.Second
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	defer func() { _ = m.DisconnectAll() }()
+	f := linkFixture{m: m, log: log, outage: outage, id: id}
+	f.await(t, StatusConnected)
+	conn, _ := m.GetConnection(id)
+	first := conn.link.currentPool()
+	write := make(chan error, 1)
+	go func() {
+		write <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+	}()
+	<-arrived
+	close(slow)
+	eventually(t, "calls to move to another connection", func() bool { return conn.link.currentPool() != first })
+	select {
+	case err := <-write:
+		t.Fatalf("the write was cut: %v", err)
+	case <-time.After(5 * time.Second):
+	}
+	close(release)
+	err := <-write
+	testza.AssertContains(t, err.Error(), "not found")
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+	testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
+}
