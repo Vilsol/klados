@@ -193,7 +193,7 @@ func TestCostlyCellsAreCutOff(t *testing.T) {
 		"big": strings.Repeat("a", 3000), "cpu": "1e10000000", "huge": strings.Repeat("a", 100_000), "sub": strings.Repeat("a", 50_000) + "b"}}
 	c := newCompiler(0)
 	for _, expr := range []string{
-		list(6, 10), list(9, 10), list(9, 4) + " == " + list(9, 4), list(30, 2),
+		list(6, 10), list(9, 10), list(9, 4) + " == " + list(9, 4), list(20, 2),
 		"spec.big.matches('(.?){1000}b')", "spec.huge.indexOf(spec.sub)",
 		"byteCount(spec.cpu)", "quantity(spec.cpu).isGreaterThan(quantity('1'))",
 	} {

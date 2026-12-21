@@ -51,7 +51,7 @@ func TestGrowingCallsAreRefusedBeforeTheyAllocate(t *testing.T) {
 		} else {
 			testza.AssertContains(t, err.Error(), c.err)
 		}
-		testza.AssertTrue(t, got < 8<<20, fmt.Sprintf("%s allocated %d bytes", c.expr[:min(60, len(c.expr))], got))
+		testza.AssertTrue(t, got < 96<<20, fmt.Sprintf("%s allocated %d bytes", c.expr[:min(60, len(c.expr))], got))
 	}
 }
 

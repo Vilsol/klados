@@ -374,6 +374,39 @@ func addLists(m *meter, c call, _ *regexCache) ref.Val {
 	return types.NewRefValList(types.DefaultTypeAdapter, out)
 }
 
+// joinsStrings and unwrapsOptionals refuse an item that does not belong in
+// the list by its type; cel-go writes the item into the message (see
+// optionalFn). A scalar is left to cel-go's own message.
+func joinsStrings(_ *meter, c call, _ *regexCache) ref.Val {
+	return everyItem(c.a, func(v ref.Val) ref.Val {
+		if isScalar(v) {
+			return nil
+		}
+		return errorf("join: invalid input: a %s", v.Type().TypeName())
+	})
+}
+
+func unwrapsOptionals(_ *meter, c call, _ *regexCache) ref.Val {
+	return everyItem(c.a, func(v ref.Val) ref.Val {
+		if _, ok := v.(*types.Optional); ok || isScalar(v) {
+			return nil
+		}
+		return errorf("a %s is not optional", v.Type().TypeName())
+	})
+}
+
+// everyItem is the first error check gives for an item, up to the first
+// item cel-go would refuse.
+func everyItem(l ref.Val, check func(ref.Val) ref.Val) ref.Val {
+	list := l.(traits.Lister)
+	for i, n := types.Int(0), types.Int(sizeOfList(l)); i < n; i++ {
+		if err := check(list.Get(i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // runRange refuses a range longer than MaxRange before building it.
 func runRange(m *meter, c call, _ *regexCache) ref.Val {
 	n := int64(c.a.(types.Int))
@@ -462,6 +495,8 @@ var works = map[string]work{
 	"_in_": {of: inWork}, "@in": {of: inWork}, "in": {of: inWork},
 	// @ordered is planned as orderedEval, which charges the sort.
 	orderedFn: free,
+	// @optional and @key are planned as checkedEval.
+	optionalFn: free, keyFn: free,
 	// cel.@block is made by an optimizer that is not used.
 	"cel.@block": free,
 	"cel.@mapInsert": {small: func(c call) bool {
@@ -479,7 +514,7 @@ var works = map[string]work{
 	"bool": strs, "double": strs, "duration": strs, "dyn": free, "int": strs, "timestamp": strs, "type": free, "uint": strs,
 	"bytes": copied, "string": {of: perByte(2)}, "size": strs,
 	"hasValue": free, "optional.none": free, "optional.of": free, "optional.ofNonZeroValue": free, "or": free, "orValue": free, "value": free,
-	"optional.unwrap": {of: perItem(itemWork)}, "unwrapOpt": {of: perItem(itemWork)},
+	"optional.unwrap": {args: "l", of: perItem(itemWork), run: unwrapsOptionals}, "unwrapOpt": {args: "l", of: perItem(itemWork), run: unwrapsOptionals},
 	"getDate": accessor, "getDayOfMonth": accessor, "getDayOfWeek": accessor, "getDayOfYear": accessor, "getFullYear": accessor,
 	"getHours": accessor, "getMilliseconds": accessor, "getMinutes": accessor, "getMonth": accessor, "getSeconds": accessor,
 
@@ -490,7 +525,7 @@ var works = map[string]work{
 	"indexOf": {of: indexOfWork}, "lastIndexOf": {of: indexOfWork},
 	"split":         {args: "ss", of: splitWork},
 	"replace":       {args: "sss", grows: replaceBound},
-	"join":          {args: "l", of: perItem(itemWork), grows: joinBound},
+	"join":          {args: "l", of: perItem(itemWork), grows: joinBound, run: joinsStrings},
 	"format":        {args: "sl", of: func(c call, limit int64) int64 { return walkWork(c.b, 8, limit) }, grows: formatBound},
 	"strings.quote": {args: "s", grows: quoteBound},
 	"base64.encode": {args: "b", grows: func(c call, _ int64) int64 { return 4 * ((length(c.a) + 2) / 3) }},

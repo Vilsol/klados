@@ -127,7 +127,7 @@ func New(opts Options) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core environment: %w", err)
 	}
-	if core, err = core.Extend(orderedLib()); err != nil {
+	if core, err = core.Extend(plannedNodes()...); err != nil {
 		return nil, fmt.Errorf("core environment order: %w", err)
 	}
 	impls := implementations{}
@@ -228,7 +228,7 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	}
 	free, core := e.analyse(parsed)
 	if core {
-		orderComprehensions(parsed)
+		prepare(parsed)
 		return &Parsed{Ast: parsed, Env: e.core, Free: free, Text: text, shifts: shifts}, nil
 	}
 	parsed, iss = e.full.Parse(text)
@@ -239,7 +239,7 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 		return nil, fail(err)
 	}
 	free, _ = e.analyse(parsed)
-	orderComprehensions(parsed)
+	prepare(parsed)
 	return &Parsed{Ast: parsed, Env: e.full, Free: free, Text: text, shifts: shifts}, nil
 }
 

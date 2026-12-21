@@ -11,7 +11,10 @@ import (
 	"github.com/google/cel-go/common/types/traits"
 )
 
-var errSameKey = errors.New("two keys of a map are the same as text")
+var (
+	errSameKey = errors.New("two keys of a map are the same as text")
+	errKeyType = errors.New("a map key must be a string, a number or a bool")
+)
 
 // ToNative converts a CEL value to plain Go of JSON's shapes: nil for null
 // and an empty optional, []any, map[string]any, and for any other value what
@@ -44,6 +47,9 @@ func ToNative(v ref.Val, scalar func(ref.Val) (any, error)) (any, error) {
 				return nil, err
 			}
 			name, ok := k.(types.String)
+			if !ok && !isScalar(k) {
+				return nil, errKeyType
+			}
 			if !ok {
 				name = types.String(fmt.Sprint(k.Value()))
 			}

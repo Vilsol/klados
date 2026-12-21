@@ -239,7 +239,7 @@ func TestLayersAgree(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	deep := strings.Repeat("[", 40) + "1" + strings.Repeat("]", 40)
+	deep := strings.Repeat("(", 40) + "1" + strings.Repeat(")", 40)
 	long := "'" + strings.Repeat("x", TemplateExpressionLength) + "'"
 	tmpl, err := New(TemplateOptions)
 	testza.AssertNoError(t, err)

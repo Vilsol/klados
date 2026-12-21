@@ -240,6 +240,10 @@ func parseIssue(err error, src string) *celIssue {
 	} else if looksLikeText(src) {
 		fix = "this field takes an expression; to show text, quote it as a CEL string: \"'" + strings.ReplaceAll(src, LetVariable, nLet) + "'\""
 	}
+	if strings.HasPrefix(msg, "the expression ") && offset < 0 {
+		// celenv's own limits.
+		return &celIssue{msg: msg, fix: "split it with let or a helper", offset: -1}
+	}
 	return &celIssue{msg: "syntax error: " + msg, fix: fix, offset: offset}
 }
 

@@ -101,8 +101,13 @@ func meterCalls(impls implementations) interpreter.InterpretableDecorator {
 			return i, nil
 		}
 		fn := c.Function()
-		if fn == orderedFn {
+		switch fn {
+		case orderedFn:
 			return orderedEval{id: c.ID(), arg: c.Args()[0]}, nil
+		case optionalFn:
+			return checkedEval{id: c.ID(), arg: c.Args()[0], check: optionalItem}, nil
+		case keyFn:
+			return checkedEval{id: c.ID(), arg: c.Args()[0], check: mapKey}, nil
 		}
 		w, ok := works[fn]
 		if !ok {
@@ -383,8 +388,16 @@ func (k *meteredKey) QualifyIfPresent(vars interpreter.Activation, obj any, pres
 	return q.QualifyIfPresent(vars, obj, presenceOnly)
 }
 
-// MaxNodes bounds the size of an expression after its macros are expanded.
-const MaxNodes = 10_000
+const (
+	// MaxNodes bounds the size of an expression after its macros are
+	// expanded.
+	MaxNodes = 10_000
+	// MaxTypeDepth bounds how deep the lists, maps and optionals an
+	// expression builds nest, variables included. The type checker compares
+	// such types over and over: it took minutes for sixty lists each made of
+	// the one before, bound with cel.bind.
+	MaxTypeDepth = 24
+)
 
 func nodes(a *cel.Ast) int {
 	n := 0
@@ -396,7 +409,66 @@ func checkSize(a *cel.Ast) error {
 	if n := nodes(a); n > MaxNodes {
 		return fmt.Errorf("the expression has %d parts, more than %d", n, MaxNodes)
 	}
+	if d := (typeDepth{}).of(a.NativeRep().Expr()); d > MaxTypeDepth {
+		return fmt.Errorf("the expression builds values that nest %d deep, more than %d", d, MaxTypeDepth)
+	}
 	return nil
+}
+
+// typeDepth works out how deep the type of an expression nests, at most;
+// it holds the depths of the bound variables.
+type typeDepth map[string]int
+
+func (v typeDepth) of(e ast.Expr) int {
+	d := 0
+	switch e.Kind() {
+	case ast.IdentKind:
+		return v[e.AsIdent()]
+	case ast.SelectKind:
+		return v.of(e.AsSelect().Operand())
+	case ast.ListKind:
+		for _, x := range e.AsList().Elements() {
+			d = max(d, v.of(x))
+		}
+		return d + 1
+	case ast.MapKind:
+		for _, x := range e.AsMap().Entries() {
+			d = max(d, v.of(x.AsMapEntry().Key()), v.of(x.AsMapEntry().Value()))
+		}
+		return d + 1
+	case ast.CallKind:
+		c := e.AsCall()
+		if c.IsMemberFunction() {
+			d = v.of(c.Target())
+		}
+		for _, x := range c.Args() {
+			d = max(d, v.of(x))
+		}
+		switch c.FunctionName() {
+		case "of", "optional.of", "ofNonZeroValue", "optional.ofNonZeroValue", "cel.@mapInsert", operators.OptSelect, operators.OptIndex:
+			d++
+		case "value":
+			d = max(d-1, 0)
+		}
+		return d
+	case ast.ComprehensionKind:
+		c := e.AsComprehension()
+		vars := []string{c.IterVar(), c.IterVar2(), c.AccuVar()}
+		before := make([]int, len(vars))
+		for i, name := range vars {
+			before[i] = v[name]
+		}
+		items := max(v.of(c.IterRange())-1, 0)
+		start := v.of(c.AccuInit())
+		v[c.IterVar()], v[c.IterVar2()], v[c.AccuVar()] = items, items, start
+		// The accumulator is as deep as the step makes it.
+		v[c.AccuVar()] = max(start, v.of(c.LoopCondition()), v.of(c.LoopStep()))
+		d = v.of(c.Result())
+		for i, name := range vars {
+			v[name] = before[i]
+		}
+	}
+	return d
 }
 
 // Functions lists the functions of the environment, sorted.

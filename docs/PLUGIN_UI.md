@@ -2345,6 +2345,7 @@ roughly in proportion is [inferred].
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
 | Parts of an expression, macros expanded | 10,000 (every expression, the Projector's too) | Load error |
+| Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
 | Elements of a template, fragments expanded | 50,000 | Load error |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
@@ -2484,6 +2485,13 @@ Decisions T3 and T4 took where 5.2 and 5.3 were open, ambiguous or wrong
   hostnames, counts against the 1,048,576 of a cell.
 - **`optMap` and `optFlatMap`** bind what they are called on once. cel-go's
   copy it, so a chain doubled at every link.
+- **Compile time.** The type checker compares the types an expression builds
+  over and over, so those are kept small: a literal's computed key is of
+  unknown type (`{x: x}` had a type twice as large as `x`'s, and a chain of
+  sixteen took seconds), and the depth is limited (5.6).
+- **Errors do not write out values.** A list or map where a string, a key or
+  an optional belongs is named by its type; cel-go wrote it whole, in Go's
+  map order, into the message.
 - **Keys.** A map with two keys that are the same as text (`{1: a, '1': b}`)
   is an error wherever it is written as JSON or YAML.
 - **`controllerRef` and `health`** now also accept map literals.

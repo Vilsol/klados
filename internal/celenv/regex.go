@@ -27,10 +27,11 @@ const (
 	MaxRegexLength = 4_096
 	// regexCompileWork is the work of compiling one instruction;
 	// regexStepWork that of trying one on one character, and regexCharWork
-	// that of a character itself.
+	// that of a character itself; regexFindWork that of setting up a search.
 	regexCompileWork = 200
 	regexStepWork    = 5
 	regexCharWork    = 40
+	regexFindWork    = 400
 )
 
 // regex is a compiled pattern. next finds a match that starts after the
@@ -287,6 +288,7 @@ func (r *regex) each(m *meter, fn, text string, f func(match []int) error) error
 // start, the character before pos is given to the expression too, so that
 // \b, ^ and (?m)^ see it, and next skips it.
 func (r *regex) find(m *meter, fn, text string, pos int) ([]int, error) {
+	m.charge(regexFindWork, fn)
 	in := &meteredText{m: m, fn: fn, step: r.size*regexStepWork + regexCharWork}
 	if pos == 0 {
 		in.text = text

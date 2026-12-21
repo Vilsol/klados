@@ -217,8 +217,8 @@ func evaluate(t *testing.T, expr string, lim Limits, vars map[string]any) (ref.V
 func TestCallsAreRefusedBeforeTheyRun(t *testing.T) {
 	big := strings.Repeat("a", 200_000)
 	doubled := "[1, 1]"
-	for i := range 40 {
-		doubled = fmt.Sprintf("cel.bind(x%d, %s, [x%d, x%d])", i, doubled, i, i)
+	for i := range 20 {
+		doubled = fmt.Sprintf("cel.bind(x%d, %s, [x%d, x%d, x%d])", i, doubled, i, i, i)
 	}
 	vars := map[string]any{"big": big, "needle": strings.Repeat("a", 100_000) + "b", "list": make([]any, 5_000), "m": map[string]any{"a": big}}
 	for _, expr := range []string{
@@ -234,11 +234,11 @@ func TestCallsAreRefusedBeforeTheyRun(t *testing.T) {
 		doubled, "toJson(" + doubled + ")", "'%s'.format([" + doubled + "])", "[" + doubled + "].flatten().flatten().size() + size(toYaml(" + doubled + "))",
 		doubled + " == " + doubled, doubled + " in [" + doubled + "]", "sets.contains([" + doubled + "], [" + doubled + "])",
 	} {
-		expr := expr
-		var err error
-		var used Usage
-		got := allocated(func() { _, used, err = evaluate(t, expr, CellLimits(CellCostLimit), vars) })
 		name := expr[max(0, len(expr)-80):]
+		prg, err := program(Default(), expr, CellLimits(CellCostLimit))
+		testza.AssertNoError(t, err, name)
+		var used Usage
+		got := allocated(func() { _, used, err = run(prg, vars) })
 		if err == nil {
 			t.Errorf("%s: no error (%+v)", name, used)
 			continue
@@ -430,4 +430,74 @@ func TestKeysThatCollideAreAnError(t *testing.T) {
 			testza.AssertContains(t, err.Error(), "two keys of a map are the same as text")
 		}
 	}
+}
+
+// The type of a value an expression builds grows with the expression, not
+// with a power of it: {x: x} had x's type twice, and a chain of 16 took the
+// type checker seconds.
+func TestTypesStaySmall(t *testing.T) {
+	for _, link := range []string{"{x%d: x%[2]d}", "{'a': x%d, 'b': x%[2]d}", "[x%d, x%[2]d]", "{x%d: x%[2]d}.transformMap(k, v, {k: v})", "[1].transformMapEntry(i, v, {x%d: x%[2]d})", "optional.of({x%d: x%[2]d})", "[x%d].map(y, {y: y})"} {
+		expr, end := "cel.bind(x0, [1], ", ")"
+		links := 10
+		for i := range links {
+			expr += fmt.Sprintf("cel.bind(x%d, "+link+", ", i+1, i)
+			end += ")"
+		}
+		p, err := Default().Parse(expr + fmt.Sprintf("x%d", links) + end)
+		testza.AssertNoError(t, err, link)
+		checked, iss := p.Env.Check(p.Ast)
+		testza.AssertNoError(t, iss.Err(), link)
+		testza.AssertTrue(t, len(checked.OutputType().String()) < 1_000, link)
+	}
+	// A longer chain is refused before the type checker sees it: its work
+	// grows with the cube of the depth.
+	for _, link := range []string{"[x%d]", "{'a': x%d}", "[x%d].map(y, [y])", "[x%d].transformMap(k, v, v)", "optional.of(x%d)"} {
+		expr := "x"
+		for i := range 60 {
+			expr = fmt.Sprintf("cel.bind(x%d, %s, "+link+")", i, expr, i)
+		}
+		_, err := Default().Parse(expr)
+		testza.AssertNotNil(t, err, link)
+		testza.AssertContains(t, err.Error(), "deep, more than 24")
+	}
+	deployment := "{'apiVersion': 'apps/v1', 'spec': {'template': {'spec': {'containers': [{'env': [{'name': 'a', 'valueFrom': {'secretKeyRef': {'name': [[[spec.x]]]}}}]}]}}}}"
+	_, err := program(Default(), deployment, CellLimits(CellCostLimit))
+	testza.AssertNoError(t, err)
+}
+
+// An error message does not write out a list or map: it would be in Go's map
+// order, and as large as the value is when it is expanded.
+func TestErrorsDoNotWriteOutValues(t *testing.T) {
+	doubled := "dyn([1, 1])"
+	for i := range 20 {
+		doubled = fmt.Sprintf("cel.bind(x%d, %s, dyn([x%d, x%d, x%d]))", i, doubled, i, i, i)
+	}
+	vars := map[string]any{"m": map[string]any{"a": int64(1), "b": int64(2), "c": int64(3)}}
+	for _, v := range []string{"m", doubled} {
+		for _, expr := range []string{"[%s].join()", "['a', %s].join(',')", "[?%s]", "{?'a': %s}", "{%s: 1}", "{?%s: optional.of(1)}", "optional.unwrap([%s])", "[%s].unwrapOpt()", "m[%s]", "[1][%s]", "{'a': 1}[?%s]"} {
+			expr = fmt.Sprintf(expr, v)
+			name := expr[:min(len(expr), 40)]
+			first := ""
+			for range 20 {
+				_, _, err := evaluate(t, expr, CellLimits(CellCostLimit), vars)
+				if err == nil {
+					t.Errorf("%s: no error", name)
+					break
+				}
+				if first == "" {
+					first = err.Error()
+				}
+				testza.AssertEqual(t, first, err.Error(), name)
+				testza.AssertTrue(t, len(first) < 200, name+": "+first[:min(len(first), 300)])
+			}
+		}
+	}
+	// Scalars are named as before.
+	runCases(t, nil, []helperCase{
+		{"['a', 1].join()", nil, "join: invalid input: 1"},
+		{"[?dyn(1)]", nil, "cannot initialize optional list element from non-optional value 1"},
+		{"{?'a': dyn(1)}", nil, "cannot initialize optional entry 'a' from non-optional value 1"},
+		{"{?'a': optional.of(1), ?'b': optional.none(), 'c' + 'd': 2}", map[string]any{"a": int64(1), "cd": int64(2)}, ""},
+		{"[1, ?optional.of(2), ?optional.none()]", []any{int64(1), int64(2)}, ""},
+	})
 }
