@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -52,31 +53,33 @@ func load(f *realtimetest.StoresFixture, key realtime.SourceKey, n int, payload 
 }
 
 func TestReferencesAndGraceUseTimerIdentity(t *testing.T) {
-	f, _ := fixture(t, store.Config{Grace: 500 * time.Millisecond})
-	key := realtimetest.Key("a")
-	_, r1, err := f.Stores.Acquire(context.Background(), key)
-	testza.AssertNoError(t, err)
-	_, r2, err := f.Stores.Acquire(context.Background(), key)
-	testza.AssertNoError(t, err)
-	load(f, key, 1, 0)
-	src, err := f.Sources.Latest(key)
-	testza.AssertNoError(t, err)
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := fixture(t, store.Config{Grace: 500 * time.Millisecond})
+		key := realtimetest.Key("a")
+		_, r1, err := f.Stores.Acquire(context.Background(), key)
+		testza.AssertNoError(t, err)
+		_, r2, err := f.Stores.Acquire(context.Background(), key)
+		testza.AssertNoError(t, err)
+		load(f, key, 1, 0)
+		src, err := f.Sources.Latest(key)
+		testza.AssertNoError(t, err)
 
-	r1()
-	realtimetest.Never(t, "stopped while referenced", 600*time.Millisecond, src.Stopped)
+		r1()
+		realtimetest.Never(t, "stopped while referenced", 600*time.Millisecond, src.Stopped)
 
-	r2()
-	time.Sleep(250 * time.Millisecond)
-	_, r3, err := f.Stores.Acquire(context.Background(), key)
-	testza.AssertNoError(t, err)
-	r3()
-	// The first release's timer would fire at 500 ms; only the second one,
-	// at 750 ms, may stop the Store.
-	time.Sleep(350 * time.Millisecond)
-	testza.AssertFalse(t, src.Stopped(), "an outdated grace timer stopped the Store")
-	testza.AssertNotNil(t, f.Stores.Lookup(key))
-	realtimetest.Eventually(t, "stopped after the second grace", src.Stopped)
-	testza.AssertEqual(t, 1, f.Sources.Started(key))
+		r2()
+		time.Sleep(250 * time.Millisecond)
+		_, r3, err := f.Stores.Acquire(context.Background(), key)
+		testza.AssertNoError(t, err)
+		r3()
+		// The first release's timer would fire at 500 ms; only the second one,
+		// at 750 ms, may stop the Store.
+		time.Sleep(350 * time.Millisecond)
+		testza.AssertFalse(t, src.Stopped(), "an outdated grace timer stopped the Store")
+		testza.AssertNotNil(t, f.Stores.Lookup(key))
+		realtimetest.Eventually(t, "stopped after the second grace", src.Stopped)
+		testza.AssertEqual(t, 1, f.Sources.Started(key))
+	})
 }
 
 func TestBudgetEvictsIdleStoresFirst(t *testing.T) {

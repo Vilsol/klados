@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -508,54 +509,58 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 	})
 
 	t.Run("plan: a tombstone no step contradicts expires after RetireTimeout", func(t *testing.T) {
-		// The Helm step stays quiet (its watermark at 5), so watermarks never
-		// pass the non-Helm step's delete at 10; only the timeout ends it.
-		setup := func(t *testing.T) (*StoresFixture, realtime.Store) {
-			f, st := fixture(t, secrets)
-			f.Snapshot(key, HelmRef, "5")
-			f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
-			Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
-			f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
-			Eventually(t, "deleted", gone(st, "u"))
-			return f, st
-		}
-		lagging := func(f *StoresFixture) {
-			f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
-		}
-		f, st := setup(t)
-		lagging(f)
-		f.Fence(st, key, HelmRef)
-		if st.Get("u") != nil {
-			t.Fatal("an older state of a deleted object resurfaced within RetireTimeout")
-		}
-		g, gst := setup(t)
-		time.Sleep(planRetireTimeout + 500*time.Millisecond)
-		lagging(g)
-		Eventually(t, "the tombstone expired: a later state of the UID is shown", func() bool { return gst.Get("u") != nil })
+		synctest.Test(t, func(t *testing.T) {
+			// The Helm step stays quiet (its watermark at 5), so watermarks never
+			// pass the non-Helm step's delete at 10; only the timeout ends it.
+			setup := func(t *testing.T) (*StoresFixture, realtime.Store) {
+				f, st := fixture(t, secrets)
+				f.Snapshot(key, HelmRef, "5")
+				f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
+				Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
+				f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
+				Eventually(t, "deleted", gone(st, "u"))
+				return f, st
+			}
+			lagging := func(f *StoresFixture) {
+				f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
+			}
+			f, st := setup(t)
+			lagging(f)
+			f.Fence(st, key, HelmRef)
+			if st.Get("u") != nil {
+				t.Fatal("an older state of a deleted object resurfaced within RetireTimeout")
+			}
+			g, gst := setup(t)
+			time.Sleep(planRetireTimeout + 500*time.Millisecond)
+			lagging(g)
+			Eventually(t, "the tombstone expired: a later state of the UID is shown", func() bool { return gst.Get("u") != nil })
+		})
 	})
 
 	t.Run("plan: a tombstone outlives RetireTimeout while a step below it still lists", func(t *testing.T) {
-		// The full step's list (a snapshot at 10) runs longer than
-		// RetireTimeout; x is deleted at 20 meanwhile, and the list then
-		// reaches x as it was at 5.
-		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
-		f.Snapshot(key, FirstStep, "10", MetaObj("x", "ns", "x", "5"), MetaObj("y", "ns", "y", "6"))
-		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
-		f.PushStep(key, FullStep, func(s realtime.Sink) {
-			s.BeginReplace()
-			s.Upsert(Obj("y", "ns", "y", "6", 1))
+		synctest.Test(t, func(t *testing.T) {
+			// The full step's list (a snapshot at 10) runs longer than
+			// RetireTimeout; x is deleted at 20 meanwhile, and the list then
+			// reaches x as it was at 5.
+			f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+			f.Snapshot(key, FirstStep, "10", MetaObj("x", "ns", "x", "5"), MetaObj("y", "ns", "y", "6"))
+			Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+			f.PushStep(key, FullStep, func(s realtime.Sink) {
+				s.BeginReplace()
+				s.Upsert(Obj("y", "ns", "y", "6", 1))
+			})
+			f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("x", "20") })
+			Eventually(t, "x deleted", gone(st, "x"))
+			time.Sleep(planRetireTimeout + 500*time.Millisecond)
+			rec := NewRecorder(t)
+			_, cancel := st.Subscribe(rec)
+			defer cancel()
+			f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "5", 1)) })
+			f.Fence(st, key, FullStep)
+			if st.Get("x") != nil || everShown(rec, "x") {
+				t.Fatal("a deleted object came back from a list that ran longer than RetireTimeout")
+			}
 		})
-		f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("x", "20") })
-		Eventually(t, "x deleted", gone(st, "x"))
-		time.Sleep(planRetireTimeout + 500*time.Millisecond)
-		rec := NewRecorder(t)
-		_, cancel := st.Subscribe(rec)
-		defer cancel()
-		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "5", 1)) })
-		f.Fence(st, key, FullStep)
-		if st.Get("x") != nil || everShown(rec, "x") {
-			t.Fatal("a deleted object came back from a list that ran longer than RetireTimeout")
-		}
 	})
 
 	t.Run("plan: the first sweep's later states of a UID a step shows are dropped", func(t *testing.T) {
@@ -587,23 +592,25 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 	})
 
 	t.Run("plan: an expired tombstone a list held goes when that list ends", func(t *testing.T) {
-		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
-		f.Snapshot(key, FirstStep, "10", MetaObj("x", "ns", "x", "5"), MetaObj("y", "ns", "y", "6"))
-		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
-		f.PushStep(key, FullStep, func(s realtime.Sink) {
-			s.BeginReplace()
-			s.Upsert(Obj("y", "ns", "y", "6", 1))
+		synctest.Test(t, func(t *testing.T) {
+			f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+			f.Snapshot(key, FirstStep, "10", MetaObj("x", "ns", "x", "5"), MetaObj("y", "ns", "y", "6"))
+			Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+			f.PushStep(key, FullStep, func(s realtime.Sink) {
+				s.BeginReplace()
+				s.Upsert(Obj("y", "ns", "y", "6", 1))
+			})
+			f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("x", "20") })
+			Eventually(t, "x deleted", gone(st, "x"))
+			time.Sleep(planRetireTimeout + 500*time.Millisecond)
+			// The list ends without moving the step's watermark; nothing else
+			// happens to x until a later state of it.
+			f.PushStep(key, FullStep, func(s realtime.Sink) {
+				s.EndReplace("6")
+				s.Upsert(Obj("x", "ns", "x", "5", 1))
+			})
+			Eventually(t, "the tombstone went with the list's end", func() bool { return st.Get("x") != nil })
 		})
-		f.PushStep(key, FirstStep, func(s realtime.Sink) { s.Delete("x", "20") })
-		Eventually(t, "x deleted", gone(st, "x"))
-		time.Sleep(planRetireTimeout + 500*time.Millisecond)
-		// The list ends without moving the step's watermark; nothing else
-		// happens to x until a later state of it.
-		f.PushStep(key, FullStep, func(s realtime.Sink) {
-			s.EndReplace("6")
-			s.Upsert(Obj("x", "ns", "x", "5", 1))
-		})
-		Eventually(t, "the tombstone went with the list's end", func() bool { return st.Get("x") != nil })
 	})
 
 	t.Run("plan: a hidden step entry leaves the first sweep's newer one shown", func(t *testing.T) {
@@ -631,21 +638,23 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 	})
 
 	t.Run("plan: a list that failed holds no tombstone", func(t *testing.T) {
-		// The Helm step's list fails before it ends (a timeout, a 403) and
-		// keeps failing; the tombstone of the non-Helm step's delete still
-		// expires: a retry lists again from after the delete.
-		f, st := fixture(t, secrets)
-		f.PushStep(key, HelmRef, func(s realtime.Sink) {
-			s.BeginReplace()
-			s.SetStatus(realtime.Status{State: realtime.StateError, Message: "list timed out"})
+		synctest.Test(t, func(t *testing.T) {
+			// The Helm step's list fails before it ends (a timeout, a 403) and
+			// keeps failing; the tombstone of the non-Helm step's delete still
+			// expires: a retry lists again from after the delete.
+			f, st := fixture(t, secrets)
+			f.PushStep(key, HelmRef, func(s realtime.Sink) {
+				s.BeginReplace()
+				s.SetStatus(realtime.Status{State: realtime.StateError, Message: "list timed out"})
+			})
+			f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
+			Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
+			f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
+			Eventually(t, "deleted", gone(st, "u"))
+			time.Sleep(planRetireTimeout + 500*time.Millisecond)
+			f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
+			Eventually(t, "the tombstone expired although the step's list never ended", func() bool { return st.Get("u") != nil })
 		})
-		f.Snapshot(key, NonHelmRef, "5", full("u", "web", "6", 1))
-		Eventually(t, "loaded", func() bool { return st.Get("u") != nil })
-		f.PushStep(key, NonHelmRef, func(s realtime.Sink) { s.Delete("u", "10") })
-		Eventually(t, "deleted", gone(st, "u"))
-		time.Sleep(planRetireTimeout + 500*time.Millisecond)
-		f.PushStep(key, HelmRef, func(s realtime.Sink) { s.Upsert(helm("u", "web", "8")) })
-		Eventually(t, "the tombstone expired although the step's list never ended", func() bool { return st.Get("u") != nil })
 	})
 
 	t.Run("plan: with one step a delete hides nothing (as before plans)", func(t *testing.T) {
@@ -712,83 +721,85 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 	})
 
 	t.Run("plan: the full steps start once the first sweep is done; then it retires", func(t *testing.T) {
-		f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
-		first, err := f.Sources.LatestStep(key, FirstStep)
-		must(t, err)
-		if f.Sources.StartedStep(key, FullStep) != 0 {
-			t.Fatal("the full step started with the first sweep")
-		}
-		f.PushStep(key, FirstStep, func(s realtime.Sink) {
-			s.BeginReplace()
-			s.Upsert(MetaObj("a", "ns", "a", "5"))
-			s.Upsert(MetaObj("b", "ns", "b", "6"))
-			s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: 4})
-		})
-		Eventually(t, "first sweep progress", func() bool {
-			s := st.Status()
-			return s.Loaded == 2 && s.Expected == 4 && s.State == realtime.StateSyncing
-		})
-		Never(t, "full step before the first sweep is done", 30*time.Millisecond, func() bool { return f.Sources.StartedStep(key, FullStep) > 0 })
-		f.PushStep(key, FirstStep, func(s realtime.Sink) {
-			s.Upsert(MetaObj("c", "ns", "c", "7"))
-			s.EndReplace("10")
-			s.SetStatus(realtime.Status{State: realtime.StateLive})
-			// Created after the first list.
-			s.Upsert(MetaObj("d", "ns", "d", "12"))
-			s.Upsert(MetaObj("e", "ns", "e", "13"))
-			s.Upsert(MetaObj("h", "ns", "h", "15"))
-			s.Upsert(MetaObj("g", "ns", "g", "17"))
-		})
-		Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
-		Eventually(t, "LIVE with every row pending", func() bool {
-			s := st.Status()
-			return s.State == realtime.StateLive && s.Details == realtime.Details{Pending: 7}
-		})
-		rec := NewRecorder(t)
-		_, cancel := st.Subscribe(rec)
-		defer cancel()
-		// The full step lists at 11: a and c (b was deleted before it, and the
-		// first sweep's watch has not said so); d and e came later.
-		f.Snapshot(key, FullStep, "11", Obj("a", "ns", "a", "5", 1), Obj("c", "ns", "c", "7", 3))
-		Eventually(t, "retired", func() bool { return st.Status().Details == (realtime.Details{}) })
-		// Checked at once: RetireTimeout runs from here.
-		for u, rv := range map[string]string{"d": "12", "e": "13", "h": "15", "g": "17"} {
-			if !shows(st, u, realtime.FidelityMetadata, rv)() {
-				t.Fatalf("%s, newer than the step's list, did not survive retirement", u)
+		synctest.Test(t, func(t *testing.T) {
+			f, st := fixture(t, MetadataFirstPlan(realtime.FullSweepAlways))
+			first, err := f.Sources.LatestStep(key, FirstStep)
+			must(t, err)
+			if f.Sources.StartedStep(key, FullStep) != 0 {
+				t.Fatal("the full step started with the first sweep")
 			}
-		}
-		if st.Get("b") != nil {
-			t.Fatal("an entry not newer than the step's list survived retirement")
-		}
-		Eventually(t, "first sweep stopped", first.Stopped)
-		// d: delivered by the step.
-		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("d", "ns", "d", "12", 4)) })
-		Eventually(t, "d delivered", shows(st, "d", realtime.FidelityFull, "12"))
-		// e: the step's watch passes 13 without it, so it was deleted.
-		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "13", 5)) })
-		Eventually(t, "e dropped once the watch passed it", gone(st, "e"))
-		// h: a delete in the step's watch passes 15 too; well before
-		// RetireTimeout, which would drop it anyway.
-		f.PushStep(key, FullStep, func(s realtime.Sink) { s.Delete("x", "16") })
-		for start := time.Now(); st.Get("h") != nil; time.Sleep(time.Millisecond) {
-			if time.Since(start) > planRetireTimeout/4 {
-				t.Fatal("h not dropped once a delete in the step's watch passed it")
+			f.PushStep(key, FirstStep, func(s realtime.Sink) {
+				s.BeginReplace()
+				s.Upsert(MetaObj("a", "ns", "a", "5"))
+				s.Upsert(MetaObj("b", "ns", "b", "6"))
+				s.SetStatus(realtime.Status{State: realtime.StateSyncing, Expected: 4})
+			})
+			Eventually(t, "first sweep progress", func() bool {
+				s := st.Status()
+				return s.Loaded == 2 && s.Expected == 4 && s.State == realtime.StateSyncing
+			})
+			Never(t, "full step before the first sweep is done", 30*time.Millisecond, func() bool { return f.Sources.StartedStep(key, FullStep) > 0 })
+			f.PushStep(key, FirstStep, func(s realtime.Sink) {
+				s.Upsert(MetaObj("c", "ns", "c", "7"))
+				s.EndReplace("10")
+				s.SetStatus(realtime.Status{State: realtime.StateLive})
+				// Created after the first list.
+				s.Upsert(MetaObj("d", "ns", "d", "12"))
+				s.Upsert(MetaObj("e", "ns", "e", "13"))
+				s.Upsert(MetaObj("h", "ns", "h", "15"))
+				s.Upsert(MetaObj("g", "ns", "g", "17"))
+			})
+			Eventually(t, "full step started", func() bool { return f.Sources.StartedStep(key, FullStep) == 1 })
+			Eventually(t, "LIVE with every row pending", func() bool {
+				s := st.Status()
+				return s.State == realtime.StateLive && s.Details == realtime.Details{Pending: 7}
+			})
+			rec := NewRecorder(t)
+			_, cancel := st.Subscribe(rec)
+			defer cancel()
+			// The full step lists at 11: a and c (b was deleted before it, and the
+			// first sweep's watch has not said so); d and e came later.
+			f.Snapshot(key, FullStep, "11", Obj("a", "ns", "a", "5", 1), Obj("c", "ns", "c", "7", 3))
+			Eventually(t, "retired", func() bool { return st.Status().Details == (realtime.Details{}) })
+			// Checked at once: RetireTimeout runs from here.
+			for u, rv := range map[string]string{"d": "12", "e": "13", "h": "15", "g": "17"} {
+				if !shows(st, u, realtime.FidelityMetadata, rv)() {
+					t.Fatalf("%s, newer than the step's list, did not survive retirement", u)
+				}
 			}
-		}
-		if st.Get("g") == nil {
-			t.Fatal("g dropped before RetireTimeout")
-		}
-		if everGone(rec, "d") {
-			t.Fatal("a row created during the sweep disappeared before the step delivered it")
-		}
-		// g: neither; dropped after RetireTimeout.
-		deadline := time.Now().Add(planRetireTimeout + 10*time.Second)
-		for st.Get("g") != nil {
-			if time.Now().After(deadline) {
-				t.Fatal("g not dropped after RetireTimeout")
+			if st.Get("b") != nil {
+				t.Fatal("an entry not newer than the step's list survived retirement")
 			}
-			time.Sleep(5 * time.Millisecond)
-		}
+			Eventually(t, "first sweep stopped", first.Stopped)
+			// d: delivered by the step.
+			f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("d", "ns", "d", "12", 4)) })
+			Eventually(t, "d delivered", shows(st, "d", realtime.FidelityFull, "12"))
+			// e: the step's watch passes 13 without it, so it was deleted.
+			f.PushStep(key, FullStep, func(s realtime.Sink) { s.Upsert(Obj("x", "ns", "x", "13", 5)) })
+			Eventually(t, "e dropped once the watch passed it", gone(st, "e"))
+			// h: a delete in the step's watch passes 15 too; well before
+			// RetireTimeout, which would drop it anyway.
+			f.PushStep(key, FullStep, func(s realtime.Sink) { s.Delete("x", "16") })
+			for start := time.Now(); st.Get("h") != nil; time.Sleep(time.Millisecond) {
+				if time.Since(start) > planRetireTimeout/4 {
+					t.Fatal("h not dropped once a delete in the step's watch passed it")
+				}
+			}
+			if st.Get("g") == nil {
+				t.Fatal("g dropped before RetireTimeout")
+			}
+			if everGone(rec, "d") {
+				t.Fatal("a row created during the sweep disappeared before the step delivered it")
+			}
+			// g: neither; dropped after RetireTimeout.
+			deadline := time.Now().Add(planRetireTimeout + 10*time.Second)
+			for st.Get("g") != nil {
+				if time.Now().After(deadline) {
+					t.Fatal("g not dropped after RetireTimeout")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
 	})
 
 	t.Run("plan: a first sweep that cannot load starts no step", func(t *testing.T) {

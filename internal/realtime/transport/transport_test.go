@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -48,7 +49,7 @@ func serve(t *testing.T, cfg session.Config, origins []string) fixture {
 
 func open(t *testing.T, tr connect.Transport) kladosv1connect.RealtimeServiceSessionClientStream {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	stream, err := kladosv1connect.NewRealtimeServiceClient(connect.NewClient(tr)).Session(ctx)
 	testza.AssertNoError(t, err)
@@ -137,7 +138,7 @@ func TestOversizedMessageIsRejected(t *testing.T) {
 
 func TestOriginCheckedOnUpgrade(t *testing.T) {
 	dialWith := func(f fixture, origin string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		conn, resp, err := websocket.Dial(ctx, f.url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
 		if conn != nil {
@@ -163,12 +164,23 @@ func TestHeartbeatTimeoutAndReconnect(t *testing.T) {
 	f := serve(t, cfg, nil)
 	tr := NewClientTransport(f.url, nil, nil)
 
-	stream := open(t, tr)
-	hello(t, stream)
+	// A machine slow enough to miss the timeout before the Welcome gets
+	// another try.
+	welcomed := func() (stream kladosv1connect.RealtimeServiceSessionClientStream, id string) {
+		realtimetest.Eventually(t, "a Welcome", func() bool {
+			stream = open(t, tr)
+			_ = stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}})
+			msg, err := stream.Receive()
+			id = msg.GetWelcome().GetSessionId()
+			return err == nil && id != ""
+		})
+		return stream, id
+	}
+	stream, first := welcomed()
 	testza.AssertEqual(t, connect.CodeDeadlineExceeded, codeOf(receiveError(stream)))
 
-	again := open(t, tr)
-	testza.AssertNotEqual(t, "", hello(t, again).GetSessionId())
+	_, second := welcomed()
+	testza.AssertNotEqual(t, first, second)
 }
 
 func TestFrameGuardCountsFragmentedMessages(t *testing.T) {
@@ -213,16 +225,18 @@ func TestSecondStreamOnASocketIsRefused(t *testing.T) {
 // A Session blocked writing to a peer that stopped reading cannot run its
 // heartbeat check; the write deadline ends it instead.
 func TestWritesToAStalledPeerTimeOut(t *testing.T) {
-	old := writeTimeout
-	writeTimeout = 50 * time.Millisecond
-	defer func() { writeTimeout = old }()
-	server, client := net.Pipe()
-	defer client.Close()
-	c := &guardedConn{Conn: server}
-	start := time.Now()
-	_, err := c.Write([]byte("nobody reads this"))
-	testza.AssertNotNil(t, err)
-	testza.AssertTrue(t, time.Since(start) < 2*time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		old := writeTimeout
+		writeTimeout = 50 * time.Millisecond
+		defer func() { writeTimeout = old }()
+		server, client := net.Pipe()
+		defer client.Close()
+		c := &guardedConn{Conn: server}
+		start := time.Now()
+		_, err := c.Write([]byte("nobody reads this"))
+		testza.AssertNotNil(t, err)
+		testza.AssertEqual(t, writeTimeout, time.Since(start))
+	})
 }
 
 // A ping frame in the middle of a fragmented message must not feed the

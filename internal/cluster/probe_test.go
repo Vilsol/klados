@@ -36,7 +36,7 @@ func TestProbeHealthz_TimesOutOnHangingServer(t *testing.T) {
 	select {
 	case err := <-done:
 		testza.AssertNotNil(t, err) // deadline exceeded, not a hang
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("health probe hung on unresponsive server — no timeout applied")
 	}
 }

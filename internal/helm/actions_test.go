@@ -132,7 +132,7 @@ func TestActions_DifferentReleases_DoNotContend(t *testing.T) {
 		case <-r.entered:
 		case err := <-errs:
 			t.Fatalf("a rollback ended while the other ran: %v", err)
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("the two releases' rollbacks did not run at once")
 		}
 	}

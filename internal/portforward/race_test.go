@@ -95,7 +95,8 @@ func TestEditDuringConnectRunsNewSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
-	h.waitCalls(1)
+	// The connect may have dialed the old spec before the edit replaced it.
+	eventually(hang, func() bool { n := h.tun.callCount(); return n > 0 && h.tun.call(n-1).localPort == 19999 })
 	time.Sleep(50 * time.Millisecond)
 	c := h.tun.call(h.tun.callCount() - 1)
 	t.Logf("tunnel localPort=%d saved localPort=%d", c.localPort, h.m.ListSavedForwards("ctx1")[0].LocalPort)

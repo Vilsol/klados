@@ -87,6 +87,14 @@ func (s *RefStores) Close() {
 	for _, c := range s.cancels {
 		c()
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.stores {
+		if st.grace != nil {
+			st.grace.Stop()
+		}
+		st.stop()
+	}
 }
 
 // validGVR accepts the one spelling of a resource: group ("core" for the

@@ -31,7 +31,7 @@ func drain(t *testing.T, s *plugin.ObjectStream) (types []string, snapEnd bool) 
 func TestObjectStreamSnapshotThenChanges(t *testing.T) {
 	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
 	st := r.load(t, "core.v1.pods", 3)
-	waitFor(t, 5*time.Second, "objects", func() bool { return count(st, 3, "Name", isName) == 3 })
+	waitFor(t, 30*time.Second, "objects", func() bool { return count(st, 3, "Name", isName) == 3 })
 	key := realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"}
 	s, err := plugin.OpenObjectStream(t.Context(), r.stores, key, 5, func() {})
 	testza.AssertNoError(t, err)
@@ -41,6 +41,17 @@ func TestObjectStreamSnapshotThenChanges(t *testing.T) {
 	testza.AssertEqual(t, []string{"ADDED", "ADDED", "ADDED"}, types)
 	testza.AssertTrue(t, end)
 
+	// Listeners are called one after another, so once this one has the
+	// delete, the stream has everything before it.
+	deleted := make(chan struct{})
+	_, cancel := st.Subscribe(listenerFunc(func(changes []realtime.Change) {
+		for _, c := range changes {
+			if c.New == nil {
+				close(deleted)
+			}
+		}
+	}))
+	defer cancel()
 	src, err := r.sources.Latest(key)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) {
@@ -48,8 +59,9 @@ func TestObjectStreamSnapshotThenChanges(t *testing.T) {
 		sink.Upsert(realtimetest.Obj(uid(1), "default", name(1), "3", 2))
 		sink.Delete(uid(0), "")
 	}))
+	<-deleted
 	var got []string
-	waitFor(t, 5*time.Second, "changes", func() bool {
+	waitFor(t, 30*time.Second, "changes", func() bool {
 		more, _ := drain(t, s)
 		got = append(got, more...)
 		return len(got) >= 2
@@ -62,7 +74,7 @@ func TestObjectStreamSnapshotThenChanges(t *testing.T) {
 func TestObjectStreamCap(t *testing.T) {
 	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn()}})
 	st := r.load(t, "core.v1.pods", 4)
-	waitFor(t, 5*time.Second, "objects", func() bool { return count(st, 4, "Name", isName) == 4 })
+	waitFor(t, 30*time.Second, "objects", func() bool { return count(st, 4, "Name", isName) == 4 })
 	key := realtime.SourceKey{Context: "kind-a", GVR: "core.v1.pods"}
 
 	s, err := plugin.OpenObjectStream(t.Context(), r.stores, key, 3, func() {})
@@ -78,7 +90,7 @@ func TestObjectStreamCap(t *testing.T) {
 	src, err := r.sources.Latest(key)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Upsert(realtimetest.Obj(uid(9), "default", name(9), "1", 9)) }))
-	waitFor(t, 5*time.Second, "cap error", func() bool {
+	waitFor(t, 30*time.Second, "cap error", func() bool {
 		_, _, err := s.Next(10)
 		return errors.Is(err, plugin.ErrTooManyObjects)
 	})

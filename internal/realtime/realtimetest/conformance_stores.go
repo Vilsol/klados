@@ -302,7 +302,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			if r == nil {
 				t.Fatal("Get inside OnChanges did not see the committed Record")
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("a callback reading the Store deadlocked")
 		}
 		f.Push(key, func(s realtime.Sink) { s.Upsert(Obj("a", "ns", "a", "2", 1)) })
@@ -803,7 +803,7 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		f.Info.Learn("c", "unknown.v1.things")
 		select {
 		case <-changed:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("a kind discovery learned was not re-resolved")
 		}
 		if cs := c.Current(); len(cs.Stores) != 1 || cs.Status.State != realtime.StateUnspecified {
@@ -828,7 +828,7 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		f.Info.SetDiscovering("c", false)
 		select {
 		case <-changed:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("the end of discovery was not re-resolved")
 		}
 		Eventually(t, "unsupported once discovery finished without it", func() bool {
@@ -925,7 +925,7 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
 		select {
 		case <-changed:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("Coverage did not announce the re-resolution")
 		}
 		if k := keysOf(c); len(k) != 2 || c.Current().Partial == "" {

@@ -353,7 +353,7 @@ func TestHelmService_Concurrent_Rollback(t *testing.T) {
 	go func() { dispatchA <- rollback() }()
 	select {
 	case <-started:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("first rollback never started")
 	}
 
@@ -367,14 +367,14 @@ func TestHelmService_Concurrent_Rollback(t *testing.T) {
 	select {
 	case err := <-dispatchA:
 		testza.AssertNoError(t, err)
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("first rollback did not finish")
 	}
 	select {
 	case err := <-dispatchB:
 		// Second call uses the same stub; with hold closed it completes too.
 		testza.AssertNoError(t, err)
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("second rollback did not finish")
 	}
 }

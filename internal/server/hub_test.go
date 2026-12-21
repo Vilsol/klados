@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -18,48 +18,33 @@ import (
 )
 
 func TestHubCoalescesBurstIntoOneBatch(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 
-	hub := NewHub(ctx)
-	sub := hub.Subscribe([]string{"watch:test"})
+		hub := NewHub(ctx)
+		sub := hub.Subscribe([]string{"watch:test"})
 
-	var mu sync.Mutex
-	var batches [][]Event
-	runCtx, stopRun := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = sub.Run(runCtx, func(batch []Event) error {
-			mu.Lock()
-			batches = append(batches, batch)
-			mu.Unlock()
-			return nil
-		})
-	}()
+		batches := make(chan []Event, 50)
+		go func() {
+			_ = sub.Run(ctx, func(batch []Event) error {
+				batches <- batch
+				return nil
+			})
+		}()
 
-	for i := 0; i < 50; i++ {
-		hub.Emit("watch:test", map[string]int{"i": i})
-	}
-
-	testza.AssertNoError(t, waitFor(2*time.Second, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		total := 0
-		for _, b := range batches {
-			total += len(b)
+		// Time stands still while the burst is emitted, so all of it falls
+		// into one coalescing window.
+		start := time.Now()
+		for i := range 50 {
+			hub.Emit("watch:test", map[string]int{"i": i})
+			synctest.Wait()
 		}
-		return total == 50
-	}))
+		testza.AssertEqual(t, 0, len(batches), "sent before the window ended")
 
-	mu.Lock()
-	// The whole burst should land in far fewer frames than events — the
-	// coalescing window batches them (typically 1 frame).
-	testza.AssertTrue(t, len(batches) <= 3, "expected coalesced batches, got %d frames", len(batches))
-	mu.Unlock()
-
-	stopRun()
-	<-done
+		testza.AssertEqual(t, 50, len(<-batches))
+		testza.AssertEqual(t, flushWindow, time.Since(start))
+	})
 }
 
 func TestHubLocalOnSubscription(t *testing.T) {
@@ -112,7 +97,7 @@ func TestEventServiceSubscribeOverConnect(t *testing.T) {
 	testza.AssertNoError(t, err)
 
 	// Give the server a moment to register the subscription before emitting.
-	testza.AssertNoError(t, waitFor(2*time.Second, func() bool {
+	testza.AssertNoError(t, waitFor(30*time.Second, func() bool {
 		hub.mu.RLock()
 		defer hub.mu.RUnlock()
 		return len(hub.subs["status:ctx:connection"]) == 1

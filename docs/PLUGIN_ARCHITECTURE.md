@@ -615,7 +615,7 @@ The plugin management UI displays:
 | `schemas/host_api.v1.json` | Host API and export payloads (documentation; not validated at runtime) |
 | `schemas/plugin_context.v1.json` | Frontend PluginContext |
 
-`mise run generate:plugin-types` generates `internal/plugin/types/manifest.go` (go-jsonschema) and `frontend/src/lib/plugins/types/manifest.d.ts` (json-schema-to-typescript). `context.d.ts` carries hand-written signatures; edit it with the schema.
+`mise run generate:plugin-types` generates `internal/plugin/types/manifest.go` (go-jsonschema) and `frontend/src/lib/plugins/types/{manifest,context}.d.ts` (json-schema-to-typescript). The function signatures of `context.d.ts`, which JSON Schema cannot express, are the `tsType` keywords of `plugin_context.v1.json`. `mise run ci:plugin-types` (in ci) fails when a generated file differs from its schema.
 
 ---
 

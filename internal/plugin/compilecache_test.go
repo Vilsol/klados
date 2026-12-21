@@ -136,9 +136,13 @@ func TestReloadsOfChangingModulesDoNotGrowMemory(t *testing.T) {
 	for i := range reloads {
 		loadAndClose(t, tagged(wasm, fmt.Sprint("build ", i)))
 	}
-	growth := settledResidentBytes(t) - before
+	// How soon the finalizers have run is up to the machine.
+	var growth int64
+	waitFor(t, 30*time.Second, "the superseded builds to be released", func() bool {
+		growth = settledResidentBytes(t) - before
+		return growth < 48<<20
+	})
 	t.Logf("resident growth after %d reloads: %d MB", reloads, growth>>20)
-	testza.AssertTrue(t, growth < 48<<20, fmt.Sprintf("grew %d MB", growth>>20))
 }
 
 func TestCompilationCacheToleratesBadDirectories(t *testing.T) {

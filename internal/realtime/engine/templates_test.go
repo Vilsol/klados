@@ -182,7 +182,8 @@ func TestTemplateCellsKnownAtLoadCostNoPass(t *testing.T) {
 // the shrink delay, computing nothing; a reload that changes one expression
 // computes that one only.
 func TestTemplateCellsFollowThePluginOnAWarmStore(t *testing.T) {
-	tp := newTemplated(t, 500, func(c *engine.Config) { c.ShrinkDelay = 200 * time.Millisecond; c.BackfillChunk = 64 })
+	const shrinkDelay = 200 * time.Millisecond
+	tp := newTemplated(t, 500, func(c *engine.Config) { c.ShrinkDelay = shrinkDelay; c.BackfillChunk = 64 })
 	v := tp.view(t, realtime.Query{})
 	waitLive(t, v, 500)
 	pods := tp.podStore(t)
@@ -198,22 +199,32 @@ func TestTemplateCellsFollowThePluginOnAWarmStore(t *testing.T) {
 	c, _ := r.Cell(realtime.CELCellID(readyCount))
 	testza.AssertEqual(t, realtime.CellInt, c.Kind())
 
-	// Reload: unload then load, same templates.
-	tp.plugin.load("p#2")
-	tp.eng.Projector.Invalidate(synthetic.GVRPods)
-	_, ok := pods.Get(tp.cluster.UID(synthetic.GVRPods, 7)).Cell(realtime.CELCellID(readyCount))
-	testza.AssertFalse(t, ok, "unloaded cells are hidden at once")
-	tp.plugin.load("p#3", readyCount, imageTag)
-	tp.eng.Projector.Invalidate(synthetic.GVRPods)
-	time.Sleep(400 * time.Millisecond)
-	testza.AssertEqual(t, base+500, tp.count.calls.Load(), "a reload computes nothing")
+	// Reload: unload then load, same templates. A reload that took longer
+	// than the shrink delay is one that computes again: it does not count.
+	calls := tp.count.calls.Load()
+	for inTime := false; !inTime; {
+		start := time.Now()
+		tp.plugin.load("p#2")
+		tp.eng.Projector.Invalidate(synthetic.GVRPods)
+		_, ok := pods.Get(tp.cluster.UID(synthetic.GVRPods, 7)).Cell(realtime.CELCellID(readyCount))
+		testza.AssertFalse(t, ok, "unloaded cells are hidden at once")
+		time.Sleep(shrinkDelay / 4)
+		tp.plugin.load("p#3", readyCount, imageTag)
+		tp.eng.Projector.Invalidate(synthetic.GVRPods)
+		if inTime = time.Since(start) < shrinkDelay; !inTime {
+			realtimetest.Eventually(t, "reloaded", func() bool { return settled(tp, pods) })
+			calls = tp.count.calls.Load()
+		}
+	}
+	time.Sleep(2 * shrinkDelay)
+	testza.AssertEqual(t, calls, tp.count.calls.Load(), "a reload computes nothing")
 	testza.AssertTrue(t, settled(tp, pods))
 
 	// Unload for good: hidden, then remapped without projecting.
 	tp.plugin.load("p#4")
 	tp.eng.Projector.Invalidate(synthetic.GVRPods)
 	realtimetest.Eventually(t, "remapped", func() bool { return settled(tp, pods) })
-	testza.AssertEqual(t, base+500, tp.count.calls.Load())
+	testza.AssertEqual(t, calls, tp.count.calls.Load())
 	testza.AssertFalse(t, tp.eng.Projector.Columns(synthetic.GVRPods).Has(realtime.CELCellID(readyCount)))
 
 	// Upgrade that changes one expression: that one only.
@@ -221,7 +232,7 @@ func TestTemplateCellsFollowThePluginOnAWarmStore(t *testing.T) {
 	tp.eng.Projector.Invalidate(synthetic.GVRPods)
 	realtimetest.Eventually(t, "loaded again", func() bool { return settled(tp, pods) })
 	tp.count.sizes()
-	calls := tp.count.calls.Load()
+	calls = tp.count.calls.Load()
 	tp.plugin.load("p#6", readyCount, "self.spec.containers[1].image")
 	tp.eng.Projector.Invalidate(synthetic.GVRPods)
 	realtimetest.Eventually(t, "upgraded", func() bool { return settled(tp, pods) && tp.count.calls.Load() >= calls+500 })

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,9 +19,19 @@ const hostileManifest = `{"schemaVersion": 1, "name": "hostile", "version": "0.1
 
 const tabHead = "schema: ui/1.0\nslot: detailTab\nid: tab\ngvr: apps.v1.deployments\n"
 
+// cpuTime is the CPU time this process has used. The time budgets are in it:
+// how long the same work takes on the wall is up to what else the machine
+// runs.
+func cpuTime(t *testing.T) time.Duration {
+	t.Helper()
+	var ru syscall.Rusage
+	testza.AssertNoError(t, syscall.Getrusage(syscall.RUSAGE_SELF, &ru))
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+}
+
 // bounded loads dir and checks the cost against the limits: bytes read,
 // expressions compiled, the peak of the live heap above what it was before,
-// and wall time.
+// and CPU time.
 func bounded(t *testing.T, dir string, maxCompiles int, maxPeak uint64, maxTime time.Duration) *Set {
 	t.Helper()
 	m := manifest(t, hostileManifest)
@@ -47,9 +58,9 @@ func bounded(t *testing.T, dir string, maxCompiles int, maxPeak uint64, maxTime 
 			}
 		}
 	}()
-	start := time.Now()
+	start := cpuTime(t)
 	set, stats := load(Input{Dir: dir, Manifest: m, OwnKey: "hostile"})
-	took := time.Since(start)
+	took := cpuTime(t) - start
 	close(done)
 	<-sampled
 	grown := peak - base
