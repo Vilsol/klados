@@ -15,8 +15,9 @@ type actionCtx struct {
 	row bool
 	// noTarget: the target is a view table's row, which RunAction reads.
 	noTarget bool
-	// deferWhen: when and disabledWhen read a row the model does not have
-	// (a view table's row and bulk actions): RunAction resolves them.
+	// deferWhen: when, disabledWhen, the effect and the confirmation read a
+	// row the model does not have (a view table's row and bulk actions and
+	// its onRowClick): RunAction resolves them.
 	deferWhen bool
 	// noConfirm: the confirmation reads total, known only at invocation
 	// (bulk actions).
@@ -130,7 +131,9 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		}
 	}
 	if !ac.noConfirm {
-		a.Confirm = ev.confirm(n.get("confirm"), s, &e)
+		if f := n.get("confirm"); !ac.deferWhen || !confirmReads(f, nRow) {
+			a.Confirm = ev.confirm(f, s, &e)
+		}
 		if a.Confirm == nil && kind == "delete" {
 			name := ""
 			if a.Target != nil {
@@ -142,11 +145,31 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	if p := n.child("patch"); p != nil && p.has("undo") {
 		a.Undo = true
 	}
-	ev.payload(a, n, s, &e)
+	if ac.deferWhen {
+		deferredPayload(a, n)
+	} else {
+		ev.payload(a, n, s, &e)
+	}
 	if e.failed() {
 		return ev.failedAction(a, &e)
 	}
 	return a
+}
+
+// confirmReads reports whether a confirmation's texts read name.
+func confirmReads(f *field, name string) bool {
+	if f == nil {
+		return false
+	}
+	if f.node == nil {
+		return textReads(f, name)
+	}
+	for _, sub := range f.node.f {
+		if textReads(sub, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (ev *ev) failedAction(a *Action, e *el) *Action {
@@ -192,6 +215,21 @@ func (ev *ev) confirm(f *field, s *bind, e *el) *Confirm {
 		c.TypeToConfirm = ev.out(ev.textOf(r.v))
 	}
 	return c
+}
+
+// deferredPayload is payload for an action of a view table's rows: what
+// reads the row is resolved when the action runs, for the row it runs on.
+func deferredPayload(a *Action, n *pnode) {
+	switch a.Kind {
+	case "open":
+		a.In = orText(n.litString("in"), "drawer")
+	case "refresh":
+		a.Refresh = append([]string{}, n.get("refresh").strsOrNil()...)
+	case "dialog":
+		a.Dialog = n.litString("dialog")
+	case "openPanel":
+		a.Panel = n.litString("openPanel")
+	}
 }
 
 // payload resolves what a renderer needs for the kinds it performs.

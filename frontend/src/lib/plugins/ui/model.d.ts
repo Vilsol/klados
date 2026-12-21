@@ -775,7 +775,44 @@ export interface BlockCode {
   maxLines?: number;
   wrap?: boolean;
   truncated?: boolean;
-  source?: Ref;
+  source?: Ref1;
+  /**
+   * source: only the part of it at this path, as dig reads one.
+   */
+  sourcePath?: string;
+}
+/**
+ * An object. gvr is empty when only group and kind are known; the host resolves them when the link is opened.
+ */
+export interface Ref1 {
+  /**
+   * group.version.resource.
+   */
+  gvr?: string;
+  /**
+   * API group.
+   */
+  group?: string;
+  /**
+   * Kind.
+   */
+  kind?: string;
+  /**
+   * Namespace; empty for cluster-scoped objects.
+   */
+  namespace?: string;
+  /**
+   * Name.
+   */
+  name: string;
+  /**
+   * Display text.
+   */
+  text?: string;
+  /**
+   * false when the cluster does not serve the kind; draw plain text.
+   */
+  served?: boolean;
 }
 /**
  * Two texts.
@@ -894,7 +931,7 @@ export interface BlockRepeat {
   empty?: Empty;
 }
 /**
- * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView; its columns are cel: column ids.
+ * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.
  */
 export interface BlockTable {
   t: "table";
@@ -925,7 +962,7 @@ export interface BlockTable {
       [k: string]: unknown;
     };
     /**
-     * The view column id of each table column, in order.
+     * Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same.
      */
     columnIds?: string[];
   };
@@ -938,7 +975,7 @@ export interface BlockTable {
   empty?: Empty;
   onRowClick?: Action;
   /**
-   * Actions for each row; the host resolves them per row on RunAction.
+   * Actions for each row; what reads the row (when, the effect, the confirmation) the host resolves per row on RunAction.
    */
   rowActions?: Action[];
   bulkActions?: Action[];
@@ -952,7 +989,155 @@ export interface TableColumn {
   align?: "start" | "end" | "center";
   width?: "xs" | "s" | "m" | "l" | "xl" | "auto";
   hidden?: boolean;
+  /**
+   * view: whether sort is set.
+   */
   sortable?: boolean;
+  cell?: ColumnCell;
+  /**
+   * view: the view column id to sort by; absent for a column that has no order.
+   */
+  sort?: string;
+}
+/**
+ * view: how to draw a row's value.
+ */
+export interface ColumnCell {
+  /**
+   * The value type. sparkline is the renderer's own usage sparkline of the row's object.
+   */
+  t:
+    | "text"
+    | "badge"
+    | "time"
+    | "duration"
+    | "number"
+    | "quantity"
+    | "bool"
+    | "progress"
+    | "meter"
+    | "ref"
+    | "link"
+    | "chips"
+    | "labels"
+    | "icon"
+    | "image"
+    | "secret"
+    | "sparkline";
+  /**
+   * Field name to view column id (cel:<expression>); every id is in view.columnIds.
+   */
+  parts: {
+    [k: string]: string;
+  };
+  options: ColumnOptions;
+}
+/**
+ * The constant fields of a column's value, defaults filled in; a field that is computed is in parts instead.
+ */
+export interface ColumnOptions {
+  tone?: Tone;
+  /**
+   * Shown for null, "" or an empty list or map.
+   */
+  empty: string;
+  /**
+   * A button that copies the text shown.
+   */
+  copy?: boolean;
+  /**
+   * text.
+   */
+  mono?: boolean;
+  /**
+   * text.
+   */
+  maxLines?: number;
+  /**
+   * badge, chips.
+   */
+  variant?: "pill" | "dot" | "chip" | "square";
+  /**
+   * time, number. A number without one is integer for a whole number, else decimal.
+   */
+  format?: "relative" | "absolute" | "date" | "both" | "integer" | "decimal" | "percent" | "compact";
+  /**
+   * duration: units shown. number: decimals; without one 0 for integer and percent, 1 for compact, 2 for decimal.
+   */
+  precision?: number;
+  /**
+   * number: text after the number. quantity, meter, sparkline: cpu, bytes, count or auto.
+   */
+  unit?: string;
+  /**
+   * quantity: of bytes; absent, by the quantity's suffix.
+   */
+  base?: "binary" | "decimal";
+  /**
+   * bool: the words for true and false.
+   */
+  labels?: string[];
+  /**
+   * progress, meter, icon.
+   */
+  label?: string;
+  /**
+   * meter: a fraction from which the bar has the tone.
+   */
+  thresholds?: {
+    at: number;
+    tone: Tone;
+  }[];
+  /**
+   * meter: the i-th marker's label; its place is the part markers.<i>.at, in the meter's unit.
+   */
+  markers?: {
+    label: string;
+  }[];
+  /**
+   * ref.
+   */
+  showKind?: boolean;
+  /**
+   * link: the link text; absent, the host and path.
+   */
+  text?: string;
+  /**
+   * chips, labels: items before +N.
+   */
+  max?: number;
+  /**
+   * labels: each filters the list of gvr.
+   */
+  filterLink?: boolean;
+  /**
+   * labels: the rows' kind.
+   */
+  gvr?: string;
+  /**
+   * icon.
+   */
+  icon?: string;
+  /**
+   * image.
+   */
+  src?: string;
+  /**
+   * image.
+   */
+  alt?: string;
+  /**
+   * image.
+   */
+  size?: "s" | "m" | "l";
+  /**
+   * secret.
+   */
+  decode?: "text" | "hex" | "auto";
+  /**
+   * sparkline.
+   */
+  usage?: "cpu" | "memory";
 }
 /**
  * A row of a rows or paged table.

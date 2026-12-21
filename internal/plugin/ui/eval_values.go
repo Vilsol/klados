@@ -150,7 +150,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 			v.d().Label = ev.out(r.str())
 		}
 	case "image":
-		v.d().Src = ev.out("/plugins/" + ev.in.Host.Plugin + "/" + strings.TrimPrefix(n.litString("image"), "/"))
+		v.d().Src = ev.imageSrc(n)
 		if r := ev.text(n.get("alt"), s); e.take(r) {
 			v.d().Alt = ev.out(r.str())
 		}
@@ -638,14 +638,7 @@ func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
 	if m.has("min") {
 		v.d().Min = &minV
 	}
-	v.d().Thresholds = []Threshold{{0.7, "warn"}, {0.9, "error"}}
-	if tl := n.list("thresholds"); tl != nil {
-		v.d().Thresholds = v.d().Thresholds[:0]
-		for _, t := range tl {
-			at, _ := t.litFloat("at")
-			v.d().Thresholds = append(v.d().Thresholds, Threshold{At: at, Tone: t.litString("tone")})
-		}
-	}
+	v.d().Thresholds = thresholds(n)
 	for _, t := range v.d().Thresholds {
 		if frac >= t.At {
 			v.Tone = t.Tone

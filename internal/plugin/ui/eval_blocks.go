@@ -458,6 +458,11 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 			e.take(ev.fail(src.get("ref").expr, stError, err.Error(), "type"))
 		} else {
 			b.Source = ref
+			if p := src.get("path"); p != nil && p.expr != nil {
+				if pr := ev.eval(p.expr, s); e.take(pr) {
+					b.SourcePath = ev.out(ev.textOf(pr.v))
+				}
+			}
 		}
 		b.Language = orText(lang, "yaml")
 	} else {

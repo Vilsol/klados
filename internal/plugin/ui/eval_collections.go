@@ -59,14 +59,14 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 	switch {
 	case isView:
 		b.Source = "view"
-		ev.viewTable(b, t, s, &e)
+		ev.viewTable(b, t, columns, s, &e)
 		if ts, ok := ev.in.Tables[k]; ok && ts.Total != nil {
 			total = *ts.Total
 		} else {
 			totalKnown = false
 		}
 		if oc := t.child("onRowClick"); oc != nil {
-			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true})
+			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true, deferWhen: true})
 		} else {
 			b.OnRowClick = &Action{T: "action", K: k + ":onRowClick", ID: "open", Label: "Open", Kind: "open"}
 		}
@@ -229,8 +229,8 @@ func (ev *ev) sortKey(v any) any {
 const maxSortKey = 256
 
 // viewTable builds the ViewQuery of a view table: its scope terms are
-// evaluated here to constants (4.6.1), its filter and columns are cells.
-func (ev *ev) viewTable(b *Block, t *pnode, s *bind, e *el) {
+// evaluated here to constants (4.6.1); its filter and columns are cells.
+func (ev *ev) viewTable(b *Block, t *pnode, columns []TableColumn, s *bind, e *el) {
 	vf := t.get("view")
 	vn := vf.node
 	if name, ok := vf.lit.(string); ok {
@@ -244,40 +244,16 @@ func (ev *ev) viewTable(b *Block, t *pnode, s *bind, e *el) {
 	if !ok {
 		return
 	}
-	var ids []string
-	for _, c := range t.list("columns") {
-		ids = append(ids, cellID(c.get("value")))
+	var ids cellIDs
+	for i, c := range t.list("columns") {
+		col := &columns[i]
+		col.Cell = ev.columnCell(c.get("value"), vn.litString("gvr"), &ids)
+		col.Sort = ev.sortCell(c, col.Cell, &ids)
+		sortable := col.Sort != ""
+		col.Sortable = &sortable
 	}
-	q["columnIds"] = ids
-	b.View = &ViewRef{Query: q, ColumnIDs: ids}
-}
-
-// cellID is the view column id of a column value: its main expression as
-// a cel: cell (the realtime engine's CELCellID).
-func cellID(f *field) string {
-	if f == nil {
-		return ""
-	}
-	if f.expr != nil {
-		return "cel:" + f.expr.Source
-	}
-	if n := f.node; n != nil {
-		if t := valueType(n); t != "" {
-			key := t
-			switch {
-			case n.has("since"):
-				key = "since"
-			case n.has("until"):
-				key = "until"
-			case n.has("timeRange"):
-				return ""
-			}
-			if m := n.get(key); m != nil && m.expr != nil {
-				return "cel:" + m.expr.Source
-			}
-		}
-	}
-	return ""
+	q["columnIds"] = ids.list
+	b.View = &ViewRef{Query: q, ColumnIDs: ids.list}
 }
 
 // viewQuery evaluates a view's scope (namespaces, labelSelector, ownerUid)
