@@ -1,7 +1,5 @@
 [tools]
 "go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.0.0-alpha.92"
-# GitHub: github.com/omissis/go-jsonschema — Go module path is atombender (not yet updated in their go.mod)
-"go:github.com/atombender/go-jsonschema" = "latest"
 "go:github.com/go-task/task/v3/cmd/task" = "latest"
 node = "25.8.1"
 # Exact pins for everything the CI gate uses, so local and CI resolve the same
@@ -19,20 +17,34 @@ buf = "1.73.0"
 pnpm = "10.33.0"
 go = "1.26.11"
 
+# PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
+# go-jsonschema is not a [tools] entry: mise links a Go tool against the C
+# library of the machine that installs it, and on NixOS the binary stops
+# running when that store path is garbage-collected. `go run` without cgo
+# rebuilds a static one. (GitHub: omissis/go-jsonschema; the module path is
+# still atombender.)
 [tasks."generate:plugin-types"]
-description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, UI templates, UI model) and the UI icon set"
-run = [
-  # The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
-  "cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json internal/plugin/schema/",
-  "go-jsonschema --tags json -p types -o internal/plugin/types/manifest.go schemas/manifest.v1.json",
-  "go-jsonschema --tags json -p types -o internal/plugin/ui/types/template.go schemas/ui.v1.json",
-  "go-jsonschema --tags json -p model -o internal/plugin/ui/model/model.go schemas/ui-model.v1.json",
-  "node_modules/.bin/json2ts -i schemas/manifest.v1.json -o frontend/src/lib/plugins/types/manifest.d.ts",
-  "node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o frontend/src/lib/plugins/types/context.d.ts",
-  "node_modules/.bin/json2ts -i schemas/ui.v1.json -o frontend/src/lib/plugins/ui/template.d.ts",
-  "node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o frontend/src/lib/plugins/ui/model.d.ts",
-  "node frontend/scripts/ui-icons.mjs",
-]
+description = "Generate Go + TypeScript types from the plugin JSON Schemas (manifest, context, UI templates, UI model) and the UI icon set"
+depends = ["install:frontend"]
+env = { CGO_ENABLED = "0" }
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+out="${PLUGIN_TYPES_OUT:-.}"
+plugin="$out/internal/plugin" web="$out/frontend/src/lib/plugins"
+mkdir -p "$plugin"/{schema,types,ui/types,ui/model} "$web"/{types,ui/values}
+gotypes() { go run github.com/atombender/go-jsonschema@v0.22.0 --tags json "$@"; }
+# The loader embeds copies; TestSchemaCopiesMatch fails when they drift.
+cp schemas/manifest.v1.json schemas/ui.v1.json schemas/ui-model.v1.json "$plugin/schema/"
+gotypes -p types -o "$plugin/types/manifest.go" schemas/manifest.v1.json
+gotypes -p types -o "$plugin/ui/types/template.go" schemas/ui.v1.json
+gotypes -p model -o "$plugin/ui/model/model.go" schemas/ui-model.v1.json
+node_modules/.bin/json2ts -i schemas/manifest.v1.json -o "$web/types/manifest.d.ts"
+node_modules/.bin/json2ts -i schemas/plugin_context.v1.json -o "$web/types/context.d.ts"
+node_modules/.bin/json2ts -i schemas/ui.v1.json -o "$web/ui/template.d.ts"
+node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o "$web/ui/model.d.ts"
+node frontend/scripts/ui-icons.mjs "$web/ui/values/icons.ts"
+'''
 
 [tasks."generate:proto"]
 description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"

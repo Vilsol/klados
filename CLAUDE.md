@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pnpm workspace (`pnpm-workspace.yaml`): `frontend/`, `packages/*`, `apps/*`. Use `pnpm install` (not npm).
 
-Tool versions managed by `mise.toml` (wails3, go-jsonschema, node 25, tinygo, pnpm).
+Tool versions managed by `mise.toml` (wails3, node 25, tinygo, pnpm).
 
 ## Build
 
@@ -39,7 +39,8 @@ docker build -t klados .        # see deploy/kubernetes/klados.yaml
 # proto/klados/v1/*.proto; outputs gen/ and frontend/src/gen/, both gitignored):
 buf generate
 
-# Regenerate plugin types from JSON Schemas:
+# Regenerate plugin types from JSON Schemas (required after editing schemas/;
+# no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
 
 # Type-check frontend:
