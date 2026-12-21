@@ -115,7 +115,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 (cd frontend && pnpm build)
-work="$(mktemp -d "${TMPDIR:-/tmp}/klados-e2e-XXXXXX")"
+# Not under $TMPDIR: Chromium's singleton socket path must fit in 108 bytes.
+work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 (cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
