@@ -1033,14 +1033,14 @@ terminal.
     goroutine, so a stop cannot hold back evictions already sent; it
     prevents those not sent yet and every retry of one a disruption budget
     refused. Checked as each eviction (and each retry) is about to be sent,
-    and every 500 ms; the drain stops there; the node stays cordoned. The
-    report (review N5) says what became of each pod: `Evicted and gone`
-    (kubectl saw it go, it is not there any more, or another pod has its
-    name), `Eviction accepted, still terminating` (the API server accepted
-    its eviction, recorded by the drain's client, or the pod is marked for
-    deletion), `Not evicted` (never sent before the stop, or refused). On a
-    real node with ordinary grace periods nearly every pod is in the second
-    list. A drain on a cluster without the eviction API deletes pods
+    and every 500 ms; the drain stops there; the node stays cordoned. Its
+    result (`DrainReadOnly`, `internal/services/drain.go`) lists the pods
+    left (review N5): `Evicted, still terminating` (the API server accepted
+    the eviction, or the pod is marked for deletion) or `Not evicted` (never
+    sent before the stop, or refused, with the refusal); a pod is gone when
+    kubectl saw it go, it is not there any more, or another pod has its name.
+    On a real node with ordinary grace periods nearly every pod is still
+    terminating. A drain on a cluster without the eviction API deletes pods
     directly, all at once: the pods' state sorts them the same way. Bulk
     actions were checked for the same mistake and have none: an item is
     reported as the API server answered it (a delete accepted is `ok`, the
