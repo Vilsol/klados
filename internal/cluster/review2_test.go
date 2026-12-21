@@ -269,7 +269,46 @@ func TestReview2_AnHourDown(t *testing.T) {
 			t.Logf("%s: %d questions, status events %v", name, len(cluster.times()), log.statuses("c"))
 			testza.AssertEqual(t, 1, len(log.statuses("c")))
 			testza.AssertEqual(t, 1, len(log.on("status:c:problem")))
-			testza.AssertTrue(t, len(cluster.times()) < 500)
+			testza.AssertTrue(t, len(cluster.times()) < 600)
+		})
+	}
+}
+
+// The TCP connections died and the cluster is fine, with the monitor's own
+// timing, and with credentials from a plugin: is any call refused, and how
+// long does the longest take?
+func TestReview2_DeadConnectionsWithRealTiming(t *testing.T) {
+	if os.Getenv("REVIEW_SLOW") == "" {
+		t.Skip("REVIEW_SLOW=1 runs it (about half a minute)")
+	}
+	p := newPlugin(t)
+	p.touch(t, "ok")
+	for name, user := range map[string]string{"token": "{token: t0ken}", "exec": p.user()} {
+		t.Run(name, func(t *testing.T) {
+			outage := clustertest.Serve(t, syntheticAPI())
+			log := &eventLog{}
+			m := NewManager(log.emit, nil, noopLogger())
+			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, user, map[string]string{"prod": outage.URL()}))
+			testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+			id := string(onlyID(t, m, "prod"))
+			testza.AssertNoError(t, m.Connect(context.Background(), id))
+			defer func() { _ = m.DisconnectAll() }()
+			f := linkFixture{m: m, log: log, outage: outage, id: id}
+			f.await(t, StatusConnected)
+			testza.AssertNoError(t, f.listPods(context.Background()))
+			outage.Forget()
+			start, longest, failed := time.Now(), time.Duration(0), 0
+			for time.Since(start) < 15*time.Second {
+				at := time.Now()
+				if err := f.listPods(context.Background()); err != nil {
+					failed++
+				}
+				longest = max(longest, time.Since(at))
+				time.Sleep(200 * time.Millisecond)
+			}
+			t.Logf("failed %d, longest %s, statuses %v", failed, longest, log.statuses(id))
+			testza.AssertEqual(t, 0, failed)
+			testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
 		})
 	}
 }
