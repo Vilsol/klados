@@ -1,6 +1,7 @@
 package celenv
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,20 +19,28 @@ import (
 // variables) and evaluates it on vars.
 func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, error) {
 	t.Helper()
-	prg, err := program(e, expr)
+	prg, err := program(e, expr, PanelLimits(PanelScalarCostLimit))
 	if err != nil {
 		return nil, err
 	}
+	val, _, err := run(prg, vars)
+	return val, err
+}
+
+func run(prg *Program, vars map[string]any) (ref.Val, Usage, error) {
 	if vars == nil {
 		vars = map[string]any{}
 	}
-	val, _, err := prg.Eval(vars)
-	return val, err
+	act, err := cel.NewActivation(vars)
+	if err != nil {
+		return nil, Usage{}, err
+	}
+	return prg.Eval(context.Background(), act)
 }
 
 // program compiles expr as the Projector and templates do, with its free
 // names declared.
-func program(e *Env, expr string) (cel.Program, error) {
+func program(e *Env, expr string, lim Limits) (*Program, error) {
 	p, err := e.Parse(expr)
 	if err != nil {
 		return nil, err
@@ -48,7 +57,7 @@ func program(e *Env, expr string) (cel.Program, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	return env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
+	return Plan(env, checked, lim)
 }
 
 func mustEval(t *testing.T, e *Env, expr string, vars map[string]any) any {
@@ -285,7 +294,7 @@ func BenchmarkCompile(b *testing.B) {
 				if iss != nil && iss.Err() != nil {
 					b.Fatal(iss.Err())
 				}
-				if _, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(CellCostLimit)); err != nil {
+				if _, err := Plan(env, checked, CellLimits(CellCostLimit)); err != nil {
 					b.Fatal(err)
 				}
 			}

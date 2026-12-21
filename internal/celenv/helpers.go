@@ -2,12 +2,14 @@ package celenv
 
 import (
 	"math"
+	"sync"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/checker"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
+	"github.com/google/cel-go/interpreter"
 )
 
 // The klados helper library (docs/PLUGIN_UI.md, section 5.3). Every helper
@@ -16,6 +18,9 @@ import (
 // the element (or the cell) in its error state, and names itself in the
 // message. A helper that reads an absent thing says so in its result
 // instead: an empty optional, "", false, or the Unknown state.
+//
+// A helper has a cost, below, and a bound of its work in works (work.go);
+// without the bound the environment does not build.
 
 // cost is a helper's declared cost: base plus per for every unit of the size
 // of argument arg (string characters, list items, map entries), or of the
@@ -190,8 +195,31 @@ func (helperLib) CompileOptions() []cel.EnvOption {
 }
 
 // ProgramOptions is empty: the helpers' actual costs are charged by the
-// environment's one cost estimator (costs, bounds.go).
+// environment's one cost estimator (costs).
 func (helperLib) ProgramOptions() []cel.ProgramOption { return nil }
+
+// estimator charges the actual cost of every klados helper. One shared estimator, not cost tracker options: cel-go builds a
+// tracker for each evaluation and applies its options to a fresh map, which
+// cost a template panel about a quarter of its time with one option per
+// helper overload.
+type estimator map[string]interpreter.FunctionTracker
+
+func (e estimator) CallCost(_, overloadID string, args []ref.Val, result ref.Val) *uint64 {
+	if f, ok := e[overloadID]; ok {
+		return f(args, result)
+	}
+	return nil
+}
+
+var costs = sync.OnceValue(func() estimator {
+	e := estimator{}
+	for _, h := range helpers() {
+		for _, o := range h.overloads {
+			e[o.id] = o.cost.actual
+		}
+	}
+	return e
+})
 
 // unopt reads through an optional: an empty one is null.
 func unopt(v ref.Val) ref.Val {

@@ -1,0 +1,380 @@
+package celenv
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/interpreter"
+)
+
+// An environment with a function nobody bounded is refused, so a new helper
+// cannot be forgotten.
+func TestAFunctionWithoutAWorkBoundIsRefused(t *testing.T) {
+	testza.AssertNoError(t, checkWorks(Default().Full()))
+	env, err := Default().Full().Extend(cel.Function("shiny", cel.Overload("shiny_dyn", []*cel.Type{cel.DynType}, cel.DynType, cel.UnaryBinding(func(v ref.Val) ref.Val { return v }))))
+	testza.AssertNoError(t, err)
+	err = checkWorks(env)
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "shiny")
+	checked, iss := env.Compile("shiny(1)")
+	testza.AssertNil(t, iss.Err())
+	_, err = Plan(env, checked, CellLimits(CellCostLimit))
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "shiny has no work bound")
+
+	declared := Default().Functions()
+	for name := range works {
+		testza.AssertTrue(t, slices.Contains(declared, name), name+" is bounded but no longer declared")
+	}
+}
+
+// hostileArgs are values of a type that a call may have trouble with, of
+// about n bytes.
+func hostileArgs(ty *cel.Type, n int) []any {
+	long := strings.Repeat("a", n)
+	strs, nested := make([]any, n/16), map[string]any{}
+	for i := range strs {
+		strs[i] = fmt.Sprintf("key-%012d", i)
+	}
+	for i := range n / 64 {
+		nested[fmt.Sprintf("key-%d", i)] = map[string]any{"type": "Ready", "status": "True", "x": []any{int64(i)}}
+	}
+	switch ty.Kind() {
+	case types.StringKind:
+		return []any{long, strings.Repeat("a: [1]\n", n/7), "[" + strings.TrimSuffix(strings.Repeat("1,", n/2), ",") + "]", strings.Repeat("a,", n/2), "", ",", "(a|b)*c", "%s%s", "1e30000000"}
+	case types.BytesKind:
+		return []any{[]byte(long)}
+	case types.IntKind:
+		return []any{int64(2), int64(n), int64(1 << 40)}
+	case types.UintKind:
+		return []any{uint64(2)}
+	case types.DoubleKind:
+		return []any{1.5}
+	case types.BoolKind:
+		return []any{true}
+	case types.TimestampKind:
+		return []any{time.Unix(0, 0)}
+	case types.DurationKind:
+		return []any{time.Hour}
+	case types.ListKind:
+		return []any{strs, []any{long, long}, []any{strs, strs}}
+	case types.MapKind:
+		return []any{nested}
+	case types.OpaqueKind:
+		return []any{types.OptionalOf(types.String(long))}
+	}
+	return []any{long, strs, nested, map[string]any{"status": map[string]any{"conditions": strs}}, map[string]any{"matchLabels": nested}, "1Gi", "1e30000000", int64(3)}
+}
+
+// What a function allocates is within its declared work, for every overload
+// of the environment and hostile arguments of every type: a helper whose
+// bound is forgotten or too low fails here.
+func TestEveryFunctionAllocatesWithinItsWork(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	plan := meterCalls(impls)
+	calls := 0
+	for _, name := range Default().Functions() {
+		if name == orderedFn || name == "cel.@block" {
+			continue
+		}
+		for _, o := range Default().Full().Functions()[name].OverloadDecls() {
+			if _, ok := impls[o.ID()]; !ok && impls[name] == nil {
+				continue // an operator that is no call
+			}
+			var each func(args []any)
+			each = func(args []any) {
+				if len(args) < len(o.ArgTypes()) {
+					xs := hostileArgs(o.ArgTypes()[len(args)], 30_000)
+					if len(o.ArgTypes()) > 2 {
+						xs = append(xs[:min(len(xs), 2)], xs[len(xs)/2])
+					}
+					for _, x := range xs {
+						each(append(slices.Clone(args), x))
+					}
+					return
+				}
+				in := make([]interpreter.Interpretable, len(args))
+				for i, a := range args {
+					in[i] = interpreter.NewConstValue(int64(i+2), types.DefaultTypeAdapter.NativeToValue(a))
+				}
+				orig := interpreter.NewCall(1, name, o.ID(), in, func(args ...ref.Val) ref.Val { return types.True })
+				node, err := plan(orig)
+				if err != nil {
+					return // a constant pattern that is no regular expression
+				}
+				if works[name].free {
+					// Planned as cel-go's own node; call what that calls.
+					node = &meteredCall{id: 1, function: name, overload: o.ID(), args: in, impl: impls[o.ID()], work: strs}
+					if impls[o.ID()] == nil {
+						return
+					}
+				}
+				calls++
+				m := &meter{vars: interpreter.EmptyActivation(), left: PanelWorkLimit}
+				got := allocated1(func() {
+					defer func() {
+						if r := recover(); r != nil {
+							if _, ok := r.(interpreter.EvalCancelledError); !ok {
+								t.Errorf("%s panicked: %v", o.ID(), r)
+							}
+						}
+					}()
+					node.Eval(m)
+				})
+				if work := uint64(PanelWorkLimit - m.left); got > 8*work+(256<<10) {
+					t.Errorf("%s allocated %d bytes for %d units of work (arguments %.60q)", o.ID(), got, work, fmt.Sprint(args...))
+				}
+			}
+			each(nil)
+		}
+	}
+	testza.AssertGreater(t, calls, 1000)
+}
+
+func allocated1(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// evaluate runs expr under lim and returns its value, usage and error.
+func evaluate(t *testing.T, expr string, lim Limits, vars map[string]any) (ref.Val, Usage, error) {
+	t.Helper()
+	prg, err := program(Default(), expr, lim)
+	testza.AssertNoError(t, err, expr)
+	return run(prg, vars)
+}
+
+// Each of these handled megabytes to gigabytes for a cost of a few units.
+// Now they stop at the work budget, before the call that would pass it.
+func TestCallsAreRefusedBeforeTheyRun(t *testing.T) {
+	big := strings.Repeat("a", 200_000)
+	doubled := "[1, 1]"
+	for i := range 40 {
+		doubled = fmt.Sprintf("cel.bind(x%d, %s, [x%d, x%d])", i, doubled, i, i)
+	}
+	vars := map[string]any{"big": big, "needle": strings.Repeat("a", 100_000) + "b", "list": make([]any, 5_000), "m": map[string]any{"a": big}}
+	for _, expr := range []string{
+		"big.indexOf(needle)", "big.lastIndexOf(needle)",
+		"big.matches('(.?){1000}b')", "regex.extract(big, '(.?){1000}b')", "regex.extractAll(big, '(.?){1000}b')", "regex.replace(big, '(.?){1000}b', '')",
+		// Every match looks at the text to its end.
+		"regex.extractAll(big, 'a*b|a').size()", "regex.replace(big, 'a*b|a', 'x')",
+		"lists.range(60).map(i, big.split('')).size()",
+		"[big, big, big, big].map(s, s.lowerAscii().upperAscii().substring(1).reverse()).size()",
+		"[big, big, big, big].map(s, toYaml({'x': [s, s]})).size()",
+		"list.distinct().size()",
+		"sets.equivalent(list + [1], list + [2])",
+		doubled, "toJson(" + doubled + ")", "'%s'.format([" + doubled + "])", "[" + doubled + "].flatten().flatten().size() + size(toYaml(" + doubled + "))",
+		doubled + " == " + doubled, doubled + " in [" + doubled + "]", "sets.contains([" + doubled + "], [" + doubled + "])",
+	} {
+		expr := expr
+		var err error
+		var used Usage
+		got := allocated(func() { _, used, err = evaluate(t, expr, CellLimits(CellCostLimit), vars) })
+		name := expr[max(0, len(expr)-80):]
+		if err == nil {
+			t.Errorf("%s: no error (%+v)", name, used)
+			continue
+		}
+		testza.AssertTrue(t, LimitExceeded(err), name+": "+err.Error())
+		testza.AssertFalse(t, Interrupted(err))
+		testza.AssertTrue(t, got < 32<<20, fmt.Sprintf("%s allocated %d bytes", name, got))
+		testza.AssertTrue(t, used.Work <= CellWorkLimit && used.Cost <= CellCostLimit, fmt.Sprintf("%s: %+v", name, used))
+	}
+}
+
+// A list added to itself took 2^n steps to tell its size.
+func TestListsAddedToThemselvesStayCheap(t *testing.T) {
+	expr := "[1]"
+	for i := range 12 {
+		expr = fmt.Sprintf("cel.bind(x%d, %s, x%d + x%d)", i, expr, i, i)
+	}
+	v, used, err := evaluate(t, "size("+expr+")", CellLimits(CellCostLimit), nil)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, types.Int(4096), v)
+	testza.AssertTrue(t, used.Work < 1<<19, used)
+	runCases(t, map[string]any{"a": []any{int64(1)}, "none": []any{}}, []helperCase{
+		{"a + [2, 'x'] + none + a", []any{int64(1), int64(2), "x", int64(1)}, ""},
+		{"none + none", []any{}, ""},
+		{"(a + a)[1]", int64(1), ""},
+		{"a.map(x, x) + a", []any{int64(1), int64(1)}, ""},
+		{"a + 1", nil, "no such overload"},
+	})
+}
+
+// Kubernetes' parser works out every digit of a quantity like 1e30000000,
+// and never ends for some; the exponent of a string field of any custom
+// resource is not to be trusted.
+func TestQuantitiesWithHugeExponentsAreRefused(t *testing.T) {
+	for _, q := range []string{"1e30000000", "1e2000000000", "1.5e2000000000", "123456789012345678901e200000000", "1e-2000000000", "1E30000000", " 1e+0030000000 ", strings.Repeat("9", 1000)} {
+		vars := map[string]any{"q": q}
+		for _, expr := range []string{"byteCount(q)", "cores(q)", "ratio(q, 1)", "percent(1, q)", "formatQuantity(q)", "quantity(q).isGreaterThan(quantity('1'))"} {
+			_, _, err := evaluate(t, expr, CellLimits(CellCostLimit), vars)
+			if err == nil || !strings.Contains(err.Error(), "out of range") && !strings.Contains(err.Error(), "too long") {
+				t.Errorf("%s with %.40s: %v", expr, q, err)
+			}
+		}
+		v, _, err := evaluate(t, "isQuantity(q)", CellLimits(CellCostLimit), vars)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, types.False, v)
+		_, err = ParseQuantity(q)
+		testza.AssertNotNil(t, err)
+	}
+	for _, q := range []string{"1Gi", "250m", "1E", "1Ei", "1e3", "1E3", "12e-3", " 5k "} {
+		_, err := ParseQuantity(q)
+		testza.AssertNoError(t, err, q)
+	}
+}
+
+// Any chain of macros of the environment grows with its text, not with a
+// power of it: a macro that copies what it is called on fails here.
+func TestMacrosDoNotCopyTheirTarget(t *testing.T) {
+	size := func(expr string) int {
+		p, err := Default().Parse(expr)
+		testza.AssertNoError(t, err, expr)
+		if err != nil {
+			return 0
+		}
+		return nodes(p.Ast)
+	}
+	args := []string{"", "x", "x, x", "x, y, x", "x, y, x, x"}
+	macros := 0
+	for _, m := range Default().Full().Macros() {
+		if m.Function() == "bind" || m.Function() == "has" || strings.HasPrefix(m.Function(), "@") {
+			continue
+		}
+		a := args[min(m.ArgCount(), len(args)-1)]
+		if !m.IsReceiverStyle() || m.ArgCount() == 0 {
+			continue
+		}
+		link := "." + m.Function() + "(" + a + ")"
+		if _, err := Default().Parse("a" + link); err != nil {
+			continue // math.greatest and the like
+		}
+		macros++
+		one, two, eight := size("a"+link), size("a"+strings.Repeat(link, 2)), size("a"+strings.Repeat(link, 8))
+		testza.AssertTrue(t, eight <= one+7*(two-one)+8, fmt.Sprintf("%s: %d, %d and %d nodes for 1, 2 and 8 links", link, one, two, eight))
+	}
+	testza.AssertGreater(t, macros, 10)
+
+	p, err := Default().Parse("a.?b" + strings.Repeat(".optMap(x, x)", 200))
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, nodes(p.Ast) < 5_000, nodes(p.Ast))
+	_, err = Default().Parse("[" + strings.Repeat("a,", MaxNodes) + "a]")
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "parts, more than")
+}
+
+func TestOptionalMacros(t *testing.T) {
+	runCases(t, map[string]any{"m": map[string]any{"a": map[string]any{"b": int64(2)}, "opt": int64(7)}}, []helperCase{
+		{"m.?a.optMap(x, x.b + 1).orValue(0)", int64(3), ""},
+		{"m.?none.optMap(x, x.b + 1).orValue(0)", int64(0), ""},
+		{"m.?none.optMap(x, x.b).hasValue()", false, ""},
+		{"m.?a.optFlatMap(x, x.?b).orValue(0)", int64(2), ""},
+		{"m.?a.optFlatMap(x, x.?c).orValue(0)", int64(0), ""},
+		{"m.?a.optMap(x, m.?opt.optMap(y, y + x.b).orValue(0)).orValue(-1)", int64(9), ""},
+		{"m.?a.optMap(x, x.b).optMap(x, x * 2).optMap(x, x * 2).orValue(0)", int64(8), ""},
+	})
+	_, err := Default().Parse("m.optMap(x.y, 1)")
+	testza.AssertContains(t, err.Error(), "optMap() variable name must be a simple identifier")
+}
+
+// The metered find-all gives what Go's gives, whatever the pattern looks
+// at before a match.
+func TestMeteredRegexMatchesGo(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	atoms := []string{"a", "b", ".", "\\b", "^", "$", "(?m:^)", "(?m:$)", "\\B", "a*", "b+", "(a|b)", "[^a]", "é", "\\s", "a??", "(?i:A)", "\\Qa.b\\E", "\\n"}
+	text := func() string {
+		var b strings.Builder
+		for range r.Intn(12) {
+			b.WriteString([]string{"a", "b", " ", "\n", "é", "a.b", "\xff"}[r.Intn(7)])
+		}
+		return b.String()
+	}
+	matched := 0
+	for range 20_000 {
+		var p strings.Builder
+		for range 1 + r.Intn(4) {
+			p.WriteString(atoms[r.Intn(len(atoms))])
+			if r.Intn(8) == 0 {
+				p.WriteString("|")
+			}
+		}
+		std, err := regexp.Compile(p.String())
+		if err != nil {
+			continue
+		}
+		m := &meter{left: PanelWorkLimit}
+		var cache regexCache
+		re, err := cache.get(m, "test", p.String())
+		testza.AssertNoError(t, err)
+		s := text()
+		var got [][]int
+		testza.AssertNoError(t, re.each(m, "test", s, func(match []int) error {
+			got = append(got, match)
+			return nil
+		}))
+		want := std.FindAllStringSubmatchIndex(s, -1)
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("%q in %q: %v, Go gives %v", p.String(), s, got, want)
+		}
+		matched += len(want)
+	}
+	testza.AssertGreater(t, matched, 1000)
+}
+
+// A deadline stops an evaluation between two calls and between two steps of
+// a loop, and no call is longer than the budget.
+func TestDeadlineInterrupts(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, expr := range []string{"lists.range(50000).map(i, i).size()", "lists.range(100).map(i, big.lowerAscii()).size()"} {
+		prg, err := program(Default(), expr, PanelLimits(PagedRowsCostLimit))
+		testza.AssertNoError(t, err)
+		vars, _ := cel.NewActivation(map[string]any{"big": strings.Repeat("a", 50_000)})
+		_, used, err := prg.Eval(ctx, vars)
+		testza.AssertNotNil(t, err)
+		testza.AssertTrue(t, Interrupted(err), err)
+		testza.AssertFalse(t, LimitExceeded(err))
+		testza.AssertTrue(t, used.Cost < 2_000 && used.Work < 2<<20, used)
+	}
+}
+
+// A computed map key is hashed: a long one is work too.
+func TestComputedKeysAreCharged(t *testing.T) {
+	vars := map[string]any{"m": map[string]any{"k": "v"}, "k": "k", "big": strings.Repeat("k", 100_000)}
+	_, small, err := evaluate(t, "m[k]", CellLimits(CellCostLimit), vars)
+	testza.AssertNoError(t, err)
+	_, large, err := evaluate(t, "m[?big].hasValue() || m.?k[?big].hasValue() || 'x' in m", CellLimits(CellCostLimit), vars)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, int64(0), small.Work)
+	testza.AssertTrue(t, large.Work >= 100_000, large)
+	_, _, err = evaluate(t, "lists.range(100).map(i, m[?big].hasValue()).size()", CellLimits(CellCostLimit), vars)
+	testza.AssertTrue(t, LimitExceeded(err), err)
+}
+
+// Two keys that read the same as text gave one or the other, by Go's map
+// order.
+func TestKeysThatCollideAreAnError(t *testing.T) {
+	for _, expr := range []string{"toJson({1: 'int', '1': 'string'})", "toYaml({1: 'int', '1': 'string'})"} {
+		for range 50 {
+			_, _, err := evaluate(t, expr, CellLimits(CellCostLimit), nil)
+			testza.AssertNotNil(t, err)
+			testza.AssertContains(t, err.Error(), "two keys of a map are the same as text")
+		}
+	}
+}

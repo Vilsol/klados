@@ -1,7 +1,7 @@
 package celenv
 
 import (
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/google/cel-go/cel"
@@ -57,19 +57,12 @@ func orderComprehensions(a *cel.Ast) {
 	}
 }
 
-// orderDecorator plans each orderedFn call as orderedEval, which is not a
+// orderedEval is what meterCalls plans an orderedFn call as. It is no
 // function call to the cost tracker: as a call, every comprehension of the
 // Projector's cells cost two allocations per evaluation for the tracker's
 // argument bookkeeping (cel-go's evalUnary.Args and dropArgs), lists
-// included. orderedEval costs nothing and allocates nothing for a list.
-func orderDecorator(i interpreter.Interpretable) (interpreter.Interpretable, error) {
-	c, ok := i.(interpreter.InterpretableCall)
-	if !ok || c.Function() != orderedFn || len(c.Args()) != 1 {
-		return i, nil
-	}
-	return orderedEval{id: c.ID(), arg: c.Args()[0]}, nil
-}
-
+// included. orderedEval costs nothing and allocates nothing for a list; the
+// sort of a map's keys is charged as work.
 type orderedEval struct {
 	id  int64
 	arg interpreter.Interpretable
@@ -77,14 +70,28 @@ type orderedEval struct {
 
 func (o orderedEval) ID() int64 { return o.id }
 
-func (o orderedEval) Eval(a interpreter.Activation) ref.Val { return ordered(o.arg.Eval(a)) }
-
-func ordered(v ref.Val) ref.Val {
+func (o orderedEval) Eval(a interpreter.Activation) ref.Val {
+	v := o.arg.Eval(a)
 	m, ok := v.(traits.Mapper)
 	if !ok {
 		return v
 	}
-	if n, ok := m.Size().(types.Int); ok && n < 2 {
+	n, _ := m.Size().(types.Int)
+	if n < 2 {
+		return v
+	}
+	if work := int64(n) * sortKeyWork; work > freeWork {
+		meterOf(a).charge(work, "iterating a map")
+	}
+	return orderedMap{m}
+}
+
+// sortKeyWork is the work of taking one key of a map in order.
+const sortKeyWork = 128
+
+func ordered(v ref.Val) ref.Val {
+	m, ok := v.(traits.Mapper)
+	if !ok {
 		return v
 	}
 	return orderedMap{m}
@@ -95,12 +102,71 @@ func ordered(v ref.Val) ref.Val {
 type orderedMap struct{ traits.Mapper }
 
 func (m orderedMap) Iterator() traits.Iterator {
+	if n, ok := m.Mapper.Value().(map[string]any); ok {
+		keys := make([]string, 0, len(n))
+		for k := range n {
+			keys = append(keys, k)
+		}
+		return newKeyIterator(keys, strings.Compare, func(k string) ref.Val { return types.String(k) })
+	}
 	var keys []ref.Val
 	for it := m.Mapper.Iterator(); it.HasNext() == types.True; {
 		keys = append(keys, it.Next())
 	}
-	sort.Slice(keys, func(i, j int) bool { return keyLess(keys[i], keys[j]) })
-	return types.NewRefValList(types.DefaultTypeAdapter, keys).(traits.Lister).Iterator()
+	return newKeyIterator(keys, compareKeys, func(k ref.Val) ref.Val { return k })
+}
+
+// keyIterator gives keys in order. It looks for the first few one by one,
+// and sorts the rest only when they are asked for: exists and all often
+// stop early.
+type keyIterator[K any] struct {
+	traits.Iterator
+	keys    []K
+	next    int
+	sorted  bool
+	compare func(a, b K) int
+	val     func(K) ref.Val
+}
+
+const keysBeforeSort = 3
+
+func newKeyIterator[K any](keys []K, compare func(a, b K) int, val func(K) ref.Val) traits.Iterator {
+	return &keyIterator[K]{Iterator: types.NewRefValList(types.DefaultTypeAdapter, nil).(traits.Lister).Iterator(), keys: keys, compare: compare, val: val}
+}
+
+func (it *keyIterator[K]) HasNext() ref.Val { return types.Bool(it.next < len(it.keys)) }
+
+func (it *keyIterator[K]) Next() ref.Val {
+	if it.next >= len(it.keys) {
+		return nil
+	}
+	if rest := it.keys[it.next:]; !it.sorted {
+		if it.next < keysBeforeSort {
+			least := 0
+			for i := range rest {
+				if it.compare(rest[i], rest[least]) < 0 {
+					least = i
+				}
+			}
+			rest[0], rest[least] = rest[least], rest[0]
+		} else {
+			slices.SortFunc(rest, it.compare)
+			it.sorted = true
+		}
+	}
+	k := it.keys[it.next]
+	it.next++
+	return it.val(k)
+}
+
+func compareKeys(a, b ref.Val) int {
+	switch {
+	case keyLess(a, b):
+		return -1
+	case keyLess(b, a):
+		return 1
+	}
+	return 0
 }
 
 func keyLess(a, b ref.Val) bool {

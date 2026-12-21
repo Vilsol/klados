@@ -15,6 +15,7 @@ package celenv
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -26,7 +27,7 @@ import (
 )
 
 // Cost limits (docs/PLUGIN_UI.md, section 5.6). A cost unit is cel-go's: about
-// 40 ns of evaluation.
+// 40 ns of evaluation. Work (meter.go) is counted in units of about 1 ns.
 const (
 	// CellCostLimit bounds one expression that can be a cell: every
 	// expression the Projector evaluates (its DefaultCostLimit).
@@ -40,6 +41,13 @@ const (
 	PagedRowsCostLimit = 1_000_000
 	// PanelCostBudget bounds one whole panel evaluation.
 	PanelCostBudget = 2_000_000
+	// CellWorkLimit bounds the data one cell expression handles, about 1 ms,
+	// and PanelWorkLimit that of one panel expression, about 30 ms.
+	CellWorkLimit  = 1 << 20
+	PanelWorkLimit = 32 << 20
+	// WorkPerCost is how many work units make a cost unit, where both are
+	// added up: a panel's budget, a plugin's cells.
+	WorkPerCost = 40
 )
 
 // Parser limits of template expressions (section 5.6). The Projector keeps
@@ -122,16 +130,22 @@ func New(opts Options) (*Env, error) {
 	if core, err = core.Extend(orderedLib()); err != nil {
 		return nil, fmt.Errorf("core environment order: %w", err)
 	}
-	if core, err = core.Extend(cel.Lib(boundsLib{env: core, guards: coreGuards})); err != nil {
-		return nil, fmt.Errorf("core environment bounds: %w", err)
+	impls := implementations{}
+	if core, err = core.Extend(cel.Lib(workLib{impls}), cel.Macros(optionalMacros()...)); err != nil {
+		return nil, fmt.Errorf("core environment metering: %w", err)
 	}
 	full, err := core.Extend(fullOptions()...)
 	if err != nil {
 		return nil, fmt.Errorf("full environment: %w", err)
 	}
-	if full, err = full.Extend(cel.Lib(boundsLib{env: full, guards: fullGuards, rangeBound: true})); err != nil {
-		return nil, fmt.Errorf("full environment bounds: %w", err)
+	if err := checkWorks(full); err != nil {
+		return nil, err
 	}
+	all, err := implementationsOf(full)
+	if err != nil {
+		return nil, fmt.Errorf("full environment: %w", err)
+	}
+	maps.Copy(impls, all)
 	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, let: opts.Let}
 	coreFns := core.Functions()
 	for name, fn := range full.Functions() {
@@ -209,6 +223,9 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
 	}
+	if err := checkSize(parsed); err != nil {
+		return nil, fail(err)
+	}
 	free, core := e.analyse(parsed)
 	if core {
 		orderComprehensions(parsed)
@@ -217,6 +234,9 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	parsed, iss = e.full.Parse(text)
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
+	}
+	if err := checkSize(parsed); err != nil {
+		return nil, fail(err)
 	}
 	free, _ = e.analyse(parsed)
 	orderComprehensions(parsed)
