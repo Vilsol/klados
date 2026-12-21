@@ -3,6 +3,7 @@ package celenv
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"regexp"
 	"runtime"
@@ -141,6 +142,58 @@ func TestEveryFunctionAllocatesWithinItsWork(t *testing.T) {
 		}
 	}
 	testza.AssertGreater(t, calls, 1000)
+}
+
+// No call panics, whatever it is given: arguments of the wrong type are
+// refused by the function, not by what measures them.
+func TestCallsOfOddArgumentsAreErrors(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	plan := meterCalls(impls)
+	odd := []any{nil, "", "a", int64(-1), int64(math.MaxInt64), uint64(1), math.NaN(), true, []byte("x"), []any{}, []any{nil, "x", []any{int64(1)}}, map[string]any{"a": nil}, time.Unix(0, 0), time.Second, types.OptionalNone, types.OptionalOf(types.String("x"))}
+	for _, name := range Default().Functions() {
+		arity := map[int]bool{}
+		for _, o := range Default().Full().Functions()[name].OverloadDecls() {
+			arity[len(o.ArgTypes())] = true
+		}
+		// What only macros call gets the types they give it.
+		if works[name].free || strings.Contains(name, "@") || impls[name] == nil && name != "_==_" && name != "_!=_" {
+			continue
+		}
+		for n := range arity {
+			var each func(args []any)
+			each = func(args []any) {
+				if len(args) < n {
+					for i, x := range odd {
+						if n > 2 && len(args) == n-1 && i%3 != 0 {
+							continue
+						}
+						each(append(slices.Clone(args), x))
+					}
+					return
+				}
+				in := make([]interpreter.Interpretable, n)
+				for i, a := range args {
+					in[i] = interpreter.NewConstValue(int64(i+2), types.DefaultTypeAdapter.NativeToValue(a))
+				}
+				node, err := plan(interpreter.NewCall(1, name, "", in, func(...ref.Val) ref.Val { return types.True }))
+				if err != nil {
+					return
+				}
+				defer func() {
+					if r := recover(); r != nil {
+						if _, ok := r.(interpreter.EvalCancelledError); !ok {
+							t.Errorf("%s of %v panicked: %v", name, args, r)
+						}
+					}
+				}()
+				node.Eval(&meter{vars: interpreter.EmptyActivation(), left: PanelWorkLimit})
+			}
+			if n <= 3 {
+				each(nil)
+			}
+		}
+	}
 }
 
 func allocated1(f func()) uint64 {

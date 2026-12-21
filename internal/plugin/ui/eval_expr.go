@@ -216,8 +216,19 @@ func (ev *ev) evalVal(e *Expr, s *bind, raw bool) res {
 	if err != nil {
 		return ev.fail(e, stError, err.Error(), "error")
 	}
-	return ev.done(e, res{v: v})
+	return ev.done(e, res{v: ev.read(v)})
 }
+
+// read charges a long text for what the evaluator does with it: it is
+// looked at more than once before it is cut.
+func (ev *ev) read(v any) any {
+	if s, ok := v.(string); ok && len(s) > longText {
+		ev.spend(uint64(len(s) / celenv.WorkPerCost))
+	}
+	return v
+}
+
+const longText = 4 << 10
 
 // failEval turns the error of an evaluation into the outcome of its
 // expression.
@@ -318,7 +329,7 @@ func (ev *ev) walk(e *Expr, segs []string, s *bind, raw bool) res {
 		}
 		cur = n
 	}
-	return ev.done(e, res{v: cur})
+	return ev.done(e, res{v: ev.read(cur)})
 }
 
 // valField is one field of a CEL value: nil when it has none, an error when it

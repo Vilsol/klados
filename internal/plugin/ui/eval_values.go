@@ -799,9 +799,15 @@ func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 }
 
+// maxLink is the longest URL that is a link.
+const maxLink = 8 << 10
+
 // linkSafe reports whether raw is an http(s) URL (4.3.11), and its host
 // and path for display.
 func linkSafe(raw string) (bool, string) {
+	if len(raw) > maxLink {
+		return false, raw
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return false, raw
@@ -915,6 +921,7 @@ func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, e *el) {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("labels needs a map, not %s", describeValue(r.v)), "type"))
 		return
 	}
+	ev.spend(uint64(len(m)))
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

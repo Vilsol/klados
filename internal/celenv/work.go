@@ -497,7 +497,7 @@ var works = map[string]work{
 	"base64.decode": copied,
 	"matches":       {args: "ss", regex: true, run: runMatches},
 	"regex.extract": {args: "ss", regex: true, run: runExtract}, "regex.extractAll": {args: "ss", regex: true, run: runExtractAll},
-	"regex.replace": {args: "sss", regex: true, run: runRegexReplace},
+	"regex.replace": {args: "sssi", regex: true, run: runRegexReplace},
 
 	// Lists and sets.
 	"first": free, "last": free,
