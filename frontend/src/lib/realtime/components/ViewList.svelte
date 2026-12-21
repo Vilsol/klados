@@ -456,8 +456,9 @@
     onopenowner?.({...ref, uid: ""}, row.namespace);
   }
 
-  function sparklinePoints(name: string, metric: string): {t: number; v: number}[] {
-    return sparklineData[name]?.find((m) => m.name === metric)?.series?.[0]?.points ?? [];
+  // Across namespaces the pods are keyed "namespace/name".
+  function sparklinePoints(row: Row, metric: string): {t: number; v: number}[] {
+    return (sparklineData[`${row.namespace}/${row.name}`] ?? sparklineData[row.name])?.find((m) => m.name === metric)?.series?.[0]?.points ?? [];
   }
 
   const prefixGridCols = $derived(canMutate ? ["36px"] : []);
@@ -659,7 +660,7 @@
         {#if store.total > 200}
           <span class="text-xs text-muted" title="Sparklines disabled for >200 resources">Too many</span>
         {:else}
-          {@const pts = sparklinePoints(row.name, scol)}
+          {@const pts = sparklinePoints(row, scol)}
           {#if pts.length > 0}
             <Sparkline points={pts} height={20} />
           {:else}
