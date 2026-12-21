@@ -109,8 +109,9 @@ type ObjectWatch interface {
 	// not exist) and the health of the Store serving it, by the rules on
 	// Objects.
 	Current() (*Record, Status)
-	// Subscribe calls fn after Current changes, and only then. Calls may be
-	// coalesced.
+	// Subscribe calls fn after Current changes, or the column set of the
+	// object's kind does (Record.Cell may then answer otherwise), and only
+	// then. Calls may be coalesced.
 	Subscribe(fn func()) (cancel func())
 }
 

@@ -1,6 +1,7 @@
 package view
 
 import (
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,7 +28,7 @@ type member struct {
 	idleSince time.Time
 
 	// Owned by the family goroutine.
-	celCheck bool
+	celDef cellDef
 	// The member's own demand (View.Upgrade, or its CEL filter waiting for
 	// details): the family upgrades every Store it binds.
 	demanded atomic.Bool
@@ -42,8 +43,9 @@ type member struct {
 
 	subs notifier
 
-	// The Records of the last window served, for backfill focus.
-	lastWindow atomic.Pointer[[]*realtime.Record]
+	// The last window served with rows, for backfill focus: its offset in
+	// the high 32 bits, its limit in the low; 0 for none.
+	lastWindow atomic.Uint64
 }
 
 // pendKind says why a cell a View reads is not known yet.
@@ -101,8 +103,8 @@ func (m *member) release() {
 	}
 }
 
-// matches reports whether r passes the filter, and why it does not when only
-// its CEL cell, not known yet, keeps it out.
+// matches reports whether r passes the filter, and why that is not known yet
+// when its CEL cell is still to be computed.
 func (m *member) matches(r *realtime.Record) (bool, pendKind) {
 	for i, t := range m.filter.Terms {
 		if t.Field == realtime.FilterName {
@@ -117,18 +119,24 @@ func (m *member) matches(r *realtime.Record) (bool, pendKind) {
 	if m.celID == "" {
 		return true, pendNone
 	}
-	c, has := r.OwnCell(m.celID)
-	switch {
-	case !has:
-		if m.celCheck {
+	i, has := r.Columns.Index(m.celID)
+	if !has || i >= len(r.Cells) {
+		if m.celDef.has {
 			return false, pendBackfill
 		}
 		return false, pendNone
+	}
+	c := r.Cells[i]
+	switch {
 	case c.Kind() == realtime.CellPending:
 		if r.MetadataOnly {
 			return false, pendDetails
 		}
 		return false, pendBackfill
+	case m.celDef.superseded(r.Columns, i):
+		// Kept where its old value put it, so an index never loses a row it
+		// still holds, but counted.
+		return c.Kind() == realtime.CellBool && c.Bool(), pendBackfill
 	default:
 		return c.Kind() == realtime.CellBool && c.Bool(), pendNone
 	}
@@ -207,9 +215,8 @@ func (m *member) Window(req realtime.WindowRequest) realtime.WindowResult {
 	}
 	if res.Offset < res.Total && req.Limit > 0 {
 		res.Records = o.appendRange(make([]*realtime.Record, 0, min(req.Limit, res.Total-res.Offset)), res.Offset, req.Limit)
-		recs := res.Records
-		m.lastWindow.Store(&recs)
-		m.fam.focusStale(recs)
+		m.lastWindow.Store(uint64(min(res.Offset, math.MaxUint32))<<32 | uint64(min(req.Limit, math.MaxUint32)))
+		m.fam.focusStale(res.Records)
 	}
 	return res
 }

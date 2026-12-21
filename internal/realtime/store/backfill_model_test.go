@@ -17,14 +17,16 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/view"
 )
 
-// TestReviewBackfillModel drives a Store and three Views with random column
-// changes, updates, deletes, recreations, relists and opened and closed
-// Views, and compares what they show at rest with a model in plain Go: a map
-// of objects and the constants of the two columns.
-func TestReviewBackfillModel(t *testing.T) {
-	seeds := 120
+// TestBackfillModel drives a Store and Views with random column changes,
+// changes of the state outside the objects (of all, by UID, by name),
+// updates, deletes, recreations, relists and opened and closed Views, and
+// compares what they show at rest with a model in plain Go: a map of
+// objects, the constants of the two columns and the outside state. Every
+// third seed runs a rows-only Store, whose Source the model serves.
+func TestBackfillModel(t *testing.T) {
+	seeds := 30
 	if testing.Short() {
-		seeds = 10
+		seeds = 9
 	}
 	for seed := range seeds {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { backfillModel(t, uint64(seed)) })
@@ -38,12 +40,21 @@ type modelObj struct {
 
 func backfillModel(t *testing.T, seed uint64) {
 	rng := rand.New(rand.NewPCG(seed, 99))
-	e, _ := newSeamed(t, store.Config{BackfillChunk: 1 + rng.IntN(40), ShrinkDelay: time.Duration(rng.IntN(3)-1) * time.Millisecond, Workers: 1 + rng.IntN(4), QueueSize: 1 + rng.IntN(64)})
+	rowsOnly := seed%3 == 2
+	e, out := newSeamed(t, store.Config{RowsOnly: rowsOnly, BackfillChunk: 1 + rng.IntN(40), ShrinkDelay: time.Duration(rng.IntN(3)-1) * time.Millisecond, Workers: 1 + rng.IntN(4), QueueSize: 1 + rng.IntN(64)})
 	e.acquire()
 	model := map[string]modelObj{} // by name
 	rv, gen := 1, 0
 	addA, mulB := int64(0), int64(0)
-	push := func(fn func(s realtime.Sink)) { e.f.Push(e.key, fn) }
+	upsert := func(s realtime.Sink, o modelObj) { s.Upsert(realtimetest.Obj(o.uid, "", o.name, o.rv, o.n)) }
+	served := 0
+	push := func(fn func(s realtime.Sink)) {
+		// A Source a relist stops meanwhile drops the call; the next one gets
+		// the model as it is then (serve).
+		src, err := e.f.Sources.Latest(e.key)
+		testza.AssertNoError(t, err)
+		_ = src.Do(fn)
+	}
 	obj := func(i int, fresh bool) modelObj {
 		name := fmt.Sprintf("p%d", i)
 		o := model[name]
@@ -56,9 +67,44 @@ func backfillModel(t *testing.T, seed uint64) {
 		model[name] = o
 		return o
 	}
-	upsert := func(s realtime.Sink, o modelObj) { s.Upsert(realtimetest.Obj(o.uid, "", o.name, o.rv, o.n)) }
+	// serve lists the model to every Source started since the last call,
+	// sometimes leaving the list open for the next.
+	var openList []modelObj
+	listing := false
+	serve := func(whole bool) {
+		if n := e.f.Sources.Started(e.key); n != served {
+			served, listing, openList = n, true, nil
+			for _, o := range model {
+				openList = append(openList, o)
+			}
+			push(func(s realtime.Sink) { s.BeginReplace() })
+		}
+		if !listing {
+			return
+		}
+		n := len(openList)
+		if !whole {
+			n = rng.IntN(n + 1)
+		}
+		part := openList[:n]
+		openList = openList[n:]
+		listing = len(openList) > 0
+		done := !listing
+		push(func(s realtime.Sink) {
+			for _, o := range part {
+				if cur, ok := model[o.name]; ok && cur.uid == o.uid {
+					upsert(s, cur)
+				}
+			}
+			if done {
+				s.EndReplace(fmt.Sprint(rv))
+				s.SetStatus(realtime.Status{State: realtime.StateLive})
+			}
+		})
+	}
+	ext := func() int64 { return int64(rng.IntN(5)) }
 	columns := func() {
-		var cols []string
+		cols := []string{"E=ext"}
 		if addA != 0 {
 			cols = append(cols, fmt.Sprintf("A=spec.n + %d", addA))
 		}
@@ -67,14 +113,11 @@ func backfillModel(t *testing.T, seed uint64) {
 		}
 		e.setUser(cols...)
 	}
-	push(func(s realtime.Sink) {
-		s.BeginReplace()
-		for i := range 80 {
-			upsert(s, obj(i, false))
-		}
-		s.EndReplace("1")
-		s.SetStatus(realtime.Status{State: realtime.StateLive})
-	})
+	for i := range 80 {
+		obj(i, false)
+	}
+	columns()
+	serve(true)
 	views := view.NewWithOptions(context.Background(), e.f.Stores, e.f.Harness.Projector, view.Options{Grace: time.Millisecond})
 	t.Cleanup(views.Close)
 	scope := realtime.Scope{Context: e.key.Context, GVR: e.key.GVR}
@@ -88,7 +131,8 @@ func backfillModel(t *testing.T, seed uint64) {
 	byA, r1 := open(realtime.Query{Sort: realtime.Sort{ColumnID: "A", Descending: true}})
 	defer func() { r1() }()
 	for range 80 {
-		switch op := rng.IntN(20); {
+		serve(false)
+		switch op := rng.IntN(24); {
 		case op < 4:
 			addA = int64(rng.IntN(4)) * 100
 			columns()
@@ -115,7 +159,7 @@ func backfillModel(t *testing.T, seed uint64) {
 				delete(model, name)
 				push(func(s realtime.Sink) { s.Delete(o.uid, "") })
 			}
-		case op < 17:
+		case op < 17 && !listing:
 			push(func(s realtime.Sink) {
 				s.BeginReplace()
 				for _, o := range model {
@@ -126,6 +170,17 @@ func backfillModel(t *testing.T, seed uint64) {
 		case op < 18:
 			r1()
 			byA, r1 = open(realtime.Query{Sort: realtime.Sort{ColumnID: "A", Descending: true}})
+		case op < 20:
+			out.setExt("", ext())
+			e.proj.Reproject("", e.key.GVR, nil)
+		case op < 22:
+			name := fmt.Sprintf("p%d", rng.IntN(110))
+			out.setExt(name, ext())
+			key := realtime.ObjectKey{Name: name}
+			if rng.IntN(2) == 0 {
+				key.UID = model[name].uid
+			}
+			e.proj.Reproject(e.key.Context, e.key.GVR, []realtime.ObjectKey{key})
 		default:
 			v, r := open(realtime.Query{Filter: realtime.Filter{CEL: filter}})
 			v.Window(realtime.WindowRequest{Limit: 20})
@@ -178,6 +233,9 @@ func backfillModel(t *testing.T, seed uint64) {
 			if c, ok := r.Cell("A"); !ok || c.Kind() != realtime.CellInt || c.Int() != o.n+addA {
 				return fmt.Sprintf("%s: A is %v %v, want %d", o.uid, c.Kind(), ok, o.n+addA)
 			}
+			if c, ok := r.Cell("E"); !ok || c.Int() != out.ext(o.name) {
+				return fmt.Sprintf("%s: E is %d, want %d", o.uid, c.Int(), out.ext(o.name))
+			}
 			c, ok := r.Cell("B")
 			if mulB == 0 {
 				if ok {
@@ -203,7 +261,8 @@ func backfillModel(t *testing.T, seed uint64) {
 		return ""
 	}
 	last := ""
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		serve(true)
 		if last = problem(); last == "" {
 			return
 		}

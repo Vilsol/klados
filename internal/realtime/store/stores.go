@@ -122,14 +122,14 @@ func New(ctx context.Context, cfg Config) *Stores {
 	s.cancels = append(s.cancels,
 		cfg.Projector.OnColumnsChanged(func(gvr string) {
 			for _, st := range s.storesOf(func(k realtime.SourceKey) bool { return k.GVR == gvr }) {
-				st.requestBackfill(true, false, nil)
+				st.requestBackfill(false, nil)
 			}
 		}),
 		cfg.Projector.OnReproject(func(contextName, gvr string, keys []realtime.ObjectKey) {
 			for _, st := range s.storesOf(func(k realtime.SourceKey) bool {
 				return k.GVR == gvr && (contextName == "" || k.Context == contextName)
 			}) {
-				st.requestBackfill(false, keys == nil, keys)
+				st.requestBackfill(true, keys)
 			}
 		}),
 		cfg.Info.OnChange(func(context string) { go s.infoChanged(context) }),

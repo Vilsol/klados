@@ -73,13 +73,11 @@ func (s *sink) Upsert(obj *unstructured.Unstructured) {
 	// Fast path for relists: an object unchanged in this step, computed
 	// against the current column set, is not even queued. The committer
 	// repeats the check for objects that raced through.
-	if rv := obj.GetResourceVersion(); rv != "" && st.applied.Load() >= s.lastDelete {
-		if cur := st.entry(s.step, uid); cur != nil && cur.ResourceVersion == rv && cur.Columns == st.parent.cfg.Projector.Columns(st.key.GVR) && st.complete(cur) {
-			if s.open && st.d != nil {
-				s.skipped++
-			}
-			return
+	if rv := obj.GetResourceVersion(); rv != "" && st.applied.Load() >= s.lastDelete && st.has(s.step, uid, rv) {
+		if s.open && st.d != nil {
+			s.skipped++
 		}
+		return
 	}
 	st.enqueue(st.shardOf(uid), job{kind: jobUpsert, step: s.step, obj: obj})
 }
@@ -102,14 +100,19 @@ func (s *sink) EndReplace(resourceVersion string) {
 	if s.stale() || !s.open {
 		return
 	}
-	seen, skipped, step := s.seen, s.skipped, s.step
+	seen, skipped, step, gen := s.seen, s.skipped, s.step, s.gen
 	s.open, s.seen = false, nil
 	st := s.st
 	st.barrier(func(t *tx) {
 		if step.dead.Load() {
 			return
 		}
-		st.relistPending.Store(false)
+		// The snapshot is what entries behind without an object waited for
+		// (Store.relist). What changed while it was open may have left some
+		// behind again.
+		if from := step.relistFrom.Load(); from != 0 && gen >= from && step.relistFrom.CompareAndSwap(from, 0) {
+			t.after = append(t.after, func() { st.requestBackfill(false, nil) })
+		}
 		step.listing.Store(false)
 		removed := 0
 		if st.multi {
@@ -205,14 +208,16 @@ func listFailed(state realtime.SourceState) bool {
 	return true
 }
 
-// entry is s's entry for uid: the visible Record in single mode.
-func (st *Store) entry(s *step, uid string) *realtime.Record {
+// has reports whether s holds uid at rv and current.
+func (st *Store) has(s *step, uid, rv string) bool {
+	cols := st.parent.cfg.Projector.Columns(st.key.GVR)
 	st.mu.RLock()
 	defer st.mu.RUnlock()
-	if s.entries == nil {
-		return st.byUID[uid]
+	entries := s.entries
+	if entries == nil {
+		entries = st.byUID
 	}
-	return s.entries[uid]
+	return st.unchanged(s, entries[uid], rv, cols)
 }
 
 // stepLen is how many entries s holds: the Store's Records in single mode.

@@ -59,6 +59,11 @@ func (o *Objects) Watch(ctx context.Context, ref realtime.ObjectRef, need realti
 		w.cov = w.hold(st, release)
 		break
 	}
+	cancelCols := o.projector.OnColumnsChanged(func(gvr string) {
+		if gvr == ref.GVR {
+			w.signal()
+		}
+	})
 	why := w.evaluate()
 	if w.dbg {
 		w.mu.Lock()
@@ -82,6 +87,7 @@ func (o *Objects) Watch(ctx context.Context, ref realtime.ObjectRef, need realti
 	return w, func() {
 		once.Do(func() {
 			close(w.quit)
+			cancelCols()
 			w.mu.Lock()
 			w.closed = true
 			cov, ded := w.cov, w.ded

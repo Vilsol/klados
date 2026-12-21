@@ -150,7 +150,7 @@ func (s *Stores) restoreRowsOnly() {
 		slox.Info(s.ctx, "realtime cache: budget freed, relisting a rows-only store with its objects", "key", st.key)
 		s.budgetLine("restore_objects", st)
 		st.rowsOnly.Store(false)
-		st.requestRelist()
+		st.relistAll()
 	}
 }
 
