@@ -51,8 +51,6 @@
   let chart: uPlot | null = null;
   let tooltip: HTMLDivElement = $state(null as unknown as HTMLDivElement);
   let legendToggles: boolean[] = $state([]);
-  // Flag to suppress onzoom callback when we're applying an externally-driven scale change
-  let isProgrammaticScale = false;
 
   // Pre-sorted annotations for binary-search during drawAxes
   const sortedAnnotations = $derived([...annotations].sort((a, b) => a.t - b.t));
@@ -285,13 +283,12 @@
             tooltip.style.top = `${Math.max(0, absY - 10)}px`;
           },
         ],
-        setScale: [
-          (u, key) => {
-            if (key === "x" && !isProgrammaticScale) {
-              const {min, max} = u.scales.x;
-              if (min != null && max != null) {
-                onzoom?.({min, max});
-              }
+        // The end of a drag. The x scale also changes with the data, which is no zoom.
+        setSelect: [
+          (u) => {
+            const {left, width} = u.select;
+            if (width > 0) {
+              onzoom?.({min: u.posToVal(left, "x"), max: u.posToVal(left + width, "x")});
             }
           },
         ],
@@ -304,9 +301,7 @@
               const first = data[0];
               const last = data.at(-1);
               if (data.length > 0 && first !== undefined && last !== undefined) {
-                isProgrammaticScale = true;
                 u.setScale("x", {min: first, max: last});
-                isProgrammaticScale = false;
               }
             });
             u.over.addEventListener("mouseleave", () => {
@@ -439,14 +434,13 @@
     };
   });
 
-  // Apply externally-driven zoom range without re-emitting onzoom
+  // Apply the zoom, whichever chart it was made on
   $effect(() => {
     const range = zoomRange;
     untrack(() => {
       if (!chart) {
         return;
       }
-      isProgrammaticScale = true;
       if (range) {
         chart.setScale("x", {min: range.min, max: range.max});
       } else {
@@ -457,7 +451,6 @@
           chart.setScale("x", {min: first, max: last});
         }
       }
-      isProgrammaticScale = false;
     });
   });
 
@@ -476,6 +469,9 @@
         (newData as unknown[]).push(new Float64Array());
       }
       chart.setData(newData);
+      if (zoomRange) {
+        chart.setScale("x", zoomRange);
+      }
     });
   });
 </script>
