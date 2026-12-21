@@ -96,7 +96,8 @@ type linkState struct {
 //     never cuts it.
 //   - Only the monitor changes the phase, except that close ends it for good.
 //   - A call waits at the gate only while there is no verdict
-//     (phaseChecking), which the monitor bounds.
+//     (phaseChecking), which the monitor bounds, or because its operation
+//     asked for it (ThroughOutages).
 //
 // A nil link lets everything pass (connections built by tests).
 type link struct {
@@ -104,8 +105,8 @@ type link struct {
 	name func() string
 	// conn is the connection's context, which ends every call with it.
 	conn context.Context
-	// quiet is monitorTiming.quiet.
-	quiet time.Duration
+	// quiet and outage are monitorTiming's.
+	quiet, outage time.Duration
 
 	mu    sync.Mutex
 	state linkState
@@ -130,9 +131,9 @@ type link struct {
 	byUser       atomic.Bool
 }
 
-func newLink(id ContextID, name func() string, conn context.Context, quiet time.Duration) *link {
+func newLink(id ContextID, name func() string, conn context.Context, t monitorTiming) *link {
 	return &link{
-		id: id, name: name, conn: conn, quiet: quiet,
+		id: id, name: name, conn: conn, quiet: t.quiet, outage: t.outage,
 		state:      linkState{phase: phaseChecking, status: StatusConnecting},
 		moved:      make(chan struct{}),
 		transports: map[http.RoundTripper]struct{}{},
@@ -227,20 +228,51 @@ func (l *link) admit(ctx context.Context) error {
 	if l == nil || probeOf(ctx) != nil {
 		return nil
 	}
+	op, _ := ctx.Value(operationKey{}).(*atomic.Bool)
+	var over <-chan time.Time
+	gaveUp := false
 	for {
 		st, moved := l.snapshot()
 		switch st.phase {
 		case phaseReady:
+			if op != nil {
+				op.Store(true)
+			}
 			return nil
-		case phaseRefusing, phaseClosed:
+		case phaseRefusing:
+			if op == nil || !op.Load() || gaveUp {
+				return l.refusal(st)
+			}
+			if over == nil {
+				t := time.NewTimer(l.outage)
+				defer t.Stop()
+				over = t.C
+			}
+		case phaseClosed:
 			return l.refusal(st)
 		}
 		select {
 		case <-moved:
+		case <-over:
+			gaveUp = true
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+}
+
+type operationKey struct{}
+
+// ThroughOutages returns the context of a long operation of many calls (a
+// drain) on one cluster, which an outage must not end: once a call made with
+// it, or with a context derived from it, went through, later ones wait for
+// the cluster to be back instead of being refused. The first is refused like
+// any other. Cancelling ctx or disconnecting ends a wait at once; otherwise
+// a call waits for monitorTiming.outage and is then refused with the cause,
+// so that an operation without a timeout ends too. Give each operation its
+// own, and never use it for an RPC the user waits for.
+func ThroughOutages(ctx context.Context) context.Context {
+	return context.WithValue(ctx, operationKey{}, new(atomic.Bool))
 }
 
 // refused is what a call gets now, nil while calls pass or wait.

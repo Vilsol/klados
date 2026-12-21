@@ -122,8 +122,10 @@ func monitored(t *testing.T, cluster *fakeCluster, change ...func(*monitorTiming
 	}
 }
 
-func call(conn *Connection) error {
-	req, _ := http.NewRequest(http.MethodGet, "http://api.test/api/v1/pods", nil)
+func call(conn *Connection) error { return callWith(context.Background(), conn) }
+
+func callWith(ctx context.Context, conn *Connection) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://api.test/api/v1/pods", nil)
 	rt, err := rest.TransportFor(conn.Config)
 	if err != nil {
 		return err
@@ -237,6 +239,25 @@ func TestMonitor_UnansweredCallBringsTheVerdictForward(t *testing.T) {
 		}
 		stop()
 		testza.AssertNotNil(t, <-done)
+	})
+}
+
+// An operation without a timeout does not wait for a cluster for ever: its
+// call ends with the cause.
+func TestMonitor_OperationGivesUpOnALongOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{serve: after(0)}
+		conn, _, stop := monitored(t, cluster)
+		defer stop()
+		op := ThroughOutages(context.Background())
+		testza.AssertNoError(t, callWith(op, conn))
+		cluster.set(nil)
+		time.Sleep(time.Minute)
+		start := time.Now()
+		u, refused := Unavailable(callWith(op, conn))
+		testza.AssertTrue(t, refused)
+		testza.AssertEqual(t, "api.test: connection refused", u.Problem.Message)
+		testza.AssertEqual(t, defaultMonitorTiming.outage, time.Since(start))
 	})
 }
 

@@ -221,6 +221,32 @@ func TestLink_SilenceDoesNotCutRunningCalls(t *testing.T) {
 	testza.AssertNoError(t, f.listPods(context.Background()))
 }
 
+// An operation that asked for it waits out an outage between two of its
+// calls; one that starts during an outage is refused.
+func TestLink_OperationWaitsOutAnOutage(t *testing.T) {
+	f := connectThrough(t, syntheticAPI(), "{}", nil)
+	op := ThroughOutages(context.Background())
+	testza.AssertNoError(t, f.listPods(op))
+	f.outage.Refuse()
+	f.await(t, StatusError)
+	assertRefused(t, f.listPods(context.Background()), ProblemUnreachable)
+	assertRefused(t, f.listPods(ThroughOutages(context.Background())), ProblemUnreachable)
+	step, cancel := context.WithCancel(op)
+	next := make(chan error, 1)
+	go func() { next <- f.listPods(step) }()
+	ended := make(chan error, 1)
+	go func() { ended <- f.listPods(op) }()
+	cancel()
+	testza.AssertErrorIs(t, <-next, context.Canceled)
+	select {
+	case err := <-ended:
+		t.Fatalf("the operation's call did not wait: %v", err)
+	default:
+	}
+	f.outage.Restore()
+	testza.AssertNoError(t, <-ended)
+}
+
 // A disconnect ends the calls in flight and leaves no connection to the
 // cluster, and is reported as nothing but a disconnect.
 func TestLink_DisconnectLeavesNothingBehind(t *testing.T) {

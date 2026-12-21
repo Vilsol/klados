@@ -60,7 +60,7 @@ func (m *Manager) QuickMonitorForTest() {
 		first: 200 * time.Millisecond, silence: 300 * time.Millisecond, confirm: 10 * time.Millisecond,
 		attempt: 300 * time.Millisecond, patient: 600 * time.Millisecond,
 		interval: 100 * time.Millisecond, retryMin: 10 * time.Millisecond, retryMax: 100 * time.Millisecond,
-		quiet: 50 * time.Millisecond, spacing: 10 * time.Millisecond,
+		quiet: 50 * time.Millisecond, outage: time.Minute, spacing: 10 * time.Millisecond,
 		credentials: 200 * time.Millisecond, pluginMin: time.Hour, pluginMax: time.Hour,
 	}
 }

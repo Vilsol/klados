@@ -40,6 +40,9 @@ type monitorTiming struct {
 	// quiet is how long a call may wait for its answer, with nothing heard
 	// from the cluster meanwhile, before the monitor asks whether it is there.
 	quiet time.Duration
+	// outage is how long a call of an operation that lasts through outages
+	// waits for the cluster (ThroughOutages).
+	outage time.Duration
 	// spacing keeps failing calls from asking for probes back to back.
 	spacing time.Duration
 	// credentials is how long a credential plugin may take before calls stop
@@ -58,6 +61,7 @@ var defaultMonitorTiming = monitorTiming{
 	retryMin:    time.Second,
 	retryMax:    15 * time.Second,
 	quiet:       3 * time.Second,
+	outage:      5 * time.Minute,
 	spacing:     2 * time.Second,
 	credentials: 5 * time.Second,
 	pluginMin:   30 * time.Second,

@@ -19,6 +19,8 @@ import (
 	policyv1client "k8s.io/client-go/kubernetes/typed/policy/v1"
 	policyv1beta1client "k8s.io/client-go/kubernetes/typed/policy/v1beta1"
 	"k8s.io/kubectl/pkg/drain"
+
+	"github.com/Vilsol/klados/internal/cluster"
 )
 
 type DrainSession struct {
@@ -93,7 +95,7 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("drain already active for node %s", nodeName)
 	}
-	ctx, cancel := context.WithCancel(s.ctx)
+	ctx, cancel := context.WithCancel(cluster.ThroughOutages(s.ctx))
 	s.sessions[key] = &DrainSession{
 		contextName: contextName,
 		nodeName:    nodeName,

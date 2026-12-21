@@ -990,7 +990,7 @@ func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, k
 	default:
 		limiter = flowcontrol.NewFakeAlwaysRateLimiter()
 	}
-	link := newLink(kc.ID, name, connCtx, t.quiet)
+	link := newLink(kc.ID, name, connCtx, t)
 	restCfg.RateLimiter = &linkLimiter{RateLimiter: limiter, link: link, plugin: restCfg.ExecProvider != nil}
 	restCfg.Wrap(link.transportWrapper)
 
