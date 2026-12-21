@@ -43,6 +43,7 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
   return {
     clusterStore: {
       issuesOpen: false,
+      connectionProblem: {},
       showIssues() {
         this.issuesOpen = true;
         push("/");

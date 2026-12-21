@@ -181,7 +181,8 @@
     {/if}
   </div>
 
-  {#if health}
+  <!-- What was read before an outage says nothing about the cluster now. -->
+  {#if health && clusterStore.connectionStatus[ctxName] !== "error"}
     <!-- API Server probes -->
     <section class="flex flex-col gap-3">
       <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">API Server</h2>

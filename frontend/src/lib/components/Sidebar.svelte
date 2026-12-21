@@ -185,11 +185,12 @@
   let unsubPF: (() => void) | null = null;
   let unsubPlugins: (() => void) | null = null;
 
-  // The store toasts when a forward ends; follow every connected context so
-  // that reaches the user for contexts not shown here too.
+  // The store toasts when a forward ends; follow every context with a
+  // connection, one whose cluster is down included, so that reaches the user
+  // for contexts not shown here too.
   const connectedContexts = $derived(
     Object.entries(clusterStore.connectionStatus)
-      .filter(([, status]) => status === "connected")
+      .filter(([, status]) => status !== "disconnected")
       .map(([name]) => name),
   );
   $effect(() => {

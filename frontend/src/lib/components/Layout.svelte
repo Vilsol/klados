@@ -1,6 +1,7 @@
 <script lang="ts">
   import Header from "./Header.svelte";
   import Sidebar from "./Sidebar.svelte";
+  import ConnectionProblemBar from "./ConnectionProblemBar.svelte";
   import {TabBar} from "@klados/ui";
   import type {Snippet} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
@@ -24,6 +25,7 @@
 </a>
 <div class="flex flex-col h-full" data-contexts-settled={clusterStore.settled} data-contexts-loading={clusterStore.loading}>
   <Header />
+  <ConnectionProblemBar />
   <div class="flex flex-1 overflow-hidden relative">
     <Sidebar />
     <div class="flex flex-col flex-1 overflow-hidden">

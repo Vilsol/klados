@@ -69,7 +69,7 @@
 
   <div class="flex items-center gap-2 ml-4">
     {#if ctx}
-      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={clusterStore.label(ctx)} />
+      <ConnectionIndicator status={clusterStore.connectionStatus[ctx] ?? 'disconnected'} clusterName={clusterStore.label(ctx)} problem={clusterStore.connectionProblem[ctx]} />
       <button type="button" onclick={() => push('/clusters')} class="text-sm font-medium hover:underline" data-active-context={ctx}>{clusterStore.label(ctx)}</button>
     {:else}
       <button type="button" onclick={() => push('/clusters')} class="text-sm text-muted hover:underline">No cluster selected</button>

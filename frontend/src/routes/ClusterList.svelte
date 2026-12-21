@@ -4,6 +4,7 @@
   import {paths} from "$lib/paths";
   import {Columns3, Unplug, Settings} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {connectionLabel} from "$lib/utils/connection";
   import type {KubeContext} from "$lib/stores/cluster.svelte";
   import DataTable, {type DataTableColumn} from "$lib/components/DataTable.svelte";
   import {rowActionsTrack} from "$lib/components/rowActions";
@@ -230,7 +231,12 @@
   {#snippet cell({ item: ctx, column })}
     {@const value = getCellValue(ctx, column.name)}
     {#if column.name === "Status"}
-      <span class="px-1.5 py-0.5 text-xs rounded border {statusBadgeClass(value)}">{value}</span>
+      {@const status = clusterStore.connectionStatus[ctx.id] ?? "disconnected"}
+      {@const problem = clusterStore.connectionProblem[ctx.id]}
+      <span class="flex items-center gap-2 min-w-0" title={problem?.message}>
+        <span class="shrink-0 px-1.5 py-0.5 text-xs rounded border {statusBadgeClass(problem && status === 'connected' ? 'connecting' : status)}">{connectionLabel(status, problem)}</span>
+        {#if problem}<span class="text-xs text-muted truncate">{problem.message}</span>{/if}
+      </span>
     {:else if column.name === "Name"}
       <span title={ctx.sourcePath} data-context-id={ctx.id} data-context-status={clusterStore.connectionStatus[ctx.id] ?? "disconnected"}>{value}</span>
     {:else}
