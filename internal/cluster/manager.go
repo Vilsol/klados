@@ -26,7 +26,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/client-go/util/flowcontrol"
-	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
 type ConnectionStatus int
@@ -103,9 +102,11 @@ type Connection struct {
 	Dynamic           dynamic.Interface
 	Discovery         discovery.DiscoveryInterface
 	MetricsCapability metrics.MetricsCapability
-	Permissions       PermissionSet
-	cancel            context.CancelFunc
-	connCtx           context.Context
+	// metricsSet counts the changes of MetricsCapability.
+	metricsSet  int
+	Permissions PermissionSet
+	cancel      context.CancelFunc
+	connCtx     context.Context
 	// entry is what the connection was resolved from; nil in-cluster.
 	entry *contextEntry
 	// Set while activated.
@@ -1070,39 +1071,37 @@ func (m *Manager) refresh(conn *Connection) {
 	go m.detectMetrics(ctx, conn)
 }
 
+// detectMetrics finds the cluster's metric sources. A source set meanwhile
+// (SetMetricsCapability) or a Prometheus URL saved meanwhile is newer than
+// what it found, which it then drops: saving a URL detects by itself.
 func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
 	if conn.link.awaitReady(ctx) != nil {
 		return
 	}
-	mc, err := metricsClientset.NewForConfig(conn.Config)
-	if err != nil {
-		slox.Warn(m.ctx, "metrics client creation failed", "context", conn.Name, "id", conn.ID, "error", err)
-		return
-	}
-	slox.Debug(m.ctx, "detecting metrics sources", "context", conn.Name, "id", conn.ID)
-	msProvider := metrics.NewMetricsServerProvider(mc.MetricsV1beta1(), conn.Discovery)
-	cap := metrics.MetricsCapability{
-		HasMetricsServer: msProvider.Available(),
-	}
-	if promURL, found := metrics.DetectPrometheus(ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, m.prometheusURL(conn.ID)); found {
-		cap.HasPrometheus = true
-		cap.PrometheusURL = promURL
-	}
+	m.mu.RLock()
+	before := conn.metricsSet
+	m.mu.RUnlock()
+	url := m.prometheusURL(conn.ID)
+	cap := metrics.Detect(ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, url)
 	if ctx.Err() != nil || !conn.link.ready() {
 		// Cut short: it found nothing out. A recovery runs it again.
 		return
 	}
-	slox.Debug(m.ctx, "metrics detection complete", "context", conn.Name, "id", conn.ID, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", cap.PrometheusURL)
-
+	if m.prometheusURL(conn.ID) != url {
+		return
+	}
 	m.mu.Lock()
-	current := m.connections[conn.ID] == conn
-	if current {
+	latest := m.connections[conn.ID] == conn && conn.metricsSet == before
+	if latest {
 		conn.MetricsCapability = cap
+		conn.metricsSet++
 	}
 	m.mu.Unlock()
-	if current {
-		m.emitTopic(conn.ID, "metrics:%s:capabilities", cap)
+	if !latest {
+		return
 	}
+	slox.Debug(m.ctx, "metrics detection complete", "context", conn.Name, "id", conn.ID, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", metrics.RedactURL(cap.PrometheusURL))
+	m.emitTopic(conn.ID, "metrics:%s:capabilities", cap)
 }
 
 // Deactivate undoes Activate and keeps the connection, whose status stays
@@ -1339,6 +1338,7 @@ func (m *Manager) SetMetricsCapability(contextRef string, cap metrics.MetricsCap
 	defer m.mu.Unlock()
 	if conn, ok := m.connectionLocked(contextRef); ok {
 		conn.MetricsCapability = cap
+		conn.metricsSet++
 	}
 }
 

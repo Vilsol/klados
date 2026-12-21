@@ -3,11 +3,14 @@ package cluster
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -16,9 +19,11 @@ import (
 	"k8s.io/client-go/discovery"
 	discoveryfake "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/metrics"
 )
 
 // steppedDiscovery hands every pass to the test, which ends it.
@@ -173,4 +178,61 @@ func TestPrometheusURL_FromClusterSettings(t *testing.T) {
 	testza.AssertEqual(t, "http://new", m.prometheusURL("a"))
 	testza.AssertEqual(t, "http://old", m.prometheusURL("b"))
 	testza.AssertEqual(t, "", m.prometheusURL("c"))
+}
+
+// A Prometheus URL saved, or sources set, while a detection runs are newer
+// than what the detection finds.
+func TestDetectMetrics_NeverOverwritesANewerSave(t *testing.T) {
+	newer := metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: "http://newer"}
+	for name, meanwhile := range map[string]func(t *testing.T, m *Manager, cfg *config.Config){
+		"nothing": func(*testing.T, *Manager, *config.Config) {},
+		"URL saved": func(t *testing.T, _ *Manager, cfg *config.Config) {
+			testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+				c.Clusters = map[string]*config.ClusterPrefs{"c": {Metrics: &config.MetricsConfig{PrometheusURL: "http://newer"}}}
+			}))
+		},
+		"sources set": func(_ *testing.T, m *Manager, _ *config.Config) { m.SetMetricsCapability("c", newer) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			xdg.Reload()
+			t.Cleanup(xdg.Reload)
+			probed, release := make(chan struct{}, 8), make(chan struct{})
+			prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				probed <- struct{}{}
+				<-release
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+			}))
+			defer prom.Close()
+			cfg := config.DefaultConfig()
+			cfg.Clusters = map[string]*config.ClusterPrefs{"c": {Metrics: &config.MetricsConfig{PrometheusURL: prom.URL}}}
+			log := &eventLog{}
+			m := NewManager(log.emit, cfg, noopLogger())
+			cs := fake.NewClientset()
+			conn := NewTestConnection(nil, cs.Discovery())
+			defer conn.CloseForTest()
+			conn.Clientset = cs
+			m.SetConnectionForTest("c", conn)
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				m.detectMetrics(conn.Context(), conn)
+			}()
+			<-probed
+			meanwhile(t, m, cfg)
+			close(release)
+			<-done
+
+			want, events := metrics.MetricsCapability{}, 0
+			switch name {
+			case "nothing":
+				want, events = metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: prom.URL}, 1
+			case "sources set":
+				want = newer
+			}
+			testza.AssertEqual(t, want, m.GetMetricsCapability("c"))
+			testza.AssertLen(t, log.on("metrics:c:capabilities"), events)
+		})
+	}
 }
