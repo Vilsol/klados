@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -67,6 +68,7 @@ func (p *MetricsServerProvider) QueryNamespaceMetrics(ctx context.Context, names
 	}
 
 	return &MetricsResponse{
+		Source: SourceMetricsServer,
 		Metrics: []MetricResult{
 			{
 				Name: "CPU Usage",
@@ -86,6 +88,35 @@ func (p *MetricsServerProvider) QueryNamespaceMetrics(ctx context.Context, names
 			},
 		},
 	}, nil
+}
+
+// QueryWorkloadMetrics is the usage of each pod of a workload; vars are its
+// WorkloadVars.
+func (p *MetricsServerProvider) QueryWorkloadMetrics(ctx context.Context, vars map[string]string) (*MetricsResponse, error) {
+	pods, err := regexp.Compile("^(?:" + vars["pods"] + ")$")
+	if err != nil {
+		return nil, fmt.Errorf("matching the workload's pods: %w", err)
+	}
+	list, err := p.client.PodMetricses(vars["namespace"]).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("listing pod metrics: %w", err)
+	}
+	cpu := MetricResult{Name: "CPU Usage", Unit: "cores", Series: []TimeSeries{}}
+	mem := MetricResult{Name: "Memory Usage", Unit: "bytes", Series: []TimeSeries{}}
+	for _, pm := range list.Items {
+		if !pods.MatchString(pm.Name) {
+			continue
+		}
+		var totalCPU, totalMem float64
+		for _, c := range pm.Containers {
+			totalCPU += quantityToCores(c.Usage, corev1.ResourceCPU)
+			totalMem += quantityToBytes(c.Usage, corev1.ResourceMemory)
+		}
+		labels, now := map[string]string{"pod": pm.Name}, pm.Timestamp.Unix()
+		cpu.Series = append(cpu.Series, TimeSeries{Labels: labels, Points: []TimeSeriesPoint{{Timestamp: now, Value: totalCPU}}})
+		mem.Series = append(mem.Series, TimeSeries{Labels: labels, Points: []TimeSeriesPoint{{Timestamp: now, Value: totalMem}}})
+	}
+	return &MetricsResponse{Source: SourceMetricsServer, Metrics: []MetricResult{cpu, mem}}, nil
 }
 
 func (p *MetricsServerProvider) queryPodMetrics(ctx context.Context, namespace, name string) (*MetricsResponse, error) {
@@ -113,6 +144,7 @@ func (p *MetricsServerProvider) queryPodMetrics(ctx context.Context, namespace, 
 	}
 
 	return &MetricsResponse{
+		Source: SourceMetricsServer,
 		Metrics: []MetricResult{
 			{Name: "CPU Usage", Unit: "cores", Series: cpuSeries},
 			{Name: "Memory Usage", Unit: "bytes", Series: memSeries},
@@ -132,6 +164,7 @@ func (p *MetricsServerProvider) queryNodeMetrics(ctx context.Context, name strin
 
 	labels := map[string]string{"node": name}
 	return &MetricsResponse{
+		Source: SourceMetricsServer,
 		Metrics: []MetricResult{
 			{
 				Name:   "CPU Usage",
@@ -145,6 +178,16 @@ func (p *MetricsServerProvider) queryNodeMetrics(ctx context.Context, name strin
 			},
 		},
 	}, nil
+}
+
+// PodKey is a pod's key in a list of listed's pods: pods of different
+// namespaces may share a name, so a list of all namespaces (listed is empty)
+// has them as "namespace/name".
+func PodKey(listed, namespace, name string) string {
+	if listed == "" {
+		return namespace + "/" + name
+	}
+	return name
 }
 
 func (p *MetricsServerProvider) ListPodMetrics(ctx context.Context, namespace string) (map[string][]MetricResult, error) {
@@ -166,7 +209,7 @@ func (p *MetricsServerProvider) ListPodMetrics(ctx context.Context, namespace st
 			totalCPU += quantityToCores(c.Usage, corev1.ResourceCPU)
 			totalMem += quantityToBytes(c.Usage, corev1.ResourceMemory)
 		}
-		result[pm.Name] = []MetricResult{
+		result[PodKey(namespace, pm.Namespace, pm.Name)] = []MetricResult{
 			{
 				Name: "CPU",
 				Unit: "cores",

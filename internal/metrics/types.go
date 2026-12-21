@@ -1,6 +1,9 @@
 package metrics
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+)
 
 var ErrNotSupported = errors.New("not supported by this provider")
 
@@ -38,8 +41,17 @@ type Annotation struct {
 	Severity  string `json:"severity"`
 }
 
+// The metric sources a MetricsResponse names.
+const (
+	SourcePrometheus    = "prometheus"
+	SourceMetricsServer = "metrics-server"
+)
+
 // MetricsResponse is the full response for a resource's metrics tab.
 type MetricsResponse struct {
+	// Source is where the samples are from: a range from Prometheus, or the
+	// present values from metrics-server.
+	Source      string          `json:"source"`
 	Metrics     []MetricResult  `json:"metrics"`
 	Thresholds  []ThresholdLine `json:"thresholds"`
 	Annotations []Annotation    `json:"annotations"`
@@ -66,11 +78,13 @@ func (r *MetricsResponse) HasData() bool {
 
 // MetricQuery is a PromQL template registered by built-in code or plugins.
 type MetricQuery struct {
-	Name   string            `json:"name"`
-	Query  string            `json:"query"`
-	Unit   string            `json:"unit"`
-	Vars   map[string]string `json:"vars"`
-	Source string            `json:"source"`
+	Name  string `json:"name"`
+	Query string `json:"query"`
+	// Fallback runs when Query matches nothing in the whole range.
+	Fallback string            `json:"fallback,omitempty"`
+	Unit     string            `json:"unit"`
+	Vars     map[string]string `json:"vars"`
+	Source   string            `json:"source"`
 }
 
 // MetricsCapability describes what metric sources are available for a cluster.
@@ -79,4 +93,14 @@ type MetricsCapability struct {
 	HasPrometheus    bool   `json:"hasPrometheus"`
 	PrometheusURL    string `json:"prometheusUrl,omitempty"`
 	HasKSM           bool   `json:"hasKsm"` // kube-state-metrics is available
+}
+
+// MarshalJSON leaves the credentials out of the URL: a capability is sent to
+// the frontend and published as an event, and neither connects to Prometheus.
+func (c MetricsCapability) MarshalJSON() ([]byte, error) {
+	type plain MetricsCapability
+	if c.PrometheusURL != "" {
+		c.PrometheusURL = RedactURL(c.PrometheusURL)
+	}
+	return json.Marshal(plain(c))
 }

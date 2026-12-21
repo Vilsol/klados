@@ -3,8 +3,10 @@ package metrics
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,15 +20,25 @@ import (
 type PrometheusProvider struct {
 	baseURL    string
 	httpClient *http.Client
+	// shared: the transport is client-go's.
+	shared bool
 }
 
 // NewPrometheusProvider uses the cluster's credentials only when baseURL is on
 // the API server (the service-proxy form); any other URL gets a plain transport.
+// baseURL may include the /api/v1 of the query API. Close the provider when
+// done with it.
 func NewPrometheusProvider(baseURL string, restConfig *rest.Config) (*PrometheusProvider, error) {
-	baseURL = strings.TrimRight(baseURL, "/")
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	baseURL = strings.TrimRight(strings.TrimSuffix(baseURL, "/api/v1"), "/")
+	// The parse error would repeat the URL, and so its credentials.
+	if u, err := url.Parse(baseURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, errors.New("not an http or https URL")
+	}
 
 	client := &http.Client{Timeout: 30 * time.Second}
-	if restConfig != nil && onAPIServer(baseURL, restConfig.Host) {
+	shared := restConfig != nil && onAPIServer(baseURL, restConfig.Host)
+	if shared {
 		t, err := rest.TransportFor(restConfig)
 		if err != nil {
 			return nil, fmt.Errorf("building transport from rest config: %w", err)
@@ -40,12 +52,13 @@ func NewPrometheusProvider(baseURL string, restConfig *rest.Config) (*Prometheus
 		}
 	} else {
 		client.Transport = &http.Transport{
-			Proxy:       http.ProxyFromEnvironment,
-			DialContext: (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+			Proxy:           http.ProxyFromEnvironment,
+			DialContext:     (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+			IdleConnTimeout: 90 * time.Second,
 		}
 	}
 
-	return &PrometheusProvider{baseURL: baseURL, httpClient: client}, nil
+	return &PrometheusProvider{baseURL: baseURL, httpClient: client, shared: shared}, nil
 }
 
 func onAPIServer(target, apiServer string) bool {
@@ -66,14 +79,22 @@ func onAPIServer(target, apiServer string) bool {
 
 func (p *PrometheusProvider) Name() string { return "prometheus" }
 
+// Close drops the provider's idle connections. The transport to the API
+// server is client-go's, shared with the cluster's other clients, and stays.
+func (p *PrometheusProvider) Close() {
+	if t, ok := p.httpClient.Transport.(*http.Transport); ok && !p.shared {
+		t.CloseIdleConnections()
+	}
+}
+
 func (p *PrometheusProvider) Available() bool {
-	return p.probe() == nil
+	return p.probe(context.Background()) == nil
 }
 
 // probe checks whether the Prometheus endpoint is reachable and returns the
 // reason if it is not. Tries /-/ready first, then /api/v1/status/config.
-func (p *PrometheusProvider) probe() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (p *PrometheusProvider) probe(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/-/ready", nil)
@@ -82,7 +103,7 @@ func (p *PrometheusProvider) probe() error {
 	}
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("GET /-/ready: %w", err)
+		return fmt.Errorf("GET /-/ready: %w", withoutURL(err))
 	}
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
@@ -97,7 +118,7 @@ func (p *PrometheusProvider) probe() error {
 	}
 	resp, err = p.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("GET /api/v1/status/config: %w", err)
+		return fmt.Errorf("GET /api/v1/status/config: %w", withoutURL(err))
 	}
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
@@ -121,32 +142,38 @@ func (p *PrometheusProvider) QueryRange(ctx context.Context, query string, start
 	return parseMatrixResponse(body)
 }
 
-func (p *PrometheusProvider) QueryInstant(ctx context.Context, resourceType string, namespace string, name string) (*MetricsResponse, error) {
+// QueryBuiltinRange runs the built-in queries of a resource type; PodVars,
+// WorkloadVars and NodeVars make vars.
+func (p *PrometheusProvider) QueryBuiltinRange(ctx context.Context, resourceType string, vars map[string]string, start, end time.Time, step time.Duration) ([]MetricResult, error) {
+	return queryBuiltin(resourceType, vars, func(query string) ([]TimeSeries, error) {
+		return p.QueryRange(ctx, query, start, end, step)
+	})
+}
+
+// QueryBuiltinInstant is QueryBuiltinRange for the present moment.
+func (p *PrometheusProvider) QueryBuiltinInstant(ctx context.Context, resourceType string, vars map[string]string) ([]MetricResult, error) {
+	return queryBuiltin(resourceType, vars, func(query string) ([]TimeSeries, error) {
+		return p.queryInstantRaw(ctx, query)
+	})
+}
+
+func queryBuiltin(resourceType string, vars map[string]string, run func(query string) ([]TimeSeries, error)) ([]MetricResult, error) {
 	queries, ok := BuiltinQueries[resourceType]
 	if !ok {
 		return nil, fmt.Errorf("no built-in queries for resource type %q", resourceType)
 	}
-
-	vars := map[string]string{
-		"namespace": namespace,
-		"name":      name,
-	}
-
-	var results []MetricResult
+	results := make([]MetricResult, 0, len(queries))
 	for _, mq := range queries {
-		promQL := SubstituteVars(mq.Query, vars)
-		series, err := p.queryInstantRaw(ctx, promQL)
-		if err != nil {
-			return nil, fmt.Errorf("instant query %q: %w", mq.Name, err)
+		series, err := run(SubstituteVars(mq.Query, vars))
+		if err == nil && len(series) == 0 && mq.Fallback != "" {
+			series, err = run(SubstituteVars(mq.Fallback, vars))
 		}
-		results = append(results, MetricResult{
-			Name:   mq.Name,
-			Unit:   mq.Unit,
-			Series: series,
-		})
+		if err != nil {
+			return nil, fmt.Errorf("query %q: %w", mq.Name, err)
+		}
+		results = append(results, MetricResult{Name: mq.Name, Unit: mq.Unit, Series: series})
 	}
-
-	return &MetricsResponse{Metrics: results}, nil
+	return results, nil
 }
 
 func (p *PrometheusProvider) queryInstantRaw(ctx context.Context, query string) ([]TimeSeries, error) {
@@ -163,6 +190,15 @@ func (p *PrometheusProvider) RawQueryInstant(ctx context.Context, query string) 
 	return p.queryInstantRaw(ctx, query)
 }
 
+// withoutURL drops the URL a failed request's error repeats: it may hold
+// credentials.
+func withoutURL(err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
+	}
+	return err
+}
+
 func (p *PrometheusProvider) doGet(ctx context.Context, path string, params url.Values) ([]byte, error) {
 	u := p.baseURL + path + "?" + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -172,7 +208,7 @@ func (p *PrometheusProvider) doGet(ctx context.Context, path string, params url.
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing request: %w", err)
+		return nil, fmt.Errorf("executing request: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 
@@ -237,7 +273,7 @@ func parseMatrixResponse(body []byte) ([]TimeSeries, error) {
 		return nil, fmt.Errorf("expected matrix result type, got %q", data.ResultType)
 	}
 
-	var series []TimeSeries
+	series := []TimeSeries{}
 	for _, raw := range data.Result {
 		var mr matrixResult
 		if err := json.Unmarshal(raw, &mr); err != nil {
@@ -253,9 +289,13 @@ func parseMatrixResponse(body []byte) ([]TimeSeries, error) {
 			if err != nil {
 				return nil, err
 			}
-			ts.Points = append(ts.Points, pt)
+			if pt.finite() {
+				ts.Points = append(ts.Points, pt)
+			}
 		}
-		series = append(series, ts)
+		if len(ts.Points) > 0 {
+			series = append(series, ts)
+		}
 	}
 	return series, nil
 }
@@ -277,7 +317,7 @@ func parseVectorResponse(body []byte) ([]TimeSeries, error) {
 		return nil, fmt.Errorf("expected vector result type, got %q", data.ResultType)
 	}
 
-	var series []TimeSeries
+	series := []TimeSeries{}
 	for _, raw := range data.Result {
 		var vr vectorResult
 		if err := json.Unmarshal(raw, &vr); err != nil {
@@ -290,12 +330,20 @@ func parseVectorResponse(body []byte) ([]TimeSeries, error) {
 		if err != nil {
 			return nil, err
 		}
-		series = append(series, TimeSeries{
-			Labels: vr.Metric,
-			Points: []TimeSeriesPoint{pt},
-		})
+		if pt.finite() {
+			series = append(series, TimeSeries{
+				Labels: vr.Metric,
+				Points: []TimeSeriesPoint{pt},
+			})
+		}
 	}
 	return series, nil
+}
+
+// finite is false for NaN (0/0, "no value") and the infinities, which JSON
+// cannot carry: such a sample is a gap in its series.
+func (p TimeSeriesPoint) finite() bool {
+	return !math.IsNaN(p.Value) && !math.IsInf(p.Value, 0)
 }
 
 func parseSamplePair(tsRaw, valRaw json.RawMessage) (TimeSeriesPoint, error) {

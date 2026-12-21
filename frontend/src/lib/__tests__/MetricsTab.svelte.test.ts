@@ -1,5 +1,8 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, waitFor} from "@testing-library/svelte";
+import {Events} from "@wailsio/runtime";
+
+const charts = vi.hoisted(() => [] as {data: unknown[]; setData: ReturnType<typeof vi.fn>}[]);
 
 vi.mock("uplot", () => {
   class UPlot {
@@ -15,6 +18,7 @@ vi.mock("uplot", () => {
     data: unknown[] = [];
     constructor(_opts: unknown, _data: unknown, el: HTMLElement) {
       this.data = _data as unknown[];
+      charts.push(this);
       const canvas = document.createElement("canvas");
       el?.appendChild(canvas);
     }
@@ -29,6 +33,7 @@ const mockGetResourceMetrics = vi.hoisted(() => vi.fn());
 vi.mock("$api/github.com/Vilsol/klados/internal/services/metricsservice.js", () => ({
   GetCapabilities: mockGetCapabilities,
   GetResourceMetrics: mockGetResourceMetrics,
+  GetPluginMetrics: vi.fn().mockResolvedValue({}),
 }));
 
 const makeCapability = (opts: {metricsServer?: boolean; prometheus?: boolean} = {}) => ({
@@ -55,6 +60,7 @@ const makeResponse = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  charts.length = 0;
   mockGetCapabilities.mockResolvedValue(makeCapability());
   mockGetResourceMetrics.mockResolvedValue(makeResponse());
 });
@@ -102,5 +108,41 @@ describe("MetricsTab", () => {
 
     // No charts or content should be rendered
     expect(container.querySelector("canvas")).toBeNull();
+  });
+
+  it("says so and keeps the live samples when Prometheus has none and metrics-server answers", async () => {
+    vi.useFakeTimers({shouldAdvanceTime: true});
+    try {
+      mockGetCapabilities.mockResolvedValue(makeCapability({prometheus: true}));
+      const answer = (t: number, v: number) => ({
+        ...makeResponse(),
+        source: "metrics-server",
+        metrics: [{name: "CPU Usage", unit: "cores", series: [{labels: {container: "nginx"}, points: [{t, v}]}]}],
+      });
+      mockGetResourceMetrics.mockResolvedValueOnce(answer(1000, 0.1)).mockResolvedValue(answer(1015, 0.2));
+      const MetricsTab = (await import("$lib/components/charts/MetricsTab.svelte")).default;
+      const {findByText} = render(MetricsTab, {props: defaultProps});
+      await findByText("metrics-server (live only)");
+      await vi.advanceTimersByTimeAsync(15_000);
+      const cpu = [
+        [1000, 1015],
+        [0.1, 0.2],
+      ];
+      await waitFor(() => expect(charts.some((c) => c.setData.mock.calls.some(([d]) => JSON.stringify(d) === JSON.stringify(cpu)))).toBe(true));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts to show metrics when a source is found after it opened", async () => {
+    mockGetCapabilities.mockResolvedValue(makeCapability({metricsServer: false}));
+    const MetricsTab = (await import("$lib/components/charts/MetricsTab.svelte")).default;
+    const {findByText} = render(MetricsTab, {props: defaultProps});
+    await findByText("No metrics sources available");
+    const [topic, found] = vi.mocked(Events.On).mock.calls[0];
+    expect(topic).toBe("metrics:test-ctx:capabilities");
+    mockGetResourceMetrics.mockResolvedValue({...makeResponse(), source: "prometheus"});
+    (found as (e: {data: unknown}) => void)({data: makeCapability({prometheus: true})});
+    await findByText("prometheus");
   });
 });

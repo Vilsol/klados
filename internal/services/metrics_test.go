@@ -23,7 +23,8 @@ import (
 
 func newTestMetricsService(clientset *fake.Clientset, cap internalmetrics.MetricsCapability) *MetricsService {
 	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, context.Background())
-	conn := &cluster.Connection{Clientset: clientset, MetricsCapability: cap}
+	conn := cluster.NewTestConnection(nil, nil)
+	conn.Clientset, conn.MetricsCapability = clientset, cap
 	mgr.SetConnectionForTest("ctx", conn)
 	appSvc := &AppService{clusterMgr: mgr}
 	return &MetricsService{appService: appSvc, ctx: context.Background()}
@@ -198,7 +199,8 @@ func TestCollectThresholds_KSMPath(t *testing.T) {
 	cap := internalmetrics.MetricsCapability{HasPrometheus: true, PrometheusURL: srv.URL, HasKSM: true}
 
 	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, context.Background())
-	conn := &cluster.Connection{Clientset: clientset, MetricsCapability: cap, Config: nil}
+	conn := cluster.NewTestConnection(nil, nil)
+	conn.Clientset, conn.MetricsCapability = clientset, cap
 	mgr.SetConnectionForTest("ctx", conn)
 	appSvc := &AppService{clusterMgr: mgr}
 	svc := &MetricsService{appService: appSvc, ctx: context.Background()}

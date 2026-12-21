@@ -127,5 +127,28 @@ describe("MetricsChart", () => {
     expect(tooltip.querySelector("img")).toBeNull();
     expect(tooltip.textContent?.split(payload).length).toBe(4);
   });
-});
 
+  it("zooms on a drag only, and keeps the zoom when new samples arrive", async () => {
+    const onzoom = vi.fn();
+    const {rerender} = render(MetricsChart, {props: {title: "CPU", unit: "cores", series: makeSeries(), onzoom}});
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const {hooks} = (mockInstances[0] as {opts: {hooks: Record<string, ((u: unknown, key?: string) => void)[]>}}).opts;
+    const u = {select: {left: 10, width: 0}, posToVal: (px: number) => 1000 + px, scales: {x: {min: 1000, max: 1015}}};
+    for (const hook of [...(hooks.setScale ?? []), ...(hooks.setSelect ?? [])]) {
+      hook(u, "x");
+    }
+    expect(onzoom).not.toHaveBeenCalled();
+    u.select.width = 3;
+    for (const hook of hooks.setSelect) {
+      hook(u);
+    }
+    expect(onzoom).toHaveBeenCalledExactlyOnceWith({min: 1010, max: 1013});
+
+    await rerender({zoomRange: {min: 1010, max: 1013}});
+    mockSetScale.mockClear();
+    mockSetData.mockClear();
+    await rerender({series: makeSeries()});
+    await waitFor(() => expect(mockSetData).toHaveBeenCalled());
+    expect(mockSetScale).toHaveBeenLastCalledWith("x", {min: 1010, max: 1013});
+  });
+});
