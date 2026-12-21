@@ -320,7 +320,7 @@ func TestParseReadsLetInTemplates(t *testing.T) {
 		`'''it's let''' + let.a`:       `'''it's let''' + __let__.a`,
 		`"""a "let" b""" + let.a`:      `"""a "let" b""" + __let__.a`,
 		`r'\' + let.a`:                 `r'\' + __let__.a`,
-		`br'\' == b'' || let.a`:       `br'\' == b'' || __let__.a`,
+		`br'\' == b'' || let.a`:        `br'\' == b'' || __let__.a`,
 		`'\'let' + let.a`:              `'\'let' + __let__.a`,
 		"let.a // don't let\n + let.b": "__let__.a // don't let\n + __let__.b",
 		`bar'let' + let.a`:             `bar'let' + __let__.a`,

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,24 +62,6 @@ func BenchmarkEvaluateConformance(b *testing.B) {
 					EvaluateDialog(context.Background(), c.tm, c.d, c.b)
 				} else {
 					Evaluate(context.Background(), c.tm, c.b)
-				}
-			}
-		})
-	}
-}
-
-// The same, with the model serialised as PanelState carries it.
-func BenchmarkEvaluateAndMarshalConformance(b *testing.B) {
-	for _, c := range benchCases(b) {
-		if !strings.Contains(c.name, "kustomization") && !strings.Contains(c.name, "certificate") {
-			continue
-		}
-		b.Run(c.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				r := Evaluate(context.Background(), c.tm, c.b)
-				if _, err := json.Marshal(r.Model); err != nil {
-					b.Fatal(err)
 				}
 			}
 		})
