@@ -102,7 +102,7 @@ func TestStepSourcesLogTheirStep(t *testing.T) {
 	for range 2 {
 		select {
 		case <-ran:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("steps did not run")
 		}
 	}

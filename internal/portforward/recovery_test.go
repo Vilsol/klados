@@ -58,6 +58,7 @@ func TestKickOutsideWaitDoesNotSkipLaterBackoff(t *testing.T) {
 	h.waitStatus("f", StatusActive)
 	drop <- struct{}{}
 
+	h.waitStatus("f", StatusReconnecting)
 	time.Sleep(50 * time.Millisecond)
 	testza.AssertEqual(t, 1, h.tun.callCount())
 	testza.AssertEqual(t, StatusReconnecting, h.state("f").Status)

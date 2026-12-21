@@ -1,7 +1,6 @@
 package plugin_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -54,18 +53,17 @@ func TestOutputReadKeepsTheLastOutputUntilTheNewOne(t *testing.T) {
 	for i := 2; i < 2+changes; i++ {
 		rv := itoa(i)
 		r.upsert(t, podsKey, 0, rv)
-		waitFor(t, 30*time.Second, "output of rv "+rv, func() bool {
-			o := r.e.Output(ref)
-			return o.State == plugin.OutputFresh && o.ResourceVersion == rv
+		// The output is there before its notification, which must have come
+		// before the next change.
+		waitFor(t, 30*time.Second, "the notification of rv "+rv, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) > 0 && seen[len(seen)-1].State == plugin.OutputFresh && seen[len(seen)-1].ResourceVersion == rv
 		})
 	}
-	waitFor(t, 5*time.Second, "the last notification", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(seen) == 2*changes
-	})
 	mu.Lock()
 	defer mu.Unlock()
+	testza.AssertLen(t, seen, 2*changes)
 	for k := range changes {
 		stale, fresh := seen[2*k], seen[2*k+1]
 		testza.AssertEqual(t, plugin.OutputStale, stale.State, k)
@@ -107,7 +105,7 @@ func TestOutputReadAddsNoColumnRequirement(t *testing.T) {
 		realtime.FidelityFull, []string{realtime.CELCellID("plugins." + plugin.PluginKey("guest-echo"))})
 	testza.AssertNoError(t, err)
 	t.Cleanup(release)
-	waitFor(t, 10*time.Second, "the cel: cell's pass", func() bool { p, _ := r.proj.counts(); return p-p2 >= n })
+	waitFor(t, 30*time.Second, "the cel: cell's pass", func() bool { p, _ := r.proj.counts(); return p-p2 >= n })
 }
 
 // Reopened after its objects changed while nobody looked: the watched
@@ -116,21 +114,21 @@ func TestOutputReadAddsNoColumnRequirement(t *testing.T) {
 func TestWatchedObjectIsEnrichedFirst(t *testing.T) {
 	const n = 40
 	r := newRetainRig(t, time.Minute, echoColumns)
-	r.plugin(t, "slow", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	rt := r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
 	st, release := r.acquire(t, podsKey, 0, n, "1")
-	waitFor(t, 60*time.Second, "first outputs", func() bool { return r.e.Calls("guest-slow", "core.v1.pods") == n })
-	waitFor(t, 10*time.Second, "outputs announced", func() bool {
-		return r.e.Output(outRef(podsKey, n-1, "guest-slow")).State == plugin.OutputFresh
+	waitFor(t, 30*time.Second, "first outputs", func() bool { return r.e.Calls("guest-echo", "core.v1.pods") == n })
+	waitFor(t, 30*time.Second, "outputs announced", func() bool {
+		return r.e.Output(outRef(podsKey, n-1, "guest-echo")).State == plugin.OutputFresh
 	})
 	release()
 
 	// The Store, in its grace period, follows the changes; nobody enriches.
 	r.feed(t, podsKey, 0, n, "2")
-	waitFor(t, 10*time.Second, "changes", func() bool {
+	waitFor(t, 30*time.Second, "changes", func() bool {
 		rec := st.Get(uid(n - 1))
 		return rec != nil && rec.ResourceVersion == "2"
 	})
-	ref := outRef(podsKey, n-1, "guest-slow")
+	ref := outRef(podsKey, n-1, "guest-echo")
 	testza.AssertEqual(t, plugin.OutputStale, r.e.Output(ref).State)
 
 	var mu sync.Mutex
@@ -140,6 +138,8 @@ func TestWatchedObjectIsEnrichedFirst(t *testing.T) {
 		order = append(order, id.UID)
 		mu.Unlock()
 	})
+	// The plugin is busy until the object is watched.
+	resume := hold(t, rt)
 	r.reacquire(t, podsKey)
 	objects := r.e.WrapObjects(store.NewObjects(r.stores, r.proj))
 	o := r.e.Output(ref)
@@ -148,14 +148,15 @@ func TestWatchedObjectIsEnrichedFirst(t *testing.T) {
 	_, releaseWatch, err := objects.Watch(t.Context(), realtime.ObjectRef{Context: podsKey.Context, GVR: podsKey.GVR, Namespace: "default", Name: name(n - 1)}, realtime.FidelityFull, nil)
 	testza.AssertNoError(t, err)
 	defer releaseWatch()
+	resume()
 
-	waitFor(t, 60*time.Second, "every object enriched again", func() bool { return r.e.Calls("guest-slow", "core.v1.pods") == 2*n })
+	waitFor(t, 30*time.Second, "every object enriched again", func() bool { return r.e.Calls("guest-echo", "core.v1.pods") == 2*n })
 	mu.Lock()
 	defer mu.Unlock()
 	at := slices.Index(order, uid(n-1))
 	t.Logf("the watched object was call %d of %d", at, len(order))
-	testza.AssertTrue(t, at >= 0 && at <= 2, fmt.Sprint("the watched object waited its turn: call ", at))
-	waitFor(t, 10*time.Second, "fresh output", func() bool {
+	testza.AssertEqual(t, 0, at, "the watched object waited its turn")
+	waitFor(t, 30*time.Second, "fresh output", func() bool {
 		o := r.e.Output(ref)
 		return o.State == plugin.OutputFresh && o.ResourceVersion == "2"
 	})
@@ -174,7 +175,7 @@ func TestOutdatedRetainedOutputIsPendingInLists(t *testing.T) {
 	for i := range n / 2 {
 		r.upsert(t, podsKey, i, "2")
 	}
-	waitFor(t, 10*time.Second, "pending cells of changed objects", func() bool {
+	waitFor(t, 30*time.Second, "pending cells of changed objects", func() bool {
 		return count(st, n, "guest-echo/out", isState(realtime.CellPending)) == n/2
 	})
 	testza.AssertEqual(t, n/2, count(st, n, "guest-echo/out", isUID))
@@ -327,7 +328,7 @@ func TestPluginChangesDropItsOutput(t *testing.T) {
 				testza.AssertEqual(t, plugin.OutputAbsent, r.e.Output(ref).State)
 				r.reacquire(t, podsKey)
 				waitFor(t, 30*time.Second, "enriched again", func() bool { return r.e.Calls(next.Name(), "core.v1.pods") == n })
-				testza.AssertEqual(t, plugin.OutputFresh, r.e.Output(ref).State)
+				waitFor(t, 30*time.Second, "its output", func() bool { return r.e.Output(ref).State == plugin.OutputFresh })
 				return
 			case "permissions":
 				refused := r.e.SetPlugin(rt.Name(), rt, []string{"core.v1.pods"}, perms(map[string][]string{"core.v1.pods": {"list"}}, nil))
@@ -369,7 +370,7 @@ func TestDisconnectDropsTheContextsRetainedOutput(t *testing.T) {
 	_, _ = r.acquire(t, live, 100, n, "1")
 	_, rb := r.acquire(t, b, 0, n, "1")
 	waitFor(t, 30*time.Second, "enriched", func() bool { return r.e.Calls("guest-echo", "core.v1.pods") == 3*n })
-	waitFor(t, 10*time.Second, "outputs", func() bool { _, total := stats(t, r.e); return total.Live == 3*n })
+	waitFor(t, 30*time.Second, "outputs", func() bool { _, total := stats(t, r.e); return total.Live == 3*n })
 	ra()
 	rb()
 
@@ -398,7 +399,7 @@ func TestDeletedObjectDropsItsOutput(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Delete(uid(0), "2") }))
 	old := outRef(podsKey, 0, "guest-echo")
-	waitFor(t, 10*time.Second, "the output dropped", func() bool { return r.e.Output(old).State == plugin.OutputAbsent })
+	waitFor(t, 30*time.Second, "the output dropped", func() bool { return r.e.Output(old).State == plugin.OutputAbsent })
 
 	recreated := realtimetest.Obj("uid-new", "default", name(0), "3", 0)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Upsert(recreated) }))

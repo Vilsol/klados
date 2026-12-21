@@ -46,7 +46,7 @@ func TestExampleNodeAnnotator(t *testing.T) {
 
 	storage, err := plugin.NewPluginStorage(p.Manifest.Name)
 	testza.AssertNoError(t, err)
-	rt, err := plugin.NewWasmRuntime(t.Context(), buildWasm(t, dir), p.Manifest.Name, plugin.NewPermissionSet(p.Manifest.Permissions), storage, plugin.HostAPIDeps{})
+	rt, err := plugin.NewWasmRuntimeWithLimits(t.Context(), buildWasm(t, dir), p.Manifest.Name, plugin.NewPermissionSet(p.Manifest.Permissions), storage, plugin.HostAPIDeps{}, plugin.Limits{CallTimeout: slowMachine})
 	testza.AssertNoError(t, err)
 	defer rt.Close()
 

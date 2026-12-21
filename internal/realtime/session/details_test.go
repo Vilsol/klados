@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -100,40 +101,42 @@ func TestLoadDetailsUpgradesTheView(t *testing.T) {
 // Details progress alone goes out at most once a second, like synced; the
 // start and end of details, on demand and trouble go out at once.
 func TestDetailsProgressIsRateLimited(t *testing.T) {
-	views := realtimetest.NewViews()
-	view := views.View("pods")
-	view.Set(recs(3, 1)...)
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{}))
-	c := dial(t, realtime.Backend{Views: views}, testConfig())
-	c.hello(0)
-	c.send(openView(1, "pods", 0, 10))
-	testza.AssertEqual(t, uint32(0), c.next().GetViewStatus().GetDetailsPending())
-	c.next()
-	c.ack()
+	synctest.Test(t, func(t *testing.T) {
+		views := realtimetest.NewViews()
+		view := views.View("pods")
+		view.Set(recs(3, 1)...)
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{}))
+		c := dial(t, realtime.Backend{Views: views}, testConfig())
+		c.hello(0)
+		c.send(openView(1, "pods", 0, 10))
+		testza.AssertEqual(t, uint32(0), c.next().GetViewStatus().GetDetailsPending())
+		c.next()
+		c.ack()
 
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 10}))
-	testza.AssertEqual(t, uint32(10), c.next().GetViewStatus().GetDetailsPending(), "details starting")
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 10}))
+		testza.AssertEqual(t, uint32(10), c.next().GetViewStatus().GetDetailsPending(), "details starting")
 
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 9, Loaded: 1}))
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2}))
-	c.quiet(50 * time.Millisecond)
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 9, Loaded: 1}))
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2}))
+		c.quiet(50 * time.Millisecond)
 
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2, OnDemand: true}))
-	st := c.next().GetViewStatus()
-	testza.AssertTrue(t, st.GetDetailsOnDemand(), "on demand at once")
-	testza.AssertEqual(t, uint32(8), st.GetDetailsPending())
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2, OnDemand: true}))
+		st := c.next().GetViewStatus()
+		testza.AssertTrue(t, st.GetDetailsOnDemand(), "on demand at once")
+		testza.AssertEqual(t, uint32(8), st.GetDetailsPending())
 
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
-	testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_FORBIDDEN, c.next().GetViewStatus().GetDetailsState(), "trouble at once")
-	sent := time.Now()
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 8, Loaded: 2, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
+		testza.AssertEqual(t, kladosv1.SourceState_SOURCE_STATE_FORBIDDEN, c.next().GetViewStatus().GetDetailsState(), "trouble at once")
+		sent := time.Now()
 
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 7, Loaded: 3, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
-	c.quiet(50 * time.Millisecond)
-	time.Sleep(time.Second + 20*time.Millisecond - time.Since(sent))
-	view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 6, Loaded: 4, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
-	st = c.next().GetViewStatus()
-	testza.AssertEqual(t, uint32(6), st.GetDetailsPending(), "progress after its interval")
-	testza.AssertEqual(t, uint32(4), st.GetDetailsLoaded())
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 7, Loaded: 3, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
+		c.quiet(50 * time.Millisecond)
+		time.Sleep(time.Second + 20*time.Millisecond - time.Since(sent))
+		view.SetStatus(details(realtime.StateDisconnected, realtime.Details{Pending: 6, Loaded: 4, OnDemand: true, State: realtime.StateForbidden, Message: "no"}))
+		st = c.next().GetViewStatus()
+		testza.AssertEqual(t, uint32(6), st.GetDetailsPending(), "progress after its interval")
+		testza.AssertEqual(t, uint32(4), st.GetDetailsLoaded())
+	})
 }
 
 // The end of details is sent like LIVE: only after a WindowState computed

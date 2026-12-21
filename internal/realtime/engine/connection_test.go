@@ -116,7 +116,7 @@ func state(want kladosv1.SourceState) func(*view) bool {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -182,16 +182,19 @@ func TestABrokenWatchResumesWithoutRelisting(t *testing.T) {
 			api.mu.Lock()
 			api.limit, api.mid = 3, mid
 			api.mu.Unlock()
-			for i := range 12 {
-				testza.AssertNoError(t, api.cluster.Update(synthetic.GVRPods, i))
-				time.Sleep(120 * time.Millisecond)
-			}
+			// Events go on until every cut was made: how many of them one
+			// write carries, and how long a resume takes, is up to the
+			// machine.
+			i := 0
+			waitFor(t, "the watch to be cut", func() bool {
+				testza.AssertNoError(t, api.cluster.Update(synthetic.GVRPods, i%40))
+				i++
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				return api.cuts == api.limit
+			})
 			testza.AssertNoError(t, api.cluster.Delete(synthetic.GVRPods, 50))
 			c.wait(1, "delete seen", func(v *view) bool { return v.total == 119 })
-			api.mu.Lock()
-			cuts := api.cuts
-			api.mu.Unlock()
-			testza.AssertEqual(t, 3, cuts, "the watch was not cut")
 			testza.AssertEqual(t, lists, api.lists.Load(), "a broken watch relisted")
 			c.mu.Lock()
 			testza.AssertFalse(t, slices.Contains(c.views[1].states[seen:], kladosv1.SourceState_SOURCE_STATE_ERROR), "a routine reconnect showed ERROR: %v", c.views[1].states[seen:])

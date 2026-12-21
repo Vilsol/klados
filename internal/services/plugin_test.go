@@ -157,7 +157,7 @@ func awaitReload(t *testing.T, svc *PluginService, reloads <-chan string) {
 	select {
 	case name := <-reloads:
 		testza.AssertNoError(t, svc.ReloadPlugin(name))
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("watcher did not trigger a reload")
 	}
 	for {

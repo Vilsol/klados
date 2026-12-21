@@ -43,9 +43,11 @@ func init() {
 	sdk.OnCommand("unwatch", func(sdk.CommandRequest) {
 		if stopper != nil {
 			stopper()
+			_ = sdk.Storage.Set("unwatched", "yes")
 		}
 	})
 	sdk.OnCommand("loop", func(sdk.CommandRequest) {
+		_ = sdk.Storage.Set("loop", "entered")
 		for {
 		}
 	})

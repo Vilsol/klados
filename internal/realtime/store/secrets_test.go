@@ -20,7 +20,7 @@ import (
 // secretSeen waits for st to hold the Secret and reports whether any of its
 // Records carries the value. ok is false if the Secret never arrived.
 func secretSeen(st realtime.Store) (leaked, ok bool) {
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if rec := st.GetByName("prod", "db"); rec != nil {
 			return strings.Contains(string(rec.Object), realtimetest.SecretValue), true
@@ -65,7 +65,7 @@ func TestSecretValuesNeverEnterTheCacheUnderAnySpelling(t *testing.T) {
 			w, release, err := objs.Watch(ctx, realtime.ObjectRef{Context: "c", GVR: gvr, Namespace: "prod", Name: "db"}, realtime.FidelityFull, nil)
 			if err == nil {
 				t.Cleanup(release)
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(30 * time.Second)
 				var rec *realtime.Record
 				for rec == nil && time.Now().Before(deadline) {
 					rec, _ = w.Current()
@@ -99,7 +99,7 @@ func TestSecretValuesNeverEnterTheCacheUnderAnySpelling(t *testing.T) {
 			if err == nil {
 				t.Cleanup(stream.Close)
 				var got []plugin.ObjectEvent
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(30 * time.Second)
 				for len(got) == 0 && time.Now().Before(deadline) {
 					events, _, _ := stream.Next(100)
 					for _, ev := range events {

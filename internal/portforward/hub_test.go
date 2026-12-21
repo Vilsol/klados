@@ -56,7 +56,7 @@ func TestFreshStartPublishesSnapshotThroughHub(t *testing.T) {
 	testza.AssertNoError(t, err)
 
 	var last []portforward.ForwardSpec
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
 		if n := len(payloads); n > 0 {

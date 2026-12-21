@@ -193,7 +193,7 @@ func newHarness(t *testing.T, objs ...runtime.Object) *harness {
 	h.m.backoffMin = 5 * time.Millisecond
 	h.m.backoffMax = 40 * time.Millisecond
 	h.m.stableAfter = time.Hour
-	h.m.stopTimeout = time.Second
+	h.m.stopTimeout = hang
 	t.Cleanup(h.m.StopAll)
 	return h
 }
@@ -236,14 +236,14 @@ func (h *harness) lastSnapshot() []ForwardSpec {
 
 func (h *harness) waitStatus(id string, status ForwardStatus) {
 	h.t.Helper()
-	if !eventually(3*time.Second, func() bool { return h.state(id).Status == status }) {
+	if !eventually(hang, func() bool { return h.state(id).Status == status }) {
 		h.t.Fatalf("forward %s: want status %q, have %+v", id, status, h.state(id))
 	}
 }
 
 func (h *harness) waitCalls(n int) {
 	h.t.Helper()
-	if !eventually(3*time.Second, func() bool { return h.tun.callCount() >= n }) {
+	if !eventually(hang, func() bool { return h.tun.callCount() >= n }) {
 		h.t.Fatalf("want %d tunnel calls, have %d", n, h.tun.callCount())
 	}
 }
@@ -261,6 +261,10 @@ func (h *harness) createPod(pod *corev1.Pod) {
 		h.t.Fatal(err)
 	}
 }
+
+// hang bounds waits for something that must happen: it is reached only when it
+// never does, however slowly the machine runs.
+const hang = 30 * time.Second
 
 func eventually(timeout time.Duration, cond func() bool) bool {
 	deadline := time.Now().Add(timeout)
