@@ -244,6 +244,8 @@ run = [
 # Each test package isolates itself via internal/testenv. As a backstop the
 # tests also run under a throwaway HOME, and anything they leave there besides
 # the go command's own telemetry means a package escaped that isolation.
+# The timeout is per package and there to catch hangs: internal/plugin takes
+# about 5 minutes on a quiet machine and passes Go's default 10 on a busy one.
 [tasks."ci:go-test"]
 description = "Go unit tests with the race detector, in a sandboxed HOME"
 depends = ["generate:proto", "ci:embed-placeholder"]
@@ -256,7 +258,7 @@ trap 'rm -rf "$sandbox"' EXIT
 env -u KUBECONFIG -u DOCKER_CONFIG HOME="$sandbox" \
   XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_HOME="$sandbox/.local/state" \
   XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
-  go test -race ./...
+  go test -race -timeout 20m ./...
 leaks="$(find "$sandbox" -mindepth 1 -not -path "$sandbox/.config" -not -path "$sandbox/.config/go" -not -path "$sandbox/.config/go/*")"
 if [ -n "$leaks" ]; then
   echo "Go tests wrote to the user's HOME/XDG directories; give the package a TestMain calling testenv.Main:" >&2

@@ -24,7 +24,9 @@ jobs:
   go:
     name: Go
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Longer than setup, vet and ci:go-test's 20-minute limit per package, so a
+    # hang ends in Go's stack dump and not in a cancelled job.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
