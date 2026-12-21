@@ -33,22 +33,20 @@ export interface PluginContext {
   [k: string]: unknown;
 }
 /**
- * Only present if permissions.events: true
- */
-export interface EventsContext {
-  /** Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function */
-  subscribe: (eventName: string, callback: (payload: unknown) => void) => () => void;
-  [k: string]: unknown;
-}
-/**
  * Only present if permissions.resources declared
  */
 export interface K8SContext {
-  /** List resources by GVR and optional namespace */
+  /**
+   * List resources by GVR and optional namespace
+   */
   list: (gvr: string, ns?: string) => Promise<unknown[]>;
-  /** Get a single resource by GVR, namespace, and name */
+  /**
+   * Get a single resource by GVR, namespace, and name
+   */
   get: (gvr: string, ns: string, name: string) => Promise<unknown>;
-  /** Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, again from SNAPSHOT_BEGIN after a reconnect; the server ends a watch above 2,000 objects (onError). Returns the unsubscribe function */
+  /**
+   * Subscribe to resource changes: SNAPSHOT_BEGIN, one ADDED per existing object, SNAPSHOT_END, then ADDED/MODIFIED/DELETED, again from SNAPSHOT_BEGIN after a reconnect; the server ends a watch above 2,000 objects (onError). Returns the unsubscribe function
+   */
   watch: (gvr: string, ns: string, callback: (event: unknown) => void, onError?: (error: Error) => void) => () => void;
   [k: string]: unknown;
 }
@@ -56,14 +54,18 @@ export interface K8SContext {
  * Only present if permissions.logs: true
  */
 export interface LogsContext {
-  /** Start a log stream for a container */
+  /**
+   * Start a log stream for a container
+   */
   stream: (
     pod: string,
     ns: string,
     container: string,
-    opts?: {follow?: boolean; previous?: boolean; tailLines?: number},
+    opts?: {follow?: boolean; previous?: boolean; tailLines?: number}
   ) => Promise<string>;
-  /** Stop a log stream */
+  /**
+   * Stop a log stream
+   */
   stop: (streamID: string) => Promise<void>;
   [k: string]: unknown;
 }
@@ -71,7 +73,9 @@ export interface LogsContext {
  * Only present if permissions.exec: true
  */
 export interface ExecContext {
-  /** Open an exec session for a container */
+  /**
+   * Open an exec session for a container
+   */
   open: (pod: string, ns: string, container: string, shell?: string) => Promise<string>;
   [k: string]: unknown;
 }
@@ -79,11 +83,27 @@ export interface ExecContext {
  * Only present if permissions.storage: true
  */
 export interface StorageContext {
-  /** Read a value from plugin-local storage */
+  /**
+   * Read a value from plugin-local storage
+   */
   get: (key: string) => Promise<unknown>;
-  /** Write a value to plugin-local storage */
+  /**
+   * Write a value to plugin-local storage
+   */
   set: (key: string, value: unknown) => Promise<void>;
-  /** Delete a key from plugin-local storage */
+  /**
+   * Delete a key from plugin-local storage
+   */
   delete: (key: string) => Promise<void>;
+  [k: string]: unknown;
+}
+/**
+ * Only present if permissions.events: true
+ */
+export interface EventsContext {
+  /**
+   * Subscribe to a lifecycle event (cluster:connected, cluster:disconnected, cluster:activated, cluster:deactivated, namespace:changed); the payload is {context: id, contextName, namespace?}. Returns the unsubscribe function
+   */
+  subscribe: (eventName: string, callback: (payload: unknown) => void) => () => void;
   [k: string]: unknown;
 }
