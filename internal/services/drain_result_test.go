@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/sasha-s/go-deadlock"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -26,6 +27,10 @@ import (
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 )
+
+// The mutexes' deadlock detector pools its timers, and synctest forbids one
+// made in its bubble outside of it.
+func init() { deadlock.Opts.TimerPool = deadlock.TimerPoolDisabled }
 
 // drainBench drains node1 of a fake cluster. Its tests run on synctest's
 // clock, so the pauses they measure are exact and cost no time.
