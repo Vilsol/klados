@@ -191,14 +191,7 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	// startupWait for them: what is ready by then is there when the window
 	// opens, and a slow one follows.
 	ready := make(chan struct{})
-	go func() {
-		s.loadAll(dirs, ready)
-		s.lc.Lock()
-		defer s.lc.Unlock()
-		if err := plugin.PruneCompilationCache(); err != nil {
-			slox.Warn(ctx, "pruning the plugin compilation cache failed", "error", err)
-		}
-	}()
+	go s.loadAll(dirs, ready)
 	wait := time.NewTimer(s.startupWait)
 	defer wait.Stop()
 	select {
@@ -269,10 +262,29 @@ collect:
 			s.adoptPending(dir)
 		}
 	}
+	if len(pending) == 0 {
+		s.pruneCache()
+		close(ready)
+		return
+	}
 	close(ready)
 	for range len(pending) {
 		s.adopt(<-results)
 		s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
+	}
+	s.pruneCache()
+}
+
+// pruneCache drops the compiled modules no plugin uses, once every plugin
+// is loaded.
+func (s *PluginService) pruneCache() {
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	if s.closed {
+		return
+	}
+	if err := plugin.PruneCompilationCache(); err != nil {
+		slox.Warn(s.ctx, "pruning the plugin compilation cache failed", "error", err)
 	}
 }
 
