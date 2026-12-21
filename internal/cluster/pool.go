@@ -18,7 +18,13 @@ import (
 // fine (a suspend, a VPN or a NAT change), and a disconnect closes them all.
 type pool struct {
 	rt http.RoundTripper
+	*pooledConns
+}
 
+// pooledConns are the TCP connections of a pool. They must not refer to its
+// transport: client-go stops watching a transport's certificate files once
+// nothing refers to it, and the watcher itself refers to what dials.
+type pooledConns struct {
 	// readAt is when any of its connections last delivered something, in
 	// Unix nanoseconds.
 	readAt atomic.Int64
@@ -31,7 +37,7 @@ type pool struct {
 // pooledConn notes when the network last delivered something on it.
 type pooledConn struct {
 	net.Conn
-	pool   *pool
+	pool   *pooledConns
 	readAt atomic.Int64
 }
 
@@ -55,7 +61,8 @@ func (c *pooledConn) Close() error {
 // newPool builds the bare transport of cfg, without its credentials wrappers
 // (those are the clients'), the way client-go would. ctx ends dials.
 func newPool(ctx context.Context, cfg *rest.Config) (*pool, error) {
-	p := &pool{conns: map[*pooledConn]struct{}{}}
+	conns := &pooledConns{conns: map[*pooledConn]struct{}{}}
+	p := &pool{pooledConns: conns}
 	tc, err := cfg.TransportConfig()
 	if err != nil {
 		return nil, err
@@ -81,7 +88,7 @@ func newPool(ctx context.Context, cfg *rest.Config) (*pool, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.add(c)
+		return conns.add(c)
 	}}
 	if tc.Proxy == nil {
 		// client-go's default, given as a function: it caches no transport
@@ -92,7 +99,7 @@ func newPool(ctx context.Context, cfg *rest.Config) (*pool, error) {
 	return p, err
 }
 
-func (p *pool) add(c net.Conn) (net.Conn, error) {
+func (p *pooledConns) add(c net.Conn) (net.Conn, error) {
 	pc := &pooledConn{Conn: c, pool: p}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -105,7 +112,7 @@ func (p *pool) add(c net.Conn) (net.Conn, error) {
 }
 
 // close ends the pool's connections, whatever they carry.
-func (p *pool) close() {
+func (p *pooledConns) close() {
 	p.mu.Lock()
 	p.closed = true
 	conns := make([]*pooledConn, 0, len(p.conns))
@@ -118,7 +125,7 @@ func (p *pool) close() {
 	}
 }
 
-func (p *pool) empty() bool {
+func (p *pooledConns) empty() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.conns) == 0

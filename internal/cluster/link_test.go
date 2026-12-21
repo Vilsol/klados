@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -753,6 +754,76 @@ func TestLink_GatewayThatDemandsAClientCertificate(t *testing.T) {
 			testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
 		})
 	}
+}
+
+// certFiles is a user whose certificate is in files, and a function that
+// replaces them by another certificate, which it returns.
+func certFiles(t *testing.T) (user string, rotate func() (der []byte)) {
+	t.Helper()
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "client.crt"), filepath.Join(dir, "client.key")
+	rotate = func() []byte {
+		cert, key, _ := clientCert(t)
+		testza.AssertNoError(t, os.WriteFile(certFile, []byte(cert), 0o600))
+		testza.AssertNoError(t, os.WriteFile(keyFile, []byte(key), 0o600))
+		block, _ := pem.Decode([]byte(cert))
+		return block.Bytes
+	}
+	return fmt.Sprintf("{client-certificate: %q, client-key: %q}", certFile, keyFile), rotate
+}
+
+// Every question to a cluster that is down has a transport of its own, for
+// which client-go watches the certificate files: that ends with the question.
+func TestLink_QuestionsLeaveNoWatchOnCertificateFiles(t *testing.T) {
+	user, rotate := certFiles(t)
+	rotate()
+	f := connectThrough(t, syntheticAPI(), user, (*clustertest.Outage).Refuse)
+	f.await(t, StatusError)
+	collected := func() int {
+		runtime.GC()
+		time.Sleep(20 * time.Millisecond)
+		return runtime.NumGoroutine()
+	}
+	collected()
+	before := collected()
+	time.Sleep(time.Second)
+	eventually(t, "the goroutines of the questions to end", func() bool { return collected() <= before+4 })
+}
+
+// The connection in use goes on watching its certificate files: when they
+// change, its TCP connections are replaced by ones with the new certificate.
+func TestLink_RotatedCertificateFilesAreUsed(t *testing.T) {
+	user, rotate := certFiles(t)
+	old := rotate()
+	var seen atomic.Pointer[[]byte]
+	api := syntheticAPI()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if certs := r.TLS.PeerCertificates; r.URL.Path != "/version" && len(certs) > 0 {
+			seen.Store(&certs[0].Raw)
+		}
+		api.ServeHTTP(w, r)
+	}))
+	srv.EnableHTTP2 = true
+	srv.TLS = &tls.Config{ClientAuth: tls.RequestClientCert}
+	srv.StartTLS()
+	defer srv.Close()
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, user, map[string]string{"prod": srv.URL}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	f := linkFixture{m: m, id: string(onlyID(t, m, "prod"))}
+	testza.AssertNoError(t, m.Connect(context.Background(), f.id))
+	defer func() { _ = m.DisconnectAll() }()
+	testza.AssertNoError(t, f.listPods(context.Background()))
+	testza.AssertEqual(t, old, *seen.Load())
+
+	// The watch must not end like that of a transport nobody uses.
+	runtime.GC()
+	runtime.GC()
+	rotated := rotate()
+	eventually(t, "calls with the new certificate", func() bool {
+		return f.listPodsAs(context.Background()) == nil && bytes.Equal(rotated, *seen.Load())
+	})
 }
 
 // Everything at once, at any moment: the last event matches the state, and a

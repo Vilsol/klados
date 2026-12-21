@@ -2,14 +2,11 @@ package cluster
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -122,34 +119,6 @@ echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","s
 	t.Logf("no call made: started %d times in 6 s; a failed plugin is due again only after pluginMin, an hour here; status %v", started, f.status())
 	_ = conn
 	testza.AssertTrue(t, started <= 1, "started %d times", started)
-}
-
-// A cluster that is down makes a new transport for every question. With
-// certificate files client-go starts a goroutine for each.
-func TestReview2_QuestionsLeaveNoGoroutineWithCertificateFiles(t *testing.T) {
-	cert, key, _ := clientCert(t)
-	dir := t.TempDir()
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "c"), []byte(cert), 0o600))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "k"), []byte(key), 0o600))
-	f := connectThrough(t, syntheticAPI(), fmt.Sprintf("{client-certificate: %q, client-key: %q}", filepath.Join(dir, "c"), filepath.Join(dir, "k")), (*clustertest.Outage).Refuse)
-	f.await(t, StatusError)
-	count := func() int {
-		runtime.GC()
-		time.Sleep(50 * time.Millisecond)
-		runtime.GC()
-		time.Sleep(50 * time.Millisecond)
-		return runtime.NumGoroutine()
-	}
-	before := count()
-	time.Sleep(6 * time.Second)
-	after := count()
-	testza.AssertNoError(t, f.m.Disconnect(f.id))
-	gone := count()
-	t.Logf("goroutines %d -> %d in 6 s; %d after the disconnect", before, after, gone)
-	buf := make([]byte, 1<<21)
-	stacks := string(buf[:runtime.Stack(buf, true)])
-	t.Logf("%d of them run client-go's certificate rotation", strings.Count(stacks, "cert_rotation.go")/2)
-	testza.AssertTrue(t, after <= before+4)
 }
 
 // Calls without a mark that wait at a gate of a cluster that stays down.
