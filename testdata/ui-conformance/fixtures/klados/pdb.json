@@ -1,0 +1,37 @@
+{
+  "apiVersion": "policy/v1",
+  "kind": "PodDisruptionBudget",
+  "metadata": {
+    "name": "web-budget",
+    "uid": "6b1f0c52-0000-4000-8000-000000000004",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "spec": {
+    "minAvailable": 2,
+    "selector": {
+      "matchLabels": {
+        "app": "web",
+        "tier": "frontend"
+      }
+    }
+  },
+  "status": {
+    "currentHealthy": 3,
+    "desiredHealthy": 2,
+    "disruptionsAllowed": 1,
+    "expectedPods": 4,
+    "observedGeneration": 1,
+    "conditions": [
+      {
+        "type": "DisruptionAllowed",
+        "status": "True",
+        "reason": "SufficientPods",
+        "message": "",
+        "lastTransitionTime": "2026-12-19T09:00:00Z",
+        "observedGeneration": 1
+      }
+    ]
+  }
+}

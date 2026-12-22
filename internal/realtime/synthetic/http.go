@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,16 +44,25 @@ func (c *Cluster) Handler() http.Handler {
 			"serverAddressByClientCIDRs": []map[string]string{{"clientCIDR": "0.0.0.0/0", "serverAddress": "127.0.0.1"}}})
 	})
 	mux.HandleFunc("GET /apis", func(w http.ResponseWriter, _ *http.Request) {
-		group := func(name string) map[string]any {
-			gv := map[string]string{"groupVersion": name + "/v1", "version": "v1"}
+		group := func(name, version string) map[string]any {
+			gv := map[string]string{"groupVersion": name + "/" + version, "version": version}
 			return map[string]any{"name": name, "versions": []any{gv}, "preferredVersion": gv}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIGroupList", "apiVersion": "v1",
-			"groups": []any{group("apps"), group("authorization.k8s.io")}})
+		groups := []any{group("apps", "v1"), group("authorization.k8s.io", "v1")}
+		for _, k := range c.bareGroups() {
+			groups = append(groups, group(k.group, k.version))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIGroupList", "apiVersion": "v1", "groups": groups})
 	})
-	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, resourceList("v1", "")) })
+	for _, k := range c.bareGroups() {
+		mux.HandleFunc("GET /apis/"+k.apiVersion(), func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, c.resourceList(k.apiVersion(), k.group))
+		})
+		mux.HandleFunc("/apis/"+k.apiVersion()+"/", c.serveResource)
+	}
+	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, c.resourceList("v1", "")) })
 	mux.HandleFunc("GET /apis/apps/v1", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, resourceList("apps/v1", "apps"))
+		writeJSON(w, http.StatusOK, c.resourceList("apps/v1", "apps"))
 	})
 	mux.HandleFunc("GET /apis/authorization.k8s.io/v1", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "APIResourceList", "groupVersion": "authorization.k8s.io/v1", "resources": []any{
@@ -84,10 +94,24 @@ func (c *Cluster) Handler() http.Handler {
 	return c.wire(mux)
 }
 
-func resourceList(groupVersion, group string) map[string]any {
+// serves tells whether the cluster has that kind at all.
+func (c *Cluster) serves(kind int) bool { return kind < kindBare || c.cfg.BareKinds > 0 }
+
+// bareGroups is a kind of each API group that only bare kinds are of.
+func (c *Cluster) bareGroups() []kindInfo {
+	var out []kindInfo
+	for i, k := range kinds {
+		if i >= kindBare && c.serves(i) && k.group != "" && !slices.ContainsFunc(out, func(o kindInfo) bool { return o.group == k.group }) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (c *Cluster) resourceList(groupVersion, group string) map[string]any {
 	var resources []any
-	for _, k := range kinds {
-		if k.group != group {
+	for i, k := range kinds {
+		if k.group != group || !c.serves(i) {
 			continue
 		}
 		resources = append(resources, map[string]any{
@@ -116,15 +140,16 @@ func writeStatus(w http.ResponseWriter, err error) {
 
 func schemaGR(resource string) schema.GroupResource { return schema.GroupResource{Resource: resource} }
 
-// route splits /api/v1/[namespaces/<ns>/]<resource>[/<name>] and the apps
-// equivalent. A namespace object is /api/v1/namespaces/<name>.
+// route splits /api/v1/[namespaces/<ns>/]<resource>[/<name>] and what is under
+// /apis/<group>/<version>/. A namespace object is /api/v1/namespaces/<name>.
 func route(path string) (group, namespace, resource, name string, ok bool) {
 	rest, found := strings.CutPrefix(path, "/api/v1/")
 	if !found {
-		if rest, found = strings.CutPrefix(path, "/apis/apps/v1/"); !found {
+		if rest, found = strings.CutPrefix(path, "/apis/"); !found {
 			return "", "", "", "", false
 		}
-		group = "apps"
+		group, rest, _ = strings.Cut(rest, "/")
+		_, rest, _ = strings.Cut(rest, "/")
 	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) >= 3 && parts[0] == "namespaces" {
@@ -143,7 +168,7 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	group, namespace, resource, name, ok := route(r.URL.Path)
 	kind := -1
 	for i, k := range kinds {
-		if ok && k.group == group && k.resource == resource {
+		if ok && k.group == group && k.resource == resource && c.serves(i) {
 			kind = i
 		}
 	}

@@ -28,6 +28,7 @@ const Usage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
 	`twin_kubeconfig=true also lists work.yaml, which defines the same context again and ` + synthetic.TwinContext + `, both on a second fake API server with one pod more; ` +
+	`bare_kinds=<count> also serves that many of each kind with a detail panel, empty but for metadata until a PUT; ` +
 	`hold_full=<resource> holds its full lists and watches until POST /klados-fake/release-full; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
