@@ -1,0 +1,252 @@
+package podshell
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/fakecluster/podexec"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/backend/inproc"
+	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+// rig is the Terminal tab of the first pod of a cluster, on the test's goroutine.
+type rig struct {
+	*testing.T
+	*uitest.Loop
+	*Tab
+	c   *uitest.Cluster
+	b   *inproc.Backend
+	svc *boot.Services
+}
+
+func prepare(t *testing.T, writes bool) *rig {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(3)})
+	m.AllowWrites = writes
+	r := &rig{T: t, Loop: uitest.NewLoop(), c: m.Clusters["prod"], svc: m.Boot(t)}
+	r.svc.App.ClusterManager().QuickMonitorForTest()
+	r.b = inproc.New(r.svc, r.Post)
+	t.Cleanup(func() { r.b.Close(); r.svc.Close() })
+	shells := New(t.Context(), r.b, Options{
+		Changed: func() {}, Written: func(*Session) { r.Post(func() {}) },
+		After: func(d time.Duration, fn func()) { time.AfterFunc(d, func() { r.Post(fn) }) },
+	})
+	r.b.Connect(r.c.ID)
+	r.Until(t, "the connection", func() bool { return len(shells.contexts) == 1 && shells.contexts[0].Status == cluster.StatusConnected })
+	r.c.SetPod(t, 0, func(*corev1.Pod) {})
+	namespace, name := r.c.Pod(0)
+	r.Tab = shells.Tab(t.Context(), realtime.ObjectRef{Context: string(r.c.ID), GVR: synthetic.GVRPods, Namespace: namespace, Name: name})
+	r.Until(t, "the pod", func() bool { return r.Container() != "" })
+	return r
+}
+
+// begin is Tab.Begin for a tab that is drawn.
+func (r *rig) begin() *Session {
+	x := r.Begin()
+	x.Resize(80, 24)
+	return x
+}
+
+// text is all that is on the terminal.
+func text(x *Session) string {
+	x.Term.SelectAll()
+	defer x.Term.ClearSelection()
+	return x.Term.SelectedText()
+}
+
+func (r *rig) reads(x *Session, want string) {
+	r.Helper()
+	r.Cleanup(func() {
+		if r.Failed() {
+			r.Logf("%s: %q", x.Title(), text(x))
+		}
+	})
+	r.Until(r.T, fmt.Sprintf("%q", want), func() bool { return strings.Contains(text(x), want) })
+}
+
+func (r *rig) ends(x *Session, why string) {
+	r.Helper()
+	r.Until(r.T, "the end", x.Ended)
+	r.Until(r.T, why, func() bool { says, _ := x.Says(); return says == why })
+}
+
+func TestShell(t *testing.T) {
+	r := prepare(t, true)
+	testza.AssertEqual(t, "app", r.Container())
+	testza.AssertEqual(t, "", r.Waits())
+	testza.AssertNil(t, r.Shown())
+	x := r.Begin()
+	x.Resize(101, 33)
+	x.Input([]byte("size\r"))
+	r.reads(x, "33 101")
+	says, _ := x.Says()
+	testza.AssertEqual(t, "", says)
+	testza.AssertEqual(t, "bash in app", x.Title())
+	testza.AssertEqual(t, x.In.Pod+", prod", x.Where())
+
+	// Another one beside it, in another container.
+	r.Choose("sidecar")
+	r.Shells.Name = "sh"
+	y := r.begin()
+	r.reads(y, "sidecar@")
+	testza.AssertTrue(t, r.Shown() == y)
+	r.Show(x)
+	testza.AssertTrue(t, r.Shown() == x && len(r.Sessions()) == 2 && r.Open() == 2)
+
+	x.Input([]byte("exit 3\r"))
+	r.ends(x, "The shell has ended with exit code 3")
+	testza.AssertEqual(t, 1, r.Open())
+	r.Close(x)
+	testza.AssertTrue(t, r.Shown() == y)
+	y.Input([]byte{4})
+	r.ends(y, "The shell has ended")
+	r.Close(y)
+	testza.AssertLen(t, r.All(), 0)
+}
+
+func TestClosedShellIsGoneFromTheContainer(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	r.reads(x, "@")
+	testza.AssertEqual(t, 1, r.c.Shells.Running())
+	r.Close(x)
+	r.gone()
+}
+
+// gone waits until nothing runs in the cluster.
+func (r *rig) gone() {
+	r.Helper()
+	late := time.Now().Add(30 * time.Second)
+	for r.c.Shells.Running() > 0 && time.Now().Before(late) {
+		time.Sleep(time.Millisecond)
+	}
+	testza.AssertEqual(r.T, 0, r.c.Shells.Running())
+}
+
+func TestWhyNoShellBegan(t *testing.T) {
+	r := prepare(t, true)
+	r.Shells.Name = "zsh"
+	x := r.begin()
+	r.ends(x, "zsh did not start: app seems not to have it")
+	testza.AssertTrue(t, x.Missing())
+	r.Close(x)
+
+	// The user typed what does not exist, and left.
+	r.Shells.Name = "sh"
+	x = r.begin()
+	x.Input([]byte("vim\rexit 127\r"))
+	r.ends(x, "The shell has ended with exit code 127")
+	testza.AssertFalse(t, x.Missing())
+}
+
+func TestContainerThatEndsTakesItsShellAlong(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	r.reads(x, "@")
+	r.c.Shells.Kill()
+	// The kubelet says so a little later.
+	r.Until(t, "the end", x.Ended)
+	r.c.SetPod(t, 0, func(pod *corev1.Pod) {
+		c := &pod.Status.ContainerStatuses[0]
+		c.RestartCount++
+		c.LastTerminationState.Terminated = &corev1.ContainerStateTerminated{ExitCode: 137, Reason: "OOMKilled"}
+	})
+	r.ends(x, "The shell has ended: app was restarted. It had ended with exit code 137 (OOMKilled)")
+}
+
+func TestReadOnlyEndsShells(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	r.reads(x, "@")
+	on := true
+	testza.AssertNoError(t, r.svc.Settings.Update(func(c *config.Config) {
+		c.Clusters = map[string]*config.ClusterPrefs{string(r.c.ID): {ReadOnly: &on}}
+	}))
+	r.ends(x, `Shell closed: cluster "prod" is read-only`)
+	r.ends(r.begin(), `No shell could be opened: opening a shell refused: cluster "prod" is read-only`)
+}
+
+func TestWithoutAllowWritesNothingIsOpened(t *testing.T) {
+	r := prepare(t, false)
+	r.ends(r.begin(), `No shell could be opened: opening a shell refused: cluster "prod" is read-only`)
+	testza.AssertLen(t, r.c.Writes(), 0)
+}
+
+func TestOutageAndDisconnect(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	r.reads(x, "@")
+	r.c.Net.Silence()
+	r.Until(t, "the outage", func() bool { return r.contexts[0].Status == cluster.StatusError })
+	says, _ := x.Says()
+	testza.AssertEqual(t, "The cluster does not answer. The shell goes on if it is back in time", says)
+	late := r.begin()
+	r.Until(t, "the end", late.Ended)
+	r.Until(t, "why", func() bool { says, _ := late.Says(); return strings.HasPrefix(says, "No shell could be opened: ") })
+	testza.AssertFalse(t, x.Ended())
+	r.c.Net.Restore()
+	r.Until(t, "the cluster", func() bool { return r.contexts[0].Status == cluster.StatusConnected })
+	x.Input([]byte("echo still here\r"))
+	r.reads(x, "\nstill here")
+
+	r.c.Net.Refuse()
+	r.ends(x, "The shell broke off: the connection to its cluster was lost")
+	r.c.Net.Restore()
+	r.Until(t, "the cluster", func() bool { return r.contexts[0].Status == cluster.StatusConnected })
+	x = r.begin()
+	r.reads(x, "@")
+	r.b.Disconnect(r.c.ID)
+	r.ends(x, "The shell ended with the connection to its cluster")
+}
+
+// A paste of a megabyte arrives whole and in order, and what is typed after it
+// comes after it.
+func TestLargePaste(t *testing.T) {
+	r := prepare(t, true)
+	const size = 1 << 20
+	got := make(chan []byte, 1)
+	r.c.Shells.Run(func(s *podexec.Shell) int {
+		b := make([]byte, size+3)
+		_, _ = io.ReadFull(s.In, b)
+		got <- b
+		return 0
+	})
+	x := r.begin()
+	want := make([]byte, size)
+	random := rand.New(rand.NewPCG(1, 2))
+	for i := range want {
+		want[i] = byte('!' + random.IntN(90))
+	}
+	x.Input(x.Term.EncodePaste(string(want)))
+	x.Input([]byte("end"))
+	r.ends(x, "The shell has ended")
+	testza.AssertTrue(t, bytes.Equal(append(want, "end"...), <-got))
+}
+
+// A flood stays within bounds, and Ctrl+C ends it.
+func TestFlood(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	x.Input([]byte("yes\r"))
+	rows := func() int64 { x.Term.Lock(); defer x.Term.Unlock(); return x.Term.ScreenTop() }
+	r.Until(t, "a lot", func() bool { return rows() > 250_000 })
+	x.Term.Lock()
+	testza.AssertTrue(t, x.Term.ScrollbackBytes() <= scrollback && x.Term.ScrollbackLines() <= 100_000)
+	x.Term.Unlock()
+	// What was written is still on its way when the program ends.
+	x.Input([]byte{3})
+	x.Input([]byte("exit 5\r"))
+	r.gone()
+}

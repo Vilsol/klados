@@ -50,6 +50,7 @@ package backend
 
 import (
 	"context"
+	"io"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -146,6 +147,15 @@ type Backend interface {
 	// found fault with, by line. ctx is that of the window (see above).
 	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
 
+	// OpenShell runs a shell ("bash") in a container until ctx ends, which is
+	// that of the window. out gets what it writes, on a goroutine of its own
+	// and not the UI goroutine: while out does not return, the program waits.
+	// ended runs once, after out got the last of it: with nil if the program
+	// ended well, a CodeExitError of k8s.io/client-go/util/exec with its exit
+	// code, *exec.EndedError once the cluster is read-only, or why it could not
+	// be opened or broke off.
+	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
+
 	// RunAction does what the user chose in a panel, or says why not, once: a
 	// question to the user is an answer too (services.PluginService.RunAction).
 	// It says which panel and what was clicked, never what that does. ctx is
@@ -206,6 +216,23 @@ type Object struct {
 	// tells which.
 	Record *realtime.Record
 	Status realtime.Status
+}
+
+// Container is one of a pod's.
+type Container struct {
+	Context              cluster.ContextID
+	Namespace, Pod, Name string
+}
+
+// Shell is one that OpenShell opened. Its methods may be called from any
+// goroutine, at once, and never wait. What is sent before it is open waits for
+// that, and what is sent after its end is lost.
+type Shell interface {
+	Input(p []byte)
+	// Answer is Input for what the terminal says by itself when the program
+	// asks it something. It is dropped while the program reads nothing.
+	Answer(p []byte)
+	Resize(cols, rows int)
 }
 
 // YAML is an object as a user reads and edits it, all values in it.
