@@ -21,6 +21,9 @@ var conformanceManifests = map[string]string{
 	"hello-plugin": `{"schemaVersion": 1, "name": "hello-plugin", "version": "0.1.0", "displayName": "Hello", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["list", "watch"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
+	"scaler": `{"schemaVersion": 1, "name": "scaler", "version": "0.1.0", "displayName": "Scaler", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["get"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
 	"node-annotator": `{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}]},
 		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}`,
@@ -56,7 +59,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 10, total)
+	testza.AssertEqual(t, 11, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.

@@ -1,0 +1,2 @@
+object: deployment.json
+data: {pools: {value: {data: {big: Big nodes, spot: Spot nodes}}}}

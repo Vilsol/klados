@@ -16,7 +16,10 @@
   const form = untrack(() => new FormState(block, {id: block.id, send: host?.send && ((u) => host?.send?.(u))}));
   $effect.pre(() => form.apply(block));
   $effect(() => host?.onreopen?.(() => form.resend()));
-  $effect(() => () => form.close());
+  $effect(() => () => {
+    form.close();
+    host?.closed?.(block.id);
+  });
 
   const submit = $derived(block.live ? undefined : block.submit);
   const blocked = $derived(submit?.disabled === true || form.readOnly !== undefined);

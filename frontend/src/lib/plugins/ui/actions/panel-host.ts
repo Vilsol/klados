@@ -30,9 +30,9 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
       },
     run: async ({invocation, panel, action, row, input, agreed}) => {
       const answer = await RunAction({invocation, panel, action, row, input, confirms: agreed?.question, typed: agreed?.typed});
-      const {status, refusal, message, perform, success} = answer as unknown as ActionAnswer;
+      const {status, refusal, message, fieldErrors, perform, success} = answer as unknown as ActionAnswer;
       const asked = answer.confirmation as Confirmation | null;
-      return {status, refusal, message, perform, success, question: asked ? question(asked) : undefined};
+      return {status, refusal, message, fieldErrors, perform, success, question: asked ? question(asked) : undefined};
     },
   };
 }

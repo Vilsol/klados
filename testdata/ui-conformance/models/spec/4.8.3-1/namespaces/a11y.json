@@ -1,3 +1,31 @@
 [
-  {"role":"missing","missing":"form"}
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true,"value":"nightly"}
+  ]},
+  {"role":"group","name":"What to back up","children":[
+    "What to back up",
+    {"role":"radiogroup","name":"What to back up","children":[
+      {"role":"radio","name":"What to back up Whole cluster","checked":false},
+      "Whole cluster",
+      {"role":"radio","name":"Some namespaces","checked":true},
+      "Some namespaces"
+    ]}
+  ]},
+  {"role":"group","name":"Namespaces","children":[
+    "Namespaces",
+    {"role":"combobox","name":"Namespaces","expanded":false,"required":true,"children":[
+      "shop, payments"
+    ]},
+    {"role":"button","name":"Clear Namespaces","description":"Clear (Delete)"}
+  ]},
+  {"role":"group","name":"Keep for","children":[
+    "Keep for",
+    {"role":"textbox","name":"Keep for","value":"720h"}
+  ]},
+  {"role":"group","name":"Snapshot volumes","children":[
+    {"role":"switch","name":"Snapshot volumes","checked":true},
+    "Snapshot volumes"
+  ]},
+  {"role":"button","name":"Create backup"}
 ]

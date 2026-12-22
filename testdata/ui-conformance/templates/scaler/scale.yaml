@@ -1,0 +1,23 @@
+schema: ui/1.0
+slot: detailTab
+id: scale
+label: Scale
+gvr: apps.v1.deployments
+data:
+  pools: {lookup: {gvr: core.v1.configmaps, namespace: metadata.namespace, name: "'pools'"}}
+blocks:
+  - form:
+      id: scale
+      inputs:
+        - {id: auto, label: Autoscale, type: toggle}
+        - {id: replicas, label: Replicas, type: number, default: spec.replicas, min: 0, max: 10, required: true, disabledWhen: input.auto, disabledReason: Set by the autoscaler}
+        - {id: most, label: At most, type: number, when: input.auto, required: true, help: Pods the autoscaler may start}
+        - {id: pool, label: Node pool, type: select, options: "data.pools.data.map(k, {'value': k, 'label': data.pools.data[k]})"}
+        - {id: zone, label: Zone, type: select, style: radio, when: "input.pool != ''", options: "[input.pool + '-a', input.pool + '-b']"}
+        - {id: memory, label: Memory, type: quantity, unit: bytes, max: 4Gi}
+        - {id: labels, label: Labels, type: keyValue, keyFormat: labelKey}
+        - {id: reason, label: Reason, type: textarea, validate: [{rule: "input.reason != 'test'", message: "Say more than ${input.reason}."}]}
+        - {id: token, label: Approval token, type: text, sensitive: true, validate: [{rule: "input.token == '' || input.token.startsWith('ok-')", message: This is no approval.}]}
+      validate:
+        - {rule: "input.replicas < 5 || input.reason != ''", message: "${input.replicas} replicas need a reason."}
+      submit: {label: Scale, patch: {body: "{'spec': {'replicas': input.replicas}}"}}

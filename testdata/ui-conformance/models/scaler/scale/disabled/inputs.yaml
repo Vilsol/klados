@@ -1,0 +1,3 @@
+object: deployment.json
+data: {pools: {value: {data: {big: Big nodes, spot: Spot nodes}}}}
+forms: {scale: {rev: 2, values: {auto: true, replicas: 9, pool: gone, reason: ""}}}

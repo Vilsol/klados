@@ -53,6 +53,8 @@ export class Field {
   #left = $state(false);
   #hostError = $state<string>();
   #seeded = false;
+  /** What the user had put in, while the host has the field disabled. */
+  #own: {draft: Draft} | undefined;
   #initial: unknown;
   readonly #form: FormState;
   readonly #local = $derived.by(() => (this.known && !this.broken ? draftProblem(this.input, this.draft) : undefined));
@@ -104,7 +106,7 @@ export class Field {
 
   /** The value for the host: what came, as it came, until the user changes it; null when the draft does not read. */
   get value(): unknown {
-    return this.edited ? (toValue(this.input, this.draft) ?? null) : this.#initial;
+    return this.edited ? (toValue(this.input, this.#own?.draft ?? this.draft) ?? null) : this.#initial;
   }
 
   /** The user changed the draft. Refused while disabled. */
@@ -145,6 +147,14 @@ export class Field {
       this.draft = toDraft(input, input.value);
       this.#initial = input.value ?? (this.known ? (toValue(input, this.draft) ?? null) : null);
     }
+    // A disabled field counts as its default, so that is what the user sees.
+    if (input.disabled && !this.formReadOnly) {
+      this.#own ??= {draft: this.draft};
+      this.draft = toDraft(input, input.value);
+    } else if (this.#own) {
+      this.draft = this.#own.draft;
+      this.#own = undefined;
+    }
     if (judged) {
       this.#hostError = input.error;
     }
@@ -158,6 +168,7 @@ export class Field {
   /** @internal */
   forget(): void {
     this.#initial = null;
+    this.#own = undefined;
     this.draft = toDraft(this.input, undefined);
     this.#hostError = undefined;
   }
@@ -258,10 +269,10 @@ export class FormState {
     this.#unsent.clear();
   }
 
-  /** Sends the values again after the server lost them. A form nobody changed has nothing to say. */
+  /** Sends the values again after the server lost them. A form that never sent any has nothing to say. */
   resend(): void {
     for (const f of this.#all.values()) {
-      if (f.edited) {
+      if (f.edited || this.#rev > 0) {
         this.#unsent.add(f);
       }
     }

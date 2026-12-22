@@ -1,0 +1,139 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "scale",
+  "label": "Scale",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "scale",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:auto",
+          "id": "auto",
+          "type": "toggle",
+          "label": "Autoscale",
+          "value": true
+        },
+        {
+          "t": "input",
+          "k": "0:replicas",
+          "id": "replicas",
+          "type": "number",
+          "label": "Replicas",
+          "value": 3,
+          "required": true,
+          "disabled": true,
+          "disabledReason": "Set by the autoscaler",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:most",
+          "id": "most",
+          "type": "number",
+          "label": "At most",
+          "help": "Pods the autoscaler may start",
+          "required": true,
+          "error": "This field is required.",
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:pool",
+          "id": "pool",
+          "type": "select",
+          "label": "Node pool",
+          "value": "gone",
+          "error": "“gone” is no longer available. Choose again.",
+          "options": [
+            {
+              "value": "big",
+              "label": "Big nodes"
+            },
+            {
+              "value": "spot",
+              "label": "Spot nodes"
+            }
+          ]
+        },
+        {
+          "t": "input",
+          "k": "0:zone",
+          "id": "zone",
+          "type": "select",
+          "label": "Zone",
+          "options": [
+            {
+              "value": "gone-a"
+            },
+            {
+              "value": "gone-b"
+            }
+          ],
+          "style": "radio"
+        },
+        {
+          "t": "input",
+          "k": "0:memory",
+          "id": "memory",
+          "type": "quantity",
+          "label": "Memory",
+          "max": "4Gi",
+          "unit": "bytes"
+        },
+        {
+          "t": "input",
+          "k": "0:labels",
+          "id": "labels",
+          "type": "keyValue",
+          "label": "Labels",
+          "keyFormat": "labelKey",
+          "maxEntries": 64
+        },
+        {
+          "t": "input",
+          "k": "0:reason",
+          "id": "reason",
+          "type": "textarea",
+          "label": "Reason",
+          "value": "",
+          "maxLength": 65536,
+          "rows": 4
+        },
+        {
+          "t": "input",
+          "k": "0:token",
+          "id": "token",
+          "type": "text",
+          "label": "Approval token",
+          "sensitive": true,
+          "maxLength": 1024
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:scale",
+        "id": "scale",
+        "label": "Scale",
+        "kind": "patch",
+        "intent": "default",
+        "mutates": true,
+        "target": {
+          "gvr": "apps.v1.deployments",
+          "kind": "Deployment",
+          "namespace": "shop",
+          "name": "checkout"
+        }
+      },
+      "inputRev": 2
+    }
+  ]
+}

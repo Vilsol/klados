@@ -44,6 +44,8 @@ export interface FormHost {
    * unregister function.
    */
   onreopen?: (resend: () => void) => () => void;
+  /** The form is not drawn any more: the server forgets what is sensitive. */
+  closed?: (form?: string) => void;
   /** Runs the submit action (T15, T29). Nothing, or a refusal to show. */
   submit?: (s: FormSubmit) => Promise<FormRefusal | undefined>;
 }

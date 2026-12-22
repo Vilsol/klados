@@ -1,0 +1,135 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "scale",
+  "label": "Scale",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "scale",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:auto",
+          "id": "auto",
+          "type": "toggle",
+          "label": "Autoscale",
+          "value": false
+        },
+        {
+          "t": "input",
+          "k": "0:replicas",
+          "id": "replicas",
+          "type": "number",
+          "label": "Replicas",
+          "value": 12,
+          "required": true,
+          "error": "Must be at most 10.",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:pool",
+          "id": "pool",
+          "type": "select",
+          "label": "Node pool",
+          "value": "spot",
+          "options": [
+            {
+              "value": "big",
+              "label": "Big nodes"
+            },
+            {
+              "value": "spot",
+              "label": "Spot nodes"
+            }
+          ]
+        },
+        {
+          "t": "input",
+          "k": "0:zone",
+          "id": "zone",
+          "type": "select",
+          "label": "Zone",
+          "value": "big-a",
+          "error": "“big-a” is no longer available. Choose again.",
+          "options": [
+            {
+              "value": "spot-a"
+            },
+            {
+              "value": "spot-b"
+            }
+          ],
+          "style": "radio"
+        },
+        {
+          "t": "input",
+          "k": "0:memory",
+          "id": "memory",
+          "type": "quantity",
+          "label": "Memory",
+          "value": "512m",
+          "error": "m is a fraction of a byte. Use Mi or M.",
+          "max": "4Gi",
+          "unit": "bytes"
+        },
+        {
+          "t": "input",
+          "k": "0:labels",
+          "id": "labels",
+          "type": "keyValue",
+          "label": "Labels",
+          "value": {
+            "team a": "x"
+          },
+          "error": "Key “team a”: Not a label key. Use letters, digits, “-”, “_” and “.”, after a DNS name and “/” if it has a prefix.",
+          "keyFormat": "labelKey",
+          "maxEntries": 64
+        },
+        {
+          "t": "input",
+          "k": "0:reason",
+          "id": "reason",
+          "type": "textarea",
+          "label": "Reason",
+          "value": "test",
+          "error": "Say more than test.",
+          "maxLength": 65536,
+          "rows": 4
+        },
+        {
+          "t": "input",
+          "k": "0:token",
+          "id": "token",
+          "type": "text",
+          "label": "Approval token",
+          "error": "This is no approval.",
+          "sensitive": true,
+          "maxLength": 1024
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:scale",
+        "id": "scale",
+        "label": "Scale",
+        "kind": "patch",
+        "intent": "default",
+        "mutates": true,
+        "target": {
+          "gvr": "apps.v1.deployments",
+          "kind": "Deployment",
+          "namespace": "shop",
+          "name": "checkout"
+        }
+      },
+      "inputRev": 4
+    }
+  ]
+}

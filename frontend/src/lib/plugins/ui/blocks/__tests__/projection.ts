@@ -11,7 +11,7 @@ export interface ProjectedNode {
   description?: string;
   level?: number;
   at?: string;
-  value?: number;
+  value?: number | string;
   checked?: boolean;
   expanded?: boolean;
   selected?: boolean;
@@ -21,6 +21,8 @@ export interface ProjectedNode {
   disabled?: boolean;
   busy?: boolean;
   pressed?: boolean;
+  required?: boolean;
+  invalid?: boolean;
   /** Nothing draws this element yet. */
   missing?: string;
   children?: Projected[];
@@ -69,6 +71,7 @@ const ROLES = [
   "tablist",
   "tabpanel",
   "term",
+  "spinbutton",
   "textbox",
   "time",
   "tree",
@@ -111,10 +114,14 @@ function compute(root: HTMLElement): Map<Element, Computed> {
       },
     });
   }
+  // Masked text has no role by the rules, but is read as a text box.
+  for (const el of root.querySelectorAll<HTMLInputElement>("input[type=password]")) {
+    found.set(el, {role: "textbox", name: squash(el.labels?.[0]?.textContent ?? ""), description: ""});
+  }
   return found;
 }
 
-const STATES = ["checked", "expanded", "selected", "disabled", "busy", "pressed"] as const;
+const STATES = ["checked", "expanded", "selected", "disabled", "busy", "pressed", "required", "invalid"] as const;
 
 function states(el: Element): Partial<ProjectedNode> {
   const out: Partial<ProjectedNode> = {};
@@ -134,6 +141,11 @@ function states(el: Element): Partial<ProjectedNode> {
   const now = el.getAttribute("aria-valuenow");
   if (now !== null) {
     out.value = Number(now);
+  }
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === "text")) {
+    out.value = el.value;
+  } else if (el instanceof HTMLInputElement && ["radio", "checkbox"].includes(el.type)) {
+    out.checked = el.checked;
   }
   return out;
 }

@@ -1,6 +1,7 @@
 import {getContext, setContext} from "svelte";
 import type {ActionHost} from "../actions/host";
 import type {ActionRunner} from "../actions/runner.svelte";
+import type {FormHandlers} from "../inputs/host";
 import type {ValueHandlers} from "../values";
 import type {PanelMemory} from "./memory";
 
@@ -12,6 +13,8 @@ export interface PanelHandlers extends ValueHandlers {
   onexpandrows?: (k: string, rows: string[]) => void;
   /** Runs what needs the server; without it those actions are not drawn. */
   actionHost?: ActionHost;
+  /** What the forms tell the host (panelForms), and the cluster data their inputs read. */
+  forms?: FormHandlers;
 }
 
 /**

@@ -73,6 +73,8 @@ export interface ActionAnswer {
   status: "ok" | "sent" | "confirm" | "refused" | "error" | "uncertain";
   refusal?: string;
   message?: string;
+  /** What is wrong with a form's values, by input id. */
+  fieldErrors?: Record<string, string> | null;
   question?: ActionQuestion;
   perform?: ActionPerform | null;
   success?: {toast?: string; then?: ActionPerform} | null;

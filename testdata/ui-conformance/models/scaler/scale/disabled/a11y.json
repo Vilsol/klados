@@ -1,0 +1,66 @@
+[
+  {"role":"group","name":"Autoscale","children":[
+    {"role":"switch","name":"Autoscale","checked":true},
+    "Autoscale"
+  ]},
+  {"role":"group","name":"Replicas","children":[
+    "Replicas",
+    {"role":"spinbutton","name":"Replicas","description":"Set by the autoscaler","disabled":true,"required":true,"value":"3"},
+    "Set by the autoscaler"
+  ]},
+  {"role":"group","name":"At most","children":[
+    "At most",
+    {"role":"spinbutton","name":"At most","description":"Pods the autoscaler may start","required":true},
+    "Pods the autoscaler may start"
+  ]},
+  {"role":"group","name":"Node pool","children":[
+    "Node pool",
+    {"role":"combobox","name":"Node pool","description":"“gone” is no longer available. Choose again.","expanded":false,"invalid":true,"children":[
+      "gone"
+    ]},
+    {"role":"button","name":"Clear Node pool","description":"Clear (Delete)"},
+    "“gone” is no longer available. Choose again."
+  ]},
+  {"role":"group","name":"Zone","children":[
+    "Zone",
+    {"role":"radiogroup","name":"Zone","children":[
+      {"role":"radio","name":"Zone gone-a","checked":false},
+      "gone-a",
+      {"role":"radio","name":"gone-b","checked":false},
+      "gone-b"
+    ]}
+  ]},
+  {"role":"group","name":"Memory","children":[
+    "Memory",
+    {"role":"textbox","name":"Memory"},
+    {"role":"combobox","name":"Unit of Memory","children":[
+      "Ki (1024)",
+      "Mi (1024²)",
+      "Gi (1024³)",
+      "Ti (1024⁴)",
+      "Pi (1024⁵)",
+      "bytes",
+      "k (1000)",
+      "M (1000²)",
+      "G (1000³)",
+      "T (1000⁴)",
+      "P (1000⁵)"
+    ]}
+  ]},
+  {"role":"group","name":"Labels","children":[
+    "Labels",
+    {"role":"group","name":"Labels","children":[
+      {"role":"button","name":"Add entry to Labels"}
+    ]}
+  ]},
+  {"role":"group","name":"Reason","children":[
+    "Reason",
+    {"role":"textbox","name":"Reason"}
+  ]},
+  {"role":"group","name":"Approval token","children":[
+    "Approval token",
+    {"role":"textbox","name":"Approval token"},
+    {"role":"button","name":"Show Approval token","pressed":false}
+  ]},
+  {"role":"button","name":"Scale"}
+]

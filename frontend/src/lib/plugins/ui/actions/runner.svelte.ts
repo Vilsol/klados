@@ -3,6 +3,7 @@ import {newInvocation} from "$api/github.com/Vilsol/klados/internal/services/plu
 import {notificationStore} from "$lib/stores/notification.svelte";
 import type {Action} from "../model";
 import type {ValueHandlers} from "../values";
+import type {FormRefusal} from "../inputs/host";
 import type {ActionAnswer, ActionHost, ActionPerform, ActionQuestion, ActionRequest} from "./host";
 import {needsHost, whyOff} from "./state";
 
@@ -14,6 +15,7 @@ const RETRY_MS = [1000, 3000];
 export type RunnerHandlers = Pick<ValueHandlers, "onaction" | "oncopy"> & {actionHost?: ActionHost};
 
 type Rows = Pick<ActionRequest, "row" | "rows">;
+type Report = (action: Action, answer: ActionAnswer | undefined, again: () => void) => void;
 
 export interface Asking {
   question: ActionQuestion;
@@ -61,7 +63,27 @@ export class ActionRunner {
     asked?.answer(typed);
   }
 
-  async run(action: Action, rows?: Rows): Promise<void> {
+  run(action: Action, rows?: Rows): Promise<void> {
+    return this.#run(action, {...rows}, (...ended) => this.#report(...ended));
+  }
+
+  /** Submits a form's values. What the server has against them is the form's to show, not a toast's. */
+  async submit(action: Action, input: Record<string, unknown>): Promise<FormRefusal | undefined> {
+    let refusal: FormRefusal | undefined;
+    await this.#run(action, {input}, (of, answer, again) => {
+      if (answer?.status === "refused" || answer?.status === "error") {
+        refusal = {
+          message: answer.message || (answer.fieldErrors ? undefined : `${of.label}: not done`),
+          fieldErrors: answer.fieldErrors ?? undefined,
+        };
+      } else {
+        this.#report(of, answer, again);
+      }
+    });
+    return refusal;
+  }
+
+  async #run(action: Action, rows: Rows & Pick<ActionRequest, "input">, report: Report): Promise<void> {
     const key = runKey(action, rows);
     if (whyOff(action) || this.#running.has(key)) {
       return;
@@ -77,14 +99,14 @@ export class ActionRunner {
     }
     this.#running.add(key);
     try {
-      await this.#send(action, host, {invocation: newInvocation(), panel, action: action.k, ...rows});
+      await this.#send(action, host, {invocation: newInvocation(), panel, action: action.k, ...rows}, report);
     } finally {
       this.#running.delete(key);
     }
   }
 
   /** One click to its end: the request, the server's questions, and what came of it. */
-  async #send(action: Action, host: ActionHost, first: ActionRequest): Promise<void> {
+  async #send(action: Action, host: ActionHost, first: ActionRequest, report: Report): Promise<void> {
     let request = first;
     let question: ActionQuestion | undefined;
     for (;;) {
@@ -94,7 +116,7 @@ export class ActionRunner {
       if (answer?.status === "confirm" && answer.question) {
         question = answer.question;
       } else if (!(mistyped && question)) {
-        this.#report(action, answer, () => this.#send(action, host, request));
+        report(action, answer, () => this.#send(action, host, request, (...ended) => this.#report(...ended)));
         return;
       }
       const typed = await this.#ask({question, problem: mistyped ? answer?.message : undefined});
