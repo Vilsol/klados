@@ -49,6 +49,9 @@ func newWriterWith(t *testing.T, kinds string, files map[string]string) *door {
 		if name == "clusterrolebindings" {
 			group = "rbac.authorization.k8s.io"
 		}
+		if g, r, ok := strings.Cut(name, "|"); ok {
+			group, name = g, r
+		}
 		resources = append(resources, map[string]any{"group": group, "version": "v1", "resource": name, "verbs": list})
 	}
 	d := newDoorWith(t, resources, files)

@@ -102,6 +102,10 @@ func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet:
 		got, status := a.write(r)
 		if status != nil {
+			// As the API server does: client-go sends a request again that has it.
+			if d, _ := status["details"].(map[string]any); d["retryAfterSeconds"] != nil {
+				w.Header().Set("Retry-After", fmt.Sprint(d["retryAfterSeconds"]))
+			}
 			reply(status["code"].(int), status)
 			return
 		}
