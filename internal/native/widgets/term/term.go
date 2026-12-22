@@ -3,6 +3,7 @@ package term
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,15 +23,18 @@ const FontSize = 13
 type Options struct {
 	// ID is unique in the window, and that of what has the keyboard.
 	ID string
-	// Label says what it is a terminal of.
+	// Label says what it is a terminal of, and Says, for a screen reader, what
+	// there is to know about its program, before the line the cursor is in.
 	Label string
+	Says  func() string
 	// Input receives what the widget sends to the program: keys, pastes,
 	// mouse and focus reports. It must not block.
 	Input func([]byte)
 	// OnResize is told the size of the grid after it changed.
 	OnResize func(cols, rows int)
-	// OnOpenLink is called for Ctrl+click on an OSC 8 hyperlink or a URL.
-	OnOpenLink func(uri string)
+	// OnOpenLink is called for Ctrl+click on an OSC 8 hyperlink or a URL, if it
+	// is one of the web.
+	OnOpenLink func(w *gui.Window, uri string)
 	// CursorBlink is the user's preference, which a program overrides.
 	CursorBlink bool
 }
@@ -67,13 +71,19 @@ type Terminal struct {
 	selRows   [][2]int
 	matchRows [][]Span
 
+	// Over: there is no program any more, so no key is for it.
+	Over bool
+	// leaves: Ctrl+Shift+M was pressed, so that Tab takes the keyboard away.
+	leaves bool
+
 	focused   bool
 	hoverLink uint16
-	blinkOff  bool // the blinking cursor is in its hidden phase
-	blinking  bool // a blink timer is scheduled
+	hoverURI  string // where a Ctrl+click goes
+	blinkOff  bool   // the blinking cursor is in its hidden phase
+	blinking  bool   // a blink timer is scheduled
 	blinkGen  int
 	preedited string
-	composed  uint64 // counts the changes of it
+	overs     uint64 // counts the changes of what lies over the grid
 
 	// mouse
 	clicks       int
@@ -120,6 +130,19 @@ func (w *Terminal) Wake() {
 	})
 }
 
+// Hide says that nobody sees the terminal until View is called again: what comes
+// meanwhile asks for no frame.
+func (w *Terminal) Hide() { w.window.Store(nil) }
+
+// Grabs says whether all keys are the program's: the terminal has the keyboard,
+// and the user has not asked for the way out.
+func (w *Terminal) Grabs(win *gui.Window) bool {
+	return win.IsFocus(w.opt.ID) && !w.leaves && !w.Over
+}
+
+// Leaves says whether Tab takes the keyboard away.
+func (w *Terminal) Leaves() bool { return w.leaves || w.Over }
+
 // CellSize is the cell size in logical pixels.
 func (w *Terminal) CellSize() (float32, float32) { return w.p.CellW, w.p.CellH }
 
@@ -135,7 +158,7 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 	}
 	focused := win.IsFocus(w.opt.ID)
 	if focused != w.focused {
-		w.focused = focused
+		w.focused, w.leaves = focused, false
 		if b := w.T.EncodeFocus(focused); b != nil {
 			w.send(b)
 		}
@@ -164,13 +187,39 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 	})}
 	root := plain
 	root.ID, root.Focusable, root.AcceptsTextInput = w.opt.ID, true, true
-	root.A11YRole, root.A11YCfg = gui.AccessRoleTextArea, gui.A11YCfg{A11YLabel: w.opt.Label}
+	root.A11YRole, root.A11YCfg = gui.AccessRoleTextArea, gui.A11YCfg{A11YLabel: w.opt.Label, A11YDescription: w.says()}
 	root.OnKeyDown, root.OnChar, root.AmendLayout = w.onKeyDown, w.onChar, w.amendLayout
 	if w.search.open {
 		root.Content = append(root.Content, w.searchBarView())
 	}
 	root.Content = append(root.Content, gui.Row(row))
 	return gui.Column(root)
+}
+
+// says is the line the cursor is in, after what there is to know about the
+// program.
+func (w *Terminal) says() string {
+	says := ""
+	if w.opt.Says != nil {
+		says = w.opt.Says()
+	}
+	row := int(w.screenTop + int64(w.cursor.Y) - w.snapTop)
+	if row < 0 || row >= len(w.snap) {
+		return says
+	}
+	var line strings.Builder
+	rv := &w.snap[row]
+	for x, c := range rv.Cells {
+		if c.Attr&core.AttrWideCont == 0 {
+			line.WriteString(rv.Text(x))
+		}
+	}
+	if text := strings.TrimSpace(line.String()); text != "" && says != "" {
+		return says + ". " + text
+	} else if text != "" {
+		return text
+	}
+	return says
 }
 
 func (w *Terminal) id(part string) string { return w.opt.ID + ":" + part }
@@ -209,9 +258,9 @@ func (w *Terminal) scheduleBlink() {
 		return
 	}
 	w.blinking = true
-	gen := w.blinkGen
+	gen, win := w.blinkGen, w.window.Load()
 	time.AfterFunc(530*time.Millisecond, func() {
-		w.window.Load().QueueCommand(func(win *gui.Window) {
+		win.QueueCommand(func(win *gui.Window) {
 			w.blinking = false
 			if gen != w.blinkGen {
 				return
@@ -398,9 +447,9 @@ func (w *Terminal) overlayVersion(win *gui.Window) uint64 {
 	}
 	if pre := w.preedit(win); pre != w.preedited {
 		w.preedited = pre
-		w.composed++
+		w.overs++
 	}
-	return v | w.composed<<1 | uint64(w.cursor.X)<<32 | uint64(w.cursor.Y)<<48
+	return v | w.overs<<1 | uint64(w.cursor.X)<<32 | uint64(w.cursor.Y)<<48
 }
 
 // preedit is what an input method composes at the cursor.
@@ -420,6 +469,17 @@ func (w *Terminal) drawOverlay(dc *gui.DrawContext) {
 		tw := dc.TextWidth(label, st)
 		dc.FilledRoundedRect(dc.Width-tw-16, 4, tw+12, w.p.CellH+4, 4, w.p.c.Surface)
 		dc.Text(dc.Width-tw-10, 6+w.p.ascent, label, st)
+	}
+	if w.hoverURI != "" {
+		st := w.p.style
+		st.Color = w.p.c.Fg
+		label := "Ctrl+click opens " + w.hoverURI
+		if room := int((dc.Width-16)/w.p.CellW) - 1; len(label) > room {
+			label = label[:max(room, 0)] + "…"
+		}
+		y := dc.Height - w.p.CellH - 8
+		dc.FilledRoundedRect(4, y, dc.TextWidth(label, st)+12, w.p.CellH+4, 4, w.p.c.Surface)
+		dc.Text(10, y+2+w.p.ascent, label, st)
 	}
 	if w.preedited != "" {
 		x, y := w.cursorPoint()
