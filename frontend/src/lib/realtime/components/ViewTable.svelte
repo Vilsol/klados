@@ -484,13 +484,13 @@
 
 {#snippet headerCell(col: ViewColumn, isLast: boolean)}
   {@const sorted = sort?.columnId === col.id}
-  <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={ariaSort(col.id)}>
+  {@const sorts = col.sortable !== false}
+  <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={sorts ? ariaSort(col.id) : undefined}>
     <!-- div rather than button: native drag-and-drop does not start from a <button>. -->
     <div
-      role="button"
-      tabindex="0"
-      onclick={() => toggleSort(col.id)}
-      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.id); } }}
+      {...sorts ? {role: "button", tabindex: 0} : {}}
+      onclick={() => sorts && toggleSort(col.id)}
+      onkeydown={(e) => { if (sorts && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleSort(col.id); } }}
       oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, id: col.id, name: col.name}; }}
       class="flex items-center gap-1 px-1 hover:text-fg transition-colors duration-700 text-left w-full cursor-grab active:cursor-grabbing select-none
         {compact ? 'py-1' : 'py-2'} {sorted && sortFlash ? 'text-accent' : ''}"
@@ -504,7 +504,7 @@
         {:else}
           <ArrowUp size={10} class={store.provisional ? "opacity-40" : ""} />
         {/if}
-      {:else}
+      {:else if sorts}
         <ArrowUpDown size={10} class="opacity-30" />
       {/if}
     </div>

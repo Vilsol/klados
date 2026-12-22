@@ -22,6 +22,8 @@ export interface ViewColumn {
   width?: number;
   hidden?: boolean;
   plugin?: RegisteredListColumn;
+  /** false: the header does not sort. */
+  sortable?: boolean;
 }
 
 /** The descriptor column's id. Descriptors do not carry one yet; it defaults to the name. */

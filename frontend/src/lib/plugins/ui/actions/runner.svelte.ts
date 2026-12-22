@@ -1,77 +1,52 @@
-import {SvelteMap} from "svelte/reactivity";
+import {SvelteSet} from "svelte/reactivity";
+import {newInvocation} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {notificationStore} from "$lib/stores/notification.svelte";
-import type {Action, Confirm} from "../model";
+import type {Action} from "../model";
 import type {ValueHandlers} from "../values";
-import type {ActionHost, ActionPreview, ActionResult, ActionRow, ActionRun} from "./host";
-import {findAction, needsHost, whyOff} from "./state";
+import type {ActionAnswer, ActionHost, ActionPerform, ActionQuestion, ActionRequest} from "./host";
+import {needsHost, whyOff} from "./state";
 
 const STILL_RUNNING_MS = 15_000;
-const UNDO_MS = 10_000;
+const LONG_TOAST_MS = 10_000;
+/** The waits before an unanswered click is sent again, which runs nothing twice. */
+const RETRY_MS = [1000, 3000];
 
-/** What the runner needs of its panel. */
-export interface RunnerPanel {
-  readonly on: Pick<ValueHandlers, "onaction" | "oncopy"> & {actionHost?: ActionHost};
-  /** The model on screen. */
-  model: () => unknown;
-}
+export type RunnerHandlers = Pick<ValueHandlers, "onaction" | "oncopy"> & {actionHost?: ActionHost};
+
+type Rows = Pick<ActionRequest, "row" | "rows">;
 
 export interface Asking {
-  /** As the newest model has it; undefined once it is gone from the panel. */
-  readonly action: Action | undefined;
-  readonly confirm: Confirm;
-  /** Loads what the action will change; undefined when the confirmation has no preview. */
-  readonly preview: (() => Promise<ActionPreview>) | undefined;
+  question: ActionQuestion;
+  /** Why the last answer to it was not taken. */
+  problem?: string;
 }
 
-export interface Progress {
-  done: number;
-  total: number;
-  /** Stops after the row in progress. */
-  stopped: boolean;
-}
-
-const rowKey = (row?: ActionRow): string => row?.object?.uid ?? row?.k ?? "";
-const runKey = (action: Action, row?: ActionRow): string => JSON.stringify([action.k, rowKey(row)]);
-const rowName = (row: ActionRow): string => {
-  const o = row.object;
-  return o ? (o.namespace ? `${o.namespace}/${o.name}` : o.name) : (row.k ?? "");
-};
+const runKey = (action: Action, rows?: Rows): string => JSON.stringify([action.k, rows?.row?.uid]);
+const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
- * Runs a panel's actions: asks first, never runs one twice at a time, and says
- * how it ended (PLUGIN_UI.md 4.10.3). One per panel. What runs when the panel
- * closes goes on, and its toast still comes.
+ * Runs a panel's actions: never one twice at a time, asks what the server
+ * asks, and says how it ended (PLUGIN_UI.md 4.10.3, 4.10.5). One per panel.
+ * What runs when the panel closes goes on, and its toast still comes.
  */
 export class ActionRunner {
-  readonly #panel: RunnerPanel;
-  readonly #running = new SvelteMap<string, Progress>();
-  /** The questions, the first on screen: two rows' actions may both be asked by the host. */
-  #asked = $state.raw<{asking: Asking; answer: (yes: boolean) => void}[]>([]);
+  readonly #on: () => RunnerHandlers;
+  readonly #running = new SvelteSet<string>();
+  /** The questions, the first on screen: two rows' actions may both be asked about. */
+  #asked = $state.raw<{asking: Asking; answer: (typed: string | undefined) => void}[]>([]);
 
-  constructor(panel: RunnerPanel) {
-    this.#panel = panel;
+  constructor(on: () => RunnerHandlers) {
+    this.#on = on;
   }
 
-  /** Whether anything here runs actions of this kind; without it the control is not drawn. */
+  /** Whether anything here runs the action; without it the control is not drawn. */
   can(action: Action): boolean {
-    const {on} = this.#panel;
+    const on = this.#on();
     return needsHost(action) ? on.actionHost !== undefined : on.onaction !== undefined;
   }
 
-  running(action: Action, row?: ActionRow): boolean {
-    return this.#running.has(runKey(action, row));
-  }
-
-  /** How far a bulk action is. */
-  progress(action: Action): Progress | undefined {
-    return this.#running.get(runKey(action));
-  }
-
-  stop(action: Action): void {
-    const p = this.progress(action);
-    if (p) {
-      this.#running.set(runKey(action), {...p, stopped: true});
-    }
+  running(action: Action, rows?: Rows): boolean {
+    return this.#running.has(runKey(action, rows));
   }
 
   /** The question on screen. */
@@ -79,91 +54,117 @@ export class ActionRunner {
     return this.#asked[0]?.asking;
   }
 
-  answer(yes: boolean): void {
+  /** The user's yes, with what was typed, or a no. */
+  answer(typed: string | undefined): void {
     const [asked, ...rest] = this.#asked;
     this.#asked = rest;
-    asked?.answer(yes);
+    asked?.answer(typed);
   }
 
-  async run(action: Action, row?: ActionRow): Promise<void> {
-    await this.#once(action, row, 1, async (host, call) => {
-      const slow = setTimeout(
-        () => notificationStore.push(`${action.label} is still running (${call.invocation})`),
-        STILL_RUNNING_MS,
-      );
-      const result = await this.#finish(host, {...call, row}).finally(() => clearTimeout(slow));
-      if (result) {
-        this.#report(host, {...call, row}, result);
-      }
-    });
-  }
-
-  /** Runs a bulk action once per row, past failures, until stop. */
-  async runAll(action: Action, rows: ActionRow[]): Promise<void> {
-    await this.#once(action, undefined, rows.length, async (host, first) => {
-      let call = {...first, total: rows.length};
-      let ok = 0;
-      const failed: string[] = [];
-      for (const row of rows) {
-        const result = await this.#finish(host, {...call, row});
-        if (!result) {
-          break;
-        }
-        call = {...call, confirmed: true};
-        if (result.status === "ok") {
-          ok++;
-        } else {
-          failed.push(`${rowName(row)}: ${failure(result)}`);
-        }
-        const p = this.progress(action);
-        this.#running.set(runKey(action), {total: rows.length, stopped: p?.stopped === true, done: ok + failed.length});
-        if (p?.stopped) {
-          break;
-        }
-      }
-      if (ok + failed.length > 0) {
-        const left = rows.length - ok - failed.length;
-        const parts = [`${ok} of ${rows.length} done`, failed.length > 0 && `${failed.length} failed`, left > 0 && `${left} not run`];
-        notificationStore.push(`${action.label}: ${parts.filter(Boolean).join(", ")}`, ok === rows.length ? "success" : "warning", {
-          details: failed.join("\n") || undefined,
-          duration: failed.length > 0 ? UNDO_MS : undefined,
-        });
-      }
-    });
-  }
-
-  async #once(action: Action, row: ActionRow | undefined, total: number, work: (host: ActionHost, call: ActionRun) => Promise<void>): Promise<void> {
-    const key = runKey(action, row);
-    if (whyOff(action) || this.asking || this.#running.has(key)) {
+  async run(action: Action, rows?: Rows): Promise<void> {
+    const key = runKey(action, rows);
+    if (whyOff(action) || this.#running.has(key)) {
       return;
     }
-    const invocation = crypto.randomUUID();
-    let now: Action | undefined = action;
-    if (action.confirm) {
-      now = await this.#ask(action, action.confirm, () => ({action, row, total, invocation, confirmed: false}));
-      if (!now) {
-        return;
-      }
-    }
-    const {on} = this.#panel;
-    if (!needsHost(now)) {
-      await this.#here(now);
+    if (!needsHost(action)) {
+      await this.#perform(action);
       return;
     }
-    const host = on.actionHost;
-    if (!host) {
+    const host = this.#on().actionHost;
+    const panel = host?.shown();
+    if (!host || !panel) {
       return;
     }
-    this.#running.set(key, {done: 0, total, stopped: false});
+    this.#running.add(key);
     try {
-      await work(host, {action: now, invocation, confirmed: action.confirm !== undefined});
+      await this.#send(action, host, {invocation: newInvocation(), panel, action: action.k, ...rows});
     } finally {
       this.#running.delete(key);
     }
   }
 
-  async #here(action: Action): Promise<void> {
-    const {on} = this.#panel;
+  /** One click to its end: the request, the server's questions, and what came of it. */
+  async #send(action: Action, host: ActionHost, first: ActionRequest): Promise<void> {
+    let request = first;
+    let question: ActionQuestion | undefined;
+    for (;;) {
+      const slow = setTimeout(() => notificationStore.push(`${action.label} is still running (${first.invocation})`), STILL_RUNNING_MS);
+      const answer = await this.#answered(host, request).finally(() => clearTimeout(slow));
+      const mistyped = answer?.status === "refused" && answer.refusal === "typed";
+      if (answer?.status === "confirm" && answer.confirmation) {
+        question = answer.confirmation;
+      } else if (!(mistyped && question)) {
+        this.#report(action, answer, () => this.#send(action, host, request));
+        return;
+      }
+      const typed = await this.#ask({question, problem: mistyped ? answer?.message : undefined});
+      if (typed === undefined) {
+        return;
+      }
+      request = {...first, confirmed: true, typed};
+    }
+  }
+
+  /** The answer to a request, sent again while none comes; undefined when none did. */
+  async #answered(host: ActionHost, request: ActionRequest): Promise<ActionAnswer | undefined> {
+    for (const wait of [...RETRY_MS, undefined]) {
+      try {
+        return await host.run(request);
+      } catch {
+        if (wait !== undefined) {
+          await pause(wait);
+        }
+      }
+    }
+    return undefined;
+  }
+
+  #ask(asking: Asking): Promise<string | undefined> {
+    return new Promise((answer) => {
+      this.#asked = [...this.#asked, {asking, answer}];
+    });
+  }
+
+  #report(action: Action, answer: ActionAnswer | undefined, again: () => void): void {
+    const {label} = action;
+    switch (answer?.status) {
+      case "ok": {
+        const {perform, success} = answer;
+        if (perform) {
+          this.#perform({...action, ...perform});
+        }
+        if (success?.toast || !perform) {
+          notificationStore.success(success?.toast ?? `${label}: done`);
+        }
+        if (success?.then) {
+          this.#perform({...action, ...success.then});
+        }
+        return;
+      }
+      case "sent":
+        notificationStore.push(`${label}: sent. The plugin does not say how it ends.`);
+        return;
+      case "refused":
+        notificationStore.push(`${label}: ${answer.message || "not allowed"}`, "warning", {duration: LONG_TOAST_MS});
+        return;
+      case "error":
+        notificationStore.error(`${label}: ${answer.message || "failed"}`);
+        return;
+      default:
+        notificationStore.push(`${label} may have taken effect`, "warning", {
+          details: answer?.message || "No answer came.",
+          duration: LONG_TOAST_MS,
+          actions: answer ? undefined : [{label: "Ask again", onClick: again}],
+        });
+    }
+  }
+
+  /** What the window does by itself. */
+  async #perform(action: Action | (Action & ActionPerform)): Promise<void> {
+    const on = this.#on();
+    if (whyOff(action)) {
+      return;
+    }
     if (action.kind !== "copy" || !on.oncopy) {
       on.onaction?.(action);
       return;
@@ -172,94 +173,7 @@ export class ActionRunner {
       await on.oncopy(action.text ?? "");
       notificationStore.success("Copied");
     } catch (e) {
-      notificationStore.error(`Could not copy: ${message(e)}`);
+      notificationStore.error(`Could not copy: ${e instanceof Error ? e.message : e}`);
     }
   }
-
-  /** One call to its end, asking whatever the host asks on the way; undefined when the user said no. */
-  async #finish(host: ActionHost, call: ActionRun): Promise<ActionResult | undefined> {
-    for (let run = call; ; run = {...run, confirmed: true}) {
-      let result: ActionResult;
-      try {
-        result = await host.run(run);
-      } catch (e) {
-        return {status: "error", message: `no answer (${message(e)}). It may have taken effect.`};
-      }
-      if (result.status !== "confirm") {
-        return result;
-      }
-      const confirm = result.confirm ?? {title: `${call.action.label}?`};
-      if (!(await this.#ask(call.action, confirm, () => run, true))) {
-        return undefined;
-      }
-    }
-  }
-
-  /** The action to run, as the newest model has it, or undefined when the user said no. */
-  #ask(action: Action, confirm: Confirm, call: () => ActionRun, fixed = false): Promise<Action | undefined> {
-    const panel = this.#panel;
-    const newest = () => findAction(panel.model(), action.k);
-    const {actionHost} = panel.on;
-    return new Promise((resolve) => {
-      const asked = {
-        asking: {
-          get action() {
-            return newest();
-          },
-          get confirm() {
-            return (fixed ? undefined : newest()?.confirm) ?? confirm;
-          },
-          preview: confirm.preview && actionHost?.preview ? () => actionHost.preview?.(call()) ?? Promise.resolve({}) : undefined,
-        },
-        answer: (yes: boolean) => resolve(yes ? newest() : undefined),
-      };
-      this.#asked = [...this.#asked, asked];
-    });
-  }
-
-  #report(host: ActionHost, call: ActionRun, result: ActionResult): void {
-    const {label} = call.action;
-    switch (result.status) {
-      case "ok": {
-        const {undo} = result;
-        const id = notificationStore.push(result.message ?? (call.undo ? `${label}: undone` : `${label}: done`), "success", {
-          duration: undo ? UNDO_MS : undefined,
-          actions: undo ? [{label: "Undo", onClick: () => this.#undo(host, call, undo, id)}] : undefined,
-        });
-        if (result.next) {
-          this.#panel.on.onaction?.(result.next);
-        }
-        return;
-      }
-      case "refused":
-        notificationStore.push(failure(result), "warning");
-        return;
-      case "conflict":
-        notificationStore.push(failure(result), "warning", {
-          duration: UNDO_MS,
-          actions: host.reload ? [{label: "Reload", onClick: () => host.reload?.()}] : undefined,
-        });
-        return;
-      default:
-        notificationStore.error(`${label}: ${failure(result)}`);
-    }
-  }
-
-  async #undo(host: ActionHost, call: ActionRun, undo: string, toast: string): Promise<void> {
-    if (!notificationStore.notifications.some((n) => n.id === toast)) {
-      return;
-    }
-    notificationStore.dismiss(toast);
-    const back = {...call, undo, confirmed: true, invocation: crypto.randomUUID()};
-    const result = await this.#finish(host, back);
-    if (result) {
-      this.#report(host, back, result);
-    }
-  }
-}
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-function failure(result: ActionResult): string {
-  return result.message || (result.status === "conflict" ? "The object changed since you looked at it" : result.status === "refused" ? "Not allowed" : "failed");
 }

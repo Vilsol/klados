@@ -19,6 +19,9 @@ export interface PanelMemory {
   setTab: (k: string, id: string) => void;
   showAll: (k: string) => boolean;
   setShowAll: (k: string, all: boolean) => void;
+  /** The order the user gave table k: the column, "-" before it for descending. */
+  sort: (k: string) => string | undefined;
+  setSort: (k: string, sort: string) => void;
 }
 
 type Choices = SvelteMap<string, string | boolean>;
@@ -37,5 +40,7 @@ export function panelMemory(scope?: PanelScope): PanelMemory {
     setTab: (k, id) => choices.set(object("tab", k), id),
     showAll: (k) => choices.get(object("all", k)) === true,
     setShowAll: (k, all) => choices.set(object("all", k), all),
+    sort: (k) => choices.get(object("sort", k)) as string | undefined,
+    setSort: (k, sort) => choices.set(object("sort", k), sort),
   };
 }

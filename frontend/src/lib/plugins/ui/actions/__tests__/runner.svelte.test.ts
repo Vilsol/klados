@@ -1,34 +1,48 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import type {Action} from "../../model";
-import type {ActionHost, ActionResult, ActionRun} from "../host";
+import type {ActionAnswer, ActionRequest} from "../host";
 import {ActionRunner} from "../runner.svelte";
 
 const patch = (over: Partial<Action> = {}): Action => ({t: "action", k: "0:sync", id: "sync", label: "Sync", kind: "patch", mutates: true, ...over});
+const question = {plugin: "flux-ui", cluster: "prod", label: "Sync", title: "Sync apps?"};
 
 /** A host whose answers the test gives one by one. */
-function setup(actions: Action[] = [patch()]) {
-  const runs: ActionRun[] = [];
-  const answers: ((r: ActionResult) => void)[] = [];
-  const host: ActionHost = {
-    run: (run) => {
-      runs.push(run);
-      return new Promise((ok) => answers.push(ok));
+function setup() {
+  const requests: ActionRequest[] = [];
+  const answers: {ok: (a: ActionAnswer) => void; fail: (e: Error) => void}[] = [];
+  let revision = 5n;
+  const on = {
+    onaction: vi.fn(),
+    oncopy: vi.fn(),
+    actionHost: {
+      shown: () => ({pluginName: "flux-ui", slot: "detailTab", templateId: "t", context: "k1", revision, targetUid: "u1"}),
+      run: (r: ActionRequest) => {
+        requests.push(r);
+        return new Promise<ActionAnswer>((ok, fail) => answers.push({ok, fail}));
+      },
     },
-    reload: vi.fn(),
   };
-  const on = {onaction: vi.fn(), oncopy: vi.fn(), actionHost: host};
-  const model = {actions};
-  const runner = new ActionRunner({on, model: () => model});
-  const answer = async (r: ActionResult) => {
-    await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
-    answers.shift()?.(r);
-    await settle();
+  return {
+    requests,
+    on,
+    runner: new ActionRunner(() => on),
+    update: () => {
+      revision++;
+    },
+    answer: async (a: ActionAnswer | Error) => {
+      const next = answers.shift();
+      if (a instanceof Error) {
+        next?.fail(a);
+      } else {
+        next?.ok(a);
+      }
+      await settle();
+    },
   };
-  return {runs, on, host, model, runner, answer};
 }
 const settle = async () => {
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 20; i++) {
     await Promise.resolve();
   }
 };
@@ -36,156 +50,172 @@ const toasts = () => notificationStore.notifications.map((n) => [n.type, n.messa
 
 beforeEach(() => {
   notificationStore.notifications = [];
+  vi.useFakeTimers();
+  return () => vi.useRealTimers();
 });
 
 describe("ActionRunner", () => {
-  it("runs once while running, and again after the answer", async () => {
-    const {runner, runs, answer} = setup();
+  it("sends what was clicked in which state, once while it runs", async () => {
+    const {runner, requests, answer, update} = setup();
     runner.run(patch());
     runner.run(patch());
-    expect(runs).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({action: "0:sync", panel: {revision: 5n, targetUid: "u1"}});
+    expect(requests[0].confirmed).toBeUndefined();
     expect(runner.running(patch())).toBe(true);
     await answer({status: "ok"});
     expect(runner.running(patch())).toBe(false);
     expect(toasts()).toEqual([["success", "Sync: done"]]);
+    update();
     runner.run(patch());
-    expect(runs).toHaveLength(2);
-    expect(runs[0].invocation).not.toBe(runs[1].invocation);
+    expect(requests[1].panel.revision).toBe(6n);
+    expect(requests[1].invocation).not.toBe(requests[0].invocation);
   });
 
   it("runs the same action of two rows side by side", () => {
-    const {runner, runs} = setup();
-    const row = (uid: string) => ({object: {gvr: "core.v1.nodes", namespace: "", name: uid, uid}});
+    const {runner, requests} = setup();
+    const row = (uid: string) => ({row: {name: uid, uid}});
     runner.run(patch(), row("a"));
     runner.run(patch(), row("b"));
     runner.run(patch(), row("a"));
-    expect(runs.map((r) => r.row?.object?.uid)).toEqual(["a", "b"]);
+    expect(requests.map((r) => r.row?.uid)).toEqual(["a", "b"]);
     expect(runner.running(patch(), row("b"))).toBe(true);
     expect(runner.running(patch(), row("c"))).toBe(false);
   });
 
-  it("runs nothing that is disabled or an unsafe link", () => {
-    const {runner, runs, on} = setup();
-    runner.run(patch({disabled: true}));
-    runner.run(patch({kind: "external", url: "javascript:alert(1)"}));
-    expect(runs).toHaveLength(0);
+  it("runs nothing that is off, unsafe or without a state on screen", async () => {
+    const {runner, requests, on} = setup();
+    await runner.run(patch({disabled: true}));
+    await runner.run(patch({kind: "external", url: "javascript:alert(1)"}));
+    on.actionHost.shown = () => undefined as never;
+    await runner.run(patch());
+    expect(requests).toHaveLength(0);
     expect(on.onaction).not.toHaveBeenCalled();
+    expect(runner.running(patch())).toBe(false);
   });
 
-  it("gives the kinds that need no server to onaction, and copies", async () => {
-    const {runner, runs, on} = setup();
+  it("opens and copies what the model holds without the server", async () => {
+    const {runner, requests, on} = setup();
     const open = patch({kind: "open", ref: {name: "web"}, mutates: false});
     await runner.run(open);
     expect(on.onaction).toHaveBeenCalledWith(open);
     await runner.run(patch({kind: "copy", text: "abc"}));
     expect(on.oncopy).toHaveBeenCalledWith("abc");
     expect(toasts()).toEqual([["success", "Copied"]]);
-    expect(runs).toHaveLength(0);
+    expect(requests).toHaveLength(0);
   });
 
-  it("asks before it runs, with what the newest model says", async () => {
-    const asks = patch({confirm: {title: "Sync 3 apps?"}});
-    const {runner, runs, model} = setup([asks]);
-    runner.run(asks);
-    expect(runs).toHaveLength(0);
-    expect(runner.asking?.confirm.title).toBe("Sync 3 apps?");
-    model.actions = [patch({confirm: {title: "Sync 4 apps?"}})];
-    runner.answer(true);
-    await settle();
-    expect(runs[0]).toMatchObject({confirmed: true, action: {confirm: {title: "Sync 4 apps?"}}});
-  });
-
-  it("does nothing when the user says no", async () => {
-    const asks = patch({confirm: {title: "Sync?"}});
-    const {runner, runs} = setup([asks]);
-    runner.run(asks);
-    runner.answer(false);
-    await settle();
-    expect(runs).toHaveLength(0);
-    expect(runner.asking).toBeUndefined();
+  it("does what the server says when the model does not hold it", async () => {
+    const {runner, requests, answer, on} = setup();
+    runner.run(patch({kind: "navigate"}), {row: {name: "a", uid: "a"}});
+    expect(requests).toHaveLength(1);
+    await answer({status: "ok", perform: {kind: "navigate", navigate: {to: "events"}}});
+    expect(on.onaction.mock.calls[0][0]).toMatchObject({kind: "navigate", navigate: {to: "events"}});
     expect(toasts()).toEqual([]);
   });
 
-  it("asks what the host asks, then runs the same click again as confirmed", async () => {
-    const {runner, runs, answer} = setup();
-    runner.run(patch());
-    expect(runs[0].confirmed).toBe(false);
-    await answer({status: "confirm", confirm: {title: "Drain worker-1?"}});
-    expect(runner.asking?.confirm.title).toBe("Drain worker-1?");
-    runner.answer(true);
-    await settle();
-    expect(runs[1]).toMatchObject({confirmed: true, invocation: runs[0].invocation});
+  it("does not follow the server to an unsafe address", async () => {
+    const {runner, answer, on} = setup();
+    runner.run(patch({kind: "external"}));
+    await answer({status: "ok", perform: {kind: "external", url: "file:///etc/passwd"}});
+    expect(on.onaction).not.toHaveBeenCalled();
   });
 
-  it("says why it did not work", async () => {
-    const {runner, answer, host} = setup();
-    for (const r of [
-      {status: "refused", message: "Read-only mode is on for prod"},
+  it("asks what the server asks, not what the model says, and sends the same click again", async () => {
+    const {runner, requests, answer, update} = setup();
+    runner.run(patch({confirm: {title: "From the model"}}));
+    expect(runner.asking).toBeUndefined();
+    await answer({status: "confirm", confirmation: question});
+    expect(runner.asking?.question.title).toBe("Sync apps?");
+    update();
+    runner.answer("");
+    await settle();
+    expect(requests).toEqual([requests[0], {...requests[0], confirmed: true, typed: ""}]);
+    expect(runner.asking).toBeUndefined();
+    await answer({status: "ok", success: {toast: "Synced"}});
+    expect(toasts()).toEqual([["success", "Synced"]]);
+  });
+
+  it("does nothing when the user says no", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", confirmation: question});
+    runner.answer(undefined);
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(runner.running(patch())).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("asks again when what was typed did not match, and when the question changed", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", confirmation: question});
+    runner.answer("ap");
+    await settle();
+    await answer({status: "refused", refusal: "typed", message: "That is not its name"});
+    expect(runner.asking).toEqual({question, problem: "That is not its name"});
+    runner.answer("apps");
+    await settle();
+    await answer({status: "confirm", confirmation: {...question, title: "Sync 4 apps?"}});
+    expect(runner.asking).toEqual({question: {...question, title: "Sync 4 apps?"}, problem: undefined});
+    expect(requests.map((r) => r.typed)).toEqual([undefined, "ap", "apps"]);
+  });
+
+  it("asks one question at a time", async () => {
+    const {runner, answer} = setup();
+    runner.run(patch(), {row: {name: "a", uid: "a"}});
+    runner.run(patch(), {row: {name: "b", uid: "b"}});
+    await answer({status: "confirm", confirmation: {...question, title: "a?"}});
+    await answer({status: "confirm", confirmation: {...question, title: "b?"}});
+    expect(runner.asking?.question.title).toBe("a?");
+    runner.answer(undefined);
+    expect(runner.asking?.question.title).toBe("b?");
+  });
+
+  it("says how it ended", async () => {
+    const {runner, answer} = setup();
+    for (const a of [
+      {status: "refused", refusal: "readOnly", message: "Read-only mode is on for prod"},
       {status: "error", message: "field is immutable"},
-      {status: "conflict"},
-    ] as ActionResult[]) {
+      {status: "sent"},
+      {status: "uncertain", message: "the patch was interrupted"},
+    ] as ActionAnswer[]) {
       runner.run(patch());
-      await answer(r);
+      await answer(a);
     }
     expect(toasts()).toEqual([
-      ["warning", "Read-only mode is on for prod"],
+      ["warning", "Sync: Read-only mode is on for prod"],
       ["error", "Sync: field is immutable"],
-      ["warning", "The object changed since you looked at it"],
+      ["info", "Sync: sent. The plugin does not say how it ends."],
+      ["warning", "Sync may have taken effect"],
     ]);
-    notificationStore.notifications[2].actions?.[0].onClick();
-    expect(host.reload).toHaveBeenCalled();
   });
 
-  it("does not claim that nothing happened when no answer came", async () => {
-    const {runner, host} = setup();
-    host.run = () => Promise.reject(new Error("connection lost"));
-    await runner.run(patch());
-    expect(toasts()).toEqual([["error", "Sync: no answer (connection lost). It may have taken effect."]]);
-    expect(runner.running(patch())).toBe(false);
-  });
-
-  it("offers undo once", async () => {
-    const {runner, runs, answer} = setup();
+  it("sends an unanswered click again, then says that it may have taken effect", async () => {
+    const {runner, requests, answer} = setup();
     runner.run(patch());
-    await answer({status: "ok", undo: "token"});
-    const undo = notificationStore.notifications[0].actions?.[0];
-    expect(undo?.label).toBe("Undo");
-    undo?.onClick();
-    undo?.onClick();
-    expect(runs).toHaveLength(2);
-    expect(runs[1]).toMatchObject({undo: "token", confirmed: true});
-    await answer({status: "ok"});
-    expect(toasts()).toEqual([["success", "Sync: undone"]]);
-  });
-
-  it("says after 15 seconds that it still runs", () => {
-    vi.useFakeTimers();
-    try {
-      const {runner, runs} = setup();
-      runner.run(patch());
-      vi.advanceTimersByTime(14_999);
-      expect(toasts()).toEqual([]);
-      vi.advanceTimersByTime(1);
-      expect(toasts()).toEqual([["info", `Sync is still running (${runs[0].invocation})`]]);
-    } finally {
-      vi.useRealTimers();
+    for (const wait of [1000, 3000, 0]) {
+      await answer(new Error("connection lost"));
+      await vi.advanceTimersByTimeAsync(wait);
     }
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+    expect(toasts()).toEqual([["warning", "Sync may have taken effect"]]);
+    notificationStore.notifications[0].actions?.[0].onClick();
+    expect(requests[3]).toEqual(requests[0]);
+    await answer({status: "ok"});
+    expect(toasts().at(-1)).toEqual(["success", "Sync: done"]);
   });
 
-  it("runs a bulk action row after row, past failures, and stops when asked", async () => {
-    const {runner, runs, answer} = setup();
-    const rows = ["a", "b", "c", "d"].map((name) => ({object: {gvr: "core.v1.nodes", namespace: "", name, uid: name}}));
-    runner.runAll(patch(), rows);
-    expect(runs[0]).toMatchObject({total: 4, confirmed: false, row: rows[0]});
-    await answer({status: "confirm", confirm: {title: "Sync 4 nodes?"}});
-    runner.answer(true);
-    await answer({status: "ok"});
-    expect(runner.progress(patch())).toMatchObject({done: 1, total: 4});
-    await answer({status: "refused", message: "Not permitted"});
-    runner.stop(patch());
-    await answer({status: "ok"});
-    expect(runs.map((r) => r.row?.object?.name)).toEqual(["a", "a", "b", "c"]);
-    expect(notificationStore.notifications[0]).toMatchObject({type: "warning", message: "Sync: 2 of 4 done, 1 failed, 1 not run", details: "b: Not permitted"});
-    expect(runner.progress(patch())).toBeUndefined();
+  it("says after 15 seconds that it still runs, but not while the user is asked", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", confirmation: question});
+    vi.advanceTimersByTime(60_000);
+    expect(toasts()).toEqual([]);
+    runner.answer("");
+    await settle();
+    vi.advanceTimersByTime(15_000);
+    expect(toasts()).toEqual([["info", `Sync is still running (${requests[0].invocation})`]]);
   });
 });

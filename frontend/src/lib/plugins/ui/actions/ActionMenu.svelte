@@ -4,17 +4,24 @@
   import {getPanel} from "../blocks/context";
   import type {Action} from "../model";
   import {Icon} from "../values";
-  import type {ActionRow} from "./host";
+  import type {RowObject} from "./host";
   import Spinner from "./Spinner.svelte";
   import {whyOff} from "./state";
   import {BUTTON, ICON_ONLY, MENU, MENU_ITEM, NORMAL} from "./styles";
 
   // The actions that have no button of their own. An action that is off can
   // still be reached, as its reason has to be readable.
-  let {actions, row, small = false, name}: {actions: Action[]; row?: ActionRow; small?: boolean; name: string} = $props();
+  let {
+    actions,
+    row,
+    small = false,
+    name,
+    blocked,
+    onrun,
+  }: {actions: Action[]; row?: RowObject; small?: boolean; name: string; blocked?: string; onrun?: (action: Action) => void} = $props();
   const {runner} = getPanel();
   const id = $props.id();
-  const busy = $derived(actions.some((a) => runner.running(a, row)));
+  const busy = $derived(actions.some((a) => runner.running(a, {row})));
 </script>
 
 <DropdownMenu.Root>
@@ -35,15 +42,15 @@
   <DropdownMenu.Portal>
     <DropdownMenu.Content class={MENU} align="end" sideOffset={4} collisionPadding={8}>
       {#each actions as action (action.k)}
-        {@const off = whyOff(action)}
-        {@const running = runner.running(action, row)}
+        {@const off = whyOff(action) ?? blocked}
+        {@const running = runner.running(action, {row})}
         <DropdownMenu.Item
           textValue={action.label}
           onSelect={(e) => {
             if (off || running) {
               e.preventDefault();
             } else {
-              runner.run(action, row);
+              (onrun ?? ((a) => runner.run(a, {row})))(action);
             }
           }}
         >

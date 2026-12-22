@@ -3,15 +3,16 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import {Panel} from "../../index";
 import type {Action, PanelModel} from "../../model";
-import type {ActionHost, ActionResult} from "../host";
+import type {ActionAnswer, ActionHost} from "../host";
 
 const action = (id: string, over: Partial<Action> = {}): Action => ({t: "action", k: `0:${id}`, id, label: id, kind: "patch", mutates: true, ...over});
 const model = (actions: Action[]): PanelModel => ({model: "model/1.0", slot: "detailTab", template: "t", blocks: [{t: "actions", k: "0", actions}]});
 const text = (el: Element) => el.textContent?.replace(/\s+/g, " ").trim();
 const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
 
-function host(result: ActionResult = {status: "ok"}): ActionHost & {run: ReturnType<typeof vi.fn>} {
-  return {run: vi.fn(async () => result)};
+const shown = () => ({pluginName: "example", slot: "detailTab", templateId: "t", context: "k1", revision: 1n});
+function host(result: ActionAnswer = {status: "ok"}): ActionHost & {run: ReturnType<typeof vi.fn>} {
+  return {shown, run: vi.fn(async () => result)};
 }
 
 beforeEach(() => {
@@ -30,7 +31,7 @@ describe("actions", () => {
   });
 
   it("draws nothing that nobody would run", () => {
-    render(Panel, {model: model([action("patch"), action("open", {kind: "open"})]), onaction: vi.fn()});
+    render(Panel, {model: model([action("patch"), action("open", {kind: "open", ref: {name: "web"}})]), onaction: vi.fn()});
     expect(names()).toEqual(["open"]);
   });
 
@@ -46,9 +47,9 @@ describe("actions", () => {
   });
 
   it("is busy while it runs, and a click does nothing", async () => {
-    let done: (r: ActionResult) => void = () => undefined;
-    const run = vi.fn(() => new Promise<ActionResult>((ok) => (done = ok)));
-    render(Panel, {model: model([action("Sync")]), actionHost: {run}});
+    let done: (r: ActionAnswer) => void = () => undefined;
+    const run = vi.fn(() => new Promise<ActionAnswer>((ok) => (done = ok)));
+    render(Panel, {model: model([action("Sync")]), actionHost: {shown, run}});
     const button = screen.getByRole("button", {name: "Sync"});
     await fireEvent.click(button);
     expect(button.getAttribute("aria-busy")).toBe("true");
@@ -58,50 +59,45 @@ describe("actions", () => {
     await waitFor(() => expect(button.hasAttribute("aria-busy")).toBe(false));
   });
 
-  it("asks, with the name to type, and runs only then", async () => {
-    const h = host();
-    render(Panel, {
-      model: model([action("Delete", {kind: "delete", intent: "danger", confirm: {title: "Delete db?", body: "Its data is lost.", typeToConfirm: "db", confirmLabel: "Delete it"}})]),
-      actionHost: h,
-      plugin: "example",
+  it("asks what the server asks, with the name to type, and runs only then", async () => {
+    const h = host({status: "ok"});
+    h.run.mockResolvedValueOnce({
+      status: "confirm",
+      confirmation: {
+        plugin: "example",
+        cluster: "prod",
+        target: {kind: "Database", namespace: "shop", name: "db"},
+        label: "Delete",
+        title: "Delete db?",
+        body: "Its data is lost.",
+        typeToConfirm: "db",
+        confirmLabel: "Delete it",
+        danger: true,
+      },
     });
+    render(Panel, {model: model([action("Delete", {kind: "delete", intent: "danger", confirm: {title: "Not this"}})]), actionHost: h});
     await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
-    const dialog = await screen.findByRole("alertdialog", {name: "Delete db?"});
-    expect(screen.getByRole("alertdialog", {description: "Its data is lost."})).toBe(dialog);
-    expect(text(dialog)).toContain("Plugin example");
+    const dialog = await screen.findByRole("alertdialog", {name: "Delete db?", description: "Its data is lost. Plugin example, cluster prod, Database shop/db"});
     const input = within(dialog).getByRole("textbox", {name: "Type db to confirm"});
     await waitFor(() => expect(document.activeElement).toBe(input));
-    const ok = within(dialog).getByRole("button", {name: "Delete it"});
-    await fireEvent.click(ok);
-    expect(h.run).not.toHaveBeenCalled();
+    await fireEvent.click(within(dialog).getByRole("button", {name: "Delete it"}));
+    expect(h.run).toHaveBeenCalledTimes(1);
     await fireEvent.input(input, {target: {value: "db"}});
     await fireEvent.keyDown(input, {key: "Enter"});
-    await waitFor(() => expect(h.run).toHaveBeenCalledTimes(1));
-    expect(h.run.mock.calls[0][0]).toMatchObject({confirmed: true, action: {id: "Delete"}});
+    await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2));
+    expect(h.run.mock.calls[1][0]).toEqual({...h.run.mock.calls[0][0], confirmed: true, typed: "db"});
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("cannot confirm what an update took away", async () => {
-    const h = host();
-    const asks = action("Suspend", {confirm: {title: "Suspend?"}});
-    const {rerender} = render(Panel, {model: model([asks]), actionHost: h});
-    await fireEvent.click(screen.getByRole("button", {name: "Suspend"}));
-    const dialog = await screen.findByRole("alertdialog");
-    await rerender({model: model([action("Resume")])});
-    expect(text(within(dialog).getByRole("status"))).toContain("This action is no longer offered");
-    await fireEvent.click(within(dialog).getByRole("button", {name: "Confirm"}));
-    expect(h.run).not.toHaveBeenCalled();
-    await rerender({model: model([{...asks, disabled: true, disabledReason: "Read-only mode is on for prod"}])});
-    expect(text(within(dialog).getByRole("status"))).toContain("Read-only mode is on for prod");
-  });
-
-  it("previews the change", async () => {
-    const h = {...host(), preview: vi.fn(async () => ({changes: [{path: "spec.suspend", before: "false", after: "true"}]}))};
-    render(Panel, {model: model([action("Suspend", {confirm: {title: "Suspend?", preview: true}})]), actionHost: h});
-    await fireEvent.click(screen.getByRole("button", {name: "Suspend"}));
-    const change = await screen.findByRole("listitem");
-    expect(text(change)).toContain("spec.suspend: false → true");
-    expect(h.run).not.toHaveBeenCalled();
+  it("puts the focus on Cancel when the answer destroys something, and Escape is a no", async () => {
+    const h = host({status: "confirm", confirmation: {plugin: "example", cluster: "prod", label: "Drain", title: "Drain?", danger: true}});
+    render(Panel, {model: model([action("Drain")]), actionHost: h});
+    await fireEvent.click(screen.getByRole("button", {name: "Drain"}));
+    const cancel = await screen.findByRole("button", {name: "Cancel"});
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await fireEvent.keyDown(cancel, {key: "Escape"});
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(h.run).toHaveBeenCalledTimes(1);
   });
 
   it("gives the focus to what comes in the place of a button that went", async () => {
@@ -113,7 +109,7 @@ describe("actions", () => {
 
   it("draws the actions of a callout", async () => {
     const onaction = vi.fn();
-    const go = action("Open", {kind: "navigate"});
+    const go = action("Open", {kind: "navigate", navigate: {to: "events"}});
     render(Panel, {model: {...model([]), blocks: [{t: "callout", k: "1", title: "Hm", actions: [go]}]}, onaction});
     await fireEvent.click(screen.getByRole("button", {name: "Open"}));
     expect(onaction).toHaveBeenCalledWith(go);

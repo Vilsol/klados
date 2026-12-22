@@ -1,6 +1,8 @@
 import {render} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
-import {Panel} from "../../index";
+import {FakeServer} from "$lib/realtime/__tests__/fake";
+import {RealtimeClient} from "$lib/realtime/client";
+import WithClient from "../../collections/__tests__/WithClient.svelte";
 import type {PanelModel} from "../../model";
 import {print, project} from "./projection";
 
@@ -11,7 +13,11 @@ import {print, project} from "./projection";
 const models = import.meta.glob<PanelModel>("../../../../../../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default"});
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 
+// Never answers: a view table shows its columns and that it is busy.
+const client = new RealtimeClient({transport: new FakeServer().transport});
+
 const handlers = {
+  client,
   onaction: () => undefined,
   oncopy: () => undefined,
   onopen: () => undefined,
@@ -19,7 +25,8 @@ const handlers = {
   onfilter: () => undefined,
   onselecttab: () => undefined,
   reveal: async () => "",
-  actionHost: {run: async () => ({status: "ok" as const})},
+  actionHost: {shown: () => undefined, run: async () => ({status: "ok" as const})},
+  onexpandrows: () => undefined,
 };
 
 describe("conformance models", () => {
@@ -27,7 +34,7 @@ describe("conformance models", () => {
 
   for (const [file, load] of Object.entries(models)) {
     it(file.slice(file.indexOf("ui-conformance/") + 15, file.lastIndexOf("/")), async () => {
-      const {container} = render(Panel, {model: await load(), plugin: "example", now: NOW, ...handlers});
+      const {container} = render(WithClient, {model: await load(), plugin: "example", now: NOW, ...handlers});
       const nodes = project(container.querySelector("[data-plugin-ui]") as HTMLElement);
       await expect(`${print(nodes)}\n`).toMatchFileSnapshot(file.replace("model.json", "a11y.json"));
     });

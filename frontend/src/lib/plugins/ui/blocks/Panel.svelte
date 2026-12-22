@@ -34,12 +34,7 @@
   const own = panelMemory();
   const memory = $derived(scope ? panelMemory(scope) : own);
 
-  const runner = new ActionRunner({
-    get on() {
-      return handlers;
-    },
-    model: () => shown,
-  });
+  const runner = new ActionRunner(() => handlers);
   const on = $derived({...handlers, onaction: handlers.onaction && ((action: Action) => runner.run(action))});
   const kept = new Map<string, unknown>();
 

@@ -2,8 +2,10 @@
 // with registerBlocks (blocks/registry.ts); import each of them here, so that
 // whoever draws a panel gets every block.
 import "./actions";
+import "./collections";
 
-export type {ActionHost, ActionPreview, ActionResult, ActionRow, ActionRun, RowObject} from "./actions/host";
+export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, ShownPanel} from "./actions/host";
+export {panelActions} from "./actions/panel-host";
 export {default as Panel} from "./blocks/Panel.svelte";
 export type {PanelHandlers} from "./blocks/context";
 export type {PanelScope} from "./blocks/memory";
