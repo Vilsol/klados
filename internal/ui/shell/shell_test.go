@@ -352,6 +352,7 @@ func TestOwners(t *testing.T) {
 	w.OpenCluster(w.id("a"))
 	w.until("the kinds", func() bool { return w.Snapshot().KindsKnown })
 	w.OpenObject(pod(1))
+	w.until("the pod", func() bool { return w.object.Seen.Record != nil })
 	w.object.owners = []detail.OwnerRef{
 		{APIVersion: "apps/v1", Kind: "Deployment", Name: "web"}, {APIVersion: "v1", Kind: "Node", Name: "node-1"},
 		{APIVersion: "apps/v1beta1", Kind: "Deployment", Name: "old"}, {APIVersion: "example.com/v1", Kind: "Deployment", Name: "other"},
@@ -364,10 +365,22 @@ func TestOwners(t *testing.T) {
 		{"Deployment", "other", ObjectID{}},
 	}, w.OwnersOf(w.object))
 	before := w.Place()
-	w.OpenObject(w.Owners()[0].ID)
+	w.OpenObject(w.OwnersOf(w.object)[0].ID)
 	testza.AssertEqual(t, synthetic.GVRPods, w.Place().GVR, "beside the same list")
 	w.Back()
 	testza.AssertEqual(t, before, w.Place(), "following a link is a step")
+}
+
+// A link to a list with a label puts it into the filter box, also of a list
+// that was not open yet.
+func TestOpenFiltered(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	w.OpenCluster(w.id("a"))
+	w.until("the list", func() bool { return w.List() != nil && w.List().Table != nil })
+	for _, gvr := range []string{synthetic.GVRDeployments, synthetic.GVRPods, synthetic.GVRDeployments} {
+		w.OpenFiltered(gvr, "label:app="+gvr)
+		w.until("the filter", func() bool { l := w.List(); return l.GVR == gvr && l.Table != nil && l.Table.Filter() == "label:app="+gvr })
+	}
 }
 
 func snapshot() *state.Snapshot {
