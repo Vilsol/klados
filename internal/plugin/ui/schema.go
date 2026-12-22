@@ -27,6 +27,10 @@ import (
 // produces (one "required" per branch it did not take) is folded into one
 // line.
 
+// Vocabulary is the newest version of the vocabulary this klados knows
+// (schemas.vocabulary; a test compares them).
+const Vocabulary = "ui/1.0"
+
 type schemas struct {
 	template, fragment *jsonschema.Schema
 	doc                map[string]any

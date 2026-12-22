@@ -147,7 +147,7 @@ func TestHostileTimeBudget(t *testing.T) {
 	r := Evaluate(ctx, tm, globalBindings())
 	took := cpuTime(t) - start
 	testza.AssertTrue(t, took < 5*time.Second, took.String())
-	testza.AssertTrue(t, r.TooExpensive)
+	testza.AssertTrue(t, r.Late && !r.TooExpensive)
 	testza.AssertEqual(t, "This view is too expensive to draw: it took longer than its time budget (plugin test-plugin)", r.Message)
 }
 

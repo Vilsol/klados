@@ -81,7 +81,8 @@ type PanelHost struct {
 	Namespaces []string
 	// BCP 47.
 	Locale string
-	// The window does not show the panel now: it need not tick.
+	// The window does not show the panel now. One that every window hides need
+	// not be evaluated.
 	Hidden bool
 }
 
@@ -130,11 +131,15 @@ type PanelState struct {
 	Status   PanelStatus
 	Message  string
 	// The resolved model, a JSON document of schemas/ui-model.v1.json; nil
-	// before the first. Immutable once returned.
+	// before the first, and with PanelLive for a template whose when is false.
+	// Immutable once returned.
 	Model []byte
 	// The UID of the target object the state is about; empty while there is
 	// none.
 	TargetUID string
+	// InputRev says which input of this window's form the state is for, 0
+	// before any. Every input gets a state, unless a later one overtakes it.
+	InputRev uint32
 	// Set when the panel can no longer be served (its context was
 	// disconnected or left the kubeconfig files, its plugin or template went
 	// away); an *Error says how, and it stays set. Whoever opened the panel

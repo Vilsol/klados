@@ -579,7 +579,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
-		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews]}
+		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews], Host: rd[nHost]}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
 	if o.text {
@@ -607,7 +607,7 @@ func offsetPlus(off, base int) int {
 // fragment params, host fields, and plugins.<own>.
 //
 // It also returns, for data, let and views, the names the expression reads
-// ("" for a name chosen at run time).
+// ("" for a name chosen at run time), and for host the fields (Expr.Host).
 func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o siteOpts) (map[string][]string, bool) {
 	ok := true
 	free := c.free
@@ -630,6 +630,15 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 		}
 		if (root == nData || root == nLet || root == nViews) && !slices.Contains(reads[root], next) {
 			reads[root] = append(reads[root], next)
+		}
+		if root == nHost {
+			field := next
+			if len(chain) > 2 && next != "" && chain[2] != "" {
+				field += "." + chain[2]
+			}
+			if !slices.Contains(reads[nHost], field) {
+				reads[nHost] = append(reads[nHost], field)
+			}
 		}
 		switch root {
 		case nSelf, nRow:

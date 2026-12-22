@@ -24,6 +24,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/session"
 	"github.com/Vilsol/klados/internal/realtime/transport"
@@ -91,6 +92,8 @@ type Deps struct {
 	// exists: the Session then has no "panels" feature. Tests set a scripted
 	// one (realtimetest.Panels).
 	Panels *PanelGate
+	// Behind Panels, for Shutdown.
+	panels *panel.Manager
 }
 
 type Server struct {
