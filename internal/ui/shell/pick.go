@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
 )
 
 // Cursor is a place in a list that is filtered while the user types.
@@ -26,6 +27,35 @@ func (c *Cursor) Move(by, rows int) {
 	default:
 		c.At = min(max(to, 0), rows-1)
 	}
+}
+
+// ColumnPicker chooses the columns of a list.
+type ColumnPicker struct {
+	Cursor
+	filter string
+}
+
+func (p *ColumnPicker) Filter() string { return p.filter }
+
+// SetFilter filters by a part of the title, and goes to the first match. A
+// space chooses, as in the NamespacePicker.
+func (p *ColumnPicker) SetFilter(s string) {
+	if s = strings.TrimSpace(s); s != p.filter {
+		p.filter, p.At = s, 0
+	}
+}
+
+// Rows are the columns that match, those that show first and in their order.
+func (p *ColumnPicker) Rows(l *list.Layout) (shown, hidden []list.Column) {
+	match := func(cols []list.Column) (out []list.Column) {
+		for _, c := range cols {
+			if strings.Contains(strings.ToLower(c.Title), strings.ToLower(p.filter)) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	return match(l.Shown), match(l.Hidden)
 }
 
 // NamespaceRow is a row of the namespace picker.

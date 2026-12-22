@@ -1,7 +1,7 @@
 // Package list draws an internal/ui/list Table with go-gui: a filter box and
 // what there is to say about the rows, the header and the rows.
 //
-//	table := core.New(core.Options{Columns: …, Sort: …, RowHeight: list.RowHeight, Query: …})
+//	table := core.New(core.Options{Layout: core.Columns(…), RowHeight: list.RowHeight, Query: …})
 //	l := list.New(table, list.Options{ID: "pods", Label: "Pods", OnOpen: …})
 //	table.SetSource(source)
 //	…

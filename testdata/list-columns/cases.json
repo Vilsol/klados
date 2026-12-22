@@ -1,0 +1,136 @@
+{
+  "about": "What the columns of a resource list do, for both clients: internal/ui/list (TestColumnCases) and frontend/src/lib/realtime/view-columns.svelte.ts (view-columns.cases.test.ts) run every case. `columns` and `plugins` are what a kind offers (the default is `pods`), `prefs` the saved settings (null for none), `do` what the user does. `shown` are the ids in order, `pinned` first; `hidden` the others in the kind's order. `saved` is whether that was kept: true, false or \"reset\". A case that was kept must come back the same when it is loaded.",
+  "pods": [
+    {"id": "Name", "type": "text"},
+    {"id": "Namespace", "type": "text"},
+    {"id": "Restarts", "type": "text"},
+    {"id": "Node", "type": "text", "hidden": true},
+    {"id": "Age", "type": "age"}
+  ],
+  "cases": [
+    {
+      "name": "without settings the kind says it all, and Name is pinned",
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a kind without an age that shows has no order of its own",
+      "columns": [{"id": "Name", "type": "text"}, {"id": "Age", "type": "age", "hidden": true}],
+      "want": {"shown": ["Name"], "pinned": ["Name"], "hidden": ["Age"], "sort": null, "saved": false}
+    },
+    {
+      "name": "order, pins, widths and sort of the settings",
+      "prefs": {"order": ["Restarts", "Node", "Name"], "pinned": ["Restarts"], "columns": {"Node": {"width": 333}}, "sort": {"column": "Name", "direction": "asc"}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "want": {"shown": ["Restarts", "Node", "Name"], "pinned": ["Restarts"], "hidden": ["Namespace", "Age"], "widths": {"Node": 333}, "sort": ["Name", "asc"], "saved": false}
+    },
+    {
+      "name": "pinned columns come first, in the order they are pinned in",
+      "prefs": {"order": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Restarts", "Name"], "columns": {}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "want": {"shown": ["Restarts", "Name", "Namespace", "Age"], "pinned": ["Restarts", "Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "settings without pins pin nothing, not even Name",
+      "prefs": {"order": ["Name", "Age"], "columns": {}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "want": {"shown": ["Name", "Age"], "pinned": [], "hidden": ["Namespace", "Restarts", "Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "settings without an order show what the kind shows",
+      "prefs": {"order": [], "pinned": ["Name"], "columns": {}, "sort": {"column": "Restarts", "direction": "desc"}},
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Restarts", "desc"], "saved": false}
+    },
+    {
+      "name": "a column that is gone is left out, also of the pinned ones",
+      "prefs": {"order": ["Gone", "Name", "Age"], "pinned": ["Gone", "Name"], "columns": {"Gone": {"width": 90}}, "knownColumns": ["Gone", "Name", "Namespace", "Restarts", "Node", "Age"]},
+      "want": {"shown": ["Name", "Age"], "pinned": ["Name"], "hidden": ["Namespace", "Restarts", "Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a column of a newer version appears after its neighbour, one that is off at first does not",
+      "prefs": {"order": ["Name", "Age", "Namespace"], "pinned": ["Name"], "columns": {}, "knownColumns": ["Name", "Namespace", "Age"]},
+      "want": {"shown": ["Name", "Age", "Namespace", "Restarts"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a new column without a neighbour comes first of those that scroll",
+      "prefs": {"order": ["Age"], "columns": {}, "knownColumns": ["Name", "Age"]},
+      "want": {"shown": ["Namespace", "Restarts", "Age"], "pinned": [], "hidden": ["Name", "Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a hidden column shows behind the others",
+      "do": [["show", "Node"]],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age", "Node"], "pinned": ["Name"], "hidden": [], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "hidden columns are in the order of the kind, and stay hidden",
+      "do": [["hide", "Restarts"], ["hide", "Namespace"]],
+      "want": {"shown": ["Name", "Age"], "pinned": ["Name"], "hidden": ["Namespace", "Restarts", "Node"], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "Name cannot be hidden",
+      "prefs": {"order": ["Name", "Age"], "columns": {}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "do": [["hide", "Name"]],
+      "want": {"shown": ["Name", "Age"], "pinned": [], "hidden": ["Namespace", "Restarts", "Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a pinned column cannot be hidden",
+      "prefs": {"order": ["Name", "Restarts", "Age"], "pinned": ["Name", "Restarts"], "columns": {}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "do": [["hide", "Restarts"]],
+      "want": {"shown": ["Name", "Restarts", "Age"], "pinned": ["Name", "Restarts"], "hidden": ["Namespace", "Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a column that shows does not move when it is shown",
+      "do": [["show", "Namespace"]],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "a column is pinned behind those pinned before",
+      "do": [["pin", "Age"], ["pin", "Namespace"]],
+      "want": {"shown": ["Name", "Age", "Namespace", "Restarts"], "pinned": ["Name", "Age", "Namespace"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "a column that is not pinned any more is the first that scrolls",
+      "do": [["pin", "Restarts"], ["pin", "Age"], ["unpin", "Restarts"]],
+      "want": {"shown": ["Name", "Age", "Restarts", "Namespace"], "pinned": ["Name", "Age"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "a column moves among those that scroll",
+      "do": [["move", "Age", 0], ["move", "Namespace", 2]],
+      "want": {"shown": ["Name", "Age", "Restarts", "Namespace"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "a width is kept, and does not move or hide anything",
+      "do": [["width", "Restarts", 123]],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "widths": {"Restarts": 123}, "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "the sort is kept",
+      "do": [["sort", "Restarts", "desc"]],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Restarts", "desc"], "saved": true}
+    },
+    {
+      "name": "the sort stays with a column that is hidden",
+      "do": [["sort", "Restarts", "asc"], ["hide", "Restarts"]],
+      "want": {"shown": ["Name", "Namespace", "Age"], "pinned": ["Name"], "hidden": ["Restarts", "Node"], "sort": ["Restarts", "asc"], "saved": true}
+    },
+    {
+      "name": "reset goes back to what the kind says",
+      "prefs": {"order": ["Restarts", "Name"], "pinned": ["Restarts"], "columns": {"Name": {"width": 200}}, "sort": {"column": "Name", "direction": "asc"}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "do": [["show", "Node"], ["reset"]],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age"], "pinned": ["Name"], "hidden": ["Node"], "sort": ["Age", "desc"], "saved": "reset"}
+    },
+    {
+      "name": "the columns of plugins come behind those of the kind, with their width",
+      "plugins": [{"id": "cost/usd", "label": "Cost", "width": 90}],
+      "want": {"shown": ["Name", "Namespace", "Restarts", "Age", "cost/usd"], "pinned": ["Name"], "hidden": ["Node"], "widths": {"cost/usd": 90}, "sort": ["Age", "desc"], "saved": false}
+    },
+    {
+      "name": "the columns of plugins are pinned, moved and hidden as the others",
+      "plugins": [{"id": "cost/usd", "label": "Cost"}, {"id": "cost/trend", "label": "Trend"}],
+      "do": [["pin", "cost/usd"], ["move", "cost/trend", 0], ["hide", "Namespace"]],
+      "want": {"shown": ["Name", "cost/usd", "cost/trend", "Restarts", "Age"], "pinned": ["Name", "cost/usd"], "hidden": ["Namespace", "Node"], "sort": ["Age", "desc"], "saved": true}
+    },
+    {
+      "name": "the column of a plugin that is new appears in saved settings",
+      "plugins": [{"id": "cost/usd", "label": "Cost"}],
+      "prefs": {"order": ["Name", "Age"], "pinned": ["Name"], "columns": {}, "knownColumns": ["Name", "Namespace", "Restarts", "Node", "Age"]},
+      "want": {"shown": ["Name", "Age", "cost/usd"], "pinned": ["Name"], "hidden": ["Namespace", "Restarts", "Node"], "sort": ["Age", "desc"], "saved": false}
+    }
+  ]
+}

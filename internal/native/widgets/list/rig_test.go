@@ -89,7 +89,7 @@ func newRig(t testing.TB, width, height int, opt core.Options) *rig {
 func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 	d, ok := e.svc.Resource.Registry().Get(gvr)
 	testza.AssertTrue(t, ok, gvr)
-	cols, sort := core.Columns(d, nil)
+	columns := core.Columns(d, nil)
 	var r *rig
 	end := func() {}
 	open := func(s realtime.Sort, f realtime.Filter) {
@@ -110,8 +110,8 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 		end()
 		end = func() { cancel(); release() }
 	}
-	r = newRig(t, width, height, core.Options{Columns: cols, Sort: sort, Query: open})
-	open(sort, realtime.Filter{})
+	r = newRig(t, width, height, core.Options{Layout: columns, Query: open})
+	open(columns.Sort, realtime.Filter{})
 	t.Cleanup(func() { end() })
 	return r
 }

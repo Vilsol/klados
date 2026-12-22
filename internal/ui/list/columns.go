@@ -29,10 +29,19 @@ type Column struct {
 	Pinned bool
 }
 
-// Columns is what a kind's list shows and how it is sorted at first, as the
-// web list has it: the descriptor's columns, changed by the user's settings.
-// Nil prefs are no settings.
-func Columns(d *resource.Descriptor, prefs *config.GVRColumnPrefs) ([]Column, realtime.Sort) {
+// Layout is the columns of a kind as the user has them, and the sort. The
+// rules are those of the web list, and testdata/list-columns has them for both.
+type Layout struct {
+	// Shown are in order, the pinned ones first; Hidden in the kind's order.
+	Shown, Hidden []Column
+	Sort          realtime.Sort
+
+	kind *resource.Descriptor
+}
+
+// Columns is the Layout of a kind, those of plugins among its columns, by the
+// user's settings; nil are none.
+func Columns(d *resource.Descriptor, prefs *config.GVRColumnPrefs) Layout {
 	var ids, shown []string
 	byID := map[string]Column{}
 	hidden := map[string]bool{}
@@ -77,28 +86,184 @@ func Columns(d *resource.Descriptor, prefs *config.GVRColumnPrefs) ([]Column, re
 		shown = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return hidden[id] })
 	}
 
-	var out []Column
+	l := Layout{kind: d}
 	for _, id := range shown {
 		c := byID[id]
 		c.Pinned = slices.Contains(pinned, id)
-		out = append(out, c)
+		l.Shown = append(l.Shown, c)
 	}
-	slices.SortStableFunc(out, func(a, b Column) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(l.Shown, func(a, b Column) int { return rank(a, pinned) - rank(b, pinned) })
+	for _, id := range ids {
+		if !slices.Contains(shown, id) {
+			l.Hidden = append(l.Hidden, byID[id])
+		}
+	}
 
-	var sort realtime.Sort
 	if prefs != nil && prefs.Sort != nil {
-		sort = realtime.Sort{ColumnID: prefs.Sort.Column, Descending: prefs.Sort.Direction == "desc"}
-	} else if i := slices.IndexFunc(out, func(c Column) bool { return c.Type == resource.RenderAge }); i >= 0 {
-		sort = realtime.Sort{ColumnID: out[i].ID, Descending: true}
+		l.Sort = realtime.Sort{ColumnID: prefs.Sort.Column, Descending: prefs.Sort.Direction == "desc"}
+	} else if i := slices.IndexFunc(l.Shown, func(c Column) bool { return c.Type == resource.RenderAge }); i >= 0 {
+		l.Sort = realtime.Sort{ColumnID: l.Shown[i].ID, Descending: true}
 	}
-	return out, sort
+	return l
 }
 
-func rank(c Column) int {
+func rank(c Column, pinned []string) int {
 	if c.Pinned {
-		return 0
+		return slices.Index(pinned, c.ID)
 	}
-	return 1
+	return len(pinned)
+}
+
+// Prefs are the settings that Columns makes this Layout of.
+func (l *Layout) Prefs() *config.GVRColumnPrefs {
+	p := &config.GVRColumnPrefs{Columns: map[string]config.ColumnSettings{}}
+	for _, c := range l.Shown {
+		p.Order = append(p.Order, c.ID)
+		if c.Pinned {
+			p.Pinned = append(p.Pinned, c.ID)
+		}
+	}
+	for _, c := range slices.Concat(l.Shown, l.Hidden) {
+		if c.Fixed {
+			p.Columns[c.ID] = config.ColumnSettings{Width: int(c.Width)}
+		}
+	}
+	for _, c := range l.kind.Columns {
+		p.KnownColumns = append(p.KnownColumns, c.ColumnID())
+	}
+	if l.Sort.ColumnID != "" {
+		p.Sort = &config.SortPrefs{Column: l.Sort.ColumnID, Direction: "asc"}
+		if l.Sort.Descending {
+			p.Sort.Direction = "desc"
+		}
+	}
+	return p
+}
+
+func (l *Layout) index(id string) int {
+	return slices.IndexFunc(l.Shown, func(c Column) bool { return c.ID == id })
+}
+
+// pinned is how many columns are.
+func (l *Layout) pinned() (n int) {
+	for _, c := range l.Shown {
+		if c.Pinned {
+			n++
+		}
+	}
+	return n
+}
+
+// CanHide: neither Name nor what is pinned can be hidden.
+func (c Column) CanHide() bool { return c.ID != NameID && !c.Pinned }
+
+// Show shows a column, behind the others, or hides it. Like all that change a
+// Layout it says whether it did.
+func (l *Layout) Show(id string, on bool) bool {
+	if on {
+		i := slices.IndexFunc(l.Hidden, func(c Column) bool { return c.ID == id })
+		if i < 0 {
+			return false
+		}
+		l.Shown = append(l.Shown, l.Hidden[i])
+		l.Hidden = slices.Delete(l.Hidden, i, i+1)
+		return true
+	}
+	i := l.index(id)
+	if i < 0 || !l.Shown[i].CanHide() {
+		return false
+	}
+	l.Hidden = append(l.Hidden, l.Shown[i])
+	l.Shown = slices.Delete(l.Shown, i, i+1)
+	at := func(c Column) int {
+		return slices.IndexFunc(l.kind.Columns, func(k resource.Column) bool { return k.ColumnID() == c.ID })
+	}
+	slices.SortFunc(l.Hidden, func(a, b Column) int { return at(a) - at(b) })
+	return true
+}
+
+// Pin pins a column behind those that are, or lets it scroll again, as the
+// first that does. Name stays pinned.
+func (l *Layout) Pin(id string, on bool) bool {
+	i := l.index(id)
+	if i < 0 || l.Shown[i].Pinned == on || (id == NameID && !on) {
+		return false
+	}
+	c := l.Shown[i]
+	c.Pinned = on
+	l.Shown = slices.Delete(l.Shown, i, i+1)
+	l.Shown = slices.Insert(l.Shown, l.pinned(), c)
+	return true
+}
+
+// Move puts a column that is not pinned at a place among those that are not.
+func (l *Layout) Move(id string, to int) bool {
+	i, first := l.index(id), l.pinned()
+	if i < 0 || l.Shown[i].Pinned {
+		return false
+	}
+	to = min(max(first+to, first), len(l.Shown)-1)
+	if to == i {
+		return false
+	}
+	c := l.Shown[i]
+	l.Shown = slices.Insert(slices.Delete(l.Shown, i, i+1), to, c)
+	return true
+}
+
+// SetWidth gives a column that shows a width of the user's.
+func (l *Layout) SetWidth(id string, w float32) {
+	if i := l.index(id); i >= 0 {
+		l.Shown[i].Width, l.Shown[i].Fixed = max(w, MinColumnWidth), true
+	}
+}
+
+// Layout has the columns, also those that are hidden. Do not change it.
+func (t *Table) Layout() *Layout { return &t.lay }
+
+// SetLayout replaces the columns: a plugin's came or went. The sort stays.
+func (t *Table) SetLayout(l Layout) {
+	l.Sort = t.lay.Sort
+	t.lay = l
+	t.arrange()
+}
+
+func (t *Table) arrange() {
+	t.spans = nil
+	t.reformat()
+}
+
+// changed has the user's change of the columns drawn and kept, if it was one.
+func (t *Table) changed(is bool) {
+	if is {
+		t.arrange()
+		t.keep()
+	}
+}
+
+func (t *Table) keep() {
+	if t.save != nil {
+		t.save(t.lay.Prefs())
+	}
+}
+
+// ShowColumn, PinColumn and MoveColumn are the user's changes, by the rules of
+// Layout.
+func (t *Table) ShowColumn(id string, on bool) { t.changed(t.lay.Show(id, on)) }
+func (t *Table) PinColumn(id string, on bool)  { t.changed(t.lay.Pin(id, on)) }
+func (t *Table) MoveColumn(id string, to int)  { t.changed(t.lay.Move(id, to)) }
+
+// ResetColumns goes back to the columns and the sort of the kind.
+func (t *Table) ResetColumns() {
+	was := t.lay.Sort
+	t.lay = Columns(t.lay.kind, nil)
+	t.arrange()
+	if t.save != nil {
+		t.save(nil)
+	}
+	if t.lay.Sort != was {
+		t.ask()
+	}
 }
 
 // base is the width a column has before a wide window stretches it.
@@ -125,7 +290,7 @@ func (t *Table) Spans() []Span {
 		return t.spans
 	}
 	var total, loose float32
-	for _, c := range t.cols {
+	for _, c := range t.cols() {
 		total += c.base()
 		if !c.Fixed {
 			loose += c.base()
@@ -135,9 +300,9 @@ func (t *Table) Spans() []Span {
 	if extra := t.viewW - total; extra > 0 && loose > 0 {
 		grow = 1 + extra/loose
 	}
-	t.spans = make([]Span, len(t.cols))
+	t.spans = make([]Span, len(t.cols()))
 	t.pinnedW, t.mainW = 0, 0
-	for i, c := range t.cols {
+	for i, c := range t.cols() {
 		w := c.base()
 		if !c.Fixed {
 			w *= grow
@@ -182,15 +347,34 @@ func (t *Table) Left() float32 {
 // ScrollLeft scrolls sideways by dx pixels.
 func (t *Table) ScrollLeft(dx float32) {
 	t.Spans()
-	t.left = min(max(t.left+dx, 0), t.maxLeft())
+	was := t.left
+	if t.left = min(max(t.left+dx, 0), t.maxLeft()); t.left != was {
+		t.version++
+	}
 }
 
 // Resize gives column i a width of the user's. The others keep theirs as they
 // are now: none jumps while one is dragged.
 func (t *Table) Resize(i int, w float32) {
 	for j, s := range t.Spans() {
-		t.cols[j].Width, t.cols[j].Fixed = s.W, true
+		t.cols()[j].Width, t.cols()[j].Fixed = s.W, true
 	}
-	t.cols[i].Width = max(w, MinColumnWidth)
+	t.lay.SetWidth(t.cols()[i].ID, w)
 	t.spans = nil
+	t.version++
+	t.keep()
+}
+
+// RevealColumn scrolls sideways as little as it takes to have column i in view.
+func (t *Table) RevealColumn(i int) {
+	s := t.Spans()[i]
+	if t.cols()[i].Pinned {
+		return
+	}
+	room := t.viewW - t.PinnedWidth()
+	if s.X < t.left {
+		t.ScrollLeft(s.X - t.left)
+	} else if end := s.X + s.W; end > t.left+room {
+		t.ScrollLeft(min(end-room, s.X) - t.left)
+	}
 }

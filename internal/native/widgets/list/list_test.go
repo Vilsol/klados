@@ -333,7 +333,7 @@ func TestEveryCell(t *testing.T) {
 	view.Set(recs...)
 	for name, theme := range map[string]gui.Theme{"dark": gui.ThemeDark, "light": gui.ThemeLight} {
 		gui.SetTheme(theme)
-		r := newRig(t, 1100, 420, core.Options{Columns: cols})
+		r := newRig(t, 1100, 420, core.Options{Layout: core.Layout{Shown: cols}})
 		r.l.T.SetSource(view)
 		r.l.Changed(r.w)
 		r.w.TestRender(nil)
@@ -349,7 +349,7 @@ func TestEveryCell(t *testing.T) {
 func TestLoading(t *testing.T) {
 	view := realtimetest.NewView()
 	view.SetStatus(realtime.Status{State: realtime.StateSyncing, Loaded: 0, Expected: 100000})
-	r := newRig(t, 1000, 420, core.Options{Columns: []core.Column{{ID: "name", Title: "Name", Pinned: true}, {ID: "n", Title: "N"}}})
+	r := newRig(t, 1000, 420, core.Options{Layout: core.Layout{Shown: []core.Column{{ID: "name", Title: "Name", Pinned: true}, {ID: "n", Title: "N"}}}})
 	r.l.T.SetSource(view)
 	r.l.Changed(r.w)
 	r.until("placeholders", func() bool { return r.l.T.Body() == core.BodyLoading })

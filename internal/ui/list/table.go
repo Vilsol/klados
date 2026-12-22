@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -46,12 +47,14 @@ const (
 
 // Options of a Table.
 type Options struct {
-	Columns []Column
-	Sort    realtime.Sort
+	Layout Layout
 	// RowHeight in pixels.
 	RowHeight float32
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
+	// Save keeps what the user changed of the Layout; nil goes back to that of
+	// the kind.
+	Save func(*config.GVRColumnPrefs)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -59,10 +62,10 @@ type Options struct {
 type Table struct {
 	src   Source
 	query func(realtime.Sort, realtime.Filter)
+	save  func(*config.GVRColumnPrefs)
 	clock func() time.Time
 
-	cols       []Column
-	sort       realtime.Sort
+	lay        Layout
 	filterText string
 	filter     realtime.Filter
 
@@ -96,6 +99,8 @@ type Table struct {
 	version     uint64
 	body        Body // the one version is of
 	seen        []*Row
+	diag        Diag
+	placed      map[string]int
 
 	top      float64
 	target   float64
@@ -111,8 +116,8 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, clock: o.Now, cols: o.Columns, sort: o.Sort, rowH: float64(o.RowHeight),
-		byUID: map[string]*Row{}, old: map[string]*Row{}, pointer: -1,
+		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight),
+		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
 		t.clock = time.Now
@@ -132,14 +137,11 @@ func (t *Table) SetSource(src Source) {
 	t.readAt = time.Time{}
 }
 
-// Columns are the columns in order, the pinned ones first. Do not change them.
-func (t *Table) Columns() []Column { return t.cols }
+// Columns are those that show, in order, the pinned ones first. Do not change
+// them.
+func (t *Table) Columns() []Column { return t.lay.Shown }
 
-// SetColumns replaces the columns.
-func (t *Table) SetColumns(cols []Column) {
-	t.cols, t.spans = cols, nil
-	t.reformat()
-}
+func (t *Table) cols() []Column { return t.lay.Shown }
 
 // SetRowHeight changes the height of the rows; the first one on screen stays.
 func (t *Table) SetRowHeight(h float32) {
@@ -151,14 +153,24 @@ func (t *Table) SetRowHeight(h float32) {
 func (t *Table) RowHeight() float32 { return float32(t.rowH) }
 
 // Sort is the order last asked for.
-func (t *Table) Sort() realtime.Sort { return t.sort }
+func (t *Table) Sort() realtime.Sort { return t.lay.Sort }
 
 // Provisional: the rows are in the order they arrive, until all have.
 func (t *Table) Provisional() bool { return t.provisional && t.total > 0 }
 
 // ToggleSort sorts by a column, upwards first, then the other way round.
 func (t *Table) ToggleSort(id string) {
-	t.sort = realtime.Sort{ColumnID: id, Descending: t.sort.ColumnID == id && !t.sort.Descending}
+	t.SortBy(id, t.lay.Sort.ColumnID == id && !t.lay.Sort.Descending)
+}
+
+// SortBy sorts by a column.
+func (t *Table) SortBy(id string, descending bool) {
+	s := realtime.Sort{ColumnID: id, Descending: descending}
+	if s == t.lay.Sort {
+		return
+	}
+	t.lay.Sort = s
+	t.keep()
 	t.ask()
 }
 
@@ -183,7 +195,7 @@ func (t *Table) ask() {
 	t.version++
 	t.waiting, t.dirty = true, true
 	if t.query != nil {
-		t.query(t.sort, t.filter)
+		t.query(t.lay.Sort, t.filter)
 	}
 }
 
@@ -348,6 +360,8 @@ func (t *Table) read() {
 		t.waiting = t.waiting || pending
 	}
 	status := t.src.Status() // before the rows: it never promises more than they hold
+	loading := !t.complete
+	details := t.format.details.Pending > 0 && !t.format.details.OnDemand
 
 	fresh := t.waiting && !pending
 	if fresh {
@@ -367,10 +381,14 @@ func (t *Table) read() {
 		t.sel.fromTop = true
 		t.setStatusNoted(status)
 		t.take(w)
+		t.diag = Diag{}
+		t.diag.note(t, nil, true, false, false)
 		return
 	}
 
 	t.setStatusNoted(status)
+	provisional, before := t.provisional, t.places()
+	defer func() { t.diag.note(t, before, loading, provisional && !t.provisional, details) }()
 	for range 3 {
 		first, _ := t.window()
 		off := max(first-overscan, 0)
@@ -497,7 +515,7 @@ func (t *Table) take(w realtime.WindowResult) {
 	for i, rec := range w.Records {
 		r := t.old[rec.UID]
 		if r == nil || r.rec != rec || r.cols != rec.Columns.Latest() {
-			n := t.format.row(rec, t.cols)
+			n := t.format.row(rec, t.cols())
 			if r != nil && r.looksLike(n) {
 				r.rec, r.cols = n.rec, n.cols
 			} else {
@@ -554,7 +572,7 @@ func (t *Table) Reformat() { t.reformat() }
 func (t *Table) reformat() {
 	t.version++
 	for i, r := range t.rows {
-		n := t.format.row(r.rec, t.cols)
+		n := t.format.row(r.rec, t.cols())
 		t.rows[i], t.byUID[n.Key.UID] = n, n
 	}
 }
