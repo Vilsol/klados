@@ -169,6 +169,7 @@ var (
 		"VolumeBrowserService": "Stop Shutdown",
 	}
 	readMethods = map[string]string{
+		"Bulk":           "Dependents",
 		"AppService":     "GetClusterHealth",
 		"ClusterService": "ListNamespaces GetClusterInfo",
 		"HelmService": "GetValues GetManifest GetHistory GetNotes GetHooks GetOwnedResources DiffRevisions GetReleasePermissions " +
