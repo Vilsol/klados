@@ -520,10 +520,11 @@ type Permissions struct {
 }
 
 type ResourcePermission struct {
-	// Group corresponds to the JSON schema field "group".
+	// The API group, empty for the core group
 	Group string `json:"group"`
 
-	// Resource corresponds to the JSON schema field "resource".
+	// The resource's plural name, as pods. A subresource cannot be named: the verb
+	// patch covers status and scale, which only a template's patch reaches
 	Resource string `json:"resource"`
 
 	// Verbs corresponds to the JSON schema field "verbs".
@@ -596,8 +597,17 @@ func (j *ResourcePermission) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if matched, _ := regexp.MatchString(`^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$`, string(plain.Group)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Group", `^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$`)
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, string(plain.Resource)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Resource", `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	}
 	if plain.Verbs != nil && len(plain.Verbs) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "verbs", 1)
+	}
+	if matched, _ := regexp.MatchString(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, string(plain.Version)); !matched {
+		return fmt.Errorf("field %s pattern match: must match %s", "Version", `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	}
 	*j = ResourcePermission(plain)
 	return nil

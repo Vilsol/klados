@@ -31,6 +31,9 @@ func (l *List) origin(pinned bool) float32 {
 func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	l.Draws++
 	dc.FilledRect(0, dc.Height-1, dc.Width, 1, l.c.Border)
+	if pinned {
+		l.drawTick(dc, 0, dc.Height-1, l.pickedMark())
+	}
 	sort := l.T.Sort()
 	x0 := look.Snap(dc, l.origin(pinned))
 	y := look.Snap(dc, (dc.Height-l.headH)/2)
@@ -96,7 +99,7 @@ func (l *List) drawEdge(dc *gui.DrawContext, pinned bool) {
 		}
 		return
 	}
-	if l.T.Left() > 0 && l.firstPinned() {
+	if l.T.Left() > 0 {
 		for i := range 8 {
 			dc.FilledRect(float32(i), 0, 1, dc.Height, l.c.Scrim.WithOpacity(0.3*float32(8-i)/8))
 		}
@@ -138,11 +141,20 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 			dc.FilledRect(0, y, dc.Width, h, l.c.Selected)
 		case r.Key.UID == selected.UID:
 			dc.FilledRect(0, y, dc.Width, h, l.c.SelectedIdle)
+		case l.T.IsPicked(r.Key.UID):
+			dc.FilledRect(0, y, dc.Width, h, l.c.SelectedIdle)
 		case i == hovered:
 			dc.FilledRect(0, y, dc.Width, h, l.c.Hover)
 		}
-		if pinned == l.firstPinned() && r.Key.UID == l.T.Opened() {
-			dc.FilledRect(0, y, 3, h, l.c.Accent)
+		if pinned {
+			m := unmarked
+			if l.T.IsPicked(r.Key.UID) {
+				m = marked
+			}
+			l.drawTick(dc, y, h, m)
+			if r.Key.UID == l.T.Opened() {
+				dc.FilledRect(0, y, 3, h, l.c.Accent)
+			}
 		}
 	})
 	for i, c := range l.T.Columns() {
@@ -160,9 +172,6 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 	}
 	l.drawEdge(dc, pinned)
 }
-
-// firstPinned: the first column on the left is a pinned one.
-func (l *List) firstPinned() bool { return l.T.PinnedWidth() > 0 }
 
 // ink is the colour of a shape: fainter while the rows may not be right any
 // more. Text is muted then, not faint: it has to be read all the same.

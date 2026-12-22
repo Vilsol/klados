@@ -34,11 +34,15 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.keepFocus(w)
+	a.settleQuestion(w)
 	content := []gui.View{a.header(w, c), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
 	_, instead := a.sh.Page()
 	if b := a.sh.Banner(); b.Text != "" && (!instead || a.yaml != nil) {
 		content = append(content, a.banner(b, c))
+	}
+	if a.modal() {
+		content = append(content, a.scrim(w, c))
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
@@ -79,7 +83,11 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 	if width >= narrowWindow {
 		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: "Find…   Ctrl+K", Says: "Find a kind, a cluster or a command", Do: a.togglePalette}.View(c))
 	}
-	content = append(content, look.Badge(Mark, c.Tones[list.Warn]))
+	tone := list.Warn
+	if a.sh.AllowsWrites() {
+		tone = list.Bad
+	}
+	content = append(content, look.Badge(Mark(a.sh.AllowsWrites()), c.Tones[tone]))
 	return gui.Row(gui.ContainerCfg{
 		ID: "header:bar", Sizing: gui.FillFixed, Height: headerHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar,
@@ -163,8 +171,17 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	} else {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
-	if width, _ := w.WindowSize(); width >= narrowWindow {
-		content = append(content, look.Gap(), look.Small("Read-only: nothing here changes a cluster  ·  ? for the keys", c.Muted))
+	if said := a.sh.Said(); said != "" {
+		content = append(content, gui.Row(gui.ContainerCfg{
+			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
+			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(said, c.Fg, 12)},
+		}))
+	} else if width, _ := w.WindowSize(); width >= narrowWindow {
+		hint := "? for the keys"
+		if !a.sh.AllowsWrites() {
+			hint = "Read-only: nothing here changes a cluster  ·  " + hint
+		}
+		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: "status:bar", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
@@ -194,12 +211,17 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	if !a.beside() {
 		return row(append(parts, a.object(w, c, a.room))...)
 	}
+	width, _ := w.WindowSize()
+	size := a.besideWidth()
+	return row(append(parts, main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))...)
+}
+
+// besideWidth is that of an object beside its list.
+func (a *App) besideWidth() float32 {
 	if a.objectWidth == 0 {
 		a.objectWidth = a.room / 2
 	}
-	width, _ := w.WindowSize()
-	size := min(max(a.objectWidth, minObject), a.room-minList)
-	return row(append(parts, main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))...)
+	return min(max(a.objectWidth, minObject), a.room-minList)
 }
 
 func row(parts ...gui.View) gui.View { return box(gui.FillFill, look.Current().Bg, parts...) }

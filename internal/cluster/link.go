@@ -531,6 +531,12 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err := t.send(try, p, false)
 		if err == nil {
 			op.read(func() { op.answered = true })
+			// client-go sends again whatever is answered with this header. A write
+			// that a server or a proxy failed at may have been done; one that got a
+			// 429 was not begun.
+			if write && resp.StatusCode >= http.StatusInternalServerError {
+				resp.Header.Del("Retry-After")
+			}
 			return resp, nil
 		}
 		again := req.Method == http.MethodGet || req.Method == http.MethodHead

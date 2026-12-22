@@ -16,6 +16,8 @@ func (s fixedSource) Window(realtime.WindowRequest) realtime.WindowResult {
 	return realtime.WindowResult{Version: 1, Total: len(s), Records: s}
 }
 
+func (fixedSource) Keys(int, int) ([]realtime.ObjectKey, int, uint64) { return nil, 0, 1 }
+
 func (fixedSource) Status() realtime.Status { return realtime.Status{State: realtime.StateLive} }
 
 func pluginColumn(rows int) (src fixedSource, latest *realtime.LatestColumns, with *realtime.ColumnSet) {

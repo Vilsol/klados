@@ -22,7 +22,7 @@ func TestWithTheKeyboardAlone(t *testing.T) {
 	r := open(t, uitest.New(t, two()), 1280, 800)
 	testza.AssertEqual(t, "klados-native", r.WindowCfg().WMClass)
 	testza.AssertContains(t, r.WindowCfg().Title, "native preview, read-only")
-	testza.AssertTrue(t, r.shows(Mark))
+	testza.AssertTrue(t, r.shows(Mark(false)))
 	r.focused(clusterID)
 
 	// Typing filters, Enter opens.
@@ -42,7 +42,7 @@ func TestWithTheKeyboardAlone(t *testing.T) {
 	r.focused(clusterID)
 	r.key(gui.KeyEnter, 0)
 	r.rows(30)
-	testza.AssertTrue(t, r.shows(Mark))
+	testza.AssertTrue(t, r.shows(Mark(false)))
 	r.focused(listRows)
 
 	r.key(gui.KeyDown, 0)

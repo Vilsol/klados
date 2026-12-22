@@ -25,7 +25,8 @@ import (
 //     so a plugin command itself is allowed.
 //
 // PluginService.RunAction goes through Ask, and names a write only for an
-// action that is one, which it knows once it has evaluated it.
+// action that is one, which it knows once it has evaluated it. PreviewAction
+// names its dry run one, so a read-only cluster gets none.
 //
 // And these are exempt:
 //

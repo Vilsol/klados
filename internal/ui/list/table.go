@@ -10,7 +10,8 @@
 //     under the pointer; or the selected one, if it is on screen; or, once
 //     scrolled, the first one. When it goes, its neighbour does.
 //   - The selection is an object. The keys move from where it is now, and from
-//     where it was if it is gone.
+//     where it was if it is gone. So are the picks, those that something is to
+//     be done to.
 //   - Rows on screen stay until there is an answer to take their place: after
 //     a change of the query, and while a list that was complete loads again.
 //
@@ -34,6 +35,7 @@ import (
 // Pending() bool that says so; any other is replaced with SetSource.
 type Source interface {
 	Window(realtime.WindowRequest) realtime.WindowResult
+	Keys(offset, limit int) (keys []realtime.ObjectKey, total int, version uint64)
 	Status() realtime.Status
 }
 
@@ -54,6 +56,8 @@ type Options struct {
 	Layout Layout
 	// RowHeight in pixels.
 	RowHeight float32
+	// Gutter is room before the first column, which does not scroll sideways.
+	Gutter float32
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
 	// Save keeps what the user changed of the Layout; nil goes back to that of
@@ -80,6 +84,7 @@ type Table struct {
 	pinnedRoom     float32
 	viewW, viewH   float32
 	rowH           float64
+	gutter         float32
 	left           float32
 
 	now      time.Time
@@ -117,13 +122,14 @@ type Table struct {
 	pointer  float32 // y in the viewport; negative: elsewhere
 	keyboard bool    // the last move was with the keys
 	sel      selection
+	picks    picks
 	opened   string
 }
 
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight),
+		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
@@ -204,6 +210,9 @@ func (t *Table) askFilter() {
 	}
 	if refused == "" && !reflect.DeepEqual(f, t.filter) {
 		t.filter = f
+		if t.picks.all {
+			t.Unpick() // they were all of another query
+		}
 		t.ask()
 	}
 }
@@ -241,6 +250,7 @@ func (t *Table) Poll() bool {
 	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
 		t.read()
 	}
+	t.dropGone()
 	t.tick()
 	t.noteBody()
 	return t.version != before
@@ -272,6 +282,9 @@ func (t *Table) Wake() time.Time {
 	}
 	if t.dirty {
 		sooner(t.readAt.Add(pace))
+	}
+	if t.picks.stale {
+		sooner(t.lookAt())
 	}
 	if !t.filterAt.IsZero() {
 		sooner(t.filterAt)
@@ -324,6 +337,7 @@ func (t *Table) Frame(width, height float32) bool {
 	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.readAt.Add(pace)))) {
 		t.read()
 	}
+	t.dropGone()
 	t.tick()
 	t.noteBody()
 	return t.easing
@@ -408,6 +422,7 @@ func (t *Table) read() {
 		t.sel.fromTop = true
 		t.setStatusNoted(status)
 		t.take(w)
+		t.noteLive(status.State)
 		t.diag = Diag{}
 		t.diag.note(t, nil, true, false, false)
 		return
@@ -429,6 +444,7 @@ func (t *Table) read() {
 			t.target += float64(moved) * t.rowH
 		}
 		t.take(w)
+		t.noteLive(status.State)
 		t.clamp()
 		if t.covered() {
 			return

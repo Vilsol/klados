@@ -163,6 +163,36 @@ func BenchmarkEditor(b *testing.B) {
 			f.report(b)
 		})
 	}
+	// From a key that changes the text to the frame that shows it.
+	for _, c := range []struct {
+		name   string
+		size   int
+		wrap   bool
+		folded bool
+	}{{"1MB", 1 << 20, false, false}, {"1MB-wrapped-folded", 1 << 20, true, true}, {"20MB", 20 << 20, false, false}} {
+		b.Run(c.name+"/type", func(b *testing.B) {
+			f := newFrames(b, big(c.size))
+			f.e.SetEditable(f.w, true)
+			f.e.SetWrap(f.w, c.wrap)
+			f.e.S.Fold(f.lineOf("spec:"), c.folded)
+			f.e.S.Doc.SetCursor(f.e.S.Doc.Text().LineEnd(f.e.S.Doc.Text().Lines()/2), false)
+			f.e.S.RevealPrimary()
+			f.draw()
+			f.build = nil
+			for i := range b.N {
+				at := time.Now()
+				f.e.change(f.w, func() bool {
+					if f.e.S.Doc.Type("x"); i%40 == 39 {
+						f.e.S.Doc.Newline()
+					}
+					return true
+				})
+				f.w.FrameFn()
+				f.build = append(f.build, time.Since(at))
+			}
+			f.report(b)
+		})
+	}
 	b.Run("20MB/rest", func(b *testing.B) {
 		f := newFrames(b, twenty)
 		var before, after syscall.Rusage

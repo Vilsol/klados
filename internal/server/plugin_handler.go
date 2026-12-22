@@ -2,9 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,82 +30,6 @@ func (h *PluginHandler) InvokeCommand(ctx context.Context, req *kladosv1.PluginI
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return emptyResponse(err)
-}
-
-var actionStatuses = map[services.ActionStatus]kladosv1.PluginRunActionResponse_Status{
-	services.ActionDone:      kladosv1.PluginRunActionResponse_STATUS_OK,
-	services.ActionSent:      kladosv1.PluginRunActionResponse_STATUS_SENT,
-	services.ActionConfirm:   kladosv1.PluginRunActionResponse_STATUS_CONFIRM,
-	services.ActionRefused:   kladosv1.PluginRunActionResponse_STATUS_REFUSED,
-	services.ActionFailed:    kladosv1.PluginRunActionResponse_STATUS_ERROR,
-	services.ActionUncertain: kladosv1.PluginRunActionResponse_STATUS_UNCERTAIN,
-}
-
-var actionRefusals = map[services.RefusalCode]kladosv1.PluginRunActionResponse_Refusal{
-	services.RefusedInvalid:     kladosv1.PluginRunActionResponse_REFUSAL_INVALID,
-	services.RefusedPlugin:      kladosv1.PluginRunActionResponse_REFUSAL_PLUGIN,
-	services.RefusedReloaded:    kladosv1.PluginRunActionResponse_REFUSAL_RELOADED,
-	services.RefusedTemplate:    kladosv1.PluginRunActionResponse_REFUSAL_TEMPLATE,
-	services.RefusedRevision:    kladosv1.PluginRunActionResponse_REFUSAL_REVISION,
-	services.RefusedNoAction:    kladosv1.PluginRunActionResponse_REFUSAL_GONE,
-	services.RefusedAmbiguous:   kladosv1.PluginRunActionResponse_REFUSAL_AMBIGUOUS,
-	services.RefusedContext:     kladosv1.PluginRunActionResponse_REFUSAL_CONTEXT,
-	services.RefusedUnavailable: kladosv1.PluginRunActionResponse_REFUSAL_UNAVAILABLE,
-	services.RefusedReadOnly:    kladosv1.PluginRunActionResponse_REFUSAL_READ_ONLY,
-	services.RefusedPermission:  kladosv1.PluginRunActionResponse_REFUSAL_PERMISSION,
-	services.RefusedObject:      kladosv1.PluginRunActionResponse_REFUSAL_OBJECT,
-	services.RefusedDisabled:    kladosv1.PluginRunActionResponse_REFUSAL_DISABLED,
-	services.RefusedChanged:     kladosv1.PluginRunActionResponse_REFUSAL_CHANGED,
-	services.RefusedTyped:       kladosv1.PluginRunActionResponse_REFUSAL_TYPED,
-	services.RefusedUnsupported: kladosv1.PluginRunActionResponse_REFUSAL_UNSUPPORTED,
-	services.RefusedBusy:        kladosv1.PluginRunActionResponse_REFUSAL_BUSY,
-	services.RefusedEvaluation:  kladosv1.PluginRunActionResponse_REFUSAL_EVALUATION,
-}
-
-// RunAction only translates: PluginService.RunAction, which a frontend in the
-// same process calls directly, checks and decides everything.
-func (h *PluginHandler) RunAction(ctx context.Context, req *kladosv1.PluginRunActionRequest) (*kladosv1.PluginRunActionResponse, error) {
-	p := req.GetPanel()
-	in := services.ActionRequest{
-		Invocation: req.GetInvocationId(),
-		Plugin:     p.GetPluginName(), Slot: p.GetSlot(), Template: p.GetTemplateId(), Context: p.GetContext(),
-		Revision: p.GetRevision(), TargetUID: p.GetTargetUid(),
-		Action: req.GetAction(), Input: req.GetInputJson(),
-		Confirms: req.GetConfirms(), Typed: req.GetTyped(),
-		Client: "rpc",
-	}
-	if info, ok := connect.CallInfoForServerContext(ctx); ok {
-		// A browser is one client, however many connections it has.
-		host, _, err := net.SplitHostPort(info.PeerAddr)
-		if err != nil {
-			host = info.PeerAddr
-		}
-		in.Client = "rpc " + host
-	}
-	if r := req.GetRow(); r != nil {
-		in.Row = &services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid(), Version: r.GetVersion()}
-	}
-	res := h.svc.RunAction(ctx, in)
-	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message}
-	for _, part := range []struct {
-		to   *[]byte
-		from any
-		set  bool
-	}{
-		{&out.ConfirmationJson, res.Confirmation, res.Confirmation != nil},
-		{&out.PerformJson, res.Perform, res.Perform != nil},
-		{&out.SuccessJson, res.Success, res.Status == services.ActionDone || res.Status == services.ActionSent},
-	} {
-		if !part.set {
-			continue
-		}
-		b, err := json.Marshal(part.from)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-		}
-		*part.to = b
-	}
-	return out, nil
 }
 
 func (h *PluginHandler) ReloadPluginManual(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.EmptyResponse, error) {

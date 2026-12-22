@@ -32,7 +32,13 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		return message(pageID, "Opening the list", true, c)
 	}
 	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted), look.Gap()}
-	if l.DetailsToLoad() {
+	if l.Table.PickedCount() > 0 {
+		width := a.room
+		if a.yaml != nil {
+			width -= a.besideWidth() + gripWidth
+		}
+		head = a.picksBar(c, l, width)
+	} else if l.DetailsToLoad() {
 		head = append(head, look.Button{ID: "list:details", Label: "Load details", Says: "Load the values that are missing in this list", On: true, Do: func(*gui.Window) { l.LoadDetails() }}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{

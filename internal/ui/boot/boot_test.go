@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
@@ -28,8 +30,12 @@ import (
 type neighbour struct {
 	home string
 	id   string
-	// writes counts the requests that would change the cluster.
-	writes atomic.Int32
+	// writes counts the requests that would change the cluster, scans those
+	// for volume browser pods.
+	writes, scans atomic.Int32
+	// probed is closed at the first request for Helm releases, which a new
+	// connection sends after it has looked for orphans.
+	probed chan struct{}
 }
 
 const nativeState = "state/klados/session-native.json"
@@ -40,17 +46,22 @@ const nativeState = "state/klados/session-native.json"
 // connected to it.
 func newNeighbour(t *testing.T) *neighbour {
 	t.Helper()
-	n := &neighbour{home: t.TempDir()}
+	n := &neighbour{home: t.TempDir(), probed: make(chan struct{})}
+	probed := sync.OnceFunc(func() { close(n.probed) })
 	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1, History: 64}).Handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && !strings.HasPrefix(r.URL.Path, "/apis/authorization.k8s.io/") {
 			n.writes.Add(1)
 		}
 		if strings.Contains(r.URL.Query().Get("labelSelector"), "klados.io/purpose") {
+			n.scans.Add(1)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PodList","metadata":{},"items":[{"apiVersion":"v1","kind":"Pod",
 				"metadata":{"name":"pvc-browser-x","namespace":"ns-000","labels":{"klados.io/session":"the-desktop-app"}}}]}`)
 			return
+		}
+		if strings.HasPrefix(r.URL.Query().Get("fieldSelector"), "type=") {
+			probed()
 		}
 		api.ServeHTTP(w, r)
 	}))
@@ -102,10 +113,16 @@ func (n *neighbour) files(t *testing.T) map[string]string {
 }
 
 func TestStart_IsHarmlessBesideTheDesktopApp(t *testing.T) {
+	for _, opt := range []Options{{}, {AllowWrites: true}} {
+		t.Run(fmt.Sprintf("%+v", opt), func(t *testing.T) { harmless(t, opt) })
+	}
+}
+
+func harmless(t *testing.T, opt Options) {
 	n := newNeighbour(t)
 	before := n.files(t)
 
-	s, err := Start(context.Background())
+	s, err := Start(context.Background(), opt)
 	testza.AssertNoError(t, err)
 	contexts := s.Cluster.ListContexts()
 	testza.AssertLen(t, contexts, 1)
@@ -118,11 +135,9 @@ func TestStart_IsHarmlessBesideTheDesktopApp(t *testing.T) {
 	// Its settings are used.
 	testza.AssertEqual(t, "auto", s.Settings.ResolveForCluster(n.id).VolumeBrowser.OrphanCleanupOnStartup)
 
-	scanned := make(chan struct{}, 1)
-	defer s.Hub.On("volumebrowser:orphans:"+n.id, func([]byte) { scanned <- struct{}{} })()
 	testza.AssertNoError(t, s.Cluster.Connect(n.id))
 	testza.AssertNoError(t, s.Cluster.Activate(n.id))
-	<-scanned
+	<-n.probed
 	testza.AssertNoError(t, s.Config.SetTheme("light"))
 	s.Close()
 
@@ -134,13 +149,14 @@ func TestStart_IsHarmlessBesideTheDesktopApp(t *testing.T) {
 	delete(after, nativeState)
 	testza.AssertEqual(t, before, after)
 	testza.AssertEqual(t, int32(0), n.writes.Load())
+	testza.AssertEqual(t, int32(0), n.scans.Load())
 }
 
 // Both ways a write can come: through a service, and past them all straight
 // at the cluster.
 func TestStart_WritesNothing(t *testing.T) {
 	n := newNeighbour(t)
-	s, err := Start(context.Background())
+	s, err := Start(context.Background(), Options{})
 	testza.AssertNoError(t, err)
 	defer s.Close()
 	testza.AssertNoError(t, s.Cluster.Connect(n.id))
@@ -158,4 +174,25 @@ func TestStart_WritesNothing(t *testing.T) {
 	})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "Pod", pod["kind"])
+}
+
+// Started to change clusters, it changes those that are not read-only in the
+// user's settings.
+func TestStart_AllowWrites(t *testing.T) {
+	n := newNeighbour(t)
+	s, err := Start(context.Background(), Options{AllowWrites: true})
+	testza.AssertNoError(t, err)
+	defer s.Close()
+	testza.AssertNoError(t, s.Cluster.Connect(n.id))
+
+	readOnly := func(on bool) {
+		testza.AssertNoError(t, s.Settings.Update(func(c *config.Config) { c.Clusters[n.id].ReadOnly = &on }))
+	}
+	readOnly(true)
+	del := func() error { return s.Resource.DeleteResource(n.id, synthetic.GVRPods, "ns-000", "pod-0000000") }
+	testza.AssertErrorIs(t, del(), services.ErrReadOnly)
+	testza.AssertEqual(t, int32(0), n.writes.Load())
+	readOnly(false)
+	testza.AssertNoError(t, del())
+	testza.AssertEqual(t, int32(1), n.writes.Load())
 }

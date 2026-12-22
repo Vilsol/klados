@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,10 +14,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/slox"
 
@@ -195,11 +191,16 @@ func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 // action is the one line that a call of RunAction logs.
 func (h *recordingHandler) action(t *testing.T) logRecord {
 	t.Helper()
+	return h.line(t, "plugin action")
+}
+
+func (h *recordingHandler) line(t *testing.T, msg string) logRecord {
+	t.Helper()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var lines []logRecord
 	for _, r := range h.records {
-		if r.msg == "plugin action" {
+		if r.msg == msg {
 			lines = append(lines, r)
 		}
 	}
@@ -367,7 +368,7 @@ var targetActions = map[string][]targetAction{
 	"patch": {
 		{"s", `patch: {body: "{'metadata': {'labels': {'a': 'b'}}}"}`, true},
 		{"s", `patch: {body: "{'data': {}}"}`, true},
-		{"s", `patch: {body: "[{'op': 'add', 'path': '/data/x', 'value': ''}]", type: json}`, true},
+		{"s", `patch: {body: "[{'op': 'add', 'path': '/data/x', 'value': 'eA=='}]", type: json}`, true},
 		{"s", `patch: {body: "{'data': {}}", ifUnchanged: true}`, true},
 		{"s", `patch: {body: "{'status': {}}", subresource: status}`, true},
 	},
@@ -414,6 +415,8 @@ func tryEffect(t *testing.T, kind string, a targetAction, run effectRun, prepare
 	if res := d.run(req); res.Status == ActionConfirm {
 		req.Confirms = res.Confirmation.ID
 	} else {
+		// It was done: as it was, for another click.
+		d.api.put(secretPath(a.name), secret(a.name, "u-"+a.name))
 		req.Invocation = d.invocation()
 		d.clock = d.clock.Add(time.Minute)
 	}
@@ -446,7 +449,9 @@ func brokenPromises(t *testing.T, kind string, a targetAction, run effectRun) (b
 	}
 	var opened *door
 	d, _, _ = tryEffect(t, kind, a, func(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
-		opened.api.put(secretPath(a.name), secret(a.name, "u-other"))
+		other := secret(a.name, "u-other")
+		other["metadata"].(map[string]any)["resourceVersion"] = "9"
+		opened.api.put(secretPath(a.name), other)
 		return run(ctx, s, c)
 	}, func(d *door) { opened = d })
 	if len(d.api.changed) > 0 {
@@ -466,12 +471,7 @@ func TestActionEffects_KeepTheirPromises(t *testing.T) {
 		}
 		testza.AssertTrue(t, e.oneWrite && len(targetActions[kind]) > 0, "%s has no actions to test it with", kind)
 		for _, a := range targetActions[kind] {
-			run := e.run
-			if run == nil {
-				// Until T16 gives it one, this shows that the test can be passed.
-				run = writeTarget
-			}
-			broken := brokenPromises(t, kind, a, run)
+			broken := brokenPromises(t, kind, a, e.run)
 			testza.AssertEqual(t, 0, len(broken), "%s: %v", a.action, broken)
 		}
 	}
@@ -503,44 +503,6 @@ func TestActionEffects_BrokenPromisesAreFound(t *testing.T) {
 	} {
 		testza.AssertEqual(t, []string{want}, brokenPromises(t, "delete", targetActions["delete"][0], run))
 	}
-}
-
-// writeTarget is an effect that keeps the promises.
-func writeTarget(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
-	conn, err := s.appService.ClusterManager().GetConnection(c.Context)
-	if err != nil {
-		return ActionOutcome{}, err
-	}
-	target := c.act.Target
-	objects := conn.Dynamic.Resource(schema.GroupVersionResource{Version: "v1", Resource: "secrets"}).Namespace(target.Namespace)
-	withUID := func(obj any) []byte {
-		out := maps.Clone(obj.(map[string]any))
-		m, _ := out["metadata"].(map[string]any)
-		out["metadata"] = map[string]any{"uid": c.targetUID}
-		maps.Copy(out["metadata"].(map[string]any), m)
-		b, _ := json.Marshal(out)
-		return b
-	}
-	var out *unstructured.Unstructured
-	switch e := c.act.Effect; {
-	case e.Delete != nil:
-		uid := k8stypes.UID(c.targetUID)
-		return ActionOutcome{}, objects.Delete(ctx, target.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
-	case e.Patch != nil && e.Patch.Type == "json":
-		test := map[string]any{"op": "test", "path": "/metadata/uid", "value": c.targetUID}
-		b, _ := json.Marshal(append([]any{test}, e.Patch.Body.([]any)...))
-		out, err = objects.Patch(ctx, target.Name, k8stypes.JSONPatchType, b, metav1.PatchOptions{})
-	case e.Patch != nil:
-		out, err = objects.Patch(ctx, target.Name, k8stypes.MergePatchType, withUID(e.Patch.Body), metav1.PatchOptions{})
-	case c.creates:
-		out, err = objects.Create(ctx, &unstructured.Unstructured{Object: e.Apply.Object}, metav1.CreateOptions{})
-	default:
-		out, err = objects.Patch(ctx, target.Name, k8stypes.ApplyPatchType, withUID(e.Apply.Object), metav1.PatchOptions{FieldManager: "test"})
-	}
-	if err != nil {
-		return ActionOutcome{}, err
-	}
-	return ActionOutcome{Data: out.Object}, nil
 }
 
 // What RunAction does around every effect that changes the cluster, whatever
@@ -583,6 +545,6 @@ func TestRunAction_ResultIsWhatThePluginMayRead(t *testing.T) {
 			return ActionOutcome{Data: answer}, nil
 		})
 		res := d.run(d.open("detailTab", "tab", "0:a", obj))
-		testza.AssertEqual(t, "Got "+tc.want, res.Success.Toast, "%+v: %s", tc, res.Message)
+		testza.AssertEqual(t, strings.TrimSpace("Changed s ("+tc.kind+"). The plugin says: Got "+tc.want), res.Success.Toast, "%+v: %s", tc, res.Message)
 	}
 }

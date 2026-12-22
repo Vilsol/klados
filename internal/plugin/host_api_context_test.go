@@ -20,6 +20,8 @@ import (
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // fakeContexts is two loaded contexts named "prod" (ambiguous) and one named
@@ -420,4 +422,26 @@ func TestWatchHandlersWriteOnlyToTheWatchedCluster(t *testing.T) {
 	f.h.setCommand("", false)
 	testza.AssertEqual(t, "k8s.delete"+nothing, in(quiet, "k8s.delete", "kprod000001"), "nor do the watches it started")
 	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000001"))["error"], "after the event, nothing is bound")
+}
+
+// A plugin that may read Secrets asks for them by their one name: another
+// spelling is another kind, or none, and gets to no cluster.
+func TestHostAPI_AKindHasOneSpelling(t *testing.T) {
+	f := newHostFixture(t)
+	secrets := types.ResourcePermission{Version: "v1", Resource: "secrets", Verbs: []types.ResourcePermissionVerbsElem{"get", "list", "create", "update", "delete", "watch"}}
+	registry := resource.NewTemplateRegistry()
+	deps := f.h.deps
+	deps.TemplateRegistry = registry
+	h := newHostAPI(f.h.ctx, &WasmRuntime{name: "test-plugin"}, NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{secrets}}), nil, deps)
+	for _, gvr := range append(realtimetest.SecretSpellings, "core.v1.namespaces/default/secrets", "x/../../api.v1.secrets") {
+		for _, method := range []string{"k8s.list", "k8s.get", "k8s.create", "k8s.update", "k8s.delete", "k8s.watch", "register_template"} {
+			b, _ := json.Marshal(map[string]any{"context": "kdev0000001", "gvr": gvr, "namespace": "default", "name": "db", "object": map[string]any{}})
+			got := string(h.dispatch(t.Context(), method, b))
+			testza.AssertEqual(t, gvr != "core.v1.secrets", strings.Contains(got, "permission denied"), method+" "+gvr+": "+got)
+		}
+		reached := len(f.k8s.take()) + len(f.stores.keys)
+		f.stores.keys = nil
+		testza.AssertEqual(t, gvr == "core.v1.secrets", reached == 6, gvr)
+		testza.AssertEqual(t, gvr != "core.v1.secrets", reached == 0, gvr)
+	}
 }

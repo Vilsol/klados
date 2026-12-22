@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
@@ -26,22 +27,31 @@ const (
 	// ID is the Wayland app id and the X11 class: window rules, and later the
 	// .desktop file, go by it. The desktop app is "klados".
 	ID = "klados-native"
-	// Title is the window's title, so that nobody takes this window for the
-	// desktop app's.
-	Title = "Klados (native preview, read-only)"
-	// Mark is what every screen shows.
-	Mark = "Native preview, read-only"
-
 	// A window that was never sized, and how small one gets.
 	firstWidth, firstHeight = 1280, 800
 	minWidth, minHeight     = 480, 320
 )
+
+// Mark is what every screen shows, and Title the window's title, so that nobody
+// takes this window for the desktop app's, or a client that changes clusters
+// for one that does not.
+func Mark(writes bool) string {
+	if writes {
+		return "Native preview, changes clusters"
+	}
+	return "Native preview, read-only"
+}
+
+func Title(writes bool) string {
+	return "Klados (" + strings.ToLower(Mark(writes)[:1]) + Mark(writes)[1:] + ")"
+}
 
 // App is the client. Its fields belong to the UI goroutine.
 type App struct {
 	svc   *boot.Services
 	title string
 
+	ctx context.Context // of the window
 	end context.CancelFunc
 	b   *inproc.Backend
 	sh  *shell.Shell
@@ -63,6 +73,12 @@ type App struct {
 	yaml   *yamlview.View
 
 	overlay overlay
+	// change is asked about, or being done, in a dialog; nil for none.
+	change *shell.Change
+	// question is asked about an edit, nil for none.
+	question *question
+	// waiting is one to ask once change is over.
+	waiting *question
 	// clusters is the list of them.
 	clusters struct {
 		filter string
@@ -108,6 +124,8 @@ func (a *App) WindowCfg() gui.WindowCfg {
 		MinHeight: minHeight,
 		OnInit:    a.init,
 		OnEvent:   a.onEvent,
+
+		OnCloseRequest: a.quit,
 	}
 }
 
@@ -124,11 +142,12 @@ func (a *App) init(w *gui.Window) {
 	}
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
 	ctx, end := context.WithCancel(a.svc.App.Ctx())
-	a.end = end
+	a.ctx, a.end = ctx, end
 	a.b = inproc.New(a.svc, post)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
-		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight,
+		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
 		Changed: func() { a.changed(w) },
+		Stay:    func(again func()) bool { return a.stays(w, again) },
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -144,20 +163,26 @@ func (a *App) changed(w *gui.Window) {
 	if a.sh == nil {
 		return
 	}
+	if a.change != nil && a.change.Clean() {
+		a.leaveChange(w)
+	}
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Facets: l.Facets})
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
 			a.list.Changed(w)
 		}
 	}
 	if o := a.sh.Object(); o != a.yamlOf {
+		if a.yaml != nil && a.yaml.Model.Unsaved() {
+			a.orphaned(w, a.yaml, a.yamlOf)
+		}
 		a.yaml = nil
 		if a.yamlOf = o; o != nil {
-			a.yaml = yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{ID: yamlID, Kind: o.Kind})
+			a.yaml = a.openYAML(w, o)
 		}
 	}
 	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {

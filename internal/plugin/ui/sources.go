@@ -10,6 +10,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/resource"
@@ -601,9 +602,11 @@ func strip(gvr string, obj map[string]any) map[string]any {
 		}
 		out["metadata"] = m
 	}
-	apiVersion, _ := obj["apiVersion"].(string)
-	kind, _ := obj["kind"].(string)
-	blank := func(field string) {
+	fields := Blanked(gvr)
+	if kind, _ := obj["kind"].(string); obj["apiVersion"] == "v1" {
+		fields = append(fields, Blanked("core.v1."+strings.ToLower(kind)+"s")...)
+	}
+	for _, field := range fields {
 		if vals, ok := obj[field].(map[string]any); ok {
 			b := make(map[string]any, len(vals))
 			for k := range vals {
@@ -612,14 +615,23 @@ func strip(gvr string, obj map[string]any) map[string]any {
 			out[field] = b
 		}
 	}
-	switch {
-	case gvr == "core.v1.secrets" || apiVersion == "v1" && kind == "Secret":
-		blank("data")
-		blank("stringData")
-	case gvr == "core.v1.configmaps" || apiVersion == "v1" && kind == "ConfigMap":
-		blank("binaryData")
-	}
 	return out
+}
+
+// Blanked names the fields of a kind, in any version, whose values a template
+// sees as "".
+func Blanked(gvr string) []string {
+	g, err := resource.ParseGVR(gvr)
+	if err != nil {
+		return nil
+	}
+	switch g.GroupResource() {
+	case schema.GroupResource{Resource: "secrets"}:
+		return []string{"data", "stringData"}
+	case schema.GroupResource{Resource: "configmaps"}:
+		return []string{"binaryData"}
+	}
+	return nil
 }
 
 // Deps is what a template reads besides its object, for the panel manager

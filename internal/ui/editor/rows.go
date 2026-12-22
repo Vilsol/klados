@@ -60,6 +60,48 @@ func (l *Rows) reset(r text.Rope, tab int) {
 	l.build()
 }
 
+// edit carries the folds and the lengths of the lines through a change. A fold
+// opens when what it hides may not be the same lines any more.
+func (l *Rows) edit(old, now text.Rope, c Change) {
+	first, last := old.LineOf(c.From), old.LineOf(c.OldTo)
+	delta := now.Lines() - old.Lines()
+	kept := l.folds[:0]
+	for _, f := range l.folds {
+		switch {
+		case c.OldTo <= old.LineStart(f.line):
+			f.line, f.last = f.line+delta, f.last+delta
+		case delta == 0, c.From >= old.LineEnd(f.last):
+		case first > f.line && last <= f.last:
+			f.last += delta
+		default:
+			continue
+		}
+		if f.last > f.line {
+			kept = append(kept, f)
+		}
+	}
+	l.folds = kept
+	if l.lens != nil {
+		lens := make([]int32, 0, last-first+1+max(delta, 0))
+		for line := first; line <= last+delta; line++ {
+			lens = append(lens, wrapLen(now.Line(line)))
+		}
+		l.lens = slices.Replace(l.lens, first, last+1, lens...)
+	}
+	l.r = now
+	clear(l.lines)
+	clear(l.ends)
+	l.build()
+}
+
+// wrapLen is the length of a line for Rows.lens.
+func wrapLen(s string) int32 {
+	if strings.IndexByte(s, '\t') >= 0 {
+		return math.MaxInt32
+	}
+	return int32(min(len(s), math.MaxInt32))
+}
+
 // Wrap wraps lines at cols columns, or with 0 no longer. It reports whether
 // that changed anything.
 func (l *Rows) Wrap(cols int) bool {
@@ -81,11 +123,7 @@ func (l *Rows) build() {
 	if l.cols > 0 && l.lens == nil {
 		l.lens = make([]int32, 0, n)
 		l.r.EachLine(0, func(_ int, s string) bool {
-			size := min(len(s), math.MaxInt32)
-			if strings.IndexByte(s, '\t') >= 0 {
-				size = math.MaxInt32
-			}
-			l.lens = append(l.lens, int32(size))
+			l.lens = append(l.lens, wrapLen(s))
 			return true
 		})
 	}

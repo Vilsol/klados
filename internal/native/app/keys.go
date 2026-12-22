@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -52,10 +53,11 @@ func (a *App) commandList() []command {
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
+		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: func(w *gui.Window) { a.yaml.Edit(w) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
-		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: func(w *gui.Window) { w.Close() }},
+		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
 }
 
@@ -66,7 +68,7 @@ func (a *App) commands(w *gui.Window) {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
 			CanExecute: func(*gui.Window) bool {
-				return (c.anywhere || a.overlay.kind == noOverlay) && (c.when == nil || c.when())
+				return (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -95,7 +97,16 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Connect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Connect(kc.ID) })
 		}
 		if c.Up {
-			add("Disconnect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) })
+			add("Disconnect "+kc.DisplayName, "", func(w *gui.Window) { a.disconnect(w, kc.ID) })
+		}
+	}
+	if a.listShown() && a.sh.ReadOnly() == "" {
+		for _, op := range shell.Ops(a.sh.List().GVR) {
+			title := op.Label + " the selection"
+			if op.Do == services.BulkLabel || op.Do == services.BulkAnnotate {
+				title = "Edit the " + strings.ToLower(op.Label) + " of the selection"
+			}
+			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
 	}
 	if a.listShown() {
@@ -123,6 +134,17 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 // onEvent has what nothing else took.
 func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 	if e.IsHandled || a.sh == nil {
+		return
+	}
+	if a.modal() {
+		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
+			if a.question != nil {
+				a.answer(w, false)
+			} else {
+				a.leaveChange(w)
+			}
+			e.IsHandled = true
+		}
 		return
 	}
 	switch e.Type {
@@ -173,6 +195,9 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if e.KeyCode == gui.KeyEscape && e.Modifiers == 0 {
 		return a.escape(w)
 	}
+	if a.onListKey(e, w) {
+		return true
+	}
 	inYAML := a.yaml != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
 	if inYAML && a.yaml.Shortcut(e, w) {
 		return true
@@ -191,10 +216,13 @@ func (a *App) escape(w *gui.Window) bool {
 	switch id := w.FocusID(); {
 	case a.overThere:
 		a.overThere, a.home = false, true
+	case strings.HasPrefix(id, "object:") && a.yaml != nil && a.yaml.Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
 	case id == sideID:
 		a.home = true
+	case a.listShown() && a.sh.List().Table.PickedCount() > 0:
+		a.sh.List().Table.Unpick()
 	case a.sh.Object() != nil:
 		a.sh.CloseObject()
 	case a.sh.Place().Context == "" && a.clusters.filter != "":
@@ -207,6 +235,9 @@ func (a *App) escape(w *gui.Window) bool {
 }
 
 func (a *App) inText(w *gui.Window) bool {
+	if a.yaml != nil && a.yaml.Types(w) {
+		return true
+	}
 	switch id := w.FocusID(); id {
 	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line":
 		return true
@@ -262,7 +293,7 @@ func (a *App) homeID() string {
 		return clusterID
 	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
 		if a.yaml.HasText() {
-			return yamlID + ":text"
+			return a.yaml.FocusID()
 		}
 		return objectPane
 	case a.listShown():
@@ -277,7 +308,13 @@ func (a *App) homeID() string {
 // keepFocus has the keyboard somewhere: where the user came to, or, if what
 // had it is gone, there too.
 func (a *App) keepFocus(w *gui.Window) {
+	if a.modal() {
+		return // the dialog keeps it
+	}
 	id, to := w.FocusID(), a.homeID()
+	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
+		a.home = true // the bar is gone, with the button that had it
+	}
 	if to != a.lastHome && a.wasHome {
 		// What the user came to has changed: a list took the place of the
 		// button that connects.
@@ -311,7 +348,7 @@ func (a *App) nextPane(w *gui.Window, by int) {
 			panes = append(panes, listID+":rows")
 		}
 		if a.yaml != nil && a.yaml.HasText() {
-			panes = append(panes, yamlID+":text")
+			panes = append(panes, a.yaml.FocusID())
 		}
 	}
 	if len(panes) == 0 {

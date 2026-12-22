@@ -508,7 +508,9 @@ func (w *tw) needVerbs(n *node, path []string, gvr, what string, verbs ...string
 		return
 	}
 	parsed, err := resource.ParseGVR(gvr)
-	if err != nil {
+	if err != nil || !w.s.gvr.MatchString(gvr) {
+		msg, fix := patternMessage("Gvr", "", gvr)
+		w.problem(n, -1, path, 5, SeverityError, msg, fix)
 		return
 	}
 	have := w.p.verbs(parsed)

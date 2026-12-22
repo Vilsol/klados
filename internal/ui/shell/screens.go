@@ -60,7 +60,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		if l.Table != nil {
 			l.Table.SetLayout(columns)
 		} else {
-			l.Table = list.New(list.Options{Layout: columns, RowHeight: s.rowHeight(prefs.CompactRows), Query: l.ask, Save: func(p *config.GVRColumnPrefs) {
+			l.Table = list.New(list.Options{Layout: columns, RowHeight: s.rowHeight(prefs.CompactRows), Gutter: s.opt.Gutter, Query: l.ask, Save: func(p *config.GVRColumnPrefs) {
 				s.b.SaveColumns(snap.Active, gvr, p)
 			}})
 			l.ask(columns.Sort, realtime.Filter{})
@@ -110,6 +110,7 @@ func (l *List) setNamespaces(selected []string) {
 	l.src.SetQuery(q)
 	if l.Table != nil {
 		l.Table.SetSource(l.src)
+		l.Table.Unpick()
 	}
 }
 
