@@ -12,8 +12,8 @@ vi.mock("@klados/ui", () => ({
   YAMLEditor: vi.fn((_a: unknown, props: Record<string, unknown>) => {
     editorProps.current = props;
   }),
-  notificationStore: {error: notifyError, success: vi.fn(), push: vi.fn()},
 }));
+vi.mock("@klados/ui/notification", () => ({notificationStore: {error: notifyError, success: vi.fn(), push: vi.fn()}}));
 
 import LiveYamlEditor from "../components/detail/LiveYamlEditor.svelte";
 

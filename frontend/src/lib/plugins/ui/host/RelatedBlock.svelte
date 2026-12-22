@@ -19,7 +19,9 @@
   {#key to.key}
     <HostObject type="related" {target} label="Related to {target.name}">
       {#snippet children(s)}
-        <OwnerChain contextName={target.context} obj={s.obj} onopenresource={open(target.context)} />
+        {#key s.recoveries}
+          <OwnerChain contextName={target.context} obj={s.obj} onopenresource={open(target.context)} />
+        {/key}
         <LiveRelatedPanel contextName={target.context} obj={s.obj} gvr={target.gvr} level={place.level} onopenresource={open(target.context)} />
       {/snippet}
     </HostObject>

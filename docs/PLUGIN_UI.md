@@ -1841,7 +1841,7 @@ the permission for the data shown.
   selector `involvedObject.uid=…` [code].
 - **Permission:** another object's events need `list` and `watch` on
   `core.v1.events`.
-- **Web:** `LiveEventsPanel`. **go-gui:** the list table.
+- **Web:** `LiveEventsPanel` (4.15). **go-gui:** the list table.
 
 #### 4.7.2 `logs`
 
@@ -2414,6 +2414,54 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     there are, but no message asks for them: "N more not shown" is text. No
     message carries the chosen tab to the host either. `fields` and `stats`
     items have no `k`; the label stands in for it.
+
+### 4.15 Renderer notes (web host blocks, T24)
+
+Code: `frontend/src/lib/plugins/ui/host/`. `code` and `diff` with a text are
+T22's. Where this differs from 4.4.7 and 4.7, or they left a choice:
+
+1. **Place.** `Panel` takes `place`: the context, the panel's object and
+   `access`, the plugin's permissions, or `"app"` for klados' own templates.
+   A block reads that context and no other; a model cannot name one. Without
+   a place host blocks show nothing, without `access` only the panel's own
+   object.
+2. **Permissions are checked again** (`access.ts`): the rules of 4.7, that
+   `pod` names a pod, that `related` and `metadata` show the panel's object,
+   and `update` for `yaml` with `editable`, also of the panel's own object. A
+   refused block says why and asks the cluster for nothing. This is a second
+   check: the RPCs behind the blocks are the user's own and name no plugin,
+   so the loader and the evaluator are what holds a plugin to its manifest.
+3. **One object per block**, followed by name over the Session. The block
+   appears when the object does, keeps what it shows through an outage and
+   after a delete, and says so. Only another target replaces it. A log stream
+   that broke in an outage is started again when the cluster is back; one that
+   survived runs on.
+4. **Caption.** A terminal, logs, the editor and every block that shows
+   another object than the panel's name it in klados' own words: a template's
+   title could name another pod than the one a shell opens in.
+5. **`yaml` is an editor only when it can edit.** Else it is static lines, as
+   `code`, of the object the cluster has, without `managedFields`. An open
+   editor stays, with what was typed, when editing is no longer allowed, and
+   does not save.
+6. **Secrets** (7.2): `yaml` and `code.source` show keys, not values. `yaml`
+   with `editable` has a button that opens the editor with them.
+7. **`terminal.command`** takes one word: `OpenExecSession` has no arguments.
+   With more the block says so. A shell ends with its block, also one that was
+   still being opened.
+8. **`logs.selector`** is the app's aggregate view: the pods there when it
+   opens. It is made anew when the cluster comes back.
+9. **`related`** has owners and owned objects. Selected pods are missing in
+   the app's panel, too; they belong there.
+10. **`events`** are the short list below 560 px. `limit` takes the newest of
+    the 500 the app's panel reads.
+11. **Keyboard.** Ctrl+Shift+M, then Tab or Shift+Tab, leaves a shell; Escape,
+    then Tab, leaves the YAML editor. Log lines and the YAML view are keyboard
+    stops, because they scroll.
+12. **Loading.** The app's log viewer, terminal and editor are imported with
+    the first block that needs one (`lazy.test.ts`). They share a chunk, and
+    the app's own detail page still loads it at start.
+13. **Height.** Logs, an open shell and the editor take 60% of the window and
+    what the panel has left, if whoever draws it gives it a height.
 
 ---
 
@@ -4314,7 +4362,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
 | T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |
 | T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts | `frontend/src/lib/plugins/ui/` | T21, T12 |
-| T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff | `frontend/src/lib/plugins/ui/host/` | T22 |
+| T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff. **Done** (4.15) | `frontend/src/lib/plugins/ui/host/` | T22 |
 | T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
 | T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when` | `internal/plugin/ui/` | T11 |
@@ -4376,7 +4424,8 @@ testdata/ui-conformance/
 │   ├── a11y.json                    what every renderer must expose
 │   └── keys.txt                     optional: a keyboard script and the focus it must reach
 └── render/<case>/                   model.json written by hand, and a11y.json: elements
-                                     and states that no template of the suite produces
+                                     and states that no template of the suite produces;
+                                     with host blocks also cluster.json
 ```
 
 1. **Host.** Template plus inputs must give the model. Go test,
@@ -4410,7 +4459,7 @@ text a user reads, or a node:
 | `role` | An ARIA role, or one of three of the suite's own: `field` (a label and its value; `name` is the label), `text` (a text with a description) and `missing` |
 | `name` | The accessible name. For `code`, `insertion` and `deletion`, the text with its line breaks |
 | `description` | The accessible description (tooltip, error, why disabled), left out when the name already says it |
-| `level`, `value`, `checked`, `expanded`, `selected`, `disabled`, `busy` | Level of a heading, number of a bar, states; only where they apply |
+| `level`, `value`, `checked`, `expanded`, `selected`, `disabled`, `busy`, `pressed` | Level of a heading, number of a bar, states; only where they apply |
 | `at` | A `time` has the moment and no words: those are the locale's, and each renderer's own tests check them |
 | `missing` | The type of an element this suite has no renderer for yet; the task that draws it replaces the node |
 | `children` | What it holds |
@@ -4421,6 +4470,11 @@ text a user reads, or a node:
   except in `code`, `insertion` and `deletion`.
 - `button`, `link`, `img`, `tab`, `progressbar` and `meter` have a name and no
   children. Rows and cells have children and no name.
+- `cluster.json` is what a host block finds: `place` (4.15), `objects` by GVR,
+  `logs` by namespace/pod/container, and `state` (`down`, `forbidden`,
+  `syncing`; live when left out). A host block is a `region` with its caption.
+  Of the log viewer, an open shell and the editor nothing more is listed: they
+  are the app's own tools, which each renderer draws its way and tests itself.
 - Everything is drawn at `host.now` 2026-12-20T12:00:00Z, with every handler
   present (so copy buttons and links are there), for the plugin "example", in
   a renderer that has not measured its width (a split diff is unified).

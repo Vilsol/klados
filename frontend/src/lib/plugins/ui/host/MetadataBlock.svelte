@@ -19,7 +19,9 @@
   {#key to.key}
     <HostObject type="metadata" {target} label="Metadata of {target.name}">
       {#snippet children(s)}
-        <OwnerChain contextName={target.context} obj={s.obj} onopenresource={open(target.context)} />
+        {#key s.recoveries}
+          <OwnerChain contextName={target.context} obj={s.obj} onopenresource={open(target.context)} />
+        {/key}
         <MetadataPanel obj={s.obj} level={place.level} />
       {/snippet}
     </HostObject>

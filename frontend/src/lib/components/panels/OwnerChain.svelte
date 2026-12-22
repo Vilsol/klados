@@ -1,5 +1,4 @@
 <script lang="ts">
-  import {untrack} from "svelte";
   import {ChevronRight, Link2} from "lucide-svelte";
   import {getOwnerReferences, gvrFromAPIVersion} from "$lib/kubernetes/owners";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -22,14 +21,18 @@
 
   let chain = $state<ChainNode[]>([]);
 
-  // Read again when the owners change, not with every version of the object.
-  const owned = $derived(JSON.stringify([getOwnerReferences(obj), (obj as any)?.metadata?.namespace]));
+  // The owners the chain was read for: it is read again when they change or
+  // when a read failed, not with every version of the object.
+  let readFor = "";
+  let seq = 0;
 
   $effect(() => {
-    void owned;
-    const currentObj = untrack(() => obj);
+    const currentObj = obj;
     const ctx = contextName;
-    let stale = false;
+    const key = JSON.stringify([ctx, (obj as any)?.metadata?.namespace, getOwnerReferences(obj)]);
+    if (key === readFor) return;
+    readFor = key;
+    const mine = ++seq;
     (async () => {
       const result: ChainNode[] = [];
       let current: Record<string, unknown> | null = currentObj;
@@ -43,14 +46,12 @@
         try {
           current = await GetResource(ctx, parentGvr, parentNs, controller.name) as Record<string, unknown>;
         } catch {
+          if (mine === seq) readFor = "";
           break;
         }
       }
-      if (!stale) chain = result;
+      if (mine === seq) chain = result;
     })();
-    return () => {
-      stale = true;
-    };
   });
 
   function navigate(n: ChainNode) {

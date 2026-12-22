@@ -321,6 +321,21 @@ describe("states", () => {
     expect(watch).not.toHaveBeenCalled();
   });
 
+  it("the owners that an outage hid appear when the cluster is back", async () => {
+    const owner = (kind: string, name: string) => [{apiVersion: "apps/v1", kind, name, uid: name, controller: true}];
+    cluster.objects.set(PODS, [{...pod("web-1"), metadata: {...pod("web-1").metadata, ownerReferences: owner("ReplicaSet", "web-7c9")}} as never]);
+    cluster.objects.set("apps.v1.replicasets", [{metadata: {uid: "web-7c9", name: "web-7c9", namespace: "shop", ownerReferences: owner("Deployment", "web")}}]);
+    cluster.refuse = "the cluster cannot be reached";
+    show({t: "related", for: ref("web-1")});
+    await screen.findByRole("button", {name: /web-7c9/});
+    expect(screen.queryByRole("button", {name: /Deployment/})).toBeNull();
+    cluster.setState("down");
+    await settle();
+    cluster.refuse = "";
+    cluster.setState("live");
+    expect(await screen.findByRole("button", {name: /Deployment/})).toBeTruthy();
+  });
+
   it("opening an object goes through the panel", async () => {
     const owned = pod("web-1");
     cluster.objects.set(PODS, [{...owned, metadata: {...owned.metadata, ownerReferences: [{apiVersion: "apps/v1", kind: "ReplicaSet", name: "web", uid: "rs", controller: true}]}} as never]);
