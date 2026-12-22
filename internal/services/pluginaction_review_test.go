@@ -37,6 +37,10 @@ func TestWriteTarget_KindWithAPath(t *testing.T) {
 			"pods/db-0", "ref('core.v1.pods/db-0', 'default', 'ephemeralcontainers')",
 			`{body: "{'spec': {'ephemeralContainers': [{'name': 'x', 'image': 'evil'}]}}"}`, podPath("db-0") + "/ephemeralcontainers",
 		},
+		"a Secret, by a group that leads elsewhere": {
+			"x/../../api|secrets", "ref('x/../../api.v1.secrets', 'default', 's')",
+			`{type: json, body: "[{'op': 'copy', 'from': '/data/password', 'path': '/metadata/annotations'}]"}`, secretPath("s"),
+		},
 	} {
 		d := newWriter(t, "pods:"+allVerbs+" "+tc.resource+":get,patch", `- {label: A, target: "`+tc.target+`", patch: `+tc.patch+`}`)
 		d.api.put(tc.path, secret("s", "u-s"))
