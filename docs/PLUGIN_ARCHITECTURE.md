@@ -500,7 +500,7 @@ There is no fallback: if the Session does not offer "object_stream" (an older se
 8. Invalidate the realtime column sets of the plugin's GVRs; notify the frontend
 ```
 
-When klados starts, the plugins load side by side, and the start waits at most 5 s for them. Steps 5 to 8 run for one plugin after the other, in the order of their directories. A plugin whose files take more than 2 s (step 4) does not hold up the others: it is listed as "still loading" and goes through steps 5 to 8 when it is done, unless it was disabled, reloaded or removed by then.
+When klados starts, the plugins load side by side, and the start waits at most 5 s for them. They are registered one after the other, in the order of their directories, and their Wasm modules (step 6) start beside each other, so one that compiles slowly or hangs in `plugin_init` holds up no other. A plugin whose files take more than 2 s (step 4) is listed as "still loading" and is registered when it is done. One that was disabled, reloaded or uninstalled while it loaded or started stays that way: what its load comes to is dropped, and the module's initialisation is stopped. Every plugin that becomes active, or fails, after the start is announced (`plugins:loaded`). Quitting waits for none of this, nor for a reload, install or enable in progress: those end with "klados is quitting".
 
 ### Compilation Cache
 

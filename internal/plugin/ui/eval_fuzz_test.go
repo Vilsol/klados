@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Vilsol/klados/internal/celenv"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // The fuzz targets take a short string of choices, not a file or an object:
@@ -70,7 +71,20 @@ func (c *choices) mutate(v any) any {
 // checkResult is what holds for every evaluation, whatever went in.
 func checkResult(t *testing.T, name string, eval func() *Result) {
 	t.Helper()
-	r := eval()
+	var r *Result
+	took := testenv.CPU(t, func() { r = eval() })
+	// A cost unit is about 40 ns; the margin is for the instruments a fuzzed
+	// program carries. Work nobody is charged for passes any margin.
+	allowed := 200*time.Millisecond + 50*time.Duration(r.Cost)*40*time.Nanosecond
+	for range 3 {
+		if took <= allowed {
+			break
+		}
+		took = min(took, testenv.CPU(t, func() { eval() }))
+	}
+	if took > allowed {
+		t.Fatalf("%s: %v of CPU time for a cost of %d", name, took, r.Cost)
+	}
 	if strings.Contains(r.Message, "the evaluator failed") || strings.Contains(r.Message, "cannot be drawn") {
 		t.Fatalf("%s: %s", name, r.Message)
 	}

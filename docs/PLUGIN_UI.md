@@ -829,15 +829,33 @@ Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
   over the budget it does not run, and the expression is "too expensive:
   `<function>` handles too much data". The rule for a new function: give it
   a bound there, or the environment does not build, and a bound that is too
-  low fails a test that calls every overload with hostile arguments and
-  compares what it allocated. Everything that walks a value, shared parts
-  each time (conversion, equality, `in`, `format`, `toJson`, a result a
-  caller takes), measures it first. Bounds on single calls stay beside it:
+  low, `free` included, fails tests that call every overload with hostile
+  arguments and hold what it allocated, the CPU time it took and the list
+  items it touched against the charge; a fuzz target does so for whole
+  expressions. Whatever writes a value out, shared parts each time
+  (conversion, `format`, `toJson`, a result a caller takes), measures it
+  first and pays for the measuring. **Comparisons** (`==`, `!=`, `in`,
+  `distinct`, `sets.*`) are not measured: klados compares by itself
+  (`compare.go`), pays for each pair of parts before it looks at it and stops
+  at the first difference, so `spec == {}` costs the same however large
+  `spec` is. Maps go by sorted key, so a comparison costs the same each time.
+  `substring`, `charAt` and `truncate` read a text only as far as they must.
+  Bounds on single calls stay beside it:
   100,000 items for `lists.range`, 1 MiB for a built string, 10,000
   instructions and 4,096 bytes for a regular expression, an exponent of 100
   for a quantity, 200 levels for a built value.
-- **The deadline** is looked at every 64 KiB of work and every eighth step of
-  a loop. No single call may do more than the work limit, about 30 ms.
+- **The deadline** is looked at every 64 KiB of work, in the middle of a
+  comparison too, and every eighth step of a loop. No single call may do more
+  than the work limit, about 30 ms.
+- **Loops take time in proportion to their length** (`@step`, `order.go`).
+  cel-go's cost tracker keeps the values of every iteration and looks through
+  them at each step, so a filter of 20,000 items took 0.6 s.
+- **Quick programs** [code: `quick.go`]. The cost of a small expression
+  without a loop is known before it runs, but for the length of its strings.
+  A cell like that is planned without the cost tracker; a call that gets a
+  string over 64 bytes hands over to the tracked program. Values, errors and
+  limits are the same, and projecting the built-in kinds takes 6 to 14% fewer
+  instructions than before the metering.
 - **Numbers that are not finite** (a division by zero) are the element's
   error, at the one place where CEL numbers become plain ones. A model that
   still does not serialise is the panel's error.
@@ -1604,31 +1622,41 @@ blocks:
 
 **What a view table's column carries.** The engine computes a view table's
 cells, so the model has no values for its rows; each column says how to draw
-one. This is the contract of the two renderers (`$defs/ColumnCell`):
+one. This is the contract of the two renderers (`$defs/ColumnCell`, one
+definition per value type, so the generated types tell which options go with
+which):
 
 ```json
 {"id": "state", "label": "State", "align": "start", "width": "auto",
- "cell": {"t": "badge",
+ "cell": {"t": "badge", "main": "badge",
           "parts": {"badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)", "tooltip": "cel:status.message"},
           "options": {"variant": "pill", "empty": "—"}},
  "sort": "cel:size(status.phase)", "sortable": true}
 ```
 
 - **`t`** is the value type.
+- **`main`** names the part that is the value: its null is the empty text and
+  its state the value's. A renderer that lacks the type gets `t: "text"` and
+  draws that part. An icon, an image and a sparkline have none; as text they
+  show the empty text.
 - **`parts`** maps each computed field to the view column id of its cell,
   **`options`** holds the constant ones with the defaults of 4.3 filled in.
   Both go by the field names a template writes, a nested field with dots
   (`meter.value`, `timeRange.start`, `markers.0.at`), so there is one
   vocabulary and no mapping to learn. A field that takes a word or CEL
   (`tone`, `format`) is in one or the other.
-- **`sort`** is the cell to sort by: `sortBy`, else the main part where that
-  has an order (text, badge, time, duration, number, bool, a fraction, a
-  range's end, a meter's value, a link). Without it the column does not
-  sort.
-- **Two cells are made by the loader**, as if the template had written them,
-  because a renderer must not need a table of words or a quantity parser: a
-  badge's default tone, `toneOf(<badge>)`, and the number a quantity sorts
-  by, `cores(<quantity>)`. They count among the plugin's cells (14.2.3).
+- **`sort`** is the cell to sort by: `sortBy`, else a cell the loader makes
+  (below), else the main part where that has an order (text, badge, time,
+  number, bool, a fraction, a range's end, since, until, a link). Without it
+  the column does not sort. It is the same for a renderer that lacks the type.
+- **Cells made by the loader**, as if the template had written them, because
+  a renderer must not need a table of words or a parser of quantities and
+  durations: a badge's default tone, `toneOf(<badge>)`, and the number behind
+  a value whose own cell may be text: `cores(<quantity>)`,
+  `seconds(<duration>)`, and `ratio(<value>, <max>)` for a meter (its `min`
+  taken off both) and for progress given as value and max. `250m` sorts
+  before `1`, and a `rows` table has the same order. They count among the
+  plugin's cells (14.2.3).
 - **`view.columnIds`** is every id of the parts and sorts, once each; the
   query asks for exactly those.
 - **States** are the cell's: a main part that is null or empty shows
@@ -2236,6 +2264,7 @@ their arguments.
 |---|---|---|
 | `toTime(dyn) -> optional<timestamp>` | `toTime(status.?notAfter.orValue(''))` | none for "", null or junk |
 | `fraction(start, end, at timestamp) -> double` | `fraction(t(status.notBefore), t(status.notAfter), host.now)` | 0 to 1, clamped; 0 when end ≤ start |
+| `seconds(dyn) -> double` | `seconds(spec.interval)` | a duration, a number of seconds, or text like `90m`: what a duration sorts by |
 | `formatDuration(duration, int precision = 2) -> string` | `formatDuration(duration('9000s'))` | `"2h30m"` |
 | `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions |
 
@@ -2346,6 +2375,7 @@ roughly in proportion is [inferred].
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
 | Parts of an expression, macros expanded | 10,000 (every expression, the Projector's too) | Load error |
 | Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
+| Work of checking an expression's types: the overloads tried times the type variables found, halved | 10,000,000, one or two seconds at the most (every expression); 30 KB of ordinary conditions is a fifth of it. A plugin's list columns together: twice that | Load error; for the columns of a manifest or descriptor, the plugin does not load |
 | Elements of a template, fragments expanded | 50,000 | Load error |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
@@ -2702,9 +2732,11 @@ ends the operation as `refused`.
 - **No plugin code reaches the user's session.** Templates are data.
 - **Expressions are bounded.** They run in cel-go, which has no I/O, over
   inputs the host chose. Every call is charged for the data it handles
-  before it runs, every value is measured before it is written out, and a
-  deadline stops what is left (3.12). Loading a plugin takes work in
-  proportion to the size of its files (10.8).
+  before it runs, every value is measured before it is written out, a
+  comparison is charged part by part, and a deadline stops what is left
+  (3.12). Loading a plugin takes work in proportion to the size of its files
+  (10.8), but for the types of one expression, which take time in the square
+  of its length up to a fixed bound (5.6).
 - **Output is typed.** It becomes a model of known node types. Renderers
   draw those types with the app's components and never interpret strings as
   markup.
@@ -3953,9 +3985,10 @@ value), a `listColumn` template (T30), and per-object panel expressions
   the costliest one while all are over theirs, has its cells of that kind
   switched off until its next load: they leave the set, read
   `CELL_STATE_UNAVAILABLE` and cost nothing, with a WARN log. Before the
-  switch-off, the worst a plugin can cost is the budget of one window, about
-  40 ms of CPU, and the objects being computed when it is passed: a window
-  ends as soon as its whole budget is spent.
+  switch-off, the worst a plugin can cost is the budget of one window, 40 ms
+  of CPU as the units count it and up to about twice that on the clock, and
+  the objects being computed when it is passed: a window ends as soon as its
+  whole budget is spent. What comparisons do is in it.
 - Memory: 32 bytes per cell per object plus its text (3 to 9 MiB per cell
   at 100,000 objects measured), so up to about 200 MiB for a plugin at its
   count limit, counted against the cache budget like every other cell.
@@ -4010,15 +4043,14 @@ plugin's load, so counting them costs no pass. Count them by
 incrementally must not see a value change while the Record does not. Cells
 pending for a backfill have no value yet.
 
-**What the Session and proto would need** (not changed here):
+**What this needs of the Session and proto** (the first is there, the second
+is not):
 
-- **Held rows.** After a column-set change of a View's kind, the Session
-  should send its held rows again, or the client should forget them. The
-  Session resends a row only when its Record's version changes, so rows a
-  client holds keep showing a new column as unavailable (or a removed one's
-  last value) until their Record changes. The backfill reaches visible rows
-  first, within one chunk, so this lasts milliseconds for the window, and
-  until the pass ends for rows held outside it.
+- **Held rows** are sent again. The Session resends a row when its Record's
+  version changes, which alone would leave a new column unavailable (or a
+  removed one's last value) in rows the client holds. It therefore remembers
+  the newest column set each row was sent by, and sends the row again when
+  the set has changed and the row has a value the client was not sent.
 - **Two filter terms**: an exact name match with several names
   (`FIELD_NAME_EXACT`, or a repeated `values` on `FilterTerm` meaning any of
   them) for `names`, and multi-value label `in` the same way.
