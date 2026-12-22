@@ -941,6 +941,7 @@ func TestRunAction_OpenQuestionsAreFew(t *testing.T) {
 	d := newDoor(t, tabWith("- label: Kill\n  delete: {}"))
 	var req ActionRequest
 	for range maxOffers + 5 {
+		d.clock = d.clock.Add(time.Millisecond)
 		req = d.open("detailTab", "tab", "0:kill", pod("web", "u1", nil))
 		testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
 	}
