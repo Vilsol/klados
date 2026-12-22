@@ -113,7 +113,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 		case c.targetUID != u.uid:
 			return &c, sameNameRefusal(t.Name)
 		case c.targetVersion != u.version:
-			return &c, refusal(RefusedChanged, "%s was changed since, so this cannot be undone", t.Name)
+			return &c, refusal(RefusedChanged, "%s was changed since, so this cannot be undone", called(t.Name))
 		}
 		return &c, c.effect.cannot(&c)
 	})

@@ -133,7 +133,7 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 	p := &ActionPreview{Outcome: PreviewChecked}
 	if err != nil {
 		p.Outcome, p.Why = PreviewUnchecked, "the cluster could not tell beforehand what this changes"
-		if st, ok := errors.AsType[*apierrors.StatusError](err); ok && st.ErrStatus.Code < http.StatusInternalServerError && !timedOut(err) && !apierrors.IsTooManyRequests(err) && !strings.Contains(st.ErrStatus.Message, "dry run") {
+		if st, ok := errors.AsType[*apierrors.StatusError](err); ok && st.ErrStatus.Code < http.StatusInternalServerError && !apierrors.IsTooManyRequests(err) && !strings.Contains(st.ErrStatus.Message, "dry run") {
 			p.Outcome, p.Why = PreviewRefused, c.explain(err).Error()
 		}
 	}

@@ -93,7 +93,7 @@ func TestUndo_OnlyWhatWasDone(t *testing.T) {
 	testza.AssertNil(t, res.Undo)
 	assertRefused(t, RefusedNoAction, d.run(d.undo(req)))
 
-	d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "InternalError", "x") }
+	d.api.answer = func(sentWrite) map[string]any { return apiStatus(400, "BadRequest", "x") }
 	res, req = d.clicked("0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
 	testza.AssertEqual(t, ActionFailed, res.Status)
 	assertRefused(t, RefusedNoAction, d.run(d.undo(req)))
@@ -155,7 +155,7 @@ func TestRecentActions(t *testing.T) {
 func TestRecentActions_WhateverHappened(t *testing.T) {
 	for want, change := range map[string]func(d *door){
 		"ok ":                func(*door) {},
-		"error ":             func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "", "x") } },
+		"error ":             func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(400, "", "x") } },
 		"uncertain ":         func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(504, "Timeout", "x") } },
 		"refused object":     func(d *door) { d.api.put(podPath("web"), nil) },
 		"refused permission": func(d *door) { d.svc.registry.GetLoadedPlugin("pp").Manifest.Permissions.Resources[0].Verbs = nil },

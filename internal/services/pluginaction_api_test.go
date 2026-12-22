@@ -2,7 +2,6 @@ package services
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,7 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 )
 
@@ -163,10 +164,11 @@ func (a *objectAPI) write(r *http.Request) (answer, status map[string]any) {
 			return nil, apiStatus(409, "Conflict", "Precondition failed: UID in precondition: "+want+", UID in object meta: "+meta(old, "uid"))
 		}
 	case w.kind == k8stypes.JSONPatchType:
-		ops, _ := w.body.([]any)
-		out, err := patchJSON(old, ops)
+		out, err := applied(old, "json", w.body)
 		if err != nil {
-			return nil, apiStatus(422, "", err.Error())
+			// All that the API server says of it (apiserver, handlers/patch.go).
+			st := apierrors.NewGenericServerResponse(http.StatusUnprocessableEntity, "", schema.GroupResource{}, "", err.Error(), 0, false).ErrStatus
+			return nil, apiStatus(int(st.Code), string(st.Reason), st.Message)
 		}
 		next = out
 	default:
@@ -235,44 +237,4 @@ func mergeJSON(old, patch map[string]any) map[string]any {
 		}
 	}
 	return out
-}
-
-// patchJSON knows add, replace, remove and test on objects, and add at a
-// list's end.
-func patchJSON(old map[string]any, ops []any) (map[string]any, error) {
-	b, _ := json.Marshal(old)
-	var doc map[string]any
-	_ = json.Unmarshal(b, &doc)
-	for _, op := range ops {
-		op := op.(map[string]any)
-		path, _ := op["path"].(string)
-		at := strings.Split(path, "/")[1:]
-		for i, s := range at {
-			at[i] = strings.NewReplacer("~1", "/", "~0", "~").Replace(s)
-		}
-		parent, list := doc, []any(nil)
-		for i, s := range at[:len(at)-1] {
-			next, ok := parent[s].(map[string]any)
-			if list, _ = parent[s].([]any); !ok && (list == nil || i != len(at)-2) {
-				return nil, errors.New("doc is missing path: " + path)
-			}
-			if ok {
-				parent = next
-			}
-		}
-		key := at[len(at)-1]
-		switch {
-		case op["op"] == "test":
-			if fmt.Sprint(parent[key]) != fmt.Sprint(op["value"]) {
-				return nil, fmt.Errorf("testing value %s failed: test failed", path)
-			}
-		case op["op"] == "add" && list != nil && key == "-":
-			parent[at[len(at)-2]] = append(list, op["value"])
-		case op["op"] == "remove":
-			delete(parent, key)
-		default:
-			parent[key] = op["value"]
-		}
-	}
-	return doc, nil
 }

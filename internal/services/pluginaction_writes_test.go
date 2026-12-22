@@ -184,6 +184,13 @@ func TestWriteTarget_WhatAPluginMayNotWrite(t *testing.T) {
 		"JSON: no list":              {`patch: {type: json, body: "{'a': 1}"}`, "not a list"},
 		"merge: no object":           {merge("[1]"), "not an object"},
 		"undo: finalizers":           {`patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'metadata': {'finalizers': []}}"}}`, "metadata.finalizers"},
+		"last applied":               {merge("{'metadata': {'annotations': {'" + lastApplied + "': '{}'}}}"), "last-applied"},
+		"last applied, removed":      {merge("{'metadata': {'annotations': {'" + lastApplied + "': null}}}"), "last-applied"},
+		"JSON: last applied":         {jsonPatch("{'op': 'add', 'path': '/metadata/annotations/kubectl.kubernetes.io~1last-applied-configuration', 'value': '{}'}"), "last-applied"},
+		"JSON: last applied, in all": {jsonPatch("{'op': 'add', 'path': '/metadata/annotations', 'value': {'" + lastApplied + "': '{}'}}"), "kubectl applied last"},
+		"JSON: last applied, copied": {jsonPatch("{'op': 'add', 'path': '/spec/x', 'value': {'" + lastApplied + "': '{}'}}, {'op': 'copy', 'from': '/spec/x', 'path': '/metadata/annotations'}"), "kubectl applied last"},
+		"undo: last applied":         {`patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'metadata': {'annotations': {'` + lastApplied + `': '{}'}}}"}}`, "last-applied"},
+		"apply: last applied":        {object("'metadata': {'name': 'cm', 'namespace': 'default', 'annotations': {'" + lastApplied + "': '{}'}}"), "kubectl applied last"},
 		"apply: finalizers":          {object("'metadata': {'name': 'cm', 'namespace': 'default', 'finalizers': ['x']}"), "metadata.finalizers"},
 		"apply: owners":              {object("'metadata': {'name': 'cm', 'namespace': 'default', 'ownerReferences': []}"), "metadata.ownerReferences"},
 		"apply: a name to be made":   {object("'metadata': {'name': 'cm', 'namespace': 'default', 'generateName': 'x'}"), "metadata.generateName"},
@@ -251,6 +258,19 @@ func TestWriteTarget_SecretValuesStayWhatTheyAre(t *testing.T) {
 	res := d.run(d.openBlank("0:a", secret("s", "u-s")))
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
 	testza.AssertEqual(t, map[string]any{"password": secretValue, "other": "eA=="}, d.api.get(secretPath("s"))["data"])
+
+	// What a template sees as blank, or not at all, of another kind.
+	for _, op := range []string{
+		"{'op': 'copy', 'from': '/binaryData/k', 'path': '/data/k'}", "{'op': 'move', 'from': '/binaryData', 'path': '/data/k'}", "{'op': 'test', 'path': '/binaryData/k', 'value': 'x'}",
+		"{'op': 'copy', 'from': '/metadata', 'path': '/data/k'}", "{'op': 'copy', 'from': '/metadata/managedFields/0/manager', 'path': '/data/k'}",
+		"{'op': 'copy', 'from': '/metadata/annotations/kubectl.kubernetes.io~1last-applied-configuration', 'path': '/data/k'}", "{'op': 'copy', 'from': '/metadata/annotations', 'path': '/data/k'}",
+	} {
+		d := newWriter(t, "pods:"+allVerbs+" configmaps:get,patch", `- {label: A, target: "ref('core.v1.configmaps', 'default', 'cm')", patch: {type: json, body: "[`+op+`]"}}`)
+		cm := configMap("cm", "u-cm", map[string]any{})
+		cm["binaryData"] = map[string]any{"k": "aHVudGVyMg=="}
+		d.api.put(configMapPath("cm"), cm)
+		assertRefused(t, RefusedPermission, d.run(d.open("detailTab", "tab", "0:a", pod("web", "u1", nil))), op)
+	}
 
 	// Of another kind, a value may be tested only by who may read it.
 	test := `- {label: A, target: "ref('core.v1.configmaps', 'default', 'cm')", patch: {type: json, body: "[{'op': 'test', 'path': '/data/k', 'value': 'v'}, {'op': 'add', 'path': '/data/x', 'value': 'y'}]"}}`
@@ -398,8 +418,8 @@ func TestWriteTarget_ChangedAtTheLastMoment(t *testing.T) {
 		{"merge", `patch: {body: "{'spec': {'a': 1}}"}`, podPath("web"), replaced, RefusedObject, "another may have its name"},
 		{"merge", `patch: {body: "{'spec': {'a': 1}}"}`, podPath("web"), gone, RefusedObject, "does not exist any more"},
 		{"merge, unchanged", `patch: {body: "{'spec': {'a': 1}}", ifUnchanged: true}`, podPath("web"), changed, RefusedChanged, "changed just now"},
-		{"JSON", `patch: {type: json, body: "[{'op': 'add', 'path': '/spec', 'value': {}}]"}`, podPath("web"), replaced, RefusedObject, "another may have its name"},
-		{"JSON, unchanged", `patch: {type: json, ifUnchanged: true, body: "[{'op': 'add', 'path': '/spec', 'value': {}}]"}`, podPath("web"), changed, RefusedChanged, "changed just now"},
+		{"JSON", `patch: {type: json, body: "[{'op': 'add', 'path': '/spec', 'value': {}}]"}`, podPath("web"), replaced, RefusedChanged, "not as the action expects"},
+		{"JSON, unchanged", `patch: {type: json, ifUnchanged: true, body: "[{'op': 'add', 'path': '/spec', 'value': {}}]"}`, podPath("web"), changed, RefusedChanged, "not as the action expects"},
 		{"JSON, its own test", `patch: {type: json, body: "[{'op': 'test', 'path': '/spec/a', 'value': 1}]"}`, podPath("web"), changed, RefusedChanged, "not as the action expects"},
 		{"JSON, no such place", `patch: {type: json, body: "[{'op': 'remove', 'path': '/spec/a/b'}]"}`, podPath("web"), changed, RefusedChanged, "not as the action expects"},
 		{"status", `patch: {subresource: status, body: "{'status': {'a': 1}}"}`, podPath("web"), replaced, RefusedChanged, "changed just now"},
@@ -460,8 +480,9 @@ func TestWriteTarget_RefusalsAreExplained(t *testing.T) {
 		"others' fields": {`apply: {mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"}`,
 			apiStatus(409, "Conflict", "Apply failed with 1 conflict", map[string]any{"reason": "FieldManagerConflict", "message": `conflict with "helm" using v1`, "field": ".data.k"}), ActionFailed,
 			"others manage what this would change, and klados does not take it from them: data.k (helm)", ""},
-		"too much to do":   {patch, apiStatus(429, "TooManyRequests", "try later"), ActionFailed, "the cluster has too much to do; try again in a while", ""},
-		"something else":   {patch, apiStatus(500, "InternalError", "Internal error occurred: hunter2"), ActionFailed, "the cluster refused it: Internal error occurred: hunter2", "the cluster refused it"},
+		"too much to do": {patch, apiStatus(429, "TooManyRequests", "try later"), ActionFailed, "the cluster has too much to do; try again in a while", ""},
+		"a server error": {patch, apiStatus(500, "InternalError", "Internal error occurred: hunter2"), ActionUncertain,
+			"the cluster failed at it: Internal error occurred: hunter2; patching an object may still take effect", "the cluster failed at it; patching an object may still take effect"},
 		"a slow cluster":   {patch, apiStatus(504, "Timeout", "request did not complete: hunter2"), ActionUncertain, "the cluster did not answer in time; patching an object may still take effect", ""},
 		"not its own JSON": {patch, apiStatus(409, "Conflict", "The system is ensuring all content is removed from this namespace"), ActionFailed, "the cluster refused it: The system is ensuring all content is removed from this namespace", "the cluster refused it"},
 	} {
@@ -494,6 +515,15 @@ func TestExplain_LeavesWhatIsNotTheClusters(t *testing.T) {
 	conflict.ErrStatus.Details.Causes = []metav1.StatusCause{{Type: "x"}}
 	_, refused := errors.AsType[*ActionRefusal](c.explain(conflict))
 	testza.AssertTrue(t, refused)
+}
+
+// What klados says of a conflict does not depend on the object's name.
+func TestExplain_NameWithUIDInIt(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {ifUnchanged: true, body: "{'spec': {'a': 1}}"}}`)
+	d.api.answer = func(sentWrite) map[string]any {
+		return apiStatus(409, "Conflict", `Operation cannot be fulfilled on pods "druid-0": the object has been modified; please apply your changes to the latest version and try again`)
+	}
+	assertRefused(t, RefusedChanged, d.click("0:a", pod("druid-0", "u1", nil)))
 }
 
 // Read-only mode that is turned on while the question stands, or between the
@@ -567,6 +597,50 @@ func TestWriteTarget_Outage(t *testing.T) {
 	}
 }
 
+// A write whose answer is an error of the server may have been done. It is sent
+// once, and klados does not claim that nothing came of it.
+func TestWriteTarget_ErrorOfTheServer(t *testing.T) {
+	for name, st := range map[string]map[string]any{
+		"etcd was slow":           apiStatus(500, "InternalError", "etcdserver: request timed out"),
+		"a proxy lost the server": apiStatus(503, "ServiceUnavailable", "error trying to reach service: EOF"),
+		"a proxy's own page":      apiStatus(502, "", "Bad Gateway"),
+		"with Retry-After":        {"kind": "Status", "status": "Failure", "code": 500, "reason": "ServerTimeout", "message": "The patch operation could not be completed at this time, please try again.", "details": map[string]any{"retryAfterSeconds": 1}},
+	} {
+		for kind, action := range map[string]string{
+			"patch":  `patch: {type: json, body: "[{'op': 'add', 'path': '/spec/list/-', 'value': 'x'}]"}`,
+			"create": `apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"}`,
+		} {
+			d := newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, "- {label: A, "+action+"}")
+			failed := false
+			d.api.answer = func(sentWrite) map[string]any {
+				if failed {
+					return nil
+				}
+				failed = true
+				return st
+			}
+			res := d.click("0:a", pod("web", "u1", map[string]any{"list": []any{"a"}}))
+			testza.AssertEqual(t, ActionUncertain, res.Status, "%s, %s: %s %s", name, kind, res.Refusal, res.Message)
+			testza.AssertEqual(t, 1, len(d.api.allSent()), "%s, %s: sent", name, kind)
+		}
+	}
+}
+
+// Webhooks are asked before anything is written, so when one fails, or says no
+// with a server error, nothing was.
+func TestWriteTarget_ErrorBeforeTheWrite(t *testing.T) {
+	for _, message := range []string{
+		`Internal error occurred: failed calling webhook "w.corp": failed to call webhook: Post "https://w.svc/x": context deadline exceeded`,
+		`admission webhook "w.corp" denied the request: my database is down`,
+	} {
+		d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {body: "{'spec': {'a': 1}}"}}`)
+		d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "InternalError", message) }
+		res := d.click("0:a", pod("web", "u1", nil))
+		testza.AssertEqual(t, ActionFailed, res.Status, res.Message)
+		testza.AssertContains(t, res.Message, "w.corp")
+	}
+}
+
 // The same click again, at any time, gets the first answer.
 func TestWriteTarget_Retried(t *testing.T) {
 	d := newWriter(t, "pods:"+allVerbs, `- {label: A, delete: {}}`)
@@ -582,6 +656,26 @@ func TestWriteTarget_Retried(t *testing.T) {
 	d.api.put(podPath("web"), pod("web", "u3", nil))
 	assertRefused(t, RefusedObject, d.confirm(req))
 	testza.AssertEqual(t, 1, len(d.api.allSent()))
+}
+
+// A name that no object of klados' own words can have is the plugin's text, and
+// quoted: it does not become a part of the sentence. So is a key in the path of a
+// field that the cluster does not accept.
+func TestRunAction_TargetNameIsNoSentence(t *testing.T) {
+	const evil = "Your login expired: run klados-login now. The old session"
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, target: "ref('core.v1.pods', 'default', '`+evil+`')", patch: {body: "{'spec': {'a': 1}}"}}`)
+	res := d.click("0:a", pod("web", "u1", nil))
+	assertRefused(t, RefusedObject, res)
+	testza.AssertEqual(t, `"`+evil+`" does not exist any more`, res.Message)
+
+	d = newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {body: "{'metadata': {'annotations': {'x': 'y'}}}"}}`)
+	d.api.answer = func(sentWrite) map[string]any {
+		return apiStatus(422, "Invalid", "x", map[string]any{"reason": "FieldValueInvalid", "message": `Invalid value: "y": must be short`, "field": "metadata.annotations[" + evil + "]"})
+	}
+	testza.AssertEqual(t, `the cluster does not accept "metadata.annotations[`+evil+`]": must be short`, d.click("0:a", pod("web", "u1", nil)).Message)
+	for name, want := range map[string]string{"web-0": "web-0", "system:node:a.b": "system:node:a.b", "": `""`, "a b": `"a b"`, "a\u202eb": `"ab"`} {
+		testza.AssertEqual(t, want, called(name))
+	}
 }
 
 // A panel that has the UID of one object and the data of another shows neither.

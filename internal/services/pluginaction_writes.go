@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"strings"
 
+	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/dynamic"
 
@@ -32,6 +34,10 @@ import (
 // neverVersion is a resourceVersion that no object has: etcd's first write gives
 // 2. A server-side apply with it can only create.
 const neverVersion = "1"
+
+// lastApplied is what kubectl applied last. The next kubectl apply deletes the
+// fields that only it has.
+const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
 
 // writeTarget does what a patch, apply or delete action says.
 func writeTarget(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
@@ -140,6 +146,10 @@ func withMetadata(obj map[string]any, uid, version string) map[string]any {
 // patchLimits says why klados does not send a patch, or the undo of one.
 func patchLimits(c *checkedAction) error {
 	p := c.act.Effect.Patch
+	hidden := [][]string{{"metadata", "managedFields"}, {"metadata", "annotations", lastApplied}}
+	for _, f := range ui.Blanked(c.act.Target.GVR) {
+		hidden = append(hidden, []string{f})
+	}
 	bodies := []any{p.Body}
 	if p.Undo != nil {
 		bodies = append(bodies, p.Undo)
@@ -158,14 +168,68 @@ func patchLimits(c *checkedAction) error {
 			return errBlank
 		}
 		// It could copy what the plugin may not read to where it may, or guess it.
-		if reads && (c.secret() || !c.allowed(c.act.Target.GVR, "get")) {
+		if len(reads) > 0 && (c.secret() || !c.allowed(c.act.Target.GVR, "get")) || overlap(reads, hidden) {
 			return refusal(RefusedPermission, "a plugin's action may not copy, move or test what the plugin may not read")
 		}
+	}
+	after, err := applied(c.current, p.Type, p.Body)
+	if err != nil {
+		return c.misfit()
+	}
+	// However it came to be there: copied, or in a map that replaces another.
+	if now := lastAppliedOf(after); now != (absent{}) && now != lastAppliedOf(c.current) {
+		return errLastApplied
 	}
 	return nil
 }
 
-var errBlank = refusal(RefusedPermission, "the action would empty a value that klados hides from plugins")
+func (c *checkedAction) misfit() error {
+	return refusal(RefusedChanged, "%s is not as the action expects it; nothing was done", called(c.act.Target.Name))
+}
+
+func lastAppliedOf(obj map[string]any) any {
+	return valueAt(obj, []string{"metadata", "annotations", lastApplied})
+}
+
+// overlap: one of the paths is at, above or below one of the others.
+func overlap(paths, others [][]string) bool {
+	return slices.ContainsFunc(paths, func(a []string) bool {
+		return slices.ContainsFunc(others, func(b []string) bool {
+			n := min(len(a), len(b))
+			return slices.Equal(a[:n], b[:n])
+		})
+	})
+}
+
+// applied is obj after a patch, as the API server computes it.
+func applied(obj map[string]any, kind string, body any) (map[string]any, error) {
+	doc, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	patch, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "json" {
+		var ops jsonpatch.Patch
+		if ops, err = jsonpatch.DecodePatch(patch); err == nil {
+			doc, err = ops.Apply(doc)
+		}
+	} else {
+		doc, err = jsonpatch.MergePatch(doc, patch)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	return out, utiljson.Unmarshal(doc, &out)
+}
+
+var (
+	errBlank       = refusal(RefusedPermission, "the action would empty a value that klados hides from plugins")
+	errLastApplied = refusal(RefusedPermission, "a plugin's action may not change what kubectl applied last")
+)
 
 // kind is the target's, as checkVerbs let it through. What klados decides by a
 // kind it decides by this, not by how the template wrote it.
@@ -217,46 +281,48 @@ func patchable(subresource string, path []string) bool {
 	case "", "status", "apiVersion", "kind":
 		return false
 	case "metadata":
-		return len(path) > 1 && (path[1] == "labels" || path[1] == "annotations")
+		return len(path) > 1 && (path[1] == "labels" || path[1] == "annotations" && (len(path) == 2 || path[2] != lastApplied))
 	}
 	return true
 }
 
-// patchPaths lists what a patch's body changes. reads: it has an operation that
-// tells, or copies, what is there.
-func patchPaths(kind string, body any) (paths [][]string, reads bool, err error) {
+// patchPaths lists what a patch's body changes, and what it reads: what an
+// operation copies, or tells by a test.
+func patchPaths(kind string, body any) (paths, reads [][]string, err error) {
 	if kind == "merge" {
 		m, ok := body.(map[string]any)
 		if !ok {
-			return nil, false, refusal(RefusedEvaluation, "the patch is not an object")
+			return nil, nil, refusal(RefusedEvaluation, "the patch is not an object")
 		}
-		return mergePaths(m, nil), false, nil
+		return mergePaths(m, nil), nil, nil
 	}
 	ops, ok := body.([]any)
 	if !ok {
-		return nil, false, refusal(RefusedEvaluation, "the JSON patch is not a list")
+		return nil, nil, refusal(RefusedEvaluation, "the JSON patch is not a list")
 	}
 	for i, op := range ops {
 		op, _ := op.(map[string]any)
 		name, _ := op["op"].(string)
-		var changes []string
+		pointers := []string{"path"}
 		switch name {
-		case "add", "remove", "replace", "copy":
-			changes = []string{"path"}
-		case "move":
-			changes = []string{"path", "from"}
-		case "test":
+		case "add", "remove", "replace", "test":
+		case "copy", "move":
+			pointers = append(pointers, "from")
 		default:
-			return nil, false, refusal(RefusedEvaluation, "operation %d of the JSON patch is none", i+1)
+			return nil, nil, refusal(RefusedEvaluation, "operation %d of the JSON patch is none", i+1)
 		}
-		reads = reads || name == "copy" || name == "move" || name == "test"
-		for _, key := range changes {
+		for _, key := range pointers {
 			p, _ := op[key].(string)
 			// API servers take a pointer without its slash for another one.
 			if !strings.HasPrefix(p, "/") {
-				return nil, false, refusal(RefusedEvaluation, "operation %d of the JSON patch has no %s that starts with a slash", i+1, key)
+				return nil, nil, refusal(RefusedEvaluation, "operation %d of the JSON patch has no %s that starts with a slash", i+1, key)
 			}
-			paths = append(paths, pointer(p))
+			if key == "from" || name == "test" {
+				reads = append(reads, pointer(p))
+			}
+			if name != "test" && (key == "path" || name == "move") {
+				paths = append(paths, pointer(p))
+			}
 		}
 	}
 	return paths, reads, nil
@@ -326,6 +392,9 @@ func applyLimits(c *checkedAction) error {
 			return refusal(RefusedPermission, "a plugin's action may not set metadata.%s", k)
 		}
 	}
+	if lastAppliedOf(obj) != (absent{}) {
+		return errLastApplied
+	}
 	if _, ok := obj["status"]; ok {
 		return refusal(RefusedPermission, "a plugin's action may not set status")
 	}
@@ -382,34 +451,36 @@ func (c *checkedAction) explain(err error) error {
 		return out
 	}
 	conflict := apierrors.IsConflict(err)
-	// A JSON patch one of whose operations does not fit the object.
-	misfit := status.Code == http.StatusUnprocessableEntity && patch != nil && patch.Type == "json" && len(causes("")) == 0
-	replaced := conflict && strings.Contains(strings.ToLower(status.Message), "uid") || misfit && strings.Contains(status.Message, "/metadata/uid") ||
+	replaced := conflict && (strings.Contains(status.Message, "uid mismatch") || strings.Contains(status.Message, "UID in precondition")) ||
 		slices.ContainsFunc(causes(""), func(x metav1.StatusCause) bool { return x.Field == "metadata.uid" })
 
 	switch conflicts := causes(metav1.CauseTypeFieldManagerConflict); {
 	case timedOut(err):
 		return say("the cluster did not answer in time")
+	case lost(err):
+		return say("the cluster failed at it%s", told(status.Message))
 	case len(conflicts) > 0:
 		var list []string
 		for _, x := range conflicts[:min(len(conflicts), 10)] {
 			_, by, _ := strings.Cut(x.Message, "conflict with ")
 			by, _ = strconv.QuotedPrefix(by)
-			list = append(list, plainLine(strings.TrimPrefix(x.Field, ".")+" ("+strings.Trim(by, `"`)+")", 200))
+			list = append(list, called(strings.TrimPrefix(x.Field, "."))+" ("+called(strings.Trim(by, `"`))+")")
 		}
 		return say("others manage what this would change, and klados does not take it from them: %s", strings.Join(list, ", "))
 	case apierrors.IsAlreadyExists(err), conflict && c.creates:
-		return refusal(RefusedObject, "%s exists by now; nothing was done", t.Name)
+		return refusal(RefusedObject, "%s exists by now; nothing was done", called(t.Name))
 	case replaced:
 		return sameNameRefusal(t.Name)
-	case conflict && strings.Contains(status.Message, "has been modified"), misfit && strings.Contains(status.Message, "/metadata/resourceVersion"):
-		return refusal(RefusedChanged, "%s was changed just now; nothing was done", t.Name)
-	case misfit:
-		return refusal(RefusedChanged, "%s is not as the action expects it; nothing was done", t.Name)
+	case conflict && strings.Contains(status.Message, "has been modified"):
+		return refusal(RefusedChanged, "%s was changed just now; nothing was done", called(t.Name))
+	case status.Code == http.StatusUnprocessableEntity && patch != nil && patch.Type == "json" && len(causes("")) == 0:
+		// Which operation did not fit, the object's identity or one of the
+		// plugin's, the API server does not say.
+		return c.misfit()
 	case apierrors.IsNotFound(err) && status.Details != nil && status.Details.Kind == "namespaces":
-		return say("the namespace %s does not exist", t.Namespace)
+		return say("the namespace %s does not exist", called(t.Namespace))
 	case apierrors.IsNotFound(err) && !c.creates && (patch == nil || patch.Subresource == "" || !strings.Contains(status.Message, "could not find the requested resource")):
-		return refusal(RefusedObject, "%s does not exist any more", t.Name)
+		return refusal(RefusedObject, "%s does not exist any more", called(t.Name))
 	case apierrors.IsNotFound(err), apierrors.IsMethodNotSupported(err):
 		return say("the cluster does not offer this for %s", kind)
 	case apierrors.IsUnauthorized(err):
@@ -433,7 +504,10 @@ func (c *checkedAction) explain(err error) error {
 		var list []string
 		all := causes("")
 		for _, x := range all[:min(len(all), 10)] {
-			line := orWords(x.Field, "the object")
+			line := "the object"
+			if x.Field != "" {
+				line = called(x.Field)
+			}
 			if why := withoutValue(x); why != "" && !secret {
 				line += ": " + why
 			}
@@ -448,7 +522,29 @@ func inNamespace(ns string) string {
 	if ns == "" {
 		return ""
 	}
-	return " in the namespace " + ns
+	return " in the namespace " + called(ns)
+}
+
+var plainName = regexp.MustCompile(`^[\w.:/\[\]$-]+$`)
+
+// called is a name, or a field's path, for a sentence of klados' own: quoted
+// when it could be read as a part of the sentence.
+func called(name string) string {
+	if plainName.MatchString(name) {
+		return plainLine(name, 253)
+	}
+	return strconv.Quote(plainLine(name, 253))
+}
+
+// beforeWrite matches the server errors after which nothing was written: the
+// webhooks are asked before.
+var beforeWrite = regexp.MustCompile(`^(admission webhook "[^"]*" denied the request|Internal error occurred: failed calling webhook )`)
+
+// lost: the API server, or a proxy before it, failed at a write, which may have
+// been done all the same.
+func lost(err error) bool {
+	s, ok := errors.AsType[*apierrors.StatusError](err)
+	return ok && s.ErrStatus.Code >= http.StatusInternalServerError && !beforeWrite.MatchString(s.ErrStatus.Message)
 }
 
 var bareValue = regexp.MustCompile(`^[\w.+-]+: `)

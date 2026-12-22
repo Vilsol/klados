@@ -440,7 +440,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
 		return res, inv.offer
 	case inv.offer != nil && !inv.offer.holds(c.current):
-		return *refused(RefusedChanged, c.act.Target.Name+" is not as the preview showed it any more; nothing was done"), nil
+		return *refused(RefusedChanged, called(c.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
 	}
 
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
@@ -482,7 +482,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 // it may have happened all the same.
 func (c *checkedAction) uncertain(err error) error {
 	_, down := cluster.Unavailable(err)
-	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && timedOut(err)
+	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && lost(err)
 	_, known := errors.AsType[*cluster.UncertainWriteError](err)
 	_, nothing := errors.AsType[*ActionRefusal](err)
 	if !c.effect.acts || !lost || known || nothing {
@@ -746,7 +746,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				return &c, objectError(err, req.Row.Name)
 			}
 			if !ok {
-				return &c, refusal(RefusedObject, "%s is not in the table any more", req.Row.Name)
+				return &c, refusal(RefusedObject, "%s is not in the table any more", called(req.Row.Name))
 			}
 			seen, row = &r, &r
 		}
@@ -758,7 +758,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		// What the window showed is not known any more, only that it was
 		// something else. A question that was asked says what it is about.
 		if seen != nil && asked == nil && c.effect.acts && seen.Version != req.Row.Version && c.act.ReadsRow() {
-			return &c, refusal(RefusedChanged, "%s changed just before you clicked; nothing was done", req.Row.Name)
+			return &c, refusal(RefusedChanged, "%s changed just before you clicked; nothing was done", called(req.Row.Name))
 		}
 
 		subject := subjectOf(&shown, req, c.act.RowGVR)
@@ -824,10 +824,10 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			c.found(obj)
 		}
 		if a := c.act.Effect.Apply; a != nil && a.Mode == "create" && !c.creates {
-			return &c, refusal(RefusedObject, "%s exists already", c.act.Target.Name)
+			return &c, refusal(RefusedObject, "%s exists already", called(c.act.Target.Name))
 		}
 		if c.effect.verbs != nil && c.targetUID == "" && !c.creates {
-			return &c, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", c.act.Target.Name)
+			return &c, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", called(c.act.Target.Name))
 		}
 		if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && !c.foreign {
 			was := meta(shown.Then.Object, "resourceVersion")
@@ -835,7 +835,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				was = meta(seen.Object, "resourceVersion")
 			}
 			if was != c.targetVersion || seen != nil && seen.Version != req.Row.Version {
-				return &c, refusal(RefusedChanged, "%s changed since you saw it; nothing was done", c.act.Target.Name)
+				return &c, refusal(RefusedChanged, "%s changed since you saw it; nothing was done", called(c.act.Target.Name))
 			}
 		}
 
@@ -944,10 +944,11 @@ func orWords(s, def string) string {
 }
 
 func sameNameRefusal(name string) error {
-	return refusal(RefusedObject, "%s is not the object you saw: it was deleted, and another may have its name", name)
+	return refusal(RefusedObject, "%s is not the object you saw: it was deleted, and another may have its name", called(name))
 }
 
 func objectError(err error, name string) error {
+	name = called(name)
 	switch {
 	case apierrors.IsNotFound(err):
 		return refusal(RefusedObject, "%s does not exist any more", name)
