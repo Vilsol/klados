@@ -1,0 +1,467 @@
+package shell
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/testenv"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/backend/inproc"
+	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/state"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+// window is a Shell over real services and synthetic clusters, and the UI
+// goroutine it belongs to.
+type window struct {
+	*Shell
+	*uitest.Loop
+	t   *testing.T
+	m   *uitest.Machine
+	svc *boot.Services
+	end func()
+}
+
+func open(t *testing.T, m *uitest.Machine) *window {
+	t.Helper()
+	w := &window{Loop: uitest.NewLoop(), t: t, m: m, svc: m.Boot(t)}
+	w.svc.App.ClusterManager().QuickMonitorForTest()
+	b := inproc.New(w.svc, w.Post)
+	ctx, cancel := context.WithCancel(context.Background())
+	poll := func(l *List) {
+		if l.Table != nil {
+			l.Table.Changed()
+		}
+	}
+	w.Shell = New(ctx, b, w.Post, Options{Changed: func() {}, News: poll, RowHeight: 36, CompactRowHeight: 28})
+	closed := false
+	w.end = func() {
+		if !closed {
+			closed = true
+			cancel()
+			b.Close()
+			w.svc.Close()
+		}
+	}
+	t.Cleanup(w.end)
+	w.until("the contexts", w.Ready)
+	return w
+}
+
+// until draws, as the window would, until done.
+func (w *window) until(what string, done func() bool) {
+	w.t.Helper()
+	w.Until(w.t, what, func() bool {
+		if l := w.List(); l != nil && l.Table != nil {
+			l.Table.Frame(800, 600)
+			if !l.Table.Wake().IsZero() {
+				defer w.Post(func() {})
+			}
+		}
+		return done()
+	})
+}
+
+func (w *window) id(name string) cluster.ContextID { return w.m.Clusters[name].ID }
+
+// rows waits for the list on screen to have n rows.
+func (w *window) rows(n int) {
+	w.t.Helper()
+	w.until(fmt.Sprint(n, " rows"), func() bool {
+		l := w.List()
+		return l != nil && l.Table != nil && l.Table.Total() == n && l.Table.Status().Label == "Live"
+	})
+}
+
+func two() map[string]synthetic.Config {
+	return map[string]synthetic.Config{"a": uitest.Pods(30), "b": uitest.Pods(7)}
+}
+
+func pod(n int) ObjectID {
+	return ObjectID{GVR: synthetic.GVRPods, Namespace: fmt.Sprintf("ns-%03d", n%3), Name: fmt.Sprintf("pod-%07d", n)}
+}
+
+func TestShell_FromAClusterToAnObjectAndBack(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	testza.AssertEqual(t, Place{}, w.Place())
+	testza.AssertNil(t, w.List())
+	testza.AssertFalse(t, w.CanGoBack())
+
+	w.OpenCluster(w.id("a"))
+	page, ok := w.Page()
+	testza.AssertTrue(t, ok, "nothing to list yet")
+	testza.AssertContains(t, page.Title, "a")
+	w.rows(30)
+	_, ok = w.Page()
+	testza.AssertFalse(t, ok)
+	pods := w.Place()
+	testza.AssertEqual(t, synthetic.GVRPods, pods.GVR)
+
+	list := w.List()
+	list.Table.SetFilter("pod-000000")
+	w.rows(10)
+
+	w.OpenObject(pod(1))
+	first := w.Object()
+	w.OpenObject(pod(2))
+	testza.AssertNotNil(t, first.Ctx.Err(), "the one before is let go of")
+	testza.AssertEqual(t, pod(2), w.Object().ID)
+	testza.AssertEqual(t, "Pod", w.Object().Kind)
+	w.Back()
+	testza.AssertEqual(t, pods, w.Place(), "going through the rows is one step")
+	testza.AssertNil(t, w.Object())
+	w.Forward()
+	testza.AssertEqual(t, pod(2), w.Object().ID)
+	w.SetFull(true)
+	testza.AssertTrue(t, w.Place().Full)
+	w.CloseObject()
+	testza.AssertEqual(t, pods, w.Place())
+	testza.AssertTrue(t, w.CanGoForward(), "closing went back")
+
+	w.OpenKind(synthetic.GVRDeployments)
+	w.rows(1)
+	w.Back()
+	testza.AssertTrue(t, w.List() == list, "the same list, with its filter")
+	testza.AssertEqual(t, "pod-000000", w.List().Table.Filter())
+
+	w.OpenCluster(w.id("b"))
+	testza.AssertEqual(t, synthetic.GVRPods, w.Place().GVR)
+	w.rows(7)
+	w.Back()
+	testza.AssertEqual(t, w.id("a"), w.Place().Context)
+	testza.AssertFalse(t, w.List() == list, "another Scope, so nothing of the old one")
+	w.rows(30)
+	w.Back()
+	testza.AssertEqual(t, Place{}, w.Place())
+	testza.AssertEqual(t, cluster.ContextID(""), w.Snapshot().Active)
+}
+
+func TestShell_OnlyTheLastListsStayOpen(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	pods := w.List()
+	for i, gvr := range []string{synthetic.GVRDeployments, "core.v1.nodes", "core.v1.configmaps"} {
+		testza.AssertLen(t, w.lists, i+1)
+		w.OpenKind(gvr)
+	}
+	testza.AssertLen(t, w.lists, keptLists)
+	w.OpenKind(synthetic.GVRPods)
+	testza.AssertFalse(t, w.List() == pods)
+	w.rows(30)
+}
+
+func TestShell_NamespacesOfEveryOpenList(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	w.OpenKind(synthetic.GVRDeployments)
+	w.rows(1)
+	w.ToggleNamespace("ns-001")
+	testza.AssertEqual(t, "ns-001", w.Selection())
+	w.Back()
+	w.rows(10)
+	w.ToggleNamespace("ns-000")
+	testza.AssertEqual(t, "2 namespaces", w.Selection())
+	w.rows(20)
+	w.ToggleNamespace("ns-001")
+	w.rows(10)
+	w.ToggleNamespace("")
+	testza.AssertEqual(t, "All namespaces", w.Selection())
+	w.rows(30)
+}
+
+func TestShell_TheActiveContextGoes(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	was := w.Place()
+	w.Store.Disconnect(w.id("a"))
+	w.until("the list of clusters", func() bool { return w.Place() == Place{} })
+	testza.AssertEqual(t, "", w.Notice(), "the user did that")
+	w.Back()
+	testza.AssertEqual(t, was, w.Place())
+	w.until("a page in place of the list", func() bool {
+		page, ok := w.Page()
+		return ok && page.Connect == "Connect"
+	})
+	w.Store.Connect(w.id("a"))
+	w.rows(30)
+
+	w.m.WriteKubeconfig(t, "b")
+	w.until("the list of clusters", func() bool { return w.Place() == Place{} })
+	testza.AssertContains(t, w.Notice(), "not in your kubeconfigs any more")
+	testza.AssertFalse(t, w.CanGoBack(), "its places are not there")
+	w.m.WriteKubeconfig(t, "a", "b")
+	w.until("its context", func() bool { return len(w.Snapshot().Contexts) == 2 })
+	testza.AssertTrue(t, w.CanGoBack())
+	w.OpenCluster(w.id("b"))
+	testza.AssertEqual(t, "", w.Notice())
+}
+
+func TestShell_AnUnreachableCluster(t *testing.T) {
+	m := uitest.New(t, two())
+	w := open(t, m)
+	m.Clusters["a"].Net.Refuse()
+	w.OpenCluster(w.id("a"))
+	w.until("why there is no list", func() bool {
+		page, ok := w.Page()
+		return ok && page.Connect == "Retry now" && page.Text != ""
+	})
+	m.Clusters["a"].Net.Restore()
+	w.Store.Connect(w.id("a"))
+	w.rows(30)
+	testza.AssertEqual(t, Banner{}, w.Banner())
+
+	m.Clusters["a"].Net.Refuse()
+	w.until("the banner", func() bool { return w.Banner().Retry })
+	testza.AssertContains(t, w.Banner().Text, "Klados keeps trying")
+	_, ok := w.Page()
+	testza.AssertFalse(t, ok, "the rows stay")
+}
+
+func TestShell_ComesBackToWhereItWasLeft(t *testing.T) {
+	m := uitest.New(t, two())
+	w := open(t, m)
+	a, b := w.id("a"), w.id("b")
+	w.OpenCluster(a)
+	w.OpenKind("core.v1.nodes")
+	w.OpenCluster(b)
+	testza.AssertEqual(t, "core.v1.nodes", w.Place().GVR, "a new cluster opens with the kind on screen")
+	w.OpenKind(synthetic.GVRDeployments)
+	w.until("the connection", func() bool {
+		kc, _ := w.Snapshot().Context(b)
+		return kc.Status == cluster.StatusConnected
+	})
+	w.end()
+
+	w = open(t, m)
+	testza.AssertEqual(t, Place{Context: b, GVR: synthetic.GVRDeployments}, w.Place())
+	w.rows(1)
+	w.OpenCluster(a)
+	testza.AssertEqual(t, "core.v1.nodes", w.Place().GVR)
+}
+
+func TestShell_ListsAsTheSettingsSay(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	testza.AssertNoError(t, w.svc.Settings.Update(func(c *config.Config) {
+		c.CompactRows = true
+		c.ColumnPrefs = map[string]*config.GVRColumnPrefs{synthetic.GVRPods: {Order: []string{"Name", "Age"}, KnownColumns: []string{"Name", "Age"}}}
+	}))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	testza.AssertEqual(t, float32(28), w.List().Table.RowHeight())
+	testza.AssertEqual(t, "Name", w.List().Table.Columns()[0].ID)
+}
+
+func TestOwners(t *testing.T) {
+	testza.AssertEqual(t, []owner{{"apps/v1", "ReplicaSet", "web"}},
+		ownersOf([]byte(`{"metadata":{"ownerReferences":[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"web","uid":"1"}]}}`)))
+	testza.AssertLen(t, ownersOf(nil), 0)
+
+	w := open(t, uitest.New(t, two()))
+	w.OpenCluster(w.id("a"))
+	w.until("the kinds", func() bool { return w.Snapshot().KindsKnown })
+	w.OpenObject(pod(1))
+	w.object.owners = []owner{{"apps/v1", "Deployment", "web"}, {"v1", "Node", "node-1"}, {"apps/v1beta1", "Deployment", "old"}, {"example.com/v1", "Deployment", "other"}}
+	ns := pod(1).Namespace
+	testza.AssertEqual(t, []Owner{
+		{"Deployment", "web", ObjectID{synthetic.GVRDeployments, ns, "web"}},
+		{"Node", "node-1", ObjectID{"core.v1.nodes", "", "node-1"}},
+		{"Deployment", "old", ObjectID{synthetic.GVRDeployments, ns, "old"}},
+		{"Deployment", "other", ObjectID{}},
+	}, w.Owners())
+	before := w.Place()
+	w.OpenObject(w.Owners()[0].ID)
+	testza.AssertEqual(t, synthetic.GVRPods, w.Place().GVR, "beside the same list")
+	w.Back()
+	testza.AssertEqual(t, before, w.Place(), "following a link is a step")
+}
+
+func snapshot() *state.Snapshot {
+	k := func(gvr, label string, ok bool) state.SidebarKind {
+		return state.SidebarKind{GVR: gvr, Label: label, Available: ok}
+	}
+	return &state.Snapshot{
+		Active: "k1",
+		Contexts: []cluster.KubeContext{
+			{ID: "k1", DisplayName: "prod-eu", Cluster: "eks", Status: cluster.StatusConnected},
+			{ID: "k2", DisplayName: "Dev", User: "me"},
+		},
+		Groups: []state.Group{
+			{Name: "Workloads", Kinds: []state.SidebarKind{k("core.v1.pods", "Pods", true), k("batch.v1.jobs", "Jobs", false)}},
+			{Name: "Config", Kinds: []state.SidebarKind{k("core.v1.secrets", "Secrets", true)}},
+		},
+		Custom: []state.Node{{
+			Label: "cert-manager.io", Suffix: "cert-manager.io", Kinds: []state.SidebarKind{k("cert-manager.io.v1.certificates", "Certificate", true)},
+			Children: []state.Node{{Label: "acme", Suffix: "acme.cert-manager.io", Kinds: []state.SidebarKind{k("acme.cert-manager.io.v1.orders", "Order", true)}}},
+		}},
+	}
+}
+
+func labels(rows []SideRow) []string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, fmt.Sprint(r.Depth, " ", r.Label))
+	}
+	return out
+}
+
+func TestSidebar(t *testing.T) {
+	snap := snapshot()
+	var b Sidebar
+	rows := func() []SideRow { return b.Rows(snap) }
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources"}, labels(rows()))
+	testza.AssertFalse(t, rows()[2].Available)
+
+	b.Reveal(snap, "acme.cert-manager.io.v1.orders")
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate"}, labels(rows()))
+	testza.AssertEqual(t, "Order", rows()[b.At(rows())].Label)
+	at := func() string { return rows()[b.At(rows())].Label }
+	b.Out(rows())
+	testza.AssertEqual(t, "acme", at())
+	b.Out(rows())
+	testza.AssertEqual(t, "acme", at(), "closed")
+	testza.AssertLen(t, rows(), 8)
+	b.In(rows())
+	b.In(rows())
+	testza.AssertEqual(t, "Order", at())
+	b.Move(rows(), -100)
+	testza.AssertEqual(t, "Workloads", at())
+	b.Move(rows(), 100)
+	testza.AssertEqual(t, "Certificate", at())
+
+	b.Filter = "cert ORD"
+	testza.AssertEqual(t, []string{"0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order"}, labels(rows()))
+	testza.AssertEqual(t, "acme.cert-manager.io", rows()[3].Detail)
+	gvr, ok := First(rows())
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, "acme.cert-manager.io.v1.orders", gvr)
+	b.Filter = "job"
+	_, ok = First(rows())
+	testza.AssertFalse(t, ok, "not served")
+	b.Filter = "nothing of that name"
+	testza.AssertLen(t, rows(), 0)
+	b.Move(rows(), 1)
+	b.In(rows())
+	b.Out(rows())
+}
+
+func TestNamespacePicker(t *testing.T) {
+	known := backend.Namespaces{Names: []string{"a-web", "default", "web", "web-2"}, Status: realtime.Status{State: realtime.StateLive}}
+	p := &NamespacePicker{first: []string{"web", "gone"}}
+	names := func(selected ...string) []string {
+		var out []string
+		for _, r := range p.Rows(known, selected) {
+			mark := ""
+			if r.Selected {
+				mark = "*"
+			}
+			out = append(out, r.Label+mark)
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"All namespaces", "web*", "gone*", "a-web", "default", "web-2"}, names("gone", "web"))
+	testza.AssertEqual(t, "not in the cluster", p.Rows(known, nil)[2].Note)
+	testza.AssertEqual(t, "All namespaces*", names()[0])
+	p.At = 3
+	p.SetFilter("WEB")
+	testza.AssertEqual(t, 0, p.At)
+	testza.AssertEqual(t, []string{"web", "web-2", "a-web"}, names())
+	p.SetFilter("kube")
+	testza.AssertLen(t, names(), 0)
+	known = backend.Namespaces{Status: realtime.Status{State: realtime.StateForbidden}}
+	testza.AssertEqual(t, []string{"Use “kube”"}, names())
+	testza.AssertEqual(t, "kube", p.Rows(known, nil)[0].Name)
+}
+
+func TestCursor(t *testing.T) {
+	var c Cursor
+	for _, step := range []struct{ by, rows, at int }{{-1, 5, 4}, {1, 5, 0}, {10, 5, 4}, {1, 0, 0}, {-10, 5, 0}, {2, 5, 2}} {
+		c.Move(step.by, step.rows)
+		testza.AssertEqual(t, step.at, c.At)
+	}
+}
+
+func TestPalette(t *testing.T) {
+	commands := []Command{{Title: "Certificate", Detail: "cert-manager.io"}, {Title: "Pods"}, {Title: "PodDisruptionBudgets"}, {Title: "prod · work.yaml"}, {Title: "Go back"}, {Title: "HPAs"}}
+	find := func(q string) (out []string) {
+		for _, c := range search(commands, q) {
+			out = append(out, c.Title)
+		}
+		return out
+	}
+	testza.AssertLen(t, find(""), len(commands))
+	testza.AssertEqual(t, []string{"Pods", "PodDisruptionBudgets"}, find("pod"))
+	testza.AssertEqual(t, []string{"Pods"}, find("pods"))
+	testza.AssertEqual(t, "prod · work.yaml", find("work prod")[0])
+	testza.AssertEqual(t, "Go back", find("back")[0])
+	testza.AssertEqual(t, []string{"PodDisruptionBudgets"}, find("pdb"))
+	testza.AssertEqual(t, []string{"Certificate"}, find("manager"))
+	testza.AssertLen(t, find("zzz"), 0)
+}
+
+func TestPalette_HasTheKindsAndClusters(t *testing.T) {
+	w := open(t, uitest.New(t, two()))
+	p := w.OpenPalette([]Command{{Title: "Quit", Kind: "Command"}})
+	title := func(c Command) string { return c.Title }
+	titles := func() (out []string) {
+		for _, c := range w.Found(p) {
+			out = append(out, title(c))
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"a", "b", "Quit"}, titles())
+	w.Found(p)[1].Do()
+	testza.AssertEqual(t, w.id("b"), w.Place().Context)
+	p.SetQuery("deploy")
+	testza.AssertEqual(t, "Deployments", titles()[0])
+	w.Found(p)[0].Do()
+	testza.AssertEqual(t, synthetic.GVRDeployments, w.Place().GVR)
+	p = w.OpenSwitcher()
+	testza.AssertEqual(t, []string{"a", "b"}, titles())
+	testza.AssertContains(t, w.Found(p)[1].Detail, "on screen")
+}
+
+func TestClusters(t *testing.T) {
+	list := snapshot().Contexts
+	names := func(filter string) (out []string) {
+		for _, kc := range Clusters(list, filter) {
+			out = append(out, kc.DisplayName)
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"Dev", "prod-eu"}, names(""))
+	testza.AssertEqual(t, []string{"prod-eu"}, names("EKS prod"))
+	testza.AssertLen(t, names("eks me"), 0)
+}
+
+func TestConnectionOf(t *testing.T) {
+	problem := func(kind cluster.ProblemKind) *cluster.Problem { return &cluster.Problem{Kind: kind, Message: "why"} }
+	for _, c := range []struct {
+		status  cluster.ConnectionStatus
+		problem *cluster.Problem
+		want    Connection
+	}{
+		{cluster.StatusDisconnected, nil, Connection{Label: "not connected", Tone: list.Neutral}},
+		{cluster.StatusConnecting, nil, Connection{Label: "connecting", Tone: list.Info, Up: true}},
+		{cluster.StatusConnected, nil, Connection{Label: "connected", Tone: list.OK, Up: true}},
+		{cluster.StatusConnected, problem(cluster.ProblemUnauthorized), Connection{Label: "connected, unauthorized", Message: "why", Tone: list.Warn, Up: true}},
+		{cluster.StatusError, problem(cluster.ProblemUnreachable), Connection{Label: "unreachable", Message: "why", Tone: list.Bad, Up: true, Retry: true}},
+		{cluster.StatusConnecting, problem(cluster.ProblemCredentials), Connection{Label: "waiting for credentials", Message: "why", Tone: list.Info, Up: true}},
+		{cluster.StatusError, problem(backend.ProblemKubeconfig), Connection{Label: "cannot connect", Message: "why", Tone: list.Bad, Retry: true}},
+	} {
+		testza.AssertEqual(t, c.want, ConnectionOf(cluster.KubeContext{Status: c.status, Problem: c.problem}))
+	}
+}
