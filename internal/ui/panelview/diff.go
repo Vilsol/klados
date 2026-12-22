@@ -22,8 +22,8 @@ type Row struct {
 	Count int
 }
 
-// context is how many unchanged lines stay around a change.
-const context = 3
+// nearby is how many unchanged lines stay around a change.
+const nearby = 3
 
 // Diff compares two texts by line. Both sides have as many rows, side by side;
 // unified has the lines of a change after each other, the old ones first.
@@ -43,7 +43,7 @@ func Diff(left, right []Line, all bool) (before, after, unified []Row) {
 	for i := 0; i < len(edits); i++ {
 		e := edits[i]
 		if e.Op == diff.Equal {
-			head, tail := context, context
+			head, tail := nearby, nearby
 			if i == 0 {
 				head = 0
 			}

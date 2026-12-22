@@ -133,6 +133,14 @@ type Backend interface {
 	// found fault with, by line. ctx is that of the window (see above).
 	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
 
+	// RunAction does what the user chose in a panel, or says why not, once: a
+	// question to the user is an answer too (services.PluginService.RunAction).
+	// It says which panel and what was clicked, never what that does. ctx is
+	// that of the window (see above). PreviewAction tells what the action would
+	// change that a question is about, and changes nothing.
+	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
+	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.

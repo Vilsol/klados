@@ -40,6 +40,7 @@ type Backend struct {
 
 	app         *services.AppService
 	resource    *services.ResourceService
+	plugin      *services.PluginService
 	hub         *server.Hub
 	rt          *server.Realtime
 	views       realtime.Views
@@ -59,7 +60,7 @@ var _ backend.Backend = (*Backend)(nil)
 // services are closed.
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
-		post: post, app: svc.App, resource: svc.Resource, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
+		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()},
