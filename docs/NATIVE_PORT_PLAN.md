@@ -611,7 +611,7 @@ cmd/native.go                //go:build native — boots the services in process
 | Platform | Build | Runtime needs | Packaging |
 |---|---|---|---|
 | Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Fonts found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts`; no fontconfig | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
-| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | `makeWrapper --prefix LD_LIBRARY_PATH` with wayland, libxkbcommon, libglvnd, libdecor, libgbm and the driver path; fonts on `XDG_DATA_DIRS` or embedded (6.4) [spike: `spikes/nativeui/flake.nix` does this] | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
+| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | As built in N1.9: wayland, libxkbcommon, libglvnd and libdecor (without its GTK plugin) on the binary's run path (`-ldflags -r`), not in `LD_LIBRARY_PATH`, which exec credential plugins and the browser would inherit; the GL driver through glvnd; DejaVu on `XDG_DATA_DIRS`; `gsettings` with its schema and dconf on `PATH` | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
 | macOS | Metal, cgo-free, **arm64 only** [source] | none | The existing `.app` bundle, codesign and notarise tasks (`build/darwin`); the universal (Intel) build is dropped (decision 7) |
 | Windows | Win32 and WGL, cgo-free; a CPU renderer when no OpenGL context is usable [source] | none (no WebView2 runtime) [inferred] | The existing NSIS task (`build/windows`) |
 
@@ -619,8 +619,24 @@ cmd/native.go                //go:build native — boots the services in process
 about 80 MB is klados' engine [spike]; unstripped it is 121.5 MB against
 134.8 MB for a Wails desktop build from 29 November [count: `ls -l bin/` in
 the main checkout]. Expect the native app in the same range as today.
-Start-up was never measured; task N1.9 measures it and section 8.5 sets a
-budget.
+Start-up is measured (N1.9): section 8.5 has the numbers and the budget.
+
+**The Nix package as built in N1.9** (`packages.native` in `flake.nix`,
+`nix run .#native`): 230 MB with everything it needs, 91 MB of it the client,
+no compiler, shell or GTK. Its `vendorHash` is that of `internal/native/go.mod`.
+What to know:
+
+- **The GL driver is the system's**, loaded into the client's process, so it
+  must not need a newer glibc than the package has. On the owner's machine
+  (glibc 2.44 against 2.42 from `flake.lock`) NVIDIA's driver loads and Mesa's
+  does not, and without a driver the client draws on the CPU. Then build with
+  the system's nixpkgs, which gives the same `vendorHash`:
+  `nix run .#native --override-input nixpkgs nixpkgs`.
+- libdecor draws window frames on GNOME only; it comes without its GTK plugin,
+  which would add 175 MB.
+- The fonts are DejaVu. go-glyph does not follow a `fonts` directory that is a
+  symlink, which is what a NixOS profile has, so CJK and emoji are missing until
+  N8.5.
 
 ---
 
@@ -863,7 +879,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | **Done** (8.4). Native check harness and checks 1 to 6; also one session that uses everything the client has, writes to no cluster and leaves the files of the desktop app byte for byte as they were | `internal/native/app/user_test.go`, `checks_test.go`, `session_test.go` | N1.7 |
-| N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
+| N1.9 | **Done** (3.7, 8.5). Nix `packages.native` with the libraries, fonts, `gsettings`, a menu entry and an icon; `mise run native:startup` measures the start of that package. A restart had the last cluster asked everything twice (discovery, access, the search for Prometheus), which `TestStart_AsksWhatItNeeds` now rules out | `flake.nix`, `internal/native/startup.sh`, `internal/native/app/startup.go` | N1.7 |
 
 Parallel: N1.1 first; then N1.2 with N1.3, N1.4 with N1.5, and N1.6 (three
 agents); then N1.7; then N1.8 and N1.9.
@@ -1105,8 +1121,28 @@ shell spike should confirm.
 | Editor, 20 MB file at 4K | 0 dropped while scrolling and typing; keystroke p95 ≤ 0.1 ms | [owner] 0 dropped, 0.03 ms p95 |
 | Terminal full-screen redraw | build p95 ≤ 4 ms at 4K | [spike] 2.62 ms p95 at 202x48 under Xvfb; owner numbers missing |
 | Log view, a million lines | filter ≤ 200 ms; page build p95 ≤ 3 ms | [spike] 108 to 115 ms; 2.12 ms |
-| Start-up to the cluster list | ≤ 1 s | none measured (N1.9 measures) |
+| Start-up to the cluster list | ≤ 1 s | 117 ms warm, 458 ms cold (below) |
 | CI guard (no GPU) | build time and allocations per frame under the CPU renderer within 30% of a stored baseline | regression guard only; GPU pacing is the owner's run at each gate |
+
+**Start-up as measured in N1.9** (`mise run native:startup`: the Nix package
+under Xvfb, CPU renderer, median of 7, from exec to the frame on screen, on the
+owner's machine while other work kept it busy):
+
+| | main | services | window | screen |
+|---|---|---|---|---|
+| First run, to the cluster list, warm | 39 ms | 53 ms | 81 ms | **117 ms** |
+| The same, cold (not in the page cache) | 288 ms | 307 ms | 374 ms | **458 ms** |
+| Restart on a list, to all of 1,000 pods, warm | 41 ms | 50 ms | 78 ms | **224 ms** |
+| The same, cold | 272 ms | 299 ms | 369 ms | **576 ms** |
+
+Cold, more than half is reading the 91 MB binary. Warm, a third is the Go
+runtime and the packages' `init` (26 ms, of which chroma's lexers are 5), then
+trying the GL driver and the first frame. Not in it: a GPU, a compositor, and a
+real cluster's answers. Drawing with GL compiles shaders on the very first run,
+which the driver then caches: with Mesa on the CPU in place of a GPU that run
+took 1.1 s to the cluster list (fastest 0.7 s), a restart 0.7 s to the pods. On
+a real display `KLADOS_LOG_LEVEL=debug klados-native 2>&1 | grep startup` prints
+the steps.
 
 ### 8.6 What stays manual
 
