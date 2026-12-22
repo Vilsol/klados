@@ -20,7 +20,7 @@ export interface PanelAt {
   name: string;
   /** Opens an object beside this one (the drawer); else the detail page. */
   onopenresource?: (gvr: string, namespace: string, name: string) => void;
-  /** Shows another tab of the same page. */
+  /** Shows another tab of the same page; in a list there is none, and the object is opened. */
   ontab?: (tab: string) => void;
 }
 
@@ -40,6 +40,14 @@ function toList(context: string, gvr: string, search: string): void {
   push(paths.list(context, gvr));
 }
 
+function open(at: PanelAt, {gvr = "", namespace = "", name = ""}: Ref, page = false): void {
+  if (page || !at.onopenresource) {
+    push(paths.detail(at.context, gvr, namespace, name));
+  } else {
+    at.onopenresource(gvr, namespace, name);
+  }
+}
+
 function navigate(at: PanelAt, to: NonNullable<Action["navigate"]>): void {
   if (to.namespaces) {
     clusterStore.setNamespaces(at.context, to.namespaces);
@@ -55,7 +63,11 @@ function navigate(at: PanelAt, to: NonNullable<Action["navigate"]>): void {
       push(paths.cluster(at.context));
       return;
     case "tab":
-      at.ontab?.(to.tab ?? "");
+      if (at.ontab) {
+        at.ontab(to.tab ?? "");
+      } else {
+        open(at, at);
+      }
       return;
     default:
       notYet("pages of plugins");
@@ -86,25 +98,16 @@ async function openPanel(at: PanelAt, action: Action): Promise<void> {
 
 /** What the app does for the values and actions of a template shown at at. */
 export function handlersAt(at: () => PanelAt): ValueHandlers {
-  const open = (ref: Ref, page: boolean) => {
-    const {context, onopenresource} = at();
-    const [gvr, namespace, name] = [ref.gvr ?? "", ref.namespace ?? "", ref.name ?? ""];
-    if (page || !onopenresource) {
-      push(paths.detail(context, gvr, namespace, name));
-    } else {
-      onopenresource(gvr, namespace, name);
-    }
-  };
   return {
     oncopy: copyText,
     onexternal: (url) => void openLink(url),
-    onopen: (ref, event) => open(ref, event.ctrlKey || event.metaKey),
+    onopen: (ref, event) => open(at(), ref, event.ctrlKey || event.metaKey),
     onfilter: (gvr, key, value) => toList(at().context, gvr, `label:${key}=${value}`),
     onaction: (action) => {
       switch (action.kind) {
         case "open":
           if (action.ref) {
-            open(action.ref, action.in === "page");
+            open(at(), action.ref, action.in === "page");
           }
           return;
         case "navigate":

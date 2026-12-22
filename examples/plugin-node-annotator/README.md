@@ -8,7 +8,11 @@ Example klados plugin that enriches Kubernetes nodes with taint and readiness in
 
 The Wasm enricher computes, per node, `{taintCount, readinessSummary, annotationPrefix}`. The host keeps it as `plugins.nodeAnnotator` for the node (it never changes the node itself) and runs it asynchronously, so the list shows the node at once and the plugin's cells fill in after.
 
-The output is visible only as cells that the server computes from expressions reading `plugins.nodeAnnotator`: the list columns and the overview field below. No object handed to the UI components (detail tab, overview field component, `ctx.k8s.list` results) carries it.
+The output is visible only to expressions that the server evaluates, which read it as `plugins.nodeAnnotator`: the templates in `ui/*.yaml`, the descriptor's column and its overview field. No object handed to a UI component carries it.
+
+### Templates
+
+`ui/*.yaml` are UI templates (docs/PLUGIN_UI.md): data that klados draws itself. Four of them have the id of a component in the manifest and take its place; the components in `ui/src` are what they replace. The header, the status bar and the cluster health command are still components.
 
 ### List columns (Nodes view)
 
@@ -19,20 +23,23 @@ The descriptor replaces the default node columns:
 | **Status** | `plugins.nodeAnnotator.readinessSummary`: `Ready`, `NotReady`, `NotReady:<reason>` or `Unknown` |
 | **Age** | Node creation timestamp |
 
-and `listColumns` adds **Taints**, rendered by `ui/NodeTaintCell.js` with `value` = `plugins.nodeAnnotator.taintCount` and the input `readiness`.
+and `ui/node-taints.yaml` adds **Taints**: `plugins.nodeAnnotator.taintCount` as a badge, sorted by the number, with the readiness as its tooltip.
 
 ### Overview (node drawer)
 
-The descriptor adds a **Readiness** overview field (`plugins.nodeAnnotator.readinessSummary`) after the built-in ones, and the `overviewFields` component `ui/NodeTaintBadge.js` shows a taint count badge read from the node's `spec.taints`.
+The descriptor adds a **Readiness** overview field (`plugins.nodeAnnotator.readinessSummary`) after the built-in ones, and `ui/node-taint-field.yaml` a **Taint Count** badge among them, read from the node's `spec.taints`.
 
 ### Detail tab (node drawer → "Annotations")
 
 Opens an **Annotations** tab on any node's detail drawer showing:
 
-- **This Node** — the node's `Ready` condition and taint count, with individual taint badges (`key=value:effect`)
-- **All Nodes** — a table of every node in the cluster (`ctx.k8s.list`) with their `Ready` condition and taint count
+- **This Node** — its readiness and taint count from the enricher, and when it was last marked as checked
+- **Taints** — the node's taints
+- **All Nodes** — a live table of every node in the cluster with its readiness and taint count
 
-A detail tab cannot read the enricher's output, so the tab reads the same values from the node objects; the enricher's own values are in the overview and the list.
+### Mark checked (node drawer, row menu)
+
+`ui/node-check.yaml` and `ui/node-menu.yaml` set the annotation `klados.io/checked-at` with a patch that klados itself makes, which is why the manifest asks for `patch` on nodes. The button asks first. The row menu also has **Copy Node Name**.
 
 ### Metric charts (node drawer → "Metrics")
 
@@ -52,7 +59,7 @@ Requires [mise](https://mise.jdx.dev/).
 
 ```bash
 mise run build:go   # dist/plugin.wasm, a WASI reactor (go build -buildmode=c-shared)
-mise run build:ui   # ui/*.js
+mise run build:ui   # ui/*.js (the templates need no build)
 mise run build      # both
 mise run test       # builds the plugin and runs its enricher against a stub host
 mise run pack       # OCI archive for sideloading

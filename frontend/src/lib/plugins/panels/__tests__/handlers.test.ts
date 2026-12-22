@@ -60,6 +60,8 @@ describe("what a template's values and actions do in the app", () => {
     expect(push.mock.calls.map(([p]) => p)).toEqual(["/c/k1/events", "/c/k1"]);
     run({kind: "navigate", navigate: {to: "tab", tab: "events"}});
     expect(ontab).toHaveBeenCalledWith("events");
+    run({kind: "navigate", navigate: {to: "tab", tab: "events"}}, {...at, ontab: undefined as never});
+    expect(onopenresource).toHaveBeenLastCalledWith("core.v1.nodes", "", "n1");
     run({kind: "external", url: "https://example.com"});
     expect(openLink).toHaveBeenCalledWith("https://example.com");
   });
