@@ -633,7 +633,7 @@ func TestRunAction_MemoryIsBounded(t *testing.T) {
 	now := time.Now()
 	v := newInvocations(func() time.Time { return now })
 	begin := func(i int) *invocation {
-		inv, _ := v.begin(context.Background(), &ActionRequest{Invocation: fmt.Sprint(i)})
+		inv, _ := v.begin(context.Background(), &ActionRequest{Client: fmt.Sprint(i % 5), Invocation: fmt.Sprint(i)})
 		return inv
 	}
 	first := begin(0)
@@ -991,4 +991,66 @@ func TestRunAction_EvaluationFails(t *testing.T) {
 	left, cancel := context.WithCancel(context.Background())
 	cancel()
 	testza.AssertEqual(t, RefusedEvaluation, d.svc.RunAction(left, d.open("detailTab", "tab", "0:set", pod("web", "u1", map[string]any{"n": int64(1)}))).Refusal, "out of time")
+}
+
+// The name of an object to make may be a form's value: it is not logged unless
+// an object got that name.
+func TestRunAction_LogNamesOnlyWhatIsOnTheCluster(t *testing.T) {
+	d := newDoor(t, map[string]string{"tab": tab + `blocks:
+  - form:
+      id: f
+      inputs: [{id: pw, type: text, label: Password, sensitive: true}]
+      submit:
+        label: Save
+        apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': input.pw, 'namespace': 'default'}}"}
+`})
+	click := func(value string) (ActionRequest, string) {
+		h := &recordingHandler{}
+		req := d.open("detailTab", "tab", "0:submit:save", pod("web", "u1", nil))
+		req.Input = []byte(`{"pw": "` + value + `"}`)
+		if res := d.svc.RunAction(slox.Into(context.Background(), slog.New(h)), req); res.Confirmation != nil {
+			req.Confirms = res.Confirmation.ID
+		}
+		return req, fmt.Sprint(h.action(t))
+	}
+	req, line := click("hunter2")
+	testza.AssertFalse(t, strings.Contains(line, "hunter2"), line)
+	testza.AssertContains(t, line, cmGVR)
+
+	h := &recordingHandler{}
+	testza.AssertEqual(t, ActionDone, d.svc.RunAction(slox.Into(context.Background(), slog.New(h)), req).Status)
+	testza.AssertEqual(t, "hunter2", h.action(t).attrs["name"], "it is an object now")
+
+	d.api.put("/api/v1/namespaces/default/configmaps/cm", map[string]any{"kind": "ConfigMap", "metadata": map[string]any{"name": "cm", "uid": "u-cm"}})
+	_, line = click("cm")
+	testza.AssertContains(t, line, "u-cm", "an object that was there")
+}
+
+// A question keeps the panel state it is about; those that nobody answers do
+// not add up, and the newest is always one of them.
+func TestRunAction_OpenQuestionsAreFew(t *testing.T) {
+	d := newDoor(t, tabWith("- label: Kill\n  delete: {}"))
+	var req ActionRequest
+	for range maxOffers + 5 {
+		req = d.open("detailTab", "tab", "0:kill", pod("web", "u1", nil))
+		testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+	}
+	testza.AssertEqual(t, maxOffers, len(d.svc.actions.byID))
+	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
+}
+
+// One client that clicks without end stops only itself.
+func TestRunAction_OneClientDoesNotUseUpTheMemory(t *testing.T) {
+	v := newInvocations(time.Now)
+	begin := func(client string, i int) *invocation {
+		inv, _ := v.begin(context.Background(), &ActionRequest{Client: client, Invocation: fmt.Sprint(client, i)})
+		return inv
+	}
+	for i := range maxPerClient {
+		inv := begin("a", i)
+		testza.AssertTrue(t, v.start(inv, fmt.Sprint(i)))
+		v.end(inv, ActionResult{Status: ActionDone}, nil)
+	}
+	testza.AssertNil(t, begin("a", maxPerClient))
+	testza.AssertNotNil(t, begin("b", 0))
 }

@@ -17,7 +17,11 @@ const (
 	// and how long a confirmation waits for the user.
 	actionMemory = 10 * time.Minute
 	doubleClick  = 500 * time.Millisecond
+	// maxActions bounds what is remembered, and maxPerClient one client's
+	// part of it. A question keeps the panel's state, so there are few.
 	maxActions   = 4096
+	maxPerClient = 1024
+	maxOffers    = 64
 )
 
 type invocationState int
@@ -30,9 +34,10 @@ const (
 )
 
 type invocation struct {
-	id    string
-	what  string // digest of the request, without the confirmation
-	state invocationState
+	id     string
+	client string
+	what   string // digest of the request, without the confirmation
+	state  invocationState
 	// done is closed when a running invocation is not running any more.
 	done   chan struct{}
 	offer  *actionOffer
@@ -62,11 +67,11 @@ func (v *invocations) begin(ctx context.Context, req *ActionRequest) (*invocatio
 	inv := v.byID[req.Invocation]
 	switch {
 	case inv == nil:
-		if len(v.byID) >= maxActions && !v.dropOffer() {
+		if len(v.byID) >= maxActions && !v.dropOffer() || v.count(func(o *invocation) bool { return o.client == req.Client }) >= maxPerClient {
 			v.mu.Unlock()
 			return nil, refused(RefusedBusy, "too many plugin actions were started; try again in a while")
 		}
-		inv = &invocation{id: req.Invocation, what: what, done: make(chan struct{}), since: v.now()}
+		inv = &invocation{id: req.Invocation, client: req.Client, what: what, done: make(chan struct{}), since: v.now()}
 		v.byID[inv.id] = inv
 		v.mu.Unlock()
 		return inv, nil
@@ -117,6 +122,9 @@ func (v *invocations) end(inv *invocation, res ActionResult, offer *actionOffer)
 	switch {
 	case offer != nil:
 		inv.state = invocationOffered
+		if v.count(func(o *invocation) bool { return o.state == invocationOffered }) > maxOffers {
+			v.dropOffer()
+		}
 	case inv.subject != "" && res.Status != ActionRefused:
 		inv.state = invocationDone
 	default:
@@ -132,6 +140,15 @@ func (v *invocations) forget() {
 			delete(v.byID, id)
 		}
 	}
+}
+
+func (v *invocations) count(of func(*invocation) bool) (n int) {
+	for _, inv := range v.byID {
+		if of(inv) {
+			n++
+		}
+	}
+	return n
 }
 
 // dropOffer makes room by dropping the oldest question: confirming it asks

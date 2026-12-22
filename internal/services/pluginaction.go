@@ -913,8 +913,9 @@ func failure(err error) ActionResult {
 }
 
 // logAction writes who did what, to what, and how it ended. It names no
-// value of the template, the form or an object but the target's name: a label,
-// a reason or an error may quote any of them.
+// value of the template, the form or an object: a label, a reason or an error
+// may quote any of them. So may the name of a target that was not read from
+// the cluster; it is left out unless it was sent there.
 func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *checkedAction, res ActionResult, began time.Time) {
 	args := []any{
 		"client", req.Client, "invocation", req.Invocation, "plugin", req.Plugin, "slot", req.Slot, "template", req.Template,
@@ -927,7 +928,11 @@ func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *ch
 	if c != nil {
 		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates, "confirmed", req.Confirms != "")
 		if t := c.act.Target; t != nil {
-			args = append(args, "gvr", t.GVR, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
+			args = append(args, "gvr", t.GVR)
+			sent := c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
+			if c.targetUID != "" || c.act.OwnTarget() || sent {
+				args = append(args, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
+			}
 		}
 		if !c.effect.acts {
 			log = slox.Debug

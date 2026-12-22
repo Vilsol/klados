@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +74,12 @@ func (h *PluginHandler) RunAction(ctx context.Context, req *kladosv1.PluginRunAc
 		Client: "rpc",
 	}
 	if info, ok := connect.CallInfoForServerContext(ctx); ok {
-		in.Client = "rpc " + info.PeerAddr
+		// A browser is one client, however many connections it has.
+		host, _, err := net.SplitHostPort(info.PeerAddr)
+		if err != nil {
+			host = info.PeerAddr
+		}
+		in.Client = "rpc " + host
 	}
 	if r := req.GetRow(); r != nil {
 		in.Row = &services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid(), Version: r.GetVersion()}
