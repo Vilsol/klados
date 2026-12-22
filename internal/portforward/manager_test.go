@@ -339,7 +339,7 @@ func TestStart(t *testing.T) {
 		{name: "missing pod", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "nope", RemotePort: 80}, wantErr: "not found"},
 		{name: "busy local port", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "api-x", LocalPort: 8080, RemotePort: 80}, portErr: errors.New("address already in use"), wantErr: "already in use"},
 		{name: "bad remote port", spec: ForwardSpec{TargetKind: TargetKindPod, TargetName: "api-x"}, wantErr: "invalid remote port"},
-		{name: "bad gvr", spec: ForwardSpec{TargetKind: TargetKindSelector, TargetName: "web", RemotePort: 80}, wantErr: "invalid GVR"},
+		{name: "bad gvr", spec: ForwardSpec{TargetKind: TargetKindSelector, TargetName: "web", RemotePort: 80}, wantErr: "malformed GVR"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

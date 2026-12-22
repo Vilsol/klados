@@ -6,7 +6,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -15,24 +14,11 @@ type nsName struct{ ns, name string }
 
 type contextGVR struct{ context, gvr string }
 
-// ValidGVR accepts only the one spelling discovery gives a resource: group
-// ("core" for the empty group), version and resource, each lowercase DNS
-// syntax. Anything looser names one resource several ways, because client-go
-// lowercases the resource and path-joins the version: "core.v1.Secrets" and
-// "core.v1/.secrets" both reach /api/v1/secrets, each under a Store of its
-// own.
+// ValidGVR reports whether gvr is a resource in its one spelling
+// (realtime.ParseGVR), so that none has two Stores.
 func ValidGVR(gvr string) bool {
-	i := strings.LastIndexByte(gvr, '.')
-	if i < 0 {
-		return false
-	}
-	j := strings.LastIndexByte(gvr[:i], '.')
-	if j < 0 {
-		return false
-	}
-	return len(validation.IsDNS1123Subdomain(gvr[:j])) == 0 &&
-		len(validation.IsDNS1123Label(gvr[j+1:i])) == 0 &&
-		len(validation.IsDNS1123Label(gvr[i+1:])) == 0
+	_, err := realtime.ParseGVR(gvr)
+	return err == nil
 }
 
 // parseGroupResource splits a valid GVR into its API group and resource.
