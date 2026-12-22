@@ -1,6 +1,6 @@
 [
   {"role":"region","name":"Terminal of web-1","children":[
-    "Terminal of web-1 Ctrl+Shift+M, then Tab, leaves the shell",
+    "Terminal of web-1",
     "Container",
     {"role":"combobox","name":"Select container","expanded":false},
     "app",
@@ -12,7 +12,7 @@
     {"role":"button","name":"Connect"}
   ]},
   {"role":"region","name":"Terminal of web-1","children":[
-    "Terminal of web-1 Ctrl+Shift+M, then Tab, leaves the shell",
+    "Terminal of web-1",
     "Container",
     {"role":"combobox","name":"Select container","expanded":false},
     "app",

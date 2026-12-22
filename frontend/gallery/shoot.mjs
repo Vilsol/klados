@@ -82,7 +82,7 @@ const problems = [];
 const browser = await chromium.launch({headless: true, executablePath: process.env.KLADOS_E2E_CHROMIUM || undefined});
 try {
   const page = await browser.newPage();
-  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("pageerror", (e) => problems.push(`page error: ${e.stack}`));
   // The gallery has no server: the app's logger cannot reach one.
   page.on("console", (m) => m.type() === "error" && !m.text().startsWith("Failed to load resource") && problems.push(`console: ${m.text()}`));
 
@@ -143,6 +143,46 @@ try {
     if (!tips.includes(tip)) {
       problems.push(`keyboard: no stop shows "${tip}"`);
     }
+  }
+  // Drawing a panel loads no editor and no terminal.
+  const heavy = [];
+  page.on("response", async (r) => r.url().endsWith(".js") && (await r.text().catch(() => "")).includes("xterm-helper-textarea") && heavy.push(r.url()));
+  await open({theme: "dark", case: "render/fields"}, 1280);
+  if (heavy.length > 0) {
+    problems.push(`the page loads the terminal at once: ${heavy}`);
+  }
+
+  // The keyboard gets into a shell and an editor, and out again.
+  const inside = (selector) => page.evaluate((s) => !!document.activeElement?.closest(s), selector);
+  await open({theme: "dark", case: "render/host-terminal"}, 1280);
+  await page.getByRole("button", {name: "Connect"}).first().focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".xterm-screen", {state: "attached"});
+  await page.screenshot({path: join(out, "terminal-connected.png")});
+  await page.locator(".xterm-helper-textarea").focus();
+  await page.keyboard.press("Tab");
+  if (!(await inside(".xterm"))) {
+    problems.push("terminal: Tab does not go to the shell");
+  }
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await page.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.press("Control+Shift+M");
+    await page.keyboard.press(key);
+    if (await inside(".xterm")) {
+      problems.push(`terminal: Ctrl+Shift+M and ${key} do not leave the shell`);
+    }
+  }
+  await open({theme: "light", case: "render/host-yaml"}, 1280);
+  await page.getByRole("button", {name: "Edit", exact: true}).click();
+  await page.locator(".cm-content").first().focus();
+  await page.keyboard.press("Tab");
+  if (!(await inside(".cm-editor"))) {
+    problems.push("yaml: Tab does not indent");
+  }
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  if (await inside(".cm-editor")) {
+    problems.push("yaml: Escape and Tab do not leave the editor");
   }
 } finally {
   await browser.close();

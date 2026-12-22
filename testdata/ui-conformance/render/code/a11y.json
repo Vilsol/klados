@@ -11,16 +11,19 @@
   {"role":"button","name":"Show all 5 lines"},
   "The text is longer than shown here.",
   {"role":"region","name":"app","children":[
+    "app",
     {"role":"group","name":"Code (yaml)","children":[
       {"role":"code","name":"apiVersion: v1\ndata:\n  app.yaml: |\n    port: 8080\n    host: example.com\n  debug: \"true\"\nkind: ConfigMap\nmetadata:\n  name: app\n  namespace: shop\n  resourceVersion: \"1\"\n  uid: u-cm"}
     ]}
   ]},
   {"role":"region","name":"app: data['app.yaml']","children":[
+    "app: data['app.yaml']",
     {"role":"group","name":"Code (yaml)","children":[
       {"role":"code","name":"port: 8080\nhost: example.com"}
     ]}
   ]},
   {"role":"region","name":"app: data.none","children":[
+    "app: data.none",
     "app has nothing at data.none."
   ]}
 ]

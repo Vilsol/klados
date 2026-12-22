@@ -107,6 +107,7 @@
     ]}
   ]},
   {"role":"region","name":"Events of db-0","children":[
+    "Events of db-0",
     "1 event",
     {"role":"table","children":[
       {"role":"row","children":[
@@ -158,6 +159,7 @@
     ]}
   ]},
   {"role":"region","name":"Events of db-1","children":[
+    "Events of db-1",
     "No events found."
   ]}
 ]

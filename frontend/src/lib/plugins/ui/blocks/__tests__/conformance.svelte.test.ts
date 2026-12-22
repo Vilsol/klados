@@ -1,7 +1,8 @@
 import {render, waitFor} from "@testing-library/svelte";
-import {describe, expect, it} from "vitest";
+import {beforeAll, describe, expect, it} from "vitest";
 import {type ClusterFixture, FixtureCluster, installClusters} from "../../host/__tests__/cluster";
 import Fixture from "../../host/__tests__/Fixture.svelte";
+import {warm} from "../../host/__tests__/warm";
 import type {PanelModel} from "../../model";
 import {print, project} from "./projection";
 
@@ -27,6 +28,7 @@ const handlers = {
 };
 
 describe("conformance models", () => {
+  beforeAll(warm, 120_000);
   it("finds the suite", () => expect(Object.keys(models).length).toBeGreaterThan(50));
 
   for (const [file, load] of Object.entries(models)) {

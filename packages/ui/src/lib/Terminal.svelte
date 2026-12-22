@@ -67,6 +67,7 @@
     // Tab is the shell's too. After Ctrl+Shift+M it moves the focus, so that
     // the keyboard can leave.
     let tabLeaves = false
+    container.addEventListener('focusout', () => { tabLeaves = false })
     let pasted = false
     container.addEventListener('paste', () => { pasted = true }, { capture: true })
 
@@ -98,7 +99,7 @@
     })
 
     term.textarea?.addEventListener('focus', () => onSetShortcutMode?.('terminal'))
-    term.textarea?.addEventListener('blur', () => { tabLeaves = false; onSetShortcutMode?.('normal') })
+    term.textarea?.addEventListener('blur', () => onSetShortcutMode?.('normal'))
 
     if (useWebGL ?? false) {
       try {

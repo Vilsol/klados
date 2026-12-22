@@ -1,12 +1,14 @@
 import {configure, fireEvent, render, screen, waitFor, within} from "@testing-library/svelte";
+import {EditorView} from "@codemirror/view";
 import {tick} from "svelte";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import type {Block, PanelModel} from "../../model";
 import type {PanelPlace} from "../../blocks/context";
 import {type ClusterFixture, FixtureCluster, installClusters} from "./cluster";
 import Fixture from "./Fixture.svelte";
+import {warm} from "./warm";
 
 // The suite's own stand-in is no constructor.
 vi.mock("@xterm/xterm", () => ({
@@ -26,8 +28,7 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({FitAddon: class { fit = vi.fn(); }}));
 vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: class {}}));
 
-// The heavy parts are imported when a block needs them, which takes time on a busy machine.
-configure({asyncUtilTimeout: 10_000});
+configure({asyncUtilTimeout: 5000});
 vi.setConfig({testTimeout: 30_000});
 
 const byContext = new Map<string, FixtureCluster>();
@@ -58,6 +59,7 @@ function serve(fixture: ClusterFixture = {}) {
   cluster = new FixtureCluster({objects: {[PODS]: [pod("web-1"), pod("web-2")]}, ...fixture});
   byContext.set("k1", cluster);
 }
+beforeAll(warm, 120_000);
 beforeEach(() => serve());
 afterEach(() => {
   cluster.close();
@@ -259,6 +261,17 @@ describe("yaml and code", () => {
     await update({t: "yaml", for: ref("web-1"), editable: true, readOnly: {reason: "Read-only mode is on for prod"}});
     expect(container.querySelector(".cm-editor")).toBe(editor);
     expect((screen.getByRole("button", {name: "Save"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a new version of the object leaves the reader's selection where it is", async () => {
+    const {container} = show({t: "yaml", for: ref("web-1"), editable: true});
+    await screen.findByRole("button", {name: "Edit"});
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement);
+    const at = view?.state.doc.toString().indexOf("Pod") ?? -1;
+    view?.dispatch({selection: {anchor: at, head: at + 3}});
+    cluster.put(PODS, "web-1", {...pod("web-1"), metadata: {...pod("web-1").metadata, resourceVersion: "2"}});
+    await waitFor(() => expect(view?.state.doc.toString()).toContain('resourceVersion: "2"'));
+    expect(view?.state.selection.main).toMatchObject({from: at, to: at + 3});
   });
 
   it("is not editable without update, and says so", async () => {

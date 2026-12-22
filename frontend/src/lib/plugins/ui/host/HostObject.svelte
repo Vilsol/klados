@@ -29,6 +29,7 @@
     target,
     label,
     identity = false,
+    caption = false,
     tall = false,
     own = false,
     tools,
@@ -39,6 +40,7 @@
     label: string;
     /** Only the object's uid is needed. */
     identity?: boolean;
+    caption?: boolean;
     tall?: boolean;
     own?: boolean;
     tools?: Snippet;
@@ -90,7 +92,7 @@
 </script>
 
 {#if ready}
-  <HostFrame {label} {tall} {own} {notice} {tools}>
+  <HostFrame {label} caption={caption || !target.self} {tall} {own} {notice} {tools}>
     {@render children({
       get target() {
         return target;

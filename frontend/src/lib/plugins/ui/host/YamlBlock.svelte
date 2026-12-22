@@ -44,7 +44,7 @@
             <BlockState type="yaml" state="pending" />
           {:then { default: LiveYamlEditor }}
             <LiveYamlEditor
-              obj={s.obj}
+              obj={s.obj as {metadata?: {resourceVersion?: string}} & Record<string, unknown>}
               ctxName={target.context}
               gvr={target.gvr}
               namespace={target.namespace}

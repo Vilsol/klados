@@ -10,6 +10,7 @@
 
   const container = $derived(block.container ?? "");
   const start = $derived(JSON.stringify([block.container, block.command]));
+  let open = $state(false);
   const refused = $derived.by(() => {
     if ((block.command?.length ?? 0) > 1) {
       return "This version of klados cannot start a command with arguments here.";
@@ -21,9 +22,9 @@
 {#if to.current.target}
   {@const target = to.current.target}
   {#key to.key + start}
-    <HostObject type="terminal" {target} label="Terminal of {target.name}" tall>
+    <HostObject type="terminal" {target} label="Terminal of {target.name}" caption tall={open} own={open}>
       {#snippet tools()}
-        {#if !refused}<span class="text-muted">Ctrl+Shift+M, then Tab, leaves the shell</span>{/if}
+        {#if open}<span class="text-muted">Ctrl+Shift+M, then Tab, leaves the shell</span>{/if}
       {/snippet}
       {#snippet children(s)}
         {#await import("$lib/components/panels/TerminalPanel.svelte")}
@@ -35,6 +36,7 @@
             namespace={target.namespace}
             name={target.name}
             initialContainer={container}
+            onsessions={(n) => (open = n > 0)}
             command={block.command?.[0]}
             refused={refused || (s.status.phase === "deleted" ? `${target.name} no longer exists in the cluster.` : "")}
           />

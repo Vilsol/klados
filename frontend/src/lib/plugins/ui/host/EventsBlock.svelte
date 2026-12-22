@@ -11,6 +11,8 @@
   const to = useTarget(() => block);
   const panel = getPanel();
   const open = opener();
+  // Seven columns do not fit a narrow panel.
+  let width = $state(0);
 </script>
 
 {#if to.current.target}
@@ -18,16 +20,16 @@
   {#key to.key}
     <HostObject type="events" {target} label="Events of {target.name}" identity>
       {#snippet children(s)}
-        <LiveEventsPanel
+        <div bind:clientWidth={width}><LiveEventsPanel
           ctxName={target.context}
           namespace={target.namespace}
           uid={s.uid}
           types={block.types}
           limit={block.limit || undefined}
-          compact={block.compact}
+          compact={block.compact || (width > 0 && width < 560)}
           now={panel.now}
           onopenresource={open(target.context)}
-        />
+        /></div>
       {/snippet}
     </HostObject>
   {/key}

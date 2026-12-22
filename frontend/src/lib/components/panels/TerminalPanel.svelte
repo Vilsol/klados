@@ -21,6 +21,7 @@
     clusterGone = false,
     command = "",
     refused = "",
+    onsessions,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -36,6 +37,8 @@
     command?: string;
     /** Why no shell may be opened now. */
     refused?: string;
+    /** How many shells are shown, ended ones too. */
+    onsessions?: (n: number) => void;
   } = $props();
 
   // ---- terminal-pending (volume browser) lifecycle ----
@@ -159,6 +162,7 @@
   }
   let sessions = $state<TermSession[]>([]);
   let activeIdx = $state(0);
+  $effect(() => onsessions?.(sessions.length));
   let error = $state<string | null>(null);
   let loading = $state(false);
 
@@ -458,7 +462,7 @@
         type="button"
         onclick={connect}
         disabled={loading || !selectedContainer}
-        class="self-start px-4 py-2 text-sm bg-accent text-white rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
+        class="self-start px-4 py-2 text-sm bg-accent text-accent-fg rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
       >
         {loading ? 'Connecting…' : 'Connect'}
       </button>
