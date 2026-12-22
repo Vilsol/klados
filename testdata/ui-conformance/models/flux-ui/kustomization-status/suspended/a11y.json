@@ -47,5 +47,6 @@
   ]},
   {"role":"missing","missing":"conditions"},
   {"role":"missing","missing":"table"},
-  {"role":"missing","missing":"actions"}
+  {"role":"button","name":"Resume"},
+  {"role":"button","name":"Open source"}
 ]

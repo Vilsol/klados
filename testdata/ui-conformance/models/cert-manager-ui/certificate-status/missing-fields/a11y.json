@@ -47,5 +47,6 @@
     ]}
   ]},
   {"role":"missing","missing":"conditions"},
-  {"role":"missing","missing":"actions"}
+  {"role":"button","name":"Renew"},
+  {"role":"button","name":"Open Secret"}
 ]

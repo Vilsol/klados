@@ -19,6 +19,7 @@ const handlers = {
   onfilter: () => undefined,
   onselecttab: () => undefined,
   reveal: async () => "",
+  actionHost: {run: async () => ({status: "ok" as const})},
 };
 
 describe("conformance models", () => {

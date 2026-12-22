@@ -1,7 +1,7 @@
 [
   "Nothing is failing",
   "Checked 12 Kustomizations.",
-  {"role":"missing","missing":"actions"},
+  {"role":"button","name":"Check again"},
   "No listeners",
   "No rules"
 ]
