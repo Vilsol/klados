@@ -67,7 +67,7 @@
   <div class="flex items-center gap-1 mb-3 text-xs min-w-0 overflow-hidden">
     <Link2 size={11} class="text-muted shrink-0" />
     <span class="text-muted shrink-0 mr-1">Owners</span>
-    <div class="flex items-center gap-1 min-w-0 overflow-hidden">
+    <div class="flex flex-wrap items-center gap-1 min-w-0 overflow-hidden">
       {#each chain as n, i}
         {#if i > 0}
           <ChevronRight size={11} class="text-muted shrink-0" />

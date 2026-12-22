@@ -50,15 +50,15 @@
         <tbody>
           {#each Object.entries(annotations) as [k, v]}
             <tr class="border-b border-border">
-              <td class="p-2 align-top w-64 break-all">{k}</td>
+              <td class="p-2 align-top w-1/3 @xl/panel:w-64 break-all">{k}</td>
               <td class="p-2 align-top break-all">
                 {#if isLong(v)}
                   {#if expanded[k]}
                     <span class="whitespace-pre-wrap">{v}</span>
-                    <button class="ml-2 text-accent text-xs" aria-expanded="true" onclick={() => toggle(k)}>collapse</button>
+                    <button class="ml-2 text-accent text-xs whitespace-nowrap" aria-expanded="true" onclick={() => toggle(k)}>collapse</button>
                   {:else}
                     <span>{v.slice(0, 120)}…</span>
-                    <button class="ml-2 text-accent text-xs" aria-expanded="false" onclick={() => toggle(k)}>expand</button>
+                    <button class="ml-2 text-accent text-xs whitespace-nowrap" aria-expanded="false" onclick={() => toggle(k)}>expand</button>
                   {/if}
                 {:else}
                   <span>{v}</span>
