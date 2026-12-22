@@ -47,7 +47,7 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 	width, _ := w.WindowSize()
 	w.Dialog(gui.DialogCfg{
 		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: c.Title()}, FocusID: focus, CustomView: a.changeView, EscapeDisabled: true,
-		Width: min(changeWidth, float32(width)-24), Padding: gui.PadAll(18), Color: colors.Surface, ColorBorder: colors.Border, SizeBorder: gui.SomeF(1), Radius: gui.SomeF(8),
+		Width: min(changeWidth, float32(width)-24), Padding: gui.PadAll(18), Color: colors.Surface, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
 	})
 }
 
@@ -103,15 +103,7 @@ func (a *App) changeView(w *gui.Window) gui.View {
 		cfg.Sizing, cfg.Padding, cfg.Spacing, cfg.SizeBorder, cfg.Content = gui.FillFit, gui.PaddingNone, gui.SpacingPx(10), gui.NoBorder, content
 		return gui.Column(cfg)
 	}
-	return column(gui.ContainerCfg{
-		ID: changeID + "all",
-		OnKeyDown: func(ctx gui.EventCtx) {
-			if ctx.Event.KeyCode == gui.KeyEscape {
-				ctx.Consume()
-				a.leaveChange(ctx.Window)
-			}
-		},
-	},
+	return column(gui.ContainerCfg{},
 		wrappedStrong(ch.Title(), c.Fg, 15),
 		column(gui.ContainerCfg{ID: changeID + "body", MaxHeight: max(float32(height)-170, 90), Scrollable: true}, middle...),
 		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: buttons}),

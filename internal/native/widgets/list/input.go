@@ -29,6 +29,11 @@ func (l *List) onKey(ctx gui.EventCtx) {
 		ctx.Consume()
 		return
 	}
+	if l.onPick(e, ctx.Window) {
+		ctx.Consume()
+		l.again(ctx.Window)
+		return
+	}
 	if e.Modifiers&(gui.ModCtrl|gui.ModAlt|gui.ModSuper) != 0 {
 		return
 	}
@@ -71,7 +76,16 @@ func (l *List) open(w *gui.Window, key realtime.ObjectKey) {
 func (l *List) onPress(ctx gui.EventCtx) {
 	l.Focus(ctx.Window)
 	ctx.Consume()
-	l.press(l.T.RowAt(ctx.Event.MouseY), ctx.Window)
+	row, e := l.T.RowAt(ctx.Event.MouseY), ctx.Event
+	switch {
+	case e.Modifiers.Has(gui.ModShift):
+		l.T.PickTo(row)
+	case e.Modifiers.Has(gui.ModCtrl), ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < Gutter:
+		l.T.Pick(row)
+	default:
+		l.press(row, ctx.Window)
+	}
+	l.again(ctx.Window)
 }
 
 // onRowAction is a press of the shape behind a row, which only assistive
@@ -217,6 +231,11 @@ func (l *List) onHeadLeave(ctx gui.EventCtx) {
 
 func (l *List) onHeadPress(ctx gui.EventCtx) {
 	ctx.Consume()
+	if l.inPinned(ctx) && ctx.Event.MouseX < Gutter {
+		l.T.PickAll()
+		l.again(ctx.Window)
+		return
+	}
 	col, atEdge := l.columnAt(ctx)
 	if col < 0 {
 		return

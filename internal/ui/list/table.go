@@ -52,6 +52,8 @@ type Options struct {
 	Layout Layout
 	// RowHeight in pixels.
 	RowHeight float32
+	// Gutter is room before the first column, which does not scroll sideways.
+	Gutter float32
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
 	// Save keeps what the user changed of the Layout; nil goes back to that of
@@ -76,6 +78,7 @@ type Table struct {
 	pinnedRoom     float32
 	viewW, viewH   float32
 	rowH           float64
+	gutter         float32
 	left           float32
 
 	now      time.Time
@@ -120,7 +123,7 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight),
+		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {

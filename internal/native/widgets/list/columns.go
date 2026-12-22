@@ -55,7 +55,7 @@ func (l *List) titles() gui.View {
 			OnKeyDown: l.titled[i].key,
 		})
 	}
-	return bare(out)
+	return bare(append(out, l.pickAll()))
 }
 
 func (l *List) titleID(column string) string { return l.titlePrefix + column }
@@ -144,11 +144,7 @@ func (l *List) openMenu(id string, w *gui.Window) {
 		return
 	}
 	from, _ := l.titleSpan(i)
-	press := gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseRight, MouseX: l.headX + from + padX, MouseY: l.headY + headerHeight - 4}
-	release := press
-	release.Type = gui.EventMouseUp
-	w.EventFn(&press)
-	w.EventFn(&release)
+	l.pressRight(w, l.headX+from+padX, l.headY+headerHeight-4)
 }
 
 // menu is behind the header, where a press of the right button gets to: it
