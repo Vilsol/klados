@@ -86,6 +86,8 @@ var kinds = []kindInfo{
 	bare("storage.k8s.io", "v1", "storageclasses", "StorageClass", "class", false),
 	bare("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", "binding", true),
 	bare("rbac.authorization.k8s.io", "v1", "clusterrolebindings", "ClusterRoleBinding", "clusterbinding", false),
+	bare("", "v1", "services", "Service", "svc", true),
+	bare("", "v1", "endpoints", "Endpoints", "svc", true),
 	bare("example.com", "v1", "widgets", "Widget", "widget", true),
 }
 
