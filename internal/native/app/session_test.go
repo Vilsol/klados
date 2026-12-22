@@ -52,6 +52,13 @@ func TestAWholeSession(t *testing.T) {
 	u.counts(30)
 	u.wheel("grid", "Pods", 3)
 
+	u.click("checkbox", "Select all 30 that match")
+	u.click("button", "Clear the selection")
+	u.isAt("grid", "Pods")
+	u.press("Home", "Space", "Shift+Down", "Ctrl+Shift+C", "Delete", "Shift+F10")
+	u.click("menuitem", "Copy the names")
+	u.press("Escape")
+
 	u.click("button", "Name")
 	u.press("Home", "Enter")
 	u.click("textarea", "YAML of Pod "+pod(0))

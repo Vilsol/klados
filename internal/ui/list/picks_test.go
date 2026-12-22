@@ -84,10 +84,26 @@ func TestPickAllIsWhatTheQueryFinds(t *testing.T) {
 	testza.AssertEqual(t, 1000, r.table.PickedCount(), "a sort finds the same")
 
 	r.table.SetFilter("web")
+	r.now = r.now.Add(typing)
+	r.poll()
 	testza.AssertEqual(t, 0, r.table.PickedCount(), "all of another query are others")
 	r.table.PickAll()
 	r.table.PickAll()
 	testza.AssertEqual(t, 0, r.table.PickedCount())
+}
+
+// All is all of what was typed, also before it was asked for and answered.
+func TestPickAllWaitsForTheFilter(t *testing.T) {
+	r := newRig(t, 100)
+	r.table.SetFilter("web")
+	r.table.PickAll()
+	testza.AssertEqual(t, "web", r.table.Filter())
+	testza.AssertLen(t, r.asked[len(r.asked)-1].Filter.Terms, 1)
+	testza.AssertLen(t, r.table.Picks(), 0, "nobody knows yet which")
+	r.view.Set(r.recs[:3]...)
+	r.table.SetSource(r.view)
+	r.poll()
+	testza.AssertEqual(t, names(0, 3), r.picked())
 }
 
 // Picks are objects: they stay wherever their rows go, and leave with them.

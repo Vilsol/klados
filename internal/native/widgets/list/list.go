@@ -29,6 +29,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	core "github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/search"
 )
 
 const (
@@ -58,6 +59,9 @@ type Options struct {
 	// Shift+F10; nil is none.
 	Menu   func(realtime.ObjectKey) []gui.MenuItemCfg
 	OnMenu func(w *gui.Window, item string, row realtime.ObjectKey)
+	// Facets asks the source for the values that the filter box offers; nil
+	// offers none. A newer call may replace one that has no answer yet.
+	Facets func([]realtime.FacetRequest, func([]realtime.FacetResult))
 }
 
 // List is the widget. It belongs to the UI goroutine.
@@ -86,6 +90,10 @@ type List struct {
 	height  float32
 
 	vbar, hbar look.Bar
+
+	box    search.Box
+	filled string // the Table's filter when it was the box's
+	typing bool   // the box has the keyboard
 
 	drag     int // the column being resized, -1 for none
 	headOver int // the column title under the pointer, -1 for none
@@ -194,7 +202,10 @@ func (l *List) Close() {
 func (l *List) Focus(w *gui.Window) { w.SetFocus(l.id("rows")) }
 
 // FocusFilter gives it to the filter box.
-func (l *List) FocusFilter(w *gui.Window) { w.SetFocus(l.id("filter")) }
+func (l *List) FocusFilter(w *gui.Window) {
+	w.SetFocus(l.id("filter"))
+	w.InvalidateLayout()
+}
 
 // Shortcut handles the keys that work wherever the focus is: / and Ctrl+F go
 // to the filter box. The owner passes on what nothing else took.
@@ -285,23 +296,7 @@ func (l *List) toolbar() gui.View {
 	case body != core.BodyRows && body != core.BodyEmpty:
 		total = "" // not known
 	}
-	placeholder := l.body
-	placeholder.Color = l.c.Muted
-	content := []gui.View{gui.Input(gui.InputCfg{
-		ID:               l.id("filter"),
-		Text:             t.Filter(),
-		Placeholder:      "Filter: name, ns:…, label:…   ( / )",
-		A11YCfg:          gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label},
-		Width:            max(min(380, l.width-320), 140), // room for the count, the status and the button
-		Colors:           gui.ColorSet{Base: l.c.Bg, Border: l.c.Border},
-		OnTextChanged:    l.onFilter,
-		PlaceholderStyle: placeholder,
-		OnEnter:          func(ctx gui.EventCtx) { l.Focus(ctx.Window) },
-		OnKeyDown:        l.onFilterKey,
-	})}
-	if t.Filter() != "" {
-		content = append(content, l.clearButton())
-	}
+	content := []gui.View{l.filterBox(l.window)}
 	if total != "" {
 		content = append(content, l.text(total, l.small, l.c.Muted))
 	}
@@ -337,34 +332,6 @@ func (l *List) toolbar() gui.View {
 		Clip:       true,
 		Content:    content,
 	})
-}
-
-func (l *List) clearButton() gui.View {
-	return gui.Button(gui.ButtonCfg{
-		ID:      l.id("clear"),
-		Label:   "Clear",
-		A11YCfg: gui.A11YCfg{A11YLabel: "Clear"},
-		Padding: gui.NewPadding(3, 8, 3, 8),
-		OnClick: func(ctx gui.EventCtx) {
-			l.T.SetFilter("")
-			l.Focus(ctx.Window)
-			l.again(ctx.Window)
-			ctx.Consume()
-		},
-	})
-}
-
-func (l *List) onFilter(s string, ctx gui.EventCtx) {
-	l.T.SetFilter(s)
-	l.again(ctx.Window)
-}
-
-func (l *List) onFilterKey(ctx gui.EventCtx) {
-	switch ctx.Event.KeyCode {
-	case gui.KeyEscape, gui.KeyDown:
-		l.Focus(ctx.Window)
-		ctx.Consume()
-	}
 }
 
 func (l *List) grid(w *gui.Window) gui.View {

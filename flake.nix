@@ -163,6 +163,131 @@
               }))
             { pnpm = pinnedPnpm; protoc-gen-connect-go = protoc-gen-connect-go-v2; };
 
+          # The native client (CLAUDE.md, "Native client"), a Go module of its
+          # own. After a change of its go.mod: vendorHash = lib.fakeHash, build,
+          # and take the hash that Nix prints.
+          native = pkgs.callPackage
+            ({ lib
+             , buildGoModule
+             , makeBinaryWrapper
+             , copyDesktopItems
+             , makeDesktopItem
+             , buf
+             , protoc-gen-go
+             , protoc-gen-connect-go
+             , protoc-gen-es
+             , util-linux
+             , wayland
+             , libxkbcommon
+             , libglvnd
+             , libdecor
+             , dejavu_fonts
+             , glib
+             , dconf
+             , gsettings-desktop-schemas
+             }:
+              let
+                # go-gui links nothing and opens these by soname. The GL driver
+                # is the system's, which glvnd finds by itself.
+                runtimeLibs = [
+                  wayland
+                  libxkbcommon
+                  libglvnd
+                  # Window frames on GNOME. Its GTK plugin would bring in GTK;
+                  # the cairo one draws them too.
+                  ((libdecor.override { gtk3 = null; }).overrideAttrs (old: {
+                    mesonFlags = old.mesonFlags ++ [ "-Dgtk=disabled" ];
+                  }))
+                ];
+              in
+              buildGoModule {
+                pname = "klados-native";
+                version = "0.0.1";
+
+                # What it is made of, so that nothing else builds it again.
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./go.mod
+                    ./go.sum
+                    ./buf.yaml
+                    ./buf.gen.yaml
+                    ./proto
+                    ./internal
+                    ./spikes/nativeui/gogui/patches
+                    ./spikes/nativeui/shell/patches
+                    ./build/appicon.png
+                  ];
+                };
+                modRoot = "internal/native";
+
+                vendorHash = "sha256-lVKCFhL7DIsJ4dq1XkX23kTlT/Z/cX1jFhP1X6/gOq0=";
+                # gogui.sh takes go-gui from the module cache to patch it.
+                proxyVendor = true;
+                overrideModAttrs = _: { preBuild = ""; };
+
+                nativeBuildInputs = [
+                  makeBinaryWrapper
+                  copyDesktopItems
+                  buf
+                  protoc-gen-go
+                  protoc-gen-connect-go
+                  protoc-gen-es
+                  util-linux
+                ];
+
+                env.CGO_ENABLED = 0;
+                subPackages = [ "." ];
+                # A run path and not LD_LIBRARY_PATH, which credential plugins
+                # and the browser would inherit.
+                ldflags = [ "-s" "-w" "-r" (lib.makeLibraryPath runtimeLibs) ];
+                # Shrinking would drop the run path: nothing is linked.
+                dontPatchELF = true;
+
+                preBuild = ''
+                  (cd ../.. && HOME=$TMPDIR buf generate)
+                  export GOFLAGS="$GOFLAGS -modfile=$(bash ./gogui.sh)"
+                '';
+
+                desktopItems = [
+                  (makeDesktopItem {
+                    # The window's app id (app.ID).
+                    name = "klados-native";
+                    desktopName = "Klados (native preview)";
+                    comment = "Kubernetes desktop client, read-only preview";
+                    exec = "klados-native";
+                    icon = "klados-native";
+                    startupWMClass = "klados-native";
+                    categories = [ "Development" ];
+                    keywords = [ "kubernetes" "k8s" ];
+                    terminal = false;
+                  })
+                ];
+
+                # go-gui asks gsettings for the system's theme and scans
+                # XDG_DATA_DIRS for fonts (no fontconfig).
+                postInstall = ''
+                  mv $out/bin/native $out/bin/klados-native
+                  makeWrapper ${lib.getBin glib}/bin/gsettings $out/libexec/klados-native/gsettings \
+                    --set GSETTINGS_SCHEMA_DIR ${glib.getSchemaPath gsettings-desktop-schemas} \
+                    --set GIO_EXTRA_MODULES ${lib.getLib dconf}/lib/gio/modules
+                  wrapProgram $out/bin/klados-native \
+                    --prefix PATH : $out/libexec/klados-native \
+                    --suffix XDG_DATA_DIRS : ${dejavu_fonts}/share
+                  install -Dm644 ../../build/appicon.png \
+                    $out/share/icons/hicolor/512x512/apps/klados-native.png
+                '';
+
+                meta = {
+                  description = "Kubernetes desktop client, native preview (read-only)";
+                  homepage = "https://github.com/Vilsol/klados";
+                  license = lib.licenses.mit;
+                  mainProgram = "klados-native";
+                  platforms = lib.platforms.linux;
+                };
+              })
+            { protoc-gen-connect-go = protoc-gen-connect-go-v2; };
+
           default = klados;
         });
 

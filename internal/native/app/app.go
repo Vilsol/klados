@@ -10,6 +10,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 
@@ -97,6 +98,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 	a := New(svc, title)
 	w := gui.NewWindow(a.WindowCfg())
 	defer context.AfterFunc(ctx, w.Close)()
+	a.logStart(ctx)
 	backend.Run(w)
 	a.Close(w)
 }
@@ -128,6 +130,7 @@ func (a *App) WindowCfg() gui.WindowCfg {
 }
 
 func (a *App) init(w *gui.Window) {
+	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
 	switch a.svc.Settings.ResolveForCluster("").Theme {
 	case "light":
@@ -172,7 +175,7 @@ func (a *App) changed(w *gui.Window) {
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu})
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
 			a.list.Changed(w)
 		}
 	}

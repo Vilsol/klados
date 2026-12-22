@@ -51,8 +51,8 @@ var bulkActions = map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labellin
 const bulkWorkers = 8
 
 // bulkGrace is how long the calls under way may take to end once the caller
-// has left. A variable for tests.
-var bulkGrace = 10 * time.Second
+// has left.
+const bulkGrace = 10 * time.Second
 
 var (
 	ErrReadOnly    = errors.New("the cluster is read-only")

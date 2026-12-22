@@ -49,9 +49,10 @@ func (t *Table) PickedCount() int {
 // AllPicked: what is picked is whatever the query finds, but for some.
 func (t *Table) AllPicked() bool { return t.picks.all && t.PickedCount() > 0 }
 
-// Picks are the picked objects as they are now, in the order of the list.
+// Picks are the picked objects as they are now, in the order of the list; none
+// while all that a query finds are picked and it was not answered yet.
 func (t *Table) Picks() []realtime.ObjectKey {
-	if t.src == nil || t.PickedCount() == 0 {
+	if t.src == nil || t.PickedCount() == 0 || (t.picks.all && t.waiting) {
 		return nil
 	}
 	keys, _, _ := t.src.Keys(0, 0)
@@ -82,6 +83,17 @@ func (t *Table) PickSelected() {
 	t.version++
 }
 
+// SelectPicked selects a picked row, if the selected one is not picked.
+func (t *Table) SelectPicked() {
+	if t.sel.valid && t.IsPicked(t.sel.key.UID) {
+		return
+	}
+	if keys := t.Picks(); len(keys) > 0 {
+		at, _ := t.find(keys[0].UID)
+		t.setSelected(keys[0], at)
+	}
+}
+
 // PickTo picks the rows from the one picked last, or the selected one, to row
 // i, in place of the last such range, and selects row i.
 func (t *Table) PickTo(i int) {
@@ -104,6 +116,9 @@ func (t *Table) MovePicking(m Move) (key realtime.ObjectKey, ok bool) {
 // PickAll picks all that the query finds, loaded or not. If something is
 // picked it picks nothing.
 func (t *Table) PickAll() {
+	if !t.filterAt.IsZero() {
+		t.askFilter() // what was typed last counts
+	}
 	if some := t.PickedCount() > 0; some || t.total == 0 {
 		t.Unpick()
 		return

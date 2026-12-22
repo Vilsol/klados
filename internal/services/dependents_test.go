@@ -100,6 +100,7 @@ func TestDependents(t *testing.T) {
 		"the pods of a node":                      {"core.v1.nodes", []BulkTarget{of("n", "", "n1")}, []Dependents{{GVR: podsKind, Count: 2}}},
 		"the objects of a custom kind":            {crdKind, []BulkTarget{of("crd", "", "widgets.acme.io")}, []Dependents{{GVR: "acme.io.v2.widgets", Count: 7}}},
 		"nothing":                                 {"batch.v1.cronjobs", []BulkTarget{of("c", "a", "c")}, nil},
+		"kinds that are not served":               {"apps.v1.deployments", []BulkTarget{of("d", "c", "d")}, nil},
 		"a kind that nothing is known to go with": {"core.v1.configmaps", []BulkTarget{of("c", "a", "c")}, nil},
 	} {
 		app, _, id := servedApp(t, api)

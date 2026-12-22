@@ -1,10 +1,9 @@
 // The rules of list columns that both clients have: testdata/list-columns,
 // which internal/ui/list runs too.
 
-import {readFileSync} from "node:fs";
-import {resolve} from "node:path";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+import table from "../../../../../testdata/list-columns/cases.json" with {type: "json"};
 
 const saves: (GVRColumnPrefs | "reset")[] = [];
 let stored: GVRColumnPrefs | null = null;
@@ -37,7 +36,7 @@ interface Case {
   };
 }
 
-const {pods, cases} = JSON.parse(readFileSync(resolve("../testdata/list-columns/cases.json"), "utf8")) as {
+const {pods, cases} = table as unknown as {
   pods: NonNullable<Case["columns"]>;
   cases: Case[];
 };

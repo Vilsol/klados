@@ -28,6 +28,10 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 		a.sh.Say("Nothing was changed: " + why)
 		return
 	}
+	if len(objects) == 0 {
+		a.sh.Say("Nothing was changed: no object is selected, or the list is still being filtered")
+		return
+	}
 	c := a.sh.Ask(op, objects)
 	if c == nil {
 		return
@@ -120,8 +124,11 @@ func live(id, text string, color gui.Color) gui.View {
 
 func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []gui.View {
 	out := []gui.View{wrapped(ch.About(), c.Muted, 13)}
-	for _, s := range ch.Sample() {
-		out = append(out, look.Small(look.Cut(w, s, 12, false, changeWidth-40), c.Muted))
+	if sample := ch.Sample(); len(sample) > 0 {
+		for i, s := range sample {
+			sample[i] = look.Cut(w, s, 12, false, changeWidth-40)
+		}
+		out = append(out, wrapped(strings.Join(sample, "\n"), c.Muted, 12))
 	}
 	tick := func(id, label string, on bool, ink gui.Color, set func(bool)) gui.View {
 		style := gui.CurrentTheme().TextStyleBody
@@ -201,7 +208,7 @@ func (a *App) propagation(c *look.Colors, ch *shell.Change) []gui.View {
 		{metav1.DeletePropagationForeground, "Foreground", "What it owns is deleted first; this stays until that is gone."},
 		{metav1.DeletePropagationOrphan, "Orphan", "What it owns stays, without an owner."},
 	}
-	row := []gui.View{wrappedFit("What it owns", c.Fg, 12)}
+	row := []gui.View{look.Text("What it owns", c.Fg, 12)}
 	text := ""
 	for _, o := range choices {
 		if ch.Propagation == o.is {
@@ -231,8 +238,6 @@ func wrappedStrong(s string, color gui.Color, size float32) gui.View {
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})
 }
 
-func wrappedFit(s string, color gui.Color, size float32) gui.View { return look.Text(s, color, size) }
-
 // picksBar stands in place of the title of the list while something is picked:
 // how much, and what can be done to it.
 func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View {
@@ -259,7 +264,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 	}
 	content = append(content, button(ops[len(ops)-1]))
 	if width < narrowList {
-		return append(content, look.Button{ID: picksID + "more", Label: "More…", Says: "What else can be done", Do: a.list.OpenMenu}.View(c))
+		return append(content, look.Button{ID: picksID + "more", Label: "More…", Says: "What else can be done", Do: a.list.OpenPicksMenu}.View(c))
 	}
 	for _, op := range ops[:len(ops)-1] {
 		content = append(content, button(op))

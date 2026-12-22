@@ -628,7 +628,7 @@ cmd/native.go                //go:build native — boots the services in process
 | Platform | Build | Runtime needs | Packaging |
 |---|---|---|---|
 | Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Fonts found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts`; no fontconfig | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
-| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | `makeWrapper --prefix LD_LIBRARY_PATH` with wayland, libxkbcommon, libglvnd, libdecor, libgbm and the driver path; fonts on `XDG_DATA_DIRS` or embedded (6.4) [spike: `spikes/nativeui/flake.nix` does this] | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
+| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | As built in N1.9: wayland, libxkbcommon, libglvnd and libdecor (without its GTK plugin) on the binary's run path (`-ldflags -r`), not in `LD_LIBRARY_PATH`, which exec credential plugins and the browser would inherit; the GL driver through glvnd; DejaVu on `XDG_DATA_DIRS`; `gsettings` with its schema and dconf on `PATH` | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
 | macOS | Metal, cgo-free, **arm64 only** [source] | none | The existing `.app` bundle, codesign and notarise tasks (`build/darwin`); the universal (Intel) build is dropped (decision 7) |
 | Windows | Win32 and WGL, cgo-free; a CPU renderer when no OpenGL context is usable [source] | none (no WebView2 runtime) [inferred] | The existing NSIS task (`build/windows`) |
 
@@ -636,8 +636,24 @@ cmd/native.go                //go:build native — boots the services in process
 about 80 MB is klados' engine [spike]; unstripped it is 121.5 MB against
 134.8 MB for a Wails desktop build from 29 November [count: `ls -l bin/` in
 the main checkout]. Expect the native app in the same range as today.
-Start-up was never measured; task N1.9 measures it and section 8.5 sets a
-budget.
+Start-up is measured (N1.9): section 8.5 has the numbers and the budget.
+
+**The Nix package as built in N1.9** (`packages.native` in `flake.nix`,
+`nix run .#native`): 230 MB with everything it needs, 91 MB of it the client,
+no compiler, shell or GTK. Its `vendorHash` is that of `internal/native/go.mod`.
+What to know:
+
+- **The GL driver is the system's**, loaded into the client's process, so it
+  must not need a newer glibc than the package has. On the owner's machine
+  (glibc 2.44 against 2.42 from `flake.lock`) NVIDIA's driver loads and Mesa's
+  does not, and without a driver the client draws on the CPU. Then build with
+  the system's nixpkgs, which gives the same `vendorHash`:
+  `nix run .#native --override-input nixpkgs nixpkgs`.
+- libdecor draws window frames on GNOME only; it comes without its GTK plugin,
+  which would add 175 MB.
+- The fonts are DejaVu. go-glyph does not follow a `fonts` directory that is a
+  symlink, which is what a NixOS profile has, so CJK and emoji are missing until
+  N8.5.
 
 ---
 
@@ -880,7 +896,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | **Done** (8.4). Native check harness and checks 1 to 6; also one session that uses everything the client has, writes to no cluster and leaves the files of the desktop app byte for byte as they were | `internal/native/app/user_test.go`, `checks_test.go`, `session_test.go` | N1.7 |
-| N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
+| N1.9 | **Done** (3.7, 8.5). Nix `packages.native` with the libraries, fonts, `gsettings`, a menu entry and an icon; `mise run native:startup` measures the start of that package. A restart had the last cluster asked everything twice (discovery, access, the search for Prometheus), which `TestStart_AsksWhatItNeeds` now rules out | `flake.nix`, `internal/native/startup.sh`, `internal/native/app/startup.go` | N1.7 |
 
 Parallel: N1.1 first; then N1.2 with N1.3, N1.4 with N1.5, and N1.6 (three
 agents); then N1.7; then N1.8 and N1.9.
@@ -900,9 +916,9 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.3 | **Done** (7.5.1). List state port: anchored windows, scroll mapping, status chip (all in stage 1), diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
 | N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
 | N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
-| N2.6 | Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | widgets, app | N2.1, N2.3 |
-| N2.7 | Row context menu, with declarative plugin items, kept inside the window; "View YAML" into a bottom-panel stub | widgets, app | N2.6 |
-| N2.8 | Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `frontend/src/lib/search/__tests__/` | 1 |
+| N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
+| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
+| N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | Saved filters; namespace selector and favourites | app, state | N2.8 |
 | N2.10 | Load plans: details chip, "Load details", metadata-first shimmer | widgets, list core | N2.3 |
 | N2.11 | Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states; sparkline column (C02) | `internal/native/widgets/list/` | N2.5 |
@@ -954,9 +970,109 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   wider window, as those of the web do. A menu opened with the keyboard still
   goes by the pointer if that lies over it (go-gui).
 
+#### 7.5.2 Selection, changes and the row menu, as built (N2.6, N2.7)
+
+- **`--allow-writes`.** Without it the client is read-only on every cluster as
+  before: `boot.Options.AllowWrites` is what sets `Capabilities.ReadOnly`, so
+  the services refuse by name and the gates refuse the rest. Whatever writes
+  is there all the same, out of use and with the reason. With it a cluster
+  that `config.json` has as read-only stays so; the file is read at the start
+  only, so a cluster made read-only in the desktop app since then is not. The
+  badge at the top, in red, says that this client changes clusters. The scan
+  for orphaned volume browser pods is left out either way
+  (`Capabilities.NoOrphanScan`): "auto" would delete those of the desktop app.
+- **Selection.** Ctrl and a click, a click on the box, or Space picks a row;
+  Shift with a click or the arrows picks up to there; Ctrl+A or the box in the
+  header picks all that the filter finds, or nothing if something is picked.
+  Escape picks nothing. A click still opens, and picks nothing. Picks are
+  objects (`list.Table`, `picks.go`). `Picks()` reads the keys of the whole
+  View at the moment it is asked.
+- **The bar** stands in place of the title of the list, so no row moves and none
+  is covered: how many, Delete, and what else the kind allows (`shell.Ops`:
+  labels and annotations; scale for Deployments and StatefulSets; restart for
+  those and DaemonSets). In a narrow list the rest is in the row menu, which
+  "More…" opens.
+- **A change** (`shell.Change`) is frozen when it is asked about: the dialog
+  counts and names its objects, and each request carries the UID. It runs
+  through `backend.Change` on `services.Bulk`, eight at a time, under the ctx
+  of the window. The dialog says what became of the objects as it goes: done,
+  already gone, replaced, refused, uncertain (sent, and the cluster went away),
+  failed, not begun. Stop, or Escape, begins with no more, and waits for those
+  under way, at most 10 seconds. If all went well the dialog closes and the
+  status bar says so; otherwise it stays, with the reasons and whom they
+  concern.
+- **Delete** asks for the name or the count to be typed by the rules and in the
+  words of the web app (`delete-impact.ts`; `TestChange_WhatHasToBeTypedFirst`
+  has them). Kinds that own others have the choice of the propagation. What
+  goes with it is counted meanwhile (`services.Bulk.Dependents`): ReplicaSets,
+  Jobs and Pods by owner, what is in a namespace, the Pods of a node, the
+  objects of a custom kind. Nobody has to wait for it.
+- **The row menu** opens with the right button, the Menu key and Shift+F10, for
+  the row, or for all picked ones if the row is one of them. go-gui keeps it
+  inside the window.
+- **The dialog** is go-gui's modal one with content of the client's own. The
+  keyboard starts on Cancel, or in the field to fill in, stays inside, and goes
+  back to where it was. `patches/0002-dialog-name.patch` gives it a name.
+- **Otherwise than in the web app, on purpose:** an object that leaves the list,
+  deleted or not matching the filter any more, leaves the selection, so nothing
+  is done to what the user cannot see (the web keeps it, also across another
+  filter); Shift again picks another range from the same row instead of adding
+  one; Delete works on the row with the keyboard when nothing is picked; the
+  row menu acts on the selection (that of the web acts on its row only); a
+  single delete carries the UID, and has Force and the propagation; restart is
+  offered for many; the counts of what goes along are new; a scale has no
+  number to begin with.
+- **Missing:** items of plugins in the row menu. A kind's descriptor has none (they
+  are in the plugins' manifests), and this client loads no plugins; stage 6 or
+  the plugin plan brings them. Logs and terminal come with stage 5, and the
+  reference that kubectl takes is not in the web app either. A kind that cannot
+  be deleted or patched is found out by the API server's answer: the discovery
+  does not keep the verbs. An outcome that comes after the window was closed is
+  in the log only.
+
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
 tests). The list checks green. The owner's 4K scroll test within the budget
 of 8.5.
+
+**As built in N2.8.** `testdata/search/cases.json` is the language of both
+apps: what a query says, what the View gets, what is offered, what the box
+makes of it. `golden.svelte.test.ts` runs it over the web's parser and
+`SmartSearch.svelte`, `golden_test.go` over `internal/ui/search`; a case with
+`native` says where the native client does something else, and why. There is no
+regular expression and no error in the web's language. 37,000 random queries
+read the same in both.
+
+Fixed in the web's parser, which wraps a library for mail: `-(` never returned
+(the page hung), and `is:x`, `to:x`, `s:x` and its other mail words threw. They
+are text now, as any word before a colon that klados does not know.
+
+What the native client does otherwise:
+
+- `OR`, parentheses, a list (`ns:a,b`) and a qualifier without a value
+  (`label: app`) are refused at the box, with the reason, and the rows stay as
+  they are. The web leaves the first three out of the filter without a word and
+  looks for the last in the names.
+- A word that is not finished (`label:`, `or`, an open quote after a
+  qualifier) does not count yet. In the web the list is empty while one types a
+  qualifier.
+- A space in quotes ends no word, and a value with spaces, commas or quotes is
+  put in quotes when it is chosen. In the web's box both take the value apart
+  (`SmartSearch.svelte`, not changed). A value with both kinds of quotes cannot
+  be written, so it is not offered.
+- With nothing typed no suggestion is selected yet, so Enter goes to the rows
+  and Tab to the next thing; in the web both write `label:`. Suggestions of
+  the text before are never taken for those of the text now.
+- Escape closes the suggestions, then clears the filter, then goes to the rows
+  (the web only has the first). Enter or Down without suggestions goes to the
+  rows, and so does the cross that clears.
+- `-ns:a,b` is one word in the box, not two.
+
+The filter goes out 150 ms after the last key, as in the web. The table's
+owner has to `Poll` at `Wake` for that, as for everything else. Suggestions are
+Facets of the View, at most 50 of the most used; the first request for a label
+reads all objects off the UI goroutine, but under the lock of the View's
+family (`member.Facets`), so a frame may wait for it once. Saved filters
+(`serialize.ts`) come with N2.9.
 
 ### 7.6 Stage 3: editing
 
@@ -1147,7 +1263,8 @@ shell spike should confirm.
   native dialogs, IME, or a window's place on the screen. The client has to
   use `gui.App` before it can have a second window.
 - `rig.close` asserts that no cluster saw more than reads and access reviews
-  (`uitest.Cluster.Writes`). Stage 2 has to make that a choice of the test.
+  (`uitest.Cluster.Writes`), unless the test set `Machine.AllowWrites`, which
+  starts the client with `--allow-writes`.
 - With the race detector the big cluster of checks 1 to 5 has 5,000 pods;
   `native:test` runs them again without it over 100,000.
 - A failure leaves `bin/native-checks/<test>.png` and `.txt` (the
@@ -1163,8 +1280,28 @@ shell spike should confirm.
 | Editor, 20 MB file at 4K | 0 dropped while scrolling and typing; keystroke p95 ≤ 0.1 ms | [owner] 0 dropped, 0.03 ms p95 |
 | Terminal full-screen redraw | build p95 ≤ 4 ms at 4K | [spike] 2.62 ms p95 at 202x48 under Xvfb; owner numbers missing |
 | Log view, a million lines | filter ≤ 200 ms; page build p95 ≤ 3 ms | [spike] 108 to 115 ms; 2.12 ms |
-| Start-up to the cluster list | ≤ 1 s | none measured (N1.9 measures) |
+| Start-up to the cluster list | ≤ 1 s | 117 ms warm, 458 ms cold (below) |
 | CI guard (no GPU) | build time and allocations per frame under the CPU renderer within 30% of a stored baseline | regression guard only; GPU pacing is the owner's run at each gate |
+
+**Start-up as measured in N1.9** (`mise run native:startup`: the Nix package
+under Xvfb, CPU renderer, median of 7, from exec to the frame on screen, on the
+owner's machine while other work kept it busy):
+
+| | main | services | window | screen |
+|---|---|---|---|---|
+| First run, to the cluster list, warm | 39 ms | 53 ms | 81 ms | **117 ms** |
+| The same, cold (not in the page cache) | 288 ms | 307 ms | 374 ms | **458 ms** |
+| Restart on a list, to all of 1,000 pods, warm | 41 ms | 50 ms | 78 ms | **224 ms** |
+| The same, cold | 272 ms | 299 ms | 369 ms | **576 ms** |
+
+Cold, more than half is reading the 91 MB binary. Warm, a third is the Go
+runtime and the packages' `init` (26 ms, of which chroma's lexers are 5), then
+trying the GL driver and the first frame. Not in it: a GPU, a compositor, and a
+real cluster's answers. Drawing with GL compiles shaders on the very first run,
+which the driver then caches: with Mesa on the CPU in place of a GPU that run
+took 1.1 s to the cluster list (fastest 0.7 s), a restart 0.7 s to the pods. On
+a real display `KLADOS_LOG_LEVEL=debug klados-native 2>&1 | grep startup` prints
+the steps.
 
 ### 8.6 What stays manual
 
@@ -1184,7 +1321,7 @@ Ranked by how likely they are times how much they would cost.
 | 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
 | 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
 | 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
-| 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client stays read-only as a whole until its first write ships |
+| 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client is read-only as a whole unless started with `--allow-writes` (7.5.2) |
 | 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
 | 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
 | 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | **Retired by N1.8**: it does (8.4, with what it cannot show) |

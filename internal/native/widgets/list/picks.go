@@ -11,6 +11,9 @@ const (
 	// that picks a row, or all in the header.
 	Gutter = 28
 	tick   = 14
+	// menuWidth is the most that the menu of a row takes, for the reason why
+	// something is not possible.
+	menuWidth = 420
 )
 
 type mark uint8
@@ -73,7 +76,7 @@ func (l *List) rowMenu(w *gui.Window) gui.View {
 		items = l.opt.Menu(l.menuRow)
 	}
 	return gui.ContextMenu(w, gui.ContextMenuCfg{
-		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, Items: items,
+		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, WidthSubmenuMax: gui.SomeF(menuWidth), Items: items,
 		OnAnyClick: func(ctx gui.EventCtx) {
 			key, ok := l.T.Select(l.T.RowAt(ctx.Event.MouseY))
 			if !ok || l.opt.Menu == nil {
@@ -105,6 +108,13 @@ func (l *List) OpenMenu(w *gui.Window) {
 	if y >= 0 {
 		l.pressRight(w, l.headX+Gutter+padX, l.bodyY+y+l.T.RowHeight()/2)
 	}
+}
+
+// OpenPicksMenu opens the menu of what is picked, at one of its rows.
+func (l *List) OpenPicksMenu(w *gui.Window) {
+	l.T.SelectPicked()
+	l.again(w)
+	w.QueueCommand(l.OpenMenu)
 }
 
 // pressRight is a press of the right button there, which opens a menu.

@@ -59,6 +59,13 @@ func (r *rig) set(recs []*realtime.Record) bool {
 	return r.poll()
 }
 
+// filter types a filter, and waits.
+func (r *rig) filter(text string) {
+	r.table.SetFilter(text)
+	r.now = r.now.Add(typing)
+	r.poll()
+}
+
 func (r *rig) poll() bool {
 	r.now = r.now.Add(pace)
 	r.table.Changed()
@@ -279,11 +286,41 @@ func TestQueryChange(t *testing.T) {
 	testza.AssertEqual(t, realtime.Sort{ColumnID: "n", Descending: true}, r.asked[1].Sort)
 	r.table.ToggleSort("name")
 	testza.AssertEqual(t, realtime.Sort{ColumnID: "name"}, r.asked[2].Sort)
-	r.table.SetFilter("a ns:b")
+	r.filter("a ns:b")
 	testza.AssertEqual(t, 2, len(r.asked[3].Filter.Terms))
 	testza.AssertEqual(t, realtime.Sort{ColumnID: "name"}, r.asked[3].Sort)
-	r.table.SetFilter("a  ns:b ") // the same filter
+	r.filter("a  ns:b ") // the same filter
 	testza.AssertEqual(t, 4, len(r.asked))
+}
+
+// A filter waits until the user stops typing, as in the web list. One that
+// cannot be asked for leaves the rows as they are and says why.
+func TestAFilterIsAskedForOnceItIsTyped(t *testing.T) {
+	r := newRig(t, 100)
+	asked := len(r.asked)
+	for _, s := range []string{"w", "we", "web"} {
+		r.table.SetFilter(s)
+		testza.AssertEqual(t, s, r.table.Filter())
+		r.now = r.now.Add(typing - 1)
+		r.table.Poll()
+	}
+	testza.AssertEqual(t, asked, len(r.asked))
+	testza.AssertEqual(t, r.now.Add(1), r.table.Wake())
+	r.now = r.table.Wake()
+	r.table.Poll()
+	testza.AssertEqual(t, asked+1, len(r.asked))
+	web := []realtime.FilterTerm{{Field: realtime.FilterName, Value: "web"}}
+	testza.AssertEqual(t, web, r.asked[asked].Filter.Terms)
+
+	r.filter("web or ")
+	testza.AssertContains(t, r.table.Refused(), "OR is not supported")
+	testza.AssertEqual(t, asked+1, len(r.asked))
+	testza.AssertEqual(t, 100, r.table.Total())
+	r.table.ToggleSort("name")
+	testza.AssertEqual(t, web, r.asked[asked+1].Filter.Terms, "the rows are still those of the last good one")
+	r.filter("web orders")
+	testza.AssertEqual(t, "", r.table.Refused())
+	testza.AssertEqual(t, 2, len(r.asked[asked+2].Filter.Terms))
 }
 
 // Until a new filter is answered, an empty list still is what the one before
@@ -299,15 +336,13 @@ func TestAnEmptyListIsDescribedByTheFilterItAnswers(t *testing.T) {
 	all := r.recs
 	testza.AssertFalse(t, r.table.Filtered())
 
-	r.table.SetFilter("nothing")
-	r.poll()
+	r.filter("nothing")
 	testza.AssertFalse(t, r.table.Filtered())
 	answer(nil)
 	testza.AssertEqual(t, 0, r.table.Total())
 	testza.AssertTrue(t, r.table.Filtered())
 
-	r.table.SetFilter("")
-	r.poll()
+	r.filter("")
 	testza.AssertEqual(t, 0, r.table.Total())
 	testza.AssertTrue(t, r.table.Filtered())
 	answer(all)

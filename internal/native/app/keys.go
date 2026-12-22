@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -55,6 +56,7 @@ func (a *App) commandList() []command {
 		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: func(w *gui.Window) { a.yaml.Edit(w) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
+		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
 		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
 }
@@ -100,7 +102,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 	}
 	if a.listShown() && a.sh.ReadOnly() == "" {
 		for _, op := range shell.Ops(a.sh.List().GVR) {
-			add(op.Label+" of the selection", "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
+			title := op.Label + " the selection"
+			if op.Do == services.BulkLabel || op.Do == services.BulkAnnotate {
+				title = "Edit the " + strings.ToLower(op.Label) + " of the selection"
+			}
+			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
 	}
 	if a.listShown() {
@@ -306,6 +312,9 @@ func (a *App) keepFocus(w *gui.Window) {
 		return // the dialog keeps it
 	}
 	id, to := w.FocusID(), a.homeID()
+	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
+		a.home = true // the bar is gone, with the button that had it
+	}
 	if to != a.lastHome && a.wasHome {
 		// What the user came to has changed: a list took the place of the
 		// button that connects.

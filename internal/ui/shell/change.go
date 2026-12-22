@@ -78,8 +78,8 @@ func (s *Shell) Say(what string) {
 // Chosen are the objects of the list that a key or a button is about: the
 // picked ones or, without any, the selected one.
 func (l *List) Chosen() []realtime.ObjectKey {
-	if picks := l.Table.Picks(); len(picks) > 0 {
-		return picks
+	if l.Table.PickedCount() > 0 {
+		return l.Table.Picks()
 	}
 	if key, ok := l.Table.SelectedInList(); ok {
 		return []realtime.ObjectKey{key}
