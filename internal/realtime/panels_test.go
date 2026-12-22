@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Every input of a request separates evaluations but Host.Hidden. The walk
-// is over the struct, so a field added later must be decided on here.
+// Every input of a request separates evaluations but Host.Hidden and
+// Host.Tabs. The walk is over the struct, so a field added later must be decided on here.
 func TestPanelShareKeyCoversEveryInput(t *testing.T) {
 	base := func() PanelRequest {
 		return PanelRequest{Plugin: "p", Slot: "detailTab", TemplateID: "t", Context: "k1", Target: &PanelTarget{GVR: "core.v1.pods", Namespace: "a", Name: "b"},
@@ -45,17 +45,19 @@ func TestPanelShareKeyCoversEveryInput(t *testing.T) {
 			} else {
 				v.Set(reflect.ValueOf([]byte(`{"a":1}`)))
 			}
+		case reflect.Map:
+			v.Set(reflect.ValueOf(map[string]string{"b0": "x"}))
 		default:
 			t.Fatalf("%s: no way to change a %s", path, v.Kind())
 		}
 		key := r.ShareKey()
-		if other, ok := seen[key]; ok != (path == ".Host.Hidden") {
+		if other, ok := seen[key]; ok != (path == ".Host.Hidden" || path == ".Host.Tabs") {
 			t.Errorf("%s: shares its key with %q: %t", path, other, ok)
 		}
 		seen[key] = path
 	}
 	walk("", func(r *PanelRequest) reflect.Value { return reflect.ValueOf(r).Elem() })
-	if fields != 14 {
+	if fields != 15 {
 		t.Errorf("%d fields checked", fields)
 	}
 	none := base()

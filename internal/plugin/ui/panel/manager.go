@@ -8,13 +8,15 @@
 // inputs come from only pokes it, naming the kind of input that changed. It then
 // reads that input again, and evaluates only if what the template can see of it
 // (ui.Template.Deps) differs. The windows share the evaluation too, but for one
-// that adds something of its own (SetInput): it has its own evaluation, with its
-// state and strikes, over the shared inputs and on the same goroutine.
+// that adds something of its own (SetInput, a chosen tab): it has its own
+// evaluation, with its state and strikes, over the shared inputs and on the same
+// goroutine.
 package panel
 
 import (
 	"context"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -181,6 +183,9 @@ func (m *Manager) Open(_ context.Context, req realtime.PanelRequest, notify func
 		in = made
 	}
 	h := &handle{m: m, req: req, notify: notify}
+	if len(req.Host.Tabs) > 0 {
+		h.own = &own{tabs: req.Host.Tabs}
+	}
 	if err := h.joinLocked(in); err != nil {
 		return nil, err
 	}
@@ -277,8 +282,21 @@ func (h *handle) Update(host realtime.PanelHost) {
 		return
 	}
 	was := h.ev.in
+	chose := !maps.Equal(h.req.Host.Tabs, host.Tabs)
 	h.req.Host = host
 	key := h.req.ShareKey()
+	if chose {
+		var o own
+		if h.own != nil {
+			o = *h.own
+		}
+		o.tabs = host.Tabs
+		if key == was.key {
+			h.addLocked(&o)
+		} else {
+			h.own = &o
+		}
+	}
 	if key == was.key {
 		h.ev.showLocked()
 		return
@@ -300,12 +318,20 @@ func (h *handle) Update(host realtime.PanelHost) {
 func (h *handle) SetInput(rev uint32, values map[string]any) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	was := h.ev
-	if was == nil {
+	if h.ev == nil {
 		return
 	}
-	first := h.own == nil
-	h.own = &own{rev: rev, input: values}
+	o := own{rev: rev, input: values}
+	if h.own != nil {
+		o.tabs = h.own.tabs
+	}
+	h.addLocked(&o)
+}
+
+// addLocked makes o what the window adds. m.mu held.
+func (h *handle) addLocked(o *own) {
+	was, first := h.ev, h.own == nil
+	h.own = o
 	if !first {
 		was.own.Store(h.own)
 		was.in.poke(changedWindow)
