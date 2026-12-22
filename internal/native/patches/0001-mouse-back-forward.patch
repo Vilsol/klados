@@ -1,0 +1,83 @@
+Back and forward buttons of a mouse reach Window.OnEvent (klados goes back and
+forward with them). go-gui drops them: it has no names for them.
+
+diff -ruN a/gui/backend/gl/events_x11.go b/gui/backend/gl/events_x11.go
+--- a/gui/backend/gl/events_x11.go	2026-12-22 04:49:11.300528784 +0200
++++ b/gui/backend/gl/events_x11.go	2026-12-22 04:49:11.798894423 +0200
+@@ -175,6 +175,10 @@
+ 		case 7:
+ 			b.emitScroll(-x11ScrollLines, 0, e.EventX, e.EventY, e.State)
+ 		default:
++			if e.Detail == 8 || e.Detail == 9 {
++				b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseBack + gui.MouseButton(e.Detail-8)})
++				break
++			}
+ 			btn := x11key.MapButton(byte(e.Detail))
+ 			// Back, forward and other extra buttons send no release
+ 			// (that case passes 1-3 only), so they are not presses:
+diff -ruN a/gui/backend/gl/wayland_input_linux.go b/gui/backend/gl/wayland_input_linux.go
+--- a/gui/backend/gl/wayland_input_linux.go	2026-12-22 04:49:11.307010107 +0200
++++ b/gui/backend/gl/wayland_input_linux.go	2026-12-22 04:49:11.803163980 +0200
+@@ -29,9 +29,13 @@
+ 
+ // evdev pointer buttons (linux/input-event-codes.h).
+ const (
+-	btnLeft   = 0x110
+-	btnRight  = 0x111
+-	btnMiddle = 0x112
++	btnLeft    = 0x110
++	btnRight   = 0x111
++	btnMiddle  = 0x112
++	btnSide    = 0x113 // back, as btnBack
++	btnExtra   = 0x114 // forward, as btnForward
++	btnForward = 0x115
++	btnBack    = 0x116
+ )
+ 
+ // X11 button state bits, so x11key.MapModifiers reports held buttons as
+@@ -299,6 +303,14 @@
+ func (s *wlSeat) pointerButton(serial, _ uint32, button, state uint32) {
+ 	btn, bit, ok := wlButton(button)
+ 	b := s.ptrFocus
++	if b != nil && state == wl.PointerButtonStatePressed {
++		switch button {
++		case btnSide, btnBack:
++			b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseBack})
++		case btnExtra, btnForward:
++			b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseForward})
++		}
++	}
+ 	if !ok || b == nil {
+ 		return
+ 	}
+diff -ruN a/gui/event.go b/gui/event.go
+--- a/gui/event.go	2026-12-22 04:49:11.344838915 +0200
++++ b/gui/event.go	2026-12-22 04:49:11.798623838 +0200
+@@ -79,6 +79,10 @@
+ 	MouseRight   MouseButton = 1
+ 	MouseMiddle  MouseButton = 2
+ 	MouseInvalid MouseButton = 256
++	// MouseBack and MouseForward press no widget: only Window.OnEvent
++	// hears of them, and of their press alone.
++	MouseBack    MouseButton = 257
++	MouseForward MouseButton = 258
+ )
+ 
+ // MouseCursor represents the shape of the mouse cursor.
+diff -ruN a/gui/window_event.go b/gui/window_event.go
+--- a/gui/window_event.go	2026-12-22 04:49:11.384948851 +0200
++++ b/gui/window_event.go	2026-12-22 04:49:11.798762562 +0200
+@@ -22,7 +22,12 @@
+ 	// nor the release of one: as MouseInvalid it would still fire an
+ 	// any-button OnClick, take focus, or end a left drag's lock (#1098).
+ 	if (e.Type == EventMouseDown || e.Type == EventMouseUp) &&
+-		e.MouseButton == MouseInvalid {
++		e.MouseButton >= MouseInvalid {
++		if e.MouseButton != MouseInvalid && e.Type == EventMouseDown && w.OnEvent != nil {
++			w.OnEvent(e, w)
++			w.markLayoutRefresh(refreshInput)
++			w.wakeMain()
++		}
+ 		return
+ 	}
+ 
