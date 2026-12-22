@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -509,5 +510,76 @@ func TestMonitor_NoticesTheReturnSoon(t *testing.T) {
 				testza.AssertTrue(t, time.Since(start) <= most, "%s for %s: refused for another %s", name, at, time.Since(start))
 			})
 		}
+	}
+}
+
+// Calls without a mark that wait at a gate of a cluster that stays down.
+func TestMonitor_WaitingCallsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{}
+		conn, _, stop := monitored(t, cluster)
+		defer stop()
+		time.Sleep(10 * time.Second)
+		var waiting, peak atomic.Int64
+		for range 360 {
+			go func() {
+				peak.Store(max(peak.Load(), waiting.Add(1)))
+				_ = callWith(context.Background(), conn)
+				waiting.Add(-1)
+			}()
+			time.Sleep(10 * time.Second)
+		}
+		// One every 10 s, for the 5 minutes that each waits.
+		testza.AssertTrue(t, peak.Load() <= 31, "%d at once", peak.Load())
+		time.Sleep(6 * time.Minute)
+		testza.AssertEqual(t, int64(0), waiting.Load())
+	})
+}
+
+// An upload's TCP connection is busy for long, and only it: the questions on
+// the shared connection wait behind it while new connections are answered.
+// The upload must not be cut.
+func TestMonitor_BusyConnectionIsNotDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cluster := &fakeCluster{serve: after(10 * time.Millisecond)}
+		conn, log, stop := monitored(t, cluster)
+		defer stop()
+		time.Sleep(time.Second)
+		began := make(chan struct{})
+		cluster.set(func(ctx context.Context, n int) (int, error) {
+			if n >= 0 {
+				return http.StatusOK, nil
+			}
+			close(began)
+			select {
+			case <-time.After(3 * time.Minute):
+				return http.StatusOK, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		})
+		done := make(chan error, 1)
+		go func() { done <- callWith(context.Background(), conn) }()
+		<-began
+		testza.AssertNoError(t, <-done)
+		testza.AssertEqual(t, []string{"connected"}, log.statuses("c"))
+	})
+}
+
+// What a cluster that stays down costs in an hour: questions (each on a
+// transport of its own) and events.
+func TestMonitor_LongOutageIsReportedOnce(t *testing.T) {
+	for name, serve := range map[string]func(context.Context, int) (int, error){"refusing": nil, "silent": silent} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cluster := &fakeCluster{serve: serve}
+				_, log, stop := monitored(t, cluster)
+				defer stop()
+				time.Sleep(time.Hour)
+				testza.AssertEqual(t, 1, len(log.statuses("c")))
+				testza.AssertEqual(t, 1, len(log.on("status:c:problem")))
+				testza.AssertTrue(t, len(cluster.times()) < 600)
+			})
+		})
 	}
 }

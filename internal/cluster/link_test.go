@@ -706,6 +706,14 @@ func TestServe_WriteThatNeverGotAConnectionIsOver(t *testing.T) {
 // call is refused, the ones under way are answered on a new connection if
 // they may be sent again, and the dead connection is closed.
 func TestLink_DeadConnectionIsNotADeadCluster(t *testing.T) {
+	p := newPlugin(t)
+	p.touch(t, "ok")
+	for name, user := range map[string]string{"token": "{token: t0ken}", "plugin": p.user()} {
+		t.Run(name, func(t *testing.T) { deadConnection(t, user) })
+	}
+}
+
+func deadConnection(t *testing.T, user string) {
 	arrived := make(chan struct{}, 8)
 	api := &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
 		if r.URL.Query().Get("limit") == "7" {
@@ -718,12 +726,13 @@ func TestLink_DeadConnectionIsNotADeadCluster(t *testing.T) {
 	m.QuickMonitorForTest()
 	// Long enough that a loaded machine answers on a new connection in time.
 	m.timing.silence, m.timing.attempt, m.timing.patient = 6*time.Second, 10*time.Second, 20*time.Second
-	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", map[string]string{"prod": outage.URL()}))
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, user, map[string]string{"prod": outage.URL()}))
 	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
 	id := string(onlyID(t, m, "prod"))
 	testza.AssertNoError(t, m.Connect(context.Background(), id))
 	defer func() { _ = m.DisconnectAll() }()
 	f := linkFixture{m: m, log: log, outage: outage, id: id}
+	f.await(t, StatusConnected)
 	testza.AssertNoError(t, f.listPods(context.Background()))
 
 	outage.Forget()

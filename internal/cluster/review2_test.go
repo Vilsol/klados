@@ -2,42 +2,12 @@ package cluster
 
 import (
 	"context"
-	"net/http"
-	"os"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/MarvinJWendt/testza"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/Vilsol/klados/internal/cluster/clustertest"
 )
-
-// Calls without a mark that wait at a gate of a cluster that stays down.
-func TestReview2_WaitersEnd(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		cluster := &fakeCluster{}
-		conn, _, stop := monitored(t, cluster)
-		defer stop()
-		time.Sleep(10 * time.Second)
-		start := time.Now()
-		var waiting, peak atomic.Int64
-		for range 360 {
-			go func() {
-				peak.Store(max(peak.Load(), waiting.Add(1)))
-				_ = callWith(context.Background(), conn)
-				waiting.Add(-1)
-			}()
-			time.Sleep(10 * time.Second)
-		}
-		t.Logf("one unmarked call every 10 s for %s: at most %d wait", time.Since(start), peak.Load())
-		testza.AssertTrue(t, peak.Load() <= 31)
-		time.Sleep(6 * time.Minute)
-		testza.AssertEqual(t, int64(0), waiting.Load())
-	})
-}
 
 // Ask: fn succeeded at the moment the cluster went away.
 func TestReview2_AskDoesNotTurnASuccessIntoAnError(t *testing.T) {
@@ -60,90 +30,4 @@ func TestReview2_AskDoesNotTurnASuccessIntoAnError(t *testing.T) {
 	}
 	t.Logf("%d of 200", wrong)
 	testza.AssertEqual(t, 0, wrong)
-}
-
-// An upload's TCP connection is busy for long, and only it: the questions on
-// the shared connection wait behind it while new connections are answered.
-// The upload must not be cut.
-func TestReview2_ABusyConnectionIsNotDropped(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		cluster := &fakeCluster{serve: after(10 * time.Millisecond)}
-		conn, log, stop := monitored(t, cluster)
-		defer stop()
-		time.Sleep(time.Second)
-		began := make(chan struct{})
-		cluster.set(func(ctx context.Context, n int) (int, error) {
-			if n >= 0 {
-				return http.StatusOK, nil
-			}
-			close(began)
-			select {
-			case <-time.After(3 * time.Minute):
-				return http.StatusOK, nil
-			case <-ctx.Done():
-				return 0, ctx.Err()
-			}
-		})
-		done := make(chan error, 1)
-		go func() { done <- callWith(context.Background(), conn) }()
-		<-began
-		testza.AssertNoError(t, <-done)
-		testza.AssertEqual(t, []string{"connected"}, log.statuses("c"))
-	})
-}
-
-// What a cluster that stays down costs in an hour: questions (each on a
-// transport of its own) and events.
-func TestReview2_AnHourDown(t *testing.T) {
-	for name, serve := range map[string]func(context.Context, int) (int, error){"refusing": nil, "silent": silent} {
-		synctest.Test(t, func(t *testing.T) {
-			cluster := &fakeCluster{serve: serve}
-			_, log, stop := monitored(t, cluster)
-			defer stop()
-			time.Sleep(time.Hour)
-			t.Logf("%s: %d questions, status events %v", name, len(cluster.times()), log.statuses("c"))
-			testza.AssertEqual(t, 1, len(log.statuses("c")))
-			testza.AssertEqual(t, 1, len(log.on("status:c:problem")))
-			testza.AssertTrue(t, len(cluster.times()) < 600)
-		})
-	}
-}
-
-// The TCP connections died and the cluster is fine, with the monitor's own
-// timing, and with credentials from a plugin: is any call refused, and how
-// long does the longest take?
-func TestReview2_DeadConnectionsWithRealTiming(t *testing.T) {
-	if os.Getenv("REVIEW_SLOW") == "" {
-		t.Skip("REVIEW_SLOW=1 runs it (about half a minute)")
-	}
-	p := newPlugin(t)
-	p.touch(t, "ok")
-	for name, user := range map[string]string{"token": "{token: t0ken}", "exec": p.user()} {
-		t.Run(name, func(t *testing.T) {
-			outage := clustertest.Serve(t, syntheticAPI())
-			log := &eventLog{}
-			m := NewManager(log.emit, nil, noopLogger())
-			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, user, map[string]string{"prod": outage.URL()}))
-			testza.AssertNoError(t, m.LoadKubeconfigs(nil))
-			id := string(onlyID(t, m, "prod"))
-			testza.AssertNoError(t, m.Connect(context.Background(), id))
-			defer func() { _ = m.DisconnectAll() }()
-			f := linkFixture{m: m, log: log, outage: outage, id: id}
-			f.await(t, StatusConnected)
-			testza.AssertNoError(t, f.listPods(context.Background()))
-			outage.Forget()
-			start, longest, failed := time.Now(), time.Duration(0), 0
-			for time.Since(start) < 15*time.Second {
-				at := time.Now()
-				if err := f.listPods(context.Background()); err != nil {
-					failed++
-				}
-				longest = max(longest, time.Since(at))
-				time.Sleep(200 * time.Millisecond)
-			}
-			t.Logf("failed %d, longest %s, statuses %v", failed, longest, log.statuses(id))
-			testza.AssertEqual(t, 0, failed)
-			testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
-		})
-	}
 }
