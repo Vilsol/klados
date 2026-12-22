@@ -28,7 +28,7 @@ type restless struct {
 
 func (r *restless) maybe() {
 	r.mu.Lock()
-	if !r.on || r.inside > 2 || r.rng.IntN(4) != 0 {
+	if !r.on || r.inside > 0 || r.rng.IntN(2) != 0 {
 		r.mu.Unlock()
 		return
 	}
@@ -200,7 +200,7 @@ blocks:
 // subscribes, an open panel comes to show what one that is opened afterwards
 // shows, and the windows of an evaluation are told of its last state.
 func TestNoChangeIsLost(t *testing.T) {
-	seeds := 150
+	seeds := 300
 	if testing.Short() {
 		seeds = 20
 	}
