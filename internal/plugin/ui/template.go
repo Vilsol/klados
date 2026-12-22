@@ -189,7 +189,9 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 			return sc.with(func(s *scope) { s.lets = nil }), false
 		case "value", "sortBy":
 			if w.slot == "listColumn" {
-				return cellScope("a listColumn value", w.gvr), false
+				s := cellScope("a listColumn value", w.gvr)
+				s.column = "a list column"
+				return s, false
 			}
 		case "steps":
 			return sc.withInputs(stepInputs(parent.get("steps"))), false
@@ -304,7 +306,7 @@ func (w *tw) tableScope(key string, table *node, sc scope) (scope, bool) {
 	rows := func() scope {
 		if isView {
 			s := cellScope("a view table column", gvr)
-			s.rowObject = true
+			s.rowObject, s.column = true, "a view table"
 			s.header = &header
 			return s
 		}

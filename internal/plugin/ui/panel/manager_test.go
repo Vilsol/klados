@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
@@ -680,7 +681,7 @@ func TestPanelsAreBounded(t *testing.T) {
 	})
 }
 
-// A failing expression is logged once, without the values it met.
+// A failing expression is logged once and counted, without the values it met.
 func TestFailuresAreLoggedOnce(t *testing.T) {
 	var log bytes.Buffer
 	scene(t, map[string]string{"t": "blocks: [{text: \"${int(status.phase)}\"}]\n"}, func(t *testing.T, w *world) {
@@ -691,6 +692,8 @@ func TestFailuresAreLoggedOnce(t *testing.T) {
 		time.Sleep(Interval)
 		w.put(pod("web"), "u1", phase("hunter3"))
 		win.expect("live: (error)")
+		testza.AssertEqual(t, []ui.Failure{{File: "ui/t.yaml", Line: 5, Column: 20, Expr: "int(status.phase)", Kind: "error", Count: 2}}, w.m.Failures("test-plugin", 1))
+		testza.AssertNil(t, w.m.Failures("test-plugin", 2), "those of another load")
 	})
 	testza.AssertEqual(t, 1, strings.Count(log.String(), "plugin template expression failed"))
 	testza.AssertContains(t, log.String(), "line=5")

@@ -14,6 +14,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -129,8 +130,9 @@ type pluginState struct {
 	// holds up itself.
 	turn chan struct{}
 	// Why its templates that were switched off are, by templateKey.
-	off    map[string]string
-	logged map[string]bool
+	off map[string]string
+	// The expressions that failed, by file, kind and source.
+	failed map[string]*ui.Failure
 }
 
 var _ realtime.Panels = (*Manager)(nil)
@@ -378,7 +380,7 @@ func (m *Manager) newInputs(key string, req realtime.PanelRequest) (*inputs, err
 func (m *Manager) pluginLocked(req realtime.PanelRequest) *pluginState {
 	p := m.plugins[req.Plugin]
 	if p == nil || p.load < req.PluginLoad {
-		p = &pluginState{load: req.PluginLoad, turn: make(chan struct{}, 1), off: map[string]string{}, logged: map[string]bool{}}
+		p = &pluginState{load: req.PluginLoad, turn: make(chan struct{}, 1), off: map[string]string{}, failed: map[string]*ui.Failure{}}
 		m.plugins[req.Plugin] = p
 	}
 	return p
@@ -449,21 +451,44 @@ func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
 	}
 }
 
-// logFailures logs each failure of a template once. The message stays out: it
-// may quote the object.
+// logFailures logs each failure of a template once, and counts it for the
+// plugin's page. The message stays out: it may quote the object.
 func (m *Manager) logFailures(req realtime.PanelRequest, diags []ui.Diagnostic) {
 	m.mu.Lock()
 	p := m.pluginLocked(req)
 	diags = slices.DeleteFunc(slices.Clone(diags), func(d ui.Diagnostic) bool {
 		key := d.File + "\x00" + d.Kind + "\x00" + d.Expr
-		seen := p.logged[key]
-		p.logged[key] = true
-		return seen
+		f := p.failed[key]
+		if f == nil {
+			f = &ui.Failure{File: d.File, Line: d.Line, Column: d.Column, Expr: d.Expr, Kind: d.Kind}
+			p.failed[key] = f
+		}
+		f.Count++
+		return f.Count > 1
 	})
 	m.mu.Unlock()
 	for _, d := range diags {
 		slox.Warn(m.ctx, "plugin template expression failed", "plugin", req.Plugin, "file", d.File, "line", d.Line, "column", d.Column, "kind", d.Kind, "expr", d.Expr)
 	}
+}
+
+// Failures are the expressions that failed in panels of that load of a plugin,
+// for its page.
+func (m *Manager) Failures(name string, load uint64) []ui.Failure {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.plugins[name]
+	if p == nil || p.load != load {
+		return nil
+	}
+	out := make([]ui.Failure, 0, len(p.failed))
+	for _, f := range p.failed {
+		out = append(out, *f)
+	}
+	slices.SortFunc(out, func(a, b ui.Failure) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column), cmp.Compare(a.Kind, b.Kind))
+	})
+	return out
 }
 
 var errPanicked = realtime.Errorf(realtime.CodeInternal, "klados hit a bug while evaluating the panel; the log has the details")

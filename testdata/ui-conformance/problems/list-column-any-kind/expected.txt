@@ -1,0 +1,1 @@
+ui/col.yaml:5:1: /gvr: a listColumn is for one kind; write its GVR

@@ -1,0 +1,6 @@
+schema: ui/1.0
+slot: listColumn
+id: col
+label: Col
+gvr: "*"
+value: {text: metadata.name}

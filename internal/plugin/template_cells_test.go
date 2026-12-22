@@ -2,12 +2,14 @@ package plugin
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -175,4 +177,62 @@ func TestTemplateCellLimits(t *testing.T) {
 	}
 	testza.AssertEqual(t, MaxTemplateCellsPerKindTotal, n)
 	testza.AssertEqual(t, map[string]int{"aa": 16, "bb": 16, "cc": 16}, per, "taken in turn")
+}
+
+const taintsColumn = `schema: ui/1.0
+slot: listColumn
+id: taints
+label: Taints
+gvr: core.v1.nodes
+value: {quantity: "string(size(spec.taints))", when: has(spec.taints), tooltip: plugins.cells.why}
+`
+
+// A list column's cells are those its Slot names; it needs no permission, as
+// it reads the objects of the user's own list.
+func TestTemplateListColumn(t *testing.T) {
+	p := templatePlugin(t, "cells", nil, map[string]string{"ui/col.yaml": taintsColumn})
+	testza.AssertEqual(t, 0, p.UI.Errors(), ui.Format(p.UI.Problems))
+	reg := NewRegistry(t.Context())
+	testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
+	col := p.UI.Slots[0].Column
+	want := append(slices.Collect(maps.Values(col.Cell.Parts)), col.Sort)
+	testza.AssertEqual(t, "cel:cores(string(size(spec.taints)))", col.Sort)
+	got := cellExprs(t, reg, "core.v1.nodes")
+	for i, e := range got {
+		got[i] = "cel:" + e
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	testza.AssertEqual(t, want, got)
+	testza.AssertEqual(t, []string{"core.v1.nodes"}, reg.ColumnGVRs("cells"))
+}
+
+// A template takes the place of the component of the same slot, id and kind
+// (9.4); one that does not load leaves the component.
+func TestTemplatesReplaceComponents(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value string
+		want  int
+	}{"loads": {"metadata.name", 0}, "does not load": {"metadata.name +", 1}} {
+		t.Run(name, func(t *testing.T) {
+			p := templatePlugin(t, "both", nil, map[string]string{
+				"ui/tab.yaml":   "schema: ui/1.0\nslot: detailTab\nid: x\nlabel: X\ngvr: core.v1.nodes\nblocks: [{fields: {items: [{label: A, value: {text: \"" + tc.value + "\"}}]}}]\n",
+				"ui/field.yaml": "schema: ui/1.0\nslot: overviewField\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/menu.yaml":  "schema: ui/1.0\nslot: contextMenu\nid: x\ngvr: core.v1.nodes\naction: {label: X, copy: \"" + tc.value + "\"}\n",
+				"ui/col.yaml":   "schema: ui/1.0\nslot: listColumn\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+			})
+			nodes := "core.v1.nodes"
+			ext := p.Manifest.Extensions
+			ext.DetailTabs = []types.DetailTab{{Gvr: nodes, Id: "x", Label: "X", Component: "x.js"}, {Gvr: "core.v1.pods", Id: "x", Label: "X", Component: "x.js"}}
+			ext.OverviewFields = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
+			ext.ContextMenu = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
+			ext.ListColumns = []types.ListColumn{{Gvr: nodes, Id: "x", Label: "X", Component: "x.js"}}
+			reg := NewRegistry(t.Context())
+			testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
+			testza.AssertLen(t, reg.GetDetailTabs(), 1+tc.want, "that of another kind stays")
+			testza.AssertLen(t, reg.GetOverviewFields(nodes), tc.want)
+			testza.AssertLen(t, reg.GetContextMenuItems(nodes), tc.want)
+			testza.AssertLen(t, reg.GetListColumns(nodes), tc.want)
+		})
+	}
 }
