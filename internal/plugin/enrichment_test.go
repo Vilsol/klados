@@ -313,6 +313,15 @@ func TestHostilePluginAffectsOnlyItsOwnCells(t *testing.T) {
 	}
 }
 
+// Outputs for a Secret are not kept, by the name of its kind: a plugin gets it
+// under no other one.
+func TestPluginGetsAKindUnderOneSpelling(t *testing.T) {
+	r := newRig(t, map[string][]resource.Column{"core.v1.secrets": {nameColumn()}})
+	get := perms(map[string][]string{"core.v1.secrets": {"get"}}, nil)
+	rt := newGuest(t, "echo", get, plugin.HostAPIDeps{}, plugin.Limits{}, nil)
+	testza.AssertEqual(t, realtimetest.SecretSpellings[1:], r.e.SetPlugin(rt.Name(), rt, realtimetest.SecretSpellings, get))
+}
+
 func TestPluginWithoutGetNeverReceivesTheKind(t *testing.T) {
 	const n = 20
 	r := newRig(t, map[string][]resource.Column{

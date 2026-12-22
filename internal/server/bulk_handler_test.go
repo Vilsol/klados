@@ -85,7 +85,7 @@ func TestBulkHandler_Refusals(t *testing.T) {
 		"too many targets": {op: "delete", body: tooMany, code: http.StatusBadRequest},
 		"target sans uid":  {op: "delete", body: `{"context":"c","gvr":"core.v1.pods","targets":[{"namespace":"ns","name":"p1"}]}`, code: http.StatusBadRequest},
 		"target sans name": {op: "delete", body: `{"context":"c","gvr":"core.v1.pods","targets":[{"uid":"u1","namespace":"ns"}]}`, code: http.StatusBadRequest},
-		"unknown op":       {op: "restart", body: one, code: http.StatusBadRequest},
+		"unknown op":       {op: "evict", body: one, code: http.StatusBadRequest},
 		"bad json":         {op: "delete", body: `{`, code: http.StatusBadRequest},
 		"read-only":        {readOnly: true, op: "delete", body: one, code: http.StatusForbidden},
 		"not connected":    {connErr: errors.New(`not connected to "c"`), op: "delete", body: one, code: http.StatusBadGateway},

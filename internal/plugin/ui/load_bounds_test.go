@@ -13,6 +13,8 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
 const podTab = "schema: ui/1.0\nslot: detailTab\nid: t\ngvr: core.v1.pods\n"
@@ -253,6 +255,39 @@ func TestTargetsNameOneConstantKind(t *testing.T) {
 	set := loadBody(t, podTab+"blocks:\n  - repeat: spec.items\n    as: self\n    blocks: [{actions: [{label: Delete, delete: {}, target: self}]}]\n")
 	testza.AssertEqual(t, 0, len(set.Templates))
 	testza.AssertContains(t, problemLines(set.Problems), "the item cannot be called self")
+}
+
+// A constant kind has the one spelling of a kind, inside an expression as in a
+// gvr field: none that leads past what is asked of a Secret, or into a URL.
+func TestTargetsNameAKindAsItIsWritten(t *testing.T) {
+	js := strings.Replace(evalManifest, `{"group": "apps"`, `{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get", "patch", "delete"]}, {"group": "apps"`, 1)
+	for _, gvr := range append(realtimetest.SecretSpellings, "core.v1.namespaces/default/secrets", "x/../../api.v1.secrets", "core.v1.pods/db-0", "core.secrets", "core.x1.secrets") {
+		for place, body := range map[string]string{
+			"delete": "blocks:\n  - actions: [{label: Delete, delete: {}, target: \"%s\"}]\n",
+			"patch":  "blocks:\n  - actions: [{label: Patch, patch: {body: \"{}\"}, target: \"%s\"}]\n",
+			"source": "blocks:\n  - source: {ref: \"%s\"}\n",
+			"yaml":   "blocks:\n  - yaml: {for: \"%s\"}\n",
+		} {
+			for _, target := range []string{"ref('" + gvr + "', 'default', 's')", "{'gvr': '" + gvr + "', 'name': 's'}"} {
+				set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": podTab + fmt.Sprintf(body, target)}), manifest(t, js))
+				got := problemLines(set.Problems)
+				switch gvr {
+				case "core.v1.secrets":
+					testza.AssertEqual(t, "", got, place)
+					continue
+				case "core.v1.secret", "core.v1beta1.secrets":
+					testza.AssertContains(t, got, "is not in permissions.resources", place)
+				default:
+					testza.AssertContains(t, got, "is not a GVR", place+" of "+gvr)
+				}
+				testza.AssertEqual(t, 0, len(set.Templates), place+" of "+gvr)
+			}
+		}
+	}
+	for _, kind := range [][2]string{{"v1/../v1", "Secret"}, {"v1", "Secret/x"}, {"V1", "Secret"}, {"v1", "../secret"}} {
+		set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": podTab + fmt.Sprintf("blocks:\n  - actions: [{label: Create, apply: {object: \"{'apiVersion': '%s', 'kind': '%s', 'metadata': {'name': 'x'}}\"}}]\n", kind[0], kind[1])}), manifest(t, js))
+		testza.AssertEqual(t, 0, len(set.Templates), fmt.Sprint(kind))
+	}
 }
 
 func TestAppliedObjectsNameOneConstantKind(t *testing.T) {

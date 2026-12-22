@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
 // fakeResolver answers lookups from objects by context, kind, namespace and
@@ -158,6 +161,31 @@ func TestLookupPermissions(t *testing.T) {
 	testza.AssertEqual(t, "core.v1.secrets is not declared by the plugin (a lookup needs get)", data["tls"].Error)
 	testza.AssertEqual(t, "apps.v1.deployments is not declared by the plugin (a lookupAll needs list and watch)", data["rs"].Error)
 	testza.AssertEqual(t, 0, len(r.gets)+len(r.queries))
+}
+
+// A template never sees a value of a Secret, however its kind is written: a kind
+// that is written otherwise is refused, and what is left is blanked by the
+// resource, in any version, also when the object names no kind.
+func TestSecretsAreBlankInEverySpelling(t *testing.T) {
+	perms := ManifestPermissions(manifest(t, strings.Replace(evalManifest, `{"group": "apps"`,
+		`{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]}, {"group": "", "version": "v1beta1", "resource": "secrets", "verbs": ["get"]}, {"group": "apps"`, 1)))
+	obj := secret("db")
+	delete(obj, "kind")
+	obj["stringData"] = map[string]any{"tls.key": "a2V5"}
+	for _, gvr := range realtimetest.SecretSpellings {
+		r := &fakeResolver{objects: map[ObjectRef]map[string]any{{"c", gvr, "shop", "db"}: obj}}
+		got := ResolveSources(context.Background(), []SourceRequest{{Name: "x", Kind: "lookup", Key: "x", Lookup: ObjectRef{"c", gvr, "shop", "db"}}}, r, perms)["x"]
+		if gvr != "core.v1.secrets" && gvr != "core.v1beta1.secrets" {
+			testza.AssertEqual(t, DataError, got.State, gvr)
+			testza.AssertEqual(t, 0, len(r.gets), gvr)
+			continue
+		}
+		v := got.Value.(map[string]any)
+		testza.AssertEqual(t, map[string]any{"tls.crt": "", "tls.key": ""}, v["data"], gvr)
+		testza.AssertEqual(t, map[string]any{"tls.key": ""}, v["stringData"], gvr)
+	}
+	cm := map[string]any{"data": map[string]any{"a": "b"}, "binaryData": map[string]any{"a": "b"}}
+	testza.AssertEqual(t, map[string]any{"data": map[string]any{"a": "b"}, "binaryData": map[string]any{"a": ""}}, StripObject("core.v1.configmaps", cm))
 }
 
 // Two contexts may share a name: lookups go by context id, so their keys,

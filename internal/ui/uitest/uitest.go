@@ -156,6 +156,8 @@ func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 // clusters it names.
 type Machine struct {
 	Kubeconfig string
+	// AllowWrites is how Boot starts the client.
+	AllowWrites bool
 	// Clusters by their context's name.
 	Clusters map[string]*Cluster
 }
@@ -207,7 +209,7 @@ func (m *Machine) WriteKubeconfig(t testing.TB, names ...string) {
 // the clusters. The caller closes them.
 func (m *Machine) Boot(t testing.TB) *boot.Services {
 	t.Helper()
-	svc, err := boot.Start(context.Background())
+	svc, err := boot.Start(context.Background(), boot.Options{AllowWrites: m.AllowWrites})
 	testza.AssertNoError(t, err)
 	for _, kc := range svc.Cluster.ListContexts() {
 		if c := m.Clusters[kc.Name]; c != nil {

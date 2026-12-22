@@ -293,7 +293,7 @@ func (t *Table) Spans() []Span {
 	if t.spans != nil {
 		return t.spans
 	}
-	var total, loose float32
+	total, loose := t.gutter, float32(0)
 	for _, c := range t.cols() {
 		total += c.base()
 		if !c.Fixed {
@@ -305,7 +305,7 @@ func (t *Table) Spans() []Span {
 		grow = 1 + extra/loose
 	}
 	t.spans = make([]Span, len(t.cols()))
-	t.pinnedW, t.mainW = 0, 0
+	t.pinnedW, t.mainW = t.gutter, 0
 	t.pinnedRoom = t.viewW
 	if total > t.viewW && t.lay.Pinned() < len(t.cols()) {
 		t.pinnedRoom = float32(int(t.viewW * 2 / 3))

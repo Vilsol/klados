@@ -144,6 +144,12 @@ func (d *Doc) Dirty() bool { return !d.text.Same(d.clean) }
 // MarkClean records the current text as saved.
 func (d *Doc) MarkClean() { d.clean = d.text }
 
+// Begin has the history start with the current text, which is clean.
+func (d *Doc) Begin() {
+	d.hist = history{}
+	d.MarkClean()
+}
+
 // SetSelections replaces the selections (sorted and merged here); primary
 // indexes sels.
 func (d *Doc) SetSelections(sels []Selection, primary int) {

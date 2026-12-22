@@ -72,6 +72,10 @@ type PluginService struct {
 	uiPanels    ActionPanels
 
 	actions *invocations
+	recent  recentActions
+	// servedBy has, for a servedBy, whether the cluster's own API server serves
+	// it (keepsDryRuns).
+	servedBy sync.Map
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {

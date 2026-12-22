@@ -33,6 +33,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -640,6 +641,43 @@ func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
 	f.outage.Restore()
 	testza.AssertNoError(t, <-read)
 	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// client-go sends a request again when a 429 or a 5xx says when to. A write that
+// a server or a proxy failed at may have been done, so only a 429 lets it, which
+// comes before the work; a read may always go again.
+func TestLink_WriteAnsweredWithAnErrorIsSentOnce(t *testing.T) {
+	for _, tc := range []struct{ code, writes, reads int }{{500, 1, 2}, {503, 1, 2}, {504, 1, 2}, {429, 2, 2}} {
+		var mu sync.Mutex
+		sent := map[string]int{}
+		synth := syntheticAPI()
+		f := connectThrough(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			first := false
+			if strings.HasSuffix(r.URL.Path, "/namespaces/ns/pods/x") {
+				sent[r.Method]++
+				first = sent[r.Method] == 1
+			}
+			mu.Unlock()
+			if first {
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(tc.code)
+				return
+			}
+			synth.ServeHTTP(w, r)
+		}), "{token: t0ken}", nil)
+		f.await(t, StatusConnected)
+		conn, _ := f.m.GetConnection(f.id)
+		pods, ctx := conn.Clientset.CoreV1().Pods("ns"), Writing(context.Background(), nil)
+		_, err := pods.Patch(ctx, "x", types.MergePatchType, []byte("{}"), metav1.PatchOptions{})
+		testza.AssertNotNil(t, err)
+		testza.AssertNotNil(t, pods.Delete(ctx, "x", metav1.DeleteOptions{}))
+		_, err = pods.Get(ctx, "x", metav1.GetOptions{})
+		testza.AssertNotNil(t, err)
+		mu.Lock()
+		testza.AssertEqual(t, map[string]int{"PATCH": tc.writes, "DELETE": tc.writes, "GET": tc.reads}, sent, fmt.Sprint(tc.code))
+		mu.Unlock()
+	}
 }
 
 // notNoticed is a connected cluster that begins to refuse connections before

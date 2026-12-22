@@ -1,0 +1,111 @@
+// Package yamledit is what editing the YAML of an object takes beside the
+// editor: reading the text as an object, saying where something is wrong with
+// it, and putting two versions of it together. It works on text, keeps nothing,
+// and may run on any goroutine.
+//
+// The texts hold what the objects hold, the values of Secrets too. They are not
+// for logs.
+package yamledit
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/util/json"
+)
+
+// Error is what is wrong with a text, and at which of its lines.
+type Error struct {
+	// Line counts from 1; 0 is none in particular.
+	Line int
+	Text string
+}
+
+func (e *Error) Error() string {
+	if e.Line == 0 {
+		return e.Text
+	}
+	return fmt.Sprintf("line %d: %s", e.Line, e.Text)
+}
+
+// Parse reads a text that is one object, with values as the web app's editor
+// reads them: yes and 2024-01-01 are strings, and so is every key. As kubectl
+// has it, and not the web app, 0644 is octal, and a number too long for a
+// float64 keeps its digits. The error is an *Error.
+func Parse(text string) (map[string]any, error) {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	var doc, more yaml.Node
+	switch err := dec.Decode(&doc); {
+	case errors.Is(err, io.EOF):
+		return nil, &Error{Text: "there is no object in it"}
+	case err != nil:
+		return nil, broken(err)
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil, &Error{root.Line, "this is not an object"}
+	}
+	switch err := dec.Decode(&more); {
+	case err == nil:
+		return nil, &Error{more.Line, "a second object begins here, and only one can be saved"}
+	case !errors.Is(err, io.EOF):
+		return nil, broken(err)
+	}
+	asStrings(root)
+	var read map[string]any
+	if err := root.Decode(&read); err != nil {
+		return nil, broken(err)
+	}
+	data, err := json.Marshal(read)
+	if err != nil {
+		return nil, &Error{Text: err.Error()} // .inf
+	}
+	// The numbers of an object are int64 or float64.
+	obj := map[string]any{}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil, &Error{Text: err.Error()}
+	}
+	return obj, nil
+}
+
+// asStrings makes strings of what is one to the web app and would not be one in
+// Go: dates, and keys of any kind.
+func asStrings(n *yaml.Node) {
+	if n.ShortTag() == "!!timestamp" {
+		n.Tag = "!!str"
+	}
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && child.Kind == yaml.ScalarNode && child.ShortTag() != "!!merge" {
+			child.Tag = "!!str"
+			continue
+		}
+		asStrings(child)
+	}
+}
+
+var (
+	atLine   = regexp.MustCompile(`line (\d+): (.*)`)
+	ofSyntax = regexp.MustCompile(`^(found|did not find|could not find|mapping|block) `)
+)
+
+// broken is an error of the YAML package, which has the line in its text.
+func broken(err error) *Error {
+	found := atLine.FindStringSubmatch(err.Error())
+	if found == nil {
+		says := strings.TrimPrefix(err.Error(), "yaml: ")
+		if ofSyntax.MatchString(says) {
+			return &Error{1, says} // it leaves out that one
+		}
+		return &Error{Text: says}
+	}
+	line, _ := strconv.Atoi(found[1])
+	if strings.HasPrefix(found[2], "did not find expected") {
+		line++ // these it counts from 0
+	}
+	return &Error{line, found[2]}
+}

@@ -59,9 +59,17 @@
       "required": ["group", "version", "resource", "verbs"],
       "additionalProperties": false,
       "properties": {
-        "group": { "type": "string" },
-        "version": { "type": "string" },
-        "resource": { "type": "string" },
+        "group": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+          "description": "The API group, empty for the core group"
+        },
+        "version": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+        "resource": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "description": "The resource's plural name, as pods. A subresource cannot be named: the verb patch covers status and scale, which only a template's patch reaches"
+        },
         "verbs": {
           "type": "array",
           "items": {

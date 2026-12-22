@@ -37,7 +37,7 @@ func TestView_FollowsItsObject(t *testing.T) {
 		Namespace: c.API.Namespace(synthetic.GVRPods, 1), Name: c.API.Name(synthetic.GVRPods, 1),
 	}
 	changes := 0
-	v := Open(ctx, be, ref, func() { changes++ })
+	v := Open(ctx, be, ref, Options{Changed: func() { changes++ }})
 	testza.AssertEqual(t, Loading, v.Body())
 	says := func(tone Tone, part string) {
 		t.Helper()
@@ -85,7 +85,7 @@ func TestView_FollowsItsObject(t *testing.T) {
 	says(Warn, "Cluster unreachable.")
 
 	// Opened now, there is nothing to show, until the cluster is back.
-	late := Open(ctx, be, ref, func() {})
+	late := Open(ctx, be, ref, Options{Changed: func() {}})
 	loop.Until(t, "the failure", func() bool { return late.Body() == Failed })
 	testza.AssertEqual(t, "Cluster unreachable", late.Problem().Title)
 	c.Net.Restore()
@@ -94,7 +94,7 @@ func TestView_FollowsItsObject(t *testing.T) {
 
 	missing := ref
 	missing.Name = "none"
-	none := Open(ctx, be, missing, func() {})
+	none := Open(ctx, be, missing, Options{Changed: func() {}})
 	loop.Until(t, "the failure", func() bool { return none.Body() == Failed })
 	testza.AssertEqual(t, Problem{"Not found", "none is not in the cluster."}, none.Problem())
 }
@@ -112,7 +112,7 @@ func TestView_SecretValues(t *testing.T) {
 	v := Open(ctx, be, realtime.ObjectRef{
 		Context: string(c.ID), GVR: synthetic.GVRSecrets,
 		Namespace: c.API.Namespace(synthetic.GVRSecrets, 1), Name: c.API.Name(synthetic.GVRSecrets, 1),
-	}, func() {})
+	}, Options{Changed: func() {}})
 	loop.Until(t, "the text and its watch", func() bool { return v.Body() == Text && v.object.Record != nil })
 
 	_, data, ok := strings.Cut(v.Session.Doc.Text().String(), "\ndata:\n")
@@ -142,11 +142,11 @@ func TestView_EndsWithItsContext(t *testing.T) {
 	Open(ctx, be, realtime.ObjectRef{
 		Context: string(c.ID), GVR: synthetic.GVRPods,
 		Namespace: c.API.Namespace(synthetic.GVRPods, 1), Name: c.API.Name(synthetic.GVRPods, 1),
-	}, func() {
+	}, Options{Changed: func() {
 		if ctx.Err() != nil {
 			t.Error("it changed after its end")
 		}
-	})
+	}})
 	<-held
 	end()
 	release()
@@ -189,7 +189,7 @@ func (s *script) sees(uid, version string, state realtime.SourceState) {
 
 func TestNotice(t *testing.T) {
 	b := &script{}
-	v := Open(context.Background(), b, realtime.ObjectRef{Context: "k1", Name: "x"}, func() {})
+	v := Open(context.Background(), b, realtime.ObjectRef{Context: "k1", Name: "x"}, Options{Changed: func() {}})
 	notice := func(want Tone, prefix string) {
 		t.Helper()
 		got := v.Notice()
@@ -251,7 +251,7 @@ func TestProblem(t *testing.T) {
 		{errors.New("not connected"), "Could not read x"},
 	} {
 		b := &script{}
-		v := Open(context.Background(), b, realtime.ObjectRef{Context: "k1", Name: "x"}, func() {})
+		v := Open(context.Background(), b, realtime.ObjectRef{Context: "k1", Name: "x"}, Options{Changed: func() {}})
 		b.reads[0](backend.YAML{}, c.err)
 		testza.AssertEqual(t, Failed, v.Body())
 		testza.AssertEqual(t, c.title, v.Problem().Title)

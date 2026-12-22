@@ -1,0 +1,24 @@
+A dialog has a name for screen readers: that of DialogCfg.A11YCfg, or its Title.
+go-gui gives the role and no name.
+
+--- a/gui/view_dialog.go	2026-12-22 08:20:10.092479281 +0200
++++ b/gui/view_dialog.go	2026-12-22 08:20:10.161467008 +0200
+@@ -29,6 +29,10 @@
+ 
+ // DialogCfg configures a modal dialog.
+ type DialogCfg struct {
++	// A11YCfg names the dialog for a screen reader; without a label its
++	// Title does.
++	A11YCfg
++
+ 	// TitleTextStyle styles the dialog title. Zero takes the theme
+ 	// default.
+ 	// exportaudit:keep — caller-facing config (issue #372)
+@@ -200,6 +204,7 @@
+ 		OnKeyDown:   dialogKeyDown(cfg),
+ 		A11YRole:    AccessRoleDialog,
+ 		A11YState:   AccessStateModal,
++		A11YCfg:     A11YCfg{A11YLabel: a11yLabel(cfg.A11YLabel, cfg.Title), A11YDescription: cfg.A11YDescription},
+ 		Content:     content,
+ 	})
+ }

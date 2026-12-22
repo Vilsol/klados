@@ -9,7 +9,7 @@
   import {stateExtensions, handleRefresh} from "codemirror-json-schema";
   import {yamlSchemaCompletion} from "codemirror-yaml-completion";
   import {yaml as yamlLang} from "@codemirror/lang-yaml";
-  import {parse} from "yaml";
+  import {parseYaml} from "@klados/ui/kube-yaml";
   import {
     GetAllTemplateGVRs,
     GetTemplates,
@@ -240,7 +240,7 @@
     saving = true;
     try {
       const yamlText = view.state.doc.toString();
-      const parsed = parse(yamlText) as import("$lib/types").KubernetesResource;
+      const parsed = parseYaml(yamlText) as import("$lib/types").KubernetesResource;
       if (!parsed) {
         notificationStore.push("Invalid YAML", "error");
         return;
