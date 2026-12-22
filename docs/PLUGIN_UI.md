@@ -805,7 +805,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   (given values, else `default` evaluated), `when`, `required`,
   `disabledWhen`, options, constraints with the defaults of 4.8.2, a
   resource picker's query and what is wrong with them (4.8.5); flows
-  (the step index) are T29's. Actions carry what the renderer performs (open,
+  carry every step that is shown (4.9.1). Actions carry what the renderer performs (open,
   navigate, copy, external, refresh, dialog, openPanel) and never an
   effect; read-only mode disables a mutating action before `disabledWhen`;
   `delete` confirms with "Delete <name>?" by default.
@@ -2285,20 +2285,6 @@ ms of CPU, 0.48 with one window alone; the answer is there after 0.4 ms, and aft
 typing send 330 a second, so 5% of a core. An object's change costs 100 windows
 with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
 
-**What T29 has to add.**
-
-- `Block.svelte` has no `dialog`: draw it with `FormState` and `Fields`, with
-  `panelForms(store)` of the dialog's own panel; its form is `""`.
-- `EvaluateDialog` resolves and checks the inputs of `form` and of all `steps` as
-  one form already, and `ResolvedAction.Form` works for its submit. Missing: the
-  inputs of a step whose `when` is false must count as hidden (they are not drawn,
-  but have their values); `validate` of a step and of a dialog's form, with a place
-  for the latter's messages in the model (`Dialog.errors`); which step is shown
-  (`step` is always 0), which the window sends or keeps for itself; and Next,
-  which needs the answer to the newest values before it goes on
-  (`FormState.settled`).
-- "Discard changes?" is `FormState.dirty`.
-
 ### 4.9 Dialogs and flows
 
 `dialogs` in a template defines named dialogs that actions open.
@@ -2308,10 +2294,10 @@ with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
 | `title` | text | required |
 | `size` | `s`, `m`, `l` | `m` |
 | `blocks` | blocks | none |
-| `form` | a form (4.8.1) | none |
+| `form` | a form (4.8.1) of `inputs`, `layout` and `validate` | none |
 | `steps` | list of `{id, title: text, inputs, blocks?, when?, validate?}`, at most 8 | none; a multi-step flow |
 | `submit` | action | required with `form` or `steps` |
-| `submitLabel`, `cancelLabel` | text | "Apply", "Cancel" |
+| `submitLabel`, `cancelLabel` | text | "Apply"; "Cancel", or "Close" without a `submit` |
 
 - **Steps.** Values persist across steps. Next validates the current step
   on the host. Back never loses values. Cancel discards everything, after a
@@ -2328,6 +2314,86 @@ with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
   a translucent backdrop. The spike used `Float` and said go-gui has no
   stacking layout, but v0.101.0 ships `gui.Stack` (`gui/view_stack.go`).
   Whether a translucent layer dims the page is not checked.
+
+#### 4.9.1 Dialogs as built (T29)
+
+Code: `ev.dialog` and `formRun.shows` (`internal/plugin/ui`), `dialog/` in
+`frontend/src/lib/plugins/ui` (`DialogState` is what an open dialog knows,
+`DialogView.svelte` draws it) and `PluginDialog.svelte`, `open-dialog.ts` in
+`frontend/src/lib/plugins/panels`. In a browser: the last checks of the `plugins`
+group.
+
+**A panel of its own**, `<template>#<dialog>`, with its own inputs and the action's
+`params`, for the object of the panel it was opened from. That panel goes on below it.
+The `dialog` action is the window's to perform (`perform` has `dialog` and `params`
+when the server is asked: when the action has a `confirm`, or belongs to a view
+table's row, whose `params` read the row). From a row the dialog is still about the
+panel's object; the row comes in `params`, and a `target` made of them is confirmed.
+
+**Evaluation.**
+
+- All steps are one form. The inputs of a step whose `when` is false count as hidden
+  ones: null for everything else, and not checked. The model leaves such a step out. A
+  step's `when` is asked after those of the inputs it reads; in a circle what was sent
+  decides, as for inputs. Input ids are unique across the steps.
+- `validate` of a step or of the dialog's form is asked once the inputs beside it are in
+  order, and gives `steps[].errors` or `errors`. The submit asks all of it (`input`,
+  4.8.5); a rule about several steps belongs in the last.
+- A summary is a step with `inputs: []` and blocks that read `input`. A sensitive value
+  reads `•••` in it.
+- Every model has all steps that are not skipped. **Which one is shown only the renderer
+  knows**: the host has no use for it.
+
+**Next** shows what the renderer finds wrong in the step, sends what was typed, and waits
+for the model that answers it (`inputRev`). It goes on when that has no error of the
+step's inputs and no `errors`. A form too large to be sent goes on without an answer:
+the submit checks it. Back stops the waiting, and keeps everything. When the step shown
+goes away, the one in its place is shown.
+
+**Submit** sends the values of the steps shown. `refused` with `field_errors` shows them at
+the fields and goes to the first step that has one; any other refusal stands above the
+buttons. A question comes on top, and a no leads back to the dialog as it was. `ok` and
+`sent` close it, `onSuccess.stay` keeps it open with the toast's words in it, and
+nothing to lose. `uncertain` stays, says so, and does not offer to repeat it. An action
+in the dialog's blocks closes it only with `onSuccess.close`.
+
+**Closing** asks when something was typed since it was opened or saved. While the submit
+runs, closing hides it: the panel stays open until the answer, and a refusal is told in a
+toast. One dialog is open at a time: an action in it that opens another, and anything that
+leads elsewhere (an object, a list, a log), closes it first.
+
+**An open dialog** belongs to no part of the page, so it outlives the panel, menu or plugin
+it came from:
+
+| Meanwhile | What was typed | Can be sent |
+|---|---|---|
+| Another object gets the name | stays, with the dialog as it was drawn for the first | never: the request has the UID that the action was clicked for, and RunAction refuses any other (`object`) |
+| The object is deleted | stays | no, with the reason; nor when another takes its name |
+| The cluster is down | stays, and Next works | RunAction refuses it (`unavailable`) |
+| Read-only comes on | stays, read-only | no; again when it goes off |
+| The plugin is loaded anew | stays, also in the server's gate, as far as the new form has the inputs | yes |
+| The plugin, its template or the dialog goes | stays to be read and copied | no; "Try again" opens it anew |
+| The template's `when` turns false | stays | no, until it is true |
+| The user may not read the object any more | is kept but not shown | no |
+| The connection to klados breaks | stays, and is sent again | when it is back |
+| The page is left | stays if something was typed, else the dialog closes | yes |
+
+**What a renderer has to do** (the native client: N4.10):
+
+1. Open the panel `<template>#<dialog>` with `params` and the target of the panel that the
+   action was in, and note that panel's `target_uid`. Every request of the dialog has
+   this UID, never that of its newest state; a state with another one is not drawn.
+2. Send its inputs as those of form `""`, and keep the drafts itself, over a state
+   without a model as well.
+3. Keep which step is shown by its id, and Next as above.
+4. Draw the model's `dialog`: title, the steps with the one shown (`aria-current="step"`),
+   `blocks`, the step's `blocks`, its inputs, the errors, Cancel, Back, and Next or the
+   submit. The step stands in a group named "Step 2 of 3: Settings". The focus goes to its
+   first input, or to the group.
+5. Keep the panel open until the submit is answered, and ask before typed values are lost.
+6. The window is over the app's panels and under the question of 4.10.5. Above the title
+   it says "Plugin <name>" in klados' words: the rest of it is the plugin's, which may
+   call it anything.
 
 ### 4.10 Actions
 
@@ -2644,7 +2710,7 @@ their preconditions:
   `creates`, none that got the name meanwhile.
 
 **Where the rest goes.** T18 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
-host, which refuses the writes. T29 gives dialog a `run`. T24, T26
+host, which refuses the writes. T24, T26
 and T32 have openPanel, download and saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
@@ -3006,11 +3072,19 @@ spec left a choice, or the renderer differs:
 3. **Questions** come from the server only; the model's `confirm` just sends an
    action to it that would otherwise need no server.
    A question has an id, and a yes is good for that id: when the server asks
-   another, the user is asked again. The dialog has the plugin's words as its
-   title and text, and in a box of its own what klados will do, from the
-   host's fields. The danger style follows the host, not the template's
-   `intent`. The focus starts in the field to type in, else on Cancel for a
+   another, the user is asked again. The danger style follows the host, not the
+   template's `intent`. The focus starts in the field to type in, else on Cancel for a
    danger and on the button otherwise.
+   What stands in it, in this order, with the same words as in the native client:
+   - the title in klados' words, "Delete Kustomization flux-system/apps?" (Create,
+     Change, or "Let the plugin x do this?" for a command);
+   - "What klados will do": change, object, cluster, plugin;
+   - the preview (4.10.6), at once for `show`, behind a button for `offer`: what it is
+     worth ("The cluster checked this. What changes:"), then each path with what goes
+     (−) and what comes (+), "(hidden)" for values that are not shown, and how many
+     changes are left out; or the new object. Nothing waits for it;
+   - "The plugin says": its title, its text, and what it calls the action;
+   - the field to type in, and the buttons Cancel and klados' word for a yes.
 4. **Once.** A control that runs is busy, keeps its focus and takes no click;
    the same action of another row does. When no answer comes, the same request
    is sent again after 1 and 3 seconds, which runs nothing twice; then the
@@ -3023,9 +3097,11 @@ spec left a choice, or the renderer differs:
    where its reason stands under its label.
 7. When an update removes the focused button or row, what stands in its place
    gets the focus.
-8. **Not there yet:** bulk actions are sent with their `rows`, which the
-   protocol has no field for, so there is no progress and no cancel; undo and
-   the preview have no message. No message tells the host which rows are open
+8. **Undo** is in the toast for as long as the answer says. It is a click of its own,
+   and its question stands beside every panel, because the one it came from may be
+   closed by then.
+9. **Not there yet:** bulk actions are sent with their `rows`, which the
+   protocol has no field for, so there is no progress and no cancel. No message tells the host which rows are open
    (`onexpandrows`) or a view table's `total`.
 
 ### 4.17 Slots in the web app (T30)
@@ -3060,8 +3136,8 @@ The browser checks of the `plugins` group run all five slots with
    of it the parts of menus and dialogs that both use. A minimised window hides
    its panels.
 6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
-   `handlers.ts`. `dialog` (T29), pages (T31) and port-forwards say that they are
-   not there yet. A list opened with a `labelSelector` gets it as a search, which
+   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1). Pages (T31) and
+   port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
    has `=` and `!=` but no sets.
 
 **One by one**
@@ -5117,7 +5193,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
 | T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5) | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
-| T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
+| T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
