@@ -1,0 +1,40 @@
+package builtin
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+func TestTemplates(t *testing.T) {
+	for _, p := range Set().Problems {
+		t.Errorf("%s:%d:%d %s: %s", p.File, p.Line, p.Column, p.Path, p.Message)
+	}
+	testza.AssertGreater(t, len(Set().Templates), 0)
+	for _, tm := range Set().Templates {
+		testza.AssertEqual(t, tm.ID+".yaml", tm.File)
+		testza.AssertEqual(t, "detailTab", tm.Slot, tm.File)
+		slot := Set().Slots[slices.Index(Set().Templates, tm)]
+		testza.AssertFalse(t, slot.Depends, tm.File+": the descriptor says that the tab is there, and its label is in the tab bar before the panel is open")
+	}
+}
+
+// Every template is the panel of a kind, and of that one.
+func TestDescriptorsNameTheTemplates(t *testing.T) {
+	named := map[string]bool{}
+	for _, d := range append(resource.BuiltinDescriptors(), resource.GenerateDescriptor(cluster.APIResource{GVR: "example.com.v1.widgets", Kind: "Widget"})) {
+		for _, panel := range d.DetailPanels {
+			if tm := Set().Template("detailTab", panel); tm != nil {
+				named[panel] = true
+				testza.AssertTrue(t, tm.GVR == "*" || tm.GVR == d.GVR(), tm.File+" is not for "+d.GVR())
+			}
+		}
+	}
+	for _, tm := range Set().Templates {
+		testza.AssertTrue(t, named[tm.ID], tm.File+": no descriptor has it in detailPanels")
+	}
+}

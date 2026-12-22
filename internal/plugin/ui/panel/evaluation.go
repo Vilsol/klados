@@ -277,7 +277,7 @@ func (e *evaluation) slow() string {
 	if e.late < slowAfter {
 		return "klados is busy: this view is not up to date"
 	}
-	return "This view takes too long to draw (plugin " + e.in.req.Plugin + "). klados goes on trying, but not often."
+	return "This view takes too long to draw" + ui.OfPlugin(e.in.req.Plugin) + ". klados goes on trying, but not often."
 }
 
 // behind is why the model is of inputs older than they should be, or "".

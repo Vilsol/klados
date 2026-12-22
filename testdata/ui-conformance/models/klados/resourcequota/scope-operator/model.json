@@ -1,0 +1,201 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "resourcequota",
+  "label": "Usage",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Scopes",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "Exists"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Usage",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "2.0",
+          "source": "rows",
+          "total": 3,
+          "columns": [
+            {
+              "id": "resource",
+              "label": "Resource",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "used",
+              "label": "Used",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "hard",
+              "label": "Hard",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "usage",
+              "label": "Usage",
+              "align": "start",
+              "width": "m"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "count/widgets.example.com",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "count/widgets.example.com"
+                },
+                {
+                  "t": "text",
+                  "text": "0",
+                  "mono": true,
+                  "sort": 0
+                },
+                {
+                  "t": "text",
+                  "text": "5k",
+                  "mono": true,
+                  "sort": 5000
+                },
+                {
+                  "t": "meter",
+                  "value": 0,
+                  "fraction": 0,
+                  "max": 5000,
+                  "label": "0%",
+                  "thresholds": [
+                    {
+                      "at": 0.7,
+                      "tone": "warn"
+                    },
+                    {
+                      "at": 0.9,
+                      "tone": "error"
+                    }
+                  ],
+                  "sort": 0
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "pods",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "pods"
+                },
+                {
+                  "t": "text",
+                  "text": "12",
+                  "mono": true,
+                  "sort": 12
+                },
+                {
+                  "t": "text",
+                  "text": "10",
+                  "mono": true,
+                  "sort": 10
+                },
+                {
+                  "t": "meter",
+                  "value": 12,
+                  "fraction": 1,
+                  "max": 10,
+                  "label": "120%",
+                  "thresholds": [
+                    {
+                      "at": 0.7,
+                      "tone": "warn"
+                    },
+                    {
+                      "at": 0.9,
+                      "tone": "error"
+                    }
+                  ],
+                  "tone": "error",
+                  "sort": 1.2
+                }
+              ]
+            },
+            {
+              "k": "2",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "requests.storage",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "requests.storage"
+                },
+                {
+                  "t": "text",
+                  "text": "250M",
+                  "mono": true,
+                  "sort": 250000000
+                },
+                {
+                  "t": "text",
+                  "text": "1,000",
+                  "mono": true,
+                  "sort": 1000
+                },
+                {
+                  "t": "meter",
+                  "value": 250000000,
+                  "fraction": 1,
+                  "max": 1000,
+                  "label": "25000000%",
+                  "thresholds": [
+                    {
+                      "at": 0.7,
+                      "tone": "warn"
+                    },
+                    {
+                      "at": 0.9,
+                      "tone": "error"
+                    }
+                  ],
+                  "tone": "error",
+                  "sort": 250000
+                }
+              ]
+            }
+          ],
+          "defaultSort": {
+            "column": "resource"
+          },
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ]
+    }
+  ]
+}

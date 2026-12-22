@@ -1,0 +1,2 @@
+object: klados/limitrange.json
+patch: {spec: {limits: null}}

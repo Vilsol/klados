@@ -1,0 +1,3 @@
+# Unknown type, no resources, and a claim without a size.
+object: klados/limitrange.json
+patch: {spec: {limits: [{max: {cpu: "1"}}, {type: Pod}, {type: PersistentVolumeClaim, min: {cpu: "1"}}]}}

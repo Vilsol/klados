@@ -1,0 +1,25 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "conditions",
+  "label": "Conditions",
+  "blocks": [
+    {
+      "t": "conditions",
+      "k": "0",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": []
+    },
+    {
+      "t": "text",
+      "k": "1",
+      "text": "No conditions reported on this resource."
+    }
+  ]
+}

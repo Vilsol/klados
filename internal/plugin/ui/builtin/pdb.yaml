@@ -1,0 +1,41 @@
+schema: ui/1.0
+slot: detailTab
+id: pdb
+gvr: policy.v1.poddisruptionbudgets
+label: Budget
+let:
+  selector: "self.?spec.?selector.?matchLabels.orValue({})"
+  expected: "self.?status.?expectedPods.orValue(0)"
+  healthy: "self.?status.?currentHealthy.orValue(0)"
+  allowed: "self.?status.?disruptionsAllowed.orValue(0)"
+blocks:
+  - section:
+      title: Budget
+      blocks:
+        - fields:
+            items:
+              - {label: Selector, value: {labels: let.selector, filterLink: false}, when: size(let.selector) > 0}
+              - {label: Min Available, value: {text: spec.minAvailable, mono: true}, when: "self.?spec.?minAvailable.hasValue() || !self.?spec.?maxUnavailable.hasValue()"}
+              - {label: Max Unavailable, value: {text: spec.maxUnavailable, mono: true}, when: "!self.?spec.?minAvailable.hasValue() && self.?spec.?maxUnavailable.hasValue()"}
+  - section:
+      title: Health
+      blocks:
+        - fields:
+            layout: stack
+            items:
+              - label: Healthy pods
+                value:
+                  meter: {value: let.healthy, max: let.expected}
+                  label: "${let.healthy} / ${let.expected}"
+                  tone: "let.allowed > 0 ? 'ok' : 'error'"
+        - stats:
+            items:
+              - {label: Expected, value: {number: let.expected}}
+              - {label: Healthy, value: {number: let.healthy}}
+              - {label: Desired, value: {number: "self.?status.?desiredHealthy.orValue(0)"}}
+              - {label: Disruptions Allowed, value: {number: let.allowed}}
+  - when: "size(self.?status.?conditions.orValue([])) > 0"
+    section:
+      title: Conditions
+      blocks:
+        - conditions: status.conditions

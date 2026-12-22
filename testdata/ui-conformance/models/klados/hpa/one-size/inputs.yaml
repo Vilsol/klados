@@ -1,0 +1,14 @@
+# No range to scale in, a container's metric, scaling down only, and a target without an API version.
+object: klados/hpa.json
+patch:
+  spec:
+    minReplicas: 3
+    maxReplicas: 3
+    scaleTargetRef: {apiVersion: null}
+    metrics: [{type: ContainerResource, containerResource: {name: cpu, container: app, target: {type: Utilization, averageUtilization: 60}}}, {type: Resource}, {resource: {name: cpu}}]
+    behavior: {scaleUp: null, scaleDown: {selectPolicy: Disabled, policies: null, stabilizationWindowSeconds: null}}
+  status:
+    currentReplicas: 3
+    desiredReplicas: 3
+    currentMetrics: [{type: ContainerResource, containerResource: {name: cpu, container: app, current: {averageUtilization: 41}}}]
+    conditions: null

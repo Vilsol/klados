@@ -434,7 +434,11 @@ func (m *Manager) switchedOff(req realtime.PanelRequest) string {
 // switchOff ends the evaluation of req's template until its plugin is loaded
 // anew.
 func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
-	why := "This view is switched off: it was too expensive to draw three times in a row (plugin " + req.Plugin + "). Reload the plugin to try again."
+	again := "Reload the plugin to try again."
+	if req.Plugin == ui.App {
+		again = "Restart klados to try again."
+	}
+	why := "This view is switched off: it was too expensive to draw three times in a row" + ui.OfPlugin(req.Plugin) + ". " + again
 	m.mu.Lock()
 	p, key := m.pluginLocked(req), templateKey(req)
 	_, known := p.off[key]

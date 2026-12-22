@@ -288,7 +288,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
-		return &Result{Status: StatusError, TooExpensive: !late, Late: late, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
+		return &Result{Status: StatusError, TooExpensive: !late, Late: late, Message: capitalize(ev.stopMsg) + OfPlugin(in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}
 	if res.Model != nil {
 		ev.fit(res)

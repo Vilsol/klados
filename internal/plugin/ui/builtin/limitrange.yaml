@@ -1,0 +1,28 @@
+schema: ui/1.0
+slot: detailTab
+id: limitrange
+gvr: core.v1.limitranges
+label: Limits
+blocks:
+  - repeat: "self.?spec.?limits.orValue([])"
+    as: entry
+    max: 200
+    empty: No limits
+    blocks:
+      - card:
+          title: "Limit ${index + 1}"
+          badge: {badge: "entry.?type.orValue('Unknown')", tone: neutral}
+          blocks:
+            - table:
+                # A claim has a size and nothing else.
+                rows: >-
+                  (entry.?default.orValue({}).map(k, k) + entry.?defaultRequest.orValue({}).map(k, k) + entry.?min.orValue({}).map(k, k)
+                  + entry.?max.orValue({}).map(k, k) + entry.?maxLimitRequestRatio.orValue({}).map(k, k)).countBy(k, k).map(k, k)
+                  .filter(k, entry.?type.orValue('') != 'PersistentVolumeClaim' || k == 'storage')
+                columns:
+                  - {label: Resource, value: {text: row, mono: true}}
+                  - {label: Default, value: {text: "entry.?default[?row].orValue('')", mono: true}}
+                  - {label: Default Request, value: {text: "entry.?defaultRequest[?row].orValue('')", mono: true}}
+                  - {label: Min, value: {text: "entry.?min[?row].orValue('')", mono: true}}
+                  - {label: Max, value: {text: "entry.?max[?row].orValue('')", mono: true}}
+                  - {label: Max L/R Ratio, value: {text: "entry.?maxLimitRequestRatio[?row].orValue('')", mono: true}}

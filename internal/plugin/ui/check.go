@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -302,7 +303,7 @@ func (w *tw) checkImage(n *node, path []string) {
 	if !ok {
 		return
 	}
-	fi, err := w.p.root.Stat(p)
+	fi, err := fs.Stat(w.p.root, p)
 	switch {
 	case err != nil:
 		w.problem(n.get("image"), -1, append(slices.Clone(path), "image"), 4, SeverityError, fmt.Sprintf("%s does not exist in the plugin", p), "add the file under assets/, or fix the path")

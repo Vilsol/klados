@@ -86,7 +86,7 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 		{"panels", func(ctx context.Context) error {
 			deps.panels = newPanelManager(ctx, hub, deps, caps)
 			pluginSvc.SetActionPanels(deps.panels)
-			deps.Panels = GatePanels(ctx, hub, deps.panels, appSvc.ClusterManager(), pluginSvc.ListPlugins)
+			deps.Panels = GatePanels(ctx, hub, deps.panels, appSvc.ClusterManager(), panelPlugins{pluginSvc, hub}.list)
 			return nil
 		}},
 		{"plugin", pluginSvc.Startup},

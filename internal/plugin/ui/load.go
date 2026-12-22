@@ -65,6 +65,22 @@ type Input struct {
 	Manifest *types.ManifestV1Json
 	// OwnKey is the plugin's key under plugins (plugin.PluginKey).
 	OwnKey string
+	// App has every template of its root loaded as klados' own (package
+	// builtin), in place of the plugin of the fields above. They may read and
+	// do whatever klados may.
+	App fs.FS
+}
+
+// App is the plugin of klados' own templates, a name that no manifest can have.
+const App = "@klados"
+
+// OfPlugin names the plugin behind a message about one of its templates; of
+// klados' own it says nothing.
+func OfPlugin(name string) string {
+	if name == App {
+		return ""
+	}
+	return " (plugin " + name + ")"
 }
 
 // Set is a plugin's loaded UI: the templates that passed every check, held
@@ -153,7 +169,7 @@ func (s *Set) Template(slot, id string) *Template {
 type pluginLoad struct {
 	in       Input
 	s        *schemas
-	root     *os.Root
+	root     fs.FS
 	cache    exprCache
 	files    map[string]*tfile
 	order    []string
@@ -222,6 +238,9 @@ type loadStats struct {
 }
 
 func load(in Input) (*Set, loadStats) {
+	if in.App != nil {
+		in.Manifest = &types.ManifestV1Json{Name: App, Extensions: &types.Extensions{Ui: []string{"."}}}
+	}
 	if in.Manifest == nil || in.Manifest.Extensions == nil || len(in.Manifest.Extensions.Ui) == 0 {
 		return nil, loadStats{}
 	}
@@ -231,13 +250,16 @@ func load(in Input) (*Set, loadStats) {
 	}
 	p := &pluginLoad{in: in, s: s, files: map[string]*tfile{}, frags: map[string]map[string]*fragFile{}, pages: map[string]bool{}, ownKey: in.OwnKey}
 	set := &Set{Vocabulary: fmt.Sprintf("ui/1.%d", s.vocabulary)}
-	root, err := os.OpenRoot(in.Dir)
-	if err != nil {
-		set.Problems = []Problem{{File: "manifest.json", Path: "/extensions/ui", Message: "the plugin directory cannot be read: " + err.Error(), Severity: SeverityError, Pass: 1}}
-		return set, loadStats{}
+	p.root = in.App
+	if in.App == nil {
+		root, err := os.OpenRoot(in.Dir)
+		if err != nil {
+			set.Problems = []Problem{{File: "manifest.json", Path: "/extensions/ui", Message: "the plugin directory cannot be read: " + err.Error(), Severity: SeverityError, Pass: 1}}
+			return set, loadStats{}
+		}
+		defer root.Close()
+		p.root = root.FS()
 	}
-	defer root.Close()
-	p.root = root
 	p.discover()
 	for _, rel := range p.order {
 		p.passes12(p.files[rel])
@@ -279,7 +301,7 @@ func (p *pluginLoad) locateManifest() {
 			continue
 		}
 		if root == nil {
-			if fi, err := p.root.Stat("manifest.json"); err != nil || !fi.Mode().IsRegular() {
+			if fi, err := fs.Stat(p.root, "manifest.json"); err != nil || !fi.Mode().IsRegular() {
 				return
 			}
 			f, err := p.root.Open("manifest.json")
@@ -309,6 +331,9 @@ func (p *pluginLoad) hasWasm() bool {
 }
 
 func (p *pluginLoad) flag(name string) bool {
+	if p.in.App != nil {
+		return true
+	}
 	perms := p.in.Manifest.Permissions
 	if perms == nil {
 		return false
@@ -330,6 +355,9 @@ func (p *pluginLoad) flag(name string) bool {
 // verbs lists the verbs the manifest grants on a kind; nil when the kind is
 // not listed.
 func (p *pluginLoad) verbs(g schema.GroupVersionResource) []string {
+	if p.in.App != nil {
+		return []string{"get", "list", "watch", "create", "update", "patch", "delete"}
+	}
 	return manifestVerbs(p.in.Manifest, g)
 }
 
@@ -385,7 +413,7 @@ func (p *pluginLoad) discover() {
 			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s leaves the plugin directory", entry), Fix: "name a file or directory inside the plugin, as ui/", Severity: SeverityError, Pass: 1})
 			continue
 		}
-		fi, err := p.root.Stat(rel)
+		fi, err := fs.Stat(p.root, rel)
 		if err != nil {
 			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s cannot be read: %s", entry, rootError(err)), Fix: "create it, or fix the path", Severity: SeverityError, Pass: 1})
 			continue
@@ -428,7 +456,10 @@ func (p *pluginLoad) list(rel string) ([]string, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	entries, err := dir.ReadDir(maxDirEntries + 1)
+	var entries []fs.DirEntry
+	if d, ok := dir.(fs.ReadDirFile); ok {
+		entries, err = d.ReadDir(maxDirEntries + 1)
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
@@ -465,7 +496,7 @@ func (p *pluginLoad) read(rel string) ([]byte, *Problem) {
 		return &Problem{File: rel, Message: "cannot be read: " + rootError(err), Fix: "keep templates inside the plugin directory as plain files", Severity: SeverityError, Pass: 1}
 	}
 	// Before it is opened: opening a named pipe waits for a writer.
-	fi, err := p.root.Stat(rel)
+	fi, err := fs.Stat(p.root, rel)
 	if err != nil {
 		return nil, unreadable(err)
 	}

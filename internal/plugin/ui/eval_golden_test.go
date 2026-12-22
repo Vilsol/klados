@@ -134,7 +134,10 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 		testza.AssertNoError(t, err)
 		obj := readValue(t, src).(map[string]any)
 		if in.Patch != nil {
-			obj = mergePatch(obj, normalise(in.Patch).(map[string]any))
+			// Back through JSON, for whole numbers to be int64 as in the cache.
+			js, err := json.Marshal(in.Patch)
+			testza.AssertNoError(t, err)
+			obj = mergePatch(obj, readValue(t, js).(map[string]any))
 		}
 		var out any
 		if p, ok := obj["plugins"].(map[string]any); ok {

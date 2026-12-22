@@ -1,0 +1,2 @@
+object: klados/widget.json
+patch: {status: {conditions: []}}

@@ -8,7 +8,9 @@ import (
 	"sync"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
@@ -27,12 +29,25 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 	})
 }
 
+// panelPlugins are the plugins, and klados' own panels as one more, ui.App,
+// which reads whatever the user may and is always there, also in a klados
+// without plugins.
 type panelPlugins struct {
 	*services.PluginService
 	hub *Hub
 }
 
+// list is what the gate goes by. ui.App comes first, so that nothing on disk
+// can stand in its place.
+func (p panelPlugins) list() []plugin.PluginInfo {
+	own := plugin.PluginInfo{Name: ui.App, Status: string(plugin.StatusActive), UI: builtin.Set()}
+	return append([]plugin.PluginInfo{own}, p.ListPlugins()...)
+}
+
 func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
+	if name == ui.App {
+		return panel.Plugin{UI: builtin.Set(), Allows: func(string, string) bool { return true }, Enriches: func(string) bool { return false }}, true
+	}
 	m, set, ok := p.ActivePlugin(name)
 	if !ok {
 		return panel.Plugin{}, false
