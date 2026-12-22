@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -47,9 +48,12 @@ func (p *Panel) ask() {
 		}
 		c := look.Current()
 		width, _ := w.WindowSize()
-		no := func(*gui.Window) { p.answer(q, false) }
+		escaped := func(*gui.Window) {
+			p.asking = nil // the dialog is gone already
+			p.answer(q, false)
+		}
 		w.Dialog(gui.DialogCfg{
-			DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.Title()}, FocusID: focus, CustomView: p.question, OnCancelNo: no,
+			DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.Title()}, FocusID: focus, CustomView: p.question, OnCancelNo: escaped,
 			Width: min(questionWidth, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
 		})
 	})
@@ -91,7 +95,7 @@ func (p *Panel) question(w *gui.Window) gui.View {
 		ink  Ink
 	}{{q.PluginTexts.Title, Ink{Size: medium, Bold: true}}, {q.PluginTexts.Body, Ink{Size: medium}}} {
 		if t.text != "" {
-			texts = append(texts, in.Text(panelview.Head(t.text, maxText), t.ink))
+			texts = append(texts, in.Text(unturned(panelview.Head(t.text, maxText)), t.ink))
 		}
 	}
 	if label := or(q.PluginTexts.ConfirmLabel, q.PluginTexts.Label); label != "" {
@@ -128,6 +132,16 @@ func (p *Panel) question(w *gui.Window) gui.View {
 		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
 			button("no", "Cancel", false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, off, func() { p.answer(q, true) }),
 		}})))
+}
+
+// unturned is a text whose lines all read in the direction they have by
+// themselves.
+func unturned(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := range lines {
+		lines[i] = panelview.Plain(lines[i])
+	}
+	return strings.Join(lines, "\n")
 }
 
 // edged is a box with a thick line before it.

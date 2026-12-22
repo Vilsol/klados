@@ -254,10 +254,17 @@ func (at Place) natural(v *panelview.Value) float32 {
 	case *model.ValueSecret:
 		width = 160
 	default:
-		text, _ := at.says(v)
-		width = measure(text, false) + 4
+		width = measure(at.words(v), false) + 4
 	}
 	return width + more
+}
+
+// words is a value of any type as a text.
+func (at Place) words(v *panelview.Value) string {
+	if v.State == "" && slices.Contains(controls, v.Type) {
+		return panelview.ValueText(v)
+	}
+	return at.spoken(v)
 }
 
 func (g *grid) bar(row int) actionBar {
@@ -291,7 +298,8 @@ func (g *grid) follow() {
 	if !in || len(g.order) == 0 {
 		return
 	}
-	name, column, _ := strings.Cut(rest, ":")
+	name, rest, _ := strings.Cut(rest, ":")
+	column, _, _ := strings.Cut(rest, ":")
 	if at := slices.Index(g.order, g.r.Find(name)); at >= 0 {
 		g.s.Row, g.s.Index = name, at
 		if slices.Contains(g.columns, column) {
@@ -648,7 +656,7 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			name := title(&r.Table.Columns[g.index[n]].Label)
 			tells = panelview.Plain(name)
 			if v := r.Cell(row, g.index[n]); v != nil {
-				says = panelview.Head(panelview.Clean(in.spoken(v)), maxTitle)
+				says = panelview.Head(panelview.Clean(in.words(v)), maxTitle)
 				content = append(content, in.Value(cell+":v", v, name))
 			}
 		}

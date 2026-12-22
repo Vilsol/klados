@@ -213,10 +213,8 @@ func (at Place) keep(group string, stops []string) {
 	if i := slices.Index(was.ids, focus); i >= 0 && !slices.Contains(stops, focus) && len(stops) > 0 {
 		next := stops[min(i, len(stops)-1)]
 		at.Window.QueueCommand(func(w *gui.Window) {
-			if w.FocusID() == focus || w.FocusID() == "" {
-				w.SetFocus(next)
-				w.InvalidateLayout()
-			}
+			w.SetFocus(next)
+			w.InvalidateLayout()
 		})
 	}
 	p.stops[group] = kept{stops, p.frame}
