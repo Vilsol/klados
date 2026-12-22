@@ -67,6 +67,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"webhooks": {"webhooks": list(n, func(i int) map[string]any {
 			return map[string]any{"name": names[i], "failurePolicy": "Fail", "rules": []any{map[string]any{"operations": []any{"CREATE"}, "apiGroups": []any{"*"}, "resources": names[:3]}}}
 		})},
+		"deployment-detail": {"spec": map[string]any{"selector": map[string]any{"matchLabels": quantities}}, "status": map[string]any{"conditions": conditions}},
 	}
 	set := Load(Input{App: os.DirFS("builtin")})
 	for _, tmpl := range set.Templates {

@@ -1,0 +1,68 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "web",
+    "uid": "6b1f0c52-0000-4000-8000-000000000015",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "spec": {
+    "replicas": 4,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxSurge": "25%",
+        "maxUnavailable": 0
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "web",
+        "tier": "frontend"
+      },
+      "matchExpressions": [
+        {
+          "key": "track",
+          "operator": "NotIn",
+          "values": [
+            "canary"
+          ]
+        }
+      ]
+    }
+  },
+  "status": {
+    "replicas": 5,
+    "readyReplicas": 3,
+    "availableReplicas": 3,
+    "updatedReplicas": 2,
+    "conditions": [
+      {
+        "type": "Available",
+        "status": "True",
+        "reason": "MinimumReplicasAvailable",
+        "message": "Deployment has minimum availability.",
+        "lastTransitionTime": "2026-12-19T09:00:00Z",
+        "lastUpdateTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "Progressing",
+        "status": "True",
+        "reason": "ReplicaSetUpdated",
+        "message": "ReplicaSet \"web-7d4b9c6f5d\" is progressing.",
+        "lastTransitionTime": "2026-12-19T09:00:00Z",
+        "lastUpdateTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "ReplicaFailure",
+        "status": "True",
+        "reason": "FailedCreate",
+        "message": "pods \"web-7d4b9c6f5d-\" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi",
+        "lastTransitionTime": "2026-12-19T09:00:00Z",
+        "lastUpdateTime": "2026-12-19T09:00:00Z"
+      }
+    ]
+  }
+}

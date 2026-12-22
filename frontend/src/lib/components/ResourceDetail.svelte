@@ -17,7 +17,6 @@
   import OverviewPanel from "./panels/OverviewPanel.svelte";
   import LabelsAnnotationsPanel from "./panels/LabelsAnnotationsPanel.svelte";
   import ContainersPanel from "./panels/ContainersPanel.svelte";
-  import DeploymentPanel from "./panels/DeploymentPanel.svelte";
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
@@ -55,7 +54,6 @@
     ["events", LiveEventsPanel as PanelComponent],
     ["labels", LabelsAnnotationsPanel as PanelComponent],
     ["containers", ContainersPanel as PanelComponent],
-    ["deployment-detail", DeploymentPanel as PanelComponent],
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
@@ -383,8 +381,6 @@
           </div>
         {:else if panel === 'containers'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} {onopenresource} onopencontainer={openContainer} /></div>
-        {:else if panel === 'deployment-detail'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'aggregate-logs'}
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}

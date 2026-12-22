@@ -1,0 +1,29 @@
+[
+  {"role":"region","name":"Replicas","children":[
+    {"role":"heading","name":"Replicas","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Desired 1","children":[
+        "Desired",
+        "1"
+      ]},
+      {"role":"group","name":"Ready 0","children":[
+        "Ready",
+        "0"
+      ]},
+      {"role":"group","name":"Available 0","children":[
+        "Available",
+        "0"
+      ]},
+      {"role":"group","name":"Updated 0","children":[
+        "Updated",
+        "0"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Update Strategy","children":[
+    {"role":"heading","name":"Update Strategy","level":3},
+    {"role":"field","name":"Type","children":[
+      "—"
+    ]}
+  ]}
+]
