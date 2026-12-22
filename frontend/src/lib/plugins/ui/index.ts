@@ -3,6 +3,8 @@
 // whoever draws a panel gets every block:
 //
 //   import "./collections"; // T23
+import "./host";
+
 export {default as Panel} from "./blocks/Panel.svelte";
-export type {PanelHandlers} from "./blocks/context";
+export type {PanelHandlers, PanelPlace} from "./blocks/context";
 export type {PanelScope} from "./blocks/memory";

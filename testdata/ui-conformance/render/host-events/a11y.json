@@ -1,0 +1,163 @@
+[
+  {"role":"region","name":"Events of web-1","children":[
+    "3 events",
+    {"role":"button","name":"Warnings 1","pressed":false},
+    {"role":"table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Type"
+        ]},
+        {"role":"columnheader","children":[
+          "Reason"
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","children":[
+          "Count"
+        ]},
+        {"role":"columnheader","children":[
+          "First seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Last seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Source"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Warning"
+        ]},
+        {"role":"cell","children":[
+          "Unhealthy"
+        ]},
+        {"role":"cell","children":[
+          "Readiness probe failed: Get \"http://10.0.0.7:8080/healthz\": context deadline exceeded"
+        ]},
+        {"role":"cell","children":[
+          "14"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:40:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "Pulled"
+        ]},
+        {"role":"cell","children":[
+          "Container image \"shop/web:1.4\" already present on machine"
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:01:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "Scheduled"
+        ]},
+        {"role":"cell","children":[
+          "Successfully assigned shop/web-1 to",
+          {"role":"button","name":"worker-1"}
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Events of web-1","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "Warning Unhealthy Readiness probe failed: Get \"http://10.0.0.7:8080/healthz\": context deadline exceeded",
+        {"role":"time","at":"2026-12-20T11:40:00Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Events of db-0","children":[
+    "1 event",
+    {"role":"table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Type"
+        ]},
+        {"role":"columnheader","children":[
+          "Reason"
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","children":[
+          "Count"
+        ]},
+        {"role":"columnheader","children":[
+          "First seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Last seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Source"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "Started"
+        ]},
+        {"role":"cell","children":[
+          "Started container db"
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Events of db-1","children":[
+    "No events found."
+  ]}
+]

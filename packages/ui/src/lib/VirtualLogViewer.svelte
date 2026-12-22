@@ -525,11 +525,10 @@
     onscroll={onScroll}
     onwheel={onWheel}
     oncopy={onCopy}
-    use:textRegion
+    use:textRegion={true}
     role="log"
     aria-live="off"
     aria-label="Log lines"
-    tabindex="0"
     class="dark flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
     style:font-size="{fontSize}px"
     class:overflow-x-hidden={wrap}

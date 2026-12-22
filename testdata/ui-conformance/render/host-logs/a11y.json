@@ -1,0 +1,8 @@
+[
+  {"role":"region","name":"Logs of web-1","children":[
+    "Logs of web-1"
+  ]},
+  {"role":"region","name":"Logs of app=web in shop","children":[
+    "Logs of app=web in shop"
+  ]}
+]

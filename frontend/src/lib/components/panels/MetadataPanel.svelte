@@ -31,13 +31,13 @@
     {#if Object.keys(labels).length === 0}
       <div class="text-muted">No labels.</div>
     {:else}
-      <div class="flex flex-wrap gap-2">
+      <ul class="flex flex-wrap gap-2">
         {#each Object.entries(labels) as [k, v]}
-          <span class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">
+          <li class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">
             {k}={v}
-          </span>
+          </li>
         {/each}
-      </div>
+      </ul>
     {/if}
   </section>
 
@@ -74,11 +74,11 @@
   {#if finalizers.length > 0}
     <section>
       <svelte:element this={`h${level}`} class="font-semibold mb-2">Finalizers</svelte:element>
-      <div class="flex flex-wrap gap-2">
+      <ul class="flex flex-wrap gap-2">
         {#each finalizers as f (f)}
-          <span class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">{f}</span>
+          <li class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">{f}</li>
         {/each}
-      </div>
+      </ul>
     </section>
   {/if}
 </div>

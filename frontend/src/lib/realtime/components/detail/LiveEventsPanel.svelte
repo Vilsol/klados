@@ -21,6 +21,7 @@
     types,
     limit,
     compact = false,
+    now,
   }: {
     ctxName: string;
     namespace: string;
@@ -33,6 +34,8 @@
     limit?: number;
     /** A short list instead of the table. */
     compact?: boolean;
+    /** A clock for the ages; else the time they are drawn at. */
+    now?: number;
   } = $props();
 
   const store = untrack(() => new ViewObjects<EventItem>({client}));
@@ -98,7 +101,7 @@
           <EventTypeBadge severity={classifySeverity(ev)} />
           <span class="font-mono">{ev.reason ?? ''}</span>
           <span class="min-w-0 text-muted break-words">{ev.message ?? ''}</span>
-          {#if ts}<time class="text-muted whitespace-nowrap" datetime={ts} title={absoluteTime(ts)}>{formatAge(ts)}</time>{/if}
+          {#if ts}<time class="text-muted whitespace-nowrap" datetime={ts} title={absoluteTime(ts)}>{formatAge(ts, now)}</time>{/if}
         </li>
       {/each}
     </ul>
@@ -109,6 +112,7 @@
       {#if warningCount > 0}
         <button
           class="px-2 py-0.5 rounded border transition-colors {warningsOnly ? 'border-amber-500 bg-amber-500/10 text-amber-500' : 'border-border text-muted hover:bg-surface-hover'}"
+          aria-pressed={warningsOnly}
           onclick={() => (warningsOnly = !warningsOnly)}
         >
           Warnings {warningCount}
@@ -160,8 +164,8 @@
               {/if}
             </td>
             <td class="px-3 py-1.5 text-muted">{count}</td>
-            <td class="px-3 py-1.5 text-muted whitespace-nowrap" title={absoluteTime(firstTs)}>{firstTs ? formatAge(firstTs) : '—'}</td>
-            <td class="px-3 py-1.5 text-muted whitespace-nowrap" title={absoluteTime(lastTs)}>{lastTs ? formatAge(lastTs) : '—'}</td>
+            <td class="px-3 py-1.5 text-muted whitespace-nowrap" >{#if firstTs}<time datetime={firstTs} title={absoluteTime(firstTs)}>{formatAge(firstTs, now)}</time>{:else}—{/if}</td>
+            <td class="px-3 py-1.5 text-muted whitespace-nowrap" >{#if lastTs}<time datetime={lastTs} title={absoluteTime(lastTs)}>{formatAge(lastTs, now)}</time>{:else}—{/if}</td>
             <td class="px-3 py-1.5 text-muted">{source}</td>
           </tr>
         {/each}

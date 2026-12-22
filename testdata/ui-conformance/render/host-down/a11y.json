@@ -1,0 +1,124 @@
+[
+  {"role":"region","name":"Metadata of web-1","children":[
+    {"role":"status","children":[
+      "The cluster is disconnected; showing the last known state"
+    ]},
+    "Owners",
+    {"role":"button","name":"ReplicaSet web-7c9","description":"ReplicaSet/shop/web-7c9"},
+    {"role":"heading","name":"Labels","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "app=web"
+      ]},
+      {"role":"listitem","children":[
+        "app.kubernetes.io/part-of=a-shop-with-a-long-name-that-does-not-fit-everywhere"
+      ]}
+    ]},
+    {"role":"heading","name":"Annotations","level":3},
+    {"role":"table","children":[
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "example.com/note"
+        ]},
+        {"role":"cell","children":[
+          "short"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "example.com/long"
+        ]},
+        {"role":"cell","children":[
+          "word word word word word word word word word word word word word word word word word word word word word word word word …",
+          {"role":"button","name":"expand","expanded":false}
+        ]}
+      ]}
+    ]},
+    {"role":"heading","name":"Finalizers","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "example.com/drain"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Events of web-1","children":[
+    {"role":"status","children":[
+      "The cluster is disconnected; showing the last known state"
+    ]},
+    "3 events, the newest 2 shown",
+    {"role":"button","name":"Warnings 1","pressed":false},
+    {"role":"text","name":"Cluster disconnected","description":"Showing the last known rows"},
+    {"role":"table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Type"
+        ]},
+        {"role":"columnheader","children":[
+          "Reason"
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","children":[
+          "Count"
+        ]},
+        {"role":"columnheader","children":[
+          "First seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Last seen"
+        ]},
+        {"role":"columnheader","children":[
+          "Source"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Warning"
+        ]},
+        {"role":"cell","children":[
+          "Unhealthy"
+        ]},
+        {"role":"cell","children":[
+          "Readiness probe failed: Get \"http://10.0.0.7:8080/healthz\": context deadline exceeded"
+        ]},
+        {"role":"cell","children":[
+          "14"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T11:40:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"cell","children":[
+          "Normal"
+        ]},
+        {"role":"cell","children":[
+          "Pulled"
+        ]},
+        {"role":"cell","children":[
+          "Container image \"shop/web:1.4\" already present on machine"
+        ]},
+        {"role":"cell","children":[
+          "1"
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:00:00Z"}
+        ]},
+        {"role":"cell","children":[
+          {"role":"time","at":"2026-12-20T10:01:00Z"}
+        ]},
+        {"role":"cell","children":[
+          "kubelet"
+        ]}
+      ]}
+    ]}
+  ]},
+  "Not available: the cluster cannot be reached; this appears as soon as it is back"
+]

@@ -1,0 +1,18 @@
+[
+  {"role":"region","name":"YAML of app","children":[
+    "YAML of app Escape, then Tab, leaves the editor"
+  ]},
+  {"role":"region","name":"YAML of app","children":[
+    "Not editable: Read-only mode is on for prod",
+    {"role":"group","name":"Code (yaml)","children":[
+      {"role":"code","name":"apiVersion: v1\ndata:\n  app.yaml: |\n    port: 8080\n    host: example.com\n  debug: \"true\"\nkind: ConfigMap\nmetadata:\n  name: app\n  namespace: shop\n  resourceVersion: \"1\"\n  uid: u-cm"}
+    ]}
+  ]},
+  {"role":"region","name":"YAML of db","children":[
+    {"role":"button","name":"Show the values and edit"},
+    {"role":"group","name":"Code (yaml)","children":[
+      {"role":"code","name":"apiVersion: v1\ndata:\n  password: (hidden)\nkind: Secret\nmetadata:\n  name: db\n  namespace: shop\n  resourceVersion: \"1\"\n  uid: u-s\ntype: Opaque"}
+    ]},
+    "The values of a Secret are not shown here."
+  ]}
+]

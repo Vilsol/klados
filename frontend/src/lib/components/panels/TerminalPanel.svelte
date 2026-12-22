@@ -305,11 +305,12 @@
       <div class="w-36"><Combobox bind:value={selectedContainer} options={containerOptions} placeholder="Container" size="xs" /></div>
 
       <!-- Shell selector (compact) -->
-      <div class="flex gap-1" class:hidden={!!command}>
+      {#if !command}<div class="flex gap-1">
         {#each shells as shell}
           <button
             type="button"
             onclick={() => selectedShell = shell}
+            aria-pressed={selectedShell === shell}
             class="px-2 py-0.5 text-xs rounded border transition-colors
               {selectedShell === shell
                 ? 'border-accent text-accent bg-accent/10'
@@ -318,7 +319,7 @@
             {shell}
           </button>
         {/each}
-      </div>
+      </div>{/if}
 
       <!-- Session tabs -->
       <div class="flex items-center gap-1 flex-1 overflow-x-auto">
@@ -427,7 +428,9 @@
       </div>
 
       <!-- Shell selector -->
-      <div class="flex flex-col gap-1" class:hidden={!!command}>
+      {#if command}
+        <p class="text-sm text-muted">Runs <code class="font-mono text-fg break-all">{command}</code></p>
+      {:else}<div class="flex flex-col gap-1">
         <!-- svelte-ignore a11y_label_has_associated_control -->
         <label class="text-xs font-medium text-muted uppercase tracking-wide">Shell</label>
         <div class="flex gap-2">
@@ -435,6 +438,7 @@
             <button
               type="button"
               onclick={() => selectedShell = shell}
+            aria-pressed={selectedShell === shell}
               class="px-3 py-1.5 text-sm rounded border transition-colors
                 {selectedShell === shell
                   ? 'border-accent text-accent bg-accent/10'
@@ -444,7 +448,7 @@
             </button>
           {/each}
         </div>
-      </div>
+      </div>{/if}
 
       {#if error}
         <p class="text-sm text-destructive">{error}</p>

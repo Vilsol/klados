@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "host-yaml",
+  "blocks": [
+    {
+      "t": "yaml",
+      "for": {
+        "gvr": "core.v1.configmaps",
+        "namespace": "shop",
+        "name": "app"
+      },
+      "editable": true,
+      "k": "0"
+    },
+    {
+      "t": "yaml",
+      "for": {
+        "gvr": "core.v1.configmaps",
+        "namespace": "shop",
+        "name": "app"
+      },
+      "editable": true,
+      "readOnly": {
+        "cluster": "prod",
+        "reason": "Read-only mode is on for prod"
+      },
+      "k": "1"
+    },
+    {
+      "t": "yaml",
+      "for": {
+        "gvr": "core.v1.secrets",
+        "namespace": "shop",
+        "name": "db"
+      },
+      "editable": true,
+      "k": "2"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
-import {render} from "@testing-library/svelte";
+import {render, waitFor} from "@testing-library/svelte";
 import {describe, expect, it} from "vitest";
-import {Panel} from "../../index";
+import {type ClusterFixture, FixtureCluster, installClusters} from "../../host/__tests__/cluster";
+import Fixture from "../../host/__tests__/Fixture.svelte";
 import type {PanelModel} from "../../model";
 import {print, project} from "./projection";
 
@@ -9,6 +10,10 @@ import {print, project} from "./projection";
 // rewrites them; read the difference, it is what a user is told.
 
 const models = import.meta.glob<PanelModel>("../../../../../../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default"});
+const clusters = import.meta.glob<ClusterFixture>("../../../../../../../testdata/ui-conformance/render/*/cluster.json", {import: "default"});
+const goldens = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/a11y.json", {query: "?raw", import: "default"});
+const served = new Map<string, FixtureCluster>();
+installClusters(served);
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 
 const handlers = {
@@ -26,9 +31,21 @@ describe("conformance models", () => {
 
   for (const [file, load] of Object.entries(models)) {
     it(file.slice(file.indexOf("ui-conformance/") + 15, file.lastIndexOf("/")), async () => {
-      const {container} = render(Panel, {model: await load(), plugin: "example", now: NOW, ...handlers});
-      const nodes = project(container.querySelector("[data-plugin-ui]") as HTMLElement);
-      await expect(`${print(nodes)}\n`).toMatchFileSnapshot(file.replace("model.json", "a11y.json"));
-    });
+      const fixture = await clusters[file.replace("model.json", "cluster.json")]?.();
+      const cluster = fixture && new FixtureCluster(fixture);
+      if (cluster) {
+        served.set(fixture.place?.context ?? "", cluster);
+      }
+      const {container} = render(Fixture, {client: cluster?.client, place: fixture?.place, model: await load(), plugin: "example", now: NOW, ...handlers});
+      const read = () => `${print(project(container.querySelector("[data-plugin-ui]") as HTMLElement))}\n`;
+      if (cluster) {
+        // What the cluster says arrives in its time.
+        const golden = await goldens[file.replace("model.json", "a11y.json")]?.();
+        await waitFor(() => expect(read()).toBe(golden), {timeout: golden ? 10_000 : 2000}).catch(() => undefined);
+      }
+      const seen = read();
+      cluster?.close();
+      await expect(seen).toMatchFileSnapshot(file.replace("model.json", "a11y.json"));
+    }, 30_000);
   }
 });

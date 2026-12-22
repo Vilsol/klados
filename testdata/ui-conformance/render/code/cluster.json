@@ -1,0 +1,29 @@
+{
+  "place": {
+    "context": "code",
+    "access": "app"
+  },
+  "objects": {
+    "core.v1.configmaps": [
+      {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {
+          "uid": "u-cm",
+          "name": "app",
+          "namespace": "shop",
+          "resourceVersion": "1",
+          "managedFields": [
+            {
+              "manager": "kubectl"
+            }
+          ]
+        },
+        "data": {
+          "app.yaml": "port: 8080\nhost: example.com\n",
+          "debug": "true"
+        }
+      }
+    ]
+  }
+}

@@ -33,6 +33,27 @@
         "namespace": "shop",
         "name": "app"
       }
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "source": {
+        "gvr": "core.v1.configmaps",
+        "namespace": "shop",
+        "name": "app"
+      },
+      "sourcePath": "data['app.yaml']",
+      "language": "yaml"
+    },
+    {
+      "t": "code",
+      "k": "5",
+      "source": {
+        "gvr": "core.v1.configmaps",
+        "namespace": "shop",
+        "name": "app"
+      },
+      "sourcePath": "data.none"
     }
   ]
 }
