@@ -235,8 +235,10 @@ type checkedAction struct {
 	runtime *plugin.WasmRuntime
 	// allowed: the plugin's manifest declares the verb on the kind.
 	allowed func(gvr, verb string) bool
-	// targetUID and targetVersion are the target's, read just now, of an
-	// action that changes the cluster; empty when creates.
+	// current is the target of an action that changes the cluster, read just
+	// now, with targetUID and targetVersion; empty when creates. It holds what
+	// a template may not see.
+	current                  map[string]any
 	targetUID, targetVersion string
 	// creates: an apply whose object does not exist.
 	creates bool
@@ -521,8 +523,17 @@ func hidden(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Z
 
 // token stands for all that a confirmation is about.
 func (c *checkedAction) token() string {
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, c.creates})
+	version := ""
+	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged {
+		version = c.targetVersion
+	}
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates})
 	return string(b)
+}
+
+// found notes the target as the cluster has it.
+func (c *checkedAction) found(obj map[string]any) {
+	c.current, c.targetUID, c.targetVersion = obj, meta(obj, "uid"), meta(obj, "resourceVersion")
 }
 
 func (s *PluginService) clusterName(id string) string {
@@ -581,7 +592,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	if shown.Template != tmpl {
 		return nil, refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin)
 	}
-	if shown.TargetUID != req.TargetUID {
+	if shown.TargetUID != req.TargetUID || shown.Then.Object != nil && meta(shown.Then.Object, "uid") != shown.TargetUID {
 		return nil, refusal(RefusedObject, "the view was about another object")
 	}
 
@@ -719,7 +730,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			} else {
 				cur.Object = ui.StripObject(subject.GVR, obj)
 			}
-			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			c.found(obj)
 			if c.targetUID != subject.uid {
 				return &c, sameNameRefusal(subject.Name)
 			}
@@ -755,24 +766,36 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		// The object it acts on, when that is not the one the view is about.
 		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
 			c.foreign = true
-			c.targetUID, c.targetVersion = "", ""
+			c.found(nil)
 			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
 			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
 			if err != nil && !c.creates {
 				return &c, objectError(err, t.Name)
 			}
-			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			c.found(obj)
 		}
 		if a := c.act.Effect.Apply; a != nil && a.Mode == "create" && !c.creates {
 			return &c, refusal(RefusedObject, "%s exists already", c.act.Target.Name)
+		}
+		if c.effect.verbs != nil && c.targetUID == "" && !c.creates {
+			return &c, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", c.act.Target.Name)
+		}
+		if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && !c.foreign {
+			was := meta(shown.Then.Object, "resourceVersion")
+			if seen != nil {
+				was = meta(seen.Object, "resourceVersion")
+			}
+			if was != c.targetVersion || seen != nil && seen.Version != req.Row.Version {
+				return &c, refusal(RefusedChanged, "%s changed since you saw it; nothing was done", c.act.Target.Name)
+			}
 		}
 
 		if c.effect.run == nil {
 			return &c, refusal(RefusedUnsupported, "%s from a plugin's view is not supported yet", c.effect.what)
 		}
 		if c.effect.cannot != nil {
-			if why := c.effect.cannot(c.act); why != "" {
-				return &c, refusal(RefusedUnsupported, "%s", why)
+			if err := c.effect.cannot(&c); err != nil {
+				return &c, err
 			}
 		}
 		return &c, nil

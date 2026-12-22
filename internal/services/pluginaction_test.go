@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
-	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/slox"
 
@@ -33,108 +31,6 @@ const (
 	cmGVR   = "core.v1.configmaps"
 	crbGVR  = "rbac.authorization.k8s.io.v1.clusterrolebindings"
 )
-
-// objectAPI is an API server that holds the objects a test puts in it.
-type objectAPI struct {
-	mu      sync.Mutex
-	objects map[string]map[string]any
-	forbid  bool
-	// calls are all but those klados makes by itself, writes those of them
-	// that are none to read; changed has the uid of every object a write was
-	// done to, and "new" for one it made.
-	calls, writes, changed []string
-	// onWrite, when set, is called before a write is answered.
-	onWrite func()
-}
-
-func (a *objectAPI) put(path string, obj map[string]any) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if obj == nil {
-		delete(a.objects, path)
-		return
-	}
-	a.objects[path] = obj
-}
-
-func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	reply := func(code int, body any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(body)
-	}
-	if r.URL.Path != "/version" && !strings.Contains(r.URL.Path, "authorization.k8s.io/v1/self") {
-		a.calls = append(a.calls, r.Method+" "+r.URL.Path)
-		if r.Method != http.MethodGet {
-			a.writes = append(a.writes, r.Method+" "+r.URL.Path)
-			if a.onWrite != nil {
-				a.onWrite()
-			}
-		}
-	}
-	obj, ok := a.objects[r.URL.Path]
-	switch {
-	case r.URL.Path == "/version":
-		reply(200, map[string]any{"gitVersion": "v1.35.0"})
-	case ok && a.forbid:
-		reply(403, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Forbidden", "code": 403})
-	case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/namespaces/default/"):
-		a.write(r, reply, nil)
-	case ok && r.Method != http.MethodGet:
-		a.write(r, reply, obj)
-	case ok:
-		reply(200, obj)
-	case r.Method == http.MethodPatch && r.Header.Get("Content-Type") == string(k8stypes.ApplyPatchType):
-		a.write(r, reply, nil)
-	default:
-		reply(404, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "NotFound", "code": 404})
-	}
-}
-
-// write does a write as the API server does, which holds it to the UID it
-// brings: in the object, a delete's preconditions, or a JSON patch's test.
-func (a *objectAPI) write(r *http.Request, reply func(int, any), obj map[string]any) {
-	var body any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	m, _ := body.(map[string]any)
-	want, key := meta(m, "uid"), r.URL.Path
-	switch r.Method {
-	case http.MethodPost:
-		key += "/" + meta(m, "name")
-		obj = a.objects[key]
-		if obj != nil {
-			want = "none"
-		}
-	case http.MethodDelete:
-		p, _ := m["preconditions"].(map[string]any)
-		want, _ = p["uid"].(string)
-	}
-	if ops, ok := body.([]any); ok {
-		for _, op := range ops {
-			if op := op.(map[string]any); op["op"] == "test" && op["path"] == "/metadata/uid" {
-				want, _ = op["value"].(string)
-			}
-		}
-	}
-	if want != "" && want != meta(obj, "uid") {
-		reply(409, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Conflict", "code": 409})
-		return
-	}
-	switch {
-	case obj == nil:
-		a.changed, a.objects[key] = append(a.changed, "new"), m
-		reply(201, m)
-	case r.Method == http.MethodDelete:
-		a.changed = append(a.changed, meta(obj, "uid"))
-		delete(a.objects, key)
-		reply(200, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
-	default:
-		a.changed = append(a.changed, meta(obj, "uid"))
-		reply(200, obj)
-	}
-}
 
 func pod(name, uid string, spec map[string]any) map[string]any {
 	return map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": name, "namespace": "default", "uid": uid, "resourceVersion": "7"}, "spec": spec}
