@@ -15,6 +15,7 @@ import (
 
 func init() {
 	Register("list", func(at Place, b *panelview.Block) gui.View { return at.list(b.Key, b.V.(*model.BlockList)) })
+	Register("tree", func(at Place, b *panelview.Block) gui.View { return at.tree(b.Key, b.V.(*model.BlockTree)) })
 	Register("steps", func(at Place, b *panelview.Block) gui.View { return at.steps(b.V.(*model.BlockSteps)) })
 	Register("timeline", func(at Place, b *panelview.Block) gui.View { return at.timeline(b.Key, b.V.(*model.BlockTimeline)) })
 }
@@ -316,4 +317,135 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 		views[i] = gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(16, sign, last), at.onRail(in, last, texts...)}}))
 	}
 	return at.column(8, append([]gui.View{at.listOf(views...)}, at.more(d.More, len(d.Items))...)...)
+}
+
+// tree is one in the way of a file tree: the arrows go up and down, open and
+// close. Enter follows the object of a node, or opens it, as a click does.
+func (at Place) tree(k string, d *model.BlockTree) gui.View {
+	if len(d.Nodes) == 0 {
+		return at.column(8, at.empty(d.Empty)...)
+	}
+	p, id := at.Panel, at.ID(k)
+	t := memo(at, d, "tree", func() *panelview.Tree { return panelview.NewTree(d) })
+	s := p.trees[k]
+	if s == nil {
+		s = panelview.NewTreeState()
+		p.trees[k] = s
+	}
+	lines, list := s.Lines(t), id+":rows"
+	line := func(i int) string { return id + ":n:" + t.Branches[lines[i]].Name }
+	// The keyboard stays at its node, or goes to the one in its place.
+	if rest, in := strings.CutPrefix(at.Window.FocusID(), id+":n:"); in {
+		name, _, _ := strings.Cut(rest, ":")
+		if i := slices.Index(lines, t.Find(name)); i >= 0 {
+			s.Node, s.Index = name, i
+		} else {
+			next := line(min(s.Index, len(lines)-1))
+			at.Window.QueueCommand(func(w *gui.Window) {
+				w.SetFocus(next)
+				w.InvalidateLayout()
+			})
+		}
+	}
+	stop := max(slices.Index(lines, t.Find(s.Node)), 0)
+	ground := at.Colors.Bg
+	if at.Raised {
+		ground = at.Colors.Surface
+	}
+	keys := func(i int) func(gui.EventCtx) {
+		return func(ctx gui.EventCtx) {
+			w, n := ctx.Window, lines[i]
+			b := &t.Branches[n]
+			if w.FocusID() != line(i) {
+				return
+			}
+			to, open := i, s.Open(t, n)
+			switch key := ctx.Event.KeyCode; {
+			case key == gui.KeyRight && open:
+				to++
+			case key == gui.KeyRight, key == gui.KeyLeft && open, key == gui.KeySpace, key == gui.KeyEnter && !at.refLeads(b.Ref):
+				s.SetOpen(t, n, !open)
+			case key == gui.KeyLeft:
+				to = max(slices.Index(lines, b.Parent), 0)
+			case key == gui.KeyEnter:
+				at.Handlers().Open(w, b.Ref)
+			default:
+				move, ok := step(key, i, len(lines))
+				if !ok {
+					return
+				}
+				to = move
+			}
+			ctx.Consume()
+			at.goTo(w, list, to, line(to))
+		}
+	}
+	info := func(i int) gui.ContainerCfg {
+		b := &t.Branches[lines[i]]
+		return bare(gui.ContainerCfg{
+			ID: line(i), OnKeyDown: keys(i), A11YRole: gui.AccessRoleTreeItem,
+			A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(panelview.Head(b.Label, maxTitle)), A11YDescription: "Level " + strconv.Itoa(b.Depth+1)},
+		})
+	}
+	out := []gui.View{at.group(gui.ContainerCfg{ID: id + ":tree", A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Tree"}},
+		at.scrolls(list, ground, gui.PaddingNone, tableHeight, len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
+			n := lines[i]
+			return at.branch(info(i), &t.Branches[n], s.Open(t, n), i == stop, func(w *gui.Window) {
+				s.SetOpen(t, n, !s.Open(t, n))
+				w.InvalidateLayout()
+			})
+		}, info(stop))...)}
+	if panelview.Or(d.Truncated, false) {
+		out = append(out, at.Text("There is more than shown here.", Ink{Color: at.Colors.Muted}))
+	}
+	return at.column(8, out...)
+}
+
+// maxIndent is the share of the width that the depth of a node may take.
+const maxIndent = 0.5
+
+func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop bool, toggle func(*gui.Window)) gui.View {
+	c, id, tone := at.Colors, cfg.ID, string(panelview.Or(b.Tone, ""))
+	indent := min(float32(b.Depth)*18, at.Width*maxIndent)
+	parts := []gui.View{at.sized(14)}
+	if len(b.Children) > 0 {
+		arrow := "chevron-right"
+		if open {
+			arrow, cfg.A11YState = "chevron-down", gui.AccessStateExpanded
+		}
+		parts[0] = at.Icon(arrow, "", 14, c.Muted)
+		cfg.Hover = gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}
+		cfg.OnClick = func(ctx gui.EventCtx) {
+			ctx.Consume()
+			toggle(ctx.Window)
+		}
+	}
+	room := at.Width - indent - 8 - 20
+	if icon := panelview.Or(b.Icon, ""); icon != "" {
+		parts, room = append(parts, at.Icon(icon, "", 14, at.tint(tone, c.Muted))), room-20
+	} else if tone != "" {
+		parts, room = append(parts, look.Dot(at.solid(tone), 8)), room-14
+	}
+	value := valueOf(b.Value)
+	beside := float32(0)
+	at.Ink, at.Short = Ink{Size: small}, true
+	if value != nil {
+		beside = min(at.natural(value), room/2)
+	}
+	name, ink := panelview.Head(b.Label, maxTitle), Ink{}
+	label := at.In(max(room-beside-8, 1))
+	if at.refLeads(b.Ref) {
+		ink.Color = c.Link
+		parts = append(parts, Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(name), More: panelview.Plain(panelview.Or(b.Ref.Kind, "")), Do: func(w *gui.Window) { at.Handlers().Open(w, b.Ref) }}.
+			View(at, label.Silent(name, ink, false)))
+	} else {
+		parts = append(parts, label.Silent(name, ink, false))
+	}
+	if value != nil {
+		parts = append(parts, at.In(beside+1).Value(id+":v", value, name))
+	}
+	cfg.Focusable, cfg.FocusSkip, cfg.AmendLayout = true, !stop, at.inline(id)
+	cfg.Sizing, cfg.MinHeight, cfg.Radius, cfg.Spacing, cfg.VAlign = gui.FillFit, 26, gui.RadiusPx(4), gui.SpacingPx(6), gui.VAlignMiddle
+	cfg.Padding, cfg.Content = gui.NewPadding(2, 4, 2, 4+indent), parts
+	return gui.Row(cfg)
 }

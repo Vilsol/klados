@@ -193,10 +193,13 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 	return press.View(at, append(content, in.sized(in.Width, in.Silent(title(&a.Label), ink, !b.small)))...)
 }
 
-// spinner turns while something runs.
+// spinner turns while something runs, and rests while the user is asked about
+// something: that may take them long.
 func (at Place) spinner(size float32, color gui.Color) gui.View {
 	const step = 125 * time.Millisecond
-	at.Until(at.Now().Truncate(step).Add(step))
+	if at.Panel.actions.Asking() == nil {
+		at.Until(at.Now().Truncate(step).Add(step))
+	}
 	turn := at.Now().UnixMilli() / step.Milliseconds() % 8 * 45
 	return at.svg(fmt.Sprintf(`<g transform="rotate(%d 12 12)"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></g>`, turn), "", size, color)
 }

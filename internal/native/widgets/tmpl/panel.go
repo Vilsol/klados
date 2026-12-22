@@ -26,6 +26,10 @@
 // may be, IDs and the parts that blocks share (Value, Blocks, Text, Press).
 // Nothing a block keeps belongs in it: what the user chose is in Memory, and
 // focus and scroll positions follow the IDs.
+//
+// Actions run through Options.Host. Their questions are dialogs of the window,
+// which dims what is behind them; their news go to Options.Tell, a Toasts that
+// belongs to the window and outlives the panel.
 package tmpl
 
 import (
@@ -110,10 +114,11 @@ type Panel struct {
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
-	// tables, the open menu, the question on the screen, and where the keyboard
+	// tables and trees, the open menu, the question on the screen, and where the keyboard
 	// can stop.
 	actions *panelview.Actions
 	tables  map[string]*panelview.TableState
+	trees   map[string]*panelview.TreeState
 	menu    string
 	asking  *panelview.Question
 	stops   map[string]kept
@@ -143,7 +148,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p

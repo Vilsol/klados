@@ -104,6 +104,42 @@ func TestTableAsksForOpenRows(t *testing.T) {
 	testza.AssertEqual(t, []string{"rows 0 x:1", "rows 0 "}, r.done)
 }
 
+// A tree has one stop, and the arrows of a file tree.
+func TestTreeKeys(t *testing.T) {
+	model := func(more string) string {
+		return page(`{"t":"tree","k":"0","nodes":[` + more + `{"k":"a","label":"web","children":[
+			{"k":"b","label":"web-1","tone":"ok","value":{"t":"badge","text":"Running","tone":"ok"},"ref":{"kind":"ReplicaSet","name":"web-1"},"children":[{"k":"c","label":"pod-1","icon":"box"}]},{"k":"d","label":"web-2"}]}],"truncated":true}`)
+	}
+	r := newRig(t, 500, 400, model(""))
+	r.shoot("tree")
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleTreeItem, "web-2"))
+	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "pod-1"))
+	testza.AssertEqual(t, "Level 2", r.hears(gui.AccessRoleTreeItem, "web-1").Description)
+	testza.AssertTrue(t, r.reads("There is more than shown here."))
+	at := func(k gui.KeyCode, id string) {
+		t.Helper()
+		r.key(r.w.FocusID(), k)
+		testza.AssertEqual(t, "panel:0:n:"+id, r.w.FocusID())
+	}
+	r.w.SetFocus("panel:0:n:a")
+	r.frames(1)
+	at(gui.KeyDown, "b")
+	at(gui.KeyRight, "b")
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleTreeItem, "pod-1"))
+	at(gui.KeyRight, "c")
+	at(gui.KeyLeft, "b")
+	at(gui.KeyEnter, "b")
+	testza.AssertEqual(t, []string{"open web-1"}, r.done)
+	at(gui.KeyLeft, "b")
+	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "pod-1"))
+	at(gui.KeyEnd, "d")
+	r.set(model(`{"k":"0","label":"first"},`))
+	r.frames(2)
+	testza.AssertEqual(t, "panel:0:n:d", r.w.FocusID())
+	r.click("panel:0:n:a")
+	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "web-2"))
+}
+
 func question(danger bool) services.ActionResult {
 	return services.ActionResult{Status: services.ActionConfirm, Confirmation: &services.ActionConfirmation{
 		ID: "q1", Plugin: "example", Cluster: "prod-eu", Danger: danger, Preview: "offer", Target: &ui.Ref{Kind: "Kustomization", Namespace: "flux-system", Name: "apps"},
@@ -136,6 +172,7 @@ func TestClosingAnswersNo(t *testing.T) {
 	r.click("panel:0:0.a")
 	r.answer(question(true))
 	testza.AssertTrue(t, r.w.DialogIsVisible())
+	testza.AssertTrue(t, r.p.wake.IsZero(), "the window rests while it waits for the user")
 	r.p.Close()
 	r.frames(2)
 	testza.AssertFalse(t, r.w.DialogIsVisible())
@@ -149,7 +186,9 @@ func hostileRows() string {
 	action := `{"t":"action","k":"same","id":"same","label":"` + strings.Repeat("y", 5000) + `","kind":"patch","mutates":false,"disabled":true,"disabledReason":"\u202e` + strings.Repeat("z", 5000) + `"}`
 	columns := same(200, `{"id":"same","label":"L","width":"huge","hidden":true}`) + `,{"id":"same","label":"` + strings.Repeat("w", 9000) + `"}`
 	row := `{"k":"same","cells":[7,null,{"t":"hologram"},{"t":"text","text":"a","sort":{}}],"expandable":true,"expanded":[]}`
-	return page(`{"t":"table","k":"0","source":"rows","select":"many","total":-5,"defaultSort":{"column":"none"},"search":true,"columns":[{"id":"a","label":"A"},` + columns + `],"rows":[` + same(10_000, row) + `]},
+	deep := strings.Repeat(`{"k":"n","label":"`+strings.Repeat("d", 500)+`","children":[`, 100) + strings.Repeat(`]}`, 100)
+	return page(`{"t":"tree","k":"t","expandDepth":1000000,"nodes":[` + same(5000, `{"k":"n","label":"n","tone":"purple","value":{"t":"hologram"},"children":[7,{}]}`) + `,` + deep + `]},{"t":"tree","k":"u"},
+		{"t":"table","k":"0","source":"rows","select":"many","total":-5,"defaultSort":{"column":"none"},"search":true,"columns":[{"id":"a","label":"A"},` + columns + `],"rows":[` + same(10_000, row) + `]},
 		{"t":"table","k":"0","source":"rows","columns":[],"rows":[{"k":"0"}]},{"t":"table","k":"1"},{"t":"table","k":"2","source":"rows","columns":[{"id":"a","label":"A"}],"rows":[{"k":"0","cells":[{"t":"text","text":"` + long + `"}],"actions":[` + same(50, action) + `]}],"empty":7},
 		{"t":"conditions","k":"3","columns":["type","nothing"],"rows":[` + same(300, `{"type":"Ready","status":"\u202eTrue","tone":"purple"}`) + `]},{"t":"conditions","k":"4"},
 		{"t":"list","k":"5","more":-1,"items":[` + same(2000, `{"k":"i","title":"t","accessories":[null,{"t":"text","text":"a"}],"ref":{"name":"n"}}`) + `,{"k":"i","title":"` + long + `","actions":[` + same(50, action) + `]}]},{"t":"list","k":"6"},

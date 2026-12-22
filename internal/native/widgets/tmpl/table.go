@@ -84,7 +84,7 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 	if bulk := g.bulk(); bulk != nil {
 		out = append(out, bulk)
 	}
-	if len(d.Rows) == 0 {
+	if len(d.Rows) == 0 || len(g.columns) == 0 {
 		empty := d.Empty
 		if empty == nil {
 			empty = "Nothing to show"
@@ -475,7 +475,6 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 	for i := range head {
 		head[i] = g.title(i, sort)
 	}
-	built := false
 	parts := []gui.View{gui.Row(bare(gui.ContainerCfg{
 		Sizing: gui.FillFixed, Height: headHeight, Clip: true, ScrollLinkX: g.list(),
 		Content: []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: g.total, A11YRole: gui.AccessRoleGroup, Content: head}))},
@@ -487,28 +486,13 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 		if g.total > at.Width-2 {
 			pad = gui.NewPadding(0, 0, 10, 0) // for the bar to scroll sideways
 		}
-		parts = append(parts, noList{gui.VirtualList(gui.VirtualListCfg{
-			ID: g.list(), Sizing: gui.FillFit, MaxHeight: tableHeight - headHeight, Color: ground, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: pad, FocusDisabled: true, OverscanPx: rowHeight,
-			ItemCount: len(g.order), ItemKey: func(i int) string { return g.r.Names[g.order[i]] },
-			ItemView: func(i int, _ float32) gui.View {
-				built = built || i == stop
-				return g.row(i, i == stop, inside)
-			},
-		})}, gui.ViewFunc(func(*gui.Window) gui.View {
-			if built {
-				return at.fit(0)
-			}
-			// The row that has the keyboard, or gets it, is out of sight. Going
-			// there takes a few frames where the heights of the rows on the way
-			// are not known.
-			if p := at.Panel; p.reveal.list == g.list() && p.now.Before(p.reveal.until) {
-				at.Window.QueueCommand(func(w *gui.Window) { w.ScrollIndexIntoView(g.list(), stop) })
-			}
-			return gui.Row(bare(gui.ContainerCfg{
-				ID: g.cell(g.order[stop], g.column()), Sizing: gui.FixedFixed, Focusable: true, OnKeyDown: g.keys(stop, g.column()),
+		parts = append(parts, at.scrolls(g.list(), ground, pad, tableHeight-headHeight, len(g.order), stop,
+			func(i int) string { return g.r.Names[g.order[i]] },
+			func(i int) gui.View { return g.row(i, i == stop, inside) },
+			bare(gui.ContainerCfg{
+				ID: g.cell(g.order[stop], g.column()), OnKeyDown: g.keys(stop, g.column()),
 				A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: nothingHere, A11YDescription: g.name(g.order[stop]) + ", out of sight"},
-			}))
-		}))
+			}))...)
 	}
 	return gui.Column(bare(gui.ContainerCfg{
 		ID: g.id + ":grid", Color: ground, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true,
@@ -516,8 +500,42 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 	}))
 }
 
+// scrolls are n rows under each other of which only those on the screen are
+// built, no higher than high. While the one where the keyboard stops is out of
+// sight, away stands in for it: its keys still work.
+func (at Place) scrolls(id string, ground gui.Color, pad gui.Padding, high float32, n, stop int, key func(int) string, row func(int) gui.View, away gui.ContainerCfg) []gui.View {
+	built := false
+	return []gui.View{noList{gui.VirtualList(gui.VirtualListCfg{
+		ID: id, Sizing: gui.FillFit, MaxHeight: high, Color: ground, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: pad, FocusDisabled: true, OverscanPx: rowHeight,
+		ItemCount: n, ItemKey: key,
+		ItemView: func(i int, _ float32) gui.View {
+			built = built || i == stop
+			return row(i)
+		},
+	})}, gui.ViewFunc(func(*gui.Window) gui.View {
+		if built {
+			return at.fit(0)
+		}
+		// Going there takes a few frames where the heights of the rows on the way
+		// are not known.
+		if p := at.Panel; p.reveal.list == id && p.now.Before(p.reveal.until) {
+			at.Window.QueueCommand(func(w *gui.Window) { w.ScrollIndexIntoView(id, stop) })
+		}
+		away.Sizing, away.Focusable = gui.FixedFixed, true
+		return gui.Row(away)
+	})}
+}
+
+// goTo brings the i-th row of scrolls into sight, and gives it the keyboard.
+func (at Place) goTo(w *gui.Window, id string, i int, focus string) {
+	w.ScrollIndexIntoView(id, i)
+	at.Panel.reveal = reveal{id, at.Now().Add(time.Second / 2)}
+	w.SetFocus(focus)
+	w.InvalidateLayout()
+}
+
 // noList is a VirtualList that is not one for a screen reader: its rows are
-// those of a grid.
+// those of a grid or a tree.
 type noList struct{ gui.View }
 
 func (l noList) GenerateLayout(w *gui.Window) gui.Layout {
@@ -780,7 +798,7 @@ func (g *grid) keys(i int, column string) func(gui.EventCtx) {
 	}
 }
 
-// reveal is the table whose row with the keyboard has to come into sight.
+// reveal is what scrolls whose row with the keyboard has to come into sight.
 type reveal struct {
 	list  string
 	until time.Time
@@ -789,8 +807,6 @@ type reveal struct {
 func (g *grid) moveTo(w *gui.Window, to, col int) {
 	row := g.order[to]
 	g.s.Row, g.s.Index, g.s.Column = g.r.Names[row], to, g.columns[col]
-	w.ScrollIndexIntoView(g.list(), to)
-	g.at.Panel.reveal = reveal{g.list(), g.at.Now().Add(time.Second / 2)}
 	left := float32(0)
 	for _, width := range g.width[:col] {
 		left += width
@@ -799,6 +815,5 @@ func (g *grid) moveTo(w *gui.Window, to, col int) {
 		offset := -w.ScrollHorizontalOffset(g.list())
 		w.ScrollHorizontalTo(g.list(), -min(max(offset, left+g.width[col]-view), left))
 	}
-	w.SetFocus(g.cell(row, g.columns[col]))
-	w.InvalidateLayout()
+	g.at.goTo(w, g.list(), to, g.cell(row, g.columns[col]))
 }

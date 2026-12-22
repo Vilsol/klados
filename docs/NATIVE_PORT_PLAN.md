@@ -1164,7 +1164,7 @@ Parallel: three renderer tasks at a time with one template-authoring task.
 element it advertises; the web app shows the built-in templates in place of
 the old panels with its browser checks green; detail checks green.
 
-#### 7.7.1 The template renderer, as built (N4.1 to N4.5), and the rest
+#### 7.7.1 The template renderer, as built (N4.1 to N4.7, N4.9), and the rest
 
 | Task | What | State |
 |---|---|---|
@@ -1173,16 +1173,16 @@ the old panels with its browser checks green; detail checks green.
 | N4.3 | Containers and display blocks: section, group, tabs, columns, grid, card, repeat, text, markdown, callout, emptyState, fields, stats (`blocks.go`, `text.go`) | done |
 | N4.4 | code with a text, and diff (`code.go`) | done |
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
-| N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` | open |
-| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one | open |
-| N4.8 | `table` over a view, on `widgets/list` | open, after N4.7 |
-| N4.9 | `list`, `steps`, `timeline`, `tree` | open |
-| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open, after N4.6 |
+| N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
+| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
+| N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
+| N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
+| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
 | N4.11 | Host blocks: `metadata`, `related`, `events`, code with a `source`, `yaml`; `logs` and `terminal` say that they come in stage 5. This is N4.15 | open; the last three need N3.1 |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
-N4.6, N4.7, N4.9 and N4.11 can run at the same time: each adds a file of its
-own to `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
+N4.8, N4.10 and N4.11 can run at the same time: each adds a file of its own to
+`widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
 
@@ -1213,10 +1213,59 @@ func init() {
 - Texts of a model go through `Line`, `Text` or `Silent`, or through
   `panelview.Plain` where klados' own words are in the same string.
 
+**Tables** (`panelview.Rows` and `TableState`, drawn by `grid`) decide as the web
+does (PLUGIN_UI.md 4.16): order, search, selection by row key, columns, open
+rows, focus. The order is kept for the session, the rest until the panel closes.
+
+- Only the rows on the screen are built, on `gui.VirtualList`, which measures
+  them, since an open row is as high as its blocks. That was enough: no canvas.
+- The keyboard is at a cell, which is the one stop of the table. While its row is
+  scrolled out of sight an empty shape stands in for it, so its keys still work.
+- Widths come from the four longest texts of each column. What is left goes to
+  the columns without a width of their own; what lacks comes from them, and then
+  the table scrolls sideways, its header with it (`ScrollLinkX`).
+- `Handlers.OpenRows` is told which rows are open. No message takes it to the
+  host yet, so whoever has none sets none, and a row without blocks cannot open.
+- Bulk actions show, off, with the reason: RunAction has no field for rows.
+
+**A tree** (`panelview.Tree`) has one stop for the keyboard and the arrows of a file
+tree; the level of a node is in its description. The web does not draw one, and
+the suite has none, so only `TestTree` and `TestTreeKeys` check it.
+
+**Actions.** `panelview.Actions` is the web's `ActionRunner`: what needs no klados
+is done by the window (`Handlers.Action`), everything else goes to an
+`ActionHost`, `panelview.NewHost` over `Backend.RunAction` and `PreviewAction`.
+The ctx is the window's. What the screen of a panel (N4.13) has to do:
+
+```go
+opt.Host = panelview.NewHost(windowCtx, backend, shell.ReadOnly, shown) // shown: the ActionRequest of the PanelState on screen
+opt.Tell = toasts.Tell                                                  // one tmpl.Toasts for the window
+content = append(content, toasts.Views(w)...)                           // last in the window; a scrim while w.DialogIsVisible()
+```
+
+- Without `--allow-writes`, or on a read-only cluster, whatever changes
+  something is off with that reason. klados refuses it all the same.
+- *The question* has klados' words as title, facts and button ("Delete"), then
+  the preview, then a box "The plugin says" with all that is the plugin's. Danger
+  is `Danger` of the question, not the intent of the template. The keyboard starts
+  in the field to type in, else on Cancel for a danger, else on the yes. Escape is
+  a no, and so is closing the panel. The preview is asked for once the question
+  is on the screen, or by the user where it is only offered.
+- *The end* is a toast: done, with Undo for as long as klados offers it; sent;
+  refused and "may have taken effect" as warnings; failed as an error. If no
+  answer came the same click is sent again after 1 and 3 s, then the toast offers
+  to ask again. In this process an answer always comes.
+- `TestRunAction_EndToEnd` does it with klados' services, a plugin that has a
+  template only, and a synthetic cluster. The binary loads no plugins yet
+  (`Capabilities.NoPlugins`), so nobody can click any of it there.
+
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
-"not expanded"; a paragraph is one text with its links after it; removed and
-added lines have "−" and "+" in the text; a tile reads value first.
+"not expanded" or "not checked"; a paragraph is one text with its links after it;
+removed and added lines have "−" and "+" in the text; a tile reads value first;
+the order of a column is in the description of its button; a cell of a table has
+the name of what is in it; the current step is a selected one. 62 of the models
+pass whole; what the others lack is N4.8, N4.10 and N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1228,17 +1277,23 @@ editor. Only code and diffs can be selected with the mouse; the rest has its
 copy buttons. Code past 3,000 lines is not drawn (the web draws all): that much
 takes 3 ms of every frame, and the YAML tab is made for it. Times read
 "20 Dec 2026, 14:00:00", as there is no locale. Characters that turn the
-direction of a text are dropped where klados' words follow in the same line.
+direction of a text are dropped where klados' words follow in the same line, and
+in all of a question. The words of a plugin are never the title or the button of a
+question, which the web still has (PLUGIN_UI.md 4.10.5 asks for this). A name in a
+cell is on one line, cut. An action that is off has a grey text, no dashes.
 
 **Cost of an update** that changes one value, at 4K, view, layout and render
 list, without what a GPU does (`-bench Panel`; load average 10 on 12 threads):
 40 fields 0.3 ms (p95 0.4), 500 labels 1.7 ms (p95 2.7), 3,000 lines of code
-2.8 ms (p95 3.5). A model that says the same draws no frame, and costs its
-reading: 0.1 to 0.5 ms.
+2.8 ms (p95 3.5), a table of 200 rows and 16 columns 2.0 to 2.9 ms (p95 3.6 to
+3.9; load average 13 to 16). That table also takes 8 to 12 ms to read and to
+compare with the one before, on the UI goroutine, for each update that changes
+something: `Decode` could move off it. The same model again costs nothing.
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
-hold against those of `mise run ui:gallery`.
+hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
+menu, a question with its preview, and the toasts.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 
