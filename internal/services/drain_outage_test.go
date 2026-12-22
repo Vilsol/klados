@@ -337,6 +337,46 @@ func TestDrain_MeetsAnOutageInEachPhase(t *testing.T) {
 			r, _ := f.svc.Report(f.id, "node1")
 			testza.AssertEqual(t, want.outcome, r.Outcome, "%+v", r)
 			testza.AssertContains(t, r.Message, want.message)
+			// A pod that is terminating is not evicted again.
+			testza.AssertTrue(t, api.evictions <= 1, "%d evictions", api.evictions)
 		})
 	}
+}
+
+// The user cancels a drain that has sent an eviction and has no answer:
+// because it was lost in an outage, or because the server takes its time. The
+// pod may go, and the report says so.
+func TestDrain_UnansweredEvictionMayHaveHappened(t *testing.T) {
+	const reason = "May have been evicted: the eviction was sent, and its answer did not arrive"
+	t.Run("lost", func(t *testing.T) {
+		api := &phaseAPI{phase: "evict"}
+		f := phaseDrain(t, api)
+		hit := make(chan struct{})
+		api.at = func() { f.outage.Refuse(); close(hit) }
+		testza.AssertNoError(t, f.svc.StartDrain(f.id, "node1"))
+		<-hit
+		drainEventually(t, "the drain to wait for the cluster", func() bool {
+			r, _ := f.svc.Report(f.id, "node1")
+			return strings.Contains(strings.Join(r.Log, "\n"), "Waiting.")
+		})
+		testza.AssertEqual(t, []DrainPodLeft{{"default", "a", reason}}, f.cancelled(t))
+	})
+	t.Run("under way", func(t *testing.T) {
+		api := &phaseAPI{arrived: make(chan struct{}), hold: make(chan struct{})}
+		f := phaseDrain(t, api)
+		defer close(api.hold)
+		testza.AssertNoError(t, f.svc.StartDrain(f.id, "node1"))
+		<-api.arrived
+		testza.AssertEqual(t, []DrainPodLeft{{"default", "a", reason}}, f.cancelled(t))
+	})
+}
+
+// cancelled cancels the drain and returns the pods it leaves.
+func (f phaseFixture) cancelled(t *testing.T) []DrainPodLeft {
+	t.Helper()
+	testza.AssertNoError(t, f.svc.CancelDrain(f.id, "node1"))
+	drainEventually(t, "the drain to end", func() bool { return !f.svc.IsActive(f.id, "node1") })
+	r, _ := f.svc.Report(f.id, "node1")
+	testza.AssertEqual(t, DrainCancelled, r.Outcome)
+	return r.PodsLeft
 }

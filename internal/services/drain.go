@@ -268,7 +268,7 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 			return nil
 		}
 		return s.appService.readOnlyError(contextName, "draining")
-	}, cancel: sess.cancel, log: log, accepted: map[string]bool{}, refused: map[string]string{}}
+	}, cancel: sess.cancel, log: log, accepted: map[string]bool{}, refused: map[string]string{}, sent: map[string]bool{}}
 	go guard.poll(ctx, conn.Usable, s.timeout)
 
 	// One list of the node's pods, bounded as a whole: the result must come
@@ -374,8 +374,8 @@ func sentence(msg string) string {
 }
 
 // drainGuard stops a drain once its cluster is read-only or its time is up,
-// and keeps what became of each pod: the evictions the API server accepted
-// or refused, and the pods kubectl saw gone.
+// and keeps what became of each pod: the evictions the API server accepted,
+// refused or did not answer, and the pods kubectl saw gone.
 type drainGuard struct {
 	check  func() error
 	cancel context.CancelCauseFunc
@@ -386,6 +386,8 @@ type drainGuard struct {
 	accepted map[string]bool
 	// refused is why a pod's last eviction was not accepted.
 	refused map[string]string
+	// sent are the pods whose last eviction went out and got no answer.
+	sent map[string]bool
 	// uids are the pods the drain set out to evict.
 	uids map[string]types.UID
 }
@@ -456,6 +458,13 @@ func (g *drainGuard) accept(pod string) {
 	delete(g.refused, pod)
 }
 
+// maybe notes whether a pod may have been evicted without klados knowing.
+func (g *drainGuard) maybe(pod string, evicted bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sent[pod] = evicted
+}
+
 func (g *drainGuard) refuse(pod, why string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -513,6 +522,8 @@ func (g *drainGuard) podsLeft(pods []corev1.Pod, listNode func() ([]corev1.Pod, 
 			if len(cur.Finalizers) > 0 {
 				why += "; finalizers: " + strings.Join(cur.Finalizers, ", ")
 			}
+		case g.sent[key]:
+			why = "May have been evicted: the eviction was sent, and its answer did not arrive"
 		case refusal != "":
 			why = "Not evicted: " + refusal
 		case listErr != nil:
@@ -526,25 +537,34 @@ func (g *drainGuard) podsLeft(pods []corev1.Pod, listNode func() ([]corev1.Pod, 
 }
 
 // evict sends a pod's eviction until the API server accepts it, or refuses it
-// for good. One that a disruption budget holds back, or that got no answer,
-// is sent again after evictionRetryDelay, as kubectl does for the former;
-// kubectl's own wait could not be interrupted. send names the pod's UID, so
-// a repeated eviction cannot hit a pod that took the name meanwhile.
-func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns, name string, send func(*metav1.Preconditions) error) error {
+// for good. One that a disruption budget holds back is sent again after
+// evictionRetryDelay, as kubectl does; kubectl's own wait could not be
+// interrupted. After one that got no answer the pod says whether it has to be
+// sent again. send names the pod's UID, so a repeated eviction cannot hit a
+// pod that took the name meanwhile.
+func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns, name string, send func(context.Context, *metav1.Preconditions) error) error {
 	key := ns + "/" + name
 	g.mu.Lock()
 	uid := g.uids[key]
 	g.mu.Unlock()
 	told := ""
 	for {
-		err := send(&metav1.Preconditions{UID: &uid})
+		err := send(whenSent(ctx, func() { g.maybe(key, true) }), &metav1.Preconditions{UID: &uid})
 		if err == nil {
 			g.accept(key)
 			return nil
 		}
-		if apierrors.IsConflict(err) {
-			if p, getErr := client.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{}); getErr == nil && p.UID != uid {
+		if answered(err) {
+			g.maybe(key, false)
+		}
+		lost := unanswered(ctx, err)
+		if lost || apierrors.IsConflict(err) {
+			switch p, getErr := readPod(ctx, client, ns, name); {
+			case apierrors.IsNotFound(getErr), getErr == nil && p.UID != uid:
 				return apierrors.NewNotFound(corev1.Resource("pods"), name)
+			case getErr == nil && p.DeletionTimestamp != nil:
+				g.accept(key)
+				return nil
 			}
 		}
 		if ctx.Err() != nil {
@@ -552,7 +572,7 @@ func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns,
 		}
 		why := refusalText(err)
 		g.refuse(key, why)
-		if !apierrors.IsTooManyRequests(err) && !unanswered(ctx, err) {
+		if !apierrors.IsTooManyRequests(err) && !lost {
 			return err
 		}
 		if why != told {
@@ -561,6 +581,16 @@ func (g *drainGuard) evict(ctx context.Context, client kubernetes.Interface, ns,
 		}
 		if !sleep(ctx, evictionRetryDelay) || g.stopIfRefused() {
 			return ctx.Err()
+		}
+	}
+}
+
+// readPod reads a pod until there is an answer.
+func readPod(ctx context.Context, client kubernetes.Interface, ns, name string) (*corev1.Pod, error) {
+	for {
+		p, err := client.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+		if err == nil || !unanswered(ctx, err) || !sleep(ctx, time.Second) {
+			return p, err
 		}
 	}
 }
@@ -665,7 +695,7 @@ type drainEvictionsV1 struct {
 }
 
 func (e drainEvictionsV1) Evict(ctx context.Context, eviction *policyv1.Eviction) error {
-	return e.client.guard.evict(ctx, e.client, e.ns, eviction.Name, func(only *metav1.Preconditions) error {
+	return e.client.guard.evict(ctx, e.client, e.ns, eviction.Name, func(ctx context.Context, only *metav1.Preconditions) error {
 		eviction.DeleteOptions.Preconditions = only
 		return e.EvictionInterface.Evict(ctx, eviction)
 	})
@@ -687,7 +717,7 @@ type drainEvictionsV1beta1 struct {
 }
 
 func (e drainEvictionsV1beta1) Evict(ctx context.Context, eviction *policyv1beta1.Eviction) error {
-	return e.client.guard.evict(ctx, e.client, e.ns, eviction.Name, func(only *metav1.Preconditions) error {
+	return e.client.guard.evict(ctx, e.client, e.ns, eviction.Name, func(ctx context.Context, only *metav1.Preconditions) error {
 		eviction.DeleteOptions.Preconditions = only
 		return e.EvictionInterface.Evict(ctx, eviction)
 	})
