@@ -1,12 +1,14 @@
 package list
 
 import (
+	"encoding/json"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -26,43 +28,224 @@ func ids(cols []Column) (out []string) {
 }
 
 func TestColumns(t *testing.T) {
-	cols, sort := Columns(pods, nil)
-	testza.AssertEqual(t, []string{"Name", "Namespace", "Restarts", "Age"}, ids(cols))
-	testza.AssertEqual(t, realtime.Sort{ColumnID: "Age", Descending: true}, sort)
-	testza.AssertTrue(t, cols[0].Pinned)
-	testza.AssertFalse(t, cols[1].Pinned)
+	cols := Columns(pods, nil).Shown
 	testza.AssertEqual(t, resource.AlignRight, cols[3].Align)
+	testza.AssertFalse(t, cols[1].Fixed, "the kind's width is not the user's")
 
-	// The user's: Restarts first and pinned, Namespace hidden, Age never seen.
-	cols, sort = Columns(pods, &config.GVRColumnPrefs{
-		Order:        []string{"Node", "Name", "Restarts", "Gone"},
-		Pinned:       []string{"Restarts"},
-		KnownColumns: []string{"Name", "Namespace", "Restarts", "Node"},
-		Columns:      map[string]config.ColumnSettings{"Node": {Width: 333}},
-		Sort:         &config.SortPrefs{Column: "Restarts", Direction: "desc"},
-	})
-	testza.AssertEqual(t, []string{"Restarts", "Node", "Name", "Age"}, ids(cols))
-	testza.AssertEqual(t, realtime.Sort{ColumnID: "Restarts", Descending: true}, sort)
+	cols = Columns(pods, &config.GVRColumnPrefs{Columns: map[string]config.ColumnSettings{"Namespace": {Width: 333}, "Age": {Width: 3}}}).Shown
 	testza.AssertEqual(t, float32(333), cols[1].Width)
 	testza.AssertTrue(t, cols[1].Fixed)
-	testza.AssertTrue(t, cols[0].Pinned)
-	testza.AssertFalse(t, cols[2].Pinned)
+	testza.AssertEqual(t, float32(MinColumnWidth), cols[3].Width)
+}
+
+// The rules that the web list has too; it runs the same cases.
+func TestColumnCases(t *testing.T) {
+	type column struct {
+		ID, Type, Label string
+		Width           int
+		Hidden          bool
+	}
+	type outcome struct {
+		Shown, Pinned, Hidden []string
+		Widths                map[string]int
+		Sort                  []string
+	}
+	var file struct {
+		Pods  []column
+		Cases []struct {
+			Name             string
+			Columns, Plugins []column
+			Prefs            *config.GVRColumnPrefs
+			Do               [][]any
+			Want             struct {
+				outcome
+				Saved any
+			}
+		}
+	}
+	data, err := os.ReadFile("../../../testdata/list-columns/cases.json")
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, json.Unmarshal(data, &file))
+	testza.AssertGreater(t, len(file.Cases), 20)
+
+	for _, c := range file.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if c.Columns == nil {
+				c.Columns = file.Pods
+			}
+			kind := &resource.Descriptor{}
+			for _, col := range c.Columns {
+				kind.Columns = append(kind.Columns, resource.Column{Name: col.ID, RenderType: resource.RenderType(col.Type), Hidden: col.Hidden})
+			}
+			for _, p := range c.Plugins {
+				kind.Columns = append(kind.Columns, resource.Column{ID: p.ID, Name: p.Label, RenderType: "plugin", Width: p.Width})
+			}
+			state := func(l *Layout) outcome {
+				o := outcome{Shown: ids(l.Shown), Hidden: ids(l.Hidden), Widths: map[string]int{}}
+				for _, col := range l.Shown {
+					if col.Pinned {
+						o.Pinned = append(o.Pinned, col.ID)
+					}
+					if _, ok := c.Want.Widths[col.ID]; ok {
+						o.Widths[col.ID] = int(col.Width)
+					}
+				}
+				if l.Sort.ColumnID != "" {
+					o.Sort = []string{l.Sort.ColumnID, map[bool]string{true: "desc", false: "asc"}[l.Sort.Descending]}
+				}
+				return o
+			}
+			want := outcome{Shown: c.Want.Shown, Hidden: some(c.Want.Hidden), Pinned: some(c.Want.Pinned), Widths: c.Want.Widths, Sort: c.Want.Sort}
+			if want.Widths == nil {
+				want.Widths = map[string]int{}
+			}
+
+			var saved any = false
+			var last *config.GVRColumnPrefs
+			table := New(Options{Layout: Columns(kind, c.Prefs), RowHeight: 10, Save: func(p *config.GVRColumnPrefs) {
+				if last, saved = p, true; p == nil {
+					saved = "reset"
+				}
+			}})
+			for _, step := range c.Do {
+				do(t, table, step)
+			}
+			testza.AssertEqual(t, want, state(table.Layout()))
+			testza.AssertEqual(t, c.Want.Saved, saved)
+			if last != nil {
+				again := Columns(kind, last)
+				testza.AssertEqual(t, want, state(&again))
+			}
+		})
+	}
+}
+
+func some(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
+}
+
+func do(t *testing.T, table *Table, step []any) {
+	what, id, arg := step[0].(string), "", any(nil)
+	if len(step) > 1 {
+		id = step[1].(string)
+	}
+	if len(step) > 2 {
+		arg = step[2]
+	}
+	switch what {
+	case "show", "hide":
+		table.ShowColumn(id, what == "show")
+	case "pin", "unpin":
+		table.PinColumn(id, what == "pin")
+	case "move":
+		table.MoveColumn(id, int(arg.(float64)))
+	case "width":
+		table.Resize(slices.Index(ids(table.Columns()), id), float32(arg.(float64)))
+	case "sort":
+		table.SortBy(id, arg == "desc")
+	case "reset":
+		table.ResetColumns()
+	default:
+		t.Fatalf("no step is called %q", what)
+	}
+}
+
+func TestNameStaysPinned(t *testing.T) {
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
+	table.PinColumn(NameID, false)
+	testza.AssertTrue(t, table.Columns()[0].Pinned)
+}
+
+// What changes the columns changes the rows, and what is kept is all of it.
+func TestTheRowsFollowTheColumns(t *testing.T) {
+	r := newRig(t, 3)
+	kind := &resource.Descriptor{Columns: []resource.Column{{Name: "name"}, {Name: "n"}}}
+	r.table.SetLayout(Columns(kind, nil))
+	r.table.Frame(300, 100)
+	texts := func() (out []string) {
+		for _, c := range r.table.rows[0].Cells {
+			out = append(out, c.Text)
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"p000", "0"}, texts())
+	was := r.table.Version()
+	r.table.MoveColumn("n", 0)
+	testza.AssertEqual(t, []string{"0", "p000"}, texts())
+	testza.AssertContains(t, r.table.rows[0].Label, "n 0, name p000")
+	testza.AssertNotEqual(t, was, r.table.Version())
+	r.table.ShowColumn("n", false)
+	testza.AssertEqual(t, []string{"p000"}, texts())
+
+	r.asked = nil
+	r.table.SortBy("name", true)
+	r.table.ResetColumns()
+	testza.AssertEqual(t, []string{"name", "n"}, ids(r.table.Columns()))
+	testza.AssertLen(t, r.asked, 2) // the sort, and that it is gone
+	r.table.ResetColumns()
+	testza.AssertLen(t, r.asked, 2)
+}
+
+// No pinned column is ever out of reach.
+func TestPinnedColumnsThatDoNotFitScroll(t *testing.T) {
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
+	table.PinColumn("Age", true)
+	table.PinColumn("Restarts", true)
+	held := func() (n int) {
+		for _, s := range table.Spans() {
+			if s.Held {
+				n++
+			}
+		}
+		return n
+	}
+	table.Frame(640, 100) // two thirds are 426: Name and Age, 420
+	testza.AssertEqual(t, 2, held())
+	testza.AssertEqual(t, Span{0, 80, false}, table.Spans()[2])
+	testza.AssertEqual(t, float32(420), table.PinnedWidth())
+	table.Frame(1000, 100)
+	testza.AssertEqual(t, 3, held(), "there is room for all")
+	testza.AssertEqual(t, float32(769), table.PinnedWidth())
+	table.Frame(300, 100)
+	testza.AssertEqual(t, 1, held(), "cut, but there")
+
+	// Nothing else shows: they have all the room.
+	table.PinColumn("Namespace", true)
+	table.Frame(650, 100)
+	testza.AssertEqual(t, 4, held())
+	table.Frame(600, 100)
+	testza.AssertEqual(t, 3, held())
+}
+
+func TestReveal(t *testing.T) {
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
+	table.Frame(540, 100) // room for 200 of 310
+	table.RevealColumn(3)
+	testza.AssertEqual(t, float32(110), table.Left())
+	table.RevealColumn(2)
+	testza.AssertEqual(t, float32(110), table.Left())
+	table.RevealColumn(0) // pinned
+	testza.AssertEqual(t, float32(110), table.Left())
+	table.RevealColumn(1)
+	testza.AssertEqual(t, float32(0), table.Left())
 }
 
 func TestSpans(t *testing.T) {
-	cols, _ := Columns(pods, nil)
-	table := New(Options{Columns: cols, RowHeight: 10})
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
 
 	// Wide: the columns share the window in proportion.
 	table.Frame(1300, 100)
-	testza.AssertEqual(t, []Span{{0, 680}, {0, 300}, {300, 160}, {460, 160}}, table.Spans())
+	testza.AssertEqual(t, []Span{{0, 680, true}, {0, 300, false}, {300, 160, false}, {460, 160, false}}, table.Spans())
 	testza.AssertEqual(t, float32(680), table.PinnedWidth())
 	table.ScrollLeft(100)
 	testza.AssertEqual(t, float32(0), table.Left())
 
 	// Narrow: the pinned one stays, the others scroll.
 	table.Frame(540, 100)
-	testza.AssertEqual(t, []Span{{0, 340}, {0, 150}, {150, 80}, {230, 80}}, table.Spans())
+	testza.AssertEqual(t, []Span{{0, 340, true}, {0, 150, false}, {150, 80, false}, {230, 80, false}}, table.Spans())
 	table.ScrollLeft(1000)
 	testza.AssertEqual(t, float32(110), table.Left())
 	table.Frame(1300, 100)
@@ -74,31 +257,10 @@ func TestSpans(t *testing.T) {
 	// window later.
 	table.Frame(1300, 100)
 	table.Resize(1, 210)
-	want := []Span{{0, 680}, {0, 210}, {210, 160}, {370, 160}}
+	want := []Span{{0, 680, true}, {0, 210, false}, {210, 160, false}, {370, 160, false}}
 	testza.AssertEqual(t, want, table.Spans())
 	table.Frame(2000, 100)
 	testza.AssertEqual(t, want, table.Spans())
 	table.Resize(1, 3)
 	testza.AssertEqual(t, float32(MinColumnWidth), table.Spans()[1].W)
-}
-
-func TestParseFilter(t *testing.T) {
-	term := func(f realtime.FilterField, v string, not bool) realtime.FilterTerm {
-		return realtime.FilterTerm{Field: f, Value: v, Negated: not}
-	}
-	for s, want := range map[string][]realtime.FilterTerm{
-		"":               nil,
-		"   ":            nil,
-		"web 77":         {term(realtime.FilterName, "web", false), term(realtime.FilterName, "77", false)},
-		"-web":           {term(realtime.FilterName, "web", true)},
-		"-":              {term(realtime.FilterName, "-", false)},
-		`"a b" c`:        {term(realtime.FilterName, "a b", false), term(realtime.FilterName, "c", false)},
-		"ns:kube-system": {term(realtime.FilterNamespace, "kube-system", false)},
-		"-label:app=web": {term(realtime.FilterLabel, "app=web", true)},
-		`ann:"k=a b"`:    {term(realtime.FilterAnnotation, "k=a b", false)},
-		"ns:":            nil,
-		"a:b":            {term(realtime.FilterName, "a:b", false)},
-	} {
-		testza.AssertEqual(t, want, ParseFilter(s).Terms, s)
-	}
 }

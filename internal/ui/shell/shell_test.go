@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
@@ -66,7 +67,7 @@ func (w *window) until(what string, done func() bool) {
 		if l := w.List(); l != nil && l.Table != nil {
 			l.Table.Frame(800, 600)
 			if !l.Table.Wake().IsZero() {
-				defer w.Post(func() {})
+				defer w.Post(func() { l.Table.Poll() })
 			}
 		}
 		return done()
@@ -285,6 +286,64 @@ func TestShell_ListsAsTheSettingsSay(t *testing.T) {
 	w.rows(30)
 	testza.AssertEqual(t, float32(28), w.List().Table.RowHeight())
 	testza.AssertEqual(t, "Name", w.List().Table.Columns()[0].ID)
+}
+
+func TestShell_ColumnsStayAsTheUserHasThem(t *testing.T) {
+	m := uitest.New(t, two())
+	w := open(t, m)
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	table := w.List().Table
+	last := func(t *list.Table) string { return t.Columns()[len(t.Columns())-1].ID }
+	table.ShowColumn("Node", false)
+	table.MoveColumn("Namespace", 100)
+	table.SortBy(list.NameID, false)
+	testza.AssertFalse(t, w.Compact())
+	w.SetCompact(true)
+	testza.AssertEqual(t, float32(28), table.RowHeight())
+	w.OpenCluster(w.id("b"))
+	w.rows(7)
+	testza.AssertNotEqual(t, "Namespace", last(w.List().Table), "the columns of this cluster are its own")
+	testza.AssertTrue(t, w.Compact())
+	w.Back()
+	w.rows(30)
+	w.end()
+
+	w = open(t, m)
+	w.rows(30)
+	table = w.List().Table
+	testza.AssertEqual(t, "Namespace", last(table))
+	testza.AssertEqual(t, realtime.Sort{ColumnID: list.NameID}, table.Sort())
+	testza.AssertTrue(t, w.Compact())
+	table.ResetColumns()
+	w.end()
+
+	w = open(t, m)
+	w.rows(30)
+	testza.AssertNotEqual(t, "Namespace", last(w.List().Table))
+}
+
+func TestColumnPicker(t *testing.T) {
+	kind := &resource.Descriptor{Columns: []resource.Column{{Name: "Name"}, {Name: "Node", Hidden: true}, {Name: "Age"}, {Name: "Namespace"}}}
+	table := list.New(list.Options{Layout: list.Columns(kind, nil), RowHeight: 10})
+	table.MoveColumn("Namespace", 0)
+	p := OpenColumns(table.Layout())
+	rows := func() (out []string) {
+		for _, r := range p.Rows(table.Layout()) {
+			out = append(out, map[bool]string{true: "+", false: "-"}[r.Shown]+r.Title)
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"+Name", "+Namespace", "+Age", "-Node"}, rows())
+	table.ShowColumn("Namespace", false)
+	table.ShowColumn("Node", true)
+	testza.AssertEqual(t, []string{"+Name", "-Namespace", "+Age", "+Node"}, rows(), "none moves")
+	p.Move(2, 4)
+	p.SetFilter("n ")
+	testza.AssertEqual(t, 0, p.At)
+	testza.AssertEqual(t, []string{"+Name", "-Namespace", "+Node"}, rows())
+	p.SetFilter("node")
+	testza.AssertEqual(t, []string{"+Node"}, rows())
 }
 
 func TestOwners(t *testing.T) {

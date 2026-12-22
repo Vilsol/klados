@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"log/slog"
 	"math/big"
 	mathrand "math/rand/v2"
 	"net"
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/Vilsol/slox"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -843,22 +845,41 @@ func certFiles(t *testing.T) (user string, rotate func() (der []byte)) {
 	return fmt.Sprintf("{client-certificate: %q, client-key: %q}", certFile, keyFile), rotate
 }
 
+// probesFailed counts the questions that got no answer, by the log.
+type probesFailed struct{ atomic.Int64 }
+
+func (p *probesFailed) Enabled(context.Context, slog.Level) bool { return true }
+func (p *probesFailed) WithAttrs([]slog.Attr) slog.Handler       { return p }
+func (p *probesFailed) WithGroup(string) slog.Handler            { return p }
+func (p *probesFailed) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "cluster probe failed" {
+		p.Add(1)
+	}
+	return nil
+}
+
 // Every question to a cluster that is down has a transport of its own, for
-// which client-go watches the certificate files: that ends with the question.
+// which client-go watches the certificate files. That ends when the transport
+// is collected, so there are always a few, but not one for every question.
 func TestLink_QuestionsLeaveNoWatchOnCertificateFiles(t *testing.T) {
 	user, rotate := certFiles(t)
 	rotate()
-	f := connectThrough(t, syntheticAPI(), user, (*clustertest.Outage).Refuse)
-	f.await(t, StatusError)
-	collected := func() int {
+	outage := clustertest.Serve(t, syntheticAPI())
+	outage.Refuse()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, user, map[string]string{"prod": outage.URL()}))
+	failed := &probesFailed{}
+	ctx := slox.Into(context.Background(), slog.New(failed))
+	m := NewManager(func(string, any) {}, nil, ctx)
+	m.QuickMonitorForTest()
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	testza.AssertNoError(t, m.Connect(ctx, string(onlyID(t, m, "prod"))))
+	defer func() { _ = m.DisconnectAll() }()
+	eventually(t, "40 questions without an answer", func() bool { return failed.Load() >= 40 })
+	eventually(t, "the watches of most of them to end", func() bool {
 		runtime.GC()
-		time.Sleep(20 * time.Millisecond)
-		return runtime.NumGoroutine()
-	}
-	collected()
-	before := collected()
-	time.Sleep(time.Second)
-	eventually(t, "the goroutines of the questions to end", func() bool { return collected() <= before+4 })
+		stacks := make([]byte, 4<<20)
+		return bytes.Count(stacks[:runtime.Stack(stacks, true)], []byte("transport.(*dynamicClientCert).run(")) <= 15
+	})
 }
 
 // The connection in use goes on watching its certificate files: when they

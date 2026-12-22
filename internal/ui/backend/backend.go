@@ -119,8 +119,15 @@ type Backend interface {
 	SaveKind(id cluster.ContextID, gvr string)
 
 	// Settings are those of the user for the context, "" for the ones that
-	// hold for all, as config.json had them at the start.
+	// hold for all: as config.json had them at the start, and what SaveColumns
+	// and SaveCompactRows changed since then, also in the runs before.
 	Settings(id cluster.ContextID) config.ResolvedPrefs
+	// SaveColumns keeps the columns of a kind as the user has them in the
+	// context; nil are those of the kind.
+	SaveColumns(id cluster.ContextID, gvr string, prefs *config.GVRColumnPrefs)
+	// SaveCompactRows keeps the height of the rows: of all contexts, or of this
+	// one if it has a setting of its own.
+	SaveCompactRows(id cluster.ContextID, compact bool)
 }
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot

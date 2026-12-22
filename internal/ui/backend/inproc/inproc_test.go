@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -242,6 +243,20 @@ func TestActivate_OnlyTheLast(t *testing.T) {
 	c.status("b", cluster.StatusDisconnected)
 	c.connected("b")
 	c.Until(t, "b to be active again", func() bool { return mgr.IsActivated(string(c.id("b"))) })
+}
+
+// klados reconnects the last context at the start by itself. Ending that before
+// the client says what is on screen would have the cluster asked everything
+// twice.
+func TestActivate_LeavesTheStartAlone(t *testing.T) {
+	c := start(t, uitest.New(t, two()))
+	c.connected("a")
+	mgr := c.svc.App.ClusterManager()
+	testza.AssertNoError(t, mgr.Activate(context.Background(), string(c.id("a"))))
+	c.connected("b")
+	c.Disconnect(c.id("b"))
+	c.status("b", cluster.StatusDisconnected)
+	testza.AssertTrue(t, mgr.IsActivated(string(c.id("a"))))
 }
 
 func TestKubeconfigReload_RemovesAContext(t *testing.T) {
@@ -543,6 +558,49 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 	defer again.Close()
 	testza.AssertEqual(t, backend.Saved{Active: b, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}},
 		Kinds: map[cluster.ContextID]string{a: "apps.v1.deployments", b: "core.v1.nodes"}}, again.Saved())
+}
+
+// What the user changes of the columns and rows lies over config.json, which
+// stays as it is.
+func TestSaveColumns_SurvivesARestart(t *testing.T) {
+	const pods, nodes = synthetic.GVRPods, "core.v1.nodes"
+	m := uitest.New(t, two())
+	c := start(t, m)
+	c.connected("a", "b")
+	a, b := c.id("a"), c.id("b")
+	path := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	off := false
+	mine := &config.GVRColumnPrefs{Order: []string{"Name", "Age"}, Pinned: []string{"Name"}}
+	configure := func(cfg *config.Config) {
+		cfg.ColumnPrefs = map[string]*config.GVRColumnPrefs{pods: {Order: []string{"Age"}}, nodes: {Order: []string{"Name"}}}
+		cfg.Clusters = map[string]*config.ClusterPrefs{string(b): {CompactRows: &off}}
+	}
+	testza.AssertNoError(t, c.settings.Update(configure))
+	c.SaveColumns(a, pods, mine)
+	c.SaveColumns(a, nodes, nil)
+	c.SaveColumns("a", nodes, mine) // a name, not an id
+	c.SaveCompactRows(a, true)
+	holds := func(b2 *Backend) {
+		t.Helper()
+		testza.AssertEqual(t, mine, b2.Settings(a).ColumnPrefs[pods])
+		testza.AssertNil(t, b2.Settings(a).ColumnPrefs[nodes])
+		testza.AssertTrue(t, b2.Settings(a).CompactRows)
+		testza.AssertFalse(t, b2.Settings(b).CompactRows, "it has a setting of its own")
+	}
+	holds(c.Backend)
+	testza.AssertEqual(t, []string{"Age"}, c.Settings(b).ColumnPrefs[pods].Order, "another cluster")
+	c.stop()
+	_, err := os.Stat(path)
+	testza.AssertTrue(t, os.IsNotExist(err), "config.json is not written")
+
+	next := m.Boot(t)
+	defer next.Close()
+	testza.AssertNoError(t, next.Settings.Update(configure))
+	again := New(next, uitest.NewLoop().Post)
+	holds(again)
+	again.SaveCompactRows(b, true)
+	testza.AssertTrue(t, again.Settings(b).CompactRows)
+	again.Close()
 }
 
 func TestWatchKubeconfigErrors(t *testing.T) {

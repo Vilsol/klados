@@ -89,13 +89,15 @@ func newRig(t testing.TB, width, height int, opt core.Options) *rig {
 func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 	d, ok := e.svc.Resource.Registry().Get(gvr)
 	testza.AssertTrue(t, ok, gvr)
-	cols, sort := core.Columns(d, nil)
+	columns := core.Columns(d, nil)
 	var r *rig
+	var view realtime.View
 	end := func() {}
 	open := func(s realtime.Sort, f realtime.Filter) {
 		q := realtime.Query{Scope: realtime.Scope{Context: e.ctx, GVR: gvr}, Sort: s, Filter: f}
-		view, release, err := e.svc.Realtime.Views.Acquire(context.Background(), q)
+		v, release, err := e.svc.Realtime.Views.Acquire(context.Background(), q)
 		testza.AssertNoError(t, err)
+		view = v
 		var told atomic.Bool
 		cancel := view.Subscribe(func() {
 			if told.CompareAndSwap(false, true) {
@@ -110,8 +112,9 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 		end()
 		end = func() { cancel(); release() }
 	}
-	r = newRig(t, width, height, core.Options{Columns: cols, Sort: sort, Query: open})
-	open(sort, realtime.Filter{})
+	r = newRig(t, width, height, core.Options{Layout: columns, Query: open})
+	r.l.opt.Facets = func(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult)) { fn(view.Facets(reqs)) }
+	open(columns.Sort, realtime.Filter{})
 	t.Cleanup(func() { end() })
 	return r
 }
@@ -119,7 +122,11 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 // until draws frames until done.
 func (r *rig) until(what string, done func() bool) {
 	r.Helper()
-	late := time.Now().Add(patience)
+	wait := patience
+	if _, bench := r.TB.(*testing.B); bench {
+		wait *= 8 // 100,000 pods on a machine that does other things too
+	}
+	late := time.Now().Add(wait)
 	for r.w.FrameFn(); !done(); r.w.FrameFn() {
 		if time.Now().After(late) {
 			r.Fatalf("waited in vain for %s; body %d, %d rows, %+v", what, r.l.T.Body(), r.l.T.Total(), r.l.T.Status())

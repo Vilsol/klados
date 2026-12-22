@@ -18,6 +18,7 @@ const (
 	noOverlay overlayKind = iota
 	overPalette
 	overNamespaces
+	overColumns
 	overHelp
 )
 
@@ -25,6 +26,7 @@ type overlay struct {
 	kind       overlayKind
 	palette    *shell.Palette
 	namespaces *shell.NamespacePicker
+	columns    *shell.ColumnPicker
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
@@ -63,6 +65,10 @@ func (a *App) openNamespaces(w *gui.Window) {
 	a.openOverlay(w, overlay{kind: overNamespaces, namespaces: a.sh.OpenNamespaces()})
 }
 
+func (a *App) openColumns(w *gui.Window) {
+	a.openOverlay(w, overlay{kind: overColumns, columns: shell.OpenColumns(a.sh.List().Table.Layout())})
+}
+
 func (a *App) openHelp(w *gui.Window) { a.openOverlay(w, overlay{kind: overHelp}) }
 
 // closeOverlay gives the keyboard back to what had it.
@@ -83,6 +89,8 @@ func (a *App) overlays(w *gui.Window, c *look.Colors) []gui.View {
 		content = a.palette(w, c)
 	case overNamespaces:
 		content = a.namespaces(w, c)
+	case overColumns:
+		content = a.columns(w, c)
 	case overHelp:
 		content = a.help(w, c)
 	default:
@@ -262,13 +270,84 @@ func (a *App) namespaces(w *gui.Window, c *look.Colors) gui.View {
 	}))...)
 }
 
+func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {
+	p := a.overlay.columns
+	l := a.sh.List()
+	if l == nil || l.Table == nil {
+		return overBox("over:columns", "Choose columns", 460, c, look.Small("There is no list", c.Muted))
+	}
+	t := l.Table
+	found := p.Rows(t.Layout())
+	p.Move(0, len(found))
+	width, height := overSize(w, len(found))
+	width = min(width, 460)
+	toggle := func(i int) {
+		if i < len(found) {
+			t.ShowColumn(found[i].ID, !found[i].Shown)
+		}
+	}
+	keys := a.pickerKeys(&p.Cursor, len(found), height)
+	content := []gui.View{a.input(inputID, "Find a column", p.Filter(), func(t string) {
+		p.SetFilter(t)
+		reveal(w, overList, 0)
+	}, func(*gui.Window) { toggle(p.At) }, func(k gui.KeyCode, w *gui.Window) bool {
+		if k == gui.KeySpace {
+			toggle(p.At)
+			return true
+		}
+		return keys(k, w)
+	})}
+	if len(found) == 0 {
+		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No column has that in its name", c.Muted)}}))
+	} else {
+		content = append(content, overRowsView(len(found), height, c, func(i int) string { return "c:" + found[i].ID }, func(i int) gui.View {
+			col := found[i]
+			ink, note := c.Muted, "hidden"
+			var mark []gui.View
+			if col.Shown {
+				ink, note, mark = c.Fg, "shown", append(mark, look.Icon(gui.IconCheck, c.Link, 13))
+			}
+			fixed := col.Shown && !col.CanHide()
+			if fixed && col.Pinned {
+				note = "pinned"
+			} else if fixed {
+				note = "always shown"
+			}
+			line := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 16, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: mark}), look.Text(look.Cut(w, col.Title, 13, false, width-150), ink, 13), look.Gap()}
+			if fixed {
+				line = append(line, look.Text(note, c.Muted, 11))
+			}
+			return overLine("over:row-"+strconv.Itoa(i), col.Title+", "+note, i == p.At, col.Shown, c, func(*gui.Window) { toggle(i) }, line...)
+		}))
+	}
+	compact := a.sh.Compact()
+	return overBox("over:columns", "Choose columns", width, c, append(content, gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.NewPadding(4, 8, 2, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+		Content: []gui.View{
+			look.Button{ID: "over:reset", Label: "Reset", Says: "Reset the columns, their widths and the sort", Do: func(w *gui.Window) {
+				t.ResetColumns()
+				a.openColumns(w)
+			}}.View(c),
+			look.Button{ID: "over:compact", Label: "Compact rows", On: compact, Do: func(*gui.Window) { a.sh.SetCompact(!compact) }}.View(c),
+			look.Gap(), look.Text("Enter, Space or a click: show or hide", c.Muted, 11),
+		},
+	}))...)
+}
+
 // keysOfWidgets are those that a part of the window has for itself.
 var keysOfWidgets = [][2]string{
 	{"/ or Ctrl+F", "Filter what is listed; in the YAML, Ctrl+F searches"},
-	{"Escape", "Close what is on top"},
+	{"Up, Down, Tab, Enter", "Go through what the filter offers, and take it"},
+	{"Escape", "Close what is on top; clear the filter"},
 	{"Up, Down, Page Up, Page Down, Home, End", "Go through the rows"},
 	{"Enter", "Open the row; again, go to its YAML"},
 	{"Left, Right", "Scroll the columns; close and open in the sidebar"},
+	{"Tab from the rows", "Go to the titles of the columns; there:"},
+	{"Left, Right, Home, End", "Go through the titles"},
+	{"Enter", "Sort by the column; again, the other way"},
+	{"Ctrl+Left, Ctrl+Right", "Move the column"},
+	{"Shift+Left, Shift+Right", "Make the column narrower or wider"},
+	{"Menu or Shift+F10", "Pin, hide, fit or sort the column"},
 	{"Tab, Shift+Tab", "The next or previous part, button or link"},
 	{"F5 or Ctrl+R", "Read the YAML again"},
 	{"F3, Shift+F3", "The next and previous match in the YAML"},
