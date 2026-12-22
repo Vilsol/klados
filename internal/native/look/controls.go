@@ -1,15 +1,87 @@
 package look
 
-import "github.com/go-gui-org/go-gui/gui"
+import (
+	"github.com/go-gui-org/go-glyph"
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/ui/list"
+)
 
 // small is the size of the text in bars and on the buttons there.
 const small = 12
 
 // Text is a line of text.
 func Text(s string, c gui.Color, size float32) gui.View {
-	style := gui.CurrentTheme().TextStyleBody
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: style(c, size, false)})
+}
+
+// Strong is a line of bold text.
+func Strong(s string, c gui.Color, size float32) gui.View {
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: style(c, size, true)})
+}
+
+func style(c gui.Color, size float32, bold bool) gui.TextStyle {
+	s := gui.CurrentTheme().TextStyleBody
+	s.Color, s.Size = c, size
+	if bold {
+		s.Typeface = glyph.TypefaceBold
+	}
+	return s
+}
+
+// Cut is s as far as it fits into a width, with a … if that is not all.
+func Cut(w *gui.Window, s string, size float32, bold bool, width float32) string {
+	tm, st := w.TextMeasurer(), style(gui.Color{}, size, bold)
+	return list.Cut(s, width, func(s string) float32 {
+		if tm == nil {
+			return float32(len(s)) * size * 0.6
+		}
+		return tm.TextWidth(s, st)
+	})
+}
+
+// CutMiddle is Cut for a name whose end tells it from others, as that of the
+// ARN of a cluster does.
+func CutMiddle(w *gui.Window, s string, size float32, bold bool, width float32) string {
+	if Cut(w, s, size, bold, width) == s {
+		return s
+	}
+	r := []rune(s)
+	for n := len(r) - 1; n > 1; n-- {
+		end := n * 2 / 3
+		short := string(r[:n-end]) + "…" + string(r[len(r)-end:])
+		if Cut(w, short, size, bold, width) == short {
+			return short
+		}
+	}
+	return Cut(w, s, size, bold, width)
+}
+
+// Icon is a sign of go-gui's icon font.
+func Icon(s string, c gui.Color, size float32) gui.View {
+	style := gui.CurrentTheme().TextStyleIconSmall
 	style.Color, style.Size = c, size
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style})
+}
+
+// Badge is a word on the colours of its tone.
+func Badge(s string, t Tone) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
+		Padding: gui.NewPadding(1, 7, 1, 7), Content: []gui.View{Small(s, t.Text)},
+	})
+}
+
+// Dot is a round sign in a colour.
+func Dot(c gui.Color, size float32) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FixedFixed, Width: size, Height: size, Color: c, Radius: gui.RadiusPx(size / 2), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
+	})
+}
+
+// Gap takes the room that the others in a row leave.
+func Gap() gui.View {
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder})
 }
 
 // Small is a line of text for a bar.
@@ -24,7 +96,11 @@ type Button struct {
 	On       bool
 	Disabled bool
 	MinWidth float32
-	Do       func(*gui.Window)
+	// Icon stands before the Label.
+	Icon string
+	// Bare: without a border, until the pointer or the keyboard is on it.
+	Bare bool
+	Do   func(*gui.Window)
 }
 
 // View is the button in the colours c.
@@ -35,8 +111,19 @@ func (b Button) View(c *Colors) gui.View {
 		colors = gui.ColorSet{Base: c.Fill, Hover: c.FillHot, Click: c.FillHot, Focus: c.Fill, Border: c.Fill, BorderFocus: c.Fg}
 		ink = White
 	}
+	if b.Bare {
+		clear := c.Surface.WithOpacity(0)
+		colors.Base, colors.Focus, colors.Border = clear, clear, clear
+	}
 	if b.Disabled {
-		ink = c.Muted
+		ink = c.Muted.WithOpacity(0.5)
+	}
+	var content []gui.View
+	if b.Icon != "" {
+		content = append(content, Icon(b.Icon, ink, small+1))
+	}
+	if b.Label != "" {
+		content = append(content, Small(b.Label, ink))
 	}
 	state := gui.AccessStateNone
 	if b.On {
@@ -48,7 +135,7 @@ func (b Button) View(c *Colors) gui.View {
 	return gui.Button(gui.ButtonCfg{
 		ID: b.ID, Disabled: b.Disabled, MinWidth: b.MinWidth, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
 		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says},
-		Content: []gui.View{Small(b.Label, ink)},
+		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			b.Do(ctx.Window)
 			ctx.Consume()

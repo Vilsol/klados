@@ -506,6 +506,11 @@ at the start before its cluster answers, and a selection of several namespaces
 is kept (`selectedNamespaces` in the session file). The sidebar's groups are a
 table in Go that a test compares with `Sidebar.svelte`.
 
+**As built in N1.7**: `internal/ui/shell` sits between this and the drawing.
+Screens are values (`Place`), and the last three lists of the active cluster
+stay open, so going back finds the filter, the selection and the rows as they
+were left.
+
 Stores, from E04: contexts (with connection state, display names, held names),
 active context and selected namespaces, preferences, column prefs, session
 tabs, shortcut registry with focus modes, bottom-panel tabs, port-forwards,
@@ -856,7 +861,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
 | N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
-| N1.7 | Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar | `internal/native/app/` | N1.3, N1.5, N1.6 |
+| N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
 | N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
 

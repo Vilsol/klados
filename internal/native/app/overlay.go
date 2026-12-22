@@ -1,0 +1,326 @@
+package app
+
+import (
+	"strconv"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/shell"
+)
+
+// overlayKind is what is open over the window.
+type overlayKind int
+
+const (
+	noOverlay overlayKind = iota
+	overPalette
+	overNamespaces
+	overHelp
+)
+
+type overlay struct {
+	kind       overlayKind
+	palette    *shell.Palette
+	namespaces *shell.NamespacePicker
+	// before had the keyboard when it was opened, "" for what the screen gives
+	// it to by itself.
+	before string
+}
+
+const (
+	overRow   = 30
+	overRows  = 12
+	overWidth = 620
+	overList  = "over:list"
+)
+
+func (a *App) openOverlay(w *gui.Window, o overlay) {
+	if a.overlay.kind != noOverlay {
+		o.before = a.overlay.before
+	} else if !a.wasHome {
+		o.before = w.FocusID()
+	}
+	a.overlay, a.home = o, true
+	reveal(w, overList, 0)
+}
+
+func (a *App) togglePalette(w *gui.Window) {
+	if a.overlay.kind == overPalette {
+		a.closeOverlay(w)
+		return
+	}
+	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenPalette(a.offered(w))})
+}
+
+func (a *App) openSwitcher(w *gui.Window) {
+	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenSwitcher()})
+}
+
+func (a *App) openNamespaces(w *gui.Window) {
+	a.openOverlay(w, overlay{kind: overNamespaces, namespaces: a.sh.OpenNamespaces()})
+}
+
+func (a *App) openHelp(w *gui.Window) { a.openOverlay(w, overlay{kind: overHelp}) }
+
+// closeOverlay gives the keyboard back to what had it.
+func (a *App) closeOverlay(w *gui.Window) {
+	before := a.overlay.before
+	a.overlay, a.home = overlay{}, before == ""
+	if before != "" {
+		w.SetFocus(before)
+	}
+	a.lastHome, a.wasHome = a.homeID(), false
+	w.InvalidateLayout()
+}
+
+func (a *App) overlays(w *gui.Window, c *look.Colors) []gui.View {
+	var content gui.View
+	switch a.overlay.kind {
+	case overPalette:
+		content = a.palette(w, c)
+	case overNamespaces:
+		content = a.namespaces(w, c)
+	case overHelp:
+		content = a.help(w, c)
+	default:
+		return nil
+	}
+	// A float fits its content, so it is told the size of the window.
+	width, height := w.WindowSize()
+	return []gui.View{gui.Column(gui.ContainerCfg{
+		ID: "over:scrim", Float: true, FloatZIndex: 100, Sizing: gui.FixedFixed, Width: float32(width), Height: float32(height), Color: c.Scrim,
+		Padding: gui.NewPadding(min(float32(height)*0.1, 90), 12, 12, 12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter,
+		OnClick: func(ctx gui.EventCtx) {
+			a.closeOverlay(ctx.Window)
+			ctx.Consume()
+		},
+		OnMouseScroll: func(ctx gui.EventCtx) { ctx.Consume() },
+		Content:       []gui.View{content},
+	})}
+}
+
+func overBox(id, says string, width float32, c *look.Colors, content ...gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{
+		ID: id, Sizing: gui.FixedFit, Width: width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+		Shadow:  &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 90), OffsetY: 8, BlurRadius: 24},
+		Padding: gui.PadAll(8), Spacing: gui.SpacingPx(6), A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: says},
+		OnClick: func(ctx gui.EventCtx) { ctx.Consume() }, Content: content,
+	})
+}
+
+// overSize is the width of an overlay and how many rows it has room for.
+func overSize(w *gui.Window, count int) (width float32, rows int) {
+	ww, wh := w.WindowSize()
+	return min(overWidth, float32(ww)-24), max(min(count, overRows, (wh-150)/overRow), 1)
+}
+
+// pickerKeys are the keys of a line that filters a list below it.
+func (a *App) pickerKeys(cursor *shell.Cursor, count, page int) func(gui.KeyCode, *gui.Window) bool {
+	return func(k gui.KeyCode, w *gui.Window) bool {
+		by, ok := map[gui.KeyCode]int{gui.KeyUp: -1, gui.KeyDown: 1, gui.KeyPageUp: -page, gui.KeyPageDown: page}[k]
+		switch {
+		case ok:
+			cursor.Move(by, count)
+			reveal(w, overList, cursor.At)
+		case k == gui.KeyEscape:
+			a.closeOverlay(w)
+		case k == gui.KeyTab: // stays inside
+		default:
+			return false
+		}
+		return true
+	}
+}
+
+// overLine is a row of a picker.
+func overLine(id, says string, cursor, selected bool, c *look.Colors, do func(*gui.Window), content ...gui.View) gui.View {
+	bg := c.Surface
+	if cursor {
+		bg = c.Selected
+	}
+	state := gui.AccessStateNone
+	if cursor || selected {
+		state = gui.AccessStateSelected
+	}
+	return gui.Row(gui.ContainerCfg{
+		ID: id, Sizing: gui.FillFixed, Height: overRow, Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 18, 0, 10),
+		Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Selected, Cursor: gui.CursorPointingHand},
+		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
+		OnClick: func(ctx gui.EventCtx) {
+			ctx.Consume()
+			do(ctx.Window)
+			ctx.Window.InvalidateLayout()
+		},
+	})
+}
+
+func overRowsView(count int, height int, c *look.Colors, key func(int) string, view func(int) gui.View) gui.View {
+	return rows(overList, count, overRow, gui.VirtualListCfg{
+		Sizing: gui.FillFixed, Height: float32(height * overRow), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Matches"},
+		ItemKey: key, ItemView: func(i int, _ float32) gui.View { return view(i) },
+	})
+}
+
+func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
+	p := a.overlay.palette
+	found := a.sh.Found(p)
+	p.Move(0, len(found))
+	width, height := overSize(w, len(found))
+	run := func(i int, w *gui.Window) {
+		if i < len(found) {
+			// First closed: what is done may open another one.
+			a.closeOverlay(w)
+			found[i].Do()
+		}
+	}
+	says, placeholder := "Find a kind, a cluster or a command", "Find a kind, a cluster or a command"
+	if p.ClustersOnly {
+		says, placeholder = "Switch cluster", "Switch to a cluster"
+	}
+	content := []gui.View{a.input(inputID, placeholder, p.Query(), func(t string) {
+		p.SetQuery(t)
+		reveal(w, overList, 0)
+	}, func(w *gui.Window) { run(p.At, w) }, a.pickerKeys(&p.Cursor, len(found), height))}
+	if len(found) == 0 {
+		content = append(content, box(gui.FillFit, c.Surface, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}})))
+	} else {
+		content = append(content, overRowsView(len(found), height, c, func(i int) string { return found[i].Kind + found[i].Title + found[i].Detail }, func(i int) gui.View {
+			f := found[i]
+			line := []gui.View{}
+			if f.Kind == "Cluster" {
+				line = append(line, look.Dot(dotOf(c, f.Tone), 8))
+			}
+			title := look.CutMiddle(w, f.Title, 13, false, width*0.6)
+			line = append(line, look.Text(title, c.Fg, 13), look.Text(look.Cut(w, f.Detail, 11, false, width*0.35), c.Muted, 11), look.Gap())
+			if f.Keys != "" {
+				line = append(line, look.Text(f.Keys, c.Muted, 11))
+			} else if !p.ClustersOnly {
+				line = append(line, look.Text(f.Kind, c.Muted, 11))
+			}
+			return overLine("over:row-"+strconv.Itoa(i), f.Title+", "+f.Kind+" "+f.Detail, i == p.At, false, c, func(w *gui.Window) { run(i, w) }, line...)
+		}))
+	}
+	return overBox("over:palette", says, width, c, content...)
+}
+
+func (a *App) namespaces(w *gui.Window, c *look.Colors) gui.View {
+	p := a.overlay.namespaces
+	snap := a.sh.Snapshot()
+	found := p.Rows(snap.Namespaces, snap.Selected)
+	p.Move(0, len(found))
+	width, height := overSize(w, len(found))
+	width = min(width, 460)
+	keys := a.pickerKeys(&p.Cursor, len(found), height)
+	content := []gui.View{a.input(inputID, "Find a namespace", p.Filter(), func(t string) {
+		p.SetFilter(t)
+		reveal(w, overList, 0)
+	}, func(w *gui.Window) {
+		if p.At < len(found) {
+			if name := found[p.At].Name; name != "" {
+				a.sh.SelectNamespaces(name)
+			} else {
+				a.sh.SelectNamespaces()
+			}
+			a.closeOverlay(w)
+		}
+	}, func(k gui.KeyCode, w *gui.Window) bool {
+		if k == gui.KeySpace {
+			if p.At < len(found) {
+				a.sh.ToggleNamespace(found[p.At].Name)
+			}
+			return true
+		}
+		return keys(k, w)
+	})}
+	if len(found) == 0 {
+		content = append(content, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No namespace has that in its name", c.Muted)}}))
+	} else {
+		content = append(content, overRowsView(len(found), height, c, func(i int) string { return "n:" + found[i].Name }, func(i int) gui.View {
+			f := found[i]
+			var mark []gui.View
+			if f.Selected {
+				mark = append(mark, look.Icon(gui.IconCheck, c.Link, 13))
+			}
+			line := []gui.View{gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 16, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: mark}), look.Text(look.Cut(w, f.Label, 13, false, width-60-float32(len(f.Note))*7), c.Fg, 13), look.Gap()}
+			if f.Note != "" {
+				line = append(line, look.Text(f.Note, c.Muted, 11))
+			}
+			return overLine("over:row-"+strconv.Itoa(i), f.Label+" "+f.Note, i == p.At, f.Selected, c, func(*gui.Window) { a.sh.ToggleNamespace(f.Name) }, line...)
+		}))
+	}
+	hint := "Enter: only this one  ·  Space or a click: one more, or one less"
+	if snap.Namespaces.Status.State == realtime.StateForbidden {
+		hint = "You may not list the namespaces: type the name of one"
+	} else if n := len(snap.Namespaces.Names); n > height {
+		hint = list.Count(n) + " namespaces  ·  " + hint
+	}
+	return overBox("over:namespaces", "Choose namespaces", width, c, append(content, gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.NewPadding(2, 10, 2, 10), SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(hint, c.Muted, 11)},
+	}))...)
+}
+
+// keysOfWidgets are those that a part of the window has for itself.
+var keysOfWidgets = [][2]string{
+	{"/ or Ctrl+F", "Filter what is listed; in the YAML, Ctrl+F searches"},
+	{"Escape", "Close what is on top"},
+	{"Up, Down, Page Up, Page Down, Home, End", "Go through the rows"},
+	{"Enter", "Open the row; again, go to its YAML"},
+	{"Left, Right", "Scroll the columns; close and open in the sidebar"},
+	{"Tab, Shift+Tab", "The next or previous part, button or link"},
+	{"F5 or Ctrl+R", "Read the YAML again"},
+	{"F3, Shift+F3", "The next and previous match in the YAML"},
+	{"Ctrl+Alt+G", "Go to a line of the YAML"},
+	{"Delete", "Disconnect the selected cluster"},
+	{"Mouse back, forward", "Go back, go forward"},
+}
+
+func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
+	width, _ := overSize(w, 1)
+	_, height := w.WindowSize()
+	var lines []gui.View
+	add := func(keys, what string) {
+		lines = append(lines, gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFit, Padding: gui.NewPadding(3, 10, 3, 10), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder,
+			Content: []gui.View{
+				gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: width * 0.4, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(keys, c.Fg, 12)}}),
+				gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{wrapped(what, c.Muted, 12)}}),
+			},
+		}))
+	}
+	for _, k := range a.commandList() {
+		add(k.keys, k.title)
+	}
+	for _, k := range keysOfWidgets {
+		add(k[0], k[1])
+	}
+	return overBox("over:keys", "Keys", width, c,
+		gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(4, 10, 4, 10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong("Keys", c.Fg, 15)}}),
+		gui.Column(gui.ContainerCfg{
+			ID: helpID, Sizing: gui.FillFit, MaxHeight: float32(height) - 180, Scrollable: true, Focusable: true, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
+			SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Keys"}, Content: lines,
+			OnKeyDown: func(ctx gui.EventCtx) {
+				switch ctx.Event.KeyCode {
+				case gui.KeyEscape, gui.KeyEnter:
+					a.closeOverlay(ctx.Window)
+				case gui.KeyUp:
+					ctx.Window.ScrollVerticalBy(helpID, 40)
+				case gui.KeyDown:
+					ctx.Window.ScrollVerticalBy(helpID, -40)
+				case gui.KeyTab:
+				default:
+					return
+				}
+				ctx.Consume()
+			},
+		}),
+	)
+}
+
+func wrapped(s string, color gui.Color, size float32) gui.View {
+	style := gui.CurrentTheme().TextStyleBody
+	style.Color, style.Size = color, size
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})
+}
