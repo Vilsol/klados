@@ -357,7 +357,7 @@ func TestWatchPayloadNamesItsCluster(t *testing.T) {
 // same call outside a command is allowed (review R6).
 func TestACommandWritesOnlyToItsCluster(t *testing.T) {
 	f := newHostFixture(t)
-	f.h.setCommand("kprod000001")
+	f.h.setCommand("kprod000001", false)
 	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
 		out := f.call(t, m, map[string]any{"context": "kprod000002", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
 		testza.AssertEqual(t, fmt.Sprintf(`%s refused: a command run on cluster "prod" (kprod000001) changes only that cluster, not "prod" (kprod000002)`, m), out["error"], m)
@@ -365,7 +365,7 @@ func TestACommandWritesOnlyToItsCluster(t *testing.T) {
 	testza.AssertNil(t, f.call(t, "k8s.list", k8sReq("kprod000002"))["error"])
 	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000001"))["error"])
 	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq(""))["error"], "the command's own cluster by its scope")
-	f.h.setCommand("")
+	f.h.setCommand("", false)
 	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000002"))["error"])
 	testza.AssertEqual(t, []string{"list@kprod000002", "create@kprod000001", "create@kprod000001", "create@kprod000002"}, f.k8s.take())
 }
@@ -397,12 +397,12 @@ func TestWatchHandlersWriteOnlyToTheWatchedCluster(t *testing.T) {
 		return f.h.watches[int64(out["watchId"].(float64))]
 	}
 	free := watch("kprod000002")
-	f.h.setCommand("kprod000001")
+	f.h.setCommand("kprod000001", false)
 	own, other := watch("kprod000001"), watch("kprod000002")
-	f.h.setCommand("")
+	f.h.setCommand("", false)
 
 	in := func(w *pluginWatch, method, c string) any {
-		f.h.enterEvent(eventPayload{Name: "k8s.watch", Context: w.context, Command: w.command})
+		f.h.enterEvent(eventPayload{Name: "k8s.watch", Context: w.context, Command: w.command, ReadOnly: w.readOnly})
 		defer f.h.leaveEvent()
 		return f.call(t, method, k8sReq(c))["error"]
 	}
@@ -412,5 +412,12 @@ func TestWatchHandlersWriteOnlyToTheWatchedCluster(t *testing.T) {
 	testza.AssertEqual(t, `k8s.update refused: a handler of a watch on cluster "prod" (kprod000002) that a command run on cluster "prod" (kprod000001) started changes no cluster`, in(other, "k8s.update", ""))
 	testza.AssertEqual(t, `k8s.update refused: a handler of a watch on cluster "prod" (kprod000002) that a command run on cluster "prod" (kprod000001) started changes no cluster`, in(other, "k8s.update", "kprod000001"))
 	testza.AssertNil(t, in(other, "k8s.list", "kprod000002"), "reads are not bound")
+	f.h.setCommand("kprod000001", true)
+	const nothing = " refused: the command was declared to change nothing (mutates: false)"
+	testza.AssertEqual(t, "k8s.create"+nothing, f.call(t, "k8s.create", k8sReq(""))["error"])
+	testza.AssertNil(t, f.call(t, "k8s.list", k8sReq(""))["error"])
+	quiet := watch("kprod000001")
+	f.h.setCommand("", false)
+	testza.AssertEqual(t, "k8s.delete"+nothing, in(quiet, "k8s.delete", "kprod000001"), "nor do the watches it started")
 	testza.AssertNil(t, f.call(t, "k8s.create", k8sReq("kprod000001"))["error"], "after the event, nothing is bound")
 }
