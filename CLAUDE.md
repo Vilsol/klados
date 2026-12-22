@@ -180,7 +180,7 @@ Every call passes the connection's gate (`link.go`), which sits in `conn.Config`
 - `cluster.FailFast(ctx)`: refused at once with a `*cluster.UnavailableError`. For polls, pages and whatever is asked again.
 - `cluster.ThroughOutages(ctx)`: one operation of several calls. Refused at once until it has begun, then it waits.
 
-A read whose connection broke is sent again after the monitor's next verdict; a write is never sent twice. Libraries that take no context get the marks through `Manager.ResolvedClient(ctx, …)`.
+A read whose connection broke is sent again after the monitor's next verdict. A write is never sent twice; one that never got a connection (`wireTrace`: `GotConn` was not called) was not sent, and is treated like a read. Libraries that take no context get the marks through `Manager.ResolvedClient(ctx, …)`.
 
 What a user asks for runs through `Manager.Serve` (or `cluster.Ask`): refused before it starts while the cluster is down, answered as soon as the cluster goes down under it. That cancels a read and abandons a write that sent nothing; a write that was sent runs on, and the answer says that it may take effect. `availabilityInterceptor` (`internal/server`) does this for every RPC with a `context` field, because a browser has six connections and hung RPCs would stall every cluster's pages; an RPC that klados answers without the cluster belongs in its `localProcedures`. An in-process frontend calls `Serve` itself. Service methods must use the context they are given for their calls (`ResourceService.For(ctx)`), or the marks are lost.
 

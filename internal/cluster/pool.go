@@ -18,6 +18,9 @@ import (
 // fine (a suspend, a VPN or a NAT change), and a disconnect closes them all.
 type pool struct {
 	rt http.RoundTripper
+	// traced: rt is net/http's transport, which tells a request's trace of
+	// every connection before it writes to it (wireTrace).
+	traced bool
 	*pooledConns
 }
 
@@ -95,6 +98,7 @@ func newPool(ctx context.Context, cfg *rest.Config) (*pool, error) {
 		// that has one, and a pool is not to be shared.
 		tc.Proxy = http.ProxyFromEnvironment
 	}
+	p.traced = true
 	p.rt, err = transport.New(tc)
 	return p, err
 }

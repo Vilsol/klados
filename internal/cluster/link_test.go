@@ -640,6 +640,68 @@ func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
 	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
 }
 
+// notNoticed is a connected cluster that begins to refuse connections before
+// its monitor asks again.
+func notNoticed(t *testing.T, h http.Handler) (linkFixture, *Connection) {
+	t.Helper()
+	outage := clustertest.Serve(t, h)
+	log := &eventLog{}
+	m := NewManager(log.emit, nil, noopLogger())
+	m.QuickMonitorForTest()
+	m.timing.interval = time.Hour
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{token: t0ken}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	f := linkFixture{m: m, log: log, outage: outage, id: string(onlyID(t, m, "prod"))}
+	testza.AssertNoError(t, m.Connect(context.Background(), f.id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	f.await(t, StatusConnected)
+	conn, _ := m.GetConnection(f.id)
+	outage.Refuse()
+	eventually(t, "the connections to be seen closed", conn.link.currentPool().empty)
+	testza.AssertTrue(t, conn.link.ready())
+	return f, conn
+}
+
+// A library's write finds the connection refused before the monitor knows of
+// the outage. It never left the machine, so it waits for the cluster and then
+// goes out, whole and once.
+func TestLink_WriteThatNeverGotAConnectionIsSentLater(t *testing.T) {
+	bodies := make(chan string, 8)
+	api := &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies <- string(b)
+	}}
+	f, conn := notNoticed(t, api)
+	done := make(chan error, 1)
+	go func() {
+		done <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+	}()
+	f.await(t, StatusError)
+	f.outage.Restore()
+	testza.AssertContains(t, (<-done).Error(), "not found")
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+	testza.AssertContains(t, <-bodies, "DeleteOptions")
+}
+
+// The same for what a user waits for: the answer is that the cluster is
+// unreachable, nothing of effects, and the write does not go out later.
+func TestServe_WriteThatNeverGotAConnectionIsOver(t *testing.T) {
+	api := &countingAPI{api: syntheticAPI()}
+	f, conn := notNoticed(t, api)
+	ended := make(chan error, 1)
+	err := f.m.Serve(context.Background(), Request{Context: f.id, Write: "deleting a resource"}, func(ctx context.Context) error {
+		err := conn.Clientset.CoreV1().Pods("ns").Delete(ctx, "x", metav1.DeleteOptions{})
+		ended <- err
+		return err
+	})
+	assertRefused(t, err, ProblemUnreachable)
+	testza.AssertNotContains(t, err.Error(), "take effect")
+	testza.AssertNotNil(t, <-ended)
+	f.outage.Restore()
+	f.await(t, StatusConnected)
+	testza.AssertEqual(t, 0, api.count(http.MethodDelete))
+}
+
 // The TCP connections died (a suspend, a NAT) and the cluster is fine: no
 // call is refused, the ones under way are answered on a new connection if
 // they may be sent again, and the dead connection is closed.

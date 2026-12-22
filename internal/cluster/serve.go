@@ -60,11 +60,14 @@ func ThroughOutages(ctx context.Context) context.Context {
 // context.
 type operation struct {
 	mu sync.Mutex
-	// begun: a call was answered, or a write was handed to the network.
-	begun bool
-	// wrote: a write was handed to the network. onWire: one got there.
-	// lost: one got there, and its connection broke before the answer.
-	wrote, onWire, lost bool
+	// answered: a call was.
+	answered bool
+	// writes counts those handed to the network, without the ones that are
+	// known not to have got there.
+	writes int
+	// onWire: a write got to the network. lost: one got there, and its
+	// connection broke before the answer.
+	onWire, lost bool
 	// abandoned is the refusal of every later call.
 	abandoned error
 }
@@ -79,7 +82,7 @@ func (o *operation) read(fn func()) {
 }
 
 func (o *operation) hasBegun() (begun bool) {
-	o.read(func() { begun = o.begun })
+	o.read(func() { begun = o.answered || o.writes > 0 })
 	return begun
 }
 
@@ -87,7 +90,7 @@ func (o *operation) hasBegun() (begun bool) {
 func (o *operation) write() (err error) {
 	o.read(func() {
 		if err = o.abandoned; err == nil {
-			o.begun, o.wrote = true, true
+			o.writes++
 		}
 	})
 	return err
@@ -97,7 +100,7 @@ func (o *operation) write() (err error) {
 // after this returned true.
 func (o *operation) abandon(refusal error) (unwritten bool) {
 	o.read(func() {
-		if !o.wrote {
+		if o.writes == 0 {
 			o.abandoned, unwritten = refusal, true
 		}
 	})
@@ -113,12 +116,25 @@ func isWrite(req *http.Request) bool {
 	return !strings.Contains(req.URL.Path, "/apis/authorization.k8s.io/")
 }
 
-// withWireTrace notes on op, and on wire, when a write reaches the network.
-func withWireTrace(ctx context.Context, op *operation, wire *atomic.Bool) context.Context {
-	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() {
-		wire.Store(true)
-		op.read(func() { op.onWire = true })
-	}})
+// wireTrace is how far one attempt of a write got. net/http reports the
+// connection it is about to use before it writes to it, for HTTP/1 and
+// HTTP/2 and for each of its own retries. So a write that failed without a
+// connection (the dial, the proxy or the TLS handshake failed) was not sent,
+// not a byte of it; that is the only proof. Once there was a connection it
+// counts as sent, whatever the error says.
+type wireTrace struct {
+	conn, headers atomic.Bool
+}
+
+// on has the trace also note on op when the write reaches the network.
+func (w *wireTrace) on(ctx context.Context, op *operation) context.Context {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { w.conn.Store(true) },
+		WroteHeaders: func() {
+			w.headers.Store(true)
+			op.read(func() { op.onWire = true })
+		},
+	})
 }
 
 // markedConfig is conn's configuration for a client that cannot pass a

@@ -101,8 +101,9 @@ type linkState struct {
 //   - A call waits at the gate while there is no verdict (phaseChecking),
 //     which the monitor bounds. While the cluster is down it waits or is
 //     refused by its manner (serve.go).
-//   - A read whose connection broke is sent again after a new verdict. A
-//     write is never sent twice.
+//   - A read whose connection broke is sent again after a new verdict, and
+//     so is a write that never got a connection to go out on. A write is
+//     never sent twice.
 //
 // A nil link lets everything pass (connections built by tests).
 type link struct {
@@ -484,8 +485,8 @@ var _ utilnet.RoundTripperWrapper = (*linkTransport)(nil)
 
 func (t *linkTransport) WrappedRoundTripper() http.RoundTripper { return t.rt }
 
-// A read is sent at most this often.
-const readAttempts = 3
+// A call is tried at most this often.
+const callAttempts = 3
 
 func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	l, ctx := t.link, req.Context()
@@ -499,10 +500,6 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	op, write := mannerOf(ctx).op, isWrite(req)
-	var wire atomic.Bool
-	if write && op != nil {
-		req = req.WithContext(withWireTrace(ctx, op, &wire))
-	}
 	for attempt := 1; ; attempt++ {
 		err := l.admit(ctx)
 		if err == nil && write {
@@ -514,20 +511,49 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			return nil, err
 		}
-		resp, err := t.send(req, l.currentPool(), false)
+		p, try := l.currentPool(), req
+		var wire wireTrace
+		if write {
+			try = req.WithContext(wire.on(ctx, op))
+		}
+		resp, err := t.send(try, p, false)
 		if err == nil {
-			op.read(func() { op.begun = true })
+			op.read(func() { op.answered = true })
 			return resp, nil
 		}
+		again := req.Method == http.MethodGet || req.Method == http.MethodHead
 		if write {
-			op.read(func() { op.lost = wire.Load() })
+			if again = t.pooled && p.traced && !wire.conn.Load(); again {
+				op.read(func() { op.writes-- })
+			} else {
+				op.read(func() { op.lost = op.lost || wire.headers.Load() })
+			}
+		}
+		if !again || !t.pooled || attempt == callAttempts || ctx.Err() != nil || !l.verdict(ctx) {
 			return nil, err
 		}
-		if !t.pooled || req.Method != http.MethodGet && req.Method != http.MethodHead ||
-			attempt == readAttempts || ctx.Err() != nil || !l.verdict(ctx) {
+		if req, err = rewound(req, err); err != nil {
 			return nil, err
 		}
 	}
+}
+
+// rewound is req with its body from the start, for another attempt after
+// one failed with cause; cause when there is no way back.
+func rewound(req *http.Request, cause error) (*http.Request, error) {
+	if req.Body == nil || req.Body == http.NoBody {
+		return req, nil
+	}
+	if req.GetBody == nil {
+		return nil, cause
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return nil, cause
+	}
+	req = req.WithContext(req.Context())
+	req.Body = body
+	return req, nil
 }
 
 // send is one attempt of a request.
