@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -231,6 +233,8 @@ type checkedAction struct {
 	shown   ShownPanel
 	// runtime is the module of the load the template came with; nil without.
 	runtime *plugin.WasmRuntime
+	// allowed: the plugin's manifest declares the verb on the kind.
+	allowed func(gvr, verb string) bool
 	// targetUID and targetVersion are the target's, read just now, of an
 	// action that changes the cluster; empty when creates.
 	targetUID, targetVersion string
@@ -349,28 +353,29 @@ func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) Action
 		return *answer
 	}
 	// Whatever stops it from here on, a panic included, the id must not stay
-	// claimed, and after a start it must not run again.
+	// claimed, after a start it must not run again, and the log must tell.
 	res := ActionResult{Status: ActionUncertain, Message: "the action was interrupted; it may still take effect"}
-	var offer *actionOffer
-	defer func() { s.actions.end(inv, res, offer) }()
-
 	var c *checkedAction
-	c, res, offer = s.runAction(ctx, &req, inv)
-	s.logAction(ctx, &req, c, res, began)
-	return res
-}
+	var offer *actionOffer
+	defer func() {
+		s.actions.end(inv, res, offer)
+		s.logAction(ctx, &req, c, res, began)
+	}()
 
-func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation) (*checkedAction, ActionResult, *actionOffer) {
-	c, err := s.checkAction(ctx, req, inv.offer)
+	c, err := s.checkAction(ctx, &req, inv.offer)
 	if err != nil {
-		res := failure(err)
-		if res.Status != ActionRefused {
+		if res = failure(err); res.Status != ActionRefused {
 			// Nothing but reads so far.
 			res = *refused(RefusedUnavailable, res.Message)
 		}
-		return c, res, nil
+		return res
 	}
+	res, offer = s.runAction(ctx, &req, inv, c)
+	return res
+}
 
+// runAction asks the user, if it must, or does it.
+func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation, c *checkedAction) (ActionResult, *actionOffer) {
 	// Whoever confirms gets no more than what they were asked: without that
 	// question, even what needs none is asked.
 	needs := c.act.Confirm != nil || c.asked || c.foreign || req.Confirms != ""
@@ -378,34 +383,67 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	switch {
 	case needs && inv.offer == nil:
 		conf := s.confirmation(req, c)
-		return c, ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm}
+		return ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm}
 	case inv.offer != nil && inv.offer.token != token:
-		return c, *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
+		return *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
 	case inv.offer != nil && inv.offer.typed != req.Typed:
 		// The question stands.
 		res := inv.result
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
-		return c, res, inv.offer
+		return res, inv.offer
 	}
 
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
-		return c, *refused(RefusedBusy, "this action was just started"), nil
+		return *refused(RefusedBusy, "this action was just started"), nil
 	}
-	r := cluster.Request{Context: req.Context, Local: !c.mutates}
+	r := cluster.Request{Context: req.Context}
 	if c.mutates {
 		r.Write = c.effect.what
+	} else {
+		r.Local, ctx = true, cluster.ReadsOnly(ctx)
 	}
+	// Set by the first of the effect's start and the answer: what was answered
+	// before it began never begins.
+	var begun atomic.Bool
 	out, err := Ask(ctx, s.appService, r, func(ctx context.Context, id string) (ActionOutcome, error) {
+		if begun.Swap(true) {
+			return ActionOutcome{}, context.Canceled
+		}
 		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation})
 	})
-	if err != nil {
+	switch {
+	case err == nil:
+		return s.succeeded(ctx, c, out), nil
+	case !begun.Swap(true):
 		res := failure(err)
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			res = ActionResult{Status: ActionUncertain, Message: c.effect.what + " was interrupted; it may still take effect"}
+		if res.Status != ActionRefused {
+			res = *refused(RefusedUnavailable, res.Message)
 		}
-		return c, res, nil
+		return res, nil
 	}
-	return c, s.succeeded(ctx, c, out), nil
+	return failure(c.uncertain(err)), nil
+}
+
+// uncertain is the error of an effect that began, as an UncertainWriteError if
+// it may have happened all the same.
+func (c *checkedAction) uncertain(err error) error {
+	_, down := cluster.Unavailable(err)
+	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && timedOut(err)
+	_, known := errors.AsType[*cluster.UncertainWriteError](err)
+	_, nothing := errors.AsType[*ActionRefusal](err)
+	if !c.effect.acts || !lost || known || nothing {
+		return err
+	}
+	return &cluster.UncertainWriteError{Action: c.effect.what, Err: err}
+}
+
+// timedOut: the API server, or a proxy before it, gave up waiting.
+func timedOut(err error) bool {
+	if apierrors.IsTimeout(err) || apierrors.IsServerTimeout(err) {
+		return true
+	}
+	s, ok := errors.AsType[*apierrors.StatusError](err)
+	return ok && (s.ErrStatus.Code == http.StatusBadGateway || s.ErrStatus.Code == http.StatusGatewayTimeout)
 }
 
 // succeeded says what follows. Of a command that was only started, it claims
@@ -416,7 +454,7 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTime)
 	defer cancel()
-	res := ActionResult{Status: ActionDone, Perform: out.Perform, Success: c.act.Succeeded(ctx, out.Data)}
+	res := ActionResult{Status: ActionDone, Perform: out.Perform, Success: c.act.Succeeded(ctx, c.result(out.Data))}
 	if len(res.Success.Refresh) > 0 {
 		c.shown.Live.Refresh(res.Success.Refresh)
 	}
@@ -429,6 +467,18 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 		}
 	}
 	return res
+}
+
+// result is what the template sees of the answer: of an object no more than
+// where it reads one, and nothing when the plugin may not read its kind.
+func (c *checkedAction) result(data map[string]any) map[string]any {
+	if c.effect.verbs == nil {
+		return data
+	}
+	if gvr := c.act.Target.GVR; c.allowed(gvr, "get") {
+		return ui.StripObject(gvr, data)
+	}
+	return nil
 }
 
 func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *ActionConfirmation {
@@ -596,12 +646,15 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			return refusal(RefusedChanged, "the action would do something else than when you saw it")
 		}
 		c.act = a
-		return c.checkVerbs(lp)
+		return c.checkVerbs()
 	}
 
-	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, asked: drawn.Confirm != nil}
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil}
 	if c.effect, ok = actionEffects[act.Kind]; !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
+	}
+	if why := c.effect.check(); why != "" {
+		return c, refusal(RefusedUnsupported, "%s actions are not supported: %s", act.Kind, why)
 	}
 	c.mutates = c.effect.changes(act)
 
@@ -614,8 +667,8 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 	}
 	// A read as far as the cluster is concerned; what changes something waits
-	// for a cluster that answers.
-	return Ask(ctx, s.appService, cluster.Request{Context: req.Context, Local: !c.mutates}, func(ctx context.Context, cid string) (*checkedAction, error) {
+	// for a cluster that answers. No check may change anything.
+	return Ask(cluster.ReadsOnly(ctx), s.appService, cluster.Request{Context: req.Context, Local: !c.mutates}, func(ctx context.Context, cid string) (*checkedAction, error) {
 		// Serve may answer before this ends: it changes only its own copy.
 		c := *c
 		if c.mutates {
@@ -649,7 +702,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 
 		subject := subjectOf(&shown, req, c.act.RowGVR)
-		if err := c.checkVerbs(lp); err != nil {
+		if err := c.checkVerbs(); err != nil {
 			return &c, err
 		}
 
@@ -753,7 +806,7 @@ func (s *PluginService) runningPlugin(name string) (*plugin.LoadedPlugin, error)
 
 // checkVerbs: the plugin's manifest must allow what the action does to the
 // kind of the target it resolved to, whatever the loader concluded.
-func (c *checkedAction) checkVerbs(lp *plugin.LoadedPlugin) error {
+func (c *checkedAction) checkVerbs() error {
 	t := c.act.Target
 	if c.effect.verbs == nil || t == nil && c.act.Disabled {
 		return nil
@@ -761,9 +814,8 @@ func (c *checkedAction) checkVerbs(lp *plugin.LoadedPlugin) error {
 	if t == nil {
 		return refusal(RefusedPermission, "the action has no object to act on")
 	}
-	allowed := ui.ManifestPermissions(lp.Manifest)
 	for _, v := range c.effect.verbs(c.act) {
-		if t.GVR == "" || !allowed(t.GVR, v) {
+		if t.GVR == "" || !c.allowed(t.GVR, v) {
 			return refusal(RefusedPermission, "plugin %q did not declare %s on %s", c.plugin, v, orWords(t.GVR, "this kind"))
 		}
 	}

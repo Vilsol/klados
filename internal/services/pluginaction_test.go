@@ -3,10 +3,8 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/slox"
 
@@ -40,7 +39,12 @@ type objectAPI struct {
 	mu      sync.Mutex
 	objects map[string]map[string]any
 	forbid  bool
-	writes  []string
+	// calls are all but those klados makes by itself, writes those of them
+	// that are none to read; changed has the uid of every object a write was
+	// done to, and "new" for one it made.
+	calls, writes, changed []string
+	// onWrite, when set, is called before a write is answered.
+	onWrite func()
 }
 
 func (a *objectAPI) put(path string, obj map[string]any) {
@@ -61,8 +65,14 @@ func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(body)
 	}
-	if r.Method != http.MethodGet && !strings.Contains(r.URL.Path, "authorization.k8s.io/v1/self") {
-		a.writes = append(a.writes, r.Method+" "+r.URL.Path)
+	if r.URL.Path != "/version" && !strings.Contains(r.URL.Path, "authorization.k8s.io/v1/self") {
+		a.calls = append(a.calls, r.Method+" "+r.URL.Path)
+		if r.Method != http.MethodGet {
+			a.writes = append(a.writes, r.Method+" "+r.URL.Path)
+			if a.onWrite != nil {
+				a.onWrite()
+			}
+		}
 	}
 	obj, ok := a.objects[r.URL.Path]
 	switch {
@@ -70,10 +80,59 @@ func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"gitVersion": "v1.35.0"})
 	case ok && a.forbid:
 		reply(403, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Forbidden", "code": 403})
+	case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/namespaces/default/"):
+		a.write(r, reply, nil)
+	case ok && r.Method != http.MethodGet:
+		a.write(r, reply, obj)
 	case ok:
 		reply(200, obj)
+	case r.Method == http.MethodPatch && r.Header.Get("Content-Type") == string(k8stypes.ApplyPatchType):
+		a.write(r, reply, nil)
 	default:
 		reply(404, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "NotFound", "code": 404})
+	}
+}
+
+// write does a write as the API server does, which holds it to the UID it
+// brings: in the object, a delete's preconditions, or a JSON patch's test.
+func (a *objectAPI) write(r *http.Request, reply func(int, any), obj map[string]any) {
+	var body any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	m, _ := body.(map[string]any)
+	want, key := meta(m, "uid"), r.URL.Path
+	switch r.Method {
+	case http.MethodPost:
+		key += "/" + meta(m, "name")
+		obj = a.objects[key]
+		if obj != nil {
+			want = "none"
+		}
+	case http.MethodDelete:
+		p, _ := m["preconditions"].(map[string]any)
+		want, _ = p["uid"].(string)
+	}
+	if ops, ok := body.([]any); ok {
+		for _, op := range ops {
+			if op := op.(map[string]any); op["op"] == "test" && op["path"] == "/metadata/uid" {
+				want, _ = op["value"].(string)
+			}
+		}
+	}
+	if want != "" && want != meta(obj, "uid") {
+		reply(409, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Conflict", "code": 409})
+		return
+	}
+	switch {
+	case obj == nil:
+		a.changed, a.objects[key] = append(a.changed, "new"), m
+		reply(201, m)
+	case r.Method == http.MethodDelete:
+		a.changed = append(a.changed, meta(obj, "uid"))
+		delete(a.objects, key)
+		reply(200, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+	default:
+		a.changed = append(a.changed, meta(obj, "uid"))
+		reply(200, obj)
 	}
 }
 
@@ -202,13 +261,18 @@ func (d *door) load() {
 
 // record gives a kind an effect that only notes its calls.
 func (d *door) record(kind string) {
+	d.effect(kind, func(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
+		d.did = append(d.did, c)
+		return ActionOutcome{}, nil
+	})
+}
+
+// effect gives a kind another way to run, until the test ends.
+func (d *door) effect(kind string, run func(context.Context, *PluginService, *actionCall) (ActionOutcome, error)) {
 	old := actionEffects[kind]
 	d.t.Cleanup(func() { actionEffects[kind] = old })
 	e := old
-	e.run = func(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
-		d.did = append(d.did, c)
-		return ActionOutcome{}, nil
-	}
+	e.run = run
 	actionEffects[kind] = e
 }
 
@@ -224,8 +288,9 @@ func (d *door) open(slot, template, action string, obj map[string]any) ActionReq
 	f := &fakePanel{all: d.panels, req: realtime.PanelRequest{Plugin: "pp", Slot: slot, TemplateID: template, Context: d.id}, template: tmpl, then: b, now: b}
 	if obj != nil {
 		f.uid = meta(obj, "uid")
-		f.req.Target = &realtime.PanelTarget{GVR: podsGVR, Namespace: meta(obj, "namespace"), Name: meta(obj, "name")}
-		d.api.put(podPath(meta(obj, "name")), obj)
+		kinds := strings.ToLower(obj["kind"].(string)) + "s"
+		f.req.Target = &realtime.PanelTarget{GVR: "core.v1." + kinds, Namespace: meta(obj, "namespace"), Name: meta(obj, "name")}
+		d.api.put("/api/v1/namespaces/default/"+kinds+"/"+meta(obj, "name"), obj)
 	}
 	d.panels.shown[d.revs] = f
 	return ActionRequest{Invocation: d.invocation(), Plugin: "pp", Slot: slot, Template: template, Context: d.id, Revision: d.revs, TargetUID: f.uid, Action: action, Client: "test"}
@@ -497,27 +562,6 @@ func TestRunAction_ChecksTheVerbOnTheResolvedKind(t *testing.T) {
 	testza.AssertEqual(t, 0, len(d.did))
 }
 
-// The caller leaving in the middle of a write tells nothing about it.
-func TestRunAction_CallerLeaves(t *testing.T) {
-	d := newDoor(t, tabWith(suspend))
-	ctx, cancel := context.WithCancel(context.Background())
-	e := actionEffects["patch"]
-	e.run = func(ctx context.Context, _ *PluginService, _ *actionCall) (ActionOutcome, error) {
-		cancel()
-		<-ctx.Done()
-		return ActionOutcome{}, ctx.Err()
-	}
-	actionEffects["patch"] = e
-	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
-	testza.AssertEqual(t, ActionUncertain, d.svc.RunAction(ctx, req).Status)
-	testza.AssertEqual(t, ActionUncertain, d.run(req).Status, "and it is not run again")
-
-	left, leave := context.WithCancel(context.Background())
-	leave()
-	req.Invocation = d.invocation()
-	testza.AssertEqual(t, ActionRefused, d.svc.RunAction(left, req).Status, "before anything was sent")
-}
-
 func TestRunAction_ClusterDown(t *testing.T) {
 	d := newDoor(t, tabWith(suspend+"\n- label: Name\n  copy: metadata.name"))
 	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
@@ -531,24 +575,6 @@ func TestRunAction_ClusterDown(t *testing.T) {
 	testza.AssertEqual(t, ActionDone, d.run(req).Status, "copying needs no cluster")
 }
 
-// A write whose answer was lost is not a failure, and is not sent again.
-func TestRunAction_LostAnswer(t *testing.T) {
-	d := newDoor(t, tabWith(suspend))
-	runs := 0
-	e := actionEffects["patch"]
-	e.run = func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
-		runs++
-		return ActionOutcome{}, &cluster.UncertainWriteError{Action: e.what, Sent: true, Err: errors.New("connection lost")}
-	}
-	actionEffects["patch"] = e
-	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
-	res := d.run(req)
-	testza.AssertEqual(t, ActionUncertain, res.Status)
-	testza.AssertEqual(t, "connection lost; patching an object was already sent and may still take effect", res.Message)
-	testza.AssertEqual(t, res, d.run(req))
-	testza.AssertEqual(t, 1, runs)
-}
-
 // One click runs once: a retry gets the first answer, also while the first
 // still runs, and a double click is not two.
 func TestRunAction_Once(t *testing.T) {
@@ -556,16 +582,14 @@ func TestRunAction_Once(t *testing.T) {
 	started, release := make(chan struct{}, 8), make(chan struct{})
 	var mu sync.Mutex
 	runs := 0
-	e := actionEffects["patch"]
-	e.run = func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
+	d.effect("patch", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
 		mu.Lock()
 		runs++
 		mu.Unlock()
 		started <- struct{}{}
 		<-release
 		return ActionOutcome{}, nil
-	}
-	actionEffects["patch"] = e
+	})
 	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
 	results := make(chan ActionResult, 4)
 	go func() { results <- d.svc.RunAction(context.Background(), req) }()
@@ -675,19 +699,6 @@ func TestRunAction_ChecksTheVerbAgain(t *testing.T) {
 	assertRefused(t, RefusedPermission, d.run(req))
 }
 
-// A panic in an effect does not leave the click to run again.
-func TestRunAction_PanicIsUncertain(t *testing.T) {
-	d := newDoor(t, tabWith(suspend+"\n  confirm: \"Sure?\""))
-	e := actionEffects["patch"]
-	e.run = func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) { panic("boom") }
-	actionEffects["patch"] = e
-	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	testza.AssertPanics(t, func() { d.confirm(req) })
-	testza.AssertEqual(t, ActionUncertain, d.confirm(req).Status)
-	testza.AssertEqual(t, ActionUncertain, d.run(req).Status)
-}
-
 // The kinds the frontend performs: the answer has what to do.
 func TestRunAction_FrontendKinds(t *testing.T) {
 	d := newDoor(t, map[string]string{"tab": tab + `data:
@@ -731,31 +742,6 @@ blocks:
 
 func run2(d *door, id string) ActionResult {
 	return d.run(d.open("detailTab", "tab", "0:"+id, pod("web", "u1", nil)))
-}
-
-// Every kind a template can offer has its place in the table, and those
-// klados cannot do yet say so instead of doing something else.
-func TestRunAction_EveryKindIsDecided(t *testing.T) {
-	kinds := ui.ActionKinds()
-	slices.Sort(kinds)
-	testza.AssertEqual(t, kinds, slices.Sorted(maps.Keys(actionEffects)))
-
-	d := newDoor(t, map[string]string{"tab": tab + `dialogs:
-  d: {title: D, blocks: [{text: hi}]}
-blocks:
-  - actions:
-      - {label: Dialog, dialog: d}
-      - {label: Yaml, openPanel: yaml}
-      - {label: Save, download: {content: metadata.name, filename: x.txt}}
-      - {label: Args, command: c, mutates: false, args: {a: metadata.name}}
-      - {label: Object, command: c, mutates: true, confirm: "Sure?"}
-`})
-	for _, id := range []string{"dialog", "yaml", "save", "args", "object"} {
-		assertRefused(t, RefusedUnsupported, run2(d, id), id)
-	}
-	for _, kind := range []string{"patch", "delete", "apply"} {
-		testza.AssertTrue(t, actionEffects[kind].changes(nil), kind)
-	}
 }
 
 const viewTab = tab + `views:

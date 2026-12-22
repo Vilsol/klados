@@ -145,7 +145,6 @@ func TestRunAction_QuestionHasNoSecretValue(t *testing.T) {
 		return map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "s", "namespace": "default", "uid": "u-s"}, "data": data}
 	}
 	req := d.open("detailTab", "tab", "0:rotate", ui.StripObject("core.v1.secrets", secret(map[string]any{"password": "aHVudGVyMg=="})))
-	d.panels.shown[req.Revision].req.Target.GVR = "core.v1.secrets"
 	d.api.put("/api/v1/namespaces/default/secrets/s", secret(map[string]any{"password": "aHVudGVyMg=="}))
 	res := d.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
@@ -159,15 +158,13 @@ func TestRunAction_ConfirmedManyTimesRunsOnce(t *testing.T) {
 	d := newDoor(t, tabWith("- label: Kill\n  delete: {}"))
 	var mu sync.Mutex
 	runs := 0
-	e := actionEffects["delete"]
-	e.run = func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
+	d.effect("delete", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
 		mu.Lock()
 		runs++
 		mu.Unlock()
 		time.Sleep(5 * time.Millisecond)
 		return ActionOutcome{}, nil
-	}
-	actionEffects["delete"] = e
+	})
 	req := d.open("detailTab", "tab", "0:kill", pod("web", "u1", nil))
 	req.Confirms = d.run(req).Confirmation.ID
 	results := make(chan ActionResult, 50)
