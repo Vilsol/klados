@@ -7,7 +7,7 @@
   let {value, onopen}: {value: ValueChips; onopen?: (ref: Ref, event: MouseEvent) => void} = $props();
 </script>
 
-<ul role="list" class="inline-flex flex-wrap items-center gap-1 align-middle" title={value.tooltip}>
+<ul role="list" class="inline-flex flex-wrap items-center gap-1 align-middle max-w-full" title={value.tooltip}>
   {#each value.items ?? [] as chip, i (i)}
     {#if value.variant === "square"}
       <li
@@ -16,13 +16,13 @@
         aria-label={chip.tooltip ?? chip.text}
       ></li>
     {:else}
-      <li class="inline-flex">
+      <li class="inline-flex min-w-0 max-w-full">
         {#if chip.ref && chip.ref.served !== false && onopen}
           {@const ref = chip.ref}
           <button
             type="button"
             role="link"
-            class="px-1.5 py-0.5 text-xs rounded border cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-accent {TONE_BADGE[chip.tone ?? '']}"
+            class="min-w-0 break-words text-start px-1.5 py-0.5 text-xs rounded border cursor-pointer hover:underline focus-visible:outline-2 focus-visible:outline-accent {TONE_BADGE[chip.tone ?? '']}"
             title={chip.tooltip ?? ref.kind}
             onclick={(e) => {
               e.stopPropagation();
@@ -30,7 +30,7 @@
             }}>{chip.text}</button
           >
         {:else}
-          <span class="px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[chip.tone ?? '']}" title={chip.tooltip}>{chip.text}</span>
+          <span class="min-w-0 break-words px-1.5 py-0.5 text-xs rounded border {TONE_BADGE[chip.tone ?? '']}" title={chip.tooltip}>{chip.text}</span>
         {/if}
       </li>
     {/if}

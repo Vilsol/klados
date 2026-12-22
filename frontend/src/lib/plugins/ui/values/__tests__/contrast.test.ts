@@ -27,6 +27,36 @@ function contrast(a: number[], b: number[]): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+// Inside a panel (.plugin-ui) the older tokens are raised too, and every tone
+// also stands on a section's surface.
+const panelLight = {...light, ...tokens(css.slice(css.indexOf("\n.plugin-ui {"), css.indexOf("\n.dark .plugin-ui")))};
+const panelDark = {...dark, ...tokens(css.slice(css.indexOf("\n.dark .plugin-ui"), css.indexOf(":root:not(.light) .plugin-ui")))};
+
+describe("contrast inside a panel", () => {
+  for (const [theme, t] of [["light", panelLight], ["dark", panelDark]] as const) {
+    for (const tone of ["accent", "destructive", "muted", "success", "warning"]) {
+      it(`${tone} in the ${theme} theme`, () => {
+        const fg = rgb(t[tone] as string);
+        for (const at of ["bg", "surface"]) {
+          const bg = rgb(t[at] as string);
+          expect(contrast(fg, mix(fg, bg, 0.2))).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
+    for (const fill of ["accent", "destructive"]) {
+      it(`text on ${fill} in the ${theme} theme`, () => {
+        expect(contrast(rgb(t["accent-fg"] as string), rgb(t[fill] as string))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+
+  it("the system's dark theme has the same values as the chosen one", () => {
+    const system = tokens(css.slice(css.indexOf(":root:not(.light) .plugin-ui")));
+    expect({...dark, ...system}).toEqual(panelDark);
+  });
+});
+
 describe("tone contrast", () => {
   for (const [theme, t] of [["light", light], ["dark", dark]] as const) {
     for (const tone of ["success", "warning"]) {

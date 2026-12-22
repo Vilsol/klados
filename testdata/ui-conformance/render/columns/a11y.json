@@ -1,0 +1,10 @@
+[
+  {"role":"region","name":"Spec","children":[
+    {"role":"heading","name":"Spec","level":3},
+    "Wide"
+  ]},
+  {"role":"region","name":"Status","children":[
+    {"role":"heading","name":"Status","level":3},
+    "Narrow"
+  ]}
+]

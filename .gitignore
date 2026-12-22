@@ -1,6 +1,9 @@
 .task
 bin
 frontend/dist
+frontend/gallery/dist
+frontend/gallery/out
+frontend/gallery/tmp
 frontend/node_modules
 build/linux/appimage/build
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

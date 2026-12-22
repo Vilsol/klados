@@ -1,0 +1,55 @@
+[
+  {"role":"article","name":"web","children":[
+    {"role":"heading","name":"web","level":3},
+    "nginx:1.27",
+    "Running",
+    {"role":"field","name":"Port","children":[
+      "8080"
+    ]},
+    {"role":"field","name":"CPU","children":[
+      {"role":"progressbar","name":"CPU","value":40}
+    ]}
+  ]},
+  {"role":"article","name":"proxy","children":[
+    {"role":"heading","name":"proxy","level":3},
+    "nginx:1.27",
+    "Running",
+    {"role":"field","name":"Port","children":[
+      "8080"
+    ]},
+    {"role":"field","name":"CPU","children":[
+      {"role":"progressbar","name":"CPU","value":40}
+    ]}
+  ]},
+  {"role":"article","name":"sidecar","children":[
+    {"role":"heading","name":"sidecar","level":3},
+    "nginx:1.27",
+    "Running",
+    {"role":"field","name":"Port","children":[
+      "8080"
+    ]},
+    {"role":"field","name":"CPU","children":[
+      {"role":"progressbar","name":"CPU","value":40}
+    ]}
+  ]},
+  "2 more not shown",
+  {"role":"region","name":"Related","children":[
+    {"role":"heading","name":"Related","level":3},
+    {"role":"article","name":"shop","children":[
+      {"role":"heading","name":"shop","level":4,"children":[
+        {"role":"link","name":"shop","description":"Open shop"}
+      ]},
+      {"role":"missing","missing":"actions"}
+    ]},
+    {"role":"article","name":"Dashboard","children":[
+      {"role":"heading","name":"Dashboard","level":4,"children":[
+        {"role":"link","name":"Dashboard","description":"https://grafana.example.com/d/1"}
+      ]}
+    ]},
+    {"role":"article","name":"Bad","children":[
+      {"role":"heading","name":"Bad","level":4,"children":[
+        {"role":"link","name":"Bad","description":"Not a web address: file:///etc/passwd","disabled":true}
+      ]}
+    ]}
+  ]}
+]

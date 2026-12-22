@@ -1,0 +1,213 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "cards",
+  "blocks": [
+    {
+      "t": "grid",
+      "k": "0",
+      "minWidth": "m",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "0.0",
+          "total": 5,
+          "more": 2,
+          "items": [
+            {
+              "k": "web",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "0.0[web].0",
+                  "title": "web",
+                  "subtitle": "nginx:1.27",
+                  "icon": "box",
+                  "badge": {
+                    "t": "badge",
+                    "text": "Running",
+                    "tone": "ok"
+                  },
+                  "blocks": [
+                    {
+                      "t": "fields",
+                      "k": "0.0[web].0.0",
+                      "layout": "stack",
+                      "items": [
+                        {
+                          "label": "Port",
+                          "value": {
+                            "t": "number",
+                            "value": 8080,
+                            "text": "8080"
+                          }
+                        },
+                        {
+                          "label": "CPU",
+                          "value": {
+                            "t": "progress",
+                            "fraction": 0.4,
+                            "tone": "ok"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "proxy",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "0.0[proxy].0",
+                  "title": "proxy",
+                  "subtitle": "nginx:1.27",
+                  "icon": "box",
+                  "badge": {
+                    "t": "badge",
+                    "text": "Running",
+                    "tone": "ok"
+                  },
+                  "blocks": [
+                    {
+                      "t": "fields",
+                      "k": "0.0[proxy].0.0",
+                      "layout": "stack",
+                      "items": [
+                        {
+                          "label": "Port",
+                          "value": {
+                            "t": "number",
+                            "value": 8080,
+                            "text": "8080"
+                          }
+                        },
+                        {
+                          "label": "CPU",
+                          "value": {
+                            "t": "progress",
+                            "fraction": 0.4,
+                            "tone": "ok"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "sidecar",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "0.0[sidecar].0",
+                  "title": "sidecar",
+                  "subtitle": "nginx:1.27",
+                  "icon": "box",
+                  "badge": {
+                    "t": "badge",
+                    "text": "Running",
+                    "tone": "ok"
+                  },
+                  "blocks": [
+                    {
+                      "t": "fields",
+                      "k": "0.0[sidecar].0.0",
+                      "layout": "stack",
+                      "items": [
+                        {
+                          "label": "Port",
+                          "value": {
+                            "t": "number",
+                            "value": 8080,
+                            "text": "8080"
+                          }
+                        },
+                        {
+                          "label": "CPU",
+                          "value": {
+                            "t": "progress",
+                            "fraction": 0.4,
+                            "tone": "ok"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Related",
+      "blocks": [
+        {
+          "t": "card",
+          "k": "1.0",
+          "title": "shop",
+          "onClick": {
+            "t": "action",
+            "k": "1.0:open",
+            "id": "open",
+            "label": "Open shop",
+            "kind": "open",
+            "mutates": false,
+            "ref": {
+              "gvr": "core.v1.namespaces",
+              "name": "shop"
+            }
+          },
+          "actions": [
+            {
+              "t": "action",
+              "k": "1.0:copy",
+              "id": "copy",
+              "label": "Copy name",
+              "kind": "copy",
+              "mutates": false,
+              "text": "shop"
+            }
+          ]
+        },
+        {
+          "t": "card",
+          "k": "1.1",
+          "title": "Dashboard",
+          "onClick": {
+            "t": "action",
+            "k": "1.1:dash",
+            "id": "dash",
+            "label": "Dashboard",
+            "kind": "external",
+            "mutates": false,
+            "url": "https://grafana.example.com/d/1",
+            "safe": true
+          }
+        },
+        {
+          "t": "card",
+          "k": "1.2",
+          "title": "Bad",
+          "onClick": {
+            "t": "action",
+            "k": "1.2:bad",
+            "id": "bad",
+            "label": "Bad",
+            "kind": "external",
+            "mutates": false,
+            "url": "file:///etc/passwd",
+            "safe": false
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+[
+  {"role":"field","name":"State","children":[
+    {"role":"text","name":"Ready","description":"Certificate is up to date and has not expired"},
+    {"role":"button","name":"Copy Ready"}
+  ]},
+  {"role":"field","name":"Expires","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Renews","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "—"
+  ]},
+  {"role":"region","name":"Validity","children":[
+    {"role":"heading","name":"Validity","level":3},
+    {"role":"field","name":"Not before","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Not after","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Renewal time","children":[
+      "—"
+    ]}
+  ]},
+  {"role":"region","name":"Spec","children":[
+    {"role":"heading","name":"Spec","level":3},
+    {"role":"field","name":"DNS names","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Secret","children":[
+      {"role":"link","name":"shop-tls"},
+      {"role":"button","name":"Copy shop-tls"}
+    ]},
+    {"role":"field","name":"Issuer","children":[
+      {"role":"link","name":"ClusterIssuer/letsencrypt-prod"},
+      {"role":"button","name":"Copy ClusterIssuer/letsencrypt-prod"}
+    ]},
+    {"role":"field","name":"Private key","children":[
+      "RSA 2048, rotation Always",
+      {"role":"button","name":"Copy RSA 2048, rotation Always"}
+    ]},
+    {"role":"field","name":"Duration","children":[
+      "90d",
+      {"role":"button","name":"Copy 90d"}
+    ]}
+  ]},
+  {"role":"missing","missing":"conditions"},
+  {"role":"missing","missing":"actions"}
+]

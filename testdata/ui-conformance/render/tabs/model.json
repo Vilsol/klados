@@ -1,0 +1,39 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "tabs",
+  "blocks": [
+    {
+      "t": "tabs",
+      "k": "0",
+      "tabs": [
+        {
+          "id": "http",
+          "label": "HTTP",
+          "badge": {
+            "t": "badge",
+            "text": "2",
+            "tone": "neutral"
+          },
+          "blocks": [
+            {
+              "t": "text",
+              "k": "0/http.0",
+              "text": "Two routes"
+            }
+          ]
+        },
+        {
+          "id": "tcp",
+          "label": "TCP",
+          "state": "pending"
+        },
+        {
+          "id": "tls",
+          "label": "TLS",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

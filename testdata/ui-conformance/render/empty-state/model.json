@@ -1,0 +1,40 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "empty-state",
+  "blocks": [
+    {
+      "t": "emptyState",
+      "k": "0",
+      "icon": "check",
+      "title": "Nothing is failing",
+      "body": "Checked 12 Kustomizations.",
+      "action": {
+        "t": "action",
+        "k": "0:again",
+        "id": "again",
+        "label": "Check again",
+        "kind": "refresh",
+        "mutates": false
+      }
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "items": [],
+      "total": 0,
+      "empty": "No listeners"
+    },
+    {
+      "t": "repeat",
+      "k": "2",
+      "items": [],
+      "total": 0,
+      "empty": {
+        "t": "emptyState",
+        "k": "2:empty",
+        "title": "No rules"
+      }
+    }
+  ]
+}

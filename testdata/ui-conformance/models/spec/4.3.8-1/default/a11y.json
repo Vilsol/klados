@@ -1,0 +1,5 @@
+[
+  {"role":"field","name":"Lifetime used","children":[
+    {"role":"progressbar","name":"Lifetime used","value":72}
+  ]}
+]

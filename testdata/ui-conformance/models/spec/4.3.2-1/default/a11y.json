@@ -1,0 +1,10 @@
+[
+  {"role":"field","name":"Value","children":[
+    "Running",
+    {"role":"button","name":"Copy Running"}
+  ]},
+  {"role":"field","name":"Value","children":[
+    "Issuing",
+    {"role":"button","name":"Copy Issuing"}
+  ]}
+]
