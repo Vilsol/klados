@@ -7,6 +7,8 @@
   let {value, onopen}: {value: ValueRef; onopen?: (ref: Ref, event: MouseEvent) => void} = $props();
   const ref = $derived(value.ref);
   const text = $derived(value.text ?? ref?.text ?? ref?.name ?? "");
+  // A text of the host's own making can already say the kind: "Issuer/ca".
+  const kind = $derived(value.showKind && ref?.kind && !text.startsWith(`${ref.kind}/`) ? ref.kind : undefined);
 </script>
 
 {#if ref && ref.served !== false && onopen}
@@ -19,10 +21,10 @@
       e.stopPropagation();
       onopen(ref, e);
     }}
-    >{#if value.showKind && ref.kind}<span class="text-muted">{`${ref.kind} `}</span>{/if}{text}</button
+    >{#if kind}<span class="text-muted">{kind}</span>{" "}{/if}{text}</button
   >
 {:else}
   <span title={ref?.served === false ? `Kind ${ref.kind ?? ref.gvr ?? ""} is not served by this cluster` : (value.tooltip ?? ref?.kind)}
-    >{#if value.showKind && ref?.kind}<span class="text-muted">{`${ref.kind} `}</span>{/if}{text}</span
+    >{#if kind}<span class="text-muted">{kind}</span>{" "}{/if}{text}</span
   >
 {/if}
