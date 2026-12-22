@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"strings"
@@ -17,56 +16,43 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
-// heldUp is a world where opening a watch of a Secret takes longer than an
-// evaluation may, as on a busy machine.
-type heldUp struct {
-	fakeObjects
-	on bool
-}
-
-func (h *heldUp) Watch(ctx context.Context, ref realtime.ObjectRef, need realtime.Fidelity, cells []string) (realtime.ObjectWatch, func(), error) {
-	if h.on && ref.GVR == "core.v1.secrets" {
-		time.Sleep(2 * Deadline)
-	}
-	return h.fakeObjects.Watch(ctx, ref, need, cells)
-}
-
-const secretNameTab = `data:
-  tls: {lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secret}}
-blocks:
-  - text: "${metadata.uid} ${data.tls == null}"
-`
+// refTab asks discovery for a kind, and lateKinds makes that take too long for
+// what follows.
+const refTab = "  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n"
 
 // An evaluation that a busy machine held up is no strike. Until it is tried
 // again the panel may show its last model, but not as that of another object.
 func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
-	scene(t, map[string]string{"t": secretNameTab}, func(t *testing.T, w *world) {
-		slow := &heldUp{fakeObjects: fakeObjects{w}}
-		w.m.cfg.Objects, w.m.sources.cfg.Objects = slow, slow
-		for _, name := range []string{"a", "b"} {
-			w.set(secretRef(name), nil, realtime.StateLive, "")
-		}
-		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"secret": "a"}})
+	scene(t, map[string]string{"t": "blocks:\n" + refTab + "  - text: \"${metadata.uid} ${status.phase}\"\n"}, func(t *testing.T, w *world) {
+		var late atomic.Bool
+		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.put(pod("web"), "u1", phase("a"))
 		win := w.open(tab("t", "web"))
-		win.expect("live: u1 true")
-		time.Sleep(time.Second)
+		win.expect("live:  | u1 a")
+		change := func(uid, p string) realtime.PanelState {
+			time.Sleep(time.Second)
+			w.put(pod("web"), uid, phase(p))
+			time.Sleep(3 * Deadline)
+			synctest.Wait()
+			return win.Current()
+		}
+		late.Store(true)
+		// The same object: its last model, which says what it is.
+		st := change("u1", "b")
+		testza.AssertEqual(t, "stale:  | u1 a [klados is busy: this view is not up to date]", describe(t, st))
+		shown, ok := w.m.Shown(st.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, "a", shown.Then.Object["status"].(map[string]any)["phase"])
 
-		// Deleted and created anew, naming another Secret.
-		slow.on = true
-		w.put(pod("web"), "u2", map[string]any{"spec": map[string]any{"secret": "b"}})
-		time.Sleep(3 * Deadline)
-		synctest.Wait()
-		slow.on = false
-		st := win.Current()
-		if st.TargetUID == "u2" {
-			testza.AssertNotContains(t, string(st.Model), "u1", "the model of u1 is shown as that of u2: "+describe(t, st))
-		}
-		if shown, ok := w.m.Shown(st.Revision); ok {
-			uid := shown.Then.Object["metadata"].(map[string]any)["uid"]
-			testza.AssertEqual(t, shown.TargetUID, uid, "RunAction is told of another object than the state was drawn from")
-		}
-		time.Sleep(2 * time.Second)
-		win.expect("live: u2 true")
+		// Deleted and created anew.
+		st = change("u2", "c")
+		testza.AssertEqual(t, "loading: (none)", describe(t, st))
+		testza.AssertEqual(t, "u2", st.TargetUID)
+		_, ok = w.m.Shown(st.Revision)
+		testza.AssertFalse(t, ok)
+		late.Store(false)
+		time.Sleep(4 * lateRetry)
+		win.expect("live:  | u2 c")
 	})
 }
 
@@ -169,9 +155,10 @@ func TestLateTemplateIsTriedLessAndLessOften(t *testing.T) {
 		shown, ok := w.m.Shown(now.Revision)
 		testza.AssertTrue(t, ok)
 		testza.AssertNotEqual(t, int64(1), shown.Then.Object["spec"].(map[string]any)["n"])
+		w.put(pod("web"), "u1", bigObject(2, 300))
 		b, ok := shown.Live.Now()
 		testza.AssertTrue(t, ok)
-		testza.AssertEqual(t, int64(1), b.Object["spec"].(map[string]any)["n"])
+		testza.AssertEqual(t, int64(2), b.Object["spec"].(map[string]any)["n"])
 		late.Store(false)
 		time.Sleep(lateRetry)
 		synctest.Wait()
@@ -374,7 +361,7 @@ func TestBusyMachineIsNoStrike(t *testing.T) {
 
 // bigTab shows sizes of parts of a large object.
 var bigTab = "blocks:\n" + strings.Repeat("  - text: \"${size(toJson(spec))} bytes\"\n", 60) +
-	"  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n  - text: \"${size(toJson(spec))} bytes\"\n"
+	refTab + "  - text: \"${size(toJson(spec))} bytes\"\n"
 
 // bigObject holds ten texts of so many lines.
 func bigObject(n, lines int) map[string]any {
