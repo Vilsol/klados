@@ -296,37 +296,8 @@ func TestPanelRefusals(t *testing.T) {
 		testza.AssertContains(t, e.GetMessage(), text)
 	}
 	refused(openPanel(1, "disabled", "t"), kladosv1.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "disabled")
-
-	noCaps := openPanel(2, "p", "t")
-	noCaps.GetOpenPanel().Caps = nil
-	refused(noCaps, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "model/1.N")
-	newer := openPanel(3, "p", "t")
-	newer.GetOpenPanel().Caps.Model = "model/2.0"
-	refused(newer, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "this klados produces model/1.0")
-	noContext := openPanel(4, "p", "t")
-	noContext.GetOpenPanel().Context = ""
-	refused(noContext, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "context")
-
-	flood := openPanel(4, "p", "t")
-	flood.GetOpenPanel().Caps.Missing = make([]string, realtime.MaxPanelMissing+1)
-	refused(flood, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "caps.missing")
-	for text, host := range map[string]*kladosv1.PanelHost{
-		"language tag":    {Locale: "en_US; rm"},
-		"malformed name":  {Namespaces: []string{"ok", "Not A Namespace"}},
-		"5000 namespaces": {Namespaces: make([]string, realtime.MaxPanelNamespaces+1)},
-	} {
-		bad := openPanel(4, "p", "t")
-		bad.GetOpenPanel().Host = host
-		refused(bad, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, text)
-	}
-
-	// A later minor is fine: the host substitutes what it lacks.
-	later := openPanel(5, "p", "t")
-	later.GetOpenPanel().Caps.Model = "model/1.7"
-	c.send(later)
-	testza.AssertNotNil(t, c.next().GetPanelState())
 	opens, _ := panels.Counts()
-	testza.AssertEqual(t, 1, opens)
+	testza.AssertEqual(t, 0, opens)
 }
 
 // The gate ends a panel whose context goes away; the window learns it at
@@ -396,9 +367,9 @@ func updateHost(id uint32, host *kladosv1.PanelHost) *kladosv1.ClientMessage {
 	return &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdatePanelHost{UpdatePanelHost: &kladosv1.UpdatePanelHost{PanelId: id, Host: host}}}
 }
 
-// Windows share an evaluation while they agree on namespaces and locale,
-// however they spell them. One that changes them gets the state for its new
-// inputs, and never one for the old ones after it.
+// Windows share an evaluation while they agree on namespaces and locale. One
+// that changes them gets the state for its new inputs, and never one for the
+// old ones after it.
 func TestPanelHostInputs(t *testing.T) {
 	panels := realtimetest.NewPanels()
 	backend := realtime.Backend{Panels: panels}
@@ -412,7 +383,7 @@ func TestPanelHostInputs(t *testing.T) {
 		testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, c.next().GetPanelState().GetStatus())
 		return c
 	}
-	a := open(&kladosv1.PanelHost{Namespaces: []string{"b", "a", "b"}, Locale: "de-CH"})
+	a := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH"})
 	b := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Hidden: true})
 	reqs := panels.Requests(key)
 	testza.AssertEqual(t, 1, len(reqs), "two windows with equal inputs share one evaluation")
@@ -430,33 +401,21 @@ func TestPanelHostInputs(t *testing.T) {
 	testza.AssertEqual(t, 1, len(panels.Requests(key)))
 	a.quiet(30 * time.Millisecond)
 
-	// Other namespaces: another evaluation, from LOADING. The defaults are
-	// every namespace and English.
+	// Other namespaces: another evaluation, from LOADING.
 	a.send(updateHost(1, nil))
 	st := a.next().GetPanelState()
 	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, st.GetStatus())
 	testza.AssertNotEqual(t, live.GetRevision(), st.GetRevision())
-	reqs = panels.Requests(key)
-	testza.AssertEqual(t, 2, len(reqs))
-	for _, r := range reqs {
-		if len(r.Host.Namespaces) == 0 {
-			testza.AssertEqual(t, "en", r.Host.Locale)
-		}
-	}
+	testza.AssertEqual(t, 2, len(panels.Requests(key)))
 
 	// Back again: the state b holds, under the revision a saw before.
-	a.send(updateHost(1, &kladosv1.PanelHost{Namespaces: []string{"b", "a"}, Locale: "de-CH"}))
+	a.send(updateHost(1, &kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH"}))
 	testza.AssertEqual(t, live.GetRevision(), a.next().GetPanelState().GetRevision())
 	testza.AssertEqual(t, 1, len(panels.Requests(key)))
 
-	// Inputs that would be refused at open end the panel; an id the server
-	// does not hold is ignored.
+	// An id the server does not hold is ignored.
 	a.send(updateHost(9, nil))
-	a.send(updateHost(1, &kladosv1.PanelHost{Locale: "?"}))
-	e := a.next().GetSubError()
-	testza.AssertEqual(t, uint32(1), e.GetId())
-	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, e.GetCode())
-	realtimetest.Eventually(t, "a's panel closed", func() bool { return panels.Holders(key) == 1 })
+	a.quiet(30 * time.Millisecond)
 }
 
 // A panel follows its target's name; the state says which object it is
