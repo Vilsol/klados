@@ -58,9 +58,16 @@ type execSession struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 
+	// attached: a terminal shows it, or did. Manager.mu held.
+	attached bool
+
 	mu     sync.Mutex
 	reason string // why the guard ended the session
 }
+
+// attachTime is how long a session that no terminal shows is kept: a plugin can
+// open any number.
+const attachTime = time.Minute
 
 // end cancels the session for reason; the first reason stays.
 func (s *execSession) end(reason string) {
@@ -240,6 +247,14 @@ func (m *Manager) OpenSession(ctxName, ns, podName, container, shell string) (st
 	m.mu.Lock()
 	m.sessions[id] = session
 	m.mu.Unlock()
+	time.AfterFunc(attachTime, func() {
+		m.mu.Lock()
+		attached := session.attached
+		m.mu.Unlock()
+		if !attached {
+			m.CloseSession(id)
+		}
+	})
 
 	slox.Info(m.ctx, "exec session opened", "id", id, "pod", podName, "container", container)
 	return id, nil
@@ -264,6 +279,9 @@ func buildExecRequest(kconn *cluster.Connection, session *execSession) *rest.Req
 func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	m.mu.Lock()
 	session, ok := m.sessions[sessionID]
+	if ok {
+		session.attached = true
+	}
 	m.mu.Unlock()
 
 	if !ok {

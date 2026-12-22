@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -260,7 +262,8 @@ type checkedAction struct {
 	plugin  string
 	shown   ShownPanel
 	// runtime is the module of the load the template came with; nil without.
-	runtime *plugin.WasmRuntime
+	runtime  *plugin.WasmRuntime
+	manifest *types.ManifestV1Json
 	// allowed: the plugin's manifest declares the verb on the kind.
 	allowed func(gvr, verb string) bool
 	// current is the target of an action that changes the cluster, read just
@@ -438,7 +441,9 @@ func checkFailure(err error) ActionResult {
 func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation, c *checkedAction) (ActionResult, *actionOffer) {
 	// Whoever confirms gets no more than what they were asked: without that
 	// question, even what needs none is asked.
-	needs := c.act.Confirm != nil || c.asked || c.foreign || req.Confirms != ""
+	// The plugin's code may change more than its template says.
+	runsCode := c.mutates && c.act.Kind == "command"
+	needs := c.act.Confirm != nil || c.asked || c.foreign || runsCode || req.Confirms != ""
 	token := c.token()
 	switch {
 	case needs && inv.offer == nil:
@@ -475,6 +480,8 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		}
 		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation})
 	})
+	// The guest may still run. What it has not sent by now it never does.
+	c.writes.Close()
 	switch {
 	case err == nil:
 		res := s.succeeded(ctx, c, out)
@@ -497,19 +504,31 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 func (c *checkedAction) uncertain(err error) error {
 	_, down := cluster.Unavailable(err)
 	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && lost(err)
+	if c.act.Kind == "command" {
+		return c.interrupted(err)
+	}
 	_, known := errors.AsType[*cluster.UncertainWriteError](err)
 	_, nothing := errors.AsType[*ActionRefusal](err)
 	if !c.effect.acts || !lost || known || nothing {
 		return err
 	}
-	if c.act.Kind == "command" {
-		// The guest goes on, but every write of it is noted, and none goes out
-		// any more.
-		if w := fatesOf(c.writes); len(w.done)+len(w.lost) == 0 {
-			return &commandError{msg: err.Error() + "; nothing was changed"}
-		}
-	}
 	return &cluster.UncertainWriteError{Action: c.effect.what, Err: err}
+}
+
+// interrupted is the error of a command: what runCommand made of it, or else, for
+// one that was answered before its end, what klados saw of it until then.
+func (c *checkedAction) interrupted(err error) error {
+	if e, ok := errors.AsType[*commandError](err); ok {
+		return e
+	}
+	if e, ok := errors.AsType[*ActionRefusal](err); ok {
+		return e
+	}
+	if e, ok := errors.AsType[*cluster.UncertainWriteError](err); ok {
+		err = e.Err
+	}
+	_, err = commandOutcome(fatesOf(c.writes.List()), c.mutates, plugin.ActionAnswer{}, err)
+	return err
 }
 
 // timedOut: the API server, or a proxy before it, gave up waiting.
@@ -524,8 +543,9 @@ func timedOut(err error) bool {
 // succeeded says what follows. Of a command that was only started, it claims
 // no more than that, whatever the template would have it say.
 func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out ActionOutcome) ActionResult {
+	label := strconv.Quote(plainLine(c.act.Label, 100))
 	if out.Sent {
-		return ActionResult{Status: ActionSent, Success: ui.Success{Toast: c.act.Label + ": sent"}}
+		return ActionResult{Status: ActionSent, Success: ui.Success{Toast: orWords(out.Did, label+" was sent") + ". The plugin does not say how it went"}}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTime)
 	defer cancel()
@@ -534,25 +554,25 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 	if c.effect.verbs != nil {
 		did = c.did()
 	}
-	if res.Success.Toast == "" {
-		res.Success.Toast = out.Message
-	}
+	says := plainLine(orWords(res.Success.Toast, out.Message), 300)
 	if len(res.Success.Refresh) > 0 {
 		c.shown.Live.Refresh(res.Success.Refresh)
 	}
-	switch toast := res.Success.Toast; {
+	switch {
 	case did != "":
-		// The plugin's words may say anything of what was done.
-		res.Success.Toast = did
-		if toast = plainLine(toast, 300); toast != "" {
-			res.Success.Toast += ". The plugin says: " + toast
-		}
-	case toast != "":
 	case c.act.Kind == "copy":
-		res.Success.Toast = "Copied"
-	case c.effect.acts:
-		res.Success.Toast = c.act.Label + ": done"
+		did = "Copied"
+	case c.effect.acts && says == "":
+		did = label + " is done"
 	}
+	if says != "" {
+		// It may say anything of what was done.
+		says = "The plugin says: " + says
+		if did != "" {
+			did += ". "
+		}
+	}
+	res.Success.Toast = did + says
 	return res
 }
 
@@ -764,7 +784,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		return c.checkVerbs()
 	}
 
-	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
 	if c.effect, ok = actionEffects[act.Kind]; !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
@@ -1058,6 +1078,9 @@ func failure(err error) ActionResult {
 	res := ActionResult{Status: ActionFailed, Message: err.Error()}
 	if e, ok := errors.AsType[*commandError](err); ok {
 		res.FieldErrors = e.fields
+		if e.uncertain {
+			res.Status = ActionUncertain
+		}
 	}
 	return res
 }

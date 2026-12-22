@@ -4,16 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/validation/path"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/validation"
-	k8stypes "k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/dynamic"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -34,8 +32,8 @@ func (s *PluginService) k8sAPI(name string) plugin.K8sAPI {
 // while its cluster is down: a guest runs one call at a time, for every
 // cluster. A write may be a step of a command and waits, within the time the
 // host gives the command; the host has checked that the cluster is writable,
-// and the gate asks again after the wait. Every write names itself, and has the
-// plugin as its field manager.
+// and the gate asks again after the wait. Every write names itself, has the
+// plugin as its field manager, and is within the limits of its templates.
 type pluginEngine struct {
 	*resource.ResourceEngine
 	svc  *PluginService
@@ -51,70 +49,36 @@ func (e pluginEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, n
 }
 
 func (e pluginEngine) Create(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	objects, err := e.objects(contextName, gvr, namespace)
-	if err != nil {
-		return nil, err
-	}
-	created, err := objects.Create(e.svc.appService.writing(ctx, contextName, "k8s.create"), &unstructured.Unstructured{Object: obj}, metav1.CreateOptions{FieldManager: pluginManager(e.name)})
+	c := e.asked(gvr, namespace, meta(obj, "name"), ui.Effect{Apply: &ui.ApplyEffect{Object: obj, Mode: "create"}})
+	c.creates = true
+	out, err := e.change(ctx, contextName, "k8s.create", "", c)
 	if err != nil {
 		return nil, plainRefusal(fmt.Errorf("creating %s: %w", gvr, err))
 	}
-	return created.Object, nil
+	return out, nil
 }
 
 func (e pluginEngine) Update(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	u := &unstructured.Unstructured{Object: obj}
-	objects, err := e.objects(contextName, gvr, namespace, u.GetName())
+	name := meta(obj, "name")
+	out, err := e.change(ctx, contextName, "k8s.update", meta(obj, "uid"), e.asked(gvr, namespace, name, ui.Effect{Apply: &ui.ApplyEffect{Object: obj, Mode: applyUpdate}}))
 	if err != nil {
-		return nil, err
+		return nil, plainRefusal(fmt.Errorf("updating %s/%s: %w", gvr, name, err))
 	}
-	updated, err := objects.Update(e.svc.appService.writing(ctx, contextName, "k8s.update"), u, metav1.UpdateOptions{FieldManager: pluginManager(e.name)})
-	if err != nil {
-		return nil, plainRefusal(fmt.Errorf("updating %s/%s: %w", gvr, u.GetName(), err))
-	}
-	return updated.Object, nil
+	return out, nil
 }
 
 func (e pluginEngine) Delete(ctx context.Context, contextName, gvr, namespace, name, uid string) error {
-	objects, err := e.objects(contextName, gvr, namespace, name)
-	if err != nil {
-		return err
-	}
-	opts := metav1.DeleteOptions{PropagationPolicy: new(metav1.DeletePropagationBackground)}
-	if uid != "" {
-		opts.Preconditions = &metav1.Preconditions{UID: new(k8stypes.UID(uid))}
-	}
-	return plainRefusal(objects.Delete(e.svc.appService.writing(ctx, contextName, "k8s.delete"), name, opts))
+	_, err := e.change(ctx, contextName, "k8s.delete", uid, e.asked(gvr, namespace, name, ui.Effect{Delete: &ui.DeleteEffect{Propagation: "background"}}))
+	return plainRefusal(err)
 }
 
-// Patch sends what a template's patch may send, the same way (patchLimits,
-// checkedAction.write): held to the object as it is read just before.
 func (e pluginEngine) Patch(ctx context.Context, contextName string, p plugin.PatchRequest) (map[string]any, error) {
 	if p.Type != "merge" && p.Type != "json" || !slices.Contains([]string{"", "status", "scale"}, p.Subresource) {
 		return nil, refusal(RefusedInvalid, "k8s.patch takes the types merge and json, and the subresources status and scale")
 	}
-	if _, err := e.objects(contextName, p.GVR, p.Namespace, p.Name); err != nil {
-		return nil, err
-	}
-	c := &checkedAction{plugin: e.name, allowed: p.Allows, act: &ui.ResolvedAction{
-		Action: &ui.Action{Kind: "patch", Target: &ui.Ref{GVR: p.GVR, Namespace: p.Namespace, Name: p.Name}},
-		Effect: ui.Effect{Patch: &ui.PatchEffect{Body: p.Body, Type: p.Type, Subresource: p.Subresource}},
-	}}
-	obj, err := e.GetRaw(ctx, contextName, p.GVR, p.Namespace, p.Name)
-	if err != nil {
-		return nil, objectError(err, p.Name)
-	}
-	c.found(obj)
-	switch {
-	case p.UID != "" && c.targetUID != p.UID:
-		return nil, sameNameRefusal(p.Name)
-	case c.targetUID == "":
-		return nil, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", called(p.Name))
-	}
-	if err := patchLimits(c); err != nil {
-		return nil, err
-	}
-	out, err := c.write(e.svc.appService.writing(ctx, contextName, "k8s.patch"), e.svc, contextName)
+	c := e.asked(p.GVR, p.Namespace, p.Name, ui.Effect{Patch: &ui.PatchEffect{Body: p.Body, Type: p.Type, Subresource: p.Subresource}})
+	c.allowed = p.Allows
+	out, err := e.change(ctx, contextName, "k8s.patch", p.UID, c)
 	switch {
 	case err != nil:
 		return nil, c.explain(plainRefusal(err))
@@ -124,28 +88,78 @@ func (e pluginEngine) Patch(ctx context.Context, contextName string, p plugin.Pa
 	return out, nil
 }
 
-// objects are where a write goes. An error is a refusal: nothing was sent.
-func (e pluginEngine) objects(contextName, gvr, namespace string, names ...string) (dynamic.ResourceInterface, error) {
-	kind, err := resource.ParseGVR(gvr)
-	if err != nil {
-		return nil, refusal(RefusedInvalid, "%s", err)
+// asked is what the plugin's code asks for, as a template's action would.
+func (e pluginEngine) asked(gvr, namespace, name string, effect ui.Effect) *checkedAction {
+	return &checkedAction{plugin: e.name, act: &ui.ResolvedAction{Action: &ui.Action{Target: &ui.Ref{GVR: gvr, Namespace: namespace, Name: name}}, Effect: effect}}
+}
+
+// change sends what a template's action may send, the same way (limits,
+// checkedAction.write): what exists is held to the object as it is read just
+// before, to the one with the uid if there is one.
+func (e pluginEngine) change(ctx context.Context, contextName, method, uid string, c *checkedAction) (map[string]any, error) {
+	t := c.act.Target
+	names := []string{t.Name}
+	if c.creates {
+		names = nil // the API server says what is wrong with it
+	}
+	if err := e.addresses(contextName, t.GVR, t.Namespace, names...); err != nil {
+		return nil, err
+	}
+	if !c.creates {
+		// It waits for the cluster, as the write would.
+		obj, err := e.ResourceEngine.GetRaw(ctx, contextName, t.GVR, t.Namespace, t.Name)
+		if err != nil {
+			return nil, err
+		}
+		c.found(obj)
+		switch {
+		case uid != "" && c.targetUID != uid:
+			return nil, sameNameRefusal(t.Name)
+		case c.targetUID == "":
+			return nil, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", called(t.Name))
+		}
+	}
+	if a := c.act.Effect.Apply; a != nil && a.Mode == applyUpdate {
+		if v := meta(a.Object, "resourceVersion"); v != "" && v != c.targetVersion {
+			return nil, refusal(RefusedChanged, "%s was changed since the plugin read it; nothing was done", called(t.Name))
+		}
+		a.Object = kept(a.Object, c.current)
+	}
+	if err := limits(c); err != nil {
+		return nil, err
+	}
+	return c.write(e.writing(ctx, contextName, method), e.svc, contextName)
+}
+
+// writing is the context of a write of the plugin's code. The gate asks right
+// before it lets the write out: the cluster may be read-only by then, or the
+// command answered.
+func (e pluginEngine) writing(ctx context.Context, contextName, method string) context.Context {
+	return cluster.Writing(ctx, func() error {
+		if err := e.svc.appService.CheckWritable(contextName, method); err != nil {
+			return err
+		}
+		return plugin.LetOut(ctx)
+	})
+}
+
+// addresses checks where a write goes. An error is a refusal: nothing was sent.
+func (e pluginEngine) addresses(contextName, gvr, namespace string, names ...string) error {
+	if _, err := resource.ParseGVR(gvr); err != nil {
+		return refusal(RefusedInvalid, "%s", err)
 	}
 	for _, name := range names {
 		if name == "" || len(path.IsValidPathSegmentName(name)) > 0 {
-			return nil, refusal(RefusedInvalid, "%s is no name of an object", called(name))
+			return refusal(RefusedInvalid, "%s is no name of an object", called(name))
 		}
 	}
 	if len(path.IsValidPathSegmentName(namespace)) > 0 {
-		return nil, refusal(RefusedInvalid, "%s is no namespace", called(namespace))
+		return refusal(RefusedInvalid, "%s is no namespace", called(namespace))
 	}
-	conn, err := e.svc.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return nil, refusal(RefusedUnavailable, "%s", err)
+	if _, err := e.svc.appService.ClusterManager().GetConnection(contextName); err != nil {
+		return refusal(RefusedUnavailable, "%s", err)
 	}
-	if namespace == "" {
-		return conn.Dynamic.Resource(kind), nil
-	}
-	return conn.Dynamic.Resource(kind).Namespace(namespace), nil
+	return nil
 }
 
 // pluginManager is the field manager of what a plugin writes.
@@ -158,6 +172,8 @@ func pluginManager(name string) string {
 type commandError struct {
 	msg    string
 	fields map[string]string
+	// uncertain: some of what it sent may still take effect.
+	uncertain bool
 }
 
 func (e *commandError) Error() string { return e.msg }
@@ -181,8 +197,11 @@ func fate(w plugin.HostWrite) (writeFate, string) {
 	case w.Refused:
 		// The kind is the guest's text, unless the manifest has it.
 		return writeRefused, plainLine(strings.ReplaceAll(w.Err.Error(), orWords(w.GVR, "?"), called(w.GVR)), 300)
-	case !w.Ended:
+	case !w.Ended && w.Sent:
 		return writeLost, ""
+	case !w.Ended:
+		// It waited for its cluster when the command was answered.
+		return writeFailed, summary([]plugin.HostWrite{w}, doingWords) + " was not sent"
 	case w.Err == nil:
 		return writeDone, ""
 	}
@@ -201,11 +220,14 @@ func fate(w plugin.HostWrite) (writeFate, string) {
 	if e, ok := cluster.Unavailable(w.Err); ok {
 		return writeFailed, e.Error()
 	}
-	if w.Method == "exec.open" {
+	_, answered := errors.AsType[*apierrors.StatusError](w.Err)
+	switch {
+	case w.Method == "exec.open":
 		return writeFailed, plainLine(w.Err.Error(), 300)
-	}
-	if _, answered := errors.AsType[*apierrors.StatusError](w.Err); !answered || timedOut(w.Err) || lost(w.Err) {
+	case w.Sent && (!answered || timedOut(w.Err) || lost(w.Err)):
 		return writeLost, ""
+	case !answered:
+		return writeFailed, summary([]plugin.HostWrite{w}, doingWords) + " was not sent"
 	}
 	if e, ok := errors.AsType[*writeError](w.Err); ok {
 		return writeFailed, e.Error()
@@ -225,8 +247,8 @@ type writesOf struct {
 	readOnly        bool // why refused
 }
 
-func fatesOf(w *plugin.Writes) (out writesOf) {
-	for _, x := range w.List() {
+func fatesOf(list []plugin.HostWrite) (out writesOf) {
+	for _, x := range list {
 		switch f, why := fate(x); f {
 		case writeDone:
 			out.done = append(out.done, x)
@@ -269,48 +291,117 @@ func (w writesOf) sent(most int) (out []string) {
 		_, verb, _ := strings.Cut(x.Method, ".")
 		out = append(out, plainLine(fmt.Sprintf("%s %s %s/%s", verb, gvr.Resource, x.Namespace, x.Name), 300))
 	}
-	if len(all) > most {
-		out = append(out, "…")
+	if rest := all[min(len(all), most):]; len(rest) > 0 {
+		by := map[string]int{}
+		for _, x := range rest {
+			by[strings.TrimPrefix(x.Method, "k8s.")]++
+		}
+		var counts []string
+		for _, verb := range slices.Sorted(maps.Keys(by)) {
+			counts = append(counts, fmt.Sprintf("%d %s", by[verb], verb))
+		}
+		out = append(out, fmt.Sprintf("and %d more: %s", len(rest), strings.Join(counts, ", ")))
 	}
 	return out
 }
 
-// did says what a command changed, "" for nothing.
-func (w writesOf) did() string {
-	if len(w.done) != 1 {
-		if len(w.done) == 0 {
-			return ""
+// didWords and doingWords name what a write does, by the host API's method.
+var (
+	didWords   = map[string]string{"k8s.create": "created", "k8s.update": "changed", "k8s.patch": "changed", "k8s.delete": "deleted", "exec.open": "opened a shell in"}
+	doingWords = map[string]string{"k8s.create": "creating", "k8s.update": "changing", "k8s.patch": "changing", "k8s.delete": "deleting", "exec.open": "opening a shell in"}
+)
+
+// summary says what writes changed, "" for none: "deleted db (pods); changed 5
+// deployments: a, b, c and 2 more". What was deleted comes first.
+func summary(writes []plugin.HostWrite, words map[string]string) string {
+	const mostKinds, mostNames = 4, 3
+	type group struct {
+		word    string
+		kind    schema.GroupResource
+		objects map[string]bool
+		names   []string
+		count   int // of its writes
+	}
+	var groups []*group
+	for i, w := range writes {
+		gvr, _ := resource.ParseGVR(w.GVR)
+		at := slices.IndexFunc(groups, func(g *group) bool { return g.word == words[w.Method] && g.kind == gvr.GroupResource() })
+		if at < 0 {
+			at, groups = len(groups), append(groups, &group{word: words[w.Method], kind: gvr.GroupResource(), objects: map[string]bool{}})
 		}
-		return fmt.Sprintf("Made %d changes", len(w.done))
+		g := groups[at]
+		g.count++
+		key, name := w.Namespace+"/"+w.Name, "an object"
+		if w.Name == "" {
+			key = fmt.Sprint(i) // each is another one
+		} else {
+			name = called(w.Name)
+		}
+		if !g.objects[key] {
+			g.objects[key], g.names = true, append(g.names, name)
+		}
 	}
-	x := w.done[0]
-	what := map[string]string{"k8s.create": "Created", "k8s.delete": "Deleted", "exec.open": "Opened a shell in"}[x.Method]
-	gvr, _ := resource.ParseGVR(x.GVR)
-	name := "an object" // of a generated name
-	if x.Name != "" {
-		name = called(x.Name)
+	trueFirst(groups, func(g *group) bool { return g.word == words["k8s.delete"] })
+	var out []string
+	for _, g := range groups[:min(len(groups), mostKinds)] {
+		n := len(g.names)
+		switch {
+		case n == 1:
+			out = append(out, fmt.Sprintf("%s %s (%s)", g.word, g.names[0], g.kind.Resource))
+		case n <= mostNames:
+			out = append(out, fmt.Sprintf("%s %d %s: %s", g.word, n, g.kind.Resource, strings.Join(g.names, ", ")))
+		default:
+			out = append(out, fmt.Sprintf("%s %d %s: %s and %d more", g.word, n, g.kind.Resource, strings.Join(g.names[:mostNames], ", "), n-mostNames))
+		}
 	}
-	return fmt.Sprintf("%s %s (%s)", orWords(what, "Changed"), name, gvr.Resource)
+	rest := 0
+	for _, g := range groups[min(len(groups), mostKinds):] {
+		rest += g.count
+	}
+	if rest > 0 {
+		out = append(out, fmt.Sprintf("and %d changes of other kinds", rest))
+	}
+	return strings.Join(out, "; ")
+}
+
+func trueFirst[T any](list []T, is func(T) bool) {
+	slices.SortStableFunc(list, func(a, b T) int {
+		switch x, y := is(a), is(b); {
+		case x == y:
+			return 0
+		case x:
+			return -1
+		}
+		return 1
+	})
 }
 
 // commandOutcome is what a command came to: what klados saw it do, whatever the
-// plugin says of it. err is why there is no answer of the plugin.
-func commandOutcome(w writesOf, ans plugin.ActionAnswer, err error) (ActionOutcome, error) {
-	did := w.did()
+// plugin says of it. mutates: it might have. err is why there is no answer of the
+// plugin.
+func commandOutcome(w writesOf, mutates bool, ans plugin.ActionAnswer, err error) (ActionOutcome, error) {
+	saw := summary(w.done, didWords)
+	if saw != "" {
+		saw = strings.ToUpper(saw[:1]) + saw[1:]
+	}
 	after := func(msg string) string {
-		if did == "" {
+		if saw == "" {
 			return msg
 		}
-		return did + ". " + msg
+		return saw + ". " + msg
 	}
 	switch {
-	case err != nil && len(w.done)+len(w.lost) > 0:
-		return ActionOutcome{}, &cluster.UncertainWriteError{Action: "running a plugin command", Sent: true, Err: err}
-	case err != nil:
-		return ActionOutcome{}, &commandError{msg: plainLine(err.Error(), 300) + "; nothing was changed"}
 	case len(w.lost) > 0:
-		return ActionOutcome{}, &cluster.UncertainWriteError{Action: "a change by the plugin", Sent: true, Err: errors.New(after("The cluster did not answer"))}
-	case len(w.refused) > 0 && did == "":
+		msg := after("No answer came to this, which may still take effect: " + summary(w.lost, doingWords))
+		if err != nil {
+			msg += ". It ended early: " + plainLine(err.Error(), 300)
+		}
+		return ActionOutcome{}, &commandError{msg: msg, uncertain: true}
+	case err != nil && saw == "":
+		return ActionOutcome{}, &commandError{msg: plainLine(err.Error(), 300) + "; nothing was changed"}
+	case err != nil:
+		return ActionOutcome{}, &commandError{msg: after("It ended early: " + plainLine(err.Error(), 300))}
+	case len(w.refused) > 0 && saw == "":
 		code := RefusedPermission
 		if w.readOnly {
 			code = RefusedReadOnly
@@ -320,12 +411,13 @@ func commandOutcome(w writesOf, ans plugin.ActionAnswer, err error) (ActionOutco
 		return ActionOutcome{}, &commandError{msg: after("But this was refused: " + some(w.refused))}
 	case ans.Failed:
 		return ActionOutcome{}, &commandError{msg: after("The plugin says: " + orWords(plainLine(ans.Message, 500), "it did not work")), fields: fieldErrors(ans.FieldErrors)}
+	case saw == "" && mutates:
+		saw = "Nothing was changed"
 	}
-	out := ActionOutcome{Sent: ans.Sent, Did: did, Message: plainLine(ans.Message, 300), Data: ans.Data}
 	if len(w.failed) > 0 {
-		out.Did = strings.TrimPrefix(did+". But this failed: "+some(w.failed), ". But ")
+		saw = after("But this failed: " + some(w.failed))
 	}
-	return out, nil
+	return ActionOutcome{Sent: ans.Sent, Did: saw, Message: plainLine(ans.Message, 300), Data: ans.Data}, nil
 }
 
 // fieldErrors are a plugin's words beside the inputs of its form.

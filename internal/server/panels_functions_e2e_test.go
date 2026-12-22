@@ -146,7 +146,12 @@ func TestPluginFunctionsEndToEnd(t *testing.T) {
 			Invocation: fmt.Sprintf("invocation-number-%d", clicks), Plugin: plugin, Slot: "detailTab", Template: "pods", Context: id,
 			Revision: st.Revision, TargetUID: st.TargetUID, Action: "2:" + action,
 		}
-		return deps.Plugin.RunAction(ctx, req)
+		res := deps.Plugin.RunAction(ctx, req)
+		if res.Status == services.ActionConfirm {
+			req.Confirms = res.Confirmation.ID
+			res = deps.Plugin.RunAction(ctx, req)
+		}
+		return res
 	}
 
 	browser, client := sessionPanel(ctx, t, srv, panelOf("guest-a", "pods")), localPanel(ctx, t, deps.Panels, panelOf("guest-a", "pods"))

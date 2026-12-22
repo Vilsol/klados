@@ -168,7 +168,7 @@ func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 		ran <- struct{}{}
 		return ActionOutcome{Sent: true}, nil
 	})
-	req := d.open("page", "bar", "0:write", nil)
+	req := d.yes(d.open("page", "bar", "0:write", nil))
 	got := make(chan ActionResult, 1)
 	go func() { got <- d.svc.RunAction(context.Background(), req) }()
 	<-started
@@ -311,6 +311,8 @@ func TestRunAction_ClusterDownBeforeTheEffect(t *testing.T) {
 	// The clock is read next when the effect is about to begin.
 	checked := false
 	d.svc.SetActionPanels(hookedPanels{fakePanels: d.panels, now: func() { checked = true }})
+	req := d.yes(d.open("page", "bar", "0:write", nil))
+	checked = false
 	d.svc.actions.now = func() time.Time {
 		if checked {
 			checked = false
@@ -322,7 +324,7 @@ func TestRunAction_ClusterDownBeforeTheEffect(t *testing.T) {
 		}
 		return d.clock
 	}
-	assertRefused(t, RefusedUnavailable, d.run(d.open("page", "bar", "0:write", nil)))
+	assertRefused(t, RefusedUnavailable, d.run(req))
 	testza.AssertFalse(t, ran)
 }
 

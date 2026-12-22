@@ -374,12 +374,13 @@ func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 // for it; failures are logged and may open the breaker. contextRef is the
 // id of the cluster it acts on; the plugin gets the id and its name.
 func (r *WasmRuntime) Command(contextRef, id string) error {
-	return r.RunCommand(contextRef, id, true)
+	return r.RunCommand(contextRef, id, true, func() {})
 }
 
 // RunCommand is Command. Unless it mutates, every write of the command, and of
-// the watches it starts, is refused on any cluster.
-func (r *WasmRuntime) RunCommand(contextRef, id string, mutates bool) error {
+// the watches it starts, is refused on any cluster. busy is called when the plugin
+// had no time for it, and it did not run.
+func (r *WasmRuntime) RunCommand(contextRef, id string, mutates bool, busy func()) error {
 	if r.command == nil {
 		return fmt.Errorf("plugin %s does not export plugin_command", r.name)
 	}
@@ -398,6 +399,9 @@ func (r *WasmRuntime) RunCommand(contextRef, id string, mutates bool) error {
 		})
 		if err != nil {
 			slox.Warn(r.ctx, "plugin command failed", "plugin", r.name, "command", id, "error", err)
+		}
+		if NotRun(err) && errors.Is(err, context.DeadlineExceeded) {
+			busy()
 		}
 	}()
 	return nil

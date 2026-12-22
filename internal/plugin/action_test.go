@@ -484,6 +484,21 @@ func TestActionWithoutPermission(t *testing.T) {
 	testza.AssertEqual(t, 0, len(r.k8s.take()))
 }
 
+// The answer to a write shows the object only to a plugin that may read it.
+func TestActionIsNotShownWhatItMayNotGet(t *testing.T) {
+	for _, tc := range []struct {
+		verbs []string
+		want  string
+	}{{[]string{"update"}, `{"ok":true}`}, {[]string{"update", "get"}, `{"object":{"metadata":{"name":"cm"}}}`}} {
+		r := newActionRig(t, map[string][]string{"core.v1.configmaps": tc.verbs}, plugin.Limits{}, nil)
+		got, err := r.Action(t.Context(), plugin.ActionCall{ID: "raw", Context: kindA, Mutates: true, Args: map[string]any{"calls": []any{
+			map[string]any{"method": "k8s.update", "req": map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "object": map[string]any{"metadata": map[string]any{"name": "cm"}}}},
+		}}})
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, []any{tc.want}, got.Data["answers"])
+	}
+}
+
 // The caller leaves in the middle of a write: the write ends, and the guest goes
 // on to its end, without another one.
 func TestActionWhoseCallerLeaves(t *testing.T) {

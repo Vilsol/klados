@@ -260,15 +260,15 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 |---|---|---|
 | `k8s.list` | `{context?, gvr, namespace?}` → `{items}` | some resource permission has `list` |
 | `k8s.get` | `{context?, gvr, namespace, name}` → `{object}` | some resource permission has `get` |
-| `k8s.create` / `k8s.update` | `{context?, gvr, namespace, object}` → `{object}`; refused on a read-only cluster | `create` / `update` |
-| `k8s.delete` | `{context?, gvr, namespace, name}`; refused on a read-only cluster | `delete` |
-| `k8s.patch` | `{context?, gvr, namespace, name, type?: "merge" or "json", subresource?: "status" or "scale", body}` → `{object}`, or `{ok}` when the plugin may not `get` the kind; refused on a read-only cluster, and for what a template's patch may not change (docs/PLUGIN_UI.md, 4.10.6) | `patch` |
+| `k8s.create` / `k8s.update` | `{context?, gvr, namespace, object}` → `{object}`, or `{ok}` for an update when the plugin may not `get` the kind; see "What a plugin may change" | `create` / `update` |
+| `k8s.delete` | `{context?, gvr, namespace, name}`; see "What a plugin may change" | `delete` |
+| `k8s.patch` | `{context?, gvr, namespace, name, type?: "merge" or "json", subresource?: "status" or "scale", body}` → `{object}`, or `{ok}` when the plugin may not `get` the kind; see "What a plugin may change" | `patch` |
 | `ui.invalidate` | `{fn?, args?}`: results of the plugin's data functions are out of date; refused within a data function | always |
 | `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` |
 | `k8s.unwatch` | `{watchId}` | `watch` |
 | `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
 | `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
-| `settings.get` / `settings.set` | `{value?}` | `permissions.storage` |
+| `settings.get` / `settings.set` | `{value?}`; a data function cannot change the settings, also not as the storage key `settings` | `permissions.storage` |
 | `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
 | `exec.open` | `{context?, pod, namespace, container, command}` → `{sessionId}`; refused on a read-only cluster | `permissions.exec` |
 | `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
@@ -279,6 +279,15 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 - **Errors the plugin sees.** A reference no loaded or connected context has is `unknown cluster context "<ref>"`; a name that several kubeconfig files define is `cluster context name "<name>" is ambiguous: several kubeconfig files define it; pass the context id`. Nothing is called in either case.
 
 **Read-only clusters.** On a cluster in read-only mode (the global setting, or the cluster's own, which wins; while the context's name is held, also the parked entry's: `AppService.ReadOnly`, docs/KUBECONFIG_IDENTITY.md "Parked state and held names"), the host refuses every call that can change the cluster or a pod: `k8s.create`, `k8s.update`, `k8s.patch`, `k8s.delete` and `exec.open`, with `<method> refused: cluster "<name>" (<id>) is read-only`. The check is made on each call, against the cluster that call acts on. Reads (`k8s.list`, `k8s.get`, `k8s.watch`, `logs.stream`), storage, settings and `register_template` (a template in the app, not a cluster write) are not affected. **Commands run on a read-only cluster** like on any other: a command that only reads works, and one that writes gets the error above on each write, so a command needs no declaration to be safe, and a Wasm plugin cannot change a read-only cluster whatever it does. The host API offers no port-forwarding. Frontend plugin UIs run in the app's origin and are not confined by this (see "Plugin Context (Frontend)"), but every app RPC that changes a cluster is refused on the server for a read-only cluster (docs/KUBECONFIG_IDENTITY.md, "Read-only on the server"): a UI plugin's `ctx.exec.open` and any write it makes through the app's services reject with `<action> refused: cluster "<name>" is read-only` (Connect code `permission_denied`), for example `opening a shell refused: …`.
+
+**What a plugin may change.** The four methods that write have the limits of a template's actions (docs/PLUGIN_UI.md, 4.10.6 and 6.2):
+
+- Of the metadata only labels and annotations, not kubectl's last-applied annotation, and no status but by a `k8s.patch` of `subresource: "status"`. An update is compared with the object on the cluster, so an object that was read with `k8s.get`, changed and sent back is fine; one that lacks the finalizers or owners that the object has is refused, for it would remove them. A create with finalizers, owners, `generateName`, a UID or a version is refused.
+- `k8s.update`, `k8s.patch` and `k8s.delete` read the object just before, so the user's account needs `get` on it, and change only that object, not another of its name. An update of an old `resourceVersion` is refused, and one without is held to the version that was read.
+- **Enrichers and data functions change nothing**, on any cluster, and neither do the watches that they start: `k8s.delete refused: an enricher only reads`. klados logs `plugin enricher tried to change a cluster` with the plugin and the method, at most every 10 minutes for each. Write from a command, a lifecycle event or a watch that was started in `plugin_init`.
+- A command that a template runs writes nothing after its answer: `k8s.patch refused: the command was answered already`.
+
+A log stream or shell that nobody attaches to is closed after a minute.
 
 **No re-entry.** Host functions run on the plugin's executor while the guest call is in progress, so they never wait for the executor and never run an enricher: `k8s.get` and `k8s.list` read without enriching. A plugin calling `k8s.get` on a kind it enriches gets the plain object back instead of deadlocking the host.
 
@@ -711,6 +720,7 @@ examples/
 A plugin built before ABI 2 fails at load with "built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, ..." and contributes nothing until it is rebuilt. The plugin page lists it as errored with that message, under a notice that it is switched off. Plugins without Wasm (descriptors and UI only) are not affected by the ABI. To migrate:
 
 1. **Enricher**: `sdk.RegisterEnricher(gvr, func(req sdk.EnrichRequest) (any, error))` returns only the plugin's own values (for example `{"taintCount": 2}`), not the modified object. Commands take `func(sdk.CommandRequest)`. Build with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` and point `extensions.enrichers.wasm` at that file.
+   An enricher only reads (see "What a plugin may change"); what it wrote before belongs in a command, a lifecycle event or a watch.
 2. **Permissions**: every GVR in `extensions.enrichers.gvrs` needs `get` in `permissions.resources`, or the enricher never receives that kind.
 3. **Expressions**: every descriptor column, overview field or list column that read a merged field reads it under the plugin's key: `status.readinessSummary` becomes `plugins.nodeAnnotator.readinessSummary` (the key is the plugin name in camelCase).
 4. **List columns**: declare `expr` (and `inputs` for anything else the component needs); the component takes `{value, inputs, ref, ctx}` instead of `resource`. Use `needsObject` only if it really needs the whole object.

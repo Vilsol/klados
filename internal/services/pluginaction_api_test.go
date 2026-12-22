@@ -69,6 +69,13 @@ func (a *objectAPI) get(path string) map[string]any {
 	return a.objects[path]
 }
 
+// hook sets before, also while requests come in.
+func (a *objectAPI) hook(before func(*http.Request)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.before = before
+}
+
 func (a *objectAPI) allSent() []sentWrite {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -80,8 +87,11 @@ func apiStatus(code int, reason, message string, causes ...any) map[string]any {
 }
 
 func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if a.before != nil {
-		a.before(r)
+	a.mu.Lock()
+	before := a.before
+	a.mu.Unlock()
+	if before != nil {
+		before(r)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

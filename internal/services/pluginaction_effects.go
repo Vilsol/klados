@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
@@ -115,10 +120,10 @@ var actionEffects = effectTable(map[string]actionEffect{
 		what: "running a plugin command", acts: true, cannot: commandLimits, run: runCommand,
 		mutates: func(a *ui.ResolvedAction) bool { return a.Mutates }, says: saysCommand,
 	},
-	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch"), cannot: patchLimits, run: writeTarget},
-	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete"), run: writeTarget},
+	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch"), cannot: limits, run: writeTarget},
+	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete"), cannot: limits, run: writeTarget},
 	"apply": {
-		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply, cannot: applyLimits, run: writeTarget,
+		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply, cannot: limits, run: writeTarget,
 		verbs: func(a *ui.ResolvedAction) []string {
 			if a.Effect.Apply != nil && a.Effect.Apply.Mode == "serverSide" {
 				return []string{"create", "patch"}
@@ -177,11 +182,55 @@ func saysApply(c *checkedAction) ConfirmEffect {
 }
 
 func saysCommand(c *checkedAction) ConfirmEffect {
-	text := "Runs the plugin's own code, which cannot change the cluster."
+	text := "Runs the plugin's own code. While it runs, klados refuses every change that it tries."
 	if c.mutates {
-		text = "Runs the plugin's own code, which may change whatever the plugin has permission for."
+		text = "Runs the plugin's own code. The plugin has no permission to change anything."
+		if what := mayChange(c.manifest.Permissions); what != "" {
+			text = "Runs the plugin's own code, which may change all that the plugin has permission for: " + what + "."
+		}
 	}
 	return ConfirmEffect{Text: text, Command: c.act.Effect.Command}
+}
+
+// mayChange says what a plugin has permission to change, "" for nothing, and what
+// it may delete first: "pods (create, delete), deployments.apps (patch)".
+func mayChange(p *types.Permissions) string {
+	const most = 12
+	if p == nil {
+		p = &types.Permissions{}
+	}
+	all := []string{"create", "update", "patch", "delete"}
+	by := map[string][]string{}
+	for _, r := range p.Resources {
+		kind := schema.GroupResource{Group: strings.TrimSuffix(r.Group, "core"), Resource: r.Resource}.String()
+		for _, v := range r.Verbs {
+			if slices.Contains(all, string(v)) {
+				by[kind] = appendNew(by[kind], string(v))
+			}
+		}
+	}
+	kinds := slices.Sorted(maps.Keys(by))
+	trueFirst(kinds, func(k string) bool { return slices.Contains(by[k], "delete") })
+	in := func(verbs []string) string {
+		return " (" + strings.Join(slices.DeleteFunc(slices.Clone(all), func(v string) bool { return !slices.Contains(verbs, v) }), ", ") + ")"
+	}
+	var out, others []string
+	for i, k := range kinds {
+		if i < most {
+			out = append(out, called(k)+in(by[k]))
+			continue
+		}
+		for _, v := range by[k] {
+			others = appendNew(others, v)
+		}
+	}
+	if n := len(kinds) - most; n > 0 {
+		out = append(out, fmt.Sprintf("%d other kinds%s", n, in(others)))
+	}
+	if p.Exec != nil && *p.Exec {
+		out = append(out, "what a shell in any pod can")
+	}
+	return strings.Join(out, ", ")
 }
 
 func perform(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
@@ -211,7 +260,7 @@ func runCommand(ctx context.Context, s *PluginService, c *actionCall) (ActionOut
 	}
 	e := c.act.Effect
 	if !c.runtime.HasAction() {
-		if err := c.runtime.RunCommand(c.Context, e.Command, c.mutates); err != nil {
+		if err := c.runtime.RunCommand(c.Context, e.Command, c.mutates, s.saysBusy(c.plugin, e.Command)); err != nil {
 			return ActionOutcome{}, refusal(RefusedPlugin, "%s", err)
 		}
 		return ActionOutcome{Sent: true}, nil
@@ -231,5 +280,5 @@ func runCommand(ctx context.Context, s *PluginService, c *actionCall) (ActionOut
 	for _, fn := range ans.Refresh {
 		_ = s.functions.Invalidate(c.plugin, fn, nil)
 	}
-	return commandOutcome(fatesOf(c.writes), ans, err)
+	return commandOutcome(fatesOf(c.writes.Close()), c.mutates, ans, err)
 }

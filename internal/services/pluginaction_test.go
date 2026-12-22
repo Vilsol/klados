@@ -636,7 +636,7 @@ blocks:
 	testza.AssertEqual(t, "page", res.Perform.In)
 	testza.AssertEqual(t, "", res.Success.Toast)
 	testza.AssertEqual(t, "events", run("events").Perform.Navigate.Tab)
-	testza.AssertEqual(t, "Got web", run("name").Success.Toast)
+	testza.AssertEqual(t, "Copied. The plugin says: Got web", run("name").Success.Toast)
 	res = run("uid")
 	testza.AssertEqual(t, "u1", res.Perform.Text)
 	testza.AssertEqual(t, "Copied", res.Success.Toast)

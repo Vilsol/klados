@@ -754,7 +754,14 @@ func (s *PluginService) InvokeCommand(contextID, pluginName, commandID string) e
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(contextID, commandID)
+	return rt.RunCommand(contextID, commandID, true, s.saysBusy(pluginName, commandID))
+}
+
+// saysBusy tells the user of a command that did not run, which nobody waits for.
+func (s *PluginService) saysBusy(pluginName, commandID string) func() {
+	return func() {
+		s.appService.Emit("plugin:error", map[string]string{"name": pluginName, "error": fmt.Sprintf("the plugin was busy, so the command %q did not run", plainLine(commandID, 100))})
+	}
 }
 
 // contexts is the plugin host's view of the kubeconfig contexts.

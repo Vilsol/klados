@@ -10,6 +10,7 @@ import (
 	"github.com/sasha-s/go-deadlock"
 	"io"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Vilsol/slox"
@@ -90,7 +91,13 @@ type logStream struct {
 	opts    LogOptions
 	cancel  context.CancelFunc
 	buf     chan frame
+	// attached: somebody reads it, or did. Streamer.mu held.
+	attached bool
 }
+
+// attachTime is how long a stream that nobody reads is kept: it holds a request
+// to the cluster, and a plugin can open any number.
+const attachTime = time.Minute
 
 type ConnectionProvider interface {
 	GetConnection(contextName string) (*cluster.Connection, error)
@@ -134,6 +141,14 @@ func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (st
 	s.mu.Lock()
 	s.streams[id] = stream
 	s.mu.Unlock()
+	time.AfterFunc(attachTime, func() {
+		s.mu.Lock()
+		attached := stream.attached
+		s.mu.Unlock()
+		if !attached {
+			s.StopStream(id)
+		}
+	})
 
 	slox.Debug(s.ctx, "log stream started", "id", id, "pod", podName, "container", opts.Container, "ns", ns)
 
@@ -341,6 +356,9 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 
 	s.mu.Lock()
 	stream, ok := s.streams[streamID]
+	if ok {
+		stream.attached = true
+	}
 	s.mu.Unlock()
 
 	if !ok {

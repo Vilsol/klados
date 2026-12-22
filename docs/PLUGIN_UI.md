@@ -2271,9 +2271,9 @@ saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
 
   | Status | Shown as |
   |---|---|
-  | `ok` | `onSuccess`. Of what changed the cluster the toast begins with klados' words: "Changed web (pods). The plugin says: Refreshed" |
+  | `ok` | `onSuccess`. The toast begins with what klados saw, in its own words, and the plugin's stand apart: "Changed web (pods). The plugin says: Refreshed"; also after `copy`, or with nothing before them |
   | `error` | An error toast, or field errors on a form |
-  | `sent` | "<label>: sent": a command was started, and nothing will tell how it ended |
+  | `sent` | A command that does not say how it went. The toast has what klados saw it change, if anything: "Deleted db (pods). The plugin does not say how it went" |
   | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
   | `uncertain` | An error toast that says it may still take effect; never offered as "try again" |
 
@@ -2441,7 +2441,8 @@ that an answer is `uncertain`, and the id never runs it again, when:
   the last call it makes is its only write, so if the gate kept a call back,
   nothing was sent. A plugin's command is not: its code goes on, whatever became
   of the cluster. klados knows what it sent (6.2), so an early answer is `uncertain`
-  if there was anything, and else an `error`, which does not run again either.
+  if the answer to a write is missing, and else an `error`, which does not run again
+  either. What it has not sent by then it never does.
 
 An effect says that it did nothing with an `*ActionRefusal`. Everything else is
 `error`: the cluster or the plugin refused it. No write is sent twice, not even by
@@ -2453,6 +2454,13 @@ values; 6.2 has what their answers mean. A module that has only `plugin_command`
 be told its cluster and nothing else. So a command of it with a target, arguments
 or form values is refused as `unsupported`: dropping them would do something else
 than was shown. In a slot that is about an object every command has a target.
+A command with `mutates: true` always asks (check 10), whatever the template says, for
+its code may change more than the object it is shown for: "Runs the plugin's own code,
+which may change all that the plugin has permission for: pods (create, patch, delete),
+deployments.apps (patch)." The kinds and verbs are the manifest's, what it may delete
+first, at most 12 kinds and the number of the others. With `mutates: false` the text,
+of a template that asks, is "Runs the plugin's own code. While it runs, klados refuses
+every change that it tries."
 Without them its answer is `sent`, and `onSuccess` is not used.
 
 **The log** has one line at INFO for each action that the server does, refused
@@ -3357,12 +3365,15 @@ object: a change only pokes the panel, and no panel waits for a guest.
 
 - **Computed while a window shows a panel that reads it.** Hidden panels cost
   nothing, also with `refresh`. A result is kept for 60 s after the last panel, but
-  not one about a Secret or a ConfigMap, which may hold what the plugin read there.
+  not one that a panel of a Secret or a ConfigMap read, also when the function was not
+  told of the object but given something of it as an argument.
 - **Computed anew** also when the cluster is back after an outage, and after a
   failure: after 10 s, then after twice as long each time, 5 minutes at most.
   What a function read with `k8s.list` is not followed: a plugin that wants
   its result to follow the cluster watches it, and calls `ui.invalidate`.
-- **`ui.invalidate` within a data function is refused**, or it would run for good.
+- **`ui.invalidate` within a data function is refused**, and so is a change of the
+  plugin's settings (`settings.set`, or the storage key `settings`), or it would run for
+  good.
 - **While there is no newer result** the last one stays. After 2 s its values are
   marked stale and the panel is `STALE` with the reason: that it is being computed, or
   the function's message. Without any result the block is pending, or an error that
@@ -3371,7 +3382,8 @@ object: a change only pokes the panel, and no panel waits for a guest.
   that does not run. A reload begins with no results; the panels go on pending
   until the new module has computed them.
 - **The first failure** of each function, and that a plugin wants more calls than it
-  gets, are on its page and in the log. The time and size of every call are in the
+  gets, are on its page and in the log, without what the function said, which may quote
+  an object. The time and size of every call are in the
   log at DEBUG.
 - **A module without `plugin_data`** loads as before. Its sources are unavailable,
   and say that it must be rebuilt.
@@ -3456,17 +3468,24 @@ does all the rest, as for any effect (4.10.5).
 
   | What klados saw | Result |
   |---|---|
-  | An answer was lost, or the guest was stopped after it changed something | `uncertain` |
+  | An answer was lost | `uncertain`: "Changed web (pods). No answer came to this, which may still take effect: deleting db (pods)" |
+  | The guest was stopped, or its answer is malformed or too large | `error`: "Changed web (pods). It ended early: …", or "…; nothing was changed" |
   | Something was refused, nothing was changed | `refused` (`readOnly` or `permission`) |
   | Something was refused, something was changed | `error`: "Changed web (pods). But this was refused: …" |
   | The guest says `error` | `error`, "The plugin says: …", and its field errors |
-  | The guest says `ok` | `ok`. The toast begins with what klados saw: "Made 3 changes. But this failed: … The plugin says: …" |
-  | The guest says `sent`, as the SDK does for a command of the palette (`OnCommand`) | `sent` |
+  | The guest says `ok` | `ok`. The toast begins with what klados saw: "Deleted db (pods); changed 5 deployments: a, b, c and 2 more. But this failed: … The plugin says: …", or "Nothing was changed. The plugin says: …" |
+  | The guest says `sent`, as the SDK does for a command of the palette (`OnCommand`) | `sent`, with what klados saw until then |
+
+  The verb, kind and name are those of the call that klados makes, not of anything else
+  in the guest's request. A label or a message is never in klados' own words, and a
+  label among them is quoted.
 
 - **`refused` only when nothing was changed**, unlike the table above: RunAction
   promises that of it, and lets the same click run again.
 - **An outage or a caller who leaves** ends the calls of the guest, not the guest,
-  which would degrade the plugin; no write goes out after the answer. With nothing
+  which would degrade the plugin. No write goes out after the answer, also not one that
+  was waiting for the cluster when the answer was given (`plugin.Writes.Close`, which
+  the cluster's gate asks last). With nothing
   sent the result is `error`, "nothing was changed", and not `refused`: the guest did
   run, and the same click must not run it twice. A call that gets no answer ends at
   three quarters of the 10 s, so that the guest can still say so.
@@ -3475,17 +3494,30 @@ does all the rest, as for any effect (4.10.5).
 - **`mutates: false`** is refused by the host API and again by the cluster's gate
   (`cluster.ReadsOnly`). It holds for the watches it starts and for the data
   functions that it has called again. Nothing can tell what of the guest's memory
-  or which of its goroutines it left behind: an enricher, or a watch from
-  `plugin_init`, acts on that as it always could, held to read-only mode.
+  or which of its goroutines it left behind. So what comes by itself, an enricher or a
+  data function, only reads, and so do the watches that it starts ("k8s.delete refused:
+  an enricher only reads"; the log names the plugin and the call). What is left is a
+  handler of a lifecycle event, or of a watch from `plugin_init` or a mutating command:
+  it acts on what was left behind as it always could, held to read-only mode. That is
+  why the question says what klados refuses while the command runs, and no more.
 - **`data`** is an object of at most 64 KiB. In `onSuccess` it is `result`, as any
   object is seen: without managed fields, a Secret's values or a `plugins` field.
 - **At most 1,000 writes** for one command; the next ones are refused.
 - **The names of `refresh`** are data functions, as in `ui.invalidate`: the plugin
   does not know what a template calls its sources.
-- **`k8s.patch`** sends what a template's `patch` action may send, the same way
-  (4.10.6): the same limits, held to the object as it is just before, under the field
-  manager `klados-plugin-<name>`, which `k8s.create` and `k8s.update` have now too.
-  It answers with the object only when the plugin may `get` it.
+- **`k8s.create`, `k8s.update`, `k8s.patch` and `k8s.delete`** send what a template's
+  action may send, the same way (4.10.6; one function, `limits`), under the field manager
+  `klados-plugin-<name>`. All but a create read the object just before, and change only
+  that one.
+  - *An update* is compared with the object as it is, and has the limits of the merge
+    patch between the two: what stays as it is may be sent back. It goes out with the
+    version it was compared with; with another `resourceVersion` it is refused, as by the
+    cluster. What it leaves out of the metadata stays, and so does the status, but labels,
+    annotations, finalizers and owners that are missing are removed, as by the API
+    server, so the last two must be there.
+  - *A create* sets no metadata but name, namespace, labels and annotations, and no
+    status.
+  - *A patch and an update* answer with the object only when the plugin may `get` it.
 - **A module without `plugin_action`** loads as before. Its commands run as those of
   the palette, and one that has a target, arguments or form values is `unsupported`.
 - `running` is an `error` until T19.
@@ -3496,11 +3528,15 @@ does all the rest, as for any effect (4.10.5).
 is logged at INFO with:
 
 - plugin, action, target and context;
-- for patches, the changed paths; for commands, what they sent;
+- for patches, the changed paths; for commands, what they sent, each with verb, kind,
+  namespace and name, and the number of each verb beyond the first 20;
 - the outcome.
 
 Besides, the host logs every write of a plugin (`plugin write`), also of the
-palette's commands, watches and enrichers.
+palette's commands and of watches.
+
+A command of the palette asks nothing. One that got no turn in 10 s did not run, and
+the user is told so.
 
 The plugin page keeps the last 100 entries as "Recent actions" (4.10.6).
 
@@ -3559,9 +3595,10 @@ ends the operation as `refused`.
   whatever the object says it is.
 - Change anything without a declared verb, or an object's owners, finalizers and
   other metadata than labels and annotations, or what kubectl applied last
-  (4.10.6). It cannot write to a read-only
+  (4.10.6). A plugin's Wasm code has the same limits, by whatever method (6.2). It cannot write to a read-only
   cluster in any way. It cannot write through a command that declared
-  `mutates: false`.
+  `mutates: false`, and not through one that declared `mutates: true` without a question
+  in klados' words (4.10.5).
 - Load anything from the network: no remote images, fonts or scripts. A
   link opens only on a click on it, never as what follows an action
   (`onSuccess.navigate`).

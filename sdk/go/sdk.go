@@ -42,7 +42,8 @@ type EnrichRequest struct {
 
 // Enricher computes a plugin's output for one object. A nil result means no
 // output; an error is logged by the host and leaves the plugin's cells empty
-// for that object.
+// for that object. It only reads: the host refuses its writes, and those of the
+// watches that it starts.
 type Enricher func(req EnrichRequest) (any, error)
 
 var enrichers = map[string]Enricher{}
@@ -205,6 +206,8 @@ func (k *k8sClient) GetIn(ref Ref, gvr, ns, name string) (map[string]any, error)
 	return result.Object, err
 }
 
+// Create sets of metadata name, namespace, labels and annotations only, and no
+// status: the host refuses the rest, as it does in a template.
 func (k *k8sClient) Create(gvr, ns string, obj map[string]any) (map[string]any, error) {
 	var result struct {
 		Object map[string]any `json:"object"`
@@ -213,6 +216,9 @@ func (k *k8sClient) Create(gvr, ns string, obj map[string]any) (map[string]any, 
 	return result.Object, err
 }
 
+// Update replaces an object, usually one that Get returned. The host refuses it
+// when it changes more than a Patch may, or lacks the finalizers or owners that the
+// object has. It returns the object if the plugin may get it.
 func (k *k8sClient) Update(gvr, ns string, obj map[string]any) (map[string]any, error) {
 	var result struct {
 		Object map[string]any `json:"object"`

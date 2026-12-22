@@ -178,7 +178,7 @@ func submittedText(v any) (out []string) {
 func (c *checkedAction) changes() []string {
 	const most = 20
 	if c.writes != nil && c.act.Kind == "command" {
-		return fatesOf(c.writes).sent(most)
+		return fatesOf(c.writes.List()).sent(most)
 	}
 	p := c.act.Effect.Patch
 	if p == nil {

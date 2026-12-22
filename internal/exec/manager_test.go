@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
@@ -128,4 +130,30 @@ func TestStopAll_ClearsAll(t *testing.T) {
 func TestCloseSession_NonExistent(t *testing.T) {
 	m := newTestManager(&fakeProvider{conn: fakeConn()})
 	m.CloseSession("nonexistent-id")
+}
+
+// What nobody attaches to is closed after a while, and what somebody did stays.
+func TestUnattachedIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestManager(&fakeProvider{conn: fakeConn()})
+		left, err := m.OpenSession("ctx1", "ns", "pod", "container", "bash")
+		testza.AssertNoError(t, err)
+		shown, err := m.OpenSession("ctx1", "ns", "pod", "container", "bash")
+		testza.AssertNoError(t, err)
+		has := func(id string) bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			_, ok := m.sessions[id]
+			return ok
+		}
+		time.Sleep(attachTime - time.Second)
+		testza.AssertTrue(t, has(left) && has(shown))
+		m.mu.Lock()
+		m.sessions[shown].attached = true // HandleConn
+		m.mu.Unlock()
+		time.Sleep(2 * time.Second)
+		testza.AssertFalse(t, has(left))
+		testza.AssertTrue(t, has(shown))
+		m.StopAll()
+	})
 }

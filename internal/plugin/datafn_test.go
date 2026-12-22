@@ -319,7 +319,8 @@ func TestDataFloodOfInvalidations(t *testing.T) {
 			}
 			testza.AssertNoError(t, r.Invalidate("p", "f", nil))
 			time.Sleep(10 * time.Millisecond)
-			testza.AssertTrue(t, w.Result().Since.IsZero() || time.Since(w.Result().Since) < time.Second)
+			since := w.Result().Since // once: the next call may end meanwhile
+			testza.AssertTrue(t, since.IsZero() || time.Since(since) < time.Second)
 		}
 		testza.AssertTrue(t, r.run.count() <= 41, "every 250 ms at most: %d in 10 s", r.run.count())
 	})

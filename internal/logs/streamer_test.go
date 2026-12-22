@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -445,4 +446,30 @@ func TestHandleConn_ClientGoneReleasesStream(t *testing.T) {
 	}
 
 	assertStreamReleased(t, s, id, stream, open)
+}
+
+// What nobody attaches to is closed after a while, and what somebody did stays.
+func TestUnattachedIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestStreamer(&fakeProvider{conn: fakeConn()})
+		left, err := m.StartStream("ctx1", "ns", "pod", LogOptions{Container: "c"})
+		testza.AssertNoError(t, err)
+		shown, err := m.StartStream("ctx1", "ns", "pod", LogOptions{Container: "c"})
+		testza.AssertNoError(t, err)
+		has := func(id string) bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			_, ok := m.streams[id]
+			return ok
+		}
+		time.Sleep(attachTime - time.Second)
+		testza.AssertTrue(t, has(left) && has(shown))
+		m.mu.Lock()
+		m.streams[shown].attached = true // HandleConn
+		m.mu.Unlock()
+		time.Sleep(2 * time.Second)
+		testza.AssertFalse(t, has(left))
+		testza.AssertTrue(t, has(shown))
+		m.StopAll()
+	})
 }
