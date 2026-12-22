@@ -88,13 +88,20 @@ func asStrings(n *yaml.Node) {
 	}
 }
 
-var atLine = regexp.MustCompile(`line (\d+): (.*)`)
+var (
+	atLine   = regexp.MustCompile(`line (\d+): (.*)`)
+	ofSyntax = regexp.MustCompile(`^(found|did not find|could not find|mapping|block) `)
+)
 
 // broken is an error of the YAML package, which has the line in its text.
 func broken(err error) *Error {
 	found := atLine.FindStringSubmatch(err.Error())
 	if found == nil {
-		return &Error{Text: strings.TrimPrefix(err.Error(), "yaml: ")}
+		says := strings.TrimPrefix(err.Error(), "yaml: ")
+		if ofSyntax.MatchString(says) {
+			return &Error{1, says} // it leaves out that one
+		}
+		return &Error{Text: says}
 	}
 	line, _ := strconv.Atoi(found[1])
 	if strings.HasPrefix(found[2], "did not find expected") {

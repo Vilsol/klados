@@ -52,9 +52,10 @@ func (a *App) commandList() []command {
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
+		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: func(w *gui.Window) { a.yaml.Edit(w) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
-		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: func(w *gui.Window) { w.Close() }},
+		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
 }
 
@@ -65,7 +66,7 @@ func (a *App) commands(w *gui.Window) {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
 			CanExecute: func(*gui.Window) bool {
-				return (c.anywhere || a.overlay.kind == noOverlay) && a.change == nil && (c.when == nil || c.when())
+				return (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -94,7 +95,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Connect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Connect(kc.ID) })
 		}
 		if c.Up {
-			add("Disconnect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) })
+			add("Disconnect "+kc.DisplayName, "", func(w *gui.Window) { a.disconnect(w, kc.ID) })
 		}
 	}
 	if a.listShown() && a.sh.ReadOnly() == "" {
@@ -129,9 +130,13 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 	if e.IsHandled || a.sh == nil {
 		return
 	}
-	if a.change != nil {
+	if a.modal() {
 		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
-			a.leaveChange(w)
+			if a.question != nil {
+				a.answer(w, false)
+			} else {
+				a.leaveChange(w)
+			}
 			e.IsHandled = true
 		}
 		return
@@ -205,6 +210,7 @@ func (a *App) escape(w *gui.Window) bool {
 	switch id := w.FocusID(); {
 	case a.overThere:
 		a.overThere, a.home = false, true
+	case strings.HasPrefix(id, "object:") && a.yaml != nil && a.yaml.Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
 	case id == sideID:
@@ -223,6 +229,9 @@ func (a *App) escape(w *gui.Window) bool {
 }
 
 func (a *App) inText(w *gui.Window) bool {
+	if a.yaml != nil && a.yaml.Types(w) {
+		return true
+	}
 	switch id := w.FocusID(); id {
 	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line":
 		return true
@@ -278,7 +287,7 @@ func (a *App) homeID() string {
 		return clusterID
 	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
 		if a.yaml.HasText() {
-			return yamlID + ":text"
+			return a.yaml.FocusID()
 		}
 		return objectPane
 	case a.listShown():
@@ -293,7 +302,7 @@ func (a *App) homeID() string {
 // keepFocus has the keyboard somewhere: where the user came to, or, if what
 // had it is gone, there too.
 func (a *App) keepFocus(w *gui.Window) {
-	if a.change != nil {
+	if a.modal() {
 		return // the dialog keeps it
 	}
 	id, to := w.FocusID(), a.homeID()
@@ -330,7 +339,7 @@ func (a *App) nextPane(w *gui.Window, by int) {
 			panes = append(panes, listID+":rows")
 		}
 		if a.yaml != nil && a.yaml.HasText() {
-			panes = append(panes, yamlID+":text")
+			panes = append(panes, a.yaml.FocusID())
 		}
 	}
 	if len(panes) == 0 {

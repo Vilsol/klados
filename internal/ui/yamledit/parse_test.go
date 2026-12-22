@@ -43,6 +43,8 @@ func TestParse_SaysWhere(t *testing.T) {
 		"z: 1\na:\n  b: 1\n c: 2\n":    4,
 		"z: 1\n- a\n":                  2,
 		"z: 1\ny:\n  z: 2\n  z: 3\n":   4,
+		"a: b: c\nd: e":                1,
+		"[a, b\n":                      2,
 		"a: *x":                        0,
 		"a: .inf":                      0,
 	} {

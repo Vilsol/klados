@@ -223,3 +223,17 @@ func TestEdit_CaretBlinks(t *testing.T) {
 	testza.AssertTrue(t, r.e.caretShows(), "it stays on after a while")
 	testza.AssertEqual(t, drawn, r.e.Draws)
 }
+
+func TestEdit_FindAndReplace(t *testing.T) {
+	r := newEdit(t, object)
+	r.key(gui.KeyF, gui.ModCtrl)
+	r.w.FrameFn()
+	r.typeIn("ed:it:find", "containerPort: 8080")
+	testza.AssertNoError(t, r.w.TestKey("ed:it:find", gui.KeyEnter, 0))
+	r.until("the match", func() bool { return r.e.S.Doc.SelectedText() == "containerPort: 8080" })
+	testza.AssertEqual(t, object, r.text())
+	r.key(gui.KeyEscape, 0)
+	testza.AssertEqual(t, "ed:it", r.w.FocusID())
+	r.typeIn("ed:it", "x")
+	testza.AssertEqual(t, strings.Replace(object, "containerPort: 8080", "x", 1), r.text())
+}
