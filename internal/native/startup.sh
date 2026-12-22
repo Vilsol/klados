@@ -10,7 +10,6 @@
 #
 # cold: the client, its libraries and fonts are not in the page cache. The
 # system's GL driver may be: other programs use it.
-# FONTS=<dir>:… adds data directories with fonts, as a desktop has them.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 client=$(realpath "${1:-bin/klados-native-nix/bin/klados-native}")
@@ -31,7 +30,7 @@ start() {
 	t0=$(date +%s%3N)
 	env -i PATH="$PATH" HOME="$1" TMPDIR="$1" XDG_RUNTIME_DIR="$sb/run" DISPLAY=":$(cat "$sb/display")" \
 		XDG_CONFIG_HOME="$1/config" XDG_DATA_HOME="$1/data" XDG_STATE_HOME="$1/state" XDG_CACHE_HOME="$1/cache" \
-		XDG_DATA_DIRS="${FONTS:-}" DBUS_SESSION_BUS_ADDRESS="unix:path=$sb/no-bus" KLADOS_LOG_LEVEL=debug \
+		DBUS_SESSION_BUS_ADDRESS="unix:path=$sb/no-bus" KLADOS_LOG_LEVEL=debug \
 		"$client" --fake-cluster pods=1000,churn=10 --fake-cluster-state "$1/fake" >/dev/null 2>"$1/log" &
 	pid=$!
 	sed -u 's/\x1b\[[0-9;]*m//g' "$1/log" | while read -r at _ message step; do
@@ -44,7 +43,8 @@ start() {
 }
 
 evict() {
-	nix-store -qR "$client" | xargs -I{} find {} -type f -print0 | xargs -0 -I{} dd if={} iflag=nocache count=0 status=none
+	nix-store -qR "$client" | xargs -I{} find {} -type f \( -path '*/bin/*' -o -name '*.so*' -o -name '*.ttf' \) -print0 |
+		xargs -0 -I{} dd if={} iflag=nocache count=0 status=none
 }
 
 # measure <name> <home> <until> [cold]
