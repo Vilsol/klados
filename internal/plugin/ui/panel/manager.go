@@ -12,6 +12,7 @@ package panel
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -122,7 +123,7 @@ type pluginState struct {
 	// A plugin evaluates one panel at a time, so one with slow templates only
 	// holds up itself.
 	turn chan struct{}
-	// Why its templates that were switched off are, by slot and id.
+	// Why its templates that were switched off are, by templateKey.
 	off    map[string]string
 	logged map[string]bool
 }
@@ -324,7 +325,11 @@ func (m *Manager) takeTurn(ctx context.Context, req realtime.PanelRequest) (done
 	}
 }
 
-func templateKey(req realtime.PanelRequest) string { return req.Slot + "/" + req.TemplateID }
+// templateKey names the template of one load: a window may still show that of
+// the last one.
+func templateKey(req realtime.PanelRequest) string {
+	return fmt.Sprintf("%d/%s/%s", req.PluginLoad, req.Slot, req.TemplateID)
+}
 
 // switchedOff is why req's template is not evaluated any more, or "".
 func (m *Manager) switchedOff(req realtime.PanelRequest) string {
@@ -342,7 +347,7 @@ func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
 	_, known := p.off[key]
 	p.off[key] = why
 	for _, ev := range m.evals {
-		if ev.req.Plugin == req.Plugin && ev.req.PluginLoad == req.PluginLoad && templateKey(ev.req) == key {
+		if ev.req.Plugin == req.Plugin && templateKey(ev.req) == key {
 			ev.poke(changedSwitch)
 		}
 	}
