@@ -1813,7 +1813,7 @@ export interface Input {
   help?: string;
   placeholder?: string;
   /**
-   * The current value; absent for sensitive inputs the host does not echo.
+   * The current value; absent for a sensitive input, and for a long text that the window sent.
    */
   value?: {
     [k: string]: unknown;

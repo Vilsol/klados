@@ -466,6 +466,10 @@ func (ev *ev) listProblem(in *FormInput, list []any) string {
 			return "At most " + n + "."
 		}
 	}
+	offered := map[string]bool{}
+	for _, o := range in.Options {
+		offered[o.Value] = true
+	}
 	for _, x := range list {
 		msg := ""
 		switch v := x.(type) {
@@ -474,7 +478,9 @@ func (ev *ev) listProblem(in *FormInput, list []any) string {
 		case string:
 			switch in.Type {
 			case "multiSelect":
-				msg = choiceProblem(in, v)
+				if !offered[v] {
+					msg = choiceProblem(in, v)
+				}
 			case "namespacePicker":
 				msg = namespaceProblem(in, v)
 			case "stringList":
@@ -535,7 +541,7 @@ func choiceProblem(in *FormInput, v string) string {
 }
 
 func namespaceProblem(in *FormInput, v string) string {
-	if len(validation.IsDNS1123Label(v)) > 0 {
+	if !isLabel(v) {
 		return quoted(in, "", v, "Not a namespace's name.")
 	}
 	return ""
@@ -544,7 +550,7 @@ func namespaceProblem(in *FormInput, v string) string {
 func refProblem(in *FormInput, v map[string]any) string {
 	name, _ := v["name"].(string)
 	ns, _ := v["namespace"].(string)
-	if len(name) > maxName || len(path.IsValidPathSegmentName(name)) > 0 || ns != "" && len(validation.IsDNS1123Label(ns)) > 0 {
+	if len(name) > maxName || len(path.IsValidPathSegmentName(name)) > 0 || ns != "" && !isLabel(ns) {
 		return "This is no object's name."
 	}
 	if from, ok := in.View["namespaces"].([]any); ok && len(from) > 0 && !slices.Contains(from, any(ns)) {
@@ -642,11 +648,23 @@ func count(n int, one, many string) string {
 
 var emailShape, urlShape = regexp.MustCompile(`^[^\s@]+@[^\s@]+$`), regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://[^\s/?#]+\S*$`)
 
+// isLabel looks at no more of v than a label may have.
+func isLabel(v string) bool {
+	return len(v) <= validation.DNS1123LabelMaxLength && len(validation.IsDNS1123Label(v)) == 0
+}
+
+// maxFormatted is longer than any text with a format, but for a URL that nobody
+// types: a longer one is not looked through.
+const maxFormatted = 8 << 10
+
 // formatProblem checks a text format as Kubernetes does.
 func formatProblem(format, v string) string {
+	if format != "" && format != "any" && len(v) > maxFormatted {
+		return "Too long."
+	}
 	switch format {
 	case "dns1123Label":
-		if len(validation.IsDNS1123Label(v)) > 0 {
+		if !isLabel(v) {
 			return "Use at most 63 lowercase letters, digits and “-”, starting and ending with a letter or digit."
 		}
 	case "dns1123Subdomain":

@@ -99,6 +99,8 @@ func TestForm_ValuesByType(t *testing.T) {
 		{"{type: duration}", `"1d"`, `"1d"`, "Not a duration. Write it like 30s, 10m or 1h30m."},
 		{"{type: datetime, min: \"timestamp('2026-12-20T00:00:00Z')\"}", `"2026-12-19T10:00:00Z"`, `"2026-12-19T10:00:00Z"`, "Must not be before 2026-12-20 00:00 UTC."},
 		{"{type: datetime, dateOnly: true}", `"2026-12-19T10:00:00Z"`, `"2026-12-19T10:00:00Z"`, "Not a complete date."},
+		{"{type: text, format: url, maxLength: 9000000}", `"https://a/` + strings.Repeat("x", 9000) + `"`, `"https://a/` + strings.Repeat("x", 9000) + `"`, "Too long."},
+		{"{type: multiSelect, options: [a, b]}", `[` + strings.Repeat(`"b",`, 10_000) + `"b"]`, ``, "This is no value for this field."},
 		{"{type: select, options: [a, b]}", `"a"`, `"a"`, ""},
 		{"{type: select, options: [a, b]}", `"c"`, `"c"`, "“c” is no longer available. Choose again."},
 		{"{type: select, options: [a, b], allowCustom: true}", `"c"`, `"c"`, ""},

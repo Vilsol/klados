@@ -705,7 +705,7 @@
         "id": { "type": "string" },
         "type": { "enum": ["text", "textarea", "number", "quantity", "duration", "datetime", "select", "multiSelect", "toggle", "resourcePicker", "namespacePicker", "keyValue", "stringList", "code", "file"] },
         "label": { "type": "string" }, "help": { "type": "string" }, "placeholder": { "type": "string" },
-        "value": { "description": "The current value; absent for sensitive inputs the host does not echo." },
+        "value": { "description": "The current value; absent for a sensitive input, and for a long text that the window sent." },
         "required": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" },
         "error": { "type": "string", "description": "The field error from validate or the action." },
         "sensitive": { "type": "boolean" },

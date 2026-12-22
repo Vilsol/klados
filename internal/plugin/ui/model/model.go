@@ -5371,7 +5371,8 @@ type Input struct {
 	// Unit corresponds to the JSON schema field "unit".
 	Unit *string `json:"unit,omitempty"`
 
-	// The current value; absent for sensitive inputs the host does not echo.
+	// The current value; absent for a sensitive input, and for a long text that the
+	// window sent.
 	Value interface{} `json:"value,omitempty"`
 
 	// ValueFormat corresponds to the JSON schema field "valueFormat".
