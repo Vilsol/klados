@@ -3,6 +3,8 @@ package plugin_test
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -216,4 +219,160 @@ func TestReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 			testza.AssertEqual(t, plugin.OutputFresh.String(), r.e.Output(outRef(key, 0, "guest-echo")).State.String())
 		})
 	}
+}
+
+// A plugin whose module starts after its columns are in the set, as a slow one
+// does: the cells of objects it has not been called for yet are pending, not
+// blank.
+func TestCellsOfAPluginThatStartsLateArePending(t *testing.T) {
+	const n = 20
+	r := newRetainRig(t, time.Minute, echoColumns)
+	release := make(chan struct{})
+	defer close(release)
+	plugin.OnEnrichCall(r.e, func(string, plugin.ObjectID) { <-release })
+	all := func(st realtime.Store, kind realtime.CellKind) func() bool {
+		return func() bool {
+			for i := range n {
+				rec := st.Get(uid(i))
+				if rec == nil {
+					return false
+				}
+				if c, _ := rec.Cell("guest-echo/out"); c.Kind() != kind {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	st, _ := r.acquire(t, podsKey, 0, n, "1")
+	waitFor(t, 5*time.Second, "loaded without the plugin", all(st, realtime.CellNull))
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	waitFor(t, 5*time.Second, "every cell pending", all(st, realtime.CellPending))
+}
+
+// Two Stores over the same pods come and go while pods change, are deleted
+// and come back, the plugin reloads and the context disconnects. At rest
+// every pod of an open list has its output, live and once; after a
+// disconnect and the last release nothing is left.
+func TestOutputsUnderChurn(t *testing.T) {
+	for seed := range uint64(2) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { outputChurn(t, rand.New(rand.NewPCG(seed, 3))) })
+	}
+}
+
+func outputChurn(t *testing.T, rnd *rand.Rand) {
+	const pods = 40
+	r := newRetainRig(t, time.Millisecond, echoColumns)
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	keys := []realtime.SourceKey{podsKey, nsKey("default")}
+	rv, objs := 1, map[int]int{}
+	for i := range pods {
+		objs[i] = rv
+	}
+	stores, release := map[int]realtime.Store{}, map[int]func(){}
+	do := func(k int, fn func(realtime.Sink)) {
+		src, err := r.sources.Latest(keys[k])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := src.Do(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj := func(i int) (string, func(realtime.Sink)) {
+		return uid(i), func(s realtime.Sink) {
+			s.Upsert(realtimetest.Obj(uid(i), "default", name(i), strconv.Itoa(objs[i]), int64(i)))
+		}
+	}
+	open := func(k int) {
+		st, rel, err := r.stores.Acquire(t.Context(), keys[k])
+		if err != nil {
+			t.Fatal(err)
+		}
+		stores[k], release[k] = st, rel
+		do(k, func(s realtime.Sink) {
+			s.BeginReplace()
+			for i := range objs {
+				_, up := obj(i)
+				up(s)
+			}
+			s.EndReplace(strconv.Itoa(rv))
+			s.SetStatus(realtime.Status{State: realtime.StateLive})
+		})
+	}
+	reloads := 0
+	for range 300 {
+		switch op := rnd.IntN(100); {
+		case op < 45:
+			i := rnd.IntN(pods)
+			rv++
+			if _, ok := objs[i]; ok && rnd.IntN(3) == 0 {
+				delete(objs, i)
+				for k := range stores {
+					do(k, func(s realtime.Sink) { s.Delete(uid(i), strconv.Itoa(rv)) })
+				}
+				continue
+			}
+			objs[i] = rv
+			_, up := obj(i)
+			for k := range stores {
+				do(k, up)
+			}
+		case op < 80:
+			k := rnd.IntN(2)
+			if rel := release[k]; rel != nil {
+				rel()
+				delete(stores, k)
+				delete(release, k)
+			} else {
+				open(k)
+			}
+		case op < 84:
+			r.e.ForgetContext(podsKey.Context)
+		case op < 90:
+			r.e.RememberContext(podsKey.Context)
+		case op < 91 && reloads < 4:
+			reloads++
+			r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+		default:
+			time.Sleep(time.Duration(rnd.IntN(3000)) * time.Microsecond)
+		}
+	}
+	r.e.RememberContext(podsKey.Context)
+	for k := range keys {
+		if release[k] == nil {
+			open(k)
+		}
+	}
+	waitFor(t, 30*time.Second, "every pod's output fresh and shown", func() bool {
+		for i := range objs {
+			if r.e.Output(outRef(podsKey, i, "guest-echo")).State != plugin.OutputFresh {
+				return false
+			}
+			for _, st := range stores {
+				rec := st.Get(uid(i))
+				if rec == nil {
+					return false
+				}
+				if c, ok := rec.Cell("guest-echo/out"); !ok || c.Str() != uid(i) {
+					return false
+				}
+			}
+		}
+		return true
+	})
+	if _, total := stats(t, r.e); total.Live != len(objs) {
+		t.Errorf("%d live outputs for %d pods", total.Live, len(objs))
+	}
+	r.e.ForgetContext(podsKey.Context)
+	for _, rel := range release {
+		rel()
+	}
+	for _, k := range keys {
+		r.stopped(t, k)
+	}
+	waitFor(t, 10*time.Second, "nothing left of a disconnected context", func() bool {
+		_, total := stats(t, r.e)
+		return total.Live == 0 && total.Retained == 0
+	})
 }

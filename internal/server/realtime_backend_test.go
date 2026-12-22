@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
@@ -108,4 +111,62 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("drain change did not reproject the node")
 	}
+}
+
+type rememberedContexts struct {
+	mu        sync.Mutex
+	forgotten map[string]bool
+}
+
+func (r *rememberedContexts) ForgetContext(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.forgotten[id] = true
+}
+
+func (r *rememberedContexts) RememberContext(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.forgotten, id)
+}
+
+// The hooks of a connect and a disconnect at the same moment run in either
+// order. Whether the context's plugin output is retained goes by the
+// connection it ends up with.
+func TestPluginOutputIsRememberedWhileConnected(t *testing.T) {
+	live := clustertest.Serve(t, onePodAPI())
+	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, t.Context())
+	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{clustertest.Kubeconfig(t, "{}", map[string]string{"prod": live.URL()})}))
+	id := string(mgr.ListContexts()[0].ID)
+
+	// Registered first, so the other change's hooks run in the middle.
+	var onConnect, onDisconnect func()
+	run := func(fn *func()) func(string) {
+		return func(string) {
+			if f := *fn; f != nil {
+				*fn = nil
+				f()
+			}
+		}
+	}
+	mgr.OnConnect(run(&onConnect))
+	mgr.OnDisconnect(run(&onDisconnect))
+	outputs := &rememberedContexts{forgotten: map[string]bool{}}
+	rememberConnected(mgr, outputs)
+	connected := func() bool { _, err := mgr.GetConnection(id); return err == nil }
+
+	onConnect = func() { testza.AssertNoError(t, mgr.Disconnect(id)) }
+	testza.AssertNoError(t, mgr.Connect(t.Context(), id))
+	testza.AssertFalse(t, connected())
+	testza.AssertTrue(t, outputs.forgotten[id], "disconnected")
+
+	testza.AssertNoError(t, mgr.Connect(t.Context(), id))
+	testza.AssertFalse(t, outputs.forgotten[id], "connected")
+	onDisconnect = func() { testza.AssertNoError(t, mgr.Connect(t.Context(), id)) }
+	testza.AssertNoError(t, mgr.Disconnect(id))
+	testza.AssertTrue(t, connected())
+	testza.AssertFalse(t, outputs.forgotten[id], "connected again")
+
+	testza.AssertNoError(t, mgr.Disconnect(id))
+	testza.AssertTrue(t, outputs.forgotten[id], "disconnected at last")
 }

@@ -132,6 +132,9 @@ type PluginInfo struct {
 	// Load counts the loads of every plugin up to this one's last, so it
 	// differs after each reload of it. 0 for one that never loaded.
 	Load uint64 `json:"-"`
+	// Reloading: the plugin is between two loads (Registry.Reloading), the rest
+	// is what it was.
+	Reloading bool `json:"-"`
 }
 
 type Registry struct {
@@ -151,7 +154,9 @@ type Registry struct {
 	failed map[string]bool
 	// The load each registered plugin came from (PluginInfo.Load).
 	loadOf map[string]uint64
-	ctx    context.Context
+	// What the plugins between two loads were (Reloading).
+	reloading map[string]PluginInfo
+	ctx       context.Context
 	// Template cells of active plugins (columns.go), and the loads so far.
 	templateCells []templateCell
 	loads         uint64
@@ -160,7 +165,7 @@ type Registry struct {
 }
 
 func NewRegistry(ctx context.Context) *Registry {
-	return &Registry{pluginNames: make(map[string]struct{}), failed: map[string]bool{}, loadOf: map[string]uint64{}, ctx: ctx}
+	return &Registry{pluginNames: make(map[string]struct{}), failed: map[string]bool{}, loadOf: map[string]uint64{}, reloading: map[string]PluginInfo{}, ctx: ctx}
 }
 
 // Register validates a plugin's descriptors and collects sidebar entries.
@@ -378,6 +383,26 @@ func (r *Registry) Remove(name string) {
 	r.templateCells = slices.DeleteFunc(r.templateCells, func(tc templateCell) bool { return tc.plugin == name })
 }
 
+// Reloading says that a plugin is about to be removed and registered again.
+// Until done is called GetPlugins keeps it, marked, so that nobody takes the
+// time in between for its end. Call done once the plugin is registered or has
+// failed, and announce the outcome after it.
+func (r *Registry) Reloading(name string) (done func()) {
+	infos := r.GetPlugins()
+	i := slices.IndexFunc(infos, func(p PluginInfo) bool { return p.Name == name })
+	if i < 0 {
+		return func() {}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reloading[name] = infos[i]
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.reloading, name)
+	}
+}
+
 // SetStatus updates the status of a registered plugin.
 func (r *Registry) SetStatus(name string, status PluginStatus, errMsg string) {
 	r.mu.Lock()
@@ -407,10 +432,16 @@ func (r *Registry) GetPlugins() []PluginInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	out := make([]PluginInfo, len(r.plugins))
+	out := make([]PluginInfo, len(r.plugins), len(r.plugins)+len(r.reloading))
 	for i, p := range r.plugins {
 		out[i] = toPluginInfo(p)
 		out[i].Load = r.loadOf[p.Manifest.Name]
+	}
+	for name, info := range r.reloading {
+		if _, registered := r.pluginNames[name]; !registered {
+			info.Reloading = true
+			out = append(out, info)
+		}
 	}
 	return out
 }
