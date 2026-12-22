@@ -597,6 +597,19 @@ func TestRequests(t *testing.T) {
 	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_GetFacets{GetFacets: &kladosv1.GetFacets{RequestId: 5, ViewId: 1, Facets: []*kladosv1.FacetRequest{{Kind: kladosv1.FacetRequest_KIND_NAMESPACE}}}}})
 	facets := c.next().GetFacets()
 	testza.AssertEqual(t, uint32(2500), facets.GetResults()[0].GetValues()[0].GetCount())
+
+	c.ack()
+	c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_GetFacets{GetFacets: &kladosv1.GetFacets{RequestId: 6, ViewId: 1, Facets: []*kladosv1.FacetRequest{
+		{Kind: kladosv1.FacetRequest_KIND_CELL, Key: "name", Limit: 1}, {Kind: kladosv1.FacetRequest_KIND_CELL, Key: "nowhere"},
+	}}}})
+	facets = c.next().GetFacets()
+	name, nowhere := facets.GetResults()[0], facets.GetResults()[1]
+	testza.AssertEqual(t, "name", name.GetKey())
+	testza.AssertLen(t, name.GetValues(), 1)
+	testza.AssertTrue(t, name.GetTruncated())
+	testza.AssertEqual(t, uint32(2500), name.GetRows())
+	testza.AssertNil(t, name.GetRest())
+	testza.AssertEqual(t, uint32(2500), nowhere.GetRest().GetUnavailable())
 }
 
 func TestServerShutdownEndsSessions(t *testing.T) {

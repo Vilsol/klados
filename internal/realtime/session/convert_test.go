@@ -5,6 +5,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -47,4 +48,9 @@ func TestOutdated(t *testing.T) {
 		}
 		testza.AssertEqual(t, tc.want, outdated(rec, tc.held, tc.latest, []string{"x"}), name)
 	}
+}
+
+func TestFilterByCellReachesTheView(t *testing.T) {
+	q := toQuery(&kladosv1.ViewQuery{Filter: &kladosv1.Filter{Terms: []*kladosv1.FilterTerm{{Field: kladosv1.FilterTerm_FIELD_CELL, Key: "phase", Values: []string{"a", ""}, Negated: true}}}})
+	testza.AssertEqual(t, []realtime.FilterTerm{{Field: realtime.FilterCell, Key: "phase", Values: []string{"a", ""}, Negated: true}}, q.Filter.Terms)
 }

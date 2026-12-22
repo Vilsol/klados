@@ -5407,6 +5407,11 @@ Code: `internal/realtime/view/facets.go` and `sum.go`, the `FilterCell` conditio
   and `facets` are, within the same 24 per kind.
 - **Secrets**: a cell is computed from the object as the cache keeps it, without
   a Secret's values, so there is nothing of them to count or to add up.
+- **`FilterTerm.values`** is there now, for `FIELD_CELL`: the two terms that 14.2.3
+  misses (`names`, `in` with several values) can use it.
+- **Plugin output**: a cell that reads `plugins.<own>` is null until the plugin has
+  enriched the object (14.2.3), so a facet counts it as `''` and a sum as nothing until
+  then, not as missing.
 - **Not in the protocol**: sums reach a renderer as values of a panel, so the
   Session has no message for them.
 

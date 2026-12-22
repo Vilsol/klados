@@ -1179,9 +1179,9 @@ async function windowChecks(browser) {
       await node(second, (o) => {
         o.status.conditions = o.status.conditions.map((c) => (c.type === "Ready" ? {...c, status: "False"} : c));
       });
-      await page.locator('[data-plugin-group="Fleet"]').getByText("2/3").waitFor();
       await widget("headerWidget").getByText("2 of 3 nodes ready").click();
       await at(pagePath);
+      await plugin().getByRole("group", {name: /^Ready 2 of 3/}).waitFor();
       await page.setViewportSize({width: 640, height: 700});
       const [line, button] = [await page.locator("[data-plugin-widgets=headerWidget]").boundingBox(), await lock.boundingBox()];
       assert(line.x + line.width <= button.x && button.x + button.width <= 640, `the line ends at ${line.x + line.width}, the lock is at ${button.x}`);
@@ -1219,7 +1219,10 @@ async function windowChecks(browser) {
       await page.keyboard.press("Enter");
       await page.locator("span.inline-flex").filter({hasText: "col:node-annotator/taints=0 taints"}).waitFor();
       await waitTotal(page, 3);
-      await page.keyboard.type("-column:node-annotator/taints ");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("-col:node-annotator/taints=");
+      await option.filter({hasText: /^0 taints\s*3$/}).waitFor();
+      await page.keyboard.press("Enter");
       await waitTotal(page, 0);
       await page.getByTitle("Clear filter").click();
       await waitTotal(page, 3);

@@ -283,7 +283,8 @@ type View interface {
 	Get(uid string) *Record
 	// Facets counts over the View's Coverage (including Coverage.Filter),
 	// ignoring its own filter; FacetCell over the rows that pass the filter,
-	// its FilterCell terms on that cell apart. Results follow
+	// its FilterCell terms on that cell apart. What is counted of rows that
+	// the View has not may change without a new Version. Results follow
 	// klados.v1.FacetResult ordering, one per request.
 	//
 	// The first request of a facet or a sum scans the rows once. From then on
