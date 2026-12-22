@@ -45,8 +45,7 @@ func (t *Template) slot() Slot {
 	if e := root.child("entry"); e != nil {
 		label = e.get("label")
 		s.Icon = orText(e.litString("icon"), s.Icon)
-		category, fixed := constant(e.get("category"))
-		s.Group, s.Depends = category, s.Depends || !fixed
+		s.Group, _ = constant(e.get("category"))
 		s.Badge = e.has("badge")
 		s.To = &EntryTo{GVR: e.child("to").litString("gvr"), Page: e.child("to").litString("page")}
 	}

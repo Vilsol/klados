@@ -69,6 +69,9 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			w.keyProblem(n, "view", path, 4, SeverityWarning, "this klados does not draw a list of a view yet; the block shows as unavailable", "use a table with view:, or a list of data: lookupAll items")
 		}
 	case "SidebarEntry":
+		if category, ok := n.get("category").str(); ok && strings.Contains(category, "${") {
+			w.keyProblem(n, "category", path, 4, SeverityError, "the category of a sidebar entry is plain text: it stands in the same group on every cluster", "write a word; what changes goes into the label or the badge")
+		}
 		w.knownPage(n.get("to").get("page"), append(slices.Clone(path), "to", "page"))
 	case "View":
 		w.checkView(n, path)
