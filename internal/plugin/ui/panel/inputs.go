@@ -523,7 +523,7 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		case r.Kind == "lookup":
 			in.data[r.Key] = in.m.sources.object(r.Lookup, in.pokes(changedData))
 		default:
-			in.data[r.Key] = in.m.sources.list(r, in.pokes(changedData))
+			in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
 		}
 	}
 	for key, r := range was {

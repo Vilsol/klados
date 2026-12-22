@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -71,6 +72,7 @@ type PluginService struct {
 	rtStores    realtime.Stores
 	invalidate  func(gvrs ...string)
 	uiPanels    ActionPanels
+	app         appTemplates
 
 	actions *invocations
 	recent  recentActions
@@ -96,6 +98,7 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		pluginPerms: map[string]plugin.PermissionSet{},
 		pluginDirs:  map[string]string{},
 		actions:     newInvocations(time.Now),
+		app:         appTemplates{ui: builtin.Set(), allows: builtin.Allows, opens: builtin.Opens},
 	}
 	s.functions.Warn = s.WarnPlugin
 	return s

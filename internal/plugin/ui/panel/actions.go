@@ -132,8 +132,8 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	e.remembered = nil
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: in.size() + formsSize(e.drawn.Forms) + tabsSize(e.drawn.Tabs), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
-			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Live: e},
+			revision: s.Revision, size: in.size() + formsSize(e.drawn.Forms) + tabsSize(e.drawn.Tabs) + tabsSize(e.result.Texts), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Texts: e.result.Texts, Live: e},
 		}
 		in.m.shown.add(e.remembered)
 	}

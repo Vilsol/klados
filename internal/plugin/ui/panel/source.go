@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/json"
@@ -20,6 +22,7 @@ import (
 type sources struct {
 	ctx context.Context
 	cfg Config
+	m   *Manager
 
 	mu   sync.Mutex
 	held map[string]*source // by ui.SourceRequest.Key
@@ -27,13 +30,17 @@ type sources struct {
 
 // source is one object, by its name, or the objects of a View.
 type source struct {
-	key       string
-	list      bool
-	current   func() ([]*realtime.Record, realtime.Status)
+	key  string
+	list bool
+	// current gives the objects, and why there may be more of what was asked for.
+	current   func() ([]*realtime.Record, realtime.Status, string)
 	subscribe func(fn func()) (cancel func())
 	release   func()
 	refs      int // under sources.mu
 
+	whole atomic.Bool // the kind was read to its end once
+
+	// Held while objects are decoded, which may take long.
 	mu      sync.Mutex
 	decoded map[string]decoded // by UID
 }
@@ -54,20 +61,25 @@ func (s *sources) object(ref ui.ObjectRef, changed func()) *reading {
 		if err != nil {
 			return nil, err
 		}
-		return &source{subscribe: w.Subscribe, release: release, current: func() ([]*realtime.Record, realtime.Status) {
+		return &source{subscribe: w.Subscribe, release: release, current: func() ([]*realtime.Record, realtime.Status, string) {
 			rec, st := w.Current()
 			if rec == nil {
-				return nil, st
+				return nil, st, ""
 			}
-			return []*realtime.Record{rec}, st
+			return []*realtime.Record{rec}, st, ""
 		}}, nil
 	})
 }
 
-// list follows the objects a lookupAll names, through a View that requires no
-// column, so it costs no pass over the kind.
-func (s *sources) list(r ui.SourceRequest, changed func()) *reading {
-	return s.read(r.Key, changed, func() (*source, error) {
+// list follows the objects a lookupAll of the panel of req names, through a View
+// that requires no column, so it costs no pass over the kind. Only its filter
+// makes one, in the plugin's turns.
+func (s *sources) list(req realtime.PanelRequest, r ui.SourceRequest, changed func()) *reading {
+	key := r.Key
+	if r.List.Filter != nil {
+		key = templateKey(req) + req.Plugin + key
+	}
+	return s.read(key, changed, func() (*source, error) {
 		q := r.List
 		scope := view.TemplateScope{OwnerUID: q.OwnerUID}
 		if q.LabelSelector != "" {
@@ -86,9 +98,19 @@ func (s *sources) list(r ui.SourceRequest, changed func()) *reading {
 			return nil, err
 		}
 		v.Upgrade() // for a Store that holds metadata only
-		return &source{list: true, subscribe: v.Subscribe, release: release, current: func() ([]*realtime.Record, realtime.Status) {
-			st := v.Status()
-			return v.Window(realtime.WindowRequest{Limit: q.Max}).Records, st
+		if q.Filter != nil {
+			ctx, cancel := context.WithCancel(s.ctx)
+			sift := &sift{m: s.m, req: req, view: v, q: q}
+			s.m.wg.Go(func() { sift.run(ctx) })
+			return &source{list: true, subscribe: sift.subscribe, release: func() { cancel(); release() }, current: sift.current}, nil
+		}
+		return &source{list: true, subscribe: v.Subscribe, release: release, current: func() ([]*realtime.Record, realtime.Status, string) {
+			st, why := v.Status(), ""
+			w := v.Window(realtime.WindowRequest{Limit: q.Max})
+			if w.Total > len(w.Records) {
+				why = fmt.Sprintf("Only %d of the %d %s are here.", len(w.Records), w.Total, resourceOf(q.GVR))
+			}
+			return w.Records, st, why
 		}}, nil
 	})
 }
@@ -169,6 +191,7 @@ type reading struct {
 	cancel func()
 	recs   []*realtime.Record
 	st     realtime.Status
+	why    string // it lacks some of what was asked for
 	// Set, and nothing else, when what was asked cannot be followed.
 	refused error
 }
@@ -187,24 +210,49 @@ func (r *reading) look() bool {
 	if r.refused != nil {
 		return false
 	}
-	recs, st := r.src.current()
-	same := st.State == r.st.State && st.Message == r.st.Message && len(recs) == len(r.recs)
+	recs, st, why := r.src.current()
+	if r.src.list && why == "" {
+		why = r.src.lacks(st)
+	}
+	same := why == r.why && st.State == r.st.State && st.Message == r.st.Message && len(recs) == len(r.recs)
 	for i := 0; same && i < len(recs); i++ {
 		a, b := recs[i], r.recs[i]
 		same = a == b || a.UID == b.UID && a.Fidelity() == b.Fidelity() && bytes.Equal(a.Object, b.Object)
 	}
-	r.recs, r.st = recs, st
+	r.recs, r.st, r.why = recs, st, why
 	return !same
+}
+
+// lacks is why the objects of a View in state st may not be all there are, or "".
+// Those that were all there are stay so while the cluster is away: that they may
+// be old is said elsewhere (outdatedSince).
+func (s *source) lacks(st realtime.Status) string {
+	switch st.State {
+	case realtime.StateLive, realtime.StatePolling:
+		s.whole.Store(true)
+	case realtime.StatePartial, realtime.StateForbidden, realtime.StateUnsupported, realtime.StateSyncing, realtime.StateUnspecified:
+		s.whole.Store(false)
+	}
+	switch {
+	case s.whole.Load():
+		return ""
+	case st.Message != "":
+		return "Not everything can be read: " + st.Message
+	}
+	return "Not everything was read yet."
 }
 
 // outdatedSince is since when what the source holds may be behind the cluster;
 // zero while it follows.
 func (r *reading) outdatedSince() time.Time {
-	if len(r.recs) > 0 && !following(r.st.State) {
+	if r.known() && !following(r.st.State) {
 		return r.st.Since
 	}
 	return time.Time{}
 }
+
+// known: there is something to give, if only that there is nothing.
+func (r *reading) known() bool { return len(r.recs) > 0 || r.src != nil && r.src.list && r.why == "" }
 
 func following(s realtime.SourceState) bool {
 	return s == realtime.StateLive || s == realtime.StatePolling || s == realtime.StatePartial
@@ -225,7 +273,7 @@ func (r *reading) failure(gvr string) error {
 			return ui.ErrPending
 		}
 	}
-	if len(r.recs) > 0 && r.st.State != realtime.StateForbidden {
+	if r.known() && r.st.State != realtime.StateForbidden {
 		return nil
 	}
 	return unreadable(r.st)
@@ -262,9 +310,16 @@ func (rs readings) Get(ctx context.Context, ref ui.ObjectRef) (map[string]any, e
 	return objs[0], nil
 }
 
-func (rs readings) List(ctx context.Context, q ui.ListQuery) ([]map[string]any, error) {
-	return rs.objects(ctx, ui.SourceRequest{Kind: "lookupAll", List: q}.Identity(), q.GVR)
+func (rs readings) List(ctx context.Context, q ui.ListQuery) ([]map[string]any, string, error) {
+	key := ui.SourceRequest{Kind: "lookupAll", List: q}.Identity()
+	objs, err := rs.objects(ctx, key, q.GVR)
+	if err != nil {
+		return nil, "", err
+	}
+	return objs, rs[key].why, nil
 }
+
+func resourceOf(gvr string) string { return gvr[strings.LastIndexByte(gvr, '.')+1:] }
 
 func (rs readings) objects(ctx context.Context, key, gvr string) ([]map[string]any, error) {
 	r := rs[key]

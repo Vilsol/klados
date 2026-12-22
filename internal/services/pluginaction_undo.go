@@ -128,7 +128,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 	}
 	c := &checkedAction{
 		at: s.actions.now(), act: u.act, effect: actionEffects["patch"], mutates: true, plugin: req.Plugin,
-		allowed: ui.ManifestPermissions(lp.Manifest), foreign: u.foreign || !u.restores, undoOf: u, submitted: u.submitted,
+		allowed: s.allowed(lp), foreign: u.foreign || !u.restores, undoOf: u, submitted: u.submitted,
 	}
 	if err := s.connected(req.Context); err != nil {
 		return c, err

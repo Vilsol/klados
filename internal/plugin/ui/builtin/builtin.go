@@ -2,7 +2,7 @@
 // (docs/BUILTIN_PANELS.md): files of the vocabulary that plugins have, embedded
 // in the binary, checked by the same loader and evaluated by the same panel
 // manager. A descriptor's detailPanels name them by their id. They have no
-// manifest and no permissions to declare, and nobody can disable them.
+// manifest, and nobody can disable them; what they may do is Allows and Opens.
 //
 // A template that does not load fails TestTemplates, never a start: whoever
 // opens its tab is told that klados has no such template.
@@ -10,6 +10,7 @@ package builtin
 
 import (
 	"embed"
+	"slices"
 	"sync"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -20,3 +21,21 @@ var files embed.FS
 
 // Set is the templates, loaded once.
 var Set = sync.OnceValue(func() *ui.Set { return ui.Load(ui.Input{App: files}) })
+
+// What the templates may do besides reading what the user may read. One that
+// does more fails TestTemplates, and RunAction refuses it. They run no commands:
+// they have no code.
+var (
+	// writes are the kinds that a verb may change.
+	writes = map[string][]string{}
+	// panels are those of the app that they open.
+	panels = []string{"portForward"}
+)
+
+// Allows is what a manifest's permissions are for a plugin (ui.Permissions).
+func Allows(gvr, verb string) bool {
+	return slices.Contains([]string{"get", "list", "watch"}, verb) || slices.Contains(writes[verb], gvr)
+}
+
+// Opens tells whether a template may open that panel of the app.
+func Opens(panel string) bool { return slices.Contains(panels, panel) }

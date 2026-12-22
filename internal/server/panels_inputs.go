@@ -49,7 +49,7 @@ func (p panelPlugins) list() []plugin.PluginInfo {
 
 func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 	if name == ui.App {
-		return panel.Plugin{UI: builtin.Set(), Allows: func(string, string) bool { return true }, Enriches: func(string) bool { return false }}, true
+		return panel.Plugin{UI: builtin.Set(), Allows: builtin.Allows, Enriches: func(string) bool { return false }}, true
 	}
 	m, set, ok := p.ActivePlugin(name)
 	if !ok {
