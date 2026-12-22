@@ -159,14 +159,24 @@ func TestResolvedAction_DoesCoversEverything(t *testing.T) {
 func TestResolvedAction_Succeeded(t *testing.T) {
 	tmpl := resolveTemplate(t, `blocks:
   - actions:
-      - {label: A, delete: {}, onSuccess: {toast: "Got ${result.n}", close: true, navigate: {label: x, external: "'javascript:alert(1)'"}}}
+      - {label: A, delete: {}, onSuccess: {toast: "Got ${result.n}", close: true, navigate: {label: x, navigate: {to: overview}}}}
+      - {label: Docs, external: "'https://example.com/'"}
 `)
 	ctx, cancel := context.WithCancel(context.Background())
 	a, err := ResolveAction(ctx, tmpl, "", podInputs(nil), "0:a", nil)
 	testza.AssertNoError(t, err)
 	cancel()
 	got := a.Succeeded(context.Background(), map[string]any{"n": int64(3)})
-	testza.AssertEqual(t, Success{Toast: "Got 3", Close: true}, got, "an unsafe link is not followed")
+	testza.AssertEqual(t, Success{Toast: "Got 3", Close: true, Then: &Perform{Kind: "navigate", Navigate: &Navigate{To: "overview"}}}, got)
+
+	// A link opens on a click only, also in a template that the loader let pass.
+	then := a.n.child("onSuccess").child("navigate").f
+	delete(then, "navigate")
+	then["external"] = tmpl.getPlan().root.list("blocks")[0].list("actions")[1].f["external"]
+	testza.AssertNil(t, a.Succeeded(context.Background(), nil).Then)
+
+	a.s = nil
+	testza.AssertEqual(t, Success{}, a.Succeeded(context.Background(), nil), "the action was done, whatever fails now")
 }
 
 func TestResolveAction_Budget(t *testing.T) {

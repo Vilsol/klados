@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -444,7 +445,12 @@ type Success struct {
 
 // Succeeded evaluates onSuccess with result bound. What fails in it is left
 // out: the action was done.
-func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) Success {
+func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) (out Success) {
+	defer func() {
+		if recover() != nil {
+			out = Success{}
+		}
+	}()
 	os := r.n.child("onSuccess")
 	if os == nil {
 		return Success{}
@@ -458,7 +464,7 @@ func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) S
 	ev.fresh()
 	s := *r.s
 	s.items = append(append([]binding(nil), s.items...), binding{nResult, result})
-	out := Success{Refresh: os.get("refresh").strsOrNil(), Close: os.litBool("close", false), Stay: os.litBool("stay", false)}
+	out = Success{Refresh: os.get("refresh").strsOrNil(), Close: os.litBool("close", false), Stay: os.litBool("stay", false)}
 	if f := os.get("toast"); f != nil {
 		if x := ev.text(f, &s); x.ok() {
 			out.Toast = ev.out(x.str())
@@ -466,8 +472,8 @@ func (r *ResolvedAction) Succeeded(ctx context.Context, result map[string]any) S
 	}
 	if n := os.child("navigate"); n != nil {
 		a := ev.drawAction(n, &s, "then", actionCtx{viewRow: ev.rowRef != nil})
-		if a != nil && a.State == "" && !a.Disabled && (a.Kind == "open" || a.Kind == "navigate" || a.Kind == "external") {
-			out.Then = &Perform{Kind: a.Kind, Ref: a.Ref, In: a.In, Navigate: a.Navigate, URL: a.URL}
+		if a != nil && a.State == "" && !a.Disabled && slices.Contains(navigateKinds, a.Kind) {
+			out.Then = &Perform{Kind: a.Kind, Ref: a.Ref, In: a.In, Navigate: a.Navigate}
 		}
 	}
 	return out
