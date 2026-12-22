@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 		if r := ev.eval(n.get("ref").expr, s); e.take(r) {
 			if isEmpty(r.v) {
 				v.State = stateEmpty
-			} else if ref, err := ev.ref(r.v); err != nil {
+			} else if ref, err := ev.ref(n.get("ref").expr, r.v); err != nil {
 				e.take(ev.fail(n.get("ref").expr, stError, err.Error(), "type"))
 			} else {
 				v.Ref, v.Text = ref, ev.out(ref.Text)
@@ -150,7 +151,7 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 			v.d().Label = ev.out(r.str())
 		}
 	case "image":
-		v.d().Src = ev.out("/plugins/" + ev.in.Host.Plugin + "/" + strings.TrimPrefix(n.litString("image"), "/"))
+		v.d().Src = ev.imageSrc(n)
 		if r := ev.text(n.get("alt"), s); e.take(r) {
 			v.d().Alt = ev.out(r.str())
 		}
@@ -569,11 +570,8 @@ func (ev *ev) progressValue(v *Value, n *pnode, s *bind, e *el) {
 			}
 			nums[i] = x
 		}
-		x := 0.0
-		if nums[1] != 0 {
-			x = clamp01(nums[0] / nums[1])
-		}
-		v.Fraction, v.Sort = &x, x
+		x, part := share(nums[0], nums[1])
+		v.Fraction, v.Sort = &x, part
 	}
 	if lf := n.get("label"); lf != nil {
 		if r := ev.text(lf, s); e.opt(r) {
@@ -585,6 +583,20 @@ func (ev *ev) progressValue(v *Value, n *pnode, s *bind, e *el) {
 			v.d().Indeterminate = r.v == true
 		}
 	}
+}
+
+// share is a of b as a bar draws it, 0 to 1, and as a table orders it: 120%
+// comes after 110%.
+func share(a, b float64) (frac, order float64) {
+	if b == 0 {
+		return 0, 0
+	}
+	order = a / b
+	frac = clamp01(order)
+	if math.IsInf(order, 0) || math.IsNaN(order) {
+		order = frac
+	}
+	return frac, order
 }
 
 func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
@@ -630,22 +642,12 @@ func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
 			minV = x
 		}
 	}
-	frac := 0.0
-	if maxV > minV {
-		frac = clamp01((val - minV) / (maxV - minV))
-	}
-	v.Value, v.d().Max, v.Fraction, v.Sort = val, &maxV, &frac, frac
+	frac, part := share(val-minV, maxV-minV)
+	v.Value, v.d().Max, v.Fraction, v.Sort = val, &maxV, &frac, part
 	if m.has("min") {
 		v.d().Min = &minV
 	}
-	v.d().Thresholds = []Threshold{{0.7, "warn"}, {0.9, "error"}}
-	if tl := n.list("thresholds"); tl != nil {
-		v.d().Thresholds = v.d().Thresholds[:0]
-		for _, t := range tl {
-			at, _ := t.litFloat("at")
-			v.d().Thresholds = append(v.d().Thresholds, Threshold{At: at, Tone: t.litString("tone")})
-		}
-	}
+	v.d().Thresholds = thresholds(n)
 	for _, t := range v.d().Thresholds {
 		if frac >= t.At {
 			v.Tone = t.Tone
@@ -693,9 +695,30 @@ func (ev *ev) meterLabel(val, maxV float64, unit string) string {
 	return ev.textOf(val) + " / " + ev.textOf(maxV)
 }
 
-// ref reads a ref map (4.1): {gvr | group+kind | apiVersion+kind,
-// namespace?, name, text?}.
-func (ev *ev) ref(x any) (*Ref, error) {
+// ref reads what an expression that gives a ref gave (4.1). When the loader
+// checked permissions for a kind there (Expr.Target), it is a ref to that
+// kind or an error.
+func (ev *ev) ref(e *Expr, x any) (*Ref, error) {
+	r, err := ev.anyRef(x)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.CheckTarget(r); err != nil {
+		return nil, err
+	}
+	if err := checkNames("ref", r.GVR, r.Group, r.Kind, r.Namespace, r.Name); err != nil {
+		return nil, err
+	}
+	for _, s := range []string{r.GVR, r.Group, r.Kind, r.Namespace, r.Name} {
+		ev.ident(s)
+	}
+	r.Text = ev.out(r.Text)
+	return r, nil
+}
+
+// anyRef reads a ref map {gvr | group+kind | apiVersion+kind, namespace?,
+// name, text?}, or an object, which stands for itself.
+func (ev *ev) anyRef(x any) (*Ref, error) {
 	m, ok := x.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("a ref is a map {gvr | group+kind, namespace?, name}, not %s", describeValue(x))
@@ -704,9 +727,15 @@ func (ev *ev) ref(x any) (*Ref, error) {
 		s, _ := m[k].(string)
 		return s
 	}
-	if meta, ok := m["metadata"].(map[string]any); ok && m["name"] == nil {
-		// An object stands for itself: self, a looked-up object, a row.
-		return ev.objectRef(m, meta), nil
+	if meta, ok := m["metadata"].(map[string]any); ok {
+		// An object stands for itself: self, a looked-up object, a row. It
+		// does so whatever else it has: who may create a custom resource may
+		// give it a gvr and a name of another object.
+		r := ev.objectRef(m, meta)
+		if r.Name == "" {
+			return nil, fmt.Errorf("a ref needs a name")
+		}
+		return r, nil
 	}
 	r := &Ref{GVR: str("gvr"), Group: str("group"), Kind: str("kind"), Namespace: str("namespace"), Name: str("name"), Text: str("text")}
 	if av := str("apiVersion"); av != "" && r.Group == "" {
@@ -737,8 +766,24 @@ func (ev *ev) ref(x any) (*Ref, error) {
 	if r.Text == "" {
 		r.Text = r.Name
 	}
-	r.Name, r.Text = ev.out(r.Name), ev.out(r.Text)
 	return r, nil
+}
+
+// CheckTarget reports whether r is of the kind the loader checked the
+// plugin's permissions for at this expression, and fills in the kind of a
+// ref to the panel's own object. Nothing may act on a ref that fails it; an
+// action checks the verb on the object it resolved besides (RunAction).
+func (e *Expr) CheckTarget(r *Ref) error {
+	if e.Target == "" {
+		return nil
+	}
+	if r.GVR == "" && r.own {
+		r.GVR = e.Target
+	}
+	if r.GVR != e.Target || !r.own && (r.Kind != "" || r.Group != "") {
+		return fmt.Errorf("the reference is to %s, but the template declared %s here", orText(r.GVR, orText(r.Kind, "no kind")), e.Target)
+	}
+	return nil
 }
 
 func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
@@ -765,9 +810,15 @@ func (ev *ev) linkValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 }
 
+// maxLink is the longest URL that is a link.
+const maxLink = 8 << 10
+
 // linkSafe reports whether raw is an http(s) URL (4.3.11), and its host
 // and path for display.
 func linkSafe(raw string) (bool, string) {
+	if len(raw) > maxLink {
+		return false, raw
+	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return false, raw
@@ -847,7 +898,7 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
 					return
 				}
 				if !isEmpty(rr.v) {
-					ref, err := ev.ref(rr.v)
+					ref, err := ev.ref(rf.expr, rr.v)
 					if err != nil {
 						e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
 						return
@@ -881,6 +932,7 @@ func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, e *el) {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("labels needs a map, not %s", describeValue(r.v)), "type"))
 		return
 	}
+	ev.spend(uint64(len(m)))
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -961,7 +1013,7 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 		if len(pts) == 0 {
 			v.State = stateEmpty
 		}
-		v.d().Points = pts
+		v.d().Points = pts[:ev.points(len(pts), sparkPointBytes)]
 	case sp.has("metric"):
 		name := sp.litString("metric")
 		if r, bad := ev.dataSt[name]; bad {
@@ -976,9 +1028,16 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 		if len(pts) == 0 {
 			v.State = stateEmpty
 		}
-		v.d().Points = pts
+		v.d().Points = pts[:ev.points(len(pts), sparkPointBytes)]
 	}
 }
+
+// sparkPointBytes and chartPointBytes are what a point of a series takes in
+// JSON at most.
+const (
+	sparkPointBytes = 25
+	chartPointBytes = 60
+)
 
 // points reads a series: numbers, or {v} maps (a metric's samples).
 func points(x any) ([]float64, error) {
@@ -1023,7 +1082,7 @@ func (ev *ev) selfRef(s *bind) *Ref {
 	if gvr == "*" {
 		gvr = ev.in.Host.GVR
 	}
-	r := &Ref{GVR: gvr, Kind: kind, Namespace: ns, Name: name}
+	r := &Ref{GVR: gvr, Kind: kind, Namespace: ns, Name: name, own: true}
 	if gvr == "" || gvr == "*" {
 		r.GVR = ""
 		if av, _ := obj["apiVersion"].(string); av != "" {
@@ -1042,16 +1101,19 @@ func (ev *ev) objectRef(obj, meta map[string]any) *Ref {
 	name, _ := meta["name"].(string)
 	ns, _ := meta["namespace"].(string)
 	kind, _ := obj["kind"].(string)
-	r := &Ref{Kind: kind, Namespace: ns, Name: ev.out(name), Text: ev.out(name)}
+	r := &Ref{Kind: kind, Namespace: ns, Name: name, Text: name}
 	if av, _ := obj["apiVersion"].(string); av != "" {
 		if i := strings.LastIndexByte(av, '/'); i > 0 {
 			r.Group = av[:i]
 		}
 	}
-	if self := ev.in.Object; self != nil {
-		if sm, ok := self["metadata"].(map[string]any); ok && sm["uid"] != nil && sm["uid"] == meta["uid"] {
-			if s := ev.selfRef(&bind{self: self}); s != nil && s.GVR != "" {
-				r.GVR, r.Group = s.GVR, ""
+	if self := ev.self; self != nil {
+		sm, _ := self["metadata"].(map[string]any)
+		same := reflect.ValueOf(sm).Pointer() == reflect.ValueOf(meta).Pointer()
+		if same || sm["uid"] != nil && sm["uid"] == meta["uid"] && sm["name"] == meta["name"] && sm["namespace"] == meta["namespace"] {
+			if s := ev.selfRef(&bind{self: self}); s != nil {
+				s.Text = s.Name
+				return s
 			}
 		}
 	}

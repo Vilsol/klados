@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
-	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/interpreter"
 
 	"github.com/Vilsol/klados/internal/celenv"
@@ -76,7 +76,7 @@ type evaluator struct {
 	gvr, id, expr string
 	kind          evalKind
 	path          []string
-	prg           cel.Program
+	prg           *celenv.Program
 	fixed         *realtime.Cell
 	// The top-level fields expr reads besides metadata, apiVersion and kind
 	// (its free identifiers, a path's first segment), for metadata objects
@@ -89,11 +89,12 @@ type evaluator struct {
 	// and nulls: any other failure but the cost limit is a value of another
 	// type than the path expects, for which kubectl prints nothing.
 	jsonPath bool
-	// A cel: cell: self and row are the object itself (docs/PLUGIN_UI.md,
-	// 3.3); every other free identifier is a field of it, as for columns.
-	selfBound bool
-	limit     uint64
-	logged    atomic.Uint32
+	// A cel: cell: self and row are the object itself without plugin output
+	// (docs/PLUGIN_UI.md, 3.3); every other free identifier is a field of it,
+	// as for columns. readsSelf: the expression reads one of them.
+	selfBound, readsSelf bool
+	limit                uint64
+	logged               atomic.Uint32
 }
 
 // selfNames are the identifiers a cel: cell reads the whole object by.
@@ -111,6 +112,7 @@ func (e *evaluator) setReads(idents []string) {
 			e.plugin = true
 		case e.selfBound && slices.Contains(selfNames, id):
 			// The whole object: never computable from a metadata one.
+			e.readsSelf = true
 			e.reads = append(e.reads, "\x00self")
 		default:
 			e.reads = append(e.reads, id)
@@ -153,6 +155,7 @@ func (c *compiler) compile(gvr, id, expr string, kind evalKind) (*evaluator, err
 		ev.path = strings.Split(expr, ".")
 		if ev.selfBound && slices.Contains(selfNames, ev.path[0]) {
 			ev.path = ev.path[1:]
+			ev.readsSelf = true
 			if len(ev.path) == 0 {
 				ev.setReads(selfNames[:1])
 				return ev, nil
@@ -181,7 +184,7 @@ func (c *compiler) compileCEL(ev *evaluator) (*evaluator, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	prg, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(c.limit))
+	prg, err := celenv.Plan(env, checked, celenv.CellLimits(c.limit))
 	if err != nil {
 		return nil, err
 	}
@@ -197,29 +200,36 @@ func broken(gvr, id, expr string) *evaluator {
 	return &evaluator{gvr: gvr, id: id, expr: expr, fixed: &cell}
 }
 
-// activation binds CEL identifiers to an object's top-level fields.
-type activation map[string]any
+// selfActivation is the variables of a cel: cell: self and row are the object
+// without plugin output, any other name a field of it.
+type selfActivation struct{ obj, self map[string]any }
 
-func (a activation) ResolveName(name string) (any, bool) {
-	v, ok := a[name]
-	return v, ok
-}
-
-func (a activation) Parent() interpreter.Activation { return nil }
-
-// selfActivation is activation for a cel: cell: self and row are the
-// object.
-type selfActivation map[string]any
-
-func (a selfActivation) ResolveName(name string) (any, bool) {
+func (a *selfActivation) ResolveName(name string) (any, bool) {
 	if name == "self" || name == "row" {
-		return map[string]any(a), true
+		return a.self, true
 	}
-	v, ok := a[name]
+	v, ok := a.obj[name]
 	return v, ok
 }
 
-func (a selfActivation) Parent() interpreter.Activation { return nil }
+func (a *selfActivation) Parent() interpreter.Activation { return nil }
+
+// withoutPlugins is obj as an expression sees it whole: without the output
+// of any plugin. A template may read only its own plugin's, which it names
+// as plugins.<own>; the loader can hold it to that name, but not to what it
+// finds in the whole object (toJson(self), self[x]).
+func withoutPlugins(obj map[string]any) map[string]any {
+	if _, ok := obj[pluginsField]; !ok {
+		return obj
+	}
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		if k != pluginsField {
+			out[k] = v
+		}
+	}
+	return out
+}
 
 const (
 	logMissing uint32 = 1 << iota
@@ -237,9 +247,9 @@ func (e *evaluator) eval(obj map[string]any, l *evalLog) realtime.Cell {
 	var val ref.Val
 	var err error
 	if e.selfBound {
-		val, _, err = e.prg.Eval(selfActivation(obj))
+		val, _, err = e.run(obj, l)
 	} else {
-		val, _, err = e.prg.Eval(activation(obj))
+		val, err = e.prg.Value(obj)
 	}
 	if err != nil {
 		return e.failed(err, l)
@@ -247,8 +257,19 @@ func (e *evaluator) eval(obj map[string]any, l *evalLog) realtime.Cell {
 	return e.fromCEL(val, l)
 }
 
-// evalCost is eval with the cost-units it spent (a plain path counts 1, an
-// expression cut off at its limit the limit).
+func (e *evaluator) run(obj map[string]any, l *evalLog) (ref.Val, celenv.Usage, error) {
+	if !e.selfBound {
+		return e.prg.EvalFields(obj)
+	}
+	a := &selfActivation{obj: obj}
+	if e.readsSelf {
+		a.self = l.self(obj)
+	}
+	return e.prg.Eval(context.Background(), a)
+}
+
+// evalCost is eval with the cost units it spent, its work included (a plain
+// path counts 1, an expression cut off at a limit that limit).
 func (e *evaluator) evalCost(obj map[string]any, l *evalLog) (realtime.Cell, int64) {
 	if e.fixed != nil {
 		return *e.fixed, 0
@@ -256,22 +277,20 @@ func (e *evaluator) evalCost(obj map[string]any, l *evalLog) (realtime.Cell, int
 	if e.path != nil {
 		return e.walk(obj, l), 1
 	}
-	var act interpreter.Activation = activation(obj)
-	if e.selfBound {
-		act = selfActivation(obj)
-	}
-	val, det, err := e.prg.Eval(act)
-	cost := int64(e.limit)
-	if c := det.ActualCost(); c != nil {
-		cost = int64(min(*c, e.limit))
-	}
+	val, used, err := e.run(obj, l)
 	if err != nil {
-		return e.failed(err, l), cost
+		if celenv.LimitExceeded(err) {
+			return e.failed(err, l), int64(max(used.Total(), e.limit))
+		}
+		return e.failed(err, l), int64(used.Total())
 	}
-	return e.fromCEL(val, l), cost
+	return e.fromCEL(val, l), int64(used.Total())
 }
 
 func (e *evaluator) walk(obj map[string]any, l *evalLog) realtime.Cell {
+	if e.readsSelf {
+		obj = l.self(obj)
+	}
 	var cur any = obj
 	for _, seg := range e.path {
 		m, ok := cur.(map[string]any)
@@ -296,11 +315,11 @@ func (e *evaluator) walk(obj map[string]any, l *evalLog) realtime.Cell {
 func (e *evaluator) failed(err error, l *evalLog) realtime.Cell {
 	msg := err.Error()
 	switch {
+	case celenv.LimitExceeded(err):
+		l.log(e, logCost, msg)
 	case strings.Contains(msg, "no such key") || strings.Contains(msg, "no such attribute"):
 		l.log(e, logMissing, msg)
 		return e.noValue()
-	case strings.Contains(msg, "cost limit"):
-		l.log(e, logCost, msg)
 	case e.jsonPath:
 		l.log(e, logMissing, msg)
 		return e.noValue()
@@ -341,12 +360,23 @@ func (e *evaluator) fromNative(v any, l *evalLog) realtime.Cell {
 	case bool:
 		return realtime.BoolCell(v)
 	default:
-		raw, err := json.Marshal(v)
-		if err != nil {
-			return e.failed(err, l)
-		}
-		return realtime.JSONCell(raw)
+		return e.json(v, l)
 	}
+}
+
+// maxJSONCell is the largest list or map a cell holds; an object is at most
+// about as large.
+const maxJSONCell = celenv.CellWorkLimit
+
+func (e *evaluator) json(v any, l *evalLog) realtime.Cell {
+	raw, err := json.Marshal(v)
+	if err == nil && len(raw) > maxJSONCell {
+		err = fmt.Errorf("the value is %d bytes of JSON, more than a cell holds", len(raw))
+	}
+	if err != nil {
+		return e.failed(err, l)
+	}
+	return realtime.JSONCell(raw)
 }
 
 func (e *evaluator) str(s string) realtime.Cell {
@@ -391,77 +421,9 @@ func (e *evaluator) fromCEL(val ref.Val, l *evalLog) realtime.Cell {
 	case *types.Err:
 		return e.failed(v, l)
 	}
-	native, err := toJSONValue(val)
+	native, err := celenv.ToNative(val, celenv.JSONScalar)
 	if err != nil {
 		return e.failed(err, l)
 	}
-	raw, err := json.Marshal(native)
-	if err != nil {
-		return e.failed(err, l)
-	}
-	return realtime.JSONCell(raw)
-}
-
-// toJSONValue converts a CEL value into something encoding/json writes
-// deterministically. Lists and maps that come straight from the object are
-// returned as they are.
-func toJSONValue(val ref.Val) (any, error) {
-	switch n := val.Value().(type) {
-	case map[string]any, []any:
-		return n, nil
-	}
-	switch v := val.(type) {
-	case types.Null:
-		return nil, nil
-	case types.Bool:
-		return bool(v), nil
-	case types.Int:
-		return int64(v), nil
-	case types.Uint:
-		return uint64(v), nil
-	case types.Double:
-		return float64(v), nil
-	case types.String:
-		return string(v), nil
-	case types.Bytes:
-		return []byte(v), nil
-	case types.Timestamp:
-		return v.Time.UTC().Format(time.RFC3339Nano), nil
-	case types.Duration:
-		return v.Duration.String(), nil
-	case *types.Optional:
-		if !v.HasValue() {
-			return nil, nil
-		}
-		return toJSONValue(v.GetValue())
-	case *types.Err:
-		return nil, v
-	case traits.Mapper:
-		out := map[string]any{}
-		for it := v.Iterator(); it.HasNext() == types.True; {
-			k := it.Next()
-			item, err := toJSONValue(v.Get(k))
-			if err != nil {
-				return nil, err
-			}
-			if s, ok := k.(types.String); ok {
-				out[string(s)] = item
-			} else {
-				out[fmt.Sprint(k.Value())] = item
-			}
-		}
-		return out, nil
-	case traits.Lister:
-		out := []any{}
-		for it := v.Iterator(); it.HasNext() == types.True; {
-			item, err := toJSONValue(it.Next())
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, item)
-		}
-		return out, nil
-	default:
-		return fmt.Sprint(val.Value()), nil
-	}
+	return e.json(native, l)
 }

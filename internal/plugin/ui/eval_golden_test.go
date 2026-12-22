@@ -279,7 +279,7 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 	return n
 }
 
-func conformanceSet(t *testing.T, name string) *Set {
+func conformanceSet(t testing.TB, name string) *Set {
 	t.Helper()
 	files := map[string]string{}
 	ys, _ := filepath.Glob(conformanceDir(t, "templates", name, "*.yaml"))

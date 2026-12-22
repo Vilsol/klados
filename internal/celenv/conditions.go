@@ -202,6 +202,9 @@ var toneWords = func() map[string]string {
 	return out
 }()
 
+// longestTone is longer than every word of the table.
+const longestTone = 64
+
 var healthTones = map[string]string{"healthy": "ok", "unhealthy": "error", "progressing": "info"}
 
 // toneOf(dyn) -> string: a word by the table, case-insensitively; a bool by
@@ -210,6 +213,9 @@ var healthTones = map[string]string{"healthy": "ok", "unhealthy": "error", "prog
 func toneOf(v ref.Val) ref.Val {
 	switch v := unopt(v).(type) {
 	case types.String:
+		if len(v) > longestTone {
+			break
+		}
 		if t, ok := toneWords[strings.ToLower(string(v))]; ok {
 			return types.String(t)
 		}

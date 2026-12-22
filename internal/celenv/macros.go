@@ -7,6 +7,7 @@ import (
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common"
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
@@ -88,7 +89,11 @@ func countBy(v ref.Val) ref.Val {
 func groupBy(v ref.Val) ref.Val {
 	groups := map[string][]ref.Val{}
 	for it := v.(traits.Lister).Iterator(); it.HasNext() == types.True; {
-		pair := it.Next().(traits.Lister)
+		// The macro makes pairs; nothing else can call this.
+		pair, ok := it.Next().(traits.Lister)
+		if !ok {
+			return errorf("groupBy: not a list of pairs")
+		}
 		k, err := groupKey("groupBy", pair.Get(types.Int(0)))
 		if err != nil {
 			return err
@@ -120,4 +125,33 @@ func sumBy(v ref.Val) ref.Val {
 		return errorf("sumBy: out of range")
 	}
 	return types.Double(sum)
+}
+
+// optionalMacros replace cel-go's optMap and optFlatMap, which copy the
+// expression they are called on: a chain of them doubles at every link.
+// These bind it once.
+//
+//	target.optMap(x, e)     cel.bind(@opt, target, @opt.hasValue() ? optional.of(cel.bind(x, @opt.value(), e)) : optional.none())
+//	target.optFlatMap(x, e) the same without optional.of
+func optionalMacros() []cel.Macro {
+	bind := func(name string, wrap bool) cel.Macro {
+		return cel.ReceiverMacro(name, 2, func(eh parser.ExprHelper, target ast.Expr, args []ast.Expr) (ast.Expr, *common.Error) {
+			if args[0].Kind() != ast.IdentKind {
+				return nil, eh.NewError(args[0].ID(), name+"() variable name must be a simple identifier")
+			}
+			const opt = "@opt"
+			mapped := bindVar(eh, args[0].AsIdent(), eh.NewMemberCall("value", eh.NewIdent(opt)), args[1])
+			if wrap {
+				mapped = eh.NewCall("optional.of", mapped)
+			}
+			return bindVar(eh, opt, target, eh.NewCall(operators.Conditional,
+				eh.NewMemberCall("hasValue", eh.NewIdent(opt)), mapped, eh.NewCall("optional.none"))), nil
+		})
+	}
+	return []cel.Macro{bind("optMap", true), bind("optFlatMap", false)}
+}
+
+// bindVar is cel.bind(name, value, result).
+func bindVar(eh parser.ExprHelper, name string, value, result ast.Expr) ast.Expr {
+	return eh.NewComprehension(eh.NewList(), "#unused", name, value, eh.NewLiteral(types.False), eh.NewIdent(name), result)
 }

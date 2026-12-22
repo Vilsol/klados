@@ -775,7 +775,44 @@ export interface BlockCode {
   maxLines?: number;
   wrap?: boolean;
   truncated?: boolean;
-  source?: Ref;
+  source?: Ref1;
+  /**
+   * source: only the part of it at this path, as dig reads one.
+   */
+  sourcePath?: string;
+}
+/**
+ * An object. gvr is empty when only group and kind are known; the host resolves them when the link is opened.
+ */
+export interface Ref1 {
+  /**
+   * group.version.resource.
+   */
+  gvr?: string;
+  /**
+   * API group.
+   */
+  group?: string;
+  /**
+   * Kind.
+   */
+  kind?: string;
+  /**
+   * Namespace; empty for cluster-scoped objects.
+   */
+  namespace?: string;
+  /**
+   * Name.
+   */
+  name: string;
+  /**
+   * Display text.
+   */
+  text?: string;
+  /**
+   * false when the cluster does not serve the kind; draw plain text.
+   */
+  served?: boolean;
 }
 /**
  * Two texts.
@@ -894,7 +931,7 @@ export interface BlockRepeat {
   empty?: Empty;
 }
 /**
- * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView; its columns are cel: column ids.
+ * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.
  */
 export interface BlockTable {
   t: "table";
@@ -925,7 +962,7 @@ export interface BlockTable {
       [k: string]: unknown;
     };
     /**
-     * The view column id of each table column, in order.
+     * Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same.
      */
     columnIds?: string[];
   };
@@ -938,7 +975,7 @@ export interface BlockTable {
   empty?: Empty;
   onRowClick?: Action;
   /**
-   * Actions for each row; the host resolves them per row on RunAction.
+   * Actions for each row; what reads the row (when, the effect, the confirmation) the host resolves per row on RunAction.
    */
   rowActions?: Action[];
   bulkActions?: Action[];
@@ -952,7 +989,442 @@ export interface TableColumn {
   align?: "start" | "end" | "center";
   width?: "xs" | "s" | "m" | "l" | "xl" | "auto";
   hidden?: boolean;
+  /**
+   * view: whether sort is set.
+   */
   sortable?: boolean;
+  /**
+   * view: how to draw a row's value.
+   */
+  cell?:
+    | ColumnText
+    | ColumnBadge
+    | ColumnTime
+    | ColumnDuration
+    | ColumnNumber
+    | ColumnQuantity
+    | ColumnBool
+    | ColumnProgress
+    | ColumnMeter
+    | ColumnRef
+    | ColumnLink
+    | ColumnChips
+    | ColumnLabels
+    | ColumnIcon
+    | ColumnImage
+    | ColumnSecret
+    | ColumnSparkline;
+  /**
+   * view: the view column id to sort by; absent for a column that has no order.
+   */
+  sort?: string;
+}
+/**
+ * A text. Also what a renderer without the column's own type gets: main is then the part of that type.
+ */
+export interface ColumnText {
+  t: "text";
+  /**
+   * text, or the main part of the type the renderer lacks; absent when that has none, and then only empty is shown.
+   */
+  main?: string;
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    mono?: boolean;
+    maxLines: number;
+  };
+}
+/**
+ * Field name to view column id (cel:<expression>); every id is in view.columnIds.
+ */
+export interface ColumnParts {
+  [k: string]: string;
+}
+/**
+ * A status word with its tone.
+ */
+export interface ColumnBadge {
+  t: "badge";
+  main: "badge";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    variant: "pill" | "dot";
+  };
+}
+/**
+ * A moment.
+ */
+export interface ColumnTime {
+  t: "time";
+  main: "time";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Absent when it is a part.
+     */
+    format?: "relative" | "absolute" | "date" | "both";
+  };
+}
+/**
+ * A span of time: text, a number of seconds, or counted by the renderer from since or until.
+ */
+export interface ColumnDuration {
+  t: "duration";
+  main: "duration" | "since" | "until";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Units shown.
+     */
+    precision: number;
+  };
+}
+/**
+ * A number.
+ */
+export interface ColumnNumber {
+  t: "number";
+  main: "number";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Absent: integer for a whole number, else decimal.
+     */
+    format?: "integer" | "decimal" | "percent" | "compact";
+    /**
+     * Decimals. Absent: 0 for integer and percent, 1 for compact, 2 for decimal.
+     */
+    precision?: number;
+    /**
+     * Text after the number.
+     */
+    unit?: string;
+  };
+}
+/**
+ * A Kubernetes quantity.
+ */
+export interface ColumnQuantity {
+  t: "quantity";
+  main: "quantity";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    unit: "cpu" | "bytes" | "count" | "auto";
+    /**
+     * Of bytes; absent, by the quantity's suffix.
+     */
+    base?: "binary" | "decimal";
+  };
+}
+/**
+ * Yes or no.
+ */
+export interface ColumnBool {
+  t: "bool";
+  main: "bool";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * The words for true and false.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    labels: [string, string];
+  };
+}
+/**
+ * A part of a whole: a fraction, value of max, or the time that has passed from timeRange.start to timeRange.end.
+ */
+export interface ColumnProgress {
+  t: "progress";
+  main: "progress" | "value" | "timeRange.end";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    label?: string;
+  };
+}
+/**
+ * A level against a capacity: meter.value from meter.min (else 0) to meter.max, quantities or numbers; the i-th marker stands at the part markers.<i>.at, in the same unit.
+ */
+export interface ColumnMeter {
+  t: "meter";
+  main: "meter.value";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    unit: "cpu" | "bytes" | "count" | "auto";
+    label?: string;
+    /**
+     * A fraction from which the bar has the tone.
+     */
+    thresholds: {
+      at: number;
+      tone: Tone;
+    }[];
+    markers?: {
+      label: string;
+    }[];
+  };
+}
+/**
+ * A link to an object.
+ */
+export interface ColumnRef {
+  t: "ref";
+  main: "ref";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    showKind?: boolean;
+  };
+}
+/**
+ * A web link.
+ */
+export interface ColumnLink {
+  t: "link";
+  main: "link";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * The link text; absent, the host and path.
+     */
+    text?: string;
+  };
+}
+/**
+ * A list of short texts.
+ */
+export interface ColumnChips {
+  t: "chips";
+  main: "chips";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Items before +N.
+     */
+    max: number;
+    variant: "chip" | "square";
+  };
+}
+/**
+ * A map of labels.
+ */
+export interface ColumnLabels {
+  t: "labels";
+  main: "labels";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Items before +N.
+     */
+    max: number;
+    /**
+     * Each filters the list of gvr.
+     */
+    filterLink: boolean;
+    /**
+     * The rows' kind.
+     */
+    gvr?: string;
+  };
+}
+/**
+ * An icon.
+ */
+export interface ColumnIcon {
+  t: "icon";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    icon: string;
+    label?: string;
+  };
+}
+/**
+ * A picture of the plugin.
+ */
+export interface ColumnImage {
+  t: "image";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    src: string;
+    alt?: string;
+    size: "s" | "m" | "l";
+  };
+}
+/**
+ * A key of a Secret, hidden until asked for; the parts name it.
+ */
+export interface ColumnSecret {
+  t: "secret";
+  main: "secret.key";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    decode: "text" | "hex" | "auto";
+  };
+}
+/**
+ * The renderer's own usage sparkline of the row's object.
+ */
+export interface ColumnSparkline {
+  t: "sparkline";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    usage: "cpu" | "memory";
+    unit: "cpu" | "bytes" | "count" | "auto";
+  };
 }
 /**
  * A row of a rows or paged table.

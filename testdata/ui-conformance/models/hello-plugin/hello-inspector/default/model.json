@@ -25,31 +25,95 @@
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.name"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.name"
         },
         {
           "id": "namespace",
           "label": "Namespace",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.namespace"
+            },
+            "options": {
+              "tone": "neutral",
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.namespace"
         },
         {
           "id": "replicas",
           "label": "Replicas",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:spec.?replicas.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:spec.?replicas.orValue(0)"
         },
         {
           "id": "ready",
           "label": "Ready",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?readyReplicas.orValue(0)",
+              "tone": "cel:status.?readyReplicas.orValue(0) \u003c spec.?replicas.orValue(0) ? 'error' : spec.?replicas.orValue(0) \u003e 0 ? 'ok' : 'neutral'"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:status.?readyReplicas.orValue(0)"
         },
         {
           "id": "available",
           "label": "Available",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?availableReplicas.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:status.?availableReplicas.orValue(0)"
         }
       ],
       "view": {
@@ -59,6 +123,7 @@
             "cel:metadata.namespace",
             "cel:spec.?replicas.orValue(0)",
             "cel:status.?readyReplicas.orValue(0)",
+            "cel:status.?readyReplicas.orValue(0) \u003c spec.?replicas.orValue(0) ? 'error' : spec.?replicas.orValue(0) \u003e 0 ? 'ok' : 'neutral'",
             "cel:status.?availableReplicas.orValue(0)"
           ],
           "context": "k0a1b2c3d4e",
@@ -72,6 +137,7 @@
           "cel:metadata.namespace",
           "cel:spec.?replicas.orValue(0)",
           "cel:status.?readyReplicas.orValue(0)",
+          "cel:status.?readyReplicas.orValue(0) \u003c spec.?replicas.orValue(0) ? 'error' : spec.?replicas.orValue(0) \u003e 0 ? 'ok' : 'neutral'",
           "cel:status.?availableReplicas.orValue(0)"
         ]
       },
