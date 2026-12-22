@@ -106,6 +106,15 @@ type Backend interface {
 	// realtime.Redacted). For what a user reads or edits use ReadYAML.
 	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(Object))
 
+	// WatchDetail is WatchObject for the page of the object: with the
+	// descriptor of its kind, and with the values of its overview in the
+	// Record, as the lists compute theirs.
+	WatchDetail(ctx context.Context, ref realtime.ObjectRef, fn func(Detail))
+	// OpenPanel opens a template on an object, through the same gate as every
+	// window of klados, and gives its state (panel.Local.Open). klados' own
+	// templates are those of the plugin ui.App.
+	OpenPanel(ctx context.Context, req realtime.PanelRequest, fn func(realtime.PanelState)) Panel
+
 	// ReadYAML reads the object from the cluster as it is there, and gives its
 	// YAML, or why not, once. managedFields says whether to keep
 	// metadata.managedFields.
@@ -208,6 +217,24 @@ type Object struct {
 	Status realtime.Status
 }
 
+// Detail is an object as its page shows it.
+type Detail struct {
+	Object
+	// Descriptor is that of the kind, never nil. The Record has the cell
+	// OverviewCell of each of its overview fields.
+	Descriptor *resource.Descriptor
+}
+
+// OverviewCell names the cell of an overview field in a Record.
+func OverviewCell(f resource.OverviewField) string { return "overview:" + f.Label }
+
+// Panel is a template that is open (OpenPanel). It closes with its ctx.
+type Panel interface {
+	// SetHost replaces what the window adds: its namespaces, the chosen tabs,
+	// and whether it shows the panel. A hidden one is not evaluated.
+	SetHost(host realtime.PanelHost)
+}
+
 // YAML is an object as a user reads and edits it, all values in it.
 type YAML struct {
 	Text string
@@ -220,8 +247,11 @@ type YAML struct {
 type Query struct {
 	// Namespaces selects; none means all. Ignored for a kind without them.
 	Namespaces []string
-	Filter     realtime.Filter
-	Sort       realtime.Sort
+	// FieldSelector is asked of the API server: such a list shares nothing
+	// with others.
+	FieldSelector string
+	Filter        realtime.Filter
+	Sort          realtime.Sort
 }
 
 // List is an open list of the objects of one kind in one context, sorted and

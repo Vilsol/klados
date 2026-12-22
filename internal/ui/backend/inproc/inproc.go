@@ -17,6 +17,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/services"
@@ -45,6 +46,7 @@ type Backend struct {
 	rt          *server.Realtime
 	views       realtime.Views
 	objects     realtime.Objects
+	panels      *panel.Local
 	session     *session.Session
 	settings    *config.Config
 	bulk        *services.Bulk
@@ -66,6 +68,7 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 		saves: saves{wake: newPoker()},
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
+	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)
 	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}
 	var columns map[string]map[string]*config.GVRColumnPrefs
 	var compact map[string]bool
@@ -101,6 +104,7 @@ func (b *Backend) Close() {
 	b.mu.Lock()
 	b.closed = true
 	b.mu.Unlock()
+	b.panels.Close()
 	b.cancel()
 	b.wg.Wait()
 }
