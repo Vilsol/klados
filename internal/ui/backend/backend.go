@@ -114,14 +114,14 @@ type Backend interface {
 	// ReadLog reads the lines of a container's log before a place in it
 	// (logs.Streamer.ReadPage), and gives them, or why not, once.
 	ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptions, fn func(logs.Page, error))
-	// FollowLog gives what a container writes: all of it, or, after a mark,
-	// what comes behind that. fn gets every line, and the next ones only once
+	// FollowLog gives what a container writes, as opts say; that it follows, with
+	// times, is understood. fn gets every line, and the next ones only once
 	// it has taken those: what nobody takes waits in the container's log. ended
 	// runs once, when no more lines come: with nil at the end of the log, which
 	// is also what a container that was restarted has, or why not. A cluster
 	// that goes down ends it with a *cluster.UnavailableError, or, if its
 	// connection broke before that was known, with what that says.
-	FollowLog(ctx context.Context, pod logs.Pod, container string, after *logs.Mark, fn func(logs.Batch), ended func(error))
+	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
 
 	// AllowsWrites says whether the client was started to change clusters at
 	// all; without it every cluster is ReadOnly. ReadOnly says whether this one

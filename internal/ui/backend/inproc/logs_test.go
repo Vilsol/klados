@@ -29,7 +29,7 @@ func TestFollowLog(t *testing.T) {
 	var mark logs.Mark
 	var ends []error
 	follow := func(ctx context.Context, after *logs.Mark) {
-		c.FollowLog(ctx, pod, "app", after, func(b logs.Batch) {
+		c.FollowLog(ctx, pod, logs.LogOptions{Container: "app", After: after}, func(b logs.Batch) {
 			testza.AssertFalse(t, b.Gap)
 			for _, l := range b.Lines {
 				got = append(got, string(l.Text))

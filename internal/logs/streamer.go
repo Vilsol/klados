@@ -96,7 +96,8 @@ type Piece struct {
 	// Data is what was there to read, which may end inside a line, even
 	// inside a rune; of all containers at once it is one whole line.
 	Data []byte
-	// Gap: lines may be missing before Data (LogOptions.After).
+	// Gap: lines may be missing before Data, which may be none
+	// (LogOptions.After).
 	Gap bool
 	// Err ends the log of the container: it could not be opened, or, if
 	// Broke, broke off. A log that has come to its end just ends.
@@ -270,7 +271,7 @@ func (st *Stream) readRaw(rc io.Reader) error {
 	if st.opts.After != nil {
 		br := bufio.NewReaderSize(rc, maxStamp+readSize)
 		first, gap, err := st.opts.After.pass(br)
-		if len(first) > 0 && !st.give(Piece{Container: st.opts.Container, Data: first, Gap: gap}) {
+		if (len(first) > 0 || gap) && !st.give(Piece{Container: st.opts.Container, Data: first, Gap: gap}) {
 			return nil
 		}
 		if err == io.EOF {

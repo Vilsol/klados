@@ -19,10 +19,10 @@ func (b *Backend) ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptio
 
 // FollowLog is one read for as long as the log is followed, so that it ends like
 // any other when the cluster goes down.
-func (b *Backend) FollowLog(ctx context.Context, pod logs.Pod, container string, after *logs.Mark, fn func(logs.Batch), ended func(error)) {
+func (b *Backend) FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error)) {
+	opts.Follow, opts.Timestamps = true, true
 	read(ctx, b, pod.Context, func(ctx context.Context, id string) (struct{}, error) {
 		pod.Context = id
-		opts := logs.LogOptions{Container: container, Follow: true, Timestamps: true, After: after}
 		stream, err := b.app.LogStreamer().Open(ctx, pod, opts)
 		if err != nil {
 			return struct{}{}, err

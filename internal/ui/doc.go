@@ -29,6 +29,8 @@
 //	                       scrollback, selection, search, keys for the program
 //	internal/ui/logview    the log viewer: lines, follow, wrap, search,
 //	                       selection
+//	internal/ui/podlogs    the logs of a pod: what is read, older lines,
+//	                       restarts, outages
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)

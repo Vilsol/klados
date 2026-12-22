@@ -6,11 +6,8 @@
 package uitest
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +18,6 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
-	corev1 "k8s.io/api/core/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
@@ -85,6 +81,8 @@ type Cluster struct {
 	API  *synthetic.Cluster
 	Logs *podlogs.Logs
 	Net  *clustertest.Outage
+
+	pods kubelet
 
 	mu   sync.Mutex
 	wrap http.Handler
@@ -158,28 +156,7 @@ func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 	c.wrap = wrap(c.handler())
 }
 
-func (c *Cluster) handler() http.Handler { return c.Logs.Handler(c.API.Handler()) }
-
-// Pod names the i-th pod, and SetPod changes it as a kubelet would.
-func (c *Cluster) Pod(i int) (namespace, name string) {
-	return c.API.Namespace(synthetic.GVRPods, i), c.API.Name(synthetic.GVRPods, i)
-}
-
-func (c *Cluster) SetPod(t testing.TB, i int, change func(*corev1.Pod)) {
-	t.Helper()
-	namespace, name := c.Pod(i)
-	url := "/api/v1/namespaces/" + namespace + "/pods/" + name
-	got := httptest.NewRecorder()
-	c.API.Handler().ServeHTTP(got, httptest.NewRequest(http.MethodGet, url, nil))
-	var pod corev1.Pod
-	testza.AssertNoError(t, json.Unmarshal(got.Body.Bytes(), &pod))
-	change(&pod)
-	body, err := json.Marshal(pod)
-	testza.AssertNoError(t, err)
-	put := httptest.NewRecorder()
-	c.API.Handler().ServeHTTP(put, httptest.NewRequest(http.MethodPut, url, bytes.NewReader(body)))
-	testza.AssertEqual(t, http.StatusOK, put.Code, put.Body.String())
-}
+func (c *Cluster) handler() http.Handler { return c.Logs.Handler(c.pods.handler(c.API.Handler())) }
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the
 // clusters it names.

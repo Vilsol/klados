@@ -137,6 +137,15 @@ func TestStream_SaysThatLinesMayBeMissing(t *testing.T) {
 	again.until("d")
 	testza.AssertEqual(t, []string{"c", "d"}, again.got)
 	testza.AssertEqual(t, 1, again.gaps)
+
+	// The line may be missing in a log that has come to its end, too.
+	app.Restart()
+	app.Exit()
+	over := follow(t, t.Context(), s, &again.mark)
+	b, ok := over.st.Lines(1 << 20)
+	testza.AssertTrue(t, ok && b.Gap && len(b.Lines) == 0)
+	_, ok = over.st.Lines(1 << 20)
+	testza.AssertFalse(t, ok)
 }
 
 func TestStream_SaysWhyItEnded(t *testing.T) {

@@ -71,11 +71,11 @@ func (m Mark) pass(br *bufio.Reader) (first []byte, gap bool, err error) {
 		for err == bufio.ErrBufferFull {
 			_, err = br.ReadSlice('\n')
 		}
-		if err != nil {
-			return nil, false, err
-		}
 		if t.Equal(m.Time) {
 			left--
+		}
+		if err != nil {
+			return nil, err == io.EOF && left == m.Lines, err
 		}
 	}
 	return nil, false, nil
@@ -84,7 +84,8 @@ func (m Mark) pass(br *bufio.Reader) (first []byte, gap bool, err error) {
 // Batch is what a container wrote since the last one.
 type Batch struct {
 	Lines []Line
-	// Gap: lines may be missing before these.
+	// Gap: lines may be missing before these. The end of the log may have
+	// come without any.
 	Gap bool
 }
 
@@ -111,7 +112,7 @@ func (st *Stream) Lines(limit int) (Batch, bool) {
 				out.Lines = append(out.Lines, readLine(st.partial))
 				st.partial = nil
 			}
-			return out, len(out.Lines) > 0
+			return out, len(out.Lines) > 0 || out.Gap
 		}
 		if p.Err != nil {
 			st.err = p.Err
