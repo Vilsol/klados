@@ -783,7 +783,8 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   out until it is known. Its row and bulk actions and its `onRowClick` come
   without the `when`, `disabledWhen`, effect and confirmation that read the
   row or `total`: RunAction resolves those. Column defaults: id from the label, align by value type,
-  width `auto`; `defaultSort` is the first column.
+  width `auto`; `defaultSort` is the first column of a view table, and none for
+  `rows`, which stand in the order of their list.
 - **Containers.** Only the selected tab (`Bindings.Tabs[k]`, else the first
   visible) is evaluated; the others are `pending` without blocks. An
   `include` is a `group` node holding the fragment's blocks, with `params`
@@ -1188,7 +1189,7 @@ hard, NodePool usage against limits, HPA replicas.
 | Field | Type | Default |
 |---|---|---|
 | `meter` | `{value: CEL, max: CEL, min?: CEL}`; numbers or quantities | required |
-| `thresholds` | list of `{at: fraction, tone}` | `[{at: 0.7, tone: warn}, {at: 0.9, tone: error}]`, as `ResourceQuotaPanel` |
+| `thresholds` | list of `{at: fraction, tone}` | `[{at: 0.7, tone: warn}, {at: 0.9, tone: error}]`; with `[]` the bar keeps its own `tone` |
 | `markers` | list of `{at: CEL value, label: text}` | none; for requests, desired replicas |
 | `label` | text | `"<value> / <max>"` formatted by `unit` |
 | `unit` | as `quantity.unit` | `auto` |
@@ -1612,7 +1613,7 @@ A table has exactly one source:
 | `title` | text; `total` bound | none |
 | `footer` | text; `total` bound | none |
 | `empty` | text or `emptyState` | "Nothing to show" |
-| `defaultSort` | `{column: id, desc: bool}` | the first column |
+| `defaultSort` | `{column: id, desc: bool}` | views: the first column. `rows`: none, the order of the list |
 | `search` | bool | `true` for view and paged sources |
 | `select` | `none`, `single`, `multi` | `none` |
 | `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
@@ -2928,7 +2929,8 @@ The browser checks of the `plugins` group run all five slots with
 
 1. **`detailTab`** opens when it is first shown and stays, hidden, until the page
    closes. One that `depends` is evaluated all that time, also behind another
-   tab: nothing else could tell when its tab has to come or go.
+   tab: nothing else could tell when its tab has to come or go. klados' own
+   (`docs/BUILTIN_PANELS.md`) open with the page, to be there at the first click.
 2. **`overviewField`** is a panel of its own for each field, opened together. Its
    cell stands there with its label from the start; only one whose `when` is
    false gives it up, once.

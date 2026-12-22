@@ -1155,7 +1155,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
-| N4.16 to N4.23 | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/resource/ui/` or a built-in plugin [proposed], `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
+| N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
 
 Parallel: three renderer tasks at a time with one template-authoring task.
@@ -1239,6 +1239,32 @@ reading: 0.1 to 0.5 ms.
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`.
+
+#### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
+
+How they are shipped, protected and written is `docs/BUILTIN_PANELS.md`; its
+section 4 has what the vocabulary cannot say yet. One template is about 30 to 60
+lines of YAML with its cases.
+
+| Task | Rows | State, and what it needs |
+|---|---|---|
+| N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
+| N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | open; nothing more than N4.16. A09, A10 and A22 are of two kinds each: `gvr: "*"`, as Conditions |
+| N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | open; nothing more. Rules and paths keep the object's order |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | open; the first with `lookup`, live where the Svelte panel asked once. A03's port-forward button needs `RunAction` for `@klados` (`pluginaction.go` finds plugins only) and `openPanel` of a port-forward; A25 a slot above the tab bar |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | open; A05 and A06 want the message for "Show N more", A05 also `language: auto` and long texts outside the model; A06 the `secret` value (T24) on the native side; A15 the live form (T27) |
+| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | open; A11 a `filter` on `lookupAll`; A24 a slot above the tab bar, `events` as data |
+| N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
+| N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
+
+A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
+same time: each adds files of its own to `internal/plugin/ui/builtin` and to the
+suite, and they meet only in `ResourceDetail.svelte` (lines taken away), in the
+list of bare kinds of the fake cluster (lines added) and in
+`TestBuiltinModels_ManyEntries` (an object added). N4.20 to N4.23 wait for the
+engine work they name, which is of three sorts and can be done first, by itself:
+the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
+`RunAction` for klados' own templates.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 

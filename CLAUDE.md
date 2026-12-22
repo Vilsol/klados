@@ -172,6 +172,8 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 2. **CEL extraction** — the Projector evaluates column `expr` strings with cel-go once per object change, on the server
 3. **Frontend renderer** — renders each cell by `renderType` (`text`, `badge`, `age`, `progress`, ...)
 
+A detail tab of `detailPanels` is a Svelte panel (`panelComponents` in `ResourceDetail.svelte`) or, for the simple ones, a template of klados' own in `internal/plugin/ui/builtin`, which the web app and the native client share; `docs/BUILTIN_PANELS.md` says how to write one.
+
 Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. Unknown GVRs get a fallback descriptor (Name, Namespace, Age).
 
 ### Events
