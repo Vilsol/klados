@@ -29,6 +29,7 @@
 package tmpl
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -99,6 +100,7 @@ type Panel struct {
 	ctx   context.Context
 	opt   Options
 	model *panelview.Model
+	data  []byte // that the model was read from
 
 	width   float32 // as laid out last
 	used    map[string]int
@@ -115,6 +117,7 @@ type Panel struct {
 	menu    string
 	asking  *panelview.Question
 	stops   map[string]kept
+	reveal  reveal
 	w       *gui.Window
 
 	// Made counts what was worked out and not only drawn again, for tests.
@@ -170,11 +173,14 @@ func (p *Panel) window() panelview.Window {
 // with the last one stays as it is. A model that cannot be read is an error,
 // and the last one goes on.
 func (p *Panel) Set(w *gui.Window, data []byte) error {
+	if p.model != nil && bytes.Equal(data, p.data) {
+		return nil
+	}
 	m, err := panelview.Decode(data)
 	if err != nil {
 		return err
 	}
-	p.w = w
+	p.w, p.data = w, data
 	if m = panelview.Share(p.model, m); m != p.model {
 		p.model = m
 		w.InvalidateLayout()

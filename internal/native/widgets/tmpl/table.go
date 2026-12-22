@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -138,14 +139,15 @@ func (g *grid) layout() {
 			add("c-"+g.r.Columns[i], i, most[i])
 		}
 	}
-	// Not remembered: a run takes room for its spinner, and a host can be new.
-	actions := float32(0)
-	for i := range d.Rows[:min(len(d.Rows), 200)] {
-		if len(d.Rows[i].Actions) > 0 {
-			actions = max(actions, min(g.bar(i).room(at), maxCell))
+	// What runs takes room for its sign.
+	if actions := memo(at, d, fmt.Sprint("actions ", at.Panel.actions.Busy()), func() (widest float32) {
+		for i := range d.Rows {
+			if len(d.Rows[i].Actions) > 0 {
+				widest = max(widest, min(g.bar(i).room(at), maxCell))
+			}
 		}
-	}
-	if actions > 0 {
+		return widest
+	}); actions > 0 {
 		add(toDo, -1, actions+2*cellPad)
 	}
 
@@ -490,7 +492,12 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			if built {
 				return at.fit(0)
 			}
-			// The row that has the keyboard, or gets it, is out of sight.
+			// The row that has the keyboard, or gets it, is out of sight. Going
+			// there takes a few frames where the heights of the rows on the way
+			// are not known.
+			if p := at.Panel; p.reveal.list == g.list() && p.now.Before(p.reveal.until) {
+				at.Window.QueueCommand(func(w *gui.Window) { w.ScrollIndexIntoView(g.list(), stop) })
+			}
 			return gui.Row(bare(gui.ContainerCfg{
 				ID: g.cell(g.order[stop], g.column()), Sizing: gui.FixedFixed, Focusable: true, OnKeyDown: g.keys(stop, g.column()),
 				A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: nothingHere, A11YDescription: g.name(g.order[stop]) + ", out of sight"},
@@ -767,10 +774,17 @@ func (g *grid) keys(i int, column string) func(gui.EventCtx) {
 	}
 }
 
+// reveal is the table whose row with the keyboard has to come into sight.
+type reveal struct {
+	list  string
+	until time.Time
+}
+
 func (g *grid) moveTo(w *gui.Window, to, col int) {
 	row := g.order[to]
 	g.s.Row, g.s.Index, g.s.Column = g.r.Names[row], to, g.columns[col]
 	w.ScrollIndexIntoView(g.list(), to)
+	g.at.Panel.reveal = reveal{g.list(), g.at.Now().Add(time.Second / 2)}
 	left := float32(0)
 	for _, width := range g.width[:col] {
 		left += width

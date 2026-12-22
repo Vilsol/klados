@@ -79,10 +79,7 @@ func (b actionBar) width(at Place, a *model.Action) float32 {
 	return min(w, at.Width)
 }
 
-const (
-	moreWidth      = 74
-	moreWidthSmall = 26
-)
+const moreWidthSmall = 26
 
 // room is what the bar takes on one line.
 func (b actionBar) room(at Place) float32 {
@@ -139,7 +136,7 @@ func (at Place) actions(b actionBar) gui.View {
 		if b.small {
 			press.Sizing, press.Width, press.Height, press.Padding = gui.FixedFixed, moreWidthSmall, 24, gui.PaddingNone
 		} else {
-			content, width = append(content, at.Silent("More", b.ink(), false)), moreWidth
+			content, width = append(content, at.Silent("More", b.ink(), false)), at.width("More", at.style(b.ink()))+45
 		}
 		stops = append(stops, press.ID)
 		put(at.menu(press, items, content...), width)

@@ -133,6 +133,9 @@ func whyOff(a *model.Action) string {
 // way, a question about it included.
 func (r *Actions) Running(a *model.Action) bool { return r.running[string(a.K)] }
 
+// Busy says whether any is.
+func (r *Actions) Busy() bool { return len(r.running) > 0 }
+
 // click is one from the user, to its end.
 type click struct {
 	label, key string

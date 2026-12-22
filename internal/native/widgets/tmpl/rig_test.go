@@ -37,6 +37,8 @@ func (d *desk) A11yDestroy()                                     {}
 func (d *desk) A11yAnnounce(string)                              {}
 func (d *desk) TitlebarDark(bool)                                {}
 func (d *desk) SetSystemAppearanceCallback(func(gui.Appearance)) {}
+func (d *desk) ShowSoftKeyboard(gui.KeyboardKind, bool)          {}
+func (d *desk) HideSoftKeyboard()                                {}
 func (d *desk) IMEStart()                                        {}
 func (d *desk) IMEStop()                                         {}
 func (d *desk) IMESetRect(_, _, _, _ int32)                      {}

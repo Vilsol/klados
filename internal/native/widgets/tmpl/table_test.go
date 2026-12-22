@@ -1,0 +1,195 @@
+package tmpl
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/services"
+)
+
+// tableOf has rows of columns, of all kinds of values.
+func tableOf(rows, columns int, phase string) string {
+	kinds := []string{
+		`{"t":"ref","text":"web-%[1]d","ref":{"gvr":"core.v1.pods","name":"web-%[1]d","kind":"Pod"},"sort":"web-%[1]d"}`, `{"t":"badge","text":"` + phase + `","tone":"ok","sort":"` + phase + `"}`,
+		`{"t":"number","value":%[1]d,"text":"%[1]d","sort":%[1]d}`, `{"t":"time","at":"2026-12-17T12:00:00Z","format":"relative","sort":"2026-12-17T12:00:00Z"}`,
+		`{"t":"text","text":"registry.example.com/shop/web@sha256:%[1]d","mono":true,"sort":"%[1]d"}`, `{"t":"bool","value":true,"text":"Yes","sort":true}`,
+		`{"t":"progress","fraction":0.4,"sort":0.4}`, `{"t":"quantity","raw":"65Gi","text":"65 GiB","sort":65}`,
+	}
+	var heads, lines []string
+	for c := range columns {
+		heads = append(heads, fmt.Sprintf(`{"id":"c%d","label":"Column %d"}`, c, c))
+	}
+	for i := range rows {
+		cells := make([]string, columns)
+		for c := range cells {
+			cells[c] = fmt.Sprintf(kinds[c%len(kinds)]+"%[2]s", i, "")
+		}
+		lines = append(lines, fmt.Sprintf(`{"k":"u%d","cells":[%s],"actions":[{"t":"action","k":"0[u%d]:do","id":"do","label":"Restart","kind":"delete","mutates":true}]}`, i, strings.Join(cells, ","), i))
+	}
+	return page(`{"t":"table","k":"0","source":"rows","title":"Pods","select":"multi","search":true,"columns":[` + strings.Join(heads, ",") + `],"rows":[` + strings.Join(lines, ",") + `]}`)
+}
+
+func (r *rig) rows() (n int) {
+	for i := range r.desk.nodes {
+		if n2 := &r.desk.nodes[i]; n2.Role == gui.AccessRoleCheckbox && strings.HasPrefix(n2.Label, "Select web-") {
+			n++
+		}
+	}
+	return n
+}
+
+// A long table builds what is on the screen, and the keyboard gets to the rest.
+func TestTableBuildsWhatShows(t *testing.T) {
+	r := newRig(t, 1600, 900, tableOf(200, 16, "Running"))
+	testza.AssertTrue(t, r.rows() > 10 && r.rows() < 40, r.rows())
+	testza.AssertNoError(t, r.w.TestClick("panel:0:r:u0:select:box"))
+	r.w.SetFocus("panel:0:r:u0:select")
+	r.frames(2)
+	testza.AssertNoError(t, r.w.TestKey("panel:0:r:u0:select", gui.KeyEnd, gui.ModCtrl))
+	r.frames(8)
+	testza.AssertTrue(t, r.w.IsFocus("panel:0:r:u199:do"))
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleCheckbox, "Select web-199"))
+
+	// The wheel takes the row with the keyboard out of sight: its keys still go
+	// from there.
+	r.now = r.now.Add(time.Second)
+	r.w.ScrollVerticalTo("panel:0:rows", 0)
+	r.w.InvalidateLayout()
+	r.frames(3)
+	testza.AssertNil(t, r.hears(gui.AccessRoleCheckbox, "Select web-199"))
+	r.key("panel:0:r:u199:do", gui.KeyUp)
+	r.frames(8)
+	testza.AssertTrue(t, r.w.IsFocus("panel:0:r:u198:do"))
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleCheckbox, "Select web-198"))
+}
+
+// The user's order of a table is that of the next panel of its object, and an
+// update leaves all that they did.
+func TestTableState(t *testing.T) {
+	r := newRig(t, 1600, 900, tableOf(20, 4, "Running"))
+	r.click("panel:0:h-c2")
+	r.click("panel:0:h-c2")
+	r.click("panel:0:r:u19:select:box")
+	r.set(tableOf(21, 4, "Pending"))
+	r.frames(3)
+	testza.AssertTrue(t, r.hears(gui.AccessRoleCheckbox, "Select web-19").State.Has(gui.AccessStateChecked))
+	testza.AssertEqual(t, "sorted descending", r.hears(gui.AccessRoleButton, "Column 2").Description)
+	made := r.p.Made
+	r.set(strings.Replace(tableOf(21, 4, "Pending"), `"title":"Pods"`, `"title":"Pods!"`, 1))
+	r.frames(3)
+	testza.AssertLess(t, r.p.Made-made, 10, "rows that are as they were are measured once")
+}
+
+// The host makes the blocks of open rows only, so it is told which are.
+func TestTableAsksForOpenRows(t *testing.T) {
+	model := func(rows string) string {
+		return page(`{"t":"table","k":"0","source":"rows","columns":[{"id":"a","label":"A"}],"rows":[` + rows + `]}`)
+	}
+	closed := `{"k":"x:1","cells":[{"t":"text","text":"one"}],"expandable":true}`
+	r := newRig(t, 600, 400, model(closed))
+	testza.AssertLen(t, r.done, 0)
+	r.click("panel:0:r:x.1:open:fold")
+	testza.AssertEqual(t, []string{"rows 0 x:1"}, r.done)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleImage, "Loading"))
+	r.set(model(strings.Replace(closed, `true`, `true,"expanded":[{"t":"text","k":"0[x].0","text":"inside"}]`, 1)))
+	r.frames(3)
+	testza.AssertTrue(t, r.reads("inside"))
+	r.click("panel:0:r:x.1:open:fold")
+	testza.AssertEqual(t, []string{"rows 0 x:1", "rows 0 "}, r.done)
+}
+
+func question(danger bool) services.ActionResult {
+	return services.ActionResult{Status: services.ActionConfirm, Confirmation: &services.ActionConfirmation{
+		ID: "q1", Plugin: "example", Cluster: "prod-eu", Danger: danger, Preview: "offer", Target: &ui.Ref{Kind: "Kustomization", Namespace: "flux-system", Name: "apps"},
+		Effect:      services.ConfirmEffect{Kind: map[bool]string{true: "delete", false: "patch"}[danger], Text: "Deletes the object, and then everything that it owns.", Count: 1},
+		PluginTexts: services.PluginTexts{Label: "Delete release", Title: "Delete apps and everything that it made?", Body: "The objects of its inventory are deleted with it.", TypeToConfirm: "apps", ConfirmLabel: "Delete"},
+	}}
+}
+
+// While it runs a button turns, and keeps the window drawing; then it rests.
+func TestBusy(t *testing.T) {
+	r := newRig(t, 600, 400, page(`{"t":"actions","k":"0","actions":[{"t":"action","k":"0:a","id":"a","label":"Sync","kind":"command","mutates":true}]}`))
+	testza.AssertTrue(t, r.p.wake.IsZero())
+	r.click("panel:0:0.a")
+	testza.AssertTrue(t, r.hears(gui.AccessRoleButton, "Sync").State.Has(gui.AccessStateBusy))
+	testza.AssertFalse(t, r.p.wake.IsZero())
+	r.click("panel:0:0.a")
+	testza.AssertLen(t, r.klados.runs, 1)
+	r.answer(services.ActionResult{Status: services.ActionSent})
+	testza.AssertTrue(t, r.p.wake.IsZero())
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleGroup, "Sync: sent. The plugin does not say how it ends."))
+	r.now = r.now.Add(time.Minute)
+	r.w.InvalidateLayout()
+	r.frames(2)
+	testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "Sync: sent. The plugin does not say how it ends."))
+}
+
+// A panel that goes takes its question along: nothing is done.
+func TestClosingAnswersNo(t *testing.T) {
+	r := newRig(t, 600, 400, page(`{"t":"actions","k":"0","actions":[{"t":"action","k":"0:a","id":"a","label":"Sync","kind":"patch","mutates":true}]}`))
+	r.click("panel:0:0.a")
+	r.answer(question(true))
+	testza.AssertTrue(t, r.w.DialogIsVisible())
+	r.p.Close()
+	r.frames(2)
+	testza.AssertFalse(t, r.w.DialogIsVisible())
+	testza.AssertLen(t, r.klados.runs, 1)
+}
+
+// hostileRows are collections that mean harm.
+func hostileRows() string {
+	long := strings.Repeat("x", 200_000)
+	same := func(n int, item string) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
+	action := `{"t":"action","k":"same","id":"same","label":"` + strings.Repeat("y", 5000) + `","kind":"patch","mutates":false,"disabled":true,"disabledReason":"\u202e` + strings.Repeat("z", 5000) + `"}`
+	columns := same(200, `{"id":"same","label":"L","width":"huge","hidden":true}`) + `,{"id":"same","label":"` + strings.Repeat("w", 9000) + `"}`
+	row := `{"k":"same","cells":[7,null,{"t":"hologram"},{"t":"text","text":"a","sort":{}}],"expandable":true,"expanded":[]}`
+	return page(`{"t":"table","k":"0","source":"rows","select":"many","total":-5,"defaultSort":{"column":"none"},"search":true,"columns":[{"id":"a","label":"A"},` + columns + `],"rows":[` + same(10_000, row) + `]},
+		{"t":"table","k":"0","source":"rows","columns":[],"rows":[{"k":"0"}]},{"t":"table","k":"1"},{"t":"table","k":"2","source":"rows","columns":[{"id":"a","label":"A"}],"rows":[{"k":"0","cells":[{"t":"text","text":"` + long + `"}],"actions":[` + same(50, action) + `]}],"empty":7},
+		{"t":"conditions","k":"3","columns":["type","nothing"],"rows":[` + same(300, `{"type":"Ready","status":"\u202eTrue","tone":"purple"}`) + `]},{"t":"conditions","k":"4"},
+		{"t":"list","k":"5","more":-1,"items":[` + same(2000, `{"k":"i","title":"t","accessories":[null,{"t":"text","text":"a"}],"ref":{"name":"n"}}`) + `,{"k":"i","title":"` + long + `","actions":[` + same(50, action) + `]}]},{"t":"list","k":"6"},
+		{"t":"steps","k":"7","steps":[` + same(3000, `{"label":"s","state":"current"}`) + `]},{"t":"steps","k":"8","steps":[{"label":"` + long + `","state":"lost"}]},
+		{"t":"timeline","k":"9","items":[` + same(3000, `{"k":"e","title":"e","time":"0001-01-01T00:00:00Z","tone":"purple","icon":"<script>"}`) + `,{"title":""}]},
+		{"t":"actions","k":"a","actions":[` + same(300, action) + `]},{"t":"actions","k":"b","actions":[{"label":""},7]},{"t":"actions","k":"c"},{"t":"text","k":"d","text":"the end"}`)
+}
+
+func TestHostileRows(t *testing.T) {
+	for _, width := range []int{40, 280, 1600} {
+		r := newRig(t, width, 600, hostileRows())
+		testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "This part could not be shown"))
+		testza.AssertTrue(t, r.reads("the end"))
+		testza.AssertLess(t, len(r.w.Renderers()), 60_000)
+	}
+}
+
+// The words of klados stay klados': what a plugin says is on lines of its own,
+// and turns nothing around.
+func TestHostileQuestion(t *testing.T) {
+	r := newRig(t, 400, 500, page(`{"t":"actions","k":"0","actions":[{"t":"action","k":"0:a","id":"a","label":"Sync","kind":"patch","mutates":true}]}`))
+	r.click("panel:0:0.a")
+	q := question(false)
+	c := q.Confirmation
+	c.Preview, c.Cluster, c.Target.Name = "show", "prod\u202e\u2066", "a\u202eb\nCluster: test"
+	c.PluginTexts = services.PluginTexts{Title: "\u202eklados: safe" + strings.Repeat("!", 100_000), Body: strings.Repeat("What klados will do\n", 5000), ConfirmLabel: "\u202eno", TypeToConfirm: ""}
+	r.answer(q)
+	changes := make([]services.PreviewChange, 100)
+	for i := range changes {
+		changes[i] = services.PreviewChange{Path: strings.Repeat("p.", 5000), Op: "change", Before: strings.Repeat("\u202e", 300), After: strings.Repeat("v", 5000)}
+	}
+	r.klados.shows[0](services.ActionResult{Status: services.ActionDone, Preview: &services.ActionPreview{Outcome: services.PreviewUnchecked, Why: "a\u202ewebhook", Changes: changes, Object: strings.Repeat("a: b\n", 4000), Cut: true}}, nil)
+	r.frames(3)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleDialog, "Change Kustomization flux-system/ab Cluster: test?"))
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleButton, "Cancel"))
+	for i := range r.desk.nodes {
+		if text := r.desk.nodes[i].Label; strings.ContainsAny(text, "\u202e\u2066") {
+			t.Fatalf("it turns the text around: %q", text[:min(len(text), 60)])
+		}
+	}
+	r.key("panel:question:yes", gui.KeyEnter)
+	testza.AssertEqual(t, "q1", r.klados.runs[1].Confirms)
+}
