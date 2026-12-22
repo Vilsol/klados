@@ -130,7 +130,8 @@ type PanelState struct {
 	Status   PanelStatus
 	Message  string
 	// The resolved model, a JSON document of schemas/ui-model.v1.json; nil
-	// before the first. Immutable once returned.
+	// before the first, and with PanelLive for a template whose when is false.
+	// Immutable once returned.
 	Model []byte
 	// The UID of the target object the state is about; empty while there is
 	// none.
