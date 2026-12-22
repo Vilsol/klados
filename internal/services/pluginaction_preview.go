@@ -293,12 +293,16 @@ func merged(obj, patch map[string]any) map[string]any {
 func objectText(gvr string, obj map[string]any) (text string, cut bool) {
 	out, _ := compared(gvr, "", obj).(map[string]any)
 	for _, f := range blanked[gvr] {
-		if m, ok := out[f].(map[string]any); ok {
-			hidden := make(map[string]any, len(m))
-			for k := range m {
-				hidden[k] = "(hidden)"
-			}
-			out[f] = hidden
+		if out[f] == nil {
+			continue
+		}
+		values, isMap := out[f].(map[string]any)
+		hidden := make(map[string]any, len(values))
+		for k := range values {
+			hidden[k] = "(hidden)"
+		}
+		if out[f] = hidden; !isMap {
+			out[f] = "(hidden)"
 		}
 	}
 	b, err := yaml.Marshal(out)
