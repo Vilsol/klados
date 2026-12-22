@@ -311,3 +311,46 @@ func TestHiddenPanelIsNotEvaluated(t *testing.T) {
 		}))
 	})
 }
+
+// waitingPlugins is a plugin service that is busy: somebody holds its lock.
+type waitingPlugins struct {
+	*world
+	busy chan struct{}
+}
+
+func (p waitingPlugins) Plugin(name string) (Plugin, bool) {
+	if name == "other" {
+		<-p.busy
+	}
+	return p.world.Plugin(name)
+}
+
+// While one window's Open waits for the plugin service, the panels that are open
+// answer: their windows' goroutines, one of them the UI's, read them.
+func TestOpenThatWaitsHoldsUpNoOtherPanel(t *testing.T) {
+	w := newWorld(t)
+	defer w.m.Close()
+	w.install("test-plugin", phaseTab)
+	w.put(pod("web"), "u1", phase("Running"))
+	win := w.open(tab("t", "web"))
+	busy := make(chan struct{})
+	w.m.cfg.Plugins = waitingPlugins{w, busy}
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		req := tab("t", "web")
+		req.Plugin = "other"
+		_, _ = w.m.Open(context.Background(), req, func() {})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	read := make(chan struct{})
+	go func() { win.Current(); close(read) }()
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second):
+		t.Error("Current waits for another window's Open")
+	}
+	close(busy)
+	<-opened
+	<-read
+}
