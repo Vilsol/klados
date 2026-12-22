@@ -87,13 +87,14 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 	// What stands beside the title does so while the title has room.
 	side := at.In(at.Width)
 	side.Ink, side.Short = Ink{Size: small}, true
-	beside := bar.room(at)
+	beside := float32(0)
+	if width := bar.room(at); width > 0 {
+		beside = width + 8
+	}
 	for _, v := range d.Accessories {
 		beside += min(side.natural(valueOf(v)), at.Width) + 8
 	}
-	if beside > 0 && beside > at.Width {
-		beside = at.Width
-	}
+	beside = min(max(beside-8, 0), at.Width)
 	room := at.Width
 	apart := beside > 0 && at.Width-beside-12 < 128
 	if beside > 0 && !apart {

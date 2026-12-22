@@ -187,7 +187,7 @@ func (g *grid) auto(i int) bool {
 // in them.
 func (at Place) naturally(r *panelview.Rows) []float32 {
 	const measured = 4
-	at.Ink = Ink{Size: small}
+	at.Ink, at.Short = Ink{Size: small}, true
 	in := at.In(maxCell)
 	out := make([]float32, len(r.Table.Columns))
 	for c := range out[:min(len(out), maxColumns)] {
@@ -255,6 +255,12 @@ func (at Place) natural(v *panelview.Value) float32 {
 		}
 	case *model.ValueSecret:
 		width = 160
+	case *model.ValueTime:
+		text := at.words(v)
+		if at.Short && d.At != nil && panelview.Or(d.Format, model.ValueTimeFormatRelative) == model.ValueTimeFormatRelative {
+			text, _ = panelview.Relative(*d.At, at.Now(), true)
+		}
+		width = measure(text, false) + 4
 	default:
 		width = measure(at.words(v), false) + 4
 	}
