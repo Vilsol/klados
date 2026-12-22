@@ -501,8 +501,9 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.send(req, p, true)
 	}
 
-	op, write := mannerOf(ctx).op, isWrite(req)
-	if l.readsOnly && (write || opensTunnel(req)) {
+	how, write := mannerOf(ctx), isWrite(req)
+	op := how.op
+	if (l.readsOnly || how.reads) && (write || opensTunnel(req)) {
 		if req.Body != nil {
 			_ = req.Body.Close()
 		}

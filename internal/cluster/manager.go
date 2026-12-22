@@ -736,6 +736,8 @@ func (m *Manager) ListContexts() []KubeContext {
 			out[i].Status, out[i].Problem = conn.Status, conn.Problem
 			out[i].ServerVersion = conn.ServerVersion
 			out[i].Provider = conn.Provider
+		} else if m.connecting[out[i].ID] != nil {
+			out[i].Status = StatusConnecting
 		}
 	}
 
@@ -886,6 +888,9 @@ func (m *Manager) ConnectionState(contextRef string) (ConnectionStatus, *Problem
 	defer m.mu.RUnlock()
 	if conn, ok := m.connectionLocked(contextRef); ok {
 		return conn.Status, conn.Problem
+	}
+	if m.connecting[ContextID(contextRef)] != nil {
+		return StatusConnecting, nil
 	}
 	return StatusDisconnected, nil
 }
