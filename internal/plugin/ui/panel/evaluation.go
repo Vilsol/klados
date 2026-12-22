@@ -30,7 +30,8 @@ const (
 	changedViews
 	changedSight  // whether some window shows the panel
 	changedSwitch // the template was switched off
-	changedAll    = 1<<iota - 1
+	changedRefresh
+	changedAll = 1<<iota - 1
 )
 
 const (
@@ -42,7 +43,7 @@ const (
 )
 
 // evaluation is one panel, evaluated for every window that shows it. Its
-// goroutine (run) owns the fields below wake.
+// goroutine (run) owns the fields below asks.
 type evaluation struct {
 	m      *Manager
 	key    string
@@ -62,6 +63,9 @@ type evaluation struct {
 	shown   atomic.Bool
 	changed atomic.Uint32
 	wake    chan struct{}
+	tables  atomic.Pointer[map[string]ui.ViewTable]
+	// Who asks for the inputs (Now) is answered on the channel sent.
+	asks chan chan<- *ui.Bindings
 
 	cancels []func()
 	host    ui.Host
@@ -74,23 +78,24 @@ type evaluation struct {
 	data    map[string]*reading // by request key
 	counts  counts
 
-	// What the last evaluation was over and gave.
+	// The newest inputs; the last result, and what it was drawn from.
 	bindings *ui.Bindings
 	result   *ui.Result
+	drawn    *ui.Bindings
 	last     time.Time
 	// The last model that could be drawn, and of which object it is.
 	model    []byte
 	modelUID string
 	strikes  int
 	retry    time.Time
+	asked    []chan<- *ui.Bindings
+	// What the manager keeps of the state now shown.
+	remembered *shownState
 }
 
 func (e *evaluation) poke(what uint32) {
 	e.changed.Or(what)
-	select {
-	case e.wake <- struct{}{}:
-	default:
-	}
+	signal(e.wake)
 }
 
 func (e *evaluation) pokes(what uint32) func() { return func() { e.poke(what) } }
@@ -108,7 +113,10 @@ func (e *evaluation) showLocked() {
 
 func (e *evaluation) run() {
 	defer e.cancel()
-	defer e.release()
+	defer func() {
+		e.release()
+		e.m.shown.replace(e.remembered)
+	}()
 	// A bug here must not end klados: it ends the panel. The panic's value
 	// may quote an object.
 	defer func() {
@@ -126,6 +134,7 @@ func (e *evaluation) run() {
 	what := uint32(changedAll)
 	for {
 		next := e.step(what)
+		e.answer()
 		var due <-chan time.Time
 		if !next.IsZero() {
 			timer.Reset(time.Until(next))
@@ -136,13 +145,19 @@ func (e *evaluation) run() {
 			return
 		case <-e.wake:
 		case <-due:
+		case ask := <-e.asks:
+			e.asked = append(e.asked, ask)
 		}
-		if rest := time.Until(e.last.Add(Interval)); rest > 0 {
+		// Who asks does not wait for the next turn of a panel that keeps
+		// changing.
+		if rest := time.Until(e.last.Add(Interval)); rest > 0 && len(e.asked) == 0 {
 			timer.Reset(rest)
 			select {
 			case <-e.ctx.Done():
 				return
 			case <-timer.C:
+			case ask := <-e.asks:
+				e.asked = append(e.asked, ask)
 			}
 		}
 		what = e.changed.Swap(0)
@@ -186,7 +201,7 @@ func (e *evaluation) release() {
 func (e *evaluation) step(what uint32) (next time.Time) {
 	if why := e.m.switchedOff(e.req); why != "" {
 		e.release()
-		e.bindings = nil
+		e.bindings, e.drawn = nil, nil
 		e.publish(realtime.PanelState{Status: realtime.PanelError, Message: why})
 		return time.Time{}
 	}
@@ -194,7 +209,7 @@ func (e *evaluation) step(what uint32) (next time.Time) {
 	next, due := e.due(time.Now())
 	if e.result == nil || differs || due {
 		if e.aboutObject() && (e.object == nil || len(e.object.recs) == 0 || e.object.failure(e.req.Target.GVR) != nil) {
-			e.bindings, e.result = nil, nil
+			e.bindings, e.result, e.drawn = nil, nil, nil
 			e.publish(e.withoutObject())
 			return time.Time{}
 		}
@@ -281,7 +296,7 @@ func (e *evaluation) refresh(what uint32) bool {
 		what |= changedOutput
 	}
 	if what&changedOutput != 0 && e.unwatch != nil {
-		o := e.readOutput()
+		o := e.readOutput(e.outputRef())
 		differs = differs || !reflect.DeepEqual(o, e.output)
 		e.output = o
 	}
@@ -293,7 +308,7 @@ func (e *evaluation) refresh(what uint32) bool {
 	if what&changedViews != 0 {
 		differs = e.counts.look() || differs
 	}
-	return differs || what&changedSight != 0 && e.deps.Tick > 0 && e.shown.Load()
+	return differs || what&changedRefresh != 0 || what&changedSight != 0 && e.deps.Tick > 0 && e.shown.Load()
 }
 
 // visible is what of the facts the template can see.
@@ -339,10 +354,10 @@ var outputStates = map[plugin.OutputState]ui.OutputState{
 	plugin.OutputStale: ui.OutputStale, plugin.OutputError: ui.OutputError, plugin.OutputUnavailable: ui.OutputUnavailable,
 }
 
-func (e *evaluation) readOutput() ui.Output {
-	o := e.m.cfg.Outputs.Output(e.outputRef())
+func (e *evaluation) readOutput(ref plugin.OutputRef) ui.Output {
+	o := e.m.cfg.Outputs.Output(ref)
 	out := ui.Output{State: outputStates[o.State], Value: o.Value, StaleSince: o.StaleSince, Reason: o.Reason}
-	if o.State == plugin.OutputUnavailable && e.plugin.Enriches(e.req.Target.GVR) {
+	if o.State == plugin.OutputUnavailable && e.plugin.Enriches(ref.GVR) {
 		// Its module is still starting; a plugin whose module failed has no
 		// panels.
 		out.State = ui.OutputPending
@@ -365,7 +380,7 @@ func (e *evaluation) evaluate() bool {
 	if e.object != nil {
 		objs, err := e.object.src.objects(e.object.recs)
 		if err != nil {
-			e.bindings, e.result = nil, &ui.Result{Status: ui.StatusError, Message: err.Error()}
+			e.bindings, e.drawn, e.result = nil, nil, &ui.Result{Status: ui.StatusError, Message: err.Error()}
 			return true
 		}
 		b.Object = objs[0]
@@ -382,6 +397,7 @@ func (e *evaluation) evaluate() bool {
 	if e.ctx.Err() != nil {
 		return false
 	}
+	e.bindings = b
 	switch {
 	case res.TooExpensive && ctx.Err() != nil && res.Cost < starved:
 		e.retry = time.Now().Add(starvedRetry)
@@ -394,7 +410,8 @@ func (e *evaluation) evaluate() bool {
 		e.strikes = 0
 	}
 	e.m.logFailures(e.req, res.Diagnostics)
-	e.bindings, e.result = b, res
+	e.result, e.drawn = res, b
+	e.tables.Store(&res.Tables)
 	return true
 }
 
@@ -562,6 +579,7 @@ func (e *evaluation) publish(s realtime.PanelState) {
 		s.Model = old.Model
 	}
 	s.Revision = realtime.NextVersion()
+	e.remember(s)
 	e.state.Store(&s)
 	e.m.mu.Lock()
 	notify := make([]func(), 0, len(e.holders))

@@ -105,6 +105,7 @@ type Manager struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	sources sources
+	shown   shown
 	// turns bounds the evaluations that run at once, so that the lists keep
 	// processors whatever templates do.
 	turns       chan struct{}
@@ -142,6 +143,7 @@ func (m *Manager) Close() {
 	m.cancel()
 	m.mu.Unlock()
 	m.wg.Wait()
+	m.shown.close()
 }
 
 // Stats are counted for tests and measurements.
@@ -277,7 +279,7 @@ func (m *Manager) newEvaluation(key string, req realtime.PanelRequest) (*evaluat
 	}
 	ev := &evaluation{
 		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
-		holders: map[*handle]struct{}{}, wake: make(chan struct{}, 1),
+		holders: map[*handle]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan chan<- *ui.Bindings),
 	}
 	ev.ctx, ev.cancel = context.WithCancel(m.ctx)
 	ev.state.Store(&realtime.PanelState{Revision: realtime.NextVersion(), Status: realtime.PanelLoading})

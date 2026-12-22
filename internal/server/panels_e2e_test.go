@@ -29,6 +29,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/realtime/transport"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
@@ -40,6 +41,8 @@ gvr: core.v1.nodes
 blocks:
   - text: "${metadata.name}: ${size(spec.?taints.orValue([]))} taints, the plugin counts ${plugins.nodeAnnotator.taintCount}"
   - text: "unit ${host.settings.?unit.orValue('none')} on ${host.cluster.version}"
+  - actions:
+      - {id: summary, label: Copy, copy: "metadata.name + ' ' + string(plugins.nodeAnnotator.taintCount)"}
 `
 
 // installAnnotator builds the node-annotator example and puts it, with a
@@ -240,11 +243,25 @@ func TestPanelEndToEnd(t *testing.T) {
 	st := both(realtime.PanelLive, node+": 0 taints, the plugin counts 0")
 	testza.AssertEqual(t, api.UID(synthetic.GVRNodes, 1), st.TargetUID)
 	testza.AssertEqual(t, uint64(1), deps.panels.Stats().Panels, "one evaluation for both")
+	// An action chosen from this state, and later from one that is out of date.
+	click := func(invocation string) services.ActionResult {
+		return deps.Plugin.RunAction(ctx, services.ActionRequest{
+			Invocation: invocation, Plugin: req.Plugin, Slot: req.Slot, Template: req.TemplateID, Context: id,
+			Revision: st.Revision, TargetUID: st.TargetUID, Action: "2:summary",
+		})
+	}
+	res := click("invocation-number-1")
+	if res.Status != services.ActionDone {
+		t.Fatalf("the action: %+v", res)
+	}
+	testza.AssertEqual(t, node+" 0", res.Perform.Text)
 
 	// The object, and what the plugin's module makes of it.
 	served.taint.Store(true)
 	testza.AssertNoError(t, api.Update(synthetic.GVRNodes, 1))
 	both(realtime.PanelLive, node+": 2 taints, the plugin counts 2")
+	res = click("invocation-number-2")
+	testza.AssertEqual(t, services.RefusedChanged, res.Refusal, res.Message)
 
 	testza.AssertNoError(t, deps.Plugin.SetPluginStorageKey("node-annotator", "settings", `{"unit":"GiB"}`))
 	both(realtime.PanelLive, "unit GiB on v1.")

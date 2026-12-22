@@ -225,7 +225,13 @@ func (r *reading) failure(gvr string) error {
 	if len(r.recs) > 0 && r.st.State != realtime.StateForbidden {
 		return nil
 	}
-	switch r.st.State {
+	return unreadable(r.st)
+}
+
+// unreadable is why nothing can be read in state st; nil when what is not there
+// does not exist.
+func unreadable(st realtime.Status) error {
+	switch st.State {
 	case realtime.StateLive, realtime.StatePolling, realtime.StatePartial:
 		return nil
 	case realtime.StateForbidden:
@@ -235,10 +241,10 @@ func (r *reading) failure(gvr string) error {
 	case realtime.StateUnspecified, realtime.StateSyncing, realtime.StateRelisting:
 		return ui.ErrPending
 	}
-	if r.st.Message == "" {
+	if st.Message == "" {
 		return errors.New("the cluster cannot be read")
 	}
-	return errors.New(r.st.Message)
+	return errors.New(st.Message)
 }
 
 // readings answers ui.ResolveSources from what the panel follows, by request
