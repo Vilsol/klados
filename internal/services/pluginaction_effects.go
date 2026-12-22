@@ -138,9 +138,12 @@ func (e actionEffect) asked(c *checkedAction) ConfirmEffect {
 }
 
 func saysPatch(c *checkedAction) ConfirmEffect {
-	p := c.act.Effect.Patch
+	p, why := c.act.Effect.Patch, ""
+	if c.undoOf != nil {
+		why = ", to undo what was just done"
+	}
 	return ConfirmEffect{
-		Text:  fmt.Sprintf("Changes the %s with a %s patch.", orWords(p.Subresource, "object"), p.Type),
+		Text:  fmt.Sprintf("Changes the %s with a %s patch%s.", orWords(p.Subresource, "object"), p.Type, why),
 		Count: 1, Mode: p.Type, Subresource: p.Subresource,
 	}
 }

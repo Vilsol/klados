@@ -70,6 +70,7 @@ type PluginService struct {
 	uiPanels    ActionPanels
 
 	actions *invocations
+	recent  recentActions
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {

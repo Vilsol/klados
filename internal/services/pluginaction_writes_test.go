@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/Vilsol/slox"
+
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin/types"
@@ -24,6 +27,15 @@ import (
 // newWriter is a door whose patch, apply and delete are klados's own. The tab is
 // about pods, or about secrets when they are the first of the kinds.
 func newWriter(t *testing.T, kinds string, actions string) *door {
+	t.Helper()
+	files := tabWith(actions)
+	if strings.HasPrefix(kinds, "secrets:") {
+		files["tab"] = strings.Replace(files["tab"], podsGVR, secretsGVR, 1)
+	}
+	return newWriterWith(t, kinds, files)
+}
+
+func newWriterWith(t *testing.T, kinds string, files map[string]string) *door {
 	t.Helper()
 	was := maps.Clone(actionEffects)
 	var resources []any
@@ -38,10 +50,6 @@ func newWriter(t *testing.T, kinds string, actions string) *door {
 			group = "rbac.authorization.k8s.io"
 		}
 		resources = append(resources, map[string]any{"group": group, "version": "v1", "resource": name, "verbs": list})
-	}
-	files := tabWith(actions)
-	if strings.HasPrefix(kinds, "secrets:") {
-		files["tab"] = strings.Replace(files["tab"], podsGVR, secretsGVR, 1)
 	}
 	d := newDoorWith(t, resources, files)
 	for _, kind := range []string{"patch", "apply", "delete"} {
@@ -503,6 +511,8 @@ func TestRunAction_PanelOfTwoObjects(t *testing.T) {
 	d.panels.shown[d.revs].uid, req.TargetUID = "u2", "u2"
 	assertRefused(t, RefusedObject, d.run(req))
 }
+
+func logTo(h slog.Handler) context.Context { return slox.Into(context.Background(), slog.New(h)) }
 
 func jsonOf(v any) string {
 	b, _ := json.Marshal(v)
