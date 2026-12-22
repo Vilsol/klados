@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -202,4 +203,168 @@ func TestPluginNamesGoByDirectoryOrder(t *testing.T) {
 	status, msg := statusOf(svc, "b")
 	testza.AssertEqual(t, string(plugin.StatusErrored), status)
 	testza.AssertContains(t, msg, "already registered")
+}
+
+// announced are the plugin counts the frontend was told of.
+type announced struct {
+	mu     sync.Mutex
+	counts []int
+}
+
+func announcements(svc *PluginService) *announced {
+	a := &announced{}
+	svc.appService.emit = func(name string, data any) {
+		if name == "plugins:loaded" {
+			a.mu.Lock()
+			a.counts = append(a.counts, data.(int))
+			a.mu.Unlock()
+		}
+	}
+	return a
+}
+
+func (a *announced) all() []int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]int(nil), a.counts...)
+}
+
+// loopingModule is the least module whose _initialize never returns: it
+// compiles in no time, which a guest built from Go does not.
+var loopingModule = func() []byte {
+	section := func(id byte, body ...byte) []byte { return append([]byte{id, byte(len(body))}, body...) }
+	export := func(name string, kind, index byte) []byte {
+		return append(append([]byte{byte(len(name))}, name...), kind, index)
+	}
+	exports := []byte{5}
+	for i, name := range []string{"plugin_alloc", "plugin_free", "plugin_abi_version", "_initialize"} {
+		exports = append(exports, export(name, 0, byte(min(i, 3)))...)
+	}
+	exports = append(exports, export("memory", 2, 0)...)
+	m := []byte("\x00asm\x01\x00\x00\x00")
+	// Types: () -> () and () -> i32.
+	m = append(m, section(1, 2, 0x60, 0, 0, 0x60, 0, 1, 0x7f)...)
+	m = append(m, section(3, 4, 0, 0, 1, 0)...)
+	m = append(m, section(5, 1, 0, 1)...)
+	m = append(m, section(7, exports...)...)
+	// Bodies: nothing, nothing, i32.const 0, loop br 0 end.
+	return append(m, section(10, 4, 2, 0, 0x0b, 2, 0, 0x0b, 4, 0, 0x41, 0, 0x0b, 7, 0, 0x03, 0x40, 0x0c, 0, 0x0b, 0x0b)...)
+}()
+
+func wasmPlugin(t *testing.T, dir, name string, module []byte) {
+	t.Helper()
+	writePlugin(t, filepath.Join(dir, name), baseManifest(name, map[string]any{
+		"permissions": podGet,
+		"extensions":  map[string]any{"enrichers": map[string]any{"wasm": "plugin.wasm", "gvrs": []any{"core.v1.pods"}}, "listColumns": []any{column("c", "core.v1.pods")}},
+	}))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, name, "plugin.wasm"), module, 0o644))
+}
+
+// A guest that hangs while it initialises holds up neither klados nor the
+// plugins after it, and each plugin that becomes active after the start is
+// announced, however late.
+func TestAHangingModuleDoesNotHideThePluginsAfterIt(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	dir := installed(t, "c-ok")
+	wasmPlugin(t, dir, "a-hangs", loopingModule)
+	wasmPlugin(t, dir, "b-broken", []byte("no module"))
+	svc.startupWait = time.Millisecond
+	told := announcements(svc)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	realtimetest.Eventually(t, "what the other plugins come to", func() bool {
+		b, _ := statusOf(svc, "b-broken")
+		c, _ := statusOf(svc, "c-ok")
+		return b == string(plugin.StatusErrored) && c == string(plugin.StatusActive)
+	})
+	status, _ := statusOf(svc, "a-hangs")
+	testza.AssertEqual(t, string(plugin.StatusActive), status, "the module that hangs is still starting")
+	realtimetest.Eventually(t, "all three are announced", func() bool {
+		c := told.all()
+		return len(c) > 0 && c[len(c)-1] == 3
+	})
+	before := len(told.all())
+	realtimetest.Eventually(t, "the module that hangs is given up", func() bool {
+		status, msg := statusOf(svc, "a-hangs")
+		return status == string(plugin.StatusErrored) && strings.Contains(msg, "_initialize")
+	})
+	realtimetest.Eventually(t, "that is announced", func() bool { return len(told.all()) > before })
+	testza.AssertEqual(t, 1, len(svc.GetPluginListColumns("core.v1.pods")))
+}
+
+// A plugin that was uninstalled while it loaded, or while its module started,
+// stays gone.
+func TestUninstalledWhileLoadingStaysGone(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	dir := installed(t, "slow")
+	wasmPlugin(t, dir, "starting", loopingModule)
+	release := make(chan struct{})
+	slowPlugin(t, svc, "slow", release)
+	svc.startupWait = time.Millisecond
+	p := mustLoadFrom(t, filepath.Join(dir, "slow"))
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	realtimetest.Eventually(t, "both are listed", func() bool { return len(svc.ListPlugins()) == 2 })
+	svc.lc.Lock()
+	start := svc.starts["starting"]
+	svc.lc.Unlock()
+	testza.AssertNotNil(t, start)
+	testza.AssertNoError(t, svc.UninstallPlugin("starting"))
+	testza.AssertNoError(t, svc.UninstallPlugin("slow"))
+	testza.AssertNil(t, svc.adopt(loadResult{dir: filepath.Join(svc.pluginsDir, "slow"), p: p}))
+	close(release)
+	testza.AssertEqual(t, 0, len(svc.ListPlugins()))
+	testza.AssertEqual(t, 0, len(svc.GetPluginListColumns("core.v1.pods")))
+	_, running := svc.runtime("starting")
+	testza.AssertFalse(t, running)
+}
+
+func mustLoadFrom(t *testing.T, dir string) *plugin.LoadedPlugin {
+	t.Helper()
+	loader, err := plugin.NewLoader(filepath.Dir(dir))
+	testza.AssertNoError(t, err)
+	p, err := loader.LoadPlugin(dir)
+	testza.AssertNoError(t, err)
+	return p
+}
+
+// Quitting does not wait for a reload whose plugin never finishes loading.
+func TestShutdownDoesNotWaitForAReload(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	installed(t, "slow")
+	release := make(chan struct{})
+	slowPlugin(t, svc, "slow", release)
+	defer close(release)
+	svc.startupWait = time.Millisecond
+	reloading := make(chan struct{})
+	svc.appService.emit = func(name string, _ any) {
+		if name == "plugin:reloading" {
+			close(reloading)
+		}
+	}
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	realtimetest.Eventually(t, "it is listed", func() bool { return len(svc.ListPlugins()) == 1 })
+	reloaded := make(chan error, 1)
+	go func() { reloaded <- svc.ReloadPlugin("slow") }()
+	<-reloading
+	testza.AssertNoError(t, svc.Shutdown())
+	testza.AssertErrorIs(t, <-reloaded, errQuitting)
+}
+
+// A plugin that was loading and is reloaded is there once, active.
+func TestReloadingAPluginThatIsStillLoading(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	installed(t, "slow", "z-ok")
+	release := make(chan struct{})
+	slowPlugin(t, svc, "slow", release)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	p := mustLoad(t, svc, "slow")
+	close(release)
+	testza.AssertNoError(t, svc.ReloadPlugin("slow"))
+	svc.adopt(loadResult{dir: filepath.Join(svc.pluginsDir, "slow"), p: p})
+	status, msg := statusOf(svc, "slow")
+	testza.AssertEqual(t, string(plugin.StatusActive), status, msg)
+	testza.AssertEqual(t, 2, len(svc.ListPlugins()))
+	testza.AssertEqual(t, 2, len(svc.GetPluginListColumns("core.v1.pods")))
 }

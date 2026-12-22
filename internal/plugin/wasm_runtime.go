@@ -170,16 +170,18 @@ func NewWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 	return NewWasmRuntimeWithLimits(ctx, wasmBytes, pluginName, perms, storage, deps, Limits{})
 }
 
+// NewWasmRuntimeWithLimits: ctx ends the guest's initialisation, and nothing
+// after it.
 func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits) (*WasmRuntime, error) {
 	base := context.WithoutCancel(ctx)
 	mc := cacheFor(base, pluginName, wasmBytes)
-	r, err := newWasmRuntime(base, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
+	r, err := newWasmRuntime(ctx, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
 	if errors.Is(err, errCompile) && mc.dir != "" {
 		// wazero fails the compile when its cache entry is corrupt or cannot be written.
 		slox.Warn(base, "plugin compilation cache entry unusable, compiling in memory", "plugin", pluginName, "error", err)
 		mc.drop(base)
 		mc = moduleCache{cache: wazero.NewCompilationCache()}
-		r, err = newWasmRuntime(base, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
+		r, err = newWasmRuntime(ctx, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)
 	}
 	if err != nil {
 		mc.close(base)
@@ -189,7 +191,8 @@ func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName 
 	return r, nil
 }
 
-func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits, cache wazero.CompilationCache) (*WasmRuntime, error) {
+func newWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits, cache wazero.CompilationCache) (*WasmRuntime, error) {
+	base := context.WithoutCancel(ctx)
 	limits = limits.withDefaults()
 	cfg := wazero.NewRuntimeConfig().
 		WithCloseOnContextDone(true).
@@ -264,6 +267,7 @@ func newWasmRuntime(base context.Context, wasmBytes []byte, pluginName string, p
 
 	initCtx, cancel := context.WithTimeout(base, limits.InitTimeout)
 	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
 	mod, err := rt.InstantiateModule(initCtx, compiled, modCfg)
 	if err != nil {
 		return fail(fmt.Errorf("instantiating wasm module: %w", err))
