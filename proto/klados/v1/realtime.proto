@@ -155,7 +155,8 @@ message Welcome {
   // Additive capabilities beyond protocol_version 1, by name:
   // "object_stream" (WatchObjects, question 10); "load_details" (load plans,
   // section 22: ViewStatus.details_*, LoadDetails, ObjectFidelity on
-  // FetchedObject and ObjectEvent); "panels" (plugin UI panels: OpenPanel,
+  // FetchedObject and ObjectEvent); "cell_facets" (FilterTerm.FIELD_CELL and
+  // FacetRequest.KIND_CELL); "panels" (plugin UI panels: OpenPanel,
   // ClosePanel, PanelState; docs/PLUGIN_UI.md 3.6), which always comes with
   // the versions the host speaks (section 9): "model/1.N", the newest
   // resolved-model minor of each major it can produce, and "ui/1.N", the
@@ -333,10 +334,21 @@ message FilterTerm {
     // Objects with an ownerReference whose uid equals value. Backs the
     // Related tab (section 9).
     FIELD_OWNER_UID = 5;
+    // Feature "cell_facets": the cell of the column named by key is one of
+    // values, spelled as FacetRequest.KIND_CELL counts them. A cell that has
+    // no such value (pending, unavailable, failed, a list, a time) is none of
+    // them; one that is pending matches neither way until it is computed,
+    // and the view reports SOURCE_STATE_SYNCING meanwhile. While the kind has
+    // no such column the view is SOURCE_STATE_INVALID_QUERY.
+    FIELD_CELL = 6;
   }
   Field field = 1;
   string value = 2;
   bool negated = 3;
+  // FIELD_CELL: a column id, from the namespace of ViewQuery.column_ids.
+  string key = 4;
+  // FIELD_CELL: any of these; value is unused.
+  repeated string values = 5;
 }
 
 // Rows are ordered by the sort key, then by UID ascending (bytewise, in both
@@ -1027,7 +1039,8 @@ message FetchedObject {
 }
 
 // Suggestion counts over the view's scope (context, gvr, namespaces,
-// field_selector), not its filter (section 6.7).
+// field_selector), not its filter (section 6.7); KIND_CELL over the rows that
+// pass the filter, its own terms on that column apart.
 message GetFacets {
   uint32 request_id = 1;
   uint32 view_id = 2;
@@ -1043,6 +1056,11 @@ message FacetRequest {
     KIND_ANNOTATION_KEY = 3;
     KIND_ANNOTATION_VALUE = 4;
     KIND_NAMESPACE = 5;
+    // Feature "cell_facets": values of the column named by key, the id of a
+    // column or of any other cell the kind has. A text of at most 256 bytes
+    // is itself, numbers and booleans are written out, and an empty text and
+    // null are the value "".
+    KIND_CELL = 6;
   }
   Kind kind = 1;
   string key = 2;
@@ -1066,6 +1084,23 @@ message FacetResult {
   repeated FacetValue values = 3;
   // More values matched than were returned.
   bool truncated = 4;
+  // KIND_CELL: the rows counted, whatever the prefix and the limit.
+  uint32 rows = 5;
+  // KIND_CELL: of those, the ones in no value's count.
+  FacetRest rest = 6;
+}
+
+// Rows whose cell has no value to count, by why.
+message FacetRest {
+  // Not computed yet (CELL_STATE_PENDING).
+  uint32 pending = 1;
+  // Will not be: also every row, when the kind has no such column.
+  uint32 unavailable = 2;
+  uint32 error = 3;
+  // A time, a list or a map, or a longer text; and every row that has a value
+  // once the column has had more than 10,000 distinct ones, which are not
+  // counted then: values is empty and truncated is set.
+  uint32 other = 4;
 }
 
 message FacetValue {
