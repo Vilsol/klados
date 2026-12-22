@@ -86,10 +86,11 @@ type Deps struct {
 	Helm          *services.HelmService
 	// Nil leaves the realtime Session without views and object watches.
 	Realtime *Realtime
-	// The panel manager (docs/PLUGIN_UI.md task T11). Nil until it exists:
-	// the Session then has no "panels" feature. Tests set a scripted one
-	// (realtimetest.Panels). The server puts panelGate in front of it.
-	Panels realtime.Panels
+	// The panel manager (docs/PLUGIN_UI.md task T11) behind its gate
+	// (GatePanels), for the Session and for a client in process. Nil until it
+	// exists: the Session then has no "panels" feature. Tests set a scripted
+	// one (realtimetest.Panels).
+	Panels *PanelGate
 }
 
 type Server struct {
@@ -100,16 +101,10 @@ type Server struct {
 
 	httpSrv *http.Server
 	port    int
-	// Deps.Panels behind the gate; nil without them.
-	panels realtime.Panels
 }
 
 func New(ctx context.Context, hub *Hub, deps Deps, opts Options) *Server {
-	s := &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
-	if deps.Panels != nil && deps.App != nil && deps.Plugin != nil {
-		s.panels = gatePanels(ctx, hub, deps.Panels, deps.App.ClusterManager(), deps.Plugin.ListPlugins)
-	}
-	return s
+	return &Server{hub: hub, deps: deps, opts: opts, ctx: ctx}
 }
 
 func (s *Server) Port() int { return s.port }
@@ -236,7 +231,9 @@ func (s *Server) connectServer() *connect.Server {
 			backend.ObjectStreams = pluginStreams{svc: s.deps.Plugin}
 		}
 	}
-	backend.Panels = s.panels
+	if s.deps.Panels != nil {
+		backend.Panels = s.deps.Panels
+	}
 	kladosv1connect.RegisterRealtimeServiceHandler(server, session.NewHandler(s.ctx, backend, session.DefaultConfig()))
 	return server
 }
