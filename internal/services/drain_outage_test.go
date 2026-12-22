@@ -159,13 +159,15 @@ func TestDrain_StopsDuringAnOutage(t *testing.T) {
 		stop func(f drainFixture) error
 		want DrainOutcome
 		text string
+		// unread is why the node's pods could not be read at the end.
+		unread string
 	}{
-		"cancel":     {func(f drainFixture) error { return f.svc.CancelDrain(f.id, "node1") }, DrainCancelled, "The drain was cancelled."},
-		"disconnect": {func(f drainFixture) error { return f.mgr.Disconnect(f.id) }, DrainDisconnected, `The connection to "prod" was closed.`},
+		"cancel":     {func(f drainFixture) error { return f.svc.CancelDrain(f.id, "node1") }, DrainCancelled, "The drain was cancelled.", `cluster "prod" is unreachable`},
+		"disconnect": {func(f drainFixture) error { return f.mgr.Disconnect(f.id) }, DrainDisconnected, `The connection to "prod" was closed.`, `not connected to "prod"`},
 		"read-only": {func(f drainFixture) error {
 			f.cfg.Read(func(c *config.Config) { c.ReadOnly = true })
 			return nil
-		}, DrainReadOnly, `Draining refused: cluster "prod" is read-only`},
+		}, DrainReadOnly, `Draining refused: cluster "prod" is read-only`, `cluster "prod" is unreachable`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := drainInOutage(t)
@@ -177,6 +179,8 @@ func TestDrain_StopsDuringAnOutage(t *testing.T) {
 				{"default", "a", "Evicted, still terminating"},
 				{"default", "b", "Evicted, still terminating"},
 			}, report.PodsLeft)
+			// The last look at the node did not wait for the cluster.
+			testza.AssertContains(t, report.Message, c.unread)
 			testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, f.api.evictions)
 			s, _ := f.mgr.ConnectionState(f.id)
 			testza.AssertNotEqual(t, cluster.StatusConnected, s)

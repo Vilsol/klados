@@ -269,9 +269,9 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 	go guard.poll(ctx, conn.Usable, s.timeout)
 
 	// One list of the node's pods, bounded as a whole: the result must come
-	// quickly when the API server is slow or gone.
+	// quickly when the API server is slow, and at once when it is gone.
 	listNode := func() ([]corev1.Pod, error) {
-		rctx, done := context.WithTimeout(s.ctx, 5*time.Second)
+		rctx, done := context.WithTimeout(cluster.FailFast(s.ctx), 5*time.Second)
 		defer done()
 		list, err := conn.Clientset.CoreV1().Pods("").List(rctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + nodeName})
 		if err != nil {
