@@ -52,7 +52,7 @@
     };
   });
 
-  const props = $derived.by(() => {
+  const componentProps = $derived.by(() => {
     const inputs: Record<string, unknown> = {};
     for (const name of Object.keys(entry.inputs)) {
       inputs[name] = cellValue(store.cell(row, `${entry.columnId}:${name}`));
@@ -71,5 +71,5 @@
 </script>
 
 {#if !entry.needsObject || (loaded?.uid === row.uid && loaded.object !== undefined)}
-  <PluginMount pluginName={entry.pluginName} component={entry.component} componentProps={props} />
+  <PluginMount pluginName={entry.pluginName} component={entry.component} {componentProps} />
 {/if}

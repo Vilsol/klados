@@ -316,10 +316,11 @@ fi
 '''
 
 [tasks."ci:frontend-check"]
+# The first is fast but misses type errors in .ts files; the second finds them.
 description = "Frontend type check"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
-run = "pnpm check"
+run = ["pnpm check", "pnpm check:types"]
 
 [tasks."ci:frontend-test"]
 description = "Frontend unit tests"

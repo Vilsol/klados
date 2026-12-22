@@ -9,6 +9,7 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "check": "svelte-check-native --tsconfig ./tsconfig.json",
+    "check:types": "svelte-check --tsconfig ./tsconfig.json --threshold error",
     "test": "vitest run && vitest run --config vitest.contract.config.ts",
     "lint": "biome lint",
     "format": "biome format --write"
