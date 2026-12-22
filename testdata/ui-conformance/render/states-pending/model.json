@@ -1,0 +1,82 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "states-pending",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "state": "pending"
+    },
+    {
+      "t": "markdown",
+      "k": "1",
+      "state": "pending"
+    },
+    {
+      "t": "callout",
+      "k": "2",
+      "state": "pending"
+    },
+    {
+      "t": "emptyState",
+      "k": "3",
+      "state": "pending"
+    },
+    {
+      "t": "fields",
+      "k": "4",
+      "state": "pending"
+    },
+    {
+      "t": "stats",
+      "k": "5",
+      "state": "pending"
+    },
+    {
+      "t": "code",
+      "k": "6",
+      "state": "pending"
+    },
+    {
+      "t": "diff",
+      "k": "7",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "8",
+      "state": "pending"
+    },
+    {
+      "t": "group",
+      "k": "9",
+      "state": "pending"
+    },
+    {
+      "t": "tabs",
+      "k": "10",
+      "state": "pending"
+    },
+    {
+      "t": "columns",
+      "k": "11",
+      "state": "pending"
+    },
+    {
+      "t": "grid",
+      "k": "12",
+      "state": "pending"
+    },
+    {
+      "t": "card",
+      "k": "13",
+      "state": "pending"
+    },
+    {
+      "t": "repeat",
+      "k": "14",
+      "state": "pending"
+    }
+  ]
+}

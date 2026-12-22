@@ -1,0 +1,47 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "columns",
+  "blocks": [
+    {
+      "t": "columns",
+      "k": "0",
+      "columns": [
+        {
+          "width": 2,
+          "blocks": [
+            {
+              "t": "section",
+              "k": "0.c0.0",
+              "title": "Spec",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "0.c0.0.0",
+                  "text": "Wide"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "width": 1,
+          "blocks": [
+            {
+              "t": "section",
+              "k": "0.c1.0",
+              "title": "Status",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "0.c1.0.0",
+                  "text": "Narrow"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

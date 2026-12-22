@@ -1,0 +1,6 @@
+[
+  {"role":"field","name":"Value","children":[
+    {"role":"time","at":"2027-01-19T12:00:00Z"},
+    {"role":"button","name":"Copy 2027-01-19T12:00:00Z"}
+  ]}
+]

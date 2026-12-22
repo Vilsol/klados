@@ -1,0 +1,10 @@
+[
+  {"role":"tablist","children":[
+    {"role":"tab","name":"HTTP 2","selected":true},
+    {"role":"tab","name":"TCP","selected":false},
+    {"role":"tab","name":"TLS","selected":false}
+  ]},
+  {"role":"tabpanel","name":"HTTP 2","children":[
+    "Two routes"
+  ]}
+]

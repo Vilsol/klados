@@ -1,0 +1,25 @@
+[
+  {"role":"region","name":"This Node","children":[
+    {"role":"heading","name":"This Node","level":3},
+    {"role":"field","name":"Readiness","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Taint Count","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Taints","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "node.kubernetes.io/not-ready:NoExecute"
+        ]},
+        {"role":"listitem","children":[
+          "node.kubernetes.io/unreachable:NoExecute"
+        ]},
+        {"role":"listitem","children":[
+          "node.kubernetes.io/unreachable:NoSchedule"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"missing","missing":"table"}
+]

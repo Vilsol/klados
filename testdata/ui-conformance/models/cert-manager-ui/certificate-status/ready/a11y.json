@@ -1,0 +1,74 @@
+[
+  {"role":"field","name":"State","children":[
+    {"role":"text","name":"Ready","description":"Certificate is up to date and has not expired"},
+    {"role":"button","name":"Copy Ready"}
+  ]},
+  {"role":"field","name":"Expires","children":[
+    {"role":"time","at":"2027-01-14T12:00:00Z"},
+    {"role":"button","name":"Copy 2027-01-14T12:00:00Z"}
+  ]},
+  {"role":"field","name":"Renews","children":[
+    {"role":"time","at":"2026-12-15T12:00:00Z"},
+    {"role":"button","name":"Copy 2026-12-15T12:00:00Z"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "3",
+    {"role":"button","name":"Copy 3"}
+  ]},
+  {"role":"region","name":"Validity","children":[
+    {"role":"heading","name":"Validity","level":3},
+    {"role":"field","name":"Not before","children":[
+      {"role":"time","at":"2026-10-16T12:00:00Z"},
+      {"role":"button","name":"Copy 2026-10-16T12:00:00Z"}
+    ]},
+    {"role":"field","name":"Not after","children":[
+      {"role":"time","at":"2027-01-14T12:00:00Z"},
+      {"role":"button","name":"Copy 2027-01-14T12:00:00Z"}
+    ]},
+    {"role":"field","name":"Renewal time","children":[
+      {"role":"time","at":"2026-12-15T12:00:00Z"},
+      {"role":"button","name":"Copy 2026-12-15T12:00:00Z"}
+    ]},
+    {"role":"field","name":"Lifetime used","children":[
+      {"role":"progressbar","name":"Lifetime used","value":72}
+    ]}
+  ]},
+  {"role":"region","name":"Spec","children":[
+    {"role":"heading","name":"Spec","level":3},
+    {"role":"field","name":"Common name","children":[
+      "shop.example.com",
+      {"role":"button","name":"Copy shop.example.com"}
+    ]},
+    {"role":"field","name":"DNS names","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "shop.example.com"
+        ]},
+        {"role":"listitem","children":[
+          "www.shop.example.com"
+        ]},
+        {"role":"listitem","children":[
+          "api.shop.example.com"
+        ]}
+      ]}
+    ]},
+    {"role":"field","name":"Secret","children":[
+      {"role":"link","name":"shop-tls"},
+      {"role":"button","name":"Copy shop-tls"}
+    ]},
+    {"role":"field","name":"Issuer","children":[
+      {"role":"link","name":"ClusterIssuer/letsencrypt-prod"},
+      {"role":"button","name":"Copy ClusterIssuer/letsencrypt-prod"}
+    ]},
+    {"role":"field","name":"Private key","children":[
+      "ECDSA 256, rotation Always",
+      {"role":"button","name":"Copy ECDSA 256, rotation Always"}
+    ]},
+    {"role":"field","name":"Duration","children":[
+      "90d",
+      {"role":"button","name":"Copy 90d"}
+    ]}
+  ]},
+  {"role":"missing","missing":"conditions"},
+  {"role":"missing","missing":"actions"}
+]

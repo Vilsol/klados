@@ -1,0 +1,23 @@
+[
+  "Before the sections",
+  {"role":"region","name":"Spec","description":"What was asked for.","children":[
+    {"role":"heading","name":"Spec","level":3},
+    {"role":"missing","missing":"actions"},
+    "What was asked for.",
+    "Outer",
+    {"role":"region","name":"Template","children":[
+      {"role":"heading","name":"Template","level":4,"children":[
+        {"role":"button","name":"Template","expanded":true}
+      ]},
+      "Open from the start"
+    ]},
+    {"role":"region","name":"Raw","children":[
+      {"role":"heading","name":"Raw","level":4,"children":[
+        {"role":"button","name":"Raw","expanded":false}
+      ]}
+    ]}
+  ]},
+  "A section without a title",
+  "In a group",
+  "And this, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+]

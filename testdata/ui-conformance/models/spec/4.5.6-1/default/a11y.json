@@ -1,0 +1,11 @@
+[
+  {"role":"article","name":"shop.example.com","children":[
+    {"role":"heading","name":"shop.example.com","level":3},
+    {"role":"missing","missing":"table"},
+    {"role":"missing","missing":"actions"}
+  ]},
+  {"role":"article","name":"*","children":[
+    {"role":"heading","name":"*","level":3},
+    {"role":"missing","missing":"table"}
+  ]}
+]
