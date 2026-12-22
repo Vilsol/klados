@@ -3,8 +3,10 @@ package panelview
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -83,6 +85,12 @@ var valueTypes = map[string]reflect.Type{
 	"ref": reflect.TypeFor[model.ValueRef](), "secret": reflect.TypeFor[model.ValueSecret](),
 	"sparkline": reflect.TypeFor[model.ValueSparkline](), "text": reflect.TypeFor[model.ValueText](),
 	"time": reflect.TypeFor[model.ValueTime](),
+}
+
+// BlockTypes are those of the schema, in order, and "codeSource": a code block
+// that names an object to read and has no text of its own.
+func BlockTypes() []string {
+	return slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(blockTypes)), "codeSource")))
 }
 
 // Decode reads the JSON of a model.

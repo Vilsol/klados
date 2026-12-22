@@ -1,0 +1,375 @@
+package tmpl
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/ui/panelview"
+)
+
+// The native third of the conformance suite (PLUGIN_UI.md 14.5): every model
+// must read as its a11y.json says, which is written by the web renderer.
+//
+// Where the toolkit cannot say what the file does, both sides are brought to
+// what it can, and only there:
+//
+//   - roles: go-gui has fewer. region, article, note, status, tabpanel, field,
+//     blockquote, row and group are its Group; table is its Grid, and a cell or
+//     column header its GridCell; meter is its ProgressBar; text, code and time
+//     are its StaticText.
+//   - no level of a heading, and no separator: it has neither.
+//   - expanded, selected and disabled only when true: its states are flags, and
+//     one that is not set says nothing.
+//   - a paragraph with links or code in it is one text, and its links follow:
+//     a text of several styles is one shape.
+//   - a removed or added line has its sign in the text, "− " or "+ ": there is
+//     no role for them, and the colour is not enough.
+//   - a stale value says so itself; the file has no element for it beside a copy
+//     button.
+//   - a tile's label comes after its value, as it is on the screen: there is no
+//     order but that. The name of the tile has all three in the file's order.
+const suite = "../../../../testdata/ui-conformance"
+
+var toolkit = map[string]string{
+	"region": "Group", "article": "Group", "note": "Group", "status": "Group", "tabpanel": "Group", "field": "Group", "blockquote": "Group", "row": "Group", "group": "Group",
+	"text": "StaticText", "code": "StaticText", "tablist": "Tab", "tab": "TabItem", "meter": "ProgressBar", "progressbar": "ProgressBar", "table": "Grid",
+	"cell": "GridCell", "columnheader": "GridCell", "button": "Button", "link": "Link", "img": "Image", "heading": "Heading", "list": "List", "listitem": "ListItem",
+}
+
+var roleNames = map[gui.AccessRole]string{
+	gui.AccessRoleGroup: "Group", gui.AccessRoleStaticText: "StaticText", gui.AccessRoleTab: "Tab", gui.AccessRoleTabItem: "TabItem", gui.AccessRoleProgressBar: "ProgressBar",
+	gui.AccessRoleGrid: "Grid", gui.AccessRoleGridCell: "GridCell", gui.AccessRoleButton: "Button", gui.AccessRoleLink: "Link", gui.AccessRoleImage: "Image",
+	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem",
+}
+
+// item is a word of the page, or a node as one line with what it holds.
+type item struct {
+	word     string
+	children []item
+	missing  string // the type of an element that is not drawn
+}
+
+var word = regexp.MustCompile(`[\pL\pN]+|[^\pL\pN\s]`)
+
+func words(s string) (out []item) {
+	for _, w := range word.FindAllString(s, -1) {
+		out = append(out, item{word: w})
+	}
+	return out
+}
+
+func line(role, name, description string, value *float64, states ...string) string {
+	out := role + " " + strings.Join(strings.Fields(name), " ")
+	if d := strings.Join(strings.Fields(description), " "); d != "" && !strings.Contains(name, d) {
+		out += " (" + d + ")"
+	}
+	if value != nil {
+		out += fmt.Sprintf(" = %g", float32(*value))
+	}
+	for _, s := range states {
+		if s != "" {
+			out += " [" + s + "]"
+		}
+	}
+	return out
+}
+
+func when(yes any, state string) string {
+	if yes == true {
+		return state
+	}
+	return ""
+}
+
+// leaves have a name and nothing else to say.
+var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar"}
+
+// expected is what a11y.json says, for this toolkit.
+func expected(nodes []any, tile bool) (out []item) {
+	nodes = paragraphs(nodes)
+	for _, n := range nodes {
+		if s, ok := n.(string); ok {
+			if !tile {
+				out = append(out, words(s)...)
+			}
+			continue
+		}
+		m := n.(map[string]any)
+		str := func(k string) string { s, _ := m[k].(string); return s }
+		children, _ := m["children"].([]any)
+		role := str("role")
+		switch role {
+		case "separator":
+			continue
+		case "missing":
+			out = append(out, item{missing: str("missing")})
+			continue
+		case "time":
+			at, err := time.Parse(time.RFC3339, str("at"))
+			if err != nil {
+				panic(err)
+			}
+			out = append(out, item{word: "time " + panelview.Words(at, noon)})
+			continue
+		case "text":
+			if str("description") == "" {
+				out = append(out, words(str("name"))...)
+				continue
+			}
+		case "code":
+			if len(children) == 0 {
+				out = append(out, words(str("name"))...)
+			} else {
+				out = append(out, expected(children, false)...)
+			}
+			continue
+		case "deletion":
+			out = append(out, words("− "+str("name"))...)
+			continue
+		case "insertion":
+			out = append(out, words("+ "+str("name"))...)
+			continue
+		}
+		kind, ok := toolkit[role]
+		if !ok {
+			kind = "?" + role
+		}
+		var value *float64
+		if v, ok := m["value"].(float64); ok {
+			value = &v
+		}
+		i := item{word: line(kind, str("name"), str("description"), value, when(m["expanded"], "expanded"), when(m["selected"], "selected"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
+		if !slices.Contains(leaves, kind) {
+			i.children = expected(children, role == "group" && tiles(nodes))
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+// tiles: the nodes are the tiles of a stats block.
+func tiles(nodes []any) bool {
+	for _, n := range nodes {
+		m, ok := n.(map[string]any)
+		name, _ := m["name"].(string)
+		if !ok || m["role"] != "group" || name == "" || strings.HasPrefix(name, "Code") || name == "Table" {
+			return false
+		}
+	}
+	return true
+}
+
+// paragraphs joins the pieces of a text with links and code in it.
+func paragraphs(nodes []any) (out []any) {
+	inline := func(n any) (text string, link, ok bool) {
+		if s, ok := n.(string); ok {
+			return s, false, true
+		}
+		m := n.(map[string]any)
+		text, _ = m["name"].(string)
+		return text, m["role"] == "link", m["role"] == "link" || m["role"] == "code"
+	}
+	for i := 0; i < len(nodes); {
+		from, texts, plain := i, []string{}, 0
+		var links []any
+		for ; i < len(nodes); i++ {
+			text, link, ok := inline(nodes[i])
+			_, isText := nodes[i].(string)
+			if !ok || isText && i > from && wasText(nodes[i-1]) {
+				break
+			}
+			if texts = append(texts, text); link {
+				links = append(links, nodes[i])
+			}
+			if isText {
+				plain++
+			}
+		}
+		if plain > 0 && i-from > 1 {
+			out = append(append(out, strings.Join(texts, " ")), links...)
+			continue
+		}
+		if i == from {
+			i++
+		}
+		out = append(out, nodes[from:i]...)
+	}
+	return out
+}
+
+// moment is a time in words, which may say the clock after them.
+var moment = regexp.MustCompile(`^(in \d+ (?:second|minute|hour|day)s?|\d+ (?:second|minute|hour|day)s? ago)(?:, .*)?$`)
+
+func wasText(n any) bool { _, ok := n.(string); return ok }
+
+// heard is what the toolkit tells a screen reader.
+func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
+	for i, n := range nodes {
+		if n.ParentIdx != parent {
+			continue
+		}
+		role := roleNames[n.Role]
+		if role == "" {
+			role = fmt.Sprintf("?%d", n.Role)
+		}
+		has := func(s gui.AccessState, name string) string { return when(n.State.Has(s), name) }
+		if kind, ok := strings.CutPrefix(n.Label, missingLabel); ok && role == "Group" {
+			out = append(out, item{missing: kind})
+			continue
+		}
+		n.Description = strings.TrimSuffix(n.Description, ", updating")
+		if (role == "Image" || role == "StaticText") && n.Label == "" || role == "Button" && n.Label == "Help" || n.Role == gui.AccessRoleScrollBar {
+			continue // decoration; what the description of the field says; the toolkit's own
+		}
+		if role == "StaticText" {
+			switch {
+			case moment.MatchString(n.Label):
+				out = append(out, item{word: "time " + moment.FindStringSubmatch(n.Label)[1]})
+			case moment.MatchString(n.Description):
+				out = append(out, item{word: "time " + n.Description})
+			case n.Description != "" && !strings.Contains(n.Label, n.Description):
+				out = append(out, item{word: line(role, n.Label, n.Description, nil)})
+			case !tile:
+				out = append(out, words(n.Label)...)
+			}
+			continue
+		}
+		var value *float64
+		if role == "ProgressBar" && !n.State.Has(gui.AccessStateBusy) {
+			v := float64(n.ValueNum)
+			value = &v
+		}
+		it := item{word: line(role, n.Label, n.Description, value, has(gui.AccessStateExpanded, "expanded"), has(gui.AccessStateSelected, "selected"), has(gui.AccessStateDisabled, "disabled"), has(gui.AccessStateBusy, "busy"))}
+		switch {
+		case role == "Heading":
+			it.children = heard(nodes, i, true)
+		case !slices.Contains(leaves, role):
+			group := parent >= 0 && role == "Group" && nodes[parent].Role == gui.AccessRoleGroup && nodes[parent].Label == ""
+			it.children = heard(nodes, i, group)
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// matches compares both, where an element that is not drawn stands for anything.
+func matches(want, got []item) bool {
+	// ok[j]: what is left of want from the last i on is got from j on.
+	ok := make([]bool, len(got)+1)
+	for i := len(want); i >= 0; i-- {
+		next := slices.Clone(ok)
+		for j := len(got); j >= 0; j-- {
+			switch {
+			case j == len(got):
+				ok[j] = i == len(want)
+			case got[j].missing != "":
+				ok[j] = ok[j+1] || i < len(want) && next[j]
+			default:
+				ok[j] = i < len(want) && next[j+1] && want[i].missing == "" && want[i].word == got[j].word && matches(want[i].children, got[j].children)
+			}
+		}
+	}
+	return ok[0]
+}
+
+func missingIn(items []item) (out []string) {
+	for _, i := range items {
+		if i.missing != "" {
+			out = append(out, i.missing)
+		}
+		out = append(out, missingIn(i.children)...)
+	}
+	return out
+}
+
+func outline(items []item, indent string) string {
+	var b strings.Builder
+	var text []string
+	flush := func() {
+		if len(text) > 0 {
+			b.WriteString(indent + strings.Join(text, " ") + "\n")
+		}
+		text = nil
+	}
+	for _, i := range items {
+		if i.children == nil && i.missing == "" && !strings.Contains(i.word, " ") {
+			text = append(text, i.word)
+			continue
+		}
+		flush()
+		if i.missing != "" {
+			i.word = "(missing: " + i.missing + ")"
+		}
+		b.WriteString(indent + "* " + i.word + "\n" + outline(i.children, indent+"    "))
+	}
+	flush()
+	return b.String()
+}
+
+func difference(want, got string) string {
+	var b strings.Builder
+	_, _, rows := panelview.Diff(panelview.Code(want, ""), panelview.Code(got, ""), false)
+	for _, r := range rows {
+		b.WriteString(map[panelview.RowKind]string{panelview.Removed: "-", panelview.Added: "+", panelview.Gap: "~"}[r.Kind] + "\t" + r.Line.Text() + "\n")
+	}
+	return b.String()
+}
+
+// cases are the models of the suite.
+func cases(t testing.TB, each func(name, dir string, data []byte)) {
+	t.Helper()
+	testza.AssertNoError(t, filepath.WalkDir(suite, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "model.json" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		dir := filepath.Dir(path)
+		each(strings.TrimPrefix(dir, suite+"/"), dir, data)
+		return err
+	}))
+}
+
+// A case with elements of tasks to come (Missing) has to be right around them.
+func TestConformance(t *testing.T) {
+	whole, parts := 0, map[string][]string{}
+	cases(t, func(name, dir string, data []byte) {
+		t.Run(name, func(t *testing.T) {
+			golden, err := os.ReadFile(filepath.Join(dir, "a11y.json"))
+			testza.AssertNoError(t, err)
+			var want []any
+			testza.AssertNoError(t, json.Unmarshal(golden, &want))
+			r := newRig(t, 320, 800, string(data))
+			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
+			if !matches(a, b) {
+				t.Fatalf("the file and what is drawn differ:\n%s", difference(outline(a, ""), outline(b, "")))
+			}
+			missing := missingIn(b)
+			for _, kind := range missing {
+				testza.AssertContains(t, append(Missing(), "dialog"), kind)
+			}
+			if len(missing) == 0 {
+				whole++
+				return
+			}
+			slices.Sort(missing)
+			lacks := strings.Join(slices.Compact(missing), ", ")
+			parts[lacks] = append(parts[lacks], name)
+		})
+	})
+	t.Logf("%d cases pass whole; the others but for:", whole)
+	for _, lacks := range slices.Sorted(maps.Keys(parts)) {
+		t.Logf("%s: %d", lacks, len(parts[lacks]))
+	}
+}

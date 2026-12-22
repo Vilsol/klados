@@ -1,0 +1,835 @@
+package tmpl
+
+import (
+	"fmt"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/panelview"
+)
+
+func valueOf(v model.Value) *panelview.Value {
+	out, _ := v.(*panelview.Value)
+	return out
+}
+
+// copyWidth is the room of a copy button, taken also while it does not show.
+const copyWidth = 24
+
+// Value draws a value of any type: its state, or the value with its onClick and
+// its copy button. id is an ID (Place.ID) that is only its own, and that of the
+// row or tile around it, if there is one: while the pointer is in that, the
+// copy button shows. name is what a bar or a chart is called, usually the label
+// of its field.
+func (at Place) Value(id string, v *panelview.Value, name string) gui.View {
+	c := at.Colors
+	if at.Ink.Size == 0 {
+		at.Ink.Size = small
+	}
+	if v == nil {
+		return at.Line("—", Ink{Size: at.Ink.Size, Color: c.Muted}, "")
+	}
+	muted := Ink{Size: at.Ink.Size, Color: c.Muted}
+	switch v.State {
+	case panelview.Pending:
+		return at.loading()
+	case panelview.Failed:
+		why := panelview.Plain(v.Error)
+		return at.Tip(id+":why", why, at.stop(id+":why", why != "", gui.ContainerCfg{
+			A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: "Error", A11YDescription: why},
+		}, at.Silent("!", Ink{Size: at.Ink.Size, Color: c.Tones[toneError].Text, Bold: true}, false)))
+	case panelview.Unavailable:
+		why := because("Not available", v.Error)
+		return at.Tip(id+":why", why, at.stop(id+":why", true, gui.ContainerCfg{
+			A11YRole: gui.AccessRoleStaticText, A11YCfg: gui.A11YCfg{A11YLabel: why},
+		}, at.Silent("—", muted, false)))
+	case panelview.Empty:
+		empty := v.Empty
+		if empty == "" {
+			empty = "—"
+		}
+		return at.Line(empty, muted, "")
+	}
+	more := v.Tooltip
+	var trail []gui.View
+	if v.State == panelview.Stale {
+		more = strings.TrimPrefix(more+", updating", ", ")
+		trail = append(trail, look.Dot(c.Muted, 6))
+		at = at.In(at.Width - 12)
+	}
+	handlers := at.Handlers()
+	if v.Copy != nil && v.Type != "secret" {
+		text := *v.Copy
+		trail = append(trail, at.copyButton(id, "Copy "+panelview.Plain(text), func(w *gui.Window) { handlers.copy(w, text) }))
+		at = at.In(at.Width - copyWidth)
+	}
+	body := at.body(id, v, name, more)
+	if len(trail) == 0 {
+		return body
+	}
+	return at.fit(4, append([]gui.View{body}, trail...)...)
+}
+
+// copy goes to the clipboard of the window if nobody wants it.
+func (h Handlers) copy(w *gui.Window, text string) {
+	if h.Copy != nil {
+		h.Copy(w, text)
+		return
+	}
+	w.SetClipboard(text)
+}
+
+// copyButton shows while the pointer is in the part of the panel that has the
+// ID in, or while it has the keyboard.
+func (at Place) copyButton(in, says string, do func(*gui.Window)) gui.View {
+	return at.sign(in+":copy", "copy", says, at.Window.IsHovered(in) || at.Window.IsFocus(in+":copy"), gui.AccessStateNone, do)
+}
+
+// sign is a small button with an icon only.
+func (at Place) sign(id, icon, says string, shown bool, state gui.AccessState, do func(*gui.Window)) gui.View {
+	color := at.Colors.Muted
+	if at.Window.IsHovered(id) || at.Window.IsFocus(id) {
+		color = at.Colors.Fg
+	}
+	if !shown {
+		color = gui.ColorTransparent
+	}
+	return Press{
+		ID: id, Role: gui.AccessRoleButton, Says: panelview.Head(says, 200), State: state, Width: copyWidth, Height: 20, Sizing: gui.FixedFixed, Do: do,
+	}.View(at, at.Icon(icon, "", 12, color))
+}
+
+// loading is a value on its way.
+func (at Place) loading() gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FixedFixed, Width: min(48, at.Width), Height: 12, Color: at.Colors.Placeholder, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.PaddingNone,
+		A11YRole: gui.AccessRoleImage, A11YState: gui.AccessStateBusy, A11YCfg: gui.A11YCfg{A11YLabel: "Loading"},
+	})
+}
+
+// stop is where Tab stops to read what a tooltip has to say, if on.
+func (at Place) stop(id string, on bool, cfg gui.ContainerCfg, content ...gui.View) gui.View {
+	cfg.ID, cfg.Focusable, cfg.Sizing = id, on, gui.FitFit
+	cfg.Radius, cfg.SizeBorder, cfg.ColorBorder = gui.RadiusPx(3), gui.BorderPx(1), at.Colors.Bg.WithOpacity(0)
+	if on && at.Window.IsFocus(id) {
+		cfg.ColorBorder = at.Colors.Accent
+	}
+	cfg.Content = content
+	return gui.Row(bare(cfg))
+}
+
+// controls do something by themselves: an onClick would put one in another.
+var controls = []string{"ref", "link", "chips", "labels", "secret"}
+
+// body is the value without its state and copy button. more is its description.
+func (at Place) body(id string, v *panelview.Value, name, more string) gui.View {
+	k := at.Ink
+	k.Color = at.tint(v.Tone, k.Color)
+	run := at.Handlers().Action
+	if v.OnClick != nil && run != nil && !slices.Contains(controls, v.Type) {
+		says, extra := at.says(v)
+		if extra != "" && more == "" {
+			more = extra
+		}
+		at = at.In(at.Width - 2)
+		return at.action(id+":do", v.OnClick, says, more, at.plain(id, v, name, "", k))
+	}
+	view := at.plain(id, v, name, more, k)
+	if v.Tooltip == "" || slices.Contains(controls, v.Type) {
+		return view
+	}
+	return at.Tip(id+":more", v.Tooltip, at.stop(id+":more", true, gui.ContainerCfg{}, view))
+}
+
+// whyOff says why an action cannot be run, "" if it can.
+func whyOff(a *model.Action) string {
+	switch {
+	case a.Kind == model.ActionKindExternal && (!panelview.Or(a.Safe, true) || !panelview.WebURL(panelview.Or(a.Url, ""))):
+		return "Not a web address: " + panelview.Plain(panelview.Or(a.Url, ""))
+	case panelview.Or(a.Disabled, false):
+		return or(panelview.Plain(panelview.Or(a.DisabledReason, "")), "Not available now")
+	case panelview.Or(a.State, "") == panelview.Failed, panelview.Or(a.State, "") == panelview.Unavailable:
+		return or(panelview.Plain(string(panelview.Or(a.Error, ""))), "Not available now")
+	}
+	return ""
+}
+
+// action is a link that runs an action, or says why it does not.
+func (at Place) action(id string, a *model.Action, says, more string, content ...gui.View) gui.View {
+	off := whyOff(a)
+	if off != "" {
+		more = off
+	} else if more == "" {
+		if more = panelview.Plain(panelview.Or(a.Url, "")); more == "" {
+			more = panelview.Plain(a.Label)
+		}
+	}
+	run := at.Handlers().Action
+	return Press{ID: id, Role: gui.AccessRoleLink, Says: says, More: more, Off: off != "", Do: func(w *gui.Window) { run(w, a) }}.View(at, content...)
+}
+
+// says is a value in words, for the name of a link around it, with what its
+// tooltip adds.
+func (at Place) says(v *panelview.Value) (text, more string) {
+	switch d := v.V.(type) {
+	case *model.ValueText:
+		return panelview.Or(d.Text, ""), ""
+	case *model.ValueBadge:
+		return panelview.Or(d.Text, ""), ""
+	case *model.ValueNumber, *model.ValueQuantity, *model.ValueDuration, *model.ValueBool:
+		return at.short(v)
+	case *model.ValueTime:
+		return timeWords(d, at.Now())
+	case *model.ValueIcon:
+		return panelview.Or(d.Label, panelview.Or(d.Icon, "")), ""
+	case *model.ValueImage:
+		return panelview.Or(d.Alt, ""), ""
+	case *model.ValueProgress:
+		return panelview.Or(d.Label, "Progress"), ""
+	case *model.ValueMeter:
+		return meterLabel(d), ""
+	}
+	return v.Type, ""
+}
+
+// short is the text of a value that is only that, and what its tooltip says if
+// the model has none.
+func (at Place) short(v *panelview.Value) (text, more string) {
+	switch d := v.V.(type) {
+	case *model.ValueNumber:
+		if d.Text == nil && d.Value != nil {
+			return strconv.FormatFloat(*d.Value, 'g', -1, 64), ""
+		}
+		return panelview.Or(d.Text, ""), ""
+	case *model.ValueQuantity:
+		if more = panelview.Or(d.Raw, ""); d.Of != nil {
+			more += " / " + *d.Of
+		}
+		return panelview.Or(d.Text, panelview.Or(d.Raw, "")), more
+	case *model.ValueBool:
+		text = "No"
+		if panelview.Or(d.Value, false) {
+			text = "Yes"
+		}
+		return panelview.Or(d.Text, text), ""
+	case *model.ValueDuration:
+		precision := min(max(panelview.Or(d.Precision, 2), 1), 4)
+		now := at.Now()
+		var live time.Duration
+		switch {
+		case d.Since != nil:
+			live = now.Sub(*d.Since)
+		case d.Until != nil:
+			live = d.Until.Sub(now)
+		case d.Text != nil:
+			return *d.Text, ""
+		default:
+			return panelview.Duration(panelview.Or(d.Seconds, 0), precision), ""
+		}
+		text = panelview.Duration(live.Seconds(), precision)
+		if d.Since != nil || live > 0 {
+			at.Until(now.Add(turns(live, d.Since != nil, precision)))
+		}
+		return text, ""
+	}
+	return "", ""
+}
+
+// turns is how long a live duration goes on to read as it does. Its last unit
+// is that of seconds until the ones before it fill the precision.
+func turns(d time.Duration, up bool, precision int) time.Duration {
+	units := []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second}
+	last := time.Second
+	for i, u := range units {
+		if d >= u {
+			last = units[min(i+precision-1, len(units)-1)]
+			break
+		}
+	}
+	rest := d % last
+	if rest < 0 {
+		rest += last
+	}
+	if up {
+		return last - rest
+	}
+	return rest + time.Millisecond
+}
+
+// plain is the value by its type.
+func (at Place) plain(id string, v *panelview.Value, name, more string, k Ink) gui.View {
+	c := at.Colors
+	switch d := v.V.(type) {
+	case *model.ValueText:
+		return at.text(id, d, more, k)
+	case *model.ValueBadge:
+		return at.badge(panelview.Or(d.Text, ""), v.Tone, panelview.Or(d.Variant, "") == model.ValueBadgeVariantDot, more, k)
+	case *model.ValueTime:
+		return at.time(d, more, k)
+	case *model.ValueNumber, *model.ValueQuantity, *model.ValueDuration:
+		text, extra := at.short(v)
+		if more == "" {
+			more = extra
+		}
+		return at.Line(text, k, more)
+	case *model.ValueBool:
+		text, _ := at.short(v)
+		icon := "x"
+		if panelview.Or(d.Value, false) {
+			icon = "check"
+		}
+		color := k.Color
+		if !color.IsSet() {
+			color = c.Fg
+		}
+		return at.fit(4, at.Icon(icon, "", 14, color), at.In(at.Width-18).Line(text, k, more))
+	case *model.ValueProgress:
+		return at.progress(d, v.Tone, name, more)
+	case *model.ValueMeter:
+		return at.meter(d, v.Tone, name, more)
+	case *model.ValueRef:
+		return at.ref(id, d, more, k)
+	case *model.ValueLink:
+		return at.link(id, d, more, k)
+	case *model.ValueChips:
+		return at.chips(id, d, more)
+	case *model.ValueLabels:
+		return at.labels(id, d, more)
+	case *model.ValueIcon:
+		color := k.Color
+		if !color.IsSet() {
+			color = c.Fg
+		}
+		return at.Icon(panelview.Or(d.Icon, ""), panelview.Clean(panelview.Or(d.Label, panelview.Or(d.Icon, "icon"))), 16, color)
+	case *model.ValueImage:
+		return at.image(d, more)
+	case *model.ValueSecret:
+		return at.secret(id, d, more)
+	case *model.ValueSparkline:
+		return at.sparkline(d, v.Tone, name, more)
+	}
+	return at.unknownValue(v.Type)
+}
+
+func (at Place) unknownValue(kind string) gui.View {
+	return at.Line("—", Ink{Size: at.Ink.Size, Color: at.Colors.Muted}, "This part needs a newer version of this klados window ("+panelview.Head(panelview.Plain(kind), 40)+")")
+}
+
+// maxText bounds a value that wraps: a reader opens the YAML for more.
+const maxText = 64 << 10
+
+func (at Place) text(id string, d *model.ValueText, more string, k Ink) gui.View {
+	k.Mono = k.Mono || panelview.Or(d.Mono, false)
+	text := panelview.Or(d.Text, "")
+	switch lines := panelview.Or(d.MaxLines, 1); {
+	case lines == 1:
+		if more == "" && at.cutShort(text, k) {
+			return at.Tip(id+":all", panelview.Clean(text), at.stop(id+":all", false, gui.ContainerCfg{}, at.Line(text, k, "")))
+		}
+		return at.Line(text, k, more)
+	case lines > 1:
+		if short := at.clamp(text, k, lines); short != text {
+			return at.Tip(id+":all", panelview.Clean(text), at.stop(id+":all", false, gui.ContainerCfg{}, at.sized(at.Width-2, at.labelled(short, text, k, more))))
+		}
+	}
+	return at.sized(at.Width, at.wrapped(panelview.Head(text, maxText), k, gui.TextAlignLeft, more))
+}
+
+// labelled is a text that a screen reader reads as another.
+func (at Place) labelled(text, says string, k Ink, more string) gui.View {
+	style := at.style(k)
+	return gui.Text(gui.TextCfg{
+		Text: at.breakable(panelview.Clean(text), style), TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit,
+		A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(says), A11YDescription: more},
+	})
+}
+
+// clamp is as much of a text as fits on that many lines.
+func (at Place) clamp(text string, k Ink, lines int) string {
+	type clamped struct {
+		text  string
+		lines int
+	}
+	key := clamped{text, lines}
+	return memo(at, key, "clamp", func() string {
+		tm, style := at.Window.TextMeasurer(), at.style(k)
+		text := panelview.Head(panelview.Clean(text), maxLine)
+		if tm == nil {
+			return text
+		}
+		fits := func(s string) bool {
+			l, err := tm.LayoutText(at.breakable(s, style), style, at.Width)
+			return err != nil || len(l.Lines) <= lines
+		}
+		if len(text) >= len(key.text) && fits(text) {
+			return key.text
+		}
+		runes := []rune(text)
+		lo, hi := 0, len(runes)
+		for lo < hi {
+			if mid := (lo + hi + 1) / 2; fits(string(runes[:mid]) + "…") {
+				lo = mid
+			} else {
+				hi = mid - 1
+			}
+		}
+		return strings.TrimRight(string(runes[:lo]), " \n") + "…"
+	})
+}
+
+func (at Place) badge(text, tone string, dot bool, more string, k Ink) gui.View {
+	if dot {
+		k.Color = at.Ink.Color
+		return at.fit(6, look.Dot(at.solid(tone), 10), at.In(at.Width-16).Line(text, k, more))
+	}
+	t := at.Colors.Tones[toneOf(tone)]
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, Color: t.Fill, ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
+		Padding: gui.NewPadding(1, 6, 1, 6), Content: []gui.View{at.In(at.Width-14).Line(text, Ink{Size: small, Color: t.Text}, more)},
+	})
+}
+
+func timeWords(d *model.ValueTime, now time.Time) (words, more string) {
+	at := panelview.Or(d.At, time.Time{})
+	switch panelview.Or(d.Format, model.ValueTimeFormatRelative) {
+	case model.ValueTimeFormatAbsolute:
+		return panelview.Absolute(at), panelview.Words(at, now)
+	case model.ValueTimeFormatDate:
+		return panelview.Date(at), panelview.Words(at, now)
+	case model.ValueTimeFormatBoth:
+		return panelview.Words(at, now) + ", " + panelview.Absolute(at), ""
+	}
+	return panelview.Words(at, now), panelview.Absolute(at)
+}
+
+func (at Place) time(d *model.ValueTime, more string, k Ink) gui.View {
+	if d.At == nil {
+		return at.Line("—", Ink{Size: k.Size, Color: at.Colors.Muted}, more)
+	}
+	words, extra := timeWords(d, at.Now())
+	if more == "" {
+		more = extra
+	}
+	text := words
+	switch panelview.Or(d.Format, model.ValueTimeFormatRelative) {
+	case model.ValueTimeFormatBoth:
+		relative, until := panelview.Relative(*d.At, at.Now(), false)
+		at.Until(until)
+		text = relative + " (" + panelview.Absolute(*d.At) + ")"
+	case model.ValueTimeFormatRelative:
+		var until time.Time
+		text, until = panelview.Relative(*d.At, at.Now(), false)
+		at.Until(until)
+	}
+	style := at.style(k)
+	return gui.Text(gui.TextCfg{
+		Text: list.Cut(text, at.Width, func(s string) float32 { return at.width(s, style) }), TextStyle: style,
+		A11YCfg: gui.A11YCfg{A11YLabel: words, A11YDescription: more},
+	})
+}
+
+const (
+	gaugeWidth  = 128
+	gaugeHeight = 6
+)
+
+// gauge is a bar and the text beside it, which says the same.
+func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
+	width := min(gaugeWidth, at.Width/2)
+	part := float32(panelview.Percent(fraction)) / 100
+	c := at.Colors
+	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar
+	content := []gui.View{at.put(0, 2, at.bar(width, gaugeHeight, c.Placeholder))}
+	if part > 0 {
+		content = append(content, at.put(0, 2, at.bar(max(width*part, 2), gaugeHeight, color)))
+	}
+	for _, m := range marks {
+		content = append(content, at.put(float32(panelview.Percent(m))/100*(width-2), 0, at.bar(2, gaugeHeight+4, c.Fg)))
+	}
+	info.Content = content
+	return at.fit(8, gui.Canvas(bare(info)), at.In(at.Width-width-8).Silent(label, Ink{Size: small, Color: c.Muted}, false))
+}
+
+// put is a part of a canvas at a place in it.
+func (at Place) put(x, y float32, view gui.View) gui.View {
+	return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, X: x, Y: y, Content: []gui.View{view}}))
+}
+
+func (at Place) progress(d *model.ValueProgress, tone, name, more string) gui.View {
+	fraction := panelview.Or(d.Fraction, 0)
+	if d.TimeRange != nil {
+		var until time.Time
+		fraction, until = panelview.Elapsed(d.TimeRange.Start, d.TimeRange.End, at.Now())
+		at.Until(until)
+	}
+	if name == "" {
+		name = "Progress"
+	}
+	info := gui.ContainerCfg{A11YCfg: gui.A11YCfg{A11YLabel: name, A11YDescription: more}}
+	if panelview.Or(d.Indeterminate, false) {
+		info.A11YState = gui.AccessStateBusy
+		return at.gauge(info, 1.0/3, at.solid(tone), nil, panelview.Or(d.Label, "In progress"))
+	}
+	percent := panelview.Percent(fraction)
+	info.A11YValue = gui.AccessValue{Now: float32(percent), Max: 100}
+	return at.gauge(info, fraction, at.solid(tone), nil, panelview.Or(d.Label, strconv.Itoa(percent)+"%"))
+}
+
+func meterLabel(d *model.ValueMeter) string {
+	return panelview.Or(d.Label, panelview.Number(panelview.Or(d.Value, 0))+" / "+panelview.Number(panelview.Or(d.Max, 0)))
+}
+
+func (at Place) meter(d *model.ValueMeter, tone, name, more string) gui.View {
+	low, high, value := panelview.Or(d.Min, 0), panelview.Or(d.Max, 1), panelview.Or(d.Value, 0)
+	fraction := panelview.Or(d.Fraction, (value-low)/(high-low))
+	reached := math.Inf(-1)
+	thresholds := d.Thresholds
+	if thresholds == nil {
+		thresholds = []model.ValueMeterThresholdsElem{{At: 0.7, Tone: "warn"}, {At: 0.9, Tone: "error"}}
+	}
+	for _, t := range thresholds {
+		if fraction >= t.At && t.At >= reached {
+			reached, tone = t.At, string(t.Tone)
+		}
+	}
+	label := meterLabel(d)
+	if name == "" {
+		name = label
+	}
+	notes := []string{}
+	if more != "" {
+		notes = append(notes, more)
+	}
+	var marks []float64
+	for _, m := range d.Markers[:min(len(d.Markers), 20)] {
+		marks = append(marks, m.At)
+		notes = append(notes, fmt.Sprintf("%s at %d%%", panelview.Plain(m.Label), panelview.Percent(m.At)))
+	}
+	return at.gauge(gui.ContainerCfg{
+		A11YCfg:   gui.A11YCfg{A11YLabel: name, A11YDescription: strings.Join(notes, "; ")},
+		A11YValue: gui.AccessValue{Now: float32(value), Min: float32(low), Max: float32(high)},
+	}, fraction, at.solid(tone), marks, label)
+}
+
+func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
+	if d.Ref == nil {
+		return at.Line(panelview.Or(d.Text, ""), k, more)
+	}
+	ref := d.Ref
+	kind := panelview.Or(ref.Kind, "")
+	text := panelview.Or(d.Text, panelview.Or(ref.Text, ref.Name))
+	if panelview.Or(d.ShowKind, false) && kind != "" && !strings.HasPrefix(text, kind+"/") {
+		text = kind + " " + text
+	}
+	open := at.Handlers().Open
+	if !panelview.Or(ref.Served, true) || open == nil {
+		if !panelview.Or(ref.Served, true) {
+			more = "Kind " + panelview.Plain(panelview.Or(ref.Kind, panelview.Or(ref.Gvr, ""))) + " is not served by this cluster"
+		} else if more == "" {
+			more = kind
+		}
+		return at.Line(text, k, more)
+	}
+	if more == "" {
+		more = kind
+	}
+	return at.linked(id, text, more, k, func(w *gui.Window) { open(w, ref) })
+}
+
+// linked is a text that leads somewhere.
+func (at Place) linked(id, text, more string, k Ink, do func(*gui.Window), after ...gui.View) gui.View {
+	k.Color = at.Colors.Link
+	line := at.In(at.Width-2-16*float32(len(after))).Silent(text, k, false)
+	return Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(text), More: more, Do: do}.View(at, append([]gui.View{line}, after...)...)
+}
+
+func (at Place) link(id string, d *model.ValueLink, more string, k Ink) gui.View {
+	url := panelview.Or(d.Url, "")
+	if more == "" {
+		more = url
+	}
+	if !panelview.Or(d.Safe, true) || !panelview.WebURL(url) {
+		return at.Line(panelview.Or(d.Text, url), k, panelview.Plain(more))
+	}
+	text := panelview.Or(d.Text, panelview.HostPath(url))
+	open := at.Handlers().External
+	if open == nil {
+		return at.Line(text, k, more)
+	}
+	return at.linked(id, text, more, k, func(w *gui.Window) { open(w, url) }, at.Icon("external-link", "", 12, at.Colors.Link))
+}
+
+// maxItems bounds what a list of small things draws.
+const maxItems = 1000
+
+func more(n int) string { return "+" + strconv.Itoa(n) + " more" }
+
+func (at Place) items(id, says string, gap float32, items []gui.View, rest int) gui.View {
+	if rest > 0 {
+		items = append(items, gui.Row(bare(gui.ContainerCfg{
+			Sizing: gui.FitFit, A11YRole: gui.AccessRoleListItem, A11YCfg: gui.A11YCfg{A11YDescription: strconv.Itoa(rest) + " more not shown"},
+			Content: []gui.View{at.Line(more(rest), Ink{Size: small, Color: at.Colors.Muted}, "")},
+		})))
+	}
+	return gui.Wrap(bare(gui.ContainerCfg{
+		ID: id + ":items", Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle,
+		A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YDescription: says}, Content: items,
+	}))
+}
+
+func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
+	square := panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare
+	open := at.Handlers().Open
+	out := make([]gui.View, 0, len(d.Items))
+	for i, chip := range d.Items[:min(len(d.Items), maxItems)] {
+		tone := string(panelview.Or(chip.Tone, ""))
+		tip := panelview.Or(chip.Tooltip, "")
+		part := id + ":chip" + strconv.Itoa(i)
+		cfg := gui.ContainerCfg{Sizing: gui.FitFit, A11YRole: gui.AccessRoleListItem}
+		if square {
+			if tip == "" {
+				tip = chip.Text
+			}
+			cfg.ID, cfg.A11YLabel = part, tip
+			cfg.Sizing, cfg.Width, cfg.Height, cfg.Color, cfg.Radius = gui.FixedFixed, 10, 10, at.solid(tone), gui.RadiusPx(2)
+			out = append(out, at.Tip(part, tip, gui.Row(bare(cfg))))
+			continue
+		}
+		if ref := chip.Ref; ref != nil && panelview.Or(ref.Served, true) && open != nil {
+			if tip == "" {
+				tip = panelview.Or(ref.Kind, "")
+			}
+			t := at.Colors.Tones[toneOf(tone)]
+			cfg.Content = []gui.View{Press{
+				ID: part, Role: gui.AccessRoleLink, Says: panelview.Clean(chip.Text), More: tip, Color: t.Fill, Border: t.Line, Radius: 4, Padding: gui.NewPadding(1, 6, 1, 6),
+				Do: func(w *gui.Window) { open(w, ref) },
+			}.View(at, at.In(at.Width-14).Silent(chip.Text, Ink{Size: small, Color: t.Text}, false))}
+		} else {
+			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small})}
+			if tip != "" {
+				cfg.Content[0] = at.Tip(part, tip, at.stop(part, true, gui.ContainerCfg{}, cfg.Content[0]))
+			}
+		}
+		out = append(out, gui.Row(bare(cfg)))
+	}
+	return at.items(id, says, 4, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
+}
+
+func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
+	h := at.Handlers()
+	c := at.Colors
+	gvr := panelview.Or(d.Gvr, "")
+	filters := h.Filter != nil && gvr != "" && panelview.Or(d.FilterLink, true)
+	key, value := at.style(Ink{Size: small, Color: c.Link, Mono: true}), at.style(Ink{Size: small, Mono: true})
+	equals := key
+	equals.Color = c.Muted
+	out := make([]gui.View, 0, len(d.Items))
+	for i, item := range d.Items[:min(len(d.Items), maxItems)] {
+		part := id + ":label" + strconv.Itoa(i)
+		text := item.Key + "=" + item.Value
+		// Cut from the end of the value; a key is hardly ever wider.
+		room := at.In(at.Width - copyWidth - 20)
+		measure := func(s string) float32 { return at.width(s, value) }
+		name := list.Cut(panelview.Head(panelview.Plain(item.Key), maxLine), room.Width-20, measure)
+		rest := list.Cut(panelview.Head(panelview.Plain(item.Value), maxLine), max(room.Width-measure(name+"="), 10), measure)
+		line := gui.RTF(gui.RTFCfg{
+			RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(name, key), gui.RichRun("=", equals), gui.RichRun(rest, value)}},
+			A11YCfg:  gui.A11YCfg{A11YLabel: panelview.Clean(text)},
+		})
+		content := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 8, 2, 8), Content: []gui.View{line}}))}
+		if filters {
+			content[0] = Press{
+				ID: part + ":filter", Role: gui.AccessRoleButton, Says: panelview.Clean(text), More: "List " + panelview.Plain(gvr) + " with " + panelview.Plain(text), Padding: gui.NewPadding(1, 7, 1, 7),
+				Do: func(w *gui.Window) { h.Filter(w, gvr, item.Key, item.Value) },
+			}.View(at, line)
+		}
+		content = append(content, at.sign(part+":copy", "copy", "Copy "+panelview.Plain(text), true, gui.AccessStateNone, func(w *gui.Window) { h.copy(w, text) }))
+		out = append(out, gui.Row(bare(gui.ContainerCfg{
+			Sizing: gui.FitFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem, Content: content,
+		})))
+	}
+	return at.items(id, says, 6, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
+}
+
+func (at Place) image(d *model.ValueImage, more string) gui.View {
+	src, alt := panelview.Or(d.Src, ""), panelview.Clean(panelview.Or(d.Alt, ""))
+	file := ""
+	if asset := at.Handlers().Asset; asset != nil && strings.HasPrefix(src, "/plugins/") && !strings.Contains(src, "..") {
+		file = asset(src)
+	}
+	if file == "" {
+		return at.Line(alt, Ink{Size: at.Ink.Size, Color: at.Colors.Muted}, "Image not from the plugin's assets")
+	}
+	height := map[model.ValueImageSize]float32{"s": 16, "l": 64}[panelview.Or(d.Size, "m")]
+	if height == 0 {
+		height = 32
+	}
+	info := gui.A11YCfg{A11YLabel: alt, A11YDescription: more}
+	if strings.EqualFold(filepath.Ext(file), ".svg") {
+		return gui.Svg(gui.SvgCfg{FileName: file, Width: height, Height: height, Sizing: gui.FixedFixed, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: info})
+	}
+	return gui.Image(gui.ImageCfg{Src: file, Height: height, MaxWidth: at.Width, A11YCfg: info})
+}
+
+// points of a line are as many as it has pixels, at most.
+const maxPoints = 1000
+
+func (at Place) sparkline(d *model.ValueSparkline, tone, name, more string) gui.View {
+	points := d.Points[:min(len(d.Points), maxPoints)]
+	usage := panelview.Or(d.Usage, "")
+	if len(points) == 0 && usage != "" {
+		return at.loading()
+	}
+	unit := string(panelview.Or(d.Unit, ""))
+	what := name
+	switch usage {
+	case model.ValueSparklineUsageCpu:
+		unit, what = or(unit, "cpu"), or(what, "CPU")
+	case model.ValueSparklineUsageMemory:
+		unit, what = or(unit, "bytes"), or(what, "Memory")
+	}
+	says := or(what, "Trend") + ", no data"
+	if n := len(points); n > 0 {
+		f := func(v float64) string { return panelview.Unit(v, unit) }
+		says = fmt.Sprintf("%s, min %s, max %s, latest %s", or(what, "Trend"), f(slices.Min(points)), f(slices.Max(points)), f(points[n-1]))
+	}
+	color := at.solid(tone)
+	return gui.DrawCanvas(gui.DrawCanvasCfg{
+		Sizing: gui.FixedFixed, Width: min(96, at.Width), Height: 20, Clip: true, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: more},
+		OnDraw: func(dc *gui.DrawContext) {
+			if len(points) < 2 {
+				if len(points) == 1 {
+					dc.Line(0, dc.Height/2, dc.Width, dc.Height/2, color, 1.5)
+				}
+				return
+			}
+			low, high := slices.Min(points), slices.Max(points)
+			line := make([]float32, 0, 2*len(points))
+			for i, v := range points {
+				y := 0.0
+				if high > low {
+					y = (v/2 - low/2) / (high/2 - low/2) // halves: the span of two huge numbers is not finite
+				}
+				line = append(line, float32(i)*dc.Width/float32(len(points)-1), dc.Height-1-float32(y)*(dc.Height-2))
+			}
+			dc.Polyline(line, color, 1.5)
+		},
+	})
+}
+
+func or(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
+}
+
+// hideAfter is how long a revealed Secret shows.
+const hideAfter = time.Minute
+
+// secret is a value that the user asked for. It is nowhere else, and gone with
+// the frame that does not draw it.
+type secret struct {
+	b64    string
+	shown  bool
+	busy   bool
+	until  time.Time
+	failed string
+	frame  uint64
+}
+
+func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
+	p, h, c := at.Panel, at.Handlers(), at.Colors
+	s := p.secrets[id]
+	if s == nil {
+		s = &secret{}
+		p.secrets[id] = s
+	}
+	s.frame = p.frame
+	if s.shown && !p.now.Before(s.until) {
+		*s = secret{frame: s.frame}
+	}
+	text, isText := "••••••", true
+	if s.shown {
+		at.Until(s.until)
+		text, isText = panelview.Secret(s.b64, string(panelview.Or(d.Decode, "")))
+	}
+	k := Ink{Size: at.Ink.Size, Mono: true}
+	if !isText {
+		k.Color = c.Muted
+	}
+	buttons := float32(0)
+	if h.Reveal != nil {
+		buttons = 2 * (copyWidth + 4)
+	}
+	content := []gui.View{at.In(at.Width-buttons).Text(panelview.Head(text, maxText), k)}
+	if !s.shown {
+		content[0] = at.Line(text, k, more)
+	} else {
+		content[0] = at.sized(at.Width-buttons, content[0])
+	}
+	if s.failed != "" {
+		content = append(content, at.Tip(id+":why", s.failed, at.stop(id+":why", true, gui.ContainerCfg{
+			A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: "Error", A11YDescription: s.failed},
+		}, at.Silent("!", Ink{Size: small, Color: c.Tones[toneError].Text, Bold: true}, false))))
+	}
+	if h.Reveal == nil {
+		return at.fit(4, content...)
+	}
+	key := panelview.Plain(panelview.Or(d.Key, ""))
+	read := func(then func(w *gui.Window, b64 string)) func(*gui.Window) {
+		return func(w *gui.Window) {
+			if s.busy {
+				return
+			}
+			s.busy, s.failed = true, ""
+			w.InvalidateLayout()
+			h.Reveal(d, func(b64 string, err error) {
+				if s.busy = false; p.secrets[id] != s || p.closed {
+					return
+				}
+				w.InvalidateLayout()
+				if err != nil {
+					s.failed = panelview.Plain(err.Error())
+					return
+				}
+				then(w, b64)
+			})
+		}
+	}
+	state := gui.AccessStateNone
+	if s.busy {
+		state = gui.AccessStateBusy
+	}
+	icon, verb := "eye", "Reveal"
+	toggle := read(func(_ *gui.Window, b64 string) { s.b64, s.shown, s.until = b64, true, p.opt.Now().Add(hideAfter) })
+	if s.shown {
+		icon, verb = "eye-off", "Hide"
+		toggle = func(w *gui.Window) {
+			*s = secret{frame: s.frame}
+			w.InvalidateLayout()
+		}
+	}
+	take := func(w *gui.Window, b64 string) {
+		// What is not text goes as base64, the one text that says it exactly.
+		if text, isText := panelview.Secret(b64, string(panelview.Or(d.Decode, ""))); isText {
+			b64 = text
+		}
+		h.copy(w, b64)
+	}
+	copies := read(take)
+	if s.shown {
+		copies = func(w *gui.Window) { take(w, s.b64) }
+	}
+	content = append(content, at.sign(id+":reveal", icon, verb+" value of "+key, true, state, toggle), at.sign(id+":copy", "copy", "Copy value of "+key, true, gui.AccessStateNone, copies))
+	return at.fit(4, content...)
+}
