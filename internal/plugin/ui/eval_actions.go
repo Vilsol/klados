@@ -1,6 +1,9 @@
 package ui
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Actions (section 4.10). The model carries what a renderer draws and, for
 // the kinds it performs itself (open, navigate, copy, external, refresh,
@@ -22,7 +25,14 @@ type actionCtx struct {
 	// noConfirm: the confirmation reads total, known only at invocation
 	// (bulk actions).
 	noConfirm bool
+	// table is the key of the view table, rowGVR the kind of its rows.
+	table, rowGVR string
+	// viewRow: the action is resolved for one row of a view table (ev.rowRef).
+	viewRow bool
 }
+
+// ActionKinds lists every kind of action a template can offer.
+func ActionKinds() []string { return slices.Clone(actionKinds) }
 
 func actionKindOf(n *pnode) string {
 	for _, k := range actionKinds {
@@ -55,6 +65,14 @@ func (ev *ev) actions(list []*pnode, s *bind, k string, ac actionCtx) []*Action 
 // action resolves one action; nil when its when is false. k is its
 // parent's key: the action's key is k:<id>.
 func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
+	a := ev.drawAction(n, s, k, ac)
+	if a != nil && ev.want != nil && a.K == ev.want.key {
+		ev.want.found = append(ev.want.found, foundAction{a: a, n: n, s: s, k: k, ac: ac})
+	}
+	return a
+}
+
+func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 	if n == nil {
 		return nil
 	}
@@ -127,7 +145,9 @@ func (ev *ev) action(n *pnode, s *bind, k string, ac actionCtx) *Action {
 				}
 			}
 		} else if kind == "patch" || kind == "delete" || kind == "command" || kind == "openPanel" {
-			a.Target = ev.selfRef(s)
+			if a.Target = ev.selfRef(s); ac.viewRow {
+				a.Target = ev.rowRef.clone()
+			}
 		}
 	}
 	if !ac.noConfirm {

@@ -7,6 +7,46 @@ export function InvokeCommand(context, pluginName, commandID) {
     return plugin.invokeCommand({ context, pluginName, commandId: commandID }).then(() => undefined);
 }
 
+const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain"];
+const actionRefusals = [
+    "", "invalid", "plugin", "reloaded", "template", "revision", "gone", "ambiguous", "context", "unavailable",
+    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy",
+];
+
+/** An id for one click: the same for a retry of it and for its confirmation. */
+export function newInvocation() {
+    // crypto.randomUUID exists in secure contexts only, and serve mode is often plain HTTP.
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Does what the user chose in a plugin's panel (docs/PLUGIN_UI.md, 4.10.5).
+ * With status "confirm" nothing happened yet: show `confirmation`, then call
+ * again with the same request and `confirmed` (and `typed`). If the call
+ * itself fails, the action may have run: the same request again tells.
+ * @param {{
+ *   invocation: string,
+ *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
+ *   action: string,
+ *   row?: {namespace?: string, name: string, uid: string},
+ *   input?: Record<string, unknown>,
+ *   confirmed?: boolean,
+ *   typed?: string,
+ * }} request
+ */
+export function RunAction({ invocation, panel, action, row, input, confirmed = false, typed = "" }) {
+    return plugin
+        .runAction({ invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirmed, typed })
+        .then((r) => ({
+            status: actionStatuses[r.status] || "uncertain",
+            refusal: actionRefusals[r.refusal] ?? "",
+            message: r.message,
+            confirmation: fromJsonBytes(r.confirmationJson),
+            perform: fromJsonBytes(r.performJson),
+            success: fromJsonBytes(r.successJson),
+        }));
+}
+
 export function ReloadPlugin(name) {
     return plugin.reloadPluginManual({ name }).then(() => undefined);
 }

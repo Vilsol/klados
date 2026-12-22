@@ -43,8 +43,14 @@ type Ref struct {
 	Name      string `json:"name"`
 	Text      string `json:"text,omitzero"`
 	Served    *bool  `json:"served,omitzero"`
-	// own: the panel's own object, as the host bound it.
+	// own: the panel's own object, or the view table row an action runs on, as
+	// the host bound it.
 	own bool
+}
+
+func (r *Ref) clone() *Ref {
+	c := *r
+	return &c
 }
 
 // TimeRange is a resolved time range, RFC 3339.
