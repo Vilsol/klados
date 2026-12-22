@@ -25,6 +25,7 @@ type fakeVBManager struct {
 	listResult      []*volumebrowser.ManagedPod
 	scanResult      []volumebrowser.OrphanPod
 	scanErr         error
+	onScan          func()
 	cleanupCalls    []string
 	cleanupErr      error
 	findResult      *volumebrowser.ManagedPod
@@ -99,6 +100,9 @@ func (f *fakeVBManager) AttachTab(id, tabID string) error {
 }
 
 func (f *fakeVBManager) ScanOrphans(ctx context.Context, contextName string) ([]volumebrowser.OrphanPod, error) {
+	if f.onScan != nil {
+		f.onScan()
+	}
 	if f.scanErr != nil {
 		return nil, f.scanErr
 	}
@@ -387,9 +391,11 @@ func TestVolumeBrowserService_ReadOnlyCluster(t *testing.T) {
 	orphan := volumebrowser.OrphanPod{ContextName: "c", Namespace: "ns", PodName: "p", PVCName: "pvc"}
 	mgr := &fakeVBManager{scanResult: []volumebrowser.OrphanPod{orphan}}
 	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{prefs: config.ResolvedPrefs{
-		ReadOnly:      true,
 		VolumeBrowser: config.VolumeBrowserConfig{OrphanCleanupOnStartup: "auto"},
 	}})
+	cfg := config.DefaultConfig()
+	cfg.ReadOnly = true
+	svc.appService = &AppService{config: cfg}
 
 	for _, call := range []func() error{
 		func() error {
@@ -408,6 +414,15 @@ func TestVolumeBrowserService_ReadOnlyCluster(t *testing.T) {
 	testza.AssertLen(t, mgr.callOrder, 0, "nothing stopped or spawned")
 
 	out, err := svc.TriggerOrphanScan("c")
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, out, 1, "listed")
+	testza.AssertLen(t, mgr.cleanupCalls, 0, "not deleted")
+
+	// The scan may wait long for the cluster; what counts is the setting
+	// after it.
+	cfg.ReadOnly = false
+	mgr.onScan = func() { cfg.Read(func(c *config.Config) { c.ReadOnly = true }) }
+	out, err = svc.TriggerOrphanScan("c")
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, out, 1, "listed")
 	testza.AssertLen(t, mgr.cleanupCalls, 0, "not deleted")

@@ -136,8 +136,8 @@ func TestStart_IsHarmlessBesideTheDesktopApp(t *testing.T) {
 	testza.AssertEqual(t, int32(0), n.writes.Load())
 }
 
-// Both ways a write can come: asked for as a user's request, and past
-// AppService straight at the cluster.
+// Both ways a write can come: through a service, and past them all straight
+// at the cluster.
 func TestStart_WritesNothing(t *testing.T) {
 	n := newNeighbour(t)
 	s, err := Start(context.Background())
@@ -146,12 +146,9 @@ func TestStart_WritesNothing(t *testing.T) {
 	testza.AssertNoError(t, s.Cluster.Connect(n.id))
 	testza.AssertNoError(t, s.App.SetReadOnly(context.Background(), false))
 
-	remove := func(ctx context.Context, id string) error {
-		return s.Resource.For(ctx).DeleteResource(id, synthetic.GVRPods, "ns-000", "pod-0000000")
-	}
-	err = s.App.Serve(context.Background(), cluster.Request{Context: n.id, Write: "deleting a resource"}, remove)
+	err = s.Resource.DeleteResource(n.id, synthetic.GVRPods, "ns-000", "pod-0000000")
 	testza.AssertErrorIs(t, err, services.ErrReadOnly)
-	err = remove(context.Background(), n.id)
+	err = s.App.ClusterManager().DeleteNamespace(cluster.Writing(context.Background(), nil), n.id, "ns-000")
 	_, refused := errors.AsType[*cluster.WriteRefusedError](err)
 	testza.AssertTrue(t, refused, "%v", err)
 	testza.AssertEqual(t, int32(0), n.writes.Load())

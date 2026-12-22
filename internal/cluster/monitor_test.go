@@ -443,7 +443,7 @@ func TestMonitor_UpgradedConnectionCounts(t *testing.T) {
 		pr, pw := io.Pipe()
 		resp, err := conn.link.transportWrapper(roundTrip(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: http.Header{}, Body: pr, Request: r}, nil
-		})).RoundTrip(httptest.NewRequest(http.MethodPost, "http://api.test/exec", nil))
+		})).RoundTrip(httptest.NewRequestWithContext(Writing(context.Background(), nil), http.MethodPost, "http://api.test/exec", nil))
 		testza.AssertNoError(t, err)
 		go func() { _, _ = io.Copy(io.Discard, resp.Body) }()
 		cluster.set(silent)

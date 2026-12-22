@@ -14,8 +14,11 @@ import (
 // a *ReadOnlyError and a *cluster.UnavailableError; an
 // *cluster.UncertainWriteError says that the write may take effect.
 //
+// A service method that writes calls it by itself (readonly.go), so a frontend
+// calls it for its reads only.
+//
 // fn gets the context's id and must use the context it is given for its
-// calls. It may outlive Serve.
+// calls: the gate refuses a write of any other. It may outlive Serve.
 func (a *AppService) Serve(ctx context.Context, r cluster.Request, fn func(ctx context.Context, id string) error) error {
 	_, err := Ask(ctx, a, r, func(ctx context.Context, id string) (struct{}, error) { return struct{}{}, fn(ctx, id) })
 	return err
@@ -29,11 +32,17 @@ func Ask[T any](ctx context.Context, a *AppService, r cluster.Request, fn func(c
 		var none T
 		return none, err
 	}
-	if a.clusterMgr == nil {
+	if a == nil || a.clusterMgr == nil {
 		return fn(ctx, id)
 	}
 	r.Context = id
-	return cluster.Ask(ctx, a.clusterMgr, r, func(ctx context.Context) (T, error) { return fn(ctx, id) })
+	return cluster.Ask(ctx, a.clusterMgr, r, func(ctx context.Context) (T, error) {
+		if r.Write != "" {
+			ctx = a.writing(ctx, id, r.Write)
+		}
+		v, err := fn(ctx, id)
+		return v, plainRefusal(err)
+	})
 }
 
 // Admit is Serve's part that does not concern the state of the cluster: the

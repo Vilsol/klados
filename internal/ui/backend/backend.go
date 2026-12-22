@@ -38,9 +38,10 @@
 //
 // A read goes through inproc's read, under which the gate of the connection
 // refuses writes on every cluster, read-only or not. So a write cannot be
-// passed off as a read, or forgotten to be named: it never works. Writes
-// (stage 2) get a function of their own there, which takes the name of the
-// write that the read-only check and its message need.
+// passed off as a read. A write (stage 2) calls the service method that does
+// it, with once and not with read: the method checks for a read-only cluster
+// and an outage by itself and names itself in the messages
+// (services/readonly.go).
 package backend
 
 import (

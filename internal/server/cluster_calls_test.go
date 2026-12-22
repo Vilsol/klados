@@ -37,6 +37,24 @@ type agreeableAPI struct {
 	secrets []any
 	// cordoned: its nodes are, after the first change to one.
 	cordoned atomic.Bool
+	// onWrite, when set, sees each write as it arrives.
+	onWrite func(*http.Request)
+
+	mu    sync.Mutex
+	wrote []string
+}
+
+// writes are the writes that arrived, access reviews aside; forget starts anew.
+func (a *agreeableAPI) writes() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.wrote)
+}
+
+func (a *agreeableAPI) forget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.wrote = nil
 }
 
 var agreeableKinds = map[string]string{
@@ -98,6 +116,14 @@ func (a *agreeableAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return "", nil
 	}
 	gv, rest := groupVersion()
+	if r.Method != http.MethodGet && !strings.HasPrefix(gv, "authorization.k8s.io/") {
+		a.mu.Lock()
+		a.wrote = append(a.wrote, r.Method+" "+r.URL.Path)
+		a.mu.Unlock()
+		if a.onWrite != nil {
+			a.onWrite(r)
+		}
+	}
 	switch {
 	case r.URL.Path == "/version":
 		reply(map[string]any{"gitVersion": "v1.35.0", "major": "1", "minor": "35"})
@@ -130,7 +156,7 @@ func (a *agreeableAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		namespace, rest = rest[1], rest[2:]
 	}
 	if r.Method == http.MethodPost && len(rest) == 1 || r.Method == http.MethodPut {
-		var body map[string]any
+		body := map[string]any{}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body["kind"] == nil {
 			body["apiVersion"], body["kind"] = gv, agreeableKinds[rest[0]]
@@ -160,8 +186,11 @@ func (a *agreeableAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []any{a.object(gv, rest[0], namespace, "x")}
-	if rest[0] == "secrets" {
+	switch {
+	case rest[0] == "secrets":
 		items = a.secrets
+	case rest[0] == "pods" && r.URL.Query().Has("labelSelector"):
+		items = append(items, a.object(gv, rest[0], namespace, "y"))
 	}
 	reply(map[string]any{"apiVersion": gv, "kind": agreeableKinds[rest[0]] + "List", "metadata": map[string]any{}, "items": items})
 }
@@ -201,6 +230,8 @@ type clusterCall struct {
 // agreeable is klados connected to an agreeableAPI.
 type agreeable struct {
 	id     string
+	srv    *Server
+	api    *agreeableAPI
 	specs  map[string]connect.Spec
 	client *connect.Client
 	fields map[protoreflect.Name]func() any
@@ -211,13 +242,14 @@ type agreeable struct {
 
 func newAgreeable(t *testing.T) *agreeable {
 	t.Helper()
-	c, srv, _, id := oneCluster(t, &agreeableAPI{secrets: releaseSecrets(t)}, nil)
+	api := &agreeableAPI{secrets: releaseSecrets(t)}
+	c, srv, _, id := oneCluster(t, api, nil)
 	ctx := context.Background()
 	mgr := srv.deps.App.ClusterManager()
 	testza.AssertNoError(t, mgr.Connect(ctx, id))
 	testza.AssertNoError(t, mgr.Serve(ctx, cluster.Request{Context: id}, func(context.Context) error { return nil }))
 	cs := srv.connectServer()
-	a := &agreeable{id: id, specs: map[string]connect.Spec{}, client: connect.NewClient(connectinprocess.New(cs))}
+	a := &agreeable{id: id, srv: srv, api: api, specs: map[string]connect.Spec{}, client: connect.NewClient(connectinprocess.New(cs))}
 	for spec := range cs.Specs() {
 		a.specs[spec.Procedure] = spec
 	}
@@ -339,8 +371,10 @@ func TestAvailability_RPCsThatNeedNoClusterAreLocal(t *testing.T) {
 			continue
 		}
 		t.Run(procedure, func(t *testing.T) {
+			a.api.forget()
 			calls, err := a.run(t, procedure)
 			testza.AssertTrue(t, len(calls) > 0, "it asked the cluster nothing (%v)", err)
+			testza.AssertTrue(t, clusterWrites[procedure] || len(a.api.writes()) == 0, "a write that is no cluster write: %v", a.api.writes())
 		})
 	}
 }

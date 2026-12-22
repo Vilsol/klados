@@ -18,8 +18,6 @@ import (
 	"connectrpc.com/connect/v2/connectinprocess"
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/cluster"
@@ -118,8 +116,8 @@ func assertNotFound(t *testing.T, err error, ref string) {
 	}
 }
 
-// Every unary RPC whose request names a context resolves it before the
-// handler: an unknown reference is CodeNotFound, whatever the service.
+// Every unary RPC whose request names a context resolves it first: an unknown
+// reference is CodeNotFound, whatever the service.
 func TestContextRefs_EveryContextRPCRefusesAnUnknownReference(t *testing.T) {
 	freshState(t)
 	writeKubeconfigs(t, []string{"c1"}, "https://c1.invalid:6443")
@@ -132,14 +130,7 @@ func TestContextRefs_EveryContextRPCRefusesAnUnknownReference(t *testing.T) {
 			continue
 		}
 		n++
-		md := spec.Schema.(protoreflect.MethodDescriptor)
-		in, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
-		testza.AssertNoError(t, err)
-		out, err := protoregistry.GlobalTypes.FindMessageByName(md.Output().FullName())
-		testza.AssertNoError(t, err)
-		req := in.New()
-		req.Set(req.Descriptor().Fields().ByName("context"), protoreflect.ValueOfString("nope"))
-		err = client.CallUnary(context.Background(), spec, req.Interface(), out.New().Interface())
+		err := callAbout(context.Background(), t, client, spec, "nope")
 		t.Run(spec.Procedure, func(t *testing.T) { assertNotFound(t, err, "nope") })
 	}
 	testza.AssertTrue(t, n > 50, "every RPC with a context: %d", n)

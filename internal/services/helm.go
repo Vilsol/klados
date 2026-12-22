@@ -164,44 +164,63 @@ type HelmPermissions struct {
 
 // ---- Verb RPCs --------------------------------------------------------------
 
+// write runs fn, which changes the context's cluster, through
+// AppService.Serve.
+func (s *HelmService) write(ctx context.Context, ref, action string, fn func(ctx context.Context, id string) error) error {
+	return s.appService.Serve(ctx, cluster.Request{Context: ref, Write: action}, fn)
+}
+
+// wholeAction is the context of one Helm action: once it was let through, it
+// goes on when its cluster turns read-only. Stopped between its steps, it
+// would leave the release half changed.
+func wholeAction(ctx context.Context) context.Context { return cluster.Writing(ctx, nil) }
+
 func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, releaseName string, revision int, opts HelmRollbackOpts) error {
-	if err := s.requireAccess(ctx, contextName, namespace, "patch", "", "secrets"); err != nil {
-		return err
-	}
-	return s.actions.Rollback(ctx, contextName, namespace, releaseName, revision, helm.RollbackOpts{
-		Wait:         opts.Wait,
-		Timeout:      time.Duration(opts.Timeout) * time.Second,
-		DisableHooks: opts.DisableHooks,
+	return s.write(ctx, contextName, "rolling back a Helm release", func(ctx context.Context, id string) error {
+		if err := s.requireAccess(ctx, id, namespace, "patch", "", "secrets"); err != nil {
+			return err
+		}
+		return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, helm.RollbackOpts{
+			Wait:         opts.Wait,
+			Timeout:      time.Duration(opts.Timeout) * time.Second,
+			DisableHooks: opts.DisableHooks,
+		})
 	})
 }
 
 func (s *HelmService) Uninstall(ctx context.Context, contextName, namespace, releaseName string, opts HelmUninstallOpts) error {
-	if err := s.requireAccess(ctx, contextName, namespace, "delete", "", "secrets"); err != nil {
-		return err
-	}
-	return s.actions.Uninstall(ctx, contextName, namespace, releaseName, helm.UninstallOpts{
-		Wait:         opts.Wait,
-		Timeout:      time.Duration(opts.Timeout) * time.Second,
-		DisableHooks: opts.DisableHooks,
-		KeepHistory:  opts.KeepHistory,
+	return s.write(ctx, contextName, "uninstalling a Helm release", func(ctx context.Context, id string) error {
+		if err := s.requireAccess(ctx, id, namespace, "delete", "", "secrets"); err != nil {
+			return err
+		}
+		return s.actions.Uninstall(wholeAction(ctx), id, namespace, releaseName, helm.UninstallOpts{
+			Wait:         opts.Wait,
+			Timeout:      time.Duration(opts.Timeout) * time.Second,
+			DisableHooks: opts.DisableHooks,
+			KeepHistory:  opts.KeepHistory,
+		})
 	})
 }
 
 func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseName string, opts HelmTestOpts) (helm.TestResult, error) {
-	if err := s.requireAccess(ctx, contextName, namespace, "create", "", "pods"); err != nil {
-		return helm.TestResult{}, err
-	}
-	return s.actions.Test(ctx, contextName, namespace, releaseName, helm.TestOpts{
-		Timeout: time.Duration(opts.Timeout) * time.Second,
-		Filters: opts.Filters,
+	return Ask(ctx, s.appService, cluster.Request{Context: contextName, Write: "running Helm tests"}, func(ctx context.Context, id string) (helm.TestResult, error) {
+		if err := s.requireAccess(ctx, id, namespace, "create", "", "pods"); err != nil {
+			return helm.TestResult{}, err
+		}
+		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, helm.TestOpts{
+			Timeout: time.Duration(opts.Timeout) * time.Second,
+			Filters: opts.Filters,
+		})
 	})
 }
 
 func (s *HelmService) ForceDeleteReleaseSecret(ctx context.Context, contextName, namespace, releaseName string, revision int) error {
-	if err := s.requireAccess(ctx, contextName, namespace, "delete", "", "secrets"); err != nil {
-		return err
-	}
-	return s.actions.ForceDeleteReleaseSecret(ctx, contextName, namespace, releaseName, revision)
+	return s.write(ctx, contextName, "deleting a Helm release secret", func(ctx context.Context, id string) error {
+		if err := s.requireAccess(ctx, id, namespace, "delete", "", "secrets"); err != nil {
+			return err
+		}
+		return s.actions.ForceDeleteReleaseSecret(ctx, id, namespace, releaseName, revision)
+	})
 }
 
 // ---- Lazy detail-tab fetches ------------------------------------------------
@@ -261,6 +280,12 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 // revision. Helm puts no release metadata on hooks, so the release record
 // names them; a pod of that name is deleted only if it is a test hook.
 func (s *HelmService) CleanupTestPods(ctx context.Context, contextName, namespace, releaseName string) error {
+	return s.write(ctx, contextName, "deleting Helm test pods", func(ctx context.Context, id string) error {
+		return s.cleanupTestPods(ctx, id, namespace, releaseName)
+	})
+}
+
+func (s *HelmService) cleanupTestPods(ctx context.Context, contextName, namespace, releaseName string) error {
 	conn, err := s.cluster.GetConnection(contextName)
 	if err != nil {
 		return err

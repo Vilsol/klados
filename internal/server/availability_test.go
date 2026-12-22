@@ -120,6 +120,23 @@ func onePodAPI() http.Handler {
 	return synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 2}, Namespaces: 1}).Handler()
 }
 
+// callAbout sends an RPC that says little more than which context it is for.
+func callAbout(ctx context.Context, t *testing.T, client *connect.Client, spec connect.Spec, id string) error {
+	t.Helper()
+	md := spec.Schema.(protoreflect.MethodDescriptor)
+	in, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
+	testza.AssertNoError(t, err)
+	out, err := protoregistry.GlobalTypes.FindMessageByName(md.Output().FullName())
+	testza.AssertNoError(t, err)
+	req := in.New()
+	fields := req.Descriptor().Fields()
+	req.Set(fields.ByName("context"), protoreflect.ValueOfString(id))
+	if object := fields.ByName("object_json"); object != nil {
+		req.Set(object, protoreflect.ValueOfBytes([]byte("{}")))
+	}
+	return client.CallUnary(ctx, spec, req.Interface(), out.New().Interface())
+}
+
 // Every RPC that names a context is answered while its cluster is down: with
 // the refusal, or by klados itself.
 func TestAvailability_EveryRPCIsAnsweredWhileTheClusterIsDown(t *testing.T) {
@@ -136,16 +153,9 @@ func TestAvailability_EveryRPCIsAnsweredWhileTheClusterIsDown(t *testing.T) {
 			continue
 		}
 		t.Run(spec.Procedure, func(t *testing.T) {
-			md := spec.Schema.(protoreflect.MethodDescriptor)
-			in, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
-			testza.AssertNoError(t, err)
-			out, err := protoregistry.GlobalTypes.FindMessageByName(md.Output().FullName())
-			testza.AssertNoError(t, err)
-			req := in.New()
-			req.Set(req.Descriptor().Fields().ByName("context"), protoreflect.ValueOfString(id))
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			err = client.CallUnary(ctx, spec, req.Interface(), out.New().Interface())
+			err := callAbout(ctx, t, client, spec, id)
 			testza.AssertNoError(t, ctx.Err(), "it was not answered")
 			if !localProcedures[spec.Procedure] {
 				assertUnavailable(t, err, refusal.Error())

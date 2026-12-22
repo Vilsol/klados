@@ -870,7 +870,7 @@ async function pluginChecks(browser) {
       const got = await until("echo cells", async () => {
         const c = await cells("guest-echo/out");
         return c.length > 0 && c.every((x) => x.plugin === x.row) && c;
-      }, 30_000);
+      }, 120_000); // three plugins compile first: seconds, half a minute on a busy machine
       const order = await page.evaluate(() => [...document.querySelectorAll("[data-header-col]")].map((h) => h.getAttribute("data-header-col")));
       const echo = order.indexOf("guest-echo/out");
       const builtins = ["Name", "Namespace", "Restarts", "Age"].map((c) => order.indexOf(c));

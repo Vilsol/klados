@@ -143,8 +143,6 @@ func TestHeld_ReadOnlyIsOwnOrHeld(t *testing.T) {
 				testza.AssertEqual(t, tc.want, p.app.execGuard(id) != "")
 				testza.AssertEqual(t, tc.want, cs.GetResolvedPrefs(id).ReadOnly, "the frontend reads the guard")
 				testza.AssertEqual(t, tc.byHeld, cs.GetResolvedPrefs(id).HeldReadOnly)
-				vb := &VolumeBrowserService{appService: p.app, cfg: p.app.config}
-				testza.AssertEqual(t, tc.want, vb.readOnly(id))
 			}
 			testza.AssertEqual(t, strings.Contains(tc.global, "true"), p.app.ReadOnly(idFrom(t, p.app.clusterMgr, "unrelated", filepath.Join(p.dir, "unrelated.yaml"))), "a context of another name: its own settings only")
 		})
