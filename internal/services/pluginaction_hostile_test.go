@@ -122,3 +122,23 @@ func TestCommand_ThatMayChangeAnythingAsksFirst(t *testing.T) {
 	res := d.run(d.open("detailTab", "tab", "0:a", webPod))
 	testza.AssertEqual(t, ActionConfirm, res.Status, "LOG %v %s", d.api.writes, res.Success.Toast)
 }
+
+// A plugin that may patch a Secret and not get it is not told what is in it.
+func TestCommand_PatchDoesNotShowWhatThePluginMayNotGet(t *testing.T) {
+	d := newCommander(t, "pods:get secrets:patch", tabWith(`- {id: a, label: A, command: raw, mutates: true, args: {calls: "[{'method': 'k8s.patch', 'req': {'gvr': 'core.v1.secrets', 'namespace': 'default', 'name': 's', 'body': {'data': {'x': 'eA=='}}}}]"}, onSuccess: {toast: "${result.answers[0]}"}}`))
+	d.api.put(podPath("web"), webPod)
+	d.api.put("/api/v1/namespaces/default/secrets/s", secret("s", "u-s"))
+	testza.AssertEqual(t, `Changed s (secrets). The plugin says: {"ok":true}`, d.command("a").Success.Toast)
+}
+
+// The cluster gave up on a write, which may have been done: uncertain, however
+// well the guest says that it went.
+func TestCommand_ALostAnswerIsUncertain(t *testing.T) {
+	d := newCommander(t, "pods:"+allVerbs, tabWith(step("a", true, `do: "['delete']"`)))
+	d.api.put(podPath("web"), webPod)
+	for _, code := range []int{http.StatusGatewayTimeout, http.StatusInternalServerError} {
+		d.api.answer = func(sentWrite) map[string]any { return apiStatus(code, "", "it took too long") }
+		res := d.command("a")
+		testza.AssertEqual(t, ActionUncertain, res.Status, "%d: %s %s", code, res.Message, res.Success.Toast)
+	}
+}

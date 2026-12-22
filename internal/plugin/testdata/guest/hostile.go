@@ -87,3 +87,12 @@ func init() {
 		_ = sdk.K8s.Delete("core.v1.pods", "default", "db")
 	})
 }
+
+func init() {
+	// restless changes the plugin's settings each time, on which its result depends.
+	sdk.RegisterData("restless", func(sdk.DataRequest) (any, error) {
+		calls++
+		n, _ := json.Marshal(map[string]any{"n": calls})
+		return map[string]any{"calls": calls, "answer": hostCall{"settings.set", map[string]any{"value": string(n)}}.make()}, nil
+	})
+}
