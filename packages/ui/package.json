@@ -14,6 +14,7 @@
       "default": "./src/lib/index.ts"
     },
     "./notification": "./src/lib/stores/notification.svelte.ts",
+    "./kube-yaml": "./src/lib/kube-yaml.ts",
     "./theme.css": "./src/lib/theme.css"
   },
   "peerDependencies": {

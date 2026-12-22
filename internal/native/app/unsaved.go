@@ -1,0 +1,165 @@
+package app
+
+import (
+	"errors"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/ui/shell"
+)
+
+const questionID = "question:"
+
+// question is asked before what somebody typed is given up.
+type question struct {
+	title, text string
+	keep, lose  string // the buttons
+	// of is the edit, and done runs with the answer.
+	of   *yamlview.View
+	done func(lose bool)
+}
+
+// modal says whether a dialog has the window.
+func (a *App) modal() bool { return a.change != nil || a.question != nil }
+
+func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
+	name := o.Kind + " " + o.ID.Name
+	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly,
+		Late: func(err error) {
+			if err == nil {
+				a.sh.Say("The YAML of " + name + " was saved")
+			} else if _, uncertain := errors.AsType[*cluster.UncertainWriteError](err); uncertain {
+				a.sh.Say("It is not known whether the YAML of " + name + " was saved: " + err.Error())
+			} else {
+				a.sh.Say("The YAML of " + name + " was not saved: " + err.Error())
+			}
+		},
+		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
+	})
+}
+
+// canEdit says whether there is a text to edit, or one that is being edited.
+func (a *App) canEdit() bool {
+	return a.yaml != nil && a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
+}
+
+// stays asks about an edit that would be lost; again runs once it may be.
+func (a *App) stays(w *gui.Window, again func()) bool {
+	if a.yaml == nil || !a.yaml.Model.Unsaved() {
+		return false
+	}
+	a.discard(w, func() {
+		a.yaml.Model.Cancel()
+		again()
+	})
+	return true
+}
+
+func (a *App) discard(w *gui.Window, then func()) {
+	o := a.sh.Object()
+	text := o.Kind + " " + o.ID.Name + " has changes that are not saved."
+	if a.yaml.Model.Saving() {
+		text = "The changes of " + o.Kind + " " + o.ID.Name + " are being saved. That goes on, but if the cluster refuses them they are lost."
+	}
+	a.asks(w, &question{title: "Discard your changes?", text: text, keep: "Keep editing", lose: "Discard", of: a.yaml, done: func(lose bool) {
+		if lose {
+			then()
+		} else {
+			a.yaml.Focus(w)
+		}
+	}})
+}
+
+// orphaned keeps what was typed when its cluster went away: disconnected, or
+// not in the kubeconfigs any more.
+func (a *App) orphaned(w *gui.Window, yaml *yamlview.View, o *shell.Object) {
+	a.asks(w, &question{
+		title: "The cluster went away while you edited", of: yaml,
+		text: "Your changes of " + o.Kind + " " + o.ID.Name + " cannot be saved any more. You can take the text with you.",
+		keep: "Copy the text", lose: "Discard",
+		done: func(lose bool) {
+			if !lose {
+				w.SetClipboard(yaml.Model.Session.Doc.Text().String())
+			}
+		},
+	})
+}
+
+func (a *App) asks(w *gui.Window, q *question) {
+	if a.change != nil {
+		a.waiting = q
+		return
+	}
+	if a.question != nil {
+		w.DialogDismiss()
+	}
+	a.question = q
+	c := look.Current()
+	width, _ := w.WindowSize()
+	w.Dialog(gui.DialogCfg{
+		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: a.questionView, EscapeDisabled: true,
+		Width: min(440, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+	})
+	w.InvalidateLayout()
+}
+
+// settleQuestion asks the one that waits, and answers one that has no object
+// any more: what was typed is saved.
+func (a *App) settleQuestion(w *gui.Window) {
+	if q := a.waiting; q != nil && !a.modal() {
+		a.waiting = nil
+		w.QueueCommand(func(w *gui.Window) { a.asks(w, q) })
+	}
+	if q := a.question; q != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
+		w.QueueCommand(func(w *gui.Window) {
+			if a.question == q {
+				a.answer(w, true)
+			}
+		})
+	}
+}
+
+func (a *App) answer(w *gui.Window, lose bool) {
+	q := a.question
+	a.question = nil
+	w.DialogDismiss()
+	q.done(lose)
+	w.InvalidateLayout()
+}
+
+func (a *App) questionView(*gui.Window) gui.View {
+	c, q := look.Current(), a.question
+	if q == nil {
+		return box(gui.FitFit, c.Surface)
+	}
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder,
+		Content: []gui.View{
+			wrappedStrong(q.title, c.Fg, 15),
+			wrapped(q.text, c.Muted, 13),
+			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
+				look.Gap(),
+				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { a.answer(w, false) }}.View(c),
+				look.Button{ID: questionID + "lose", Label: q.lose, Danger: true, Do: func(w *gui.Window) { a.answer(w, true) }}.View(c),
+			}}),
+		},
+	})
+}
+
+func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
+	do := func() { a.sh.Store.Disconnect(id) }
+	if id != a.sh.Place().Context || !a.stays(w, do) {
+		do()
+	}
+}
+
+// quit closes the window, once nothing would be lost with it.
+func (a *App) quit(w *gui.Window) {
+	if !a.stays(w, w.Close) {
+		w.Close()
+	}
+}

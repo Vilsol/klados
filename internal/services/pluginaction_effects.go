@@ -36,8 +36,8 @@ type actionEffect struct {
 	says func(*checkedAction) ConfirmEffect
 	// verbs the plugin must have declared on the target's kind.
 	verbs func(*ui.ResolvedAction) []string
-	// cannot says why klados cannot do this one, "" when it can.
-	cannot func(*ui.ResolvedAction) string
+	// cannot refuses what klados cannot do, or does not do for a plugin.
+	cannot func(*checkedAction) error
 	// run does it; nil while klados cannot. An *ActionRefusal says that
 	// nothing was done.
 	run func(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error)
@@ -95,9 +95,9 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// patch, apply and delete are T16's (docs/PLUGIN_UI.md, 14.3), dialog T29's,
-// openPanel T24's, download T26's and saveSettings T32's. A Wasm command
-// with a target, arguments or form values is T18's (commandLimits).
+// dialog is T29's (docs/PLUGIN_UI.md, 14.3), openPanel T24's, download T26's and
+// saveSettings T32's. A Wasm command with a target, arguments or form values is
+// T18's (commandLimits).
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
 	"navigate":  {what: "navigating", run: perform},
@@ -111,10 +111,10 @@ var actionEffects = effectTable(map[string]actionEffect{
 		what: "running a plugin command", acts: true, cannot: commandLimits, run: runCommand,
 		mutates: func(a *ui.ResolvedAction) bool { return a.Mutates }, says: saysCommand,
 	},
-	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch")},
-	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete")},
+	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch"), cannot: patchLimits, run: writeTarget},
+	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete"), run: writeTarget},
 	"apply": {
-		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply,
+		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply, cannot: applyLimits, run: writeTarget,
 		verbs: func(a *ui.ResolvedAction) []string {
 			if a.Effect.Apply != nil && a.Effect.Apply.Mode == "serverSide" {
 				return []string{"create", "patch"}
@@ -138,9 +138,16 @@ func (e actionEffect) asked(c *checkedAction) ConfirmEffect {
 }
 
 func saysPatch(c *checkedAction) ConfirmEffect {
-	p := c.act.Effect.Patch
+	p, why := c.act.Effect.Patch, ""
+	switch u := c.undoOf; {
+	case u == nil:
+	case u.restores:
+		why = ", to undo what was just done"
+	default:
+		why = ". It is another change, which the plugin calls undo"
+	}
 	return ConfirmEffect{
-		Text:  fmt.Sprintf("Changes the %s with a %s patch.", orWords(p.Subresource, "object"), p.Type),
+		Text:  fmt.Sprintf("Changes the %s with a %s patch%s.", orWords(p.Subresource, "object"), p.Type, why),
 		Count: 1, Mode: p.Type, Subresource: p.Subresource,
 	}
 }
@@ -187,14 +194,14 @@ func refreshSources(_ context.Context, _ *PluginService, c *actionCall) (ActionO
 // call tells the guest its cluster and nothing else, so a command that was
 // shown for an object, or with values, does not run: it would act on
 // something the user was not shown.
-func commandLimits(a *ui.ResolvedAction) string {
+func commandLimits(c *checkedAction) error {
 	switch {
-	case a.Target != nil:
-		return "this klados cannot tell a plugin command which object it is for yet"
-	case len(a.Effect.Args) > 0 || a.Effect.HasInput:
-		return "this klados cannot give a plugin command its arguments yet"
+	case c.act.Target != nil:
+		return refusal(RefusedUnsupported, "this klados cannot tell a plugin command which object it is for yet")
+	case len(c.act.Effect.Args) > 0 || c.act.Effect.HasInput:
+		return refusal(RefusedUnsupported, "this klados cannot give a plugin command its arguments yet")
 	}
-	return ""
+	return nil
 }
 
 func runCommand(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {

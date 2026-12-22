@@ -51,6 +51,7 @@ type App struct {
 	svc   *boot.Services
 	title string
 
+	ctx context.Context // of the window
 	end context.CancelFunc
 	b   *inproc.Backend
 	sh  *shell.Shell
@@ -74,6 +75,10 @@ type App struct {
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
 	change *shell.Change
+	// question is asked about an edit, nil for none.
+	question *question
+	// waiting is one to ask once change is over.
+	waiting *question
 	// clusters is the list of them.
 	clusters struct {
 		filter string
@@ -119,6 +124,8 @@ func (a *App) WindowCfg() gui.WindowCfg {
 		MinHeight: minHeight,
 		OnInit:    a.init,
 		OnEvent:   a.onEvent,
+
+		OnCloseRequest: a.quit,
 	}
 }
 
@@ -135,11 +142,12 @@ func (a *App) init(w *gui.Window) {
 	}
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
 	ctx, end := context.WithCancel(a.svc.App.Ctx())
-	a.end = end
+	a.ctx, a.end = ctx, end
 	a.b = inproc.New(a.svc, post)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
 		Changed: func() { a.changed(w) },
+		Stay:    func(again func()) bool { return a.stays(w, again) },
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -169,9 +177,12 @@ func (a *App) changed(w *gui.Window) {
 		}
 	}
 	if o := a.sh.Object(); o != a.yamlOf {
+		if a.yaml != nil && a.yaml.Model.Unsaved() {
+			a.orphaned(w, a.yaml, a.yamlOf)
+		}
 		a.yaml = nil
 		if a.yamlOf = o; o != nil {
-			a.yaml = yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{ID: yamlID, Kind: o.Kind})
+			a.yaml = a.openYAML(w, o)
 		}
 	}
 	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {

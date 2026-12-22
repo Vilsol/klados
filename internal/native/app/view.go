@@ -34,13 +34,14 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.keepFocus(w)
+	a.settleQuestion(w)
 	content := []gui.View{a.header(w, c), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
 	_, instead := a.sh.Page()
 	if b := a.sh.Banner(); b.Text != "" && (!instead || a.yaml != nil) {
 		content = append(content, a.banner(b, c))
 	}
-	if a.change != nil {
+	if a.modal() {
 		content = append(content, a.scrim(w, c))
 	}
 	return gui.Column(gui.ContainerCfg{

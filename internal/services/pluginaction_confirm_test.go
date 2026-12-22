@@ -321,12 +321,13 @@ func TestRunAction_ApplyKnowsWhatItReplaces(t *testing.T) {
 		put(tc.then)
 		assertRefused(t, RefusedChanged, d.confirm(req))
 	}
-	// Not every API gives its objects a UID.
+	// Not every API gives its objects a UID; without one klados cannot tell them
+	// apart.
 	put("")
 	req := d.open("detailTab", "tab", "0:save", pod("web", "u1", nil))
 	testza.AssertTrue(t, d.run(req).Confirmation.Effect.Creates)
 	d.api.put(path, map[string]any{"kind": "ConfigMap", "metadata": map[string]any{"name": "cm"}})
-	assertRefused(t, RefusedChanged, d.confirm(req))
+	assertRefused(t, RefusedUnsupported, d.confirm(req))
 
 	put("a")
 	assertRefused(t, RefusedObject, d.run(d.open("detailTab", "tab", "0:make", pod("web", "u1", nil))), "create does not overwrite")
