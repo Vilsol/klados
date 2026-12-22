@@ -46,8 +46,8 @@ blocks:
 `
 
 // installAnnotator builds the node-annotator example and puts it, with a
-// template, into a fresh plugins directory.
-func installAnnotator(t *testing.T) {
+// template and a command report, into a fresh plugins directory.
+func installAnnotator(t *testing.T, template string) {
 	t.Helper()
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -56,13 +56,16 @@ func installAnnotator(t *testing.T) {
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "node-annotator")
 	testza.AssertNoError(t, os.CopyFS(filepath.Join(dir, "descriptors"), os.DirFS(filepath.Join(example, "descriptors"))))
 	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "taints.yaml"), []byte(annotatorTab), 0o600))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(template), 0o600))
 	manifest, err := os.ReadFile(filepath.Join(example, "manifest.json"))
 	testza.AssertNoError(t, err)
 	var m map[string]any
 	testza.AssertNoError(t, json.Unmarshal(manifest, &m))
 	extensions := m["extensions"].(map[string]any)
-	m["extensions"] = map[string]any{"ui": []string{"ui/"}, "enrichers": extensions["enrichers"], "descriptors": extensions["descriptors"]}
+	m["extensions"] = map[string]any{"ui": []string{"ui/"}, "enrichers": extensions["enrichers"], "descriptors": extensions["descriptors"],
+		"commands": []any{map[string]any{"id": "report", "label": "Report"}}}
+	resources := m["permissions"].(map[string]any)["resources"].([]any)
+	m["permissions"].(map[string]any)["resources"] = append(resources, map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []string{"get", "list", "watch"}})
 	manifest, err = json.Marshal(m)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), manifest, 0o600))
@@ -74,6 +77,24 @@ func installAnnotator(t *testing.T) {
 	out, err := build.CombinedOutput()
 	testza.AssertNoError(t, err, string(out))
 }
+
+const podTab = `schema: ui/1.0
+slot: detailTab
+id: pod
+label: Pod
+gvr: core.v1.pods
+blocks:
+  - text: "${metadata.uid}"
+  - actions:
+      - {id: name, label: Copy, copy: metadata.name}
+      - {id: ask, label: Copy, copy: metadata.name, confirm: "Copy it?"}
+  - table:
+      view: {gvr: core.v1.pods}
+      columns: [{label: Name, value: {text: metadata.name}}]
+      rowActions:
+        - {id: name, label: Copy, copy: row.metadata.name}
+        - {id: report, label: Report, command: report, mutates: false, args: {phase: row.status.phase}}
+`
 
 // tainter serves a synthetic cluster whose nodes, once taint is set, have two
 // taints: the synthetic nodes never change but for their version.
@@ -197,7 +218,7 @@ func localPanel(ctx context.Context, t *testing.T, panels realtime.Panels, req r
 func TestPanelEndToEnd(t *testing.T) {
 	// It turns read-only on, which no other test should find.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	installAnnotator(t)
+	installAnnotator(t, annotatorTab)
 	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRNodes: 3, synthetic.GVRPods: 3}, Namespaces: 1, History: 1024})
 	served := &tainter{Handler: api.Handler()}
 	net := clustertest.Serve(t, served)
@@ -289,4 +310,85 @@ func TestPanelEndToEnd(t *testing.T) {
 		}
 		testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(v.last.Ended), v.name)
 	}
+}
+
+// What a click names is the object it was drawn for: a pod that was deleted and
+// created anew under the same name, between the state shown and the click or
+// between a question and its answer, is another one. So is a row.
+func TestActionOnAnObjectThatWasReplaced(t *testing.T) {
+	installAnnotator(t, podTab)
+	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 2}, Namespaces: 1, History: 1024})
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": clustertest.Serve(t, api.Handler()).URL()}))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	deps, err := Bootstrap(ctx, NewHub(ctx), cfg, sessiontest.Load(t), Capabilities{Mode: "server"})
+	testza.AssertNoError(t, err)
+	t.Cleanup(deps.Shutdown)
+	realtimetest.Eventually(t, "the plugin runs", func() bool {
+		return deps.Plugin.ListPlugins()[0].Status == string(plugin.StatusActive)
+	})
+	mgr := deps.App.ClusterManager()
+	id := string(mgr.ListContexts()[0].ID)
+	testza.AssertNoError(t, mgr.Connect(ctx, id))
+	_, err = mgr.DiscoverResources(id)
+	testza.AssertNoError(t, err)
+
+	name, ns := api.Name(synthetic.GVRPods, 1), api.Namespace(synthetic.GVRPods, 1)
+	req := realtime.PanelRequest{
+		Plugin: "node-annotator", Slot: "detailTab", TemplateID: "pod", Context: id,
+		Target: &realtime.PanelTarget{GVR: synthetic.GVRPods, Namespace: ns, Name: name}, Caps: realtime.RendererCaps{Model: "model/1.0"},
+	}
+	win := localPanel(ctx, t, deps.Panels, req)
+	view, release, err := deps.Realtime.Views.Acquire(ctx, realtime.Query{Scope: realtime.Scope{Context: id, GVR: synthetic.GVRPods}})
+	testza.AssertNoError(t, err)
+	defer release()
+	shown := func() (realtime.PanelState, services.ActionRow) {
+		uid := api.UID(synthetic.GVRPods, 1)
+		st := win.until(realtime.PanelLive, uid)
+		testza.AssertEqual(t, uid, st.TargetUID)
+		realtimetest.Eventually(t, "the table has the pod", func() bool { return view.Get(uid) != nil })
+		return st, services.ActionRow{Namespace: ns, Name: name, UID: uid, Version: view.Get(uid).Version}
+	}
+	clicks := 0
+	click := func(st realtime.PanelState, action string, row *services.ActionRow) services.ActionRequest {
+		clicks++
+		return services.ActionRequest{
+			Invocation: fmt.Sprintf("invocation-number-%d", clicks), Plugin: req.Plugin, Slot: req.Slot, Template: req.TemplateID, Context: id,
+			Revision: st.Revision, TargetUID: st.TargetUID, Action: action, Row: row,
+		}
+	}
+	answer := func(r services.ActionRequest) services.ActionResult { return deps.Plugin.RunAction(ctx, r) }
+
+	st, row := shown()
+	testza.AssertEqual(t, services.ActionDone, answer(click(st, "1:name", nil)).Status)
+	testza.AssertEqual(t, services.ActionDone, answer(click(st, "2:row:name", &row)).Status)
+	question := click(st, "1:ask", nil)
+	asked := answer(question)
+	testza.AssertEqual(t, services.ActionConfirm, asked.Status, asked.Message)
+	question.Confirms = asked.Confirmation.ID
+
+	// The row changed, and the click is on what it was.
+	report := click(st, "2:row:report", &row)
+	testza.AssertNoError(t, api.Update(synthetic.GVRPods, 1))
+	realtimetest.Eventually(t, "the table has the change", func() bool { return view.Get(row.UID).Version != row.Version })
+	res := answer(report)
+	testza.AssertEqual(t, services.RefusedChanged, res.Refusal, res.Message)
+
+	testza.AssertNoError(t, api.Delete(synthetic.GVRPods, 1))
+	testza.AssertNoError(t, api.Create(synthetic.GVRPods, 1))
+	again, next := shown()
+	testza.AssertNotEqual(t, st.TargetUID, again.TargetUID)
+	for what, r := range map[string]services.ActionRequest{
+		"the state it was drawn in":     click(st, "1:name", nil),
+		"the old object, the new state": func() services.ActionRequest { r := click(again, "1:name", nil); r.TargetUID = st.TargetUID; return r }(),
+		"its row":                       click(again, "2:row:name", &row),
+		"the answer to a question":      question,
+	} {
+		res := answer(r)
+		testza.AssertEqual(t, services.RefusedObject, res.Refusal, what+": "+res.Message)
+	}
+	testza.AssertEqual(t, services.ActionDone, answer(click(again, "1:name", nil)).Status)
+	testza.AssertEqual(t, services.ActionDone, answer(click(again, "2:row:name", &next)).Status)
 }

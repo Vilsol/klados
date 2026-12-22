@@ -228,6 +228,7 @@ func TestRowOfAViewTable(t *testing.T) {
 		testza.AssertTrue(t, a.ok)
 		testza.AssertEqual(t, "one", a.row.Object["metadata"].(map[string]any)["name"])
 		testza.AssertEqual(t, ui.Output{State: ui.OutputFresh, Value: "out"}, a.row.Output)
+		testza.AssertEqual(t, view.Get("d1").Version, a.row.Version, "that of the view's Record, as its windows have it")
 
 		view.SetStatus(realtime.Status{State: realtime.StateLive})
 		other := one

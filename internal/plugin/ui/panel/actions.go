@@ -274,7 +274,7 @@ func (e *evaluation) Row(ctx context.Context, table string, row services.ActionR
 	if err != nil || obj == nil {
 		return ui.Row{}, false, err
 	}
-	return ui.Row{Object: obj, Output: e.rowOutput(ctx, q.GVR, row.UID)}, true, nil
+	return ui.Row{Object: obj, Output: e.rowOutput(ctx, q.GVR, row.UID), Version: rec.Version}, true, nil
 }
 
 // rowObject is the whole object of rec; a Store of a large kind, or one that
