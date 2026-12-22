@@ -39,12 +39,12 @@ func (f *fake) call(what string, id cluster.ContextID) {
 	f.calls = append(f.calls, what+" "+string(id))
 }
 
-func (f *fake) Saved() backend.Saved            { return f.saved }
-func (f *fake) Connect(id cluster.ContextID)    { f.call("connect", id) }
-func (f *fake) Disconnect(id cluster.ContextID) { f.call("disconnect", id) }
-func (f *fake) Activate(id cluster.ContextID)   { f.call("activate", id) }
+func (f *fake) Saved() backend.Saved                                               { return f.saved }
+func (f *fake) Connect(id cluster.ContextID)                                       { f.call("connect", id) }
+func (f *fake) Disconnect(id cluster.ContextID)                                    { f.call("disconnect", id) }
+func (f *fake) Activate(id cluster.ContextID)                                      { f.call("activate", id) }
 func (f *fake) WatchKubeconfigErrors(context.Context, func([]cluster.SourceError)) {}
-func (f *fake) SaveActive(id cluster.ContextID) { f.call("save", id) }
+func (f *fake) SaveActive(id cluster.ContextID)                                    { f.call("save", id) }
 func (f *fake) SaveNamespaces(id cluster.ContextID, ns []string) {
 	f.call("namespaces", id)
 	f.saved.Namespaces[id] = ns

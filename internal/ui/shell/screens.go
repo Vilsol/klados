@@ -20,9 +20,27 @@ type List struct {
 	// known.
 	Table *list.Table
 
-	src    backend.List
+	src    source
 	cancel context.CancelFunc
 	desc   *resource.Descriptor
+}
+
+// source is a backend.List that is not live while its cluster is unreachable. A
+// watch that nothing comes from any more does not know that it is dead.
+type source struct {
+	backend.List
+	down *bool
+}
+
+func (s source) Status() realtime.Status {
+	st := s.List.Status()
+	switch st.State {
+	case realtime.StateLive, realtime.StatePartial, realtime.StatePolling:
+		if *s.down {
+			return realtime.Status{State: realtime.StateDisconnected, Details: st.Details}
+		}
+	}
+	return st
 }
 
 func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
@@ -33,7 +51,8 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	if prefs.CompactRows {
 		height = s.opt.CompactRowHeight
 	}
-	l.src = s.b.OpenList(ctx, snap.Active, gvr, backend.Query{Namespaces: snap.Selected}, func() {
+	l.src.down = &s.down
+	l.src.List = s.b.OpenList(ctx, snap.Active, gvr, backend.Query{Namespaces: snap.Selected}, func() {
 		d := l.src.Descriptor()
 		if d == nil || d == l.desc {
 			s.opt.News(l)

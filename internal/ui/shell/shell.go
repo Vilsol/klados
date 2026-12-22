@@ -72,6 +72,8 @@ type Shell struct {
 	lists  []*List
 	object *Object
 	notice string
+	// down: the cluster on screen is unreachable.
+	down bool
 }
 
 // New is the state of a window over b, until ctx ends.
@@ -257,6 +259,12 @@ func (s *Shell) follow() {
 		}
 	}
 	s.show()
+	if kc, _ := s.active(); (kc.Status == cluster.StatusError) != s.down {
+		s.down = !s.down
+		for _, l := range s.lists {
+			s.opt.News(l)
+		}
+	}
 }
 
 // show opens what the place shows, and closes what it does not.

@@ -229,6 +229,28 @@ func TestShell_AnUnreachableCluster(t *testing.T) {
 	testza.AssertContains(t, w.Banner().Text, "Klados keeps trying")
 	_, ok := w.Page()
 	testza.AssertFalse(t, ok, "the rows stay")
+	w.until("the list to say so", func() bool { return w.List().Table.Status().Label == "Cluster unreachable" })
+	testza.AssertEqual(t, 30, w.List().Table.Total())
+	m.Clusters["a"].Net.Restore()
+	w.rows(30)
+}
+
+type fixedStatus struct {
+	backend.List
+	realtime.SourceState
+}
+
+func (f fixedStatus) Status() realtime.Status { return realtime.Status{State: f.SourceState} }
+
+// A cluster that is silent tells no watch that it is gone.
+func TestSource_IsNotLiveWhileTheClusterIsDown(t *testing.T) {
+	down := false
+	src := source{List: fixedStatus{SourceState: realtime.StateLive}, down: &down}
+	testza.AssertEqual(t, realtime.StateLive, src.Status().State)
+	down = true
+	testza.AssertEqual(t, realtime.StateDisconnected, src.Status().State)
+	src.List = fixedStatus{SourceState: realtime.StateForbidden}
+	testza.AssertEqual(t, realtime.StateForbidden, src.Status().State)
 }
 
 func TestShell_ComesBackToWhereItWasLeft(t *testing.T) {
@@ -344,7 +366,6 @@ func TestSidebar(t *testing.T) {
 
 	b.Filter = "cert ORD"
 	testza.AssertEqual(t, []string{"0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order"}, labels(rows()))
-	testza.AssertEqual(t, "acme.cert-manager.io", rows()[3].Detail)
 	gvr, ok := First(rows())
 	testza.AssertTrue(t, ok)
 	testza.AssertEqual(t, "acme.cert-manager.io.v1.orders", gvr)
@@ -378,6 +399,9 @@ func TestNamespacePicker(t *testing.T) {
 	p.At = 3
 	p.SetFilter("WEB")
 	testza.AssertEqual(t, 0, p.At)
+	p.At = 1
+	p.SetFilter("WEB ")
+	testza.AssertEqual(t, 1, p.At)
 	testza.AssertEqual(t, []string{"web", "web-2", "a-web"}, names())
 	p.SetFilter("kube")
 	testza.AssertLen(t, names(), 0)

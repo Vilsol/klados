@@ -13,9 +13,7 @@ type SideRow struct {
 	// Key is unique in the sidebar and stays with the row.
 	Key   string
 	Label string
-	// Detail tells apart kinds of one name while the sidebar is filtered.
-	Detail string
-	Depth  int
+	Depth int
 	// Title: one of the groups, not a part of an API group's name.
 	Title     bool
 	Open      bool
@@ -69,11 +67,7 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 			if !matches(k) {
 				continue
 			}
-			r := SideRow{Key: "kind:" + k.GVR, Label: k.Label, Depth: depth, GVR: k.GVR, Available: k.Available}
-			if len(words) > 0 {
-				r.Detail = groupOf(k.GVR)
-			}
-			rows = append(rows, r)
+			rows = append(rows, SideRow{Key: "kind:" + k.GVR, Label: k.Label, Depth: depth, GVR: k.GVR, Available: k.Available})
 		}
 		return rows
 	}

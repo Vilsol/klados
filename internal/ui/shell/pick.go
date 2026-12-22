@@ -54,10 +54,12 @@ func (s *Shell) OpenNamespaces() *NamespacePicker {
 
 func (p *NamespacePicker) Filter() string { return p.filter }
 
-// SetFilter filters by a part of the name, and goes to the first match.
+// SetFilter filters by a part of the name, and goes to the first match. A space
+// is in no name: it selects, and is not a change.
 func (p *NamespacePicker) SetFilter(s string) {
-	p.filter = strings.TrimSpace(s)
-	p.At = 0
+	if s = strings.TrimSpace(s); s != p.filter {
+		p.filter, p.At = s, 0
+	}
 }
 
 // Rows are the namespaces that match. A name that is not listed can be chosen
