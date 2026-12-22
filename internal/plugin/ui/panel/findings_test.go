@@ -359,45 +359,76 @@ func TestHiddenPanelIsNotEvaluated(t *testing.T) {
 	})
 }
 
-// waitingPlugins is a plugin service that is busy: somebody holds its lock.
+// waitingPlugins is a plugin service that is busy: whoever asks it waits.
 type waitingPlugins struct {
+	*world
+	asked, busy chan struct{}
+}
+
+func (p waitingPlugins) Plugin(name string) (Plugin, bool) {
+	p.asked <- struct{}{}
+	<-p.busy
+	return p.world.Plugin(name)
+}
+
+// While one window's Open waits for the plugin service, the open panels answer,
+// change what they contribute and close: their windows' goroutines, one of them
+// the UI's, never wait for it.
+func TestOpenThatWaitsHoldsUpNoOtherPanel(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		win := w.open(tab("t", "web"))
+		win.expect("live: Running | web")
+		service := waitingPlugins{w, make(chan struct{}), make(chan struct{})}
+		w.m.cfg.Plugins = service
+		opened := make(chan realtime.Panel, 2)
+		for range 2 {
+			go func() {
+				p, err := w.m.Open(t.Context(), tab("t", "db"), func() {})
+				testza.AssertNoError(t, err)
+				opened <- p
+			}()
+			<-service.asked
+		}
+		win.expect("live: Running | web")
+		win.Update(realtime.PanelHost{Locale: "de"})
+		win.expect("live: Running | web")
+		win.Close()
+		w.put(pod("db"), "u2", phase("Running"))
+		close(service.busy)
+		a, b := <-opened, <-opened
+		synctest.Wait()
+		testza.AssertEqual(t, "live: Running | db", describe(t, a.Current()))
+		testza.AssertEqual(t, a.Current(), b.Current())
+		testza.AssertEqual(t, uint64(1), w.m.Stats().Panels)
+	})
+}
+
+type waitingWarnings struct {
 	*world
 	busy chan struct{}
 }
 
-func (p waitingPlugins) Plugin(name string) (Plugin, bool) {
-	if name == "other" {
-		<-p.busy
-	}
-	return p.world.Plugin(name)
+func (p waitingWarnings) Warn(name, text string) {
+	<-p.busy
+	p.world.Warn(name, text)
 }
 
-// While one window's Open waits for the plugin service, the panels that are open
-// answer: their windows' goroutines, one of them the UI's, read them.
-func TestOpenThatWaitsHoldsUpNoOtherPanel(t *testing.T) {
-	w := newWorld(t)
-	defer w.m.Close()
-	w.install("test-plugin", phaseTab)
-	w.put(pod("web"), "u1", phase("Running"))
-	win := w.open(tab("t", "web"))
-	busy := make(chan struct{})
-	w.m.cfg.Plugins = waitingPlugins{w, busy}
-	opened := make(chan struct{})
-	go func() {
-		defer close(opened)
-		req := tab("t", "web")
-		req.Plugin = "other"
-		_, _ = w.m.Open(context.Background(), req, func() {})
-	}()
-	time.Sleep(50 * time.Millisecond)
-	read := make(chan struct{})
-	go func() { win.Current(); close(read) }()
-	select {
-	case <-read:
-	case <-time.After(2 * time.Second):
-		t.Error("Current waits for another window's Open")
-	}
-	close(busy)
-	<-opened
-	<-read
+// A warning about a template goes through the plugin service too: no panel waits
+// for its turn meanwhile.
+func TestWarningHoldsUpNoOtherPanel(t *testing.T) {
+	scene(t, map[string]string{"bad": expensive, "t": phaseTab["t"]}, func(t *testing.T, w *world) {
+		w.m.turns = make(chan struct{}, 1)
+		busy := make(chan struct{})
+		w.m.cfg.Plugins = waitingWarnings{w, busy}
+		w.open(tab("bad", "web"))
+		for n := range maxStrikes {
+			w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"hostile": true, "n": n}})
+			time.Sleep(Interval)
+			synctest.Wait()
+		}
+		w.put(pod("good"), "u2", phase("Running"))
+		w.open(tab("t", "good")).expect("live: Running | good")
+		close(busy)
+	})
 }

@@ -599,13 +599,23 @@ func TestNothingIsLeft(t *testing.T) {
 
 func TestPanelsAreBounded(t *testing.T) {
 	scene(t, phaseTab, func(t *testing.T, w *world) {
+		var win *window
 		for i := range MaxPanels {
-			w.open(tab("t", fmt.Sprint("p", i)))
+			win = w.open(tab("t", fmt.Sprint("p", i)))
 		}
 		_, err := w.m.Open(t.Context(), tab("t", "more"), func() {})
 		testza.AssertEqual(t, realtime.CodeResourceExhausted, realtime.CodeOf(err))
 		_, err = w.m.Open(t.Context(), tab("t", "p0"), func() {})
 		testza.AssertNoError(t, err, "one that is open already costs nothing")
+
+		// A window that has its panel already keeps it, whatever it contributes.
+		last := pod(fmt.Sprint("p", MaxPanels-1))
+		shares := w.open(tab("t", last.Name))
+		shares.Update(realtime.PanelHost{Locale: "de"})
+		w.put(last, "u1", phase("Running"))
+		win.expect("live: Running | " + last.Name)
+		shares.expect("live: Running | " + last.Name)
+		testza.AssertEqual(t, uint64(MaxPanels+1), w.m.Stats().Panels)
 	})
 }
 

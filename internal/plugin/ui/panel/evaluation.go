@@ -99,6 +99,16 @@ type evaluation struct {
 	remembered *shownState
 }
 
+func newEvaluation(m *Manager, key string, req realtime.PanelRequest, p Plugin, tmpl *ui.Template, params map[string]any) *evaluation {
+	_, dialog, _ := strings.Cut(req.TemplateID, "#")
+	e := &evaluation{
+		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
+		holders: map[*handle]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan chan<- *ui.Bindings),
+	}
+	e.state.Store(&realtime.PanelState{Revision: realtime.NextVersion(), Status: realtime.PanelLoading})
+	return e
+}
+
 func (e *evaluation) poke(what uint32) {
 	e.changed.Or(what)
 	signal(e.wake)

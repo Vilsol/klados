@@ -161,10 +161,23 @@ func (m *Manager) Stats() Stats {
 func (m *Manager) Versions() []string { return []string{ui.ModelVersion, ui.Vocabulary} }
 
 func (m *Manager) Open(_ context.Context, req realtime.PanelRequest, notify func()) (realtime.Panel, error) {
-	h := &handle{m: m, req: req, notify: notify}
+	key := req.ShareKey()
+	// Before the lock: every open panel would wait for the plugin service.
+	made, err := m.newEvaluation(key, req)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := h.join(); err != nil {
+	ev := m.evals[key]
+	if ev == nil {
+		if len(m.evals) >= MaxPanels {
+			return nil, realtime.Errorf(realtime.CodeResourceExhausted, "at most %d plugin panels can be open", MaxPanels)
+		}
+		ev = made
+	}
+	h := &handle{m: m, req: req, notify: notify}
+	if err := h.joinLocked(ev); err != nil {
 		return nil, err
 	}
 	return h, nil
@@ -182,22 +195,15 @@ type handle struct {
 	refused error
 }
 
-// join holds the evaluation of h.req, starting it if there is none. m.mu held.
-func (h *handle) join() error {
-	m, key := h.m, h.req.ShareKey()
-	ev := m.evals[key]
-	if ev == nil {
-		switch {
-		case m.ctx.Err() != nil:
+// joinLocked holds ev, and starts it if it is new. m.mu held.
+func (h *handle) joinLocked(ev *evaluation) error {
+	m := h.m
+	if m.evals[ev.key] != ev {
+		if m.ctx.Err() != nil {
 			return realtime.Errorf(realtime.CodeUnavailable, "klados is shutting down")
-		case len(m.evals) >= MaxPanels:
-			return realtime.Errorf(realtime.CodeResourceExhausted, "at most %d plugin panels can be open", MaxPanels)
 		}
-		var err error
-		if ev, err = m.newEvaluation(key, h.req); err != nil {
-			return err
-		}
-		m.evals[key] = ev
+		ev.ctx, ev.cancel = context.WithCancel(m.ctx)
+		m.evals[ev.key] = ev
 		m.wg.Go(ev.run)
 	}
 	ev.holders[h] = struct{}{}
@@ -206,8 +212,9 @@ func (h *handle) join() error {
 	return nil
 }
 
-// leave lets go of h's evaluation, which ends with its last holder. m.mu held.
-func (h *handle) leave() {
+// leaveLocked lets go of h's evaluation, which ends with its last holder. m.mu
+// held.
+func (h *handle) leaveLocked() {
 	ev := h.ev
 	if ev == nil {
 		return
@@ -237,23 +244,30 @@ func (h *handle) Current() realtime.PanelState {
 func (h *handle) Update(host realtime.PanelHost) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	if h.ev == nil {
+	was := h.ev
+	if was == nil {
 		return
 	}
-	key := h.req.ShareKey()
 	h.req.Host = host
-	if h.req.ShareKey() == key {
-		h.ev.showLocked()
+	key := h.req.ShareKey()
+	if key == was.key {
+		was.showLocked()
 		return
 	}
-	h.leave()
-	h.refused = h.join()
+	// It has the plugin and template of was, which are of the same load, and
+	// is not refused at MaxPanels: the window has the panel already.
+	ev := h.m.evals[key]
+	if ev == nil {
+		ev = newEvaluation(h.m, key, h.req, was.plugin, was.tmpl, was.params)
+	}
+	h.leaveLocked()
+	h.refused = h.joinLocked(ev)
 }
 
 func (h *handle) Close() {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	h.leave()
+	h.leaveLocked()
 }
 
 func (m *Manager) dropLocked(ev *evaluation) {
@@ -262,10 +276,10 @@ func (m *Manager) dropLocked(ev *evaluation) {
 	}
 }
 
-// newEvaluation resolves what req names, which the gate checked. m.mu held.
+// newEvaluation resolves what req names, which the gate checked.
 func (m *Manager) newEvaluation(key string, req realtime.PanelRequest) (*evaluation, error) {
 	p, ok := m.cfg.Plugins.Plugin(req.Plugin)
-	id, dialog, _ := strings.Cut(req.TemplateID, "#")
+	id, _, _ := strings.Cut(req.TemplateID, "#")
 	var tmpl *ui.Template
 	if ok {
 		tmpl = p.UI.Template(req.Slot, id)
@@ -277,13 +291,7 @@ func (m *Manager) newEvaluation(key string, req realtime.PanelRequest) (*evaluat
 	if err != nil {
 		return nil, realtime.Errorf(realtime.CodeInvalidArgument, "the params are not a JSON object")
 	}
-	ev := &evaluation{
-		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
-		holders: map[*handle]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan chan<- *ui.Bindings),
-	}
-	ev.ctx, ev.cancel = context.WithCancel(m.ctx)
-	ev.state.Store(&realtime.PanelState{Revision: realtime.NextVersion(), Status: realtime.PanelLoading})
-	return ev, nil
+	return newEvaluation(m, key, req, p, tmpl, params), nil
 }
 
 // pluginLocked is the state of the plugin's load that req is for.
