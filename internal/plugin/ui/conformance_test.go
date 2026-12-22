@@ -88,6 +88,7 @@ func TestSpecCompletePluginLoadsClean(t *testing.T) {
 // specSnippetManifest grants what the spec's smaller examples read and do.
 const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "version": "0.1.0", "displayName": "Spec", "minHostVersion": "0.1.0",
 	"permissions": {"logs": true, "exec": true, "metrics": true, "resources": [
+		{"group": "rbac.authorization.k8s.io", "version": "v1", "resource": "clusterrolebindings", "verbs": ["list", "watch"]},
 		{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
 		{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "list", "watch"]},
@@ -102,6 +103,7 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 type specSnippet struct{ kind, slot, gvr, name, extra string }
 
 var specSnippets = map[string]specSnippet{
+	"3.4.1#1":  {"templateBody", "detailTab", "core.v1.serviceaccounts", "", ""},
 	"4.3.1#1":  {"fieldItems", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"4.3.2#1":  {"values", "detailTab", "core.v1.pods", "cert-manager-ui", ""},
 	"4.3.3#1":  {"values", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},

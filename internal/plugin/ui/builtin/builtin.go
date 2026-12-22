@@ -23,7 +23,7 @@ var files embed.FS
 var Set = sync.OnceValue(func() *ui.Set { return ui.Load(ui.Input{App: files}) })
 
 // What the templates may do besides reading what the user may read. One that
-// does more fails TestTemplates, and RunAction refuses it. They run no commands:
+// does more fails TestTemplatesDoWhatTheyMay, and RunAction refuses it. They run no commands:
 // they have no code.
 var (
 	// writes are the kinds that a verb may change.

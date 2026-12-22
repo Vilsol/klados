@@ -1,0 +1,3 @@
+object: klados/serviceaccount.json
+data:
+  bindings: {value: [{metadata: {name: read-nodes}}]}

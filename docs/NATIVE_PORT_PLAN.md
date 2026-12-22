@@ -1306,9 +1306,9 @@ lines of YAML with its cases.
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | open; nothing more than N4.16. A09, A10 and A22 are of two kinds each: `gvr: "*"`, as Conditions |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | open; nothing more. Rules and paths keep the object's order |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | open; the first with `lookup`, live where the Svelte panel asked once. A03's port-forward button needs `RunAction` for `@klados` (`pluginaction.go` finds plugins only) and `openPanel` of a port-forward; A25 a slot above the tab bar |
-| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | open; A05 and A06 want the message for "Show N more", A05 also `language: auto` and long texts outside the model; A06 the `secret` value (T24) on the native side; A15 the live form (T27) |
-| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | open; A11 a `filter` on `lookupAll`; A24 a slot above the tab bar, `events` as data |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
+| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
 
@@ -1316,10 +1316,27 @@ A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
 same time: each adds files of its own to `internal/plugin/ui/builtin` and to the
 suite, and they meet only in `ResourceDetail.svelte` (lines taken away), in the
 list of bare kinds of the fake cluster (lines added) and in
-`TestBuiltinModels_ManyEntries` (an object added). N4.20 to N4.23 wait for the
-engine work they name, which is of three sorts and can be done first, by itself:
-the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
-`RunAction` for klados' own templates.
+`TestBuiltinModels_ManyEntries` (an object added). The engine work that N4.19 to
+N4.23 named is done: more of a list on demand, long texts outside the model,
+`filter` on `lookupAll` with `sources.<name>.complete`, and `RunAction` with
+`openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
+4.10.5).
+
+What the native renderer has to add for these three panels:
+
+- **`code` with a `title`:** a header with the title, `size`, the language (`plain`
+  for `text`) and a button "Copy <title>"; the block is named by its title. Until
+  then `configmap/full`, `one-key` and `more-lines` of the conformance suite fail
+  in `native:check`: nothing else of the suite does.
+- **Long texts** (`size`): "Show all" and Copy ask `PluginService.PanelText`, in
+  process, with the revision of the state shown; again when `sum` is another. Now it
+  draws the beginning and says that the text is longer.
+- **More** (`next`, 4.2.1): "Show N more" of `repeat`, `list`, `timeline`, a table
+  of rows, chips and labels puts `next` under the block's `k` into the panel's
+  `PanelHost.Tabs`. Now it says how many are missing.
+- **`code.source`** (`binaryData` of a ConfigMap), which it lacks as before.
+- **`openPanel: portForward`:** nothing. The client has no port-forwards and says so
+  in `host.cluster.capabilities`, so the button is not there.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 
