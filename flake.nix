@@ -204,7 +204,21 @@
                 pname = "klados-native";
                 version = "0.0.1";
 
-                src = lib.cleanSource ./.;
+                # What it is made of, so that nothing else builds it again.
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./go.mod
+                    ./go.sum
+                    ./buf.yaml
+                    ./buf.gen.yaml
+                    ./proto
+                    ./internal
+                    ./spikes/nativeui/gogui/patches
+                    ./spikes/nativeui/shell/patches
+                    ./build/appicon.png
+                  ];
+                };
                 modRoot = "internal/native";
 
                 vendorHash = "sha256-lVKCFhL7DIsJ4dq1XkX23kTlT/Z/cX1jFhP1X6/gOq0=";
