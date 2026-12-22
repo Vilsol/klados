@@ -339,6 +339,8 @@ type Cluster struct {
 	stats sync.Map
 	// Bodies written with PUT, by kind and index (replace).
 	replaced map[[2]int]replacedObject
+	// Whether replaced holds anything, without mu.
+	replacing atomic.Bool
 	// Closed by ReleaseFull: the end of Config.HoldFull.
 	released    chan struct{}
 	releaseOnce sync.Once
@@ -496,6 +498,7 @@ func (c *Cluster) replace(o object, name string, body map[string]any) ([]byte, e
 		meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
 		stored, _ = json.Marshal(body)
 		c.replaced[[2]int{o.kind, o.index}] = replacedObject{rv: c.rv, body: stored}
+		c.replacing.Store(true)
 		return watch.Modified
 	})
 	switch {
@@ -851,6 +854,11 @@ func (s *stream) next(ctx context.Context) (watch.EventType, object, error) {
 func (c *Cluster) render(b []byte, o object, meta bool, ct *counter) []byte {
 	if ct != nil {
 		ct.objects.Add(1)
+	}
+	if !meta && c.replacing.Load() {
+		if body, ok := c.replacement(o); ok {
+			return append(b, body...)
+		}
 	}
 	switch o.kind {
 	case kindPods:
