@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/json"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/services"
@@ -43,6 +44,7 @@ type Backend struct {
 	views       realtime.Views
 	objects     realtime.Objects
 	session     *session.Session
+	settings    *config.Config
 	saved       backend.Saved
 	connections *connections
 	saves       saves
@@ -54,13 +56,18 @@ var _ backend.Backend = (*Backend)(nil)
 // services are closed.
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
-		post: post, app: svc.App, resource: svc.Resource, hub: svc.Hub, rt: svc.Realtime, session: svc.Session,
+		post: post, app: svc.App, resource: svc.Resource, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()},
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
-	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}}
-	b.session.Read(func(s *session.Session) { b.saved.Active = cluster.ContextID(s.LastActiveContext) })
+	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}
+	b.session.Read(func(s *session.Session) {
+		b.saved.Active = cluster.ContextID(s.LastActiveContext)
+		for _, t := range s.OpenTabs {
+			b.saved.Kinds[cluster.ContextID(t.ClusterContext)] = t.GVR
+		}
+	})
 	for id, namespaces := range b.session.NamespaceSelections() {
 		b.saved.Namespaces[cluster.ContextID(id)] = namespaces
 	}
@@ -368,6 +375,24 @@ func (b *Backend) SaveNamespaces(id cluster.ContextID, namespaces []string) {
 			b.session.SelectNamespaces(key, namespaces)
 		}
 	})
+}
+
+// SaveKind keeps one tab for each context, its list.
+func (b *Backend) SaveKind(id cluster.ContextID, gvr string) {
+	b.saves.add(func() {
+		key, ok := b.app.StateContextID(string(id))
+		if !ok {
+			return
+		}
+		b.session.Update(func(s *session.Session) {
+			s.OpenTabs = append(slices.DeleteFunc(s.OpenTabs, func(t session.TabState) bool { return t.ClusterContext == key }),
+				session.TabState{ClusterContext: key, GVR: gvr})
+		})
+	})
+}
+
+func (b *Backend) Settings(id cluster.ContextID) config.ResolvedPrefs {
+	return b.settings.ResolveForCluster(string(id))
 }
 
 // saves changes the session in the order asked for, off the UI goroutine: the

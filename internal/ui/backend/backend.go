@@ -47,6 +47,7 @@ import (
 	"context"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -105,12 +106,17 @@ type Backend interface {
 	// that no other method gives.
 	OnTopics(ctx context.Context, topics []string, fn func(realtime.TopicEvent))
 
-	// Saved is what SaveActive and SaveNamespaces kept in the last run of the
-	// client. klados connects the active context by itself at the start if it
-	// was connected.
+	// Saved is what SaveActive, SaveNamespaces and SaveKind kept in the last
+	// run of the client. klados connects the active context by itself at the
+	// start if it was connected.
 	Saved() Saved
 	SaveActive(id cluster.ContextID)
 	SaveNamespaces(id cluster.ContextID, namespaces []string)
+	SaveKind(id cluster.ContextID, gvr string)
+
+	// Settings are those of the user for the context, "" for the ones that
+	// hold for all, as config.json had them at the start.
+	Settings(id cluster.ContextID) config.ResolvedPrefs
 }
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
@@ -200,4 +206,6 @@ type Saved struct {
 	Active cluster.ContextID
 	// Namespaces has the selected ones of every context that had not all.
 	Namespaces map[cluster.ContextID][]string
+	// Kinds has the GVR of the list looked at last, by context.
+	Kinds map[cluster.ContextID]string
 }

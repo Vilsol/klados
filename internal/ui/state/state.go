@@ -43,7 +43,9 @@ type Snapshot struct {
 	// Groups and Custom are the sidebar: the fixed groups, there also without
 	// an active context, then "Custom Resources", as a tree, if there are any.
 	// KindsKnown is false until discovery found out what the cluster serves.
+	// Kinds is all it serves, in its order.
 	KindsKnown bool
+	Kinds      []backend.Kind
 	Groups     []Group
 	Custom     []Node
 }
@@ -132,7 +134,7 @@ func (s *Store) show(id cluster.ContextID) {
 	s.update(func(n *Snapshot) {
 		n.Active, n.Scope, n.Selected = id, scope, s.selected[id]
 		n.Namespaces = backend.Namespaces{}
-		n.KindsKnown, n.Groups, n.Custom = false, groups(nil), nil
+		n.KindsKnown, n.Kinds, n.Groups, n.Custom = false, nil, groups(nil), nil
 	})
 	s.backend.Activate(id)
 	if id == "" {
@@ -143,7 +145,7 @@ func (s *Store) show(id cluster.ContextID) {
 	})
 	s.backend.WatchKinds(scope, id, func(kinds []backend.Kind) {
 		s.update(func(n *Snapshot) {
-			n.KindsKnown, n.Groups, n.Custom = len(kinds) > 0, groups(kinds), customResources(kinds)
+			n.KindsKnown, n.Kinds, n.Groups, n.Custom = len(kinds) > 0, kinds, groups(kinds), customResources(kinds)
 		})
 	})
 }
