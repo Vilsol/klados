@@ -24,6 +24,7 @@ type Local struct {
 	panels realtime.Panels
 	post   func(fn func())
 	open   map[*LocalPanel]struct{}
+	closed bool // the UI goroutine only
 }
 
 // NewLocal returns a window's panels. post runs a function on the UI goroutine,
@@ -32,9 +33,10 @@ func NewLocal(ctx context.Context, panels realtime.Panels, post func(fn func()))
 	return &Local{ctx: ctx, panels: panels, post: post, open: map[*LocalPanel]struct{}{}}
 }
 
-// Close closes every panel, also those whose ctx goes on. Call it on the UI
-// goroutine, or once that is gone.
+// Close closes every panel, also those whose ctx goes on; no function runs
+// after it. Call it on the UI goroutine, or once that is gone.
 func (l *Local) Close() {
+	l.closed = true
 	for p := range l.open {
 		p.close()
 	}
@@ -60,7 +62,7 @@ type LocalPanel struct {
 // asks for it. The state is shared: never modify it.
 func (l *Local) Open(ctx context.Context, req realtime.PanelRequest, fn func(realtime.PanelState)) *LocalPanel {
 	p := &LocalPanel{l: l, plugin: req.Plugin, ctx: ctx, fn: fn}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || l.closed {
 		return p
 	}
 	err := p.guard("open", func() (err error) {
@@ -117,7 +119,7 @@ func (p *LocalPanel) update() {
 }
 
 func (p *LocalPanel) give(st realtime.PanelState) {
-	if p.ctx.Err() == nil {
+	if p.ctx.Err() == nil && !p.l.closed {
 		p.fn(st)
 	}
 }
