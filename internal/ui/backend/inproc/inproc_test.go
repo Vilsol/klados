@@ -244,6 +244,20 @@ func TestActivate_OnlyTheLast(t *testing.T) {
 	c.Until(t, "b to be active again", func() bool { return mgr.IsActivated(string(c.id("b"))) })
 }
 
+// klados reconnects the last context at the start by itself. Ending that before
+// the client says what is on screen would have the cluster asked everything
+// twice.
+func TestActivate_LeavesTheStartAlone(t *testing.T) {
+	c := start(t, uitest.New(t, two()))
+	c.connected("a")
+	mgr := c.svc.App.ClusterManager()
+	testza.AssertNoError(t, mgr.Activate(context.Background(), string(c.id("a"))))
+	c.connected("b")
+	c.Disconnect(c.id("b"))
+	c.status("b", cluster.StatusDisconnected)
+	testza.AssertTrue(t, mgr.IsActivated(string(c.id("a"))))
+}
+
 func TestKubeconfigReload_RemovesAContext(t *testing.T) {
 	c := start(t, uitest.New(t, two()))
 	c.connected("a", "b")

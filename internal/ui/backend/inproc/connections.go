@@ -30,7 +30,10 @@ type connections struct {
 	known    bool
 	watchers map[poker]struct{}
 	active   cluster.ContextID
-	asked    map[cluster.ContextID]*ask
+	// told: activate was called. Until then klados may be reconnecting the
+	// context that is about to be on screen again.
+	told  bool
+	asked map[cluster.ContextID]*ask
 	// failed has why the last Connect of a context came to nothing.
 	failed map[cluster.ContextID]string
 }
@@ -136,7 +139,7 @@ func (c *connections) subscribe(p poker) (cancel func()) {
 
 func (c *connections) activate(id cluster.ContextID) {
 	c.mu.Lock()
-	c.active = id
+	c.active, c.told = id, true
 	c.mu.Unlock()
 	c.changed.poke()
 }
@@ -146,8 +149,11 @@ func (c *connections) activate(id cluster.ContextID) {
 // start or after a change of its kubeconfig.
 func (c *connections) settleActive(list []cluster.KubeContext) {
 	c.mu.Lock()
-	active := c.active
+	active, told := c.active, c.told
 	c.mu.Unlock()
+	if !told {
+		return
+	}
 	mgr := c.b.app.ClusterManager()
 	for _, kc := range list {
 		id := string(kc.ID)
