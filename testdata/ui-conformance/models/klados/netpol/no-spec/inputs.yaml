@@ -1,0 +1,2 @@
+object: klados/networkpolicy.json
+patch: {spec: null}

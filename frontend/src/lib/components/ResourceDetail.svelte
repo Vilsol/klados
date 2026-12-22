@@ -31,7 +31,6 @@
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
   import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
-  import NetworkPolicyPanel from "./panels/NetworkPolicyPanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -69,7 +68,6 @@
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
-    ["netpol", NetworkPolicyPanel as PanelComponent],
     ["endpointslice", EndpointSlicePanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
@@ -399,7 +397,7 @@
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
         {:else if panel === 'endpointslice'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'netpol' || panel === 'metadata'}
+        {:else if panel === 'metadata'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'related'}
           <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>

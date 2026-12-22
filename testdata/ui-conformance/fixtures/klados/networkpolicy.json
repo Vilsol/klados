@@ -1,0 +1,132 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "web",
+    "uid": "6b1f0c52-0000-4000-8000-000000000016",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "spec": {
+    "podSelector": {
+      "matchLabels": {
+        "app": "web"
+      },
+      "matchExpressions": [
+        {
+          "key": "track",
+          "operator": "In",
+          "values": [
+            "stable",
+            "canary"
+          ]
+        }
+      ]
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "app": "proxy"
+              }
+            },
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "edge"
+              }
+            }
+          },
+          {
+            "podSelector": {
+              "matchLabels": {
+                "app": "worker"
+              }
+            }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "team": "ops"
+              }
+            }
+          },
+          {
+            "podSelector": {}
+          },
+          {
+            "namespaceSelector": {}
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 8080
+          },
+          {
+            "protocol": "TCP",
+            "port": "metrics"
+          }
+        ]
+      },
+      {
+        "from": [
+          {
+            "ipBlock": {
+              "cidr": "10.0.0.0/8",
+              "except": [
+                "10.1.0.0/16",
+                "10.2.0.0/16"
+              ]
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "2001:db8::/32",
+              "except": [
+                "2001:db8:1::/48"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "egress": [
+      {
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchExpressions": [
+                {
+                  "key": "team",
+                  "operator": "Exists"
+                }
+              ]
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "UDP",
+            "port": 53
+          },
+          {
+            "protocol": "TCP",
+            "port": 32000,
+            "endPort": 32768
+          },
+          {
+            "protocol": "SCTP"
+          }
+        ]
+      },
+      {}
+    ]
+  }
+}
