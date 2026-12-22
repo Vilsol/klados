@@ -58,7 +58,7 @@ func newWriterWith(t *testing.T, kinds string, files map[string]string) *door {
 	return d
 }
 
-const allVerbs = "get,list,create,patch,delete"
+const allVerbs = "get,list,watch,create,patch,delete"
 
 // click opens the tab for obj, clicks on the action and agrees to what is asked.
 func (d *door) click(action string, obj map[string]any) ActionResult {
@@ -295,6 +295,55 @@ func TestWriteTarget_IfUnchanged(t *testing.T) {
 			d.run(req)
 			check(d, d.confirm(req))
 		}
+	}
+}
+
+// Of a row it is about what the window showed of it, and of an object that the
+// view does not show, about what it was when the user was asked.
+func TestWriteTarget_IfUnchangedElsewhere(t *testing.T) {
+	version := func(obj map[string]any, v string) map[string]any {
+		obj["metadata"].(map[string]any)["resourceVersion"] = v
+		return obj
+	}
+	files := map[string]string{"tab": tab + `views:
+  pods: {gvr: core.v1.pods}
+blocks:
+  - table:
+      view: pods
+      columns: [{label: Name, value: metadata.name}]
+      rowActions: [{label: A, patch: {ifUnchanged: true, body: "{'spec': {'suspend': true}}"}}]
+`}
+	db := func() map[string]any { return pod("db", "u-db", nil) }
+	for name, tc := range map[string]struct {
+		view    ui.Row
+		cluster map[string]any
+		want    ActionStatus
+	}{
+		"as it was":                  {ui.Row{Object: db(), Version: 7}, db(), ActionDone},
+		"the view moved on":          {ui.Row{Object: version(db(), "8"), Version: 8}, version(db(), "8"), ActionRefused},
+		"the view did not notice it": {ui.Row{Object: db(), Version: 7}, version(db(), "8"), ActionRefused},
+	} {
+		d := newWriterWith(t, "pods:"+allVerbs, files)
+		d.panels.rows["0 db"] = tc.view
+		d.api.put(podPath("db"), tc.cluster)
+		req := d.open("detailTab", "tab", "0:row:a", pod("web", "u1", nil))
+		req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
+		res := d.run(req)
+		testza.AssertEqual(t, tc.want, res.Status, "%s: %s", name, res.Message)
+		if tc.want == ActionRefused {
+			testza.AssertEqual(t, RefusedChanged, res.Refusal, name)
+		}
+	}
+
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, target: "ref('core.v1.pods', 'default', 'db')", patch: {ifUnchanged: true, body: "{'spec': {'a': 1}}"}}`)
+	for _, then := range []string{"7", "8"} {
+		d.api.put(podPath("db"), db())
+		req := d.open("detailTab", "tab", "0:a", pod("web", "u1", nil))
+		testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+		d.api.put(podPath("db"), version(db(), then))
+		res := d.confirm(req)
+		testza.AssertEqual(t, then == "7", res.Status == ActionDone, res.Message)
+		d.clock = d.clock.Add(time.Minute)
 	}
 }
 

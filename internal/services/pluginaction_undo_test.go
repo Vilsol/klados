@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -147,6 +148,39 @@ func TestRecentActions(t *testing.T) {
 		d.svc.recent.add("pp", RecentAction{Action: "x"})
 	}
 	testza.AssertEqual(t, maxRecent, len(d.svc.RecentActions("pp")))
+}
+
+// Whatever became of it, an action leaves one line in the log and one among the
+// recent ones.
+func TestRecentActions_WhateverHappened(t *testing.T) {
+	for want, change := range map[string]func(d *door){
+		"ok ":                func(*door) {},
+		"error ":             func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "", "x") } },
+		"uncertain ":         func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(504, "Timeout", "x") } },
+		"refused object":     func(d *door) { d.api.put(podPath("web"), nil) },
+		"refused permission": func(d *door) { d.svc.registry.GetLoadedPlugin("pp").Manifest.Permissions.Resources[0].Verbs = nil },
+		"uncertain , it panics": func(d *door) {
+			d.effect("delete", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) { panic("x") })
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			d := newWriter(t, "pods:"+allVerbs, "- {label: A, delete: {}}")
+			req := d.open("detailTab", "tab", "0:a", pod("web", "u1", nil))
+			req.Confirms = d.run(req).Confirmation.ID
+			change(d)
+			h := &recordingHandler{}
+			func() {
+				defer func() { _ = recover() }()
+				d.svc.RunAction(logTo(h), req)
+			}()
+			status, _, _ := strings.Cut(want, ",")
+			line := h.action(t)
+			testza.AssertEqual(t, status, line.attrs["result"]+" "+line.attrs["refusal"])
+			got := d.svc.RecentActions("pp")
+			testza.AssertEqual(t, 1, len(got))
+			testza.AssertEqual(t, status, string(got[0].Status)+" "+string(got[0].Refusal))
+		})
+	}
 }
 
 // Neither the log nor the recent actions have a value, also when a plugin puts
