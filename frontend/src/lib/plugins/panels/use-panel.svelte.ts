@@ -5,7 +5,7 @@ import type {PanelHostInit, RealtimeClient} from "$lib/realtime/client";
 import {PanelStore, type PanelTarget} from "$lib/realtime/panel-store.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {slotRegistry} from "../slots.svelte.js";
-import type {TemplateEntry} from "../template-entry";
+import {APP, type TemplateEntry} from "../template-entry";
 import {type PanelHandlers, type PanelPlace, type PanelScope, panelActions} from "../ui";
 import {handlersAt, type PanelAt} from "./handlers";
 
@@ -98,7 +98,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   const placeKey = $derived(JSON.stringify([at.context, at.gvr, at.namespace, at.name]));
   const place = $derived.by((): PanelPlace => {
     const [context, gvr, namespace, name] = JSON.parse(placeKey) as string[];
-    return {context, object: {gvr, namespace, name}, access: (slotRegistry.perms[plugin] ?? {}) as PanelPlace["access"]};
+    return {context, object: {gvr, namespace, name}, access: plugin === APP ? "app" : ((slotRegistry.perms[plugin] ?? {}) as PanelPlace["access"])};
   });
   const actionHost = $derived.by(() => {
     void targetKey;
