@@ -432,7 +432,7 @@ func (m *Manager) StopAll() {
 }
 
 const (
-	execBufSize         = 256
+	execBufSize         = 32
 	defaultWriteTimeout = 60 * time.Second
 	defaultPollInterval = 500 * time.Millisecond
 )

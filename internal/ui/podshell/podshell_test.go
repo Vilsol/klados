@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +122,19 @@ func TestClosedShellIsGoneFromTheContainer(t *testing.T) {
 	x := r.begin()
 	r.reads(x, "@")
 	testza.AssertEqual(t, 1, r.c.Shells.Running())
+	testza.AssertTrue(t, strings.Contains(stacks(), "exec.(*Shell)"))
 	r.Close(x)
 	r.gone()
+	late := time.Now().Add(30 * time.Second)
+	for strings.Contains(stacks(), "internal/exec.") && time.Now().Before(late) {
+		time.Sleep(time.Millisecond)
+	}
+	testza.AssertFalse(t, strings.Contains(stacks(), "internal/exec."), "goroutines of the shell are left")
+}
+
+func stacks() string {
+	buf := make([]byte, 4<<20)
+	return string(buf[:runtime.Stack(buf, true)])
 }
 
 // gone waits until nothing runs in the cluster.

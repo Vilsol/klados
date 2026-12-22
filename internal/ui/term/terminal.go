@@ -1,6 +1,7 @@
 package term
 
 import (
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -206,13 +207,19 @@ func (t *Terminal) resetTabs() {
 func (t *Terminal) Lock()   { t.mu.Lock() }
 func (t *Terminal) Unlock() { t.mu.Unlock() }
 
+// piece is how much output is parsed at once, so that who draws gets its turn: up
+// to a thousand lines, less than a millisecond.
+const piece = 4 << 10
+
 // Write parses program output.
 func (t *Terminal) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	t.Bytes += int64(len(p))
-	t.p.Feed(p)
-	t.version++
-	t.mu.Unlock()
+	for part := range slices.Chunk(p, piece) {
+		t.mu.Lock()
+		t.Bytes += int64(len(part))
+		t.p.Feed(part)
+		t.version++
+		t.mu.Unlock()
+	}
 	return len(p), nil
 }
 

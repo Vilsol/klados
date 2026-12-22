@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/remotecommand"
 
@@ -19,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -352,4 +356,85 @@ func TestFullScreenPrograms(t *testing.T) {
 	u.client.shot("terminal-ended-light", 1)
 	u.press("Alt+S")
 	u.client.shot("terminal-list-light", 1)
+}
+
+// BenchmarkFlood is a frame of the whole window at 4K, 60 times a second, while a
+// program writes as fast as it is read: as yes does, and as cat does with a log.
+//
+//	mise run native:bench
+func BenchmarkFlood(b *testing.B) {
+	for name, line := range map[string]string{
+		"yes": "y\r\n",
+		"log": "\x1b[2m12:04:05.123\x1b[0m \x1b[32mINFO\x1b[0m request served path=/api/v1/things/4711 status=\x1b[33m404\x1b[0m took=12ms bytes=48213 agent=curl\r\n",
+	} {
+		b.Run(name, func(b *testing.B) {
+			m := uitest.New(b, few())
+			m.AllowWrites = true
+			r := open(b, m, 3840, 2160)
+			_, err := soft.NewRenderer(r.w, 1)
+			testza.AssertNoError(b, err)
+			prod := m.Clusters["prod"]
+			many := []byte(strings.Repeat(line, 32<<10/len(line)))
+			prod.Shells.Run(func(s *podexec.Shell) int {
+				interrupted := make(chan struct{})
+				go func() {
+					_, _ = s.In.Read(make([]byte, 1))
+					close(interrupted)
+				}()
+				for {
+					select {
+					case <-interrupted:
+						fmt.Fprint(s.Out, "\r\ninterrupted")
+						return 0
+					default:
+						if _, err := s.Out.Write(many); err != nil {
+							return 1
+						}
+					}
+				}
+			})
+			namespace, pod := prod.Pod(0)
+			r.sh.OpenCluster(r.id("prod"))
+			r.sh.OpenObject(shell.ObjectID{GVR: podsGVR, Namespace: namespace, Name: pod})
+			r.sh.SetFull(true)
+			r.showTerminal(r.w)
+			r.until("the pod", func() bool { return r.term.view.Model.Container() != "" })
+			r.click("object:terminal:begin")
+			x := r.term.view.Model.Shown()
+			rows := func() int64 {
+				x.Term.Lock()
+				defer x.Term.Unlock()
+				return x.Term.ScreenTop()
+			}
+			r.until("a full scrollback", func() bool { return rows() > 150_000 })
+			var build []time.Duration
+			from, began := rows(), time.Now()
+			for i := range b.N {
+				time.Sleep(time.Until(began.Add(time.Duration(i) * time.Second / 60)))
+				if r.w.FrameFn() {
+					t := r.w.Timings()
+					build = append(build, t.ViewGen+t.LayoutArrange+t.RenderBuild)
+				}
+			}
+			if len(build) < 2 {
+				return // the first round is of one frame
+			}
+			perSecond := float64(rows()-from) / time.Since(began).Seconds()
+			slices.Sort(build)
+			runtime.GC()
+			var mem runtime.MemStats
+			runtime.ReadMemStats(&mem)
+			interrupted := time.Now()
+			x.Input([]byte{3})
+			r.until("the end", x.Ended)
+			b.ReportMetric(float64(time.Since(interrupted).Milliseconds()), "ms-to-stop")
+			b.ReportMetric(float64(build[len(build)/2].Microseconds()), "µs-p50")
+			b.ReportMetric(float64(build[len(build)*95/100].Microseconds()), "µs-p95")
+			b.ReportMetric(float64(build[len(build)-1].Microseconds()), "µs-max")
+			b.ReportMetric(perSecond, "lines/s")
+			b.ReportMetric(perSecond*float64(len(line))/1e6, "MB/s")
+			b.ReportMetric(float64(mem.HeapAlloc)/1e6, "MB-heap")
+			b.ReportMetric(0, "ns/op")
+		})
+	}
 }
