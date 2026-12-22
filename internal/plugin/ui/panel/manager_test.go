@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -694,4 +695,168 @@ func TestFailuresAreLoggedOnce(t *testing.T) {
 	testza.AssertEqual(t, 1, strings.Count(log.String(), "plugin template expression failed"))
 	testza.AssertContains(t, log.String(), "line=5")
 	testza.AssertNotContains(t, log.String(), "hunter")
+}
+
+// An evaluation that a busy machine held up is no strike. Until it is tried
+// again the panel may show its last model, but not as that of another object.
+func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
+	scene(t, map[string]string{"t": "blocks:\n" + refTab + "  - text: \"${metadata.uid} ${status.phase}\"\n"}, func(t *testing.T, w *world) {
+		var late atomic.Bool
+		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.put(pod("web"), "u1", phase("a"))
+		win := w.open(tab("t", "web"))
+		win.expect("live:  | u1 a")
+		change := func(uid, p string) realtime.PanelState {
+			time.Sleep(time.Second)
+			w.put(pod("web"), uid, phase(p))
+			time.Sleep(3 * Deadline)
+			synctest.Wait()
+			return win.Current()
+		}
+		late.Store(true)
+		// The same object: its last model, which says what it is.
+		st := change("u1", "b")
+		testza.AssertEqual(t, "stale:  | u1 a [klados is busy: this view is not up to date]", describe(t, st))
+		shown, ok := w.m.Shown(st.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, "a", shown.Then.Object["status"].(map[string]any)["phase"])
+
+		// Deleted and created anew.
+		st = change("u2", "c")
+		testza.AssertEqual(t, "loading: (none)", describe(t, st))
+		testza.AssertEqual(t, "u2", st.TargetUID)
+		_, ok = w.m.Shown(st.Revision)
+		testza.AssertFalse(t, ok)
+		late.Store(false)
+		time.Sleep(4 * lateRetry)
+		win.expect("live:  | u2 c")
+	})
+}
+
+// While the new object of a name waits for the plugin, the panel does not show
+// the old one's model as its own.
+func TestPendingPanelShowsNoOtherObjectsModel(t *testing.T) {
+	scene(t, map[string]string{"t": "when: \"plugins.testPlugin.n > 0\"\nblocks: [{text: \"${metadata.uid}\"}]\n"}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		w.setOutput("u1", plugin.Output{State: plugin.OutputFresh, Value: map[string]any{"n": int64(1)}})
+		win := w.open(tab("t", "web"))
+		win.expect("live: u1")
+		time.Sleep(time.Second)
+		w.setOutput("u2", plugin.Output{State: plugin.OutputPending})
+		w.put(pod("web"), "u2", nil)
+		synctest.Wait()
+		st := win.Current()
+		testza.AssertEqual(t, "u2", st.TargetUID)
+		testza.AssertNotContains(t, string(st.Model), "u1", describe(t, st))
+	})
+}
+
+// What the user may not read any more does not come back with the next error.
+func TestModelIsGoneAfterARefusal(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		win := w.open(tab("t", "web"))
+		win.expect("live: Running | web")
+		w.set(pod("web"), nil, realtime.StateForbidden, "")
+		time.Sleep(Interval)
+		win.expect("error: (none) [Not permitted: get on core.v1.pods]")
+		w.set(pod("web"), nil, realtime.StateDisconnected, "the watch ended")
+		time.Sleep(Interval)
+		win.expect("error: (none) [the watch ended]")
+	})
+}
+
+// ownViews declares ten views whose scope the object decides.
+func ownViews() string {
+	var b strings.Builder
+	b.WriteString("views:\n")
+	for i := range 10 {
+		fmt.Fprintf(&b, "  v%d: {gvr: apps.v1.deployments, namespaces: \"[spec.ns, 'n%d']\"}\n", i, i)
+	}
+	b.WriteString("blocks:\n")
+	for i := range 10 {
+		fmt.Fprintf(&b, "  - text: \"${views.v%d.state}\"\n", i)
+	}
+	return b.String()
+}
+
+// The views that an object named before do not count against those it names now.
+func TestViewsOfAnotherScopeReplaceTheOld(t *testing.T) {
+	scene(t, map[string]string{"t": ownViews()}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "one"}})
+		win := w.open(tab("t", "web"))
+		want := "live: live" + strings.Repeat(" | live", 9)
+		win.expect(want)
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "two"}})
+		time.Sleep(10 * time.Second)
+		win.expect(want)
+		held := w.views.Queries()
+		testza.AssertEqual(t, 10, len(held))
+		for _, q := range held {
+			testza.AssertEqual(t, "two", q.Namespaces[0])
+		}
+	})
+}
+
+// A panel counts at most 16 views, those of its expressions first.
+func TestCountedViewsAreBounded(t *testing.T) {
+	var tables strings.Builder
+	for i := range 10 {
+		fmt.Fprintf(&tables, "  - table: {view: {gvr: apps.v1.deployments, namespaces: \"['t%d']\"}, title: \"T (${total})\", columns: [{label: Name, value: {text: metadata.name}}]}\n", i)
+	}
+	scene(t, map[string]string{"t": ownViews() + tables.String()}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "one"}})
+		win := w.open(tab("t", "web"))
+		synctest.Wait()
+		own := 0
+		for _, q := range w.views.Queries() {
+			if len(q.Namespaces) == 2 {
+				own++
+			}
+		}
+		testza.AssertEqual(t, 10, own)
+		testza.AssertEqual(t, maxViews, w.views.Acquired("apps.v1.deployments"))
+		testza.AssertEqual(t, maxViews-10, strings.Count(string(win.Current().Model), "T (0)"))
+	})
+}
+
+// Nobody looks at a panel that every window hides: it reads and evaluates
+// nothing until one shows it, or an action asks for its inputs.
+func TestHiddenPanelIsNotEvaluated(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("0"))
+		req := tab("t", "web")
+		req.Host.Hidden = true
+		win := w.open(req)
+		testza.AssertEqual(t, 0, w.evaluations(func() { time.Sleep(time.Minute) }))
+		win.expect("loading: (none)")
+		testza.AssertEqual(t, 0, w.object(pod("web")).holds)
+
+		hidden, shown := req.Host, realtime.PanelHost{Locale: "en"}
+		win.Update(shown)
+		win.expect("live: 0 | web")
+		first := win.Current()
+		win.Update(hidden)
+		change := func(from int) func() {
+			return func() {
+				for i := range 20 {
+					w.put(pod("web"), "u1", phase(fmt.Sprint(from+i)))
+					time.Sleep(Interval)
+				}
+			}
+		}
+		testza.AssertEqual(t, 0, w.evaluations(change(1)))
+		testza.AssertEqual(t, 1, w.evaluations(func() { win.Update(shown) }))
+		win.expect("live: 20 | web")
+
+		win.Update(hidden)
+		testza.AssertEqual(t, 0, w.evaluations(change(21)))
+		clicked, ok := w.m.Shown(first.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, 1, w.evaluations(func() {
+			now, ok := clicked.Live.Now()
+			testza.AssertTrue(t, ok)
+			testza.AssertEqual(t, "40", now.Object["status"].(map[string]any)["phase"])
+		}))
+	})
 }

@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -411,3 +413,38 @@ func (w *world) held() string {
 	w.m.mu.Unlock()
 	return strings.Join(out, ", ")
 }
+
+// refTab asks discovery for a kind, and lateKinds makes that take too long for
+// what follows.
+const refTab = "  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n"
+
+// lateKinds holds an evaluation up in its middle, as a busy machine does.
+type lateKinds struct{ late *atomic.Bool }
+
+func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
+
+func (k lateKinds) Served(string) bool {
+	if k.late.Load() {
+		time.Sleep(2 * Deadline)
+	}
+	return true
+}
+
+// bigTab shows sizes of parts of a large object.
+var bigTab = "blocks:\n" + strings.Repeat("  - text: \"${size(toJson(spec))} bytes\"\n", 60) +
+	refTab + "  - text: \"${size(toJson(spec))} bytes\"\n"
+
+// bigObject holds ten texts of so many lines.
+func bigObject(n, lines int) map[string]any {
+	files := make(map[string]any, 10)
+	for i := range 10 {
+		files[fmt.Sprintf("file-%d", i)] = strings.Repeat("a line of text; ", lines)
+	}
+	return map[string]any{"metadata": map[string]any{"name": "web", "uid": "u1"}, "spec": map[string]any{"n": n, "files": files}}
+}
+
+const secretNameTab = `data:
+  tls: {lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secret}}
+blocks:
+  - text: "${metadata.uid} ${data.tls == null}"
+`

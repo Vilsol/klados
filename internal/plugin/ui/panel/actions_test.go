@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -281,5 +282,85 @@ func TestGivenInputsHoldNoSecret(t *testing.T) {
 		testza.AssertContains(t, string(b), "password")
 		testza.AssertNotContains(t, string(b)+string(win.Current().Model), "aHVudGVyMg==")
 		testza.AssertNotContains(t, string(b), "hunter2")
+	})
+}
+
+// What closed panels leave for RunAction is bounded by what it takes, the
+// models and the params included.
+func TestKeptStatesAreBoundedInMemory(t *testing.T) {
+	prose := strings.Repeat(strings.Repeat("lorem ipsum ", 80)+"\n", 60)
+	var b strings.Builder
+	b.WriteString("blocks:\n")
+	for range 4 {
+		b.WriteString("  - text: |\n      " + strings.ReplaceAll(strings.TrimSpace(prose), "\n", "\n      ") + "\n")
+	}
+	w := newWorld(t)
+	defer w.m.Close()
+	w.install("test-plugin", map[string]string{"t": b.String()})
+	w.put(pod("web"), "u1", nil)
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before, model := heap(), 0
+	const n = 700
+	for i := range n {
+		req := tab("t", "web")
+		req.Host.Locale = fmt.Sprintf("en-x-%d", i)
+		p, err := w.m.Open(t.Context(), req, func() {})
+		testza.AssertNoError(t, err)
+		for p.Current().Status != realtime.PanelLive {
+			time.Sleep(100 * time.Microsecond)
+		}
+		model = len(p.Current().Model)
+		p.Close()
+	}
+	time.Sleep(50 * time.Millisecond)
+	kept := heap() - before
+	w.m.shown.mu.Lock()
+	defer w.m.shown.mu.Unlock()
+	t.Logf("%d panels closed, model %d KiB, counted %d KiB in %d states, kept %d MiB", n, model>>10, w.m.shown.bytes>>10, len(w.m.shown.replaced), kept>>20)
+	testza.AssertTrue(t, kept < 2*maxReplacedBytes, "closed panels keep more than twice the bound")
+}
+
+// What a window contributes is counted too: the params, the namespaces and the
+// settings, which may be larger than the object.
+func TestKeptStatesCountWhatTheWindowContributes(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		counted := func(req realtime.PanelRequest) int {
+			before := w.m.shown.bytes
+			win := w.open(req)
+			synctest.Wait()
+			testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+			win.Close()
+			synctest.Wait()
+			return w.m.shown.bytes - before
+		}
+		plain := counted(tab("t", "web"))
+		big := strings.Repeat("x", 60<<10)
+		params := tab("t", "web")
+		params.Params = []byte(`{"p": "` + big + `"}`)
+		testza.AssertTrue(t, counted(params) >= plain+2*len(big))
+		names := tab("t", "web")
+		for i := range realtime.MaxPanelNamespaces {
+			names.Host.Namespaces = append(names.Host.Namespaces, fmt.Sprint("namespace-", i))
+		}
+		testza.AssertTrue(t, counted(names) >= plain+realtime.MaxPanelNamespaces*2*len("namespace-0000"))
+		w.locked(func() { w.settings = map[string]any{"s": big} })
+		w.install("test-plugin", map[string]string{"s": "blocks: [{text: \"${size(host.settings.s)}\"}]\n"})
+		testza.AssertTrue(t, counted(tab("s", "web")) >= plain+len(big))
+
+		w.install("test-plugin", phaseTab)
+		before := w.m.shown.bytes
+		win := w.open(tab("t", "web"))
+		win.input(1, typed(big))
+		synctest.Wait()
+		win.Close()
+		synctest.Wait()
+		testza.AssertTrue(t, w.m.shown.bytes-before >= plain+len(big))
 	})
 }

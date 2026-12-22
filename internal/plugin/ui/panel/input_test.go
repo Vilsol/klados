@@ -233,12 +233,6 @@ func (c *closing) Watch(ctx context.Context, ref realtime.ObjectRef, need realti
 	return c.fakeObjects.Watch(ctx, ref, need, cells)
 }
 
-const secretNameTab = `data:
-  tls: {lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secret}}
-blocks:
-  - text: "${metadata.uid} ${data.tls == null}"
-`
-
 // The window whose evaluation reads the inputs closes meanwhile: the others do
 // not get what it had by then.
 func TestWindowClosesWhileItReadsForOthers(t *testing.T) {
