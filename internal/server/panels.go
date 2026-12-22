@@ -21,15 +21,16 @@ import (
 
 // PanelGate is the realtime.Panels every consumer of plugin panels goes
 // through (GatePanels, Deps.Panels): the Session, and a client in process. It
-// brings requests into canonical form and lets a window open only panels of installed, enabled plugins, for a template the plugin
-// declares in that slot, on a context that is loaded and connected, before
-// the panel manager sees the request. It ends open panels whose context is
-// disconnected or leaves the kubeconfig files, and whose plugin or template
-// goes away; whoever opened them then closes them, the Session with a
-// SubError. A panel whose plugin was loaded anew and still has the template
-// goes on: the gate opens it again with the new load (PanelRequest.PluginLoad)
-// and closes the old one. While the plugin is between two loads its panels are
-// left alone; what the reload came to is announced.
+// brings requests into canonical form and lets a window open only panels of
+// installed, enabled plugins, for a template the plugin declares in that slot,
+// on a context that is loaded and connected, before the panel manager sees
+// the request. It ends open panels whose context is disconnected or leaves
+// the kubeconfig files, and whose plugin or template goes away; whoever opened
+// them then closes them, the Session with a SubError. A panel whose plugin was
+// loaded anew and still has the template goes on: the gate opens it again with
+// the new load (PanelRequest.PluginLoad) and closes the old one. While the
+// plugin is between two loads its panels are left alone; what the reload came
+// to is announced.
 type PanelGate struct {
 	next     realtime.Panels
 	plugins  func() []plugin.PluginInfo
