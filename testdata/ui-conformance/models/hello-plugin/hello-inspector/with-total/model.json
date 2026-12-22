@@ -31,6 +31,7 @@
           "sortable": true,
           "cell": {
             "t": "text",
+            "main": "text",
             "parts": {
               "text": "cel:metadata.name"
             },
@@ -49,6 +50,7 @@
           "sortable": true,
           "cell": {
             "t": "text",
+            "main": "text",
             "parts": {
               "text": "cel:metadata.namespace"
             },
@@ -68,6 +70,7 @@
           "sortable": true,
           "cell": {
             "t": "number",
+            "main": "number",
             "parts": {
               "number": "cel:spec.?replicas.orValue(0)"
             },
@@ -85,6 +88,7 @@
           "sortable": true,
           "cell": {
             "t": "number",
+            "main": "number",
             "parts": {
               "number": "cel:status.?readyReplicas.orValue(0)",
               "tone": "cel:status.?readyReplicas.orValue(0) \u003c spec.?replicas.orValue(0) ? 'error' : spec.?replicas.orValue(0) \u003e 0 ? 'ok' : 'neutral'"
@@ -103,6 +107,7 @@
           "sortable": true,
           "cell": {
             "t": "number",
+            "main": "number",
             "parts": {
               "number": "cel:status.?availableReplicas.orValue(0)"
             },

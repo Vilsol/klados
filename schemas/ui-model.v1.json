@@ -425,41 +425,133 @@
         "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." }
       },
       "examples": [
-        { "id": "state", "label": "State", "align": "start", "width": "auto", "sortable": true, "sort": "cel:status.phase", "cell": { "t": "badge", "parts": { "badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)" }, "options": { "empty": "—", "variant": "pill" } } }
+        { "id": "state", "label": "State", "align": "start", "width": "auto", "sortable": true, "sort": "cel:status.phase", "cell": { "t": "badge", "main": "badge", "parts": { "badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)" }, "options": { "empty": "—", "variant": "pill" } } }
       ]
     },
     "ColumnCell": {
-      "type": "object", "description": "How a view table's column draws a row. The engine computes the row's cells; the host cannot, so it says which value type to draw (t), the view column id of each computed field (parts) and the constant fields (options). Both go by the field names of section 4.3 as a template writes them, a nested field with dots: badge, tone, meter.value, timeRange.start, markers.0.at. A cell in error, pending or unavailable is that state of the value; a null main part is the empty text; when, if it is a part and false, draws nothing.", "required": ["t", "parts", "options"], "additionalProperties": false,
+      "description": "How a view table's column draws a row, by the type of its value (t). The engine computes the row's cells; the host cannot, so it says where they are: parts maps each computed field to its view column id, options holds the constant fields, with their defaults. Both go by the field names of section 4.3 as a template writes them, a nested field with dots: badge, tone, meter.value, timeRange.start, markers.0.at. main names the part that is the value: a null one is the empty text, and its error, pending or unavailable state is the value's. An icon, an image and a sparkline have no main. The part when, if false, draws nothing.",
+      "oneOf": [
+        { "$ref": "#/$defs/ColumnText" }, { "$ref": "#/$defs/ColumnBadge" }, { "$ref": "#/$defs/ColumnTime" }, { "$ref": "#/$defs/ColumnDuration" }, { "$ref": "#/$defs/ColumnNumber" }, { "$ref": "#/$defs/ColumnQuantity" }, { "$ref": "#/$defs/ColumnBool" }, { "$ref": "#/$defs/ColumnProgress" }, { "$ref": "#/$defs/ColumnMeter" }, { "$ref": "#/$defs/ColumnRef" }, { "$ref": "#/$defs/ColumnLink" }, { "$ref": "#/$defs/ColumnChips" }, { "$ref": "#/$defs/ColumnLabels" }, { "$ref": "#/$defs/ColumnIcon" }, { "$ref": "#/$defs/ColumnImage" }, { "$ref": "#/$defs/ColumnSecret" }, { "$ref": "#/$defs/ColumnSparkline" }
+      ]
+    },
+    "ColumnParts": { "type": "object", "description": "Field name to view column id (cel:<expression>); every id is in view.columnIds.", "additionalProperties": { "type": "string" } },
+    "ColumnText": {
+      "type": "object", "description": "A text. Also what a renderer without the column's own type gets: main is then the part of that type.", "required": ["t", "parts", "options"], "additionalProperties": false,
       "properties": {
-        "t": { "enum": ["text", "badge", "time", "duration", "number", "quantity", "bool", "progress", "meter", "ref", "link", "chips", "labels", "icon", "image", "secret", "sparkline"], "description": "The value type. sparkline is the renderer's own usage sparkline of the row's object." },
-        "parts": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Field name to view column id (cel:<expression>); every id is in view.columnIds." },
-        "options": { "$ref": "#/$defs/ColumnOptions" }
+        "t": { "type": "string", "const": "text" }, "main": { "type": "string", "description": "text, or the main part of the type the renderer lacks; absent when that has none, and then only empty is shown." }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "maxLines"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "mono": { "type": "boolean" }, "maxLines": { "type": "integer", "minimum": 0 } } }
       }
     },
-    "ColumnOptions": {
-      "type": "object", "description": "The constant fields of a column's value, defaults filled in; a field that is computed is in parts instead.", "required": ["empty"], "additionalProperties": false,
+    "ColumnBadge": {
+      "type": "object", "description": "A status word with its tone.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
       "properties": {
-        "tone": { "$ref": "#/$defs/Tone" },
-        "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." },
-        "copy": { "type": "boolean", "description": "A button that copies the text shown." },
-        "mono": { "type": "boolean", "description": "text." }, "maxLines": { "type": "integer", "minimum": 0, "description": "text." },
-        "variant": { "enum": ["pill", "dot", "chip", "square"], "description": "badge, chips." },
-        "format": { "enum": ["relative", "absolute", "date", "both", "integer", "decimal", "percent", "compact"], "description": "time, number. A number without one is integer for a whole number, else decimal." },
-        "precision": { "type": "integer", "minimum": 0, "maximum": 6, "description": "duration: units shown. number: decimals; without one 0 for integer and percent, 1 for compact, 2 for decimal." },
-        "unit": { "type": "string", "description": "number: text after the number. quantity, meter, sparkline: cpu, bytes, count or auto." },
-        "base": { "enum": ["binary", "decimal"], "description": "quantity: of bytes; absent, by the quantity's suffix." },
-        "labels": { "type": "array", "items": { "type": "string" }, "description": "bool: the words for true and false." },
-        "label": { "type": "string", "description": "progress, meter, icon." },
-        "thresholds": { "type": "array", "items": { "type": "object", "required": ["at", "tone"], "additionalProperties": false, "properties": { "at": { "type": "number" }, "tone": { "$ref": "#/$defs/Tone" } } }, "description": "meter: a fraction from which the bar has the tone." },
-        "markers": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } }, "description": "meter: the i-th marker's label; its place is the part markers.<i>.at, in the meter's unit." },
-        "showKind": { "type": "boolean", "description": "ref." },
-        "text": { "type": "string", "description": "link: the link text; absent, the host and path." },
-        "max": { "type": "integer", "minimum": 1, "description": "chips, labels: items before +N." },
-        "filterLink": { "type": "boolean", "description": "labels: each filters the list of gvr." }, "gvr": { "type": "string", "description": "labels: the rows' kind." },
-        "icon": { "type": "string", "description": "icon." },
-        "src": { "type": "string", "description": "image." }, "alt": { "type": "string", "description": "image." }, "size": { "enum": ["s", "m", "l"], "description": "image." },
-        "decode": { "enum": ["text", "hex", "auto"], "description": "secret." },
-        "usage": { "enum": ["cpu", "memory"], "description": "sparkline." }
+        "t": { "type": "string", "const": "badge" }, "main": { "type": "string", "const": "badge" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "variant"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "variant": { "enum": ["pill", "dot"] } } }
+      }
+    },
+    "ColumnTime": {
+      "type": "object", "description": "A moment.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "time" }, "main": { "type": "string", "const": "time" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "format": { "enum": ["relative", "absolute", "date", "both"], "description": "Absent when it is a part." } } }
+      }
+    },
+    "ColumnDuration": {
+      "type": "object", "description": "A span of time: text, a number of seconds, or counted by the renderer from since or until.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "duration" }, "main": { "enum": ["duration", "since", "until"] }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "precision"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "precision": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Units shown." } } }
+      }
+    },
+    "ColumnNumber": {
+      "type": "object", "description": "A number.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "number" }, "main": { "type": "string", "const": "number" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "format": { "enum": ["integer", "decimal", "percent", "compact"], "description": "Absent: integer for a whole number, else decimal." }, "precision": { "type": "integer", "minimum": 0, "maximum": 6, "description": "Decimals. Absent: 0 for integer and percent, 1 for compact, 2 for decimal." }, "unit": { "type": "string", "description": "Text after the number." } } }
+      }
+    },
+    "ColumnQuantity": {
+      "type": "object", "description": "A Kubernetes quantity.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "quantity" }, "main": { "type": "string", "const": "quantity" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "unit"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] }, "base": { "enum": ["binary", "decimal"], "description": "Of bytes; absent, by the quantity's suffix." } } }
+      }
+    },
+    "ColumnBool": {
+      "type": "object", "description": "Yes or no.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "bool" }, "main": { "type": "string", "const": "bool" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "labels"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "labels": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2, "description": "The words for true and false." } } }
+      }
+    },
+    "ColumnProgress": {
+      "type": "object", "description": "A part of a whole: a fraction, value of max, or the time that has passed from timeRange.start to timeRange.end.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "progress" }, "main": { "enum": ["progress", "value", "timeRange.end"] }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "label": { "type": "string" } } }
+      }
+    },
+    "ColumnMeter": {
+      "type": "object", "description": "A level against a capacity: meter.value from meter.min (else 0) to meter.max, quantities or numbers; the i-th marker stands at the part markers.<i>.at, in the same unit.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "meter" }, "main": { "type": "string", "const": "meter.value" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "unit", "thresholds"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] }, "label": { "type": "string" }, "thresholds": { "type": "array", "items": { "type": "object", "required": ["at", "tone"], "additionalProperties": false, "properties": { "at": { "type": "number" }, "tone": { "$ref": "#/$defs/Tone" } } }, "description": "A fraction from which the bar has the tone." }, "markers": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" } } } } } }
+      }
+    },
+    "ColumnRef": {
+      "type": "object", "description": "A link to an object.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "ref" }, "main": { "type": "string", "const": "ref" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "showKind": { "type": "boolean" } } }
+      }
+    },
+    "ColumnLink": {
+      "type": "object", "description": "A web link.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "link" }, "main": { "type": "string", "const": "link" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "text": { "type": "string", "description": "The link text; absent, the host and path." } } }
+      }
+    },
+    "ColumnChips": {
+      "type": "object", "description": "A list of short texts.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "chips" }, "main": { "type": "string", "const": "chips" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "max", "variant"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "max": { "type": "integer", "minimum": 1, "description": "Items before +N." }, "variant": { "enum": ["chip", "square"] } } }
+      }
+    },
+    "ColumnLabels": {
+      "type": "object", "description": "A map of labels.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "labels" }, "main": { "type": "string", "const": "labels" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "max", "filterLink"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "max": { "type": "integer", "minimum": 1, "description": "Items before +N." }, "filterLink": { "type": "boolean", "description": "Each filters the list of gvr." }, "gvr": { "type": "string", "description": "The rows' kind." } } }
+      }
+    },
+    "ColumnIcon": {
+      "type": "object", "description": "An icon.", "required": ["t", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "icon" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "icon"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "icon": { "type": "string" }, "label": { "type": "string" } } }
+      }
+    },
+    "ColumnImage": {
+      "type": "object", "description": "A picture of the plugin.", "required": ["t", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "image" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "src", "size"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "src": { "type": "string" }, "alt": { "type": "string" }, "size": { "enum": ["s", "m", "l"] } } }
+      }
+    },
+    "ColumnSecret": {
+      "type": "object", "description": "A key of a Secret, hidden until asked for; the parts name it.", "required": ["t", "main", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "secret" }, "main": { "type": "string", "const": "secret.key" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "decode"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "decode": { "enum": ["text", "hex", "auto"] } } }
+      }
+    },
+    "ColumnSparkline": {
+      "type": "object", "description": "The renderer's own usage sparkline of the row's object.", "required": ["t", "parts", "options"], "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "sparkline" }, "parts": { "$ref": "#/$defs/ColumnParts" },
+        "options": { "type": "object", "required": ["empty", "usage", "unit"], "additionalProperties": false, "properties": { "tone": { "$ref": "#/$defs/Tone" }, "empty": { "type": "string", "description": "Shown for null, \"\" or an empty list or map." }, "copy": { "type": "boolean", "description": "A button that copies the text shown." }, "usage": { "enum": ["cpu", "memory"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] } } }
       }
     },
     "TableRow": {

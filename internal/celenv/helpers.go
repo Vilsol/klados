@@ -122,6 +122,7 @@ func helpers() []helper {
 		{"toTime", []overload{{"klados_toTime_dyn", []*cel.Type{dyn}, optStamp, unary(toTime), fixed(2)}}},
 		{"t", []overload{{"klados_t_dyn", []*cel.Type{dyn}, cel.TimestampType, unary(toTimestamp), fixed(2)}}},
 		{"fraction", []overload{{"klados_fraction_dyn_dyn_dyn", []*cel.Type{dyn, dyn, dyn}, cel.DoubleType, func(a ...ref.Val) ref.Val { return fraction(a[0], a[1], a[2]) }, fixed(6)}}},
+		{"seconds", []overload{{"klados_seconds_dyn", []*cel.Type{dyn}, cel.DoubleType, unary(seconds), fixed(2)}}},
 		{"formatDuration", []overload{
 			{"klados_formatDuration_duration", []*cel.Type{cel.DurationType}, str, unary(func(d ref.Val) ref.Val { return formatDuration(d, types.Int(2)) }), fixed(2)},
 			{"klados_formatDuration_duration_int", []*cel.Type{cel.DurationType, cel.IntType}, str, binary(formatDuration), fixed(2)},

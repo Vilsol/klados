@@ -267,28 +267,56 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		w.visit(child, p.schema, p.owner, cpath, csc, p.owner, k.raw)
 	}
 	if inner.cell && inner.rowObject {
-		switch {
-		case elem == "ValueBadge" && !n.has("tone"):
-			w.derivedCell(n.get("badge"), path, "badge", "tone", "toneOf", inner)
-		case elem == "ValueQuantity" && !w.root.at(path[:len(path)-1]).has("sortBy"):
-			w.derivedCell(n.get("quantity"), path, "quantity", "sort", "cores", inner)
-		}
+		w.derivedCells(elem, n, path, inner)
 	}
 }
 
-// derivedCell adds, beside the cell of a view table value's main field, the
-// cell of fn over it under the key as, as if the template had written it: a
-// badge's default tone (4.3.2), and the number a quantity sorts by. The
-// engine computes the cells, and the renderers have no table of words and
-// parse no quantities.
-func (w *tw) derivedCell(n *node, path []string, field, as, fn string, sc scope) {
-	e := w.tmpl.Exprs[w.ptr(append(slices.Clone(path), field))]
-	if e == nil {
+// derivedCells adds, beside the cells of a view table value's fields, one
+// that is a function of them, as if the template had written it: a badge's
+// default tone (4.3.2), and what a quantity, a meter, a duration or a part of
+// a whole sorts by, whose own cells may be text ("250m", "90m"). The engine
+// computes the cells, and the renderers have no table of words and parse no
+// quantities.
+func (w *tw) derivedCells(elem string, n *node, path []string, sc scope) {
+	expr := func(keys ...string) string {
+		if e := w.tmpl.Exprs[w.ptr(append(slices.Clone(path), keys...))]; e != nil {
+			return e.Source
+		}
+		return ""
+	}
+	cell := func(n *node, as, src string) {
+		if w.p.cache.compile(src, celenv.CellCostLimit).err == nil {
+			w.compileSite(n, append(slices.Clone(path), as), src, "any", sc, siteOpts{})
+		}
+	}
+	if b := expr("badge"); elem == "ValueBadge" && b != "" && !n.has("tone") {
+		cell(n.get("badge"), "tone", "toneOf("+b+")")
+	}
+	if w.root.at(path[:len(path)-1]).has("sortBy") {
 		return
 	}
-	src := fn + "(" + e.Source + ")"
-	if w.p.cache.compile(src, celenv.CellCostLimit).err == nil {
-		w.compileSite(n, append(slices.Clone(path), as), src, "any", sc, siteOpts{})
+	switch elem {
+	case "ValueQuantity":
+		if q := expr("quantity"); q != "" {
+			cell(n.get("quantity"), "sort", "cores("+q+")")
+		}
+	case "ValueDuration":
+		if d := expr("duration"); d != "" {
+			cell(n.get("duration"), "sort", "seconds("+d+")")
+		}
+	case "ValueProgress":
+		if v, m := expr("value"), expr("max"); v != "" && m != "" {
+			cell(n.get("value"), "sort", "ratio("+v+", "+m+")")
+		}
+	case "ValueMeter":
+		v, m, from := expr("meter", "value"), expr("meter", "max"), expr("meter", "min")
+		switch {
+		case v == "" || m == "":
+		case from == "":
+			cell(n.get("meter").get("value"), "sort", "ratio("+v+", "+m+")")
+		default:
+			cell(n.get("meter").get("value"), "sort", "ratio(cores("+v+") - cores("+from+"), cores("+m+") - cores("+from+"))")
+		}
 	}
 }
 

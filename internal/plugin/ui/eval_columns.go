@@ -14,12 +14,18 @@ import (
 // engine's CELCellID).
 const cellPrefix = "cel:"
 
-// sortParts are the parts a column sorts by when it has no sortBy: the one
-// that orders its values. The other types have none.
-var sortParts = map[string][]string{
-	"text": {"text"}, "badge": {"badge"}, "time": {"time"}, "duration": {"duration", "since", "until"}, "number": {"number"},
-	"bool": {"bool"}, "progress": {"progress", "timeRange.end"}, "meter": {"meter.value"}, "link": {"link"},
+// mainParts are the parts that can be a column's value, by its type: what a
+// renderer without the type draws as text, and whose null and state are the
+// value's. An icon, an image and a sparkline have none.
+var mainParts = map[string][]string{
+	"text": {"text"}, "badge": {"badge"}, "time": {"time"}, "duration": {"duration", "since", "until"}, "number": {"number"}, "quantity": {"quantity"},
+	"bool": {"bool"}, "progress": {"progress", "value", "timeRange.end"}, "meter": {"meter.value"}, "ref": {"ref"}, "link": {"link"},
+	"chips": {"chips"}, "labels": {"labels"}, "secret": {"secret.key"},
 }
+
+// ordered are the types whose main part orders a column that has no sortBy
+// and no sort cell of the loader's (derivedCells).
+var ordered = map[string]bool{"text": true, "badge": true, "time": true, "duration": true, "number": true, "bool": true, "progress": true, "link": true}
 
 // columnCell describes a column's value; ids collects the cells it reads.
 func (ev *ev) columnCell(f *field, gvr string, ids *cellIDs) *ColumnCell {
@@ -56,14 +62,19 @@ func (ev *ev) columnCell(f *field, gvr string, ids *cellIDs) *ColumnCell {
 		}
 	}
 	if e := ev.t.Exprs[n.ptr+"/tone"]; !n.has("tone") && e != nil {
-		// The loader's derivedCell.
+		// The loader's derivedCells.
 		c.Parts["tone"] = ids.add(ev.ident(e.Source))
 	}
-	c.Options = ev.columnOptions(n, c.T, gvr)
+	for _, p := range mainParts[c.T] {
+		if c.Main == "" && c.Parts[p] != "" {
+			c.Main = p
+		}
+	}
 	if ev.missing[c.T] {
 		// The renderer lacks the type: it draws the main cell as text.
 		c.T = "text"
 	}
+	c.Options = ev.columnOptions(n, c.T, gvr)
 	return c
 }
 
@@ -181,12 +192,10 @@ func (ev *ev) sortCell(c *pnode, cell *ColumnCell, ids *cellIDs) string {
 	if v := c.child("value"); v != nil && ev.t.Exprs[v.ptr+"/sort"] != nil {
 		return ids.add(ev.ident(ev.t.Exprs[v.ptr+"/sort"].Source))
 	}
-	if cell != nil {
-		for _, p := range sortParts[cell.T] {
-			if id := cell.Parts[p]; id != "" {
-				return id
-			}
-		}
+	// The type the template gives, not text in the place of one the renderer
+	// lacks: the order is the engine's.
+	if v := c.child("value"); cell != nil && (v == nil || ordered[valueType(v)]) {
+		return cell.Parts[cell.Main]
 	}
 	return ""
 }

@@ -108,6 +108,11 @@ func TestTimeHelpers(t *testing.T) {
 		{"fraction(status.notBefore, 'junk', host.now)", nil, `fraction: cannot read "junk"`},
 		{"fraction(status.notBefore, null, host.now)", nil, "fraction: cannot read null_type"},
 
+		{"seconds('90m')", 5400.0, ""},
+		{"seconds(duration('250ms'))", 0.25, ""},
+		{"seconds(90) < seconds('2h')", true, ""},
+		{"seconds(null)", nil, "seconds: null_type is no duration"},
+		{"seconds('soon')", nil, "is no duration"},
 		{"formatDuration(duration('9000s'))", "2h30m", ""},
 		{"formatDuration(duration('9000s'), 1)", "2h", ""},
 		{"formatDuration(duration('9000s'), 3)", "2h30m", ""},

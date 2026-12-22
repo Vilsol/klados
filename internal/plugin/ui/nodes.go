@@ -326,10 +326,12 @@ type TableColumn struct {
 
 // ColumnCell is how a view table's column draws a row: the type of its
 // value, the view column id of each computed field by the field's name
-// (nested ones with dots: meter.value, markers.0.at), and the constant
-// fields.
+// (nested ones with dots: meter.value, markers.0.at), which of them is the
+// value itself, and the constant fields. One struct holds any of the 17
+// types, as Value does; the schema has one of each.
 type ColumnCell struct {
 	T       string            `json:"t"`
+	Main    string            `json:"main,omitzero"`
 	Parts   map[string]string `json:"parts"`
 	Options *ColumnOptions    `json:"options"`
 }

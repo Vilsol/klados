@@ -570,11 +570,8 @@ func (ev *ev) progressValue(v *Value, n *pnode, s *bind, e *el) {
 			}
 			nums[i] = x
 		}
-		x := 0.0
-		if nums[1] != 0 {
-			x = clamp01(nums[0] / nums[1])
-		}
-		v.Fraction, v.Sort = &x, x
+		x, part := share(nums[0], nums[1])
+		v.Fraction, v.Sort = &x, part
 	}
 	if lf := n.get("label"); lf != nil {
 		if r := ev.text(lf, s); e.opt(r) {
@@ -586,6 +583,20 @@ func (ev *ev) progressValue(v *Value, n *pnode, s *bind, e *el) {
 			v.d().Indeterminate = r.v == true
 		}
 	}
+}
+
+// share is a of b as a bar draws it, 0 to 1, and as a table orders it: 120%
+// comes after 110%.
+func share(a, b float64) (frac, order float64) {
+	if b == 0 {
+		return 0, 0
+	}
+	order = a / b
+	frac = clamp01(order)
+	if math.IsInf(order, 0) || math.IsNaN(order) {
+		order = frac
+	}
+	return frac, order
 }
 
 func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
@@ -631,11 +642,8 @@ func (ev *ev) meterValue(v *Value, n *pnode, s *bind, e *el) {
 			minV = x
 		}
 	}
-	frac := 0.0
-	if maxV > minV {
-		frac = clamp01((val - minV) / (maxV - minV))
-	}
-	v.Value, v.d().Max, v.Fraction, v.Sort = val, &maxV, &frac, frac
+	frac, part := share(val-minV, maxV-minV)
+	v.Value, v.d().Max, v.Fraction, v.Sort = val, &maxV, &frac, part
 	if m.has("min") {
 		v.d().Min = &minV
 	}

@@ -993,151 +993,438 @@ export interface TableColumn {
    * view: whether sort is set.
    */
   sortable?: boolean;
-  cell?: ColumnCell;
+  /**
+   * view: how to draw a row's value.
+   */
+  cell?:
+    | ColumnText
+    | ColumnBadge
+    | ColumnTime
+    | ColumnDuration
+    | ColumnNumber
+    | ColumnQuantity
+    | ColumnBool
+    | ColumnProgress
+    | ColumnMeter
+    | ColumnRef
+    | ColumnLink
+    | ColumnChips
+    | ColumnLabels
+    | ColumnIcon
+    | ColumnImage
+    | ColumnSecret
+    | ColumnSparkline;
   /**
    * view: the view column id to sort by; absent for a column that has no order.
    */
   sort?: string;
 }
 /**
- * view: how to draw a row's value.
+ * A text. Also what a renderer without the column's own type gets: main is then the part of that type.
  */
-export interface ColumnCell {
+export interface ColumnText {
+  t: "text";
   /**
-   * The value type. sparkline is the renderer's own usage sparkline of the row's object.
+   * text, or the main part of the type the renderer lacks; absent when that has none, and then only empty is shown.
    */
-  t:
-    | "text"
-    | "badge"
-    | "time"
-    | "duration"
-    | "number"
-    | "quantity"
-    | "bool"
-    | "progress"
-    | "meter"
-    | "ref"
-    | "link"
-    | "chips"
-    | "labels"
-    | "icon"
-    | "image"
-    | "secret"
-    | "sparkline";
-  /**
-   * Field name to view column id (cel:<expression>); every id is in view.columnIds.
-   */
-  parts: {
-    [k: string]: string;
+  main?: string;
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    mono?: boolean;
+    maxLines: number;
   };
-  options: ColumnOptions;
 }
 /**
- * The constant fields of a column's value, defaults filled in; a field that is computed is in parts instead.
+ * Field name to view column id (cel:<expression>); every id is in view.columnIds.
  */
-export interface ColumnOptions {
-  tone?: Tone;
-  /**
-   * Shown for null, "" or an empty list or map.
-   */
-  empty: string;
-  /**
-   * A button that copies the text shown.
-   */
-  copy?: boolean;
-  /**
-   * text.
-   */
-  mono?: boolean;
-  /**
-   * text.
-   */
-  maxLines?: number;
-  /**
-   * badge, chips.
-   */
-  variant?: "pill" | "dot" | "chip" | "square";
-  /**
-   * time, number. A number without one is integer for a whole number, else decimal.
-   */
-  format?: "relative" | "absolute" | "date" | "both" | "integer" | "decimal" | "percent" | "compact";
-  /**
-   * duration: units shown. number: decimals; without one 0 for integer and percent, 1 for compact, 2 for decimal.
-   */
-  precision?: number;
-  /**
-   * number: text after the number. quantity, meter, sparkline: cpu, bytes, count or auto.
-   */
-  unit?: string;
-  /**
-   * quantity: of bytes; absent, by the quantity's suffix.
-   */
-  base?: "binary" | "decimal";
-  /**
-   * bool: the words for true and false.
-   */
-  labels?: string[];
-  /**
-   * progress, meter, icon.
-   */
-  label?: string;
-  /**
-   * meter: a fraction from which the bar has the tone.
-   */
-  thresholds?: {
-    at: number;
-    tone: Tone;
-  }[];
-  /**
-   * meter: the i-th marker's label; its place is the part markers.<i>.at, in the meter's unit.
-   */
-  markers?: {
-    label: string;
-  }[];
-  /**
-   * ref.
-   */
-  showKind?: boolean;
-  /**
-   * link: the link text; absent, the host and path.
-   */
-  text?: string;
-  /**
-   * chips, labels: items before +N.
-   */
-  max?: number;
-  /**
-   * labels: each filters the list of gvr.
-   */
-  filterLink?: boolean;
-  /**
-   * labels: the rows' kind.
-   */
-  gvr?: string;
-  /**
-   * icon.
-   */
-  icon?: string;
-  /**
-   * image.
-   */
-  src?: string;
-  /**
-   * image.
-   */
-  alt?: string;
-  /**
-   * image.
-   */
-  size?: "s" | "m" | "l";
-  /**
-   * secret.
-   */
-  decode?: "text" | "hex" | "auto";
-  /**
-   * sparkline.
-   */
-  usage?: "cpu" | "memory";
+export interface ColumnParts {
+  [k: string]: string;
+}
+/**
+ * A status word with its tone.
+ */
+export interface ColumnBadge {
+  t: "badge";
+  main: "badge";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    variant: "pill" | "dot";
+  };
+}
+/**
+ * A moment.
+ */
+export interface ColumnTime {
+  t: "time";
+  main: "time";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Absent when it is a part.
+     */
+    format?: "relative" | "absolute" | "date" | "both";
+  };
+}
+/**
+ * A span of time: text, a number of seconds, or counted by the renderer from since or until.
+ */
+export interface ColumnDuration {
+  t: "duration";
+  main: "duration" | "since" | "until";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Units shown.
+     */
+    precision: number;
+  };
+}
+/**
+ * A number.
+ */
+export interface ColumnNumber {
+  t: "number";
+  main: "number";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Absent: integer for a whole number, else decimal.
+     */
+    format?: "integer" | "decimal" | "percent" | "compact";
+    /**
+     * Decimals. Absent: 0 for integer and percent, 1 for compact, 2 for decimal.
+     */
+    precision?: number;
+    /**
+     * Text after the number.
+     */
+    unit?: string;
+  };
+}
+/**
+ * A Kubernetes quantity.
+ */
+export interface ColumnQuantity {
+  t: "quantity";
+  main: "quantity";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    unit: "cpu" | "bytes" | "count" | "auto";
+    /**
+     * Of bytes; absent, by the quantity's suffix.
+     */
+    base?: "binary" | "decimal";
+  };
+}
+/**
+ * Yes or no.
+ */
+export interface ColumnBool {
+  t: "bool";
+  main: "bool";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * The words for true and false.
+     *
+     * @minItems 2
+     * @maxItems 2
+     */
+    labels: [string, string];
+  };
+}
+/**
+ * A part of a whole: a fraction, value of max, or the time that has passed from timeRange.start to timeRange.end.
+ */
+export interface ColumnProgress {
+  t: "progress";
+  main: "progress" | "value" | "timeRange.end";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    label?: string;
+  };
+}
+/**
+ * A level against a capacity: meter.value from meter.min (else 0) to meter.max, quantities or numbers; the i-th marker stands at the part markers.<i>.at, in the same unit.
+ */
+export interface ColumnMeter {
+  t: "meter";
+  main: "meter.value";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    unit: "cpu" | "bytes" | "count" | "auto";
+    label?: string;
+    /**
+     * A fraction from which the bar has the tone.
+     */
+    thresholds: {
+      at: number;
+      tone: Tone;
+    }[];
+    markers?: {
+      label: string;
+    }[];
+  };
+}
+/**
+ * A link to an object.
+ */
+export interface ColumnRef {
+  t: "ref";
+  main: "ref";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    showKind?: boolean;
+  };
+}
+/**
+ * A web link.
+ */
+export interface ColumnLink {
+  t: "link";
+  main: "link";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * The link text; absent, the host and path.
+     */
+    text?: string;
+  };
+}
+/**
+ * A list of short texts.
+ */
+export interface ColumnChips {
+  t: "chips";
+  main: "chips";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Items before +N.
+     */
+    max: number;
+    variant: "chip" | "square";
+  };
+}
+/**
+ * A map of labels.
+ */
+export interface ColumnLabels {
+  t: "labels";
+  main: "labels";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    /**
+     * Items before +N.
+     */
+    max: number;
+    /**
+     * Each filters the list of gvr.
+     */
+    filterLink: boolean;
+    /**
+     * The rows' kind.
+     */
+    gvr?: string;
+  };
+}
+/**
+ * An icon.
+ */
+export interface ColumnIcon {
+  t: "icon";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    icon: string;
+    label?: string;
+  };
+}
+/**
+ * A picture of the plugin.
+ */
+export interface ColumnImage {
+  t: "image";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    src: string;
+    alt?: string;
+    size: "s" | "m" | "l";
+  };
+}
+/**
+ * A key of a Secret, hidden until asked for; the parts name it.
+ */
+export interface ColumnSecret {
+  t: "secret";
+  main: "secret.key";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    decode: "text" | "hex" | "auto";
+  };
+}
+/**
+ * The renderer's own usage sparkline of the row's object.
+ */
+export interface ColumnSparkline {
+  t: "sparkline";
+  parts: ColumnParts;
+  options: {
+    tone?: Tone;
+    /**
+     * Shown for null, "" or an empty list or map.
+     */
+    empty: string;
+    /**
+     * A button that copies the text shown.
+     */
+    copy?: boolean;
+    usage: "cpu" | "memory";
+    unit: "cpu" | "bytes" | "count" | "auto";
+  };
 }
 /**
  * A row of a rows or paged table.

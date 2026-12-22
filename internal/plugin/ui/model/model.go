@@ -3127,354 +3127,891 @@ func (j *Chip) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// How a view table's column draws a row. The engine computes the row's cells; the
-// host cannot, so it says which value type to draw (t), the view column id of each
-// computed field (parts) and the constant fields (options). Both go by the field
-// names of section 4.3 as a template writes them, a nested field with dots: badge,
-// tone, meter.value, timeRange.start, markers.0.at. A cell in error, pending or
-// unavailable is that state of the value; a null main part is the empty text;
-// when, if it is a part and false, draws nothing.
-type ColumnCell struct {
+// A status word with its tone.
+type ColumnBadge struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
 	// Options corresponds to the JSON schema field "options".
-	Options ColumnOptions `json:"options"`
+	Options ColumnBadgeOptions `json:"options"`
 
-	// Field name to view column id (cel:<expression>); every id is in view.columnIds.
-	Parts ColumnCellParts `json:"parts"`
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
 
-	// The value type. sparkline is the renderer's own usage sparkline of the row's
-	// object.
-	T ColumnCellT `json:"t"`
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
 }
 
-// Field name to view column id (cel:<expression>); every id is in view.columnIds.
-type ColumnCellParts map[string]string
+type ColumnBadgeOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
 
-type ColumnCellT string
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
 
-const ColumnCellTBadge ColumnCellT = "badge"
-const ColumnCellTBool ColumnCellT = "bool"
-const ColumnCellTChips ColumnCellT = "chips"
-const ColumnCellTDuration ColumnCellT = "duration"
-const ColumnCellTIcon ColumnCellT = "icon"
-const ColumnCellTImage ColumnCellT = "image"
-const ColumnCellTLabels ColumnCellT = "labels"
-const ColumnCellTLink ColumnCellT = "link"
-const ColumnCellTMeter ColumnCellT = "meter"
-const ColumnCellTNumber ColumnCellT = "number"
-const ColumnCellTProgress ColumnCellT = "progress"
-const ColumnCellTQuantity ColumnCellT = "quantity"
-const ColumnCellTRef ColumnCellT = "ref"
-const ColumnCellTSecret ColumnCellT = "secret"
-const ColumnCellTSparkline ColumnCellT = "sparkline"
-const ColumnCellTText ColumnCellT = "text"
-const ColumnCellTTime ColumnCellT = "time"
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
 
-var enumValues_ColumnCellT = []interface{}{
-	"text",
-	"badge",
-	"time",
-	"duration",
-	"number",
-	"quantity",
-	"bool",
-	"progress",
-	"meter",
-	"ref",
-	"link",
-	"chips",
-	"labels",
-	"icon",
-	"image",
-	"secret",
-	"sparkline",
+	// Variant corresponds to the JSON schema field "variant".
+	Variant ColumnBadgeOptionsVariant `json:"variant"`
+}
+
+type ColumnBadgeOptionsVariant string
+
+const ColumnBadgeOptionsVariantDot ColumnBadgeOptionsVariant = "dot"
+const ColumnBadgeOptionsVariantPill ColumnBadgeOptionsVariant = "pill"
+
+var enumValues_ColumnBadgeOptionsVariant = []interface{}{
+	"pill",
+	"dot",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnCellT) UnmarshalJSON(value []byte) error {
+func (j *ColumnBadgeOptionsVariant) UnmarshalJSON(value []byte) error {
 	var v string
 	if err := json.Unmarshal(value, &v); err != nil {
 		return err
 	}
 	var ok bool
-	for _, expected := range enumValues_ColumnCellT {
+	for _, expected := range enumValues_ColumnBadgeOptionsVariant {
 		if reflect.DeepEqual(v, expected) {
 			ok = true
 			break
 		}
 	}
 	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnCellT, v)
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnBadgeOptionsVariant, v)
 	}
-	*j = ColumnCellT(v)
+	*j = ColumnBadgeOptionsVariant(v)
 	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnCell) UnmarshalJSON(value []byte) error {
+func (j *ColumnBadgeOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnBadgeOptions: required")
+	}
+	if _, ok := raw["variant"]; raw != nil && !ok {
+		return fmt.Errorf("field variant in ColumnBadgeOptions: required")
+	}
+	type Plain ColumnBadgeOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnBadgeOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnBadge) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnBadge: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnBadge: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnBadge: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnBadge: required")
+	}
+	type Plain ColumnBadge
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "badge" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "badge")
+	}
+	if plain.T != "badge" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "badge")
+	}
+	*j = ColumnBadge(plain)
+	return nil
+}
+
+// Yes or no.
+type ColumnBool struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnBoolOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnBoolOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// The words for true and false.
+	Labels []string `json:"labels"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnBoolOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnBoolOptions: required")
+	}
+	if _, ok := raw["labels"]; raw != nil && !ok {
+		return fmt.Errorf("field labels in ColumnBoolOptions: required")
+	}
+	type Plain ColumnBoolOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Labels != nil && len(plain.Labels) < 2 {
+		return fmt.Errorf("field %s length: must be >= %d", "labels", 2)
+	}
+	if len(plain.Labels) > 2 {
+		return fmt.Errorf("field %s length: must be <= %d", "labels", 2)
+	}
+	*j = ColumnBoolOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnBool) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnBool: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnBool: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnBool: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnBool: required")
+	}
+	type Plain ColumnBool
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "bool" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "bool")
+	}
+	if plain.T != "bool" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "bool")
+	}
+	*j = ColumnBool(plain)
+	return nil
+}
+
+// How a view table's column draws a row, by the type of its value (t). The engine
+// computes the row's cells; the host cannot, so it says where they are: parts maps
+// each computed field to its view column id, options holds the constant fields,
+// with their defaults. Both go by the field names of section 4.3 as a template
+// writes them, a nested field with dots: badge, tone, meter.value,
+// timeRange.start, markers.0.at. main names the part that is the value: a null one
+// is the empty text, and its error, pending or unavailable state is the value's.
+// An icon, an image and a sparkline have no main. The part when, if false, draws
+// nothing.
+type ColumnCell interface{}
+
+// A list of short texts.
+type ColumnChips struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnChipsOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnChipsOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Items before +N.
+	Max int `json:"max"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// Variant corresponds to the JSON schema field "variant".
+	Variant ColumnChipsOptionsVariant `json:"variant"`
+}
+
+type ColumnChipsOptionsVariant string
+
+const ColumnChipsOptionsVariantChip ColumnChipsOptionsVariant = "chip"
+const ColumnChipsOptionsVariantSquare ColumnChipsOptionsVariant = "square"
+
+var enumValues_ColumnChipsOptionsVariant = []interface{}{
+	"chip",
+	"square",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnChipsOptionsVariant) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnChipsOptionsVariant {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnChipsOptionsVariant, v)
+	}
+	*j = ColumnChipsOptionsVariant(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnChipsOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnChipsOptions: required")
+	}
+	if _, ok := raw["max"]; raw != nil && !ok {
+		return fmt.Errorf("field max in ColumnChipsOptions: required")
+	}
+	if _, ok := raw["variant"]; raw != nil && !ok {
+		return fmt.Errorf("field variant in ColumnChipsOptions: required")
+	}
+	type Plain ColumnChipsOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.Max {
+		return fmt.Errorf("field %s: must be >= %v", "max", 1)
+	}
+	*j = ColumnChipsOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnChips) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnChips: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnChips: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnChips: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnChips: required")
+	}
+	type Plain ColumnChips
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "chips" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "chips")
+	}
+	if plain.T != "chips" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "chips")
+	}
+	*j = ColumnChips(plain)
+	return nil
+}
+
+// A span of time: text, a number of seconds, or counted by the renderer from since
+// or until.
+type ColumnDuration struct {
+	// Main corresponds to the JSON schema field "main".
+	Main ColumnDurationMain `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnDurationOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnDurationMain string
+
+const ColumnDurationMainDuration ColumnDurationMain = "duration"
+const ColumnDurationMainSince ColumnDurationMain = "since"
+const ColumnDurationMainUntil ColumnDurationMain = "until"
+
+var enumValues_ColumnDurationMain = []interface{}{
+	"duration",
+	"since",
+	"until",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnDurationMain) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnDurationMain {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnDurationMain, v)
+	}
+	*j = ColumnDurationMain(v)
+	return nil
+}
+
+type ColumnDurationOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Units shown.
+	Precision int `json:"precision"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnDurationOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnDurationOptions: required")
+	}
+	if _, ok := raw["precision"]; raw != nil && !ok {
+		return fmt.Errorf("field precision in ColumnDurationOptions: required")
+	}
+	type Plain ColumnDurationOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 3 < plain.Precision {
+		return fmt.Errorf("field %s: must be <= %v", "precision", 3)
+	}
+	if 1 > plain.Precision {
+		return fmt.Errorf("field %s: must be >= %v", "precision", 1)
+	}
+	*j = ColumnDurationOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnDuration) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnDuration: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnDuration: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnDuration: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnDuration: required")
+	}
+	type Plain ColumnDuration
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "duration" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "duration")
+	}
+	*j = ColumnDuration(plain)
+	return nil
+}
+
+// An icon.
+type ColumnIcon struct {
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnIconOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnIconOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Icon corresponds to the JSON schema field "icon".
+	Icon string `json:"icon"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label *string `json:"label,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnIconOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnIconOptions: required")
+	}
+	if _, ok := raw["icon"]; raw != nil && !ok {
+		return fmt.Errorf("field icon in ColumnIconOptions: required")
+	}
+	type Plain ColumnIconOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnIconOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnIcon) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["options"]; raw != nil && !ok {
-		return fmt.Errorf("field options in ColumnCell: required")
+		return fmt.Errorf("field options in ColumnIcon: required")
 	}
 	if _, ok := raw["parts"]; raw != nil && !ok {
-		return fmt.Errorf("field parts in ColumnCell: required")
+		return fmt.Errorf("field parts in ColumnIcon: required")
 	}
 	if _, ok := raw["t"]; raw != nil && !ok {
-		return fmt.Errorf("field t in ColumnCell: required")
+		return fmt.Errorf("field t in ColumnIcon: required")
 	}
-	type Plain ColumnCell
+	type Plain ColumnIcon
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = ColumnCell(plain)
+	if plain.T != "icon" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "icon")
+	}
+	*j = ColumnIcon(plain)
 	return nil
 }
 
-// The constant fields of a column's value, defaults filled in; a field that is
-// computed is in parts instead.
-type ColumnOptions struct {
-	// image.
-	Alt *string `json:"alt,omitempty"`
+// A picture of the plugin.
+type ColumnImage struct {
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnImageOptions `json:"options"`
 
-	// quantity: of bytes; absent, by the quantity's suffix.
-	Base *ColumnOptionsBase `json:"base,omitempty"`
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnImageOptions struct {
+	// Alt corresponds to the JSON schema field "alt".
+	Alt *string `json:"alt,omitempty"`
 
 	// A button that copies the text shown.
 	Copy *bool `json:"copy,omitempty"`
 
-	// secret.
-	Decode *ColumnOptionsDecode `json:"decode,omitempty"`
-
 	// Shown for null, "" or an empty list or map.
 	Empty string `json:"empty"`
 
-	// labels: each filters the list of gvr.
-	FilterLink *bool `json:"filterLink,omitempty"`
+	// Size corresponds to the JSON schema field "size".
+	Size ColumnImageOptionsSize `json:"size"`
 
-	// time, number. A number without one is integer for a whole number, else decimal.
-	Format *ColumnOptionsFormat `json:"format,omitempty"`
-
-	// labels: the rows' kind.
-	Gvr *string `json:"gvr,omitempty"`
-
-	// icon.
-	Icon *string `json:"icon,omitempty"`
-
-	// progress, meter, icon.
-	Label *string `json:"label,omitempty"`
-
-	// bool: the words for true and false.
-	Labels []string `json:"labels,omitempty"`
-
-	// meter: the i-th marker's label; its place is the part markers.<i>.at, in the
-	// meter's unit.
-	Markers []ColumnOptionsMarkersElem `json:"markers,omitempty"`
-
-	// chips, labels: items before +N.
-	Max *int `json:"max,omitempty"`
-
-	// text.
-	MaxLines *int `json:"maxLines,omitempty"`
-
-	// text.
-	Mono *bool `json:"mono,omitempty"`
-
-	// duration: units shown. number: decimals; without one 0 for integer and percent,
-	// 1 for compact, 2 for decimal.
-	Precision *int `json:"precision,omitempty"`
-
-	// ref.
-	ShowKind *bool `json:"showKind,omitempty"`
-
-	// image.
-	Size *ColumnOptionsSize `json:"size,omitempty"`
-
-	// image.
-	Src *string `json:"src,omitempty"`
-
-	// link: the link text; absent, the host and path.
-	Text *string `json:"text,omitempty"`
-
-	// meter: a fraction from which the bar has the tone.
-	Thresholds []ColumnOptionsThresholdsElem `json:"thresholds,omitempty"`
+	// Src corresponds to the JSON schema field "src".
+	Src string `json:"src"`
 
 	// Tone corresponds to the JSON schema field "tone".
 	Tone *Tone `json:"tone,omitempty"`
-
-	// number: text after the number. quantity, meter, sparkline: cpu, bytes, count or
-	// auto.
-	Unit *string `json:"unit,omitempty"`
-
-	// sparkline.
-	Usage *ColumnOptionsUsage `json:"usage,omitempty"`
-
-	// badge, chips.
-	Variant *ColumnOptionsVariant `json:"variant,omitempty"`
 }
 
-type ColumnOptionsBase string
+type ColumnImageOptionsSize string
 
-const ColumnOptionsBaseBinary ColumnOptionsBase = "binary"
-const ColumnOptionsBaseDecimal ColumnOptionsBase = "decimal"
+const ColumnImageOptionsSizeL ColumnImageOptionsSize = "l"
+const ColumnImageOptionsSizeM ColumnImageOptionsSize = "m"
+const ColumnImageOptionsSizeS ColumnImageOptionsSize = "s"
 
-var enumValues_ColumnOptionsBase = []interface{}{
-	"binary",
-	"decimal",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsBase) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_ColumnOptionsBase {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsBase, v)
-	}
-	*j = ColumnOptionsBase(v)
-	return nil
-}
-
-type ColumnOptionsDecode string
-
-const ColumnOptionsDecodeAuto ColumnOptionsDecode = "auto"
-const ColumnOptionsDecodeHex ColumnOptionsDecode = "hex"
-const ColumnOptionsDecodeText ColumnOptionsDecode = "text"
-
-var enumValues_ColumnOptionsDecode = []interface{}{
-	"text",
-	"hex",
-	"auto",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsDecode) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_ColumnOptionsDecode {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsDecode, v)
-	}
-	*j = ColumnOptionsDecode(v)
-	return nil
-}
-
-type ColumnOptionsFormat string
-
-const ColumnOptionsFormatAbsolute ColumnOptionsFormat = "absolute"
-const ColumnOptionsFormatBoth ColumnOptionsFormat = "both"
-const ColumnOptionsFormatCompact ColumnOptionsFormat = "compact"
-const ColumnOptionsFormatDate ColumnOptionsFormat = "date"
-const ColumnOptionsFormatDecimal ColumnOptionsFormat = "decimal"
-const ColumnOptionsFormatInteger ColumnOptionsFormat = "integer"
-const ColumnOptionsFormatPercent ColumnOptionsFormat = "percent"
-const ColumnOptionsFormatRelative ColumnOptionsFormat = "relative"
-
-var enumValues_ColumnOptionsFormat = []interface{}{
-	"relative",
-	"absolute",
-	"date",
-	"both",
-	"integer",
-	"decimal",
-	"percent",
-	"compact",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsFormat) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_ColumnOptionsFormat {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsFormat, v)
-	}
-	*j = ColumnOptionsFormat(v)
-	return nil
-}
-
-type ColumnOptionsMarkersElem struct {
-	// Label corresponds to the JSON schema field "label".
-	Label string `json:"label"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsMarkersElem) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["label"]; raw != nil && !ok {
-		return fmt.Errorf("field label in ColumnOptionsMarkersElem: required")
-	}
-	type Plain ColumnOptionsMarkersElem
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = ColumnOptionsMarkersElem(plain)
-	return nil
-}
-
-type ColumnOptionsSize string
-
-const ColumnOptionsSizeL ColumnOptionsSize = "l"
-const ColumnOptionsSizeM ColumnOptionsSize = "m"
-const ColumnOptionsSizeS ColumnOptionsSize = "s"
-
-var enumValues_ColumnOptionsSize = []interface{}{
+var enumValues_ColumnImageOptionsSize = []interface{}{
 	"s",
 	"m",
 	"l",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsSize) UnmarshalJSON(value []byte) error {
+func (j *ColumnImageOptionsSize) UnmarshalJSON(value []byte) error {
 	var v string
 	if err := json.Unmarshal(value, &v); err != nil {
 		return err
 	}
 	var ok bool
-	for _, expected := range enumValues_ColumnOptionsSize {
+	for _, expected := range enumValues_ColumnImageOptionsSize {
 		if reflect.DeepEqual(v, expected) {
 			ok = true
 			break
 		}
 	}
 	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsSize, v)
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnImageOptionsSize, v)
 	}
-	*j = ColumnOptionsSize(v)
+	*j = ColumnImageOptionsSize(v)
 	return nil
 }
 
-type ColumnOptionsThresholdsElem struct {
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnImageOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnImageOptions: required")
+	}
+	if _, ok := raw["size"]; raw != nil && !ok {
+		return fmt.Errorf("field size in ColumnImageOptions: required")
+	}
+	if _, ok := raw["src"]; raw != nil && !ok {
+		return fmt.Errorf("field src in ColumnImageOptions: required")
+	}
+	type Plain ColumnImageOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnImageOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnImage) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnImage: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnImage: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnImage: required")
+	}
+	type Plain ColumnImage
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "image" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "image")
+	}
+	*j = ColumnImage(plain)
+	return nil
+}
+
+// A map of labels.
+type ColumnLabels struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnLabelsOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnLabelsOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Each filters the list of gvr.
+	FilterLink bool `json:"filterLink"`
+
+	// The rows' kind.
+	Gvr *string `json:"gvr,omitempty"`
+
+	// Items before +N.
+	Max int `json:"max"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnLabelsOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnLabelsOptions: required")
+	}
+	if _, ok := raw["filterLink"]; raw != nil && !ok {
+		return fmt.Errorf("field filterLink in ColumnLabelsOptions: required")
+	}
+	if _, ok := raw["max"]; raw != nil && !ok {
+		return fmt.Errorf("field max in ColumnLabelsOptions: required")
+	}
+	type Plain ColumnLabelsOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 1 > plain.Max {
+		return fmt.Errorf("field %s: must be >= %v", "max", 1)
+	}
+	*j = ColumnLabelsOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnLabels) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnLabels: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnLabels: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnLabels: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnLabels: required")
+	}
+	type Plain ColumnLabels
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "labels" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "labels")
+	}
+	if plain.T != "labels" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "labels")
+	}
+	*j = ColumnLabels(plain)
+	return nil
+}
+
+// A web link.
+type ColumnLink struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnLinkOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnLinkOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// The link text; absent, the host and path.
+	Text *string `json:"text,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnLinkOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnLinkOptions: required")
+	}
+	type Plain ColumnLinkOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnLinkOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnLink) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnLink: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnLink: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnLink: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnLink: required")
+	}
+	type Plain ColumnLink
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "link" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "link")
+	}
+	if plain.T != "link" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "link")
+	}
+	*j = ColumnLink(plain)
+	return nil
+}
+
+// A level against a capacity: meter.value from meter.min (else 0) to meter.max,
+// quantities or numbers; the i-th marker stands at the part markers.<i>.at, in the
+// same unit.
+type ColumnMeter struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnMeterOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnMeterOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label *string `json:"label,omitempty"`
+
+	// Markers corresponds to the JSON schema field "markers".
+	Markers []ColumnMeterOptionsMarkersElem `json:"markers,omitempty"`
+
+	// A fraction from which the bar has the tone.
+	Thresholds []ColumnMeterOptionsThresholdsElem `json:"thresholds"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// Unit corresponds to the JSON schema field "unit".
+	Unit ColumnMeterOptionsUnit `json:"unit"`
+}
+
+type ColumnMeterOptionsMarkersElem struct {
+	// Label corresponds to the JSON schema field "label".
+	Label string `json:"label"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnMeterOptionsMarkersElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in ColumnMeterOptionsMarkersElem: required")
+	}
+	type Plain ColumnMeterOptionsMarkersElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnMeterOptionsMarkersElem(plain)
+	return nil
+}
+
+type ColumnMeterOptionsThresholdsElem struct {
 	// At corresponds to the JSON schema field "at".
 	At float64 `json:"at"`
 
@@ -3483,109 +4020,199 @@ type ColumnOptionsThresholdsElem struct {
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsThresholdsElem) UnmarshalJSON(value []byte) error {
+func (j *ColumnMeterOptionsThresholdsElem) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["at"]; raw != nil && !ok {
-		return fmt.Errorf("field at in ColumnOptionsThresholdsElem: required")
+		return fmt.Errorf("field at in ColumnMeterOptionsThresholdsElem: required")
 	}
 	if _, ok := raw["tone"]; raw != nil && !ok {
-		return fmt.Errorf("field tone in ColumnOptionsThresholdsElem: required")
+		return fmt.Errorf("field tone in ColumnMeterOptionsThresholdsElem: required")
 	}
-	type Plain ColumnOptionsThresholdsElem
+	type Plain ColumnMeterOptionsThresholdsElem
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	*j = ColumnOptionsThresholdsElem(plain)
+	*j = ColumnMeterOptionsThresholdsElem(plain)
 	return nil
 }
 
-type ColumnOptionsUsage string
+type ColumnMeterOptionsUnit string
 
-const ColumnOptionsUsageCpu ColumnOptionsUsage = "cpu"
-const ColumnOptionsUsageMemory ColumnOptionsUsage = "memory"
+const ColumnMeterOptionsUnitAuto ColumnMeterOptionsUnit = "auto"
+const ColumnMeterOptionsUnitBytes ColumnMeterOptionsUnit = "bytes"
+const ColumnMeterOptionsUnitCount ColumnMeterOptionsUnit = "count"
+const ColumnMeterOptionsUnitCpu ColumnMeterOptionsUnit = "cpu"
 
-var enumValues_ColumnOptionsUsage = []interface{}{
+var enumValues_ColumnMeterOptionsUnit = []interface{}{
 	"cpu",
-	"memory",
+	"bytes",
+	"count",
+	"auto",
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsUsage) UnmarshalJSON(value []byte) error {
+func (j *ColumnMeterOptionsUnit) UnmarshalJSON(value []byte) error {
 	var v string
 	if err := json.Unmarshal(value, &v); err != nil {
 		return err
 	}
 	var ok bool
-	for _, expected := range enumValues_ColumnOptionsUsage {
+	for _, expected := range enumValues_ColumnMeterOptionsUnit {
 		if reflect.DeepEqual(v, expected) {
 			ok = true
 			break
 		}
 	}
 	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsUsage, v)
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnMeterOptionsUnit, v)
 	}
-	*j = ColumnOptionsUsage(v)
-	return nil
-}
-
-type ColumnOptionsVariant string
-
-const ColumnOptionsVariantChip ColumnOptionsVariant = "chip"
-const ColumnOptionsVariantDot ColumnOptionsVariant = "dot"
-const ColumnOptionsVariantPill ColumnOptionsVariant = "pill"
-const ColumnOptionsVariantSquare ColumnOptionsVariant = "square"
-
-var enumValues_ColumnOptionsVariant = []interface{}{
-	"pill",
-	"dot",
-	"chip",
-	"square",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptionsVariant) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_ColumnOptionsVariant {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnOptionsVariant, v)
-	}
-	*j = ColumnOptionsVariant(v)
+	*j = ColumnMeterOptionsUnit(v)
 	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (j *ColumnOptions) UnmarshalJSON(value []byte) error {
+func (j *ColumnMeterOptions) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
 	if _, ok := raw["empty"]; raw != nil && !ok {
-		return fmt.Errorf("field empty in ColumnOptions: required")
+		return fmt.Errorf("field empty in ColumnMeterOptions: required")
 	}
-	type Plain ColumnOptions
+	if _, ok := raw["thresholds"]; raw != nil && !ok {
+		return fmt.Errorf("field thresholds in ColumnMeterOptions: required")
+	}
+	if _, ok := raw["unit"]; raw != nil && !ok {
+		return fmt.Errorf("field unit in ColumnMeterOptions: required")
+	}
+	type Plain ColumnMeterOptions
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if plain.Max != nil && 1 > *plain.Max {
-		return fmt.Errorf("field %s: must be >= %v", "max", 1)
+	*j = ColumnMeterOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnMeter) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
 	}
-	if plain.MaxLines != nil && 0 > *plain.MaxLines {
-		return fmt.Errorf("field %s: must be >= %v", "maxLines", 0)
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnMeter: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnMeter: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnMeter: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnMeter: required")
+	}
+	type Plain ColumnMeter
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "meter.value" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "meter.value")
+	}
+	if plain.T != "meter" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "meter")
+	}
+	*j = ColumnMeter(plain)
+	return nil
+}
+
+// A number.
+type ColumnNumber struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnNumberOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnNumberOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Absent: integer for a whole number, else decimal.
+	Format *ColumnNumberOptionsFormat `json:"format,omitempty"`
+
+	// Decimals. Absent: 0 for integer and percent, 1 for compact, 2 for decimal.
+	Precision *int `json:"precision,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// Text after the number.
+	Unit *string `json:"unit,omitempty"`
+}
+
+type ColumnNumberOptionsFormat string
+
+const ColumnNumberOptionsFormatCompact ColumnNumberOptionsFormat = "compact"
+const ColumnNumberOptionsFormatDecimal ColumnNumberOptionsFormat = "decimal"
+const ColumnNumberOptionsFormatInteger ColumnNumberOptionsFormat = "integer"
+const ColumnNumberOptionsFormatPercent ColumnNumberOptionsFormat = "percent"
+
+var enumValues_ColumnNumberOptionsFormat = []interface{}{
+	"integer",
+	"decimal",
+	"percent",
+	"compact",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnNumberOptionsFormat) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnNumberOptionsFormat {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnNumberOptionsFormat, v)
+	}
+	*j = ColumnNumberOptionsFormat(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnNumberOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnNumberOptions: required")
+	}
+	type Plain ColumnNumberOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
 	}
 	if plain.Precision != nil && 6 < *plain.Precision {
 		return fmt.Errorf("field %s: must be <= %v", "precision", 6)
@@ -3593,7 +4220,841 @@ func (j *ColumnOptions) UnmarshalJSON(value []byte) error {
 	if plain.Precision != nil && 0 > *plain.Precision {
 		return fmt.Errorf("field %s: must be >= %v", "precision", 0)
 	}
-	*j = ColumnOptions(plain)
+	*j = ColumnNumberOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnNumber) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnNumber: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnNumber: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnNumber: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnNumber: required")
+	}
+	type Plain ColumnNumber
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "number" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "number")
+	}
+	if plain.T != "number" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "number")
+	}
+	*j = ColumnNumber(plain)
+	return nil
+}
+
+// Field name to view column id (cel:<expression>); every id is in view.columnIds.
+type ColumnParts map[string]string
+
+// A part of a whole: a fraction, value of max, or the time that has passed from
+// timeRange.start to timeRange.end.
+type ColumnProgress struct {
+	// Main corresponds to the JSON schema field "main".
+	Main ColumnProgressMain `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnProgressOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnProgressMain string
+
+const ColumnProgressMainProgress ColumnProgressMain = "progress"
+const ColumnProgressMainTimeRangeEnd ColumnProgressMain = "timeRange.end"
+const ColumnProgressMainValue ColumnProgressMain = "value"
+
+var enumValues_ColumnProgressMain = []interface{}{
+	"progress",
+	"value",
+	"timeRange.end",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnProgressMain) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnProgressMain {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnProgressMain, v)
+	}
+	*j = ColumnProgressMain(v)
+	return nil
+}
+
+type ColumnProgressOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label *string `json:"label,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnProgressOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnProgressOptions: required")
+	}
+	type Plain ColumnProgressOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnProgressOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnProgress) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnProgress: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnProgress: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnProgress: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnProgress: required")
+	}
+	type Plain ColumnProgress
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "progress" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "progress")
+	}
+	*j = ColumnProgress(plain)
+	return nil
+}
+
+// A Kubernetes quantity.
+type ColumnQuantity struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnQuantityOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnQuantityOptions struct {
+	// Of bytes; absent, by the quantity's suffix.
+	Base *ColumnQuantityOptionsBase `json:"base,omitempty"`
+
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// Unit corresponds to the JSON schema field "unit".
+	Unit ColumnQuantityOptionsUnit `json:"unit"`
+}
+
+type ColumnQuantityOptionsBase string
+
+const ColumnQuantityOptionsBaseBinary ColumnQuantityOptionsBase = "binary"
+const ColumnQuantityOptionsBaseDecimal ColumnQuantityOptionsBase = "decimal"
+
+var enumValues_ColumnQuantityOptionsBase = []interface{}{
+	"binary",
+	"decimal",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnQuantityOptionsBase) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnQuantityOptionsBase {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnQuantityOptionsBase, v)
+	}
+	*j = ColumnQuantityOptionsBase(v)
+	return nil
+}
+
+type ColumnQuantityOptionsUnit string
+
+const ColumnQuantityOptionsUnitAuto ColumnQuantityOptionsUnit = "auto"
+const ColumnQuantityOptionsUnitBytes ColumnQuantityOptionsUnit = "bytes"
+const ColumnQuantityOptionsUnitCount ColumnQuantityOptionsUnit = "count"
+const ColumnQuantityOptionsUnitCpu ColumnQuantityOptionsUnit = "cpu"
+
+var enumValues_ColumnQuantityOptionsUnit = []interface{}{
+	"cpu",
+	"bytes",
+	"count",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnQuantityOptionsUnit) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnQuantityOptionsUnit {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnQuantityOptionsUnit, v)
+	}
+	*j = ColumnQuantityOptionsUnit(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnQuantityOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnQuantityOptions: required")
+	}
+	if _, ok := raw["unit"]; raw != nil && !ok {
+		return fmt.Errorf("field unit in ColumnQuantityOptions: required")
+	}
+	type Plain ColumnQuantityOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnQuantityOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnQuantity) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnQuantity: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnQuantity: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnQuantity: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnQuantity: required")
+	}
+	type Plain ColumnQuantity
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "quantity" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "quantity")
+	}
+	if plain.T != "quantity" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "quantity")
+	}
+	*j = ColumnQuantity(plain)
+	return nil
+}
+
+// A link to an object.
+type ColumnRef struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnRefOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnRefOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// ShowKind corresponds to the JSON schema field "showKind".
+	ShowKind *bool `json:"showKind,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnRefOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnRefOptions: required")
+	}
+	type Plain ColumnRefOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnRefOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnRef) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnRef: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnRef: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnRef: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnRef: required")
+	}
+	type Plain ColumnRef
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "ref" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "ref")
+	}
+	if plain.T != "ref" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "ref")
+	}
+	*j = ColumnRef(plain)
+	return nil
+}
+
+// A key of a Secret, hidden until asked for; the parts name it.
+type ColumnSecret struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnSecretOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnSecretOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Decode corresponds to the JSON schema field "decode".
+	Decode ColumnSecretOptionsDecode `json:"decode"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+type ColumnSecretOptionsDecode string
+
+const ColumnSecretOptionsDecodeAuto ColumnSecretOptionsDecode = "auto"
+const ColumnSecretOptionsDecodeHex ColumnSecretOptionsDecode = "hex"
+const ColumnSecretOptionsDecodeText ColumnSecretOptionsDecode = "text"
+
+var enumValues_ColumnSecretOptionsDecode = []interface{}{
+	"text",
+	"hex",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSecretOptionsDecode) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnSecretOptionsDecode {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnSecretOptionsDecode, v)
+	}
+	*j = ColumnSecretOptionsDecode(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSecretOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["decode"]; raw != nil && !ok {
+		return fmt.Errorf("field decode in ColumnSecretOptions: required")
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnSecretOptions: required")
+	}
+	type Plain ColumnSecretOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnSecretOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSecret) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnSecret: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnSecret: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnSecret: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnSecret: required")
+	}
+	type Plain ColumnSecret
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "secret.key" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "secret.key")
+	}
+	if plain.T != "secret" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "secret")
+	}
+	*j = ColumnSecret(plain)
+	return nil
+}
+
+// The renderer's own usage sparkline of the row's object.
+type ColumnSparkline struct {
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnSparklineOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnSparklineOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// Unit corresponds to the JSON schema field "unit".
+	Unit ColumnSparklineOptionsUnit `json:"unit"`
+
+	// Usage corresponds to the JSON schema field "usage".
+	Usage ColumnSparklineOptionsUsage `json:"usage"`
+}
+
+type ColumnSparklineOptionsUnit string
+
+const ColumnSparklineOptionsUnitAuto ColumnSparklineOptionsUnit = "auto"
+const ColumnSparklineOptionsUnitBytes ColumnSparklineOptionsUnit = "bytes"
+const ColumnSparklineOptionsUnitCount ColumnSparklineOptionsUnit = "count"
+const ColumnSparklineOptionsUnitCpu ColumnSparklineOptionsUnit = "cpu"
+
+var enumValues_ColumnSparklineOptionsUnit = []interface{}{
+	"cpu",
+	"bytes",
+	"count",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSparklineOptionsUnit) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnSparklineOptionsUnit {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnSparklineOptionsUnit, v)
+	}
+	*j = ColumnSparklineOptionsUnit(v)
+	return nil
+}
+
+type ColumnSparklineOptionsUsage string
+
+const ColumnSparklineOptionsUsageCpu ColumnSparklineOptionsUsage = "cpu"
+const ColumnSparklineOptionsUsageMemory ColumnSparklineOptionsUsage = "memory"
+
+var enumValues_ColumnSparklineOptionsUsage = []interface{}{
+	"cpu",
+	"memory",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSparklineOptionsUsage) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnSparklineOptionsUsage {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnSparklineOptionsUsage, v)
+	}
+	*j = ColumnSparklineOptionsUsage(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSparklineOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnSparklineOptions: required")
+	}
+	if _, ok := raw["unit"]; raw != nil && !ok {
+		return fmt.Errorf("field unit in ColumnSparklineOptions: required")
+	}
+	if _, ok := raw["usage"]; raw != nil && !ok {
+		return fmt.Errorf("field usage in ColumnSparklineOptions: required")
+	}
+	type Plain ColumnSparklineOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnSparklineOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnSparkline) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnSparkline: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnSparkline: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnSparkline: required")
+	}
+	type Plain ColumnSparkline
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "sparkline" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "sparkline")
+	}
+	*j = ColumnSparkline(plain)
+	return nil
+}
+
+// A text. Also what a renderer without the column's own type gets: main is then
+// the part of that type.
+type ColumnText struct {
+	// text, or the main part of the type the renderer lacks; absent when that has
+	// none, and then only empty is shown.
+	Main *string `json:"main,omitempty"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnTextOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnTextOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// MaxLines corresponds to the JSON schema field "maxLines".
+	MaxLines int `json:"maxLines"`
+
+	// Mono corresponds to the JSON schema field "mono".
+	Mono *bool `json:"mono,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnTextOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnTextOptions: required")
+	}
+	if _, ok := raw["maxLines"]; raw != nil && !ok {
+		return fmt.Errorf("field maxLines in ColumnTextOptions: required")
+	}
+	type Plain ColumnTextOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.MaxLines {
+		return fmt.Errorf("field %s: must be >= %v", "maxLines", 0)
+	}
+	*j = ColumnTextOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnText) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnText: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnText: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnText: required")
+	}
+	type Plain ColumnText
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "text" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "text")
+	}
+	*j = ColumnText(plain)
+	return nil
+}
+
+// A moment.
+type ColumnTime struct {
+	// Main corresponds to the JSON schema field "main".
+	Main string `json:"main"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options ColumnTimeOptions `json:"options"`
+
+	// Parts corresponds to the JSON schema field "parts".
+	Parts ColumnParts `json:"parts"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type ColumnTimeOptions struct {
+	// A button that copies the text shown.
+	Copy *bool `json:"copy,omitempty"`
+
+	// Shown for null, "" or an empty list or map.
+	Empty string `json:"empty"`
+
+	// Absent when it is a part.
+	Format *ColumnTimeOptionsFormat `json:"format,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+type ColumnTimeOptionsFormat string
+
+const ColumnTimeOptionsFormatAbsolute ColumnTimeOptionsFormat = "absolute"
+const ColumnTimeOptionsFormatBoth ColumnTimeOptionsFormat = "both"
+const ColumnTimeOptionsFormatDate ColumnTimeOptionsFormat = "date"
+const ColumnTimeOptionsFormatRelative ColumnTimeOptionsFormat = "relative"
+
+var enumValues_ColumnTimeOptionsFormat = []interface{}{
+	"relative",
+	"absolute",
+	"date",
+	"both",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnTimeOptionsFormat) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ColumnTimeOptionsFormat {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ColumnTimeOptionsFormat, v)
+	}
+	*j = ColumnTimeOptionsFormat(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnTimeOptions) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["empty"]; raw != nil && !ok {
+		return fmt.Errorf("field empty in ColumnTimeOptions: required")
+	}
+	type Plain ColumnTimeOptions
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = ColumnTimeOptions(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ColumnTime) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["main"]; raw != nil && !ok {
+		return fmt.Errorf("field main in ColumnTime: required")
+	}
+	if _, ok := raw["options"]; raw != nil && !ok {
+		return fmt.Errorf("field options in ColumnTime: required")
+	}
+	if _, ok := raw["parts"]; raw != nil && !ok {
+		return fmt.Errorf("field parts in ColumnTime: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in ColumnTime: required")
+	}
+	type Plain ColumnTime
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Main != "time" {
+		return fmt.Errorf("field %s: must be equal to %s", "main", "time")
+	}
+	if plain.T != "time" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "time")
+	}
+	*j = ColumnTime(plain)
 	return nil
 }
 
@@ -4438,7 +5899,7 @@ type TableColumn struct {
 	Align *TableColumnAlign `json:"align,omitempty"`
 
 	// view: how to draw a row's value.
-	Cell *ColumnCell `json:"cell,omitempty"`
+	Cell ColumnCell `json:"cell,omitempty"`
 
 	// Hidden corresponds to the JSON schema field "hidden".
 	Hidden *bool `json:"hidden,omitempty"`

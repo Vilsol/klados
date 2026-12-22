@@ -18,6 +18,7 @@
           "sortable": true,
           "cell": {
             "t": "text",
+            "main": "text",
             "parts": {
               "text": "cel:metadata.name"
             },
@@ -36,6 +37,7 @@
           "sortable": true,
           "cell": {
             "t": "badge",
+            "main": "badge",
             "parts": {
               "badge": "cel:conditionStatus(self, 'Ready')",
               "tone": "cel:toneOf(conditionStatus(self, 'Ready'))"
@@ -55,6 +57,7 @@
           "sortable": true,
           "cell": {
             "t": "number",
+            "main": "number",
             "parts": {
               "number": "cel:size(spec.?taints.orValue([]))"
             },

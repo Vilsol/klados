@@ -388,7 +388,11 @@ func TestViewTableColumns(t *testing.T) {
         - {label: Tone, value: {badge: status.phase, tone: "status.ok ? 'ok' : 'error'", variant: dot}}
         - {label: Age, value: {time: metadata.creationTimestamp, format: date}}
         - {label: Life, value: {timeRange: {start: status.a, end: status.b}}}
+        - {label: Done, value: {value: status.a, max: status.b}}
         - {label: Use, value: {meter: {value: status.a, max: status.b}, markers: [{at: status.c, label: want}], unit: cpu}}
+        - {label: Level, value: {meter: {value: status.a, max: status.b, min: status.c}}}
+        - {label: Every, value: {duration: spec.interval}}
+        - {label: Since, value: {since: status.a}}
         - {label: Memory, value: {quantity: status.mem, base: decimal, empty: none}}
         - {label: Labels, value: {labels: metadata.labels}}
         - {label: Up, value: {bool: status.up, labels: [up, down], when: has(status.up)}}
@@ -398,15 +402,19 @@ func TestViewTableColumns(t *testing.T) {
 	table := r.Model.Blocks[0]
 	cols := table.Columns.([]TableColumn)
 	want := []string{
-		`{"t":"text","parts":{"text":"cel:metadata.name"},"options":{"empty":"—","maxLines":1}} by cel:metadata.name`,
-		`{"t":"badge","parts":{"badge":"cel:status.phase","tone":"cel:toneOf(status.phase)","tooltip":"cel:status.message"},"options":{"empty":"—","variant":"pill"}} by cel:size(status.phase)`,
-		`{"t":"badge","parts":{"badge":"cel:status.phase","tone":"cel:status.ok ? 'ok' : 'error'"},"options":{"empty":"—","variant":"dot"}} by cel:status.phase`,
-		`{"t":"time","parts":{"time":"cel:metadata.creationTimestamp"},"options":{"empty":"—","format":"date"}} by cel:metadata.creationTimestamp`,
-		`{"t":"progress","parts":{"timeRange.end":"cel:status.b","timeRange.start":"cel:status.a"},"options":{"empty":"—"}} by cel:status.b`,
-		`{"t":"meter","parts":{"markers.0.at":"cel:status.c","meter.max":"cel:status.b","meter.value":"cel:status.a"},"options":{"empty":"—","unit":"cpu","thresholds":[{"at":0.7,"tone":"warn"},{"at":0.9,"tone":"error"}],"markers":[{"label":"want"}]}} by cel:status.a`,
-		`{"t":"quantity","parts":{"quantity":"cel:status.mem"},"options":{"empty":"none","unit":"auto","base":"decimal"}} by cel:cores(status.mem)`,
-		`{"t":"labels","parts":{"labels":"cel:metadata.labels"},"options":{"empty":"—","max":20,"filterLink":true,"gvr":"core.v1.pods"}} by `,
-		`{"t":"bool","parts":{"bool":"cel:status.up","when":"cel:has(status.up)"},"options":{"empty":"—","labels":["up","down"]}} by cel:status.up`,
+		`{"t":"text","main":"text","parts":{"text":"cel:metadata.name"},"options":{"empty":"—","maxLines":1}} by cel:metadata.name`,
+		`{"t":"badge","main":"badge","parts":{"badge":"cel:status.phase","tone":"cel:toneOf(status.phase)","tooltip":"cel:status.message"},"options":{"empty":"—","variant":"pill"}} by cel:size(status.phase)`,
+		`{"t":"badge","main":"badge","parts":{"badge":"cel:status.phase","tone":"cel:status.ok ? 'ok' : 'error'"},"options":{"empty":"—","variant":"dot"}} by cel:status.phase`,
+		`{"t":"time","main":"time","parts":{"time":"cel:metadata.creationTimestamp"},"options":{"empty":"—","format":"date"}} by cel:metadata.creationTimestamp`,
+		`{"t":"progress","main":"timeRange.end","parts":{"timeRange.end":"cel:status.b","timeRange.start":"cel:status.a"},"options":{"empty":"—"}} by cel:status.b`,
+		`{"t":"progress","main":"value","parts":{"max":"cel:status.b","value":"cel:status.a"},"options":{"empty":"—"}} by cel:ratio(status.a, status.b)`,
+		`{"t":"meter","main":"meter.value","parts":{"markers.0.at":"cel:status.c","meter.max":"cel:status.b","meter.value":"cel:status.a"},"options":{"empty":"—","unit":"cpu","thresholds":[{"at":0.7,"tone":"warn"},{"at":0.9,"tone":"error"}],"markers":[{"label":"want"}]}} by cel:ratio(status.a, status.b)`,
+		`{"t":"meter","main":"meter.value","parts":{"meter.max":"cel:status.b","meter.min":"cel:status.c","meter.value":"cel:status.a"},"options":{"empty":"—","unit":"auto","thresholds":[{"at":0.7,"tone":"warn"},{"at":0.9,"tone":"error"}]}} by cel:ratio(cores(status.a) - cores(status.c), cores(status.b) - cores(status.c))`,
+		`{"t":"duration","main":"duration","parts":{"duration":"cel:spec.interval"},"options":{"empty":"—","precision":2}} by cel:seconds(spec.interval)`,
+		`{"t":"duration","main":"since","parts":{"since":"cel:status.a"},"options":{"empty":"—","precision":2}} by cel:status.a`,
+		`{"t":"quantity","main":"quantity","parts":{"quantity":"cel:status.mem"},"options":{"empty":"none","unit":"auto","base":"decimal"}} by cel:cores(status.mem)`,
+		`{"t":"labels","main":"labels","parts":{"labels":"cel:metadata.labels"},"options":{"empty":"—","max":20,"filterLink":true,"gvr":"core.v1.pods"}} by `,
+		`{"t":"bool","main":"bool","parts":{"bool":"cel:status.up","when":"cel:has(status.up)"},"options":{"empty":"—","labels":["up","down"]}} by cel:status.up`,
 	}
 	ids := map[string]bool{}
 	for i, c := range cols {
@@ -434,6 +442,54 @@ func TestViewTableColumns(t *testing.T) {
 	for id := range ids {
 		testza.AssertTrue(t, exprs[id], id+" is no cell of the template")
 	}
+}
+
+// A renderer without a type draws the main part as text, so every type names
+// one, but the three that have no computed value; and the column sorts as it
+// does with the type.
+func TestEveryColumnTypeNamesItsMainPart(t *testing.T) {
+	for value, want := range map[string]string{
+		"{text: spec.a}": "text spec.a", "{badge: spec.a}": "badge spec.a", "{time: spec.a}": "time spec.a", "{duration: spec.a}": "duration seconds(spec.a)",
+		"{since: spec.a}": "since spec.a", "{until: spec.a}": "until spec.a", "{number: spec.a}": "number spec.a", "{quantity: spec.a}": "quantity cores(spec.a)",
+		"{bool: spec.a}": "bool spec.a", "{progress: spec.a}": "progress spec.a", "{value: spec.a, max: spec.b}": "value ratio(spec.a, spec.b)",
+		"{timeRange: {start: spec.a, end: spec.b}}": "timeRange.end spec.b", "{meter: {value: spec.a, max: \"100\"}}": "meter.value ratio(spec.a, 100)",
+		"{ref: self}": "ref ", "{link: spec.a}": "link spec.a", "{chips: spec.a}": "chips ", "{labels: spec.a}": "labels ", "{icon: activity, label: x}": " ",
+		"{secret: {name: spec.a, key: spec.b}}": "secret.key ", "{sparkline: {usage: cpu}}": " ",
+	} {
+		set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": "schema: ui/1.0\nslot: page\nid: t\nlabel: T\nblocks:\n  - table: {view: {gvr: core.v1.pods}, columns: [{label: A, value: " + value + "}]}\n"}),
+			manifest(t, strings.Replace(evalManifest, `{"group": "apps"`, `{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]}, {"group": "apps"`, 1)))
+		testza.AssertEqual(t, "", problemLines(set.Problems), value)
+		b := globalBindings()
+		column := func() TableColumn {
+			r := Evaluate(context.Background(), set.Templates[0], b)
+			assertValidModel(t, r.JSON)
+			return r.Model.Blocks[0].Columns.([]TableColumn)[0]
+		}
+		c := column()
+		testza.AssertEqual(t, want, c.Cell.Main+" "+strings.TrimPrefix(c.Sort, "cel:"), value)
+		if c.Cell.Main != "" {
+			testza.AssertNotEqual(t, "", c.Cell.Parts[c.Cell.Main], value)
+		}
+		b.Missing = []string{c.Cell.T}
+		plain := column()
+		testza.AssertEqual(t, []string{"text", c.Cell.Main, c.Sort}, []string{plain.Cell.T, plain.Cell.Main, plain.Sort}, value)
+	}
+}
+
+// A column of a rows table and one of a view table have one order: by the
+// part of the whole and the length of time, not by the texts.
+func TestMetersAndDurationsSortByWhatTheyMean(t *testing.T) {
+	r := evalBody(t, "blocks:\n  - table:\n      rows: spec.rows\n      columns: [{label: Use, value: {meter: {value: row.used, max: row.max}}}, {label: Every, value: {duration: row.every}}, {label: Done, value: {value: row.n, max: row.of}}]\n", map[string]any{"rows": []any{
+		map[string]any{"used": "250m", "max": "500m", "every": "90m", "n": int64(1), "of": int64(4)},
+		map[string]any{"used": "1", "max": "8", "every": "2h", "n": int64(3), "of": int64(2)},
+	}})
+	var got []any
+	for _, row := range r.Model.Blocks[0].Rows.([]TableRow) {
+		for _, c := range row.Cells {
+			got = append(got, c.Sort)
+		}
+	}
+	testza.AssertEqual(t, []any{0.5, 5400.0, 0.25, 0.125, 7200.0, 1.5}, got)
 }
 
 // A view table's actions do not read a row the model does not have.

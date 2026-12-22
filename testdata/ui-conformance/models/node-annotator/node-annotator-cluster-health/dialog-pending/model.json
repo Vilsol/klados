@@ -56,6 +56,7 @@
                 "sortable": true,
                 "cell": {
                   "t": "text",
+                  "main": "text",
                   "parts": {
                     "text": "cel:metadata.name"
                   },
@@ -74,6 +75,7 @@
                 "sortable": true,
                 "cell": {
                   "t": "badge",
+                  "main": "badge",
                   "parts": {
                     "badge": "cel:plugins.nodeAnnotator.readinessSummary",
                     "tone": "cel:plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'"
@@ -93,6 +95,7 @@
                 "sortable": true,
                 "cell": {
                   "t": "number",
+                  "main": "number",
                   "parts": {
                     "number": "cel:plugins.nodeAnnotator.taintCount"
                   },

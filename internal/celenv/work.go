@@ -511,7 +511,7 @@ var works = map[string]work{
 	"controllerRef": {of: ownerWork}, "health": {of: conditionWork},
 	"condition": {of: conditionWork}, "conditionStatus": {of: conditionWork}, "conditionTone": {of: conditionWork}, "isTrue": {of: conditionWork}, "readiness": {of: conditionWork},
 	"toneOf": {of: func(c call, limit int64) int64 { return plus(2*c.bytes(), mapWork(c.a, limit)) }},
-	"toTime": strs, "t": strs, "fraction": strs, "formatDuration": free,
+	"toTime": strs, "t": strs, "fraction": strs, "seconds": strs, "formatDuration": free,
 	"cores": strs, "byteCount": strs, "ratio": strs, "percent": strs, "formatQuantity": strs, "humanize": free,
 	"plural": copied, "truncate": {args: "si", own: true, run: runTruncate},
 	"ref":             copied,
