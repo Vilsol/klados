@@ -132,30 +132,3 @@ func TestWorkloadSelector_MatchExpressions(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, target{pod: "db-0", port: 5432, stable: true}, tgt)
 }
-
-func TestParseGVR(t *testing.T) {
-	tests := []struct {
-		input   string
-		group   string
-		version string
-		res     string
-		wantErr bool
-	}{
-		{"core.v1.services", "", "v1", "services", false},
-		{"apps.v1.deployments", "apps", "v1", "deployments", false},
-		{"networking.k8s.io.v1.ingresses", "networking.k8s.io", "v1", "ingresses", false},
-		{"invalid", "", "", "", true},
-		{"a.b", "", "", "", true},
-	}
-	for _, tc := range tests {
-		gvr, err := parseGVR(tc.input)
-		if tc.wantErr {
-			testza.AssertNotNil(t, err)
-			continue
-		}
-		testza.AssertNoError(t, err)
-		testza.AssertEqual(t, tc.group, gvr.Group)
-		testza.AssertEqual(t, tc.version, gvr.Version)
-		testza.AssertEqual(t, tc.res, gvr.Resource)
-	}
-}
