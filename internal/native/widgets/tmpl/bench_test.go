@@ -40,7 +40,9 @@ func code3000(phase string) string {
 	return page(fieldsOf("0", "Phase", `{"t":"text","text":"`+phase+`"}`) + `,{"t":"code","k":"1","language":"yaml","maxLines":6000,"text":"` + strings.Repeat(`key: \"value\" # note\n`, 3000) + `"}`)
 }
 
-func rows200(phase string) string { return strings.Replace(tableOf(200, 16, "Running"), "Running", phase, 1) }
+func rows200(phase string) string {
+	return strings.Replace(tableOf(200, 16, "Running"), "Running", phase, 1)
+}
 
 // The build of a frame (view, layout and render list; what a GPU does with it
 // is not in here) after an update that changes one value. The budget is 4 ms at

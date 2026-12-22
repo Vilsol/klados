@@ -310,6 +310,9 @@ type Press struct {
 	Gap float32 // 0: 4
 	// Left and Top: the content starts there, and is not in the middle.
 	Left, Top bool
+	// Line of a menu: Hot is also its look with the keyboard, without a line
+	// around it.
+	Line bool
 }
 
 // outline draws a line around what has the keyboard, for which nothing makes
@@ -337,6 +340,11 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 	})
 	if b.Sizing == (gui.Sizing{}) {
 		cfg.Sizing = gui.FitFit
+	}
+	if b.Line {
+		if cfg.AmendLayout = nil; at.Window.IsFocus(b.ID) {
+			cfg.Color = b.Hot
+		}
 	}
 	if b.Gap > 0 {
 		cfg.Spacing = gui.SpacingPx(b.Gap)

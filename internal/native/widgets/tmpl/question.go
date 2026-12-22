@@ -102,12 +102,14 @@ func (p *Panel) question(w *gui.Window) gui.View {
 		texts = append(texts, in.Text("It calls this “"+panelview.Plain(label)+"”.", Ink{Color: c.Muted}))
 	}
 	middle = append(middle, at.edged(c.Border, "The plugin says", texts...))
+	// What the keyboard is in stays in sight.
+	var below []gui.View
 	if want := q.PluginTexts.TypeToConfirm; want != "" {
 		says := "Type " + panelview.Plain(want) + " to confirm"
-		middle = append(middle, at.column(4, at.Text(says, Ink{}), at.typed(p.questionID("typed"), says, q, func() { p.answer(q, true) })))
+		below = append(below, at.column(4, at.Text(panelview.Head(says, 200), Ink{}), at.typed(p.questionID("typed"), says, q, func() { p.answer(q, true) })))
 	}
 	if q.Problem != "" {
-		middle = append(middle, at.live(p.questionID("problem"), q.Problem, c.Tones[list.Bad].Text))
+		below = append(below, at.live(p.questionID("problem"), panelview.Head(q.Problem, 500), c.Tones[list.Bad].Text))
 	}
 	button := func(id, label string, primary bool, off string, do func()) gui.View {
 		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Off: off != "", Tells: off, Do: func(*gui.Window) { do() }}
@@ -126,12 +128,14 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	if !q.Ready() {
 		off = "What is asked for has to be typed first"
 	}
-	return at.column(12,
-		at.heading(q.Title(), at.Silent(q.Title(), Ink{Size: 16, Bold: true}, true)),
-		at.group(gui.ContainerCfg{ID: p.questionID("body"), Spacing: gui.SpacingPx(12), MaxHeight: max(float32(height)-190, 90), Scrollable: true}, middle...),
-		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
-			button("no", "Cancel", false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, off, func() { p.answer(q, true) }),
-		}})))
+	below = append(below, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
+		button("no", "Cancel", false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, off, func() { p.answer(q, true) }),
+	}})))
+	title := panelview.Head(q.Title(), 300)
+	return at.column(12, append([]gui.View{
+		at.heading(title, at.Silent(title, Ink{Size: 16, Bold: true}, true)),
+		at.group(gui.ContainerCfg{ID: p.questionID("body"), Spacing: gui.SpacingPx(12), MaxHeight: max(float32(height)-140-60*float32(len(below)), 90), Scrollable: true}, middle...),
+	}, below...)...)
 }
 
 // unturned is a text whose lines all read in the direction they have by
