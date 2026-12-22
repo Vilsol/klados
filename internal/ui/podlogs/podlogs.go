@@ -501,6 +501,9 @@ func (v *View) Older() (there, reading bool) {
 	return there, v.older
 }
 
+// Missing says whether older lines were read for which there was no room.
+func (v *View) Missing() bool { return v.missing }
+
 // LoadOlder reads some of them, or all.
 func (v *View) LoadOlder(all bool) {
 	if there, reading := v.Older(); !there || reading || v.opening > 0 {

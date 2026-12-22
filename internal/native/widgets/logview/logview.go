@@ -39,6 +39,8 @@ type Options struct {
 	Label string
 	// OnStart runs when the user scrolls up at the first line.
 	OnStart func()
+	// OnKey has the keys that are letters, and is true for one it took.
+	OnKey func(key rune, w *gui.Window) bool
 }
 
 // Log is the widget. It belongs to the UI goroutine.
@@ -174,6 +176,12 @@ func (l *Log) View(w *gui.Window) gui.View {
 		root.Content = append(root.Content, l.hbar.View(c, l.rows))
 	}
 	root.ID, root.Focusable, root.OnKeyDown, root.AmendLayout = l.opt.ID, true, l.onKey, l.placed
+	root.OnChar = func(ctx gui.EventCtx) {
+		if l.opt.OnKey != nil && l.opt.OnKey(rune(ctx.Event.CharCode), ctx.Window) {
+			ctx.Consume()
+			l.Changed(ctx.Window)
+		}
+	}
 	root.A11YRole, root.A11YState = gui.AccessRoleTextArea, gui.AccessStateReadOnly
 	root.A11YCfg = gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: l.says()}
 	return gui.Column(root)

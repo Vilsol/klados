@@ -1182,6 +1182,64 @@ the old panels with its browser checks green; detail checks green.
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
+Done: N5.1, N5.2 and, but for the download, N5.4 (below).
+
+#### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
+
+- **Where.** `internal/ui/term` and `logview` are the cores from
+  `spikes/nativeui/terminal`, with corpus, recorded sessions and fuzzers;
+  `internal/native/widgets/term` and `logview` draw them, in the colours of
+  `look`, which now has the 16 of a terminal for both themes. `internal/ui/podlogs`
+  is the state of the Logs tab, `widgets/podlogs` its bar. The spike keeps its
+  copies. The terminal widget is ready and has no screen yet (N5.3).
+- **One implementation of streams.** `logs.Streamer.Open` and `exec.Manager.Open`
+  are Go APIs; `HandleConn` of both only turns them into WebSocket frames, so the
+  web app reads through the same code. Who reads slowly makes the container's log,
+  or the program, wait; a few megabytes are on their way at most. (All containers
+  at once could hold 1,024 lines of 1 MB before.) A shell ends with its ctx, its
+  session, the manager, or at once when its cluster becomes read-only
+  (`execGuard`, the one rule for both ways in). Dropped output and a
+  `CloseExecSession` that left a stream running, which the spike had found, had
+  been fixed before.
+- **How a log is read.** The last 1,000 lines first, then it is followed from
+  there. Each stream begins behind the last line that is there, by its time and
+  how many lines have that one (`logs.Mark`), which is all the API knows. So an
+  outage, a broken connection, a rotated or a restarted container lose and repeat
+  nothing that the cluster still has: the rest of a container that was restarted
+  is read from the one before (`previous`). Where the last line is nowhere any
+  more, a note in the log says that lines may be missing. A cluster that is down
+  ends the stream (it is one request under `AppService.Serve`), and the log goes
+  on when it is back; other failures are tried again after 1 s, 2 s and so on up
+  to 30 s, a refusal only when the user asks.
+- **Scrolling up** at the first line reads as many older lines as there are, 1,000
+  at least; "From the start" reads all. Of all containers the lines are in the
+  order of time, older ones too.
+- **Keys.** Alt+L shows the logs of a pod, or its YAML; the package comment of
+  `widgets/logview` has those of the log, the help (`?`) all. Keyboard only:
+  `TestLogsByKeyboard`.
+- **Bounded.** 500,000 lines or 128 MB, whichever comes first; the oldest go. That
+  holds for coloured lines (their styles were kept for ever), for what a search
+  found, and for a hidden tab.
+- **The lag of a fast drag** was not the time a frame takes. The spike's canvas
+  was drawn again when a line had come, or when there was a selection where there
+  was none, but not when the selection changed. So in a log with a line every 50 ms
+  a drag was drawn at 20 frames a second (200 of 600 moves), and in a quiet one not
+  at all until it ended (1 of 600). Now every move is in the next frame
+  (`TestDragIsDrawnAtOnce`, `BenchmarkLog/drag`), and lines that are not in view
+  draw nothing.
+- **Otherwise than in the web app, on purpose:** the lines of before a restart stay
+  (the web starts anew with the last 200); all containers include the init and
+  ephemeral ones, in the order of time; new lines are counted while the user reads
+  further up; Filter is there without a search bar of its own; 500,000 lines in
+  place of 50,000; words that name a level are coloured from the start.
+- **Missing:** Download. The portal client is still in `cmd/`, with no save path in
+  this client (it comes with N4 or N5.9, whichever moves it to
+  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log. The size of
+  the font (with N5.3's settings), colours by format (N5.5), logs of workloads (N5.6;
+  the web's "aggregate-logs"), the container from the list's containers column.
+  A screen reader gets the number of lines and the last line in view, or the one
+  that was found, as the log's description, not every line.
+
 ### 7.9 Stage 6: events, overview, metrics
 
 | Task | What | Files | Depends on |
