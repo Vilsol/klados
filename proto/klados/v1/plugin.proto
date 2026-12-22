@@ -207,8 +207,12 @@ message PluginRunActionResponse {
   Refusal refusal = 2;
   // For the user, unless the status is OK, SENT or CONFIRM.
   string message = 3;
-  // {plugin, cluster, target?, label, title, body?, confirmLabel?,
-  // typeToConfirm?, danger?}: plugin, cluster and target are the host's words.
+  // {id, plugin, cluster, target?, targetUid?, danger?,
+  //  effect: {kind, text, count?, creates?, mode?, subresource?, propagation?, command?},
+  //  pluginTexts: {label, title, body?, confirmLabel?, typeToConfirm?}}
+  // (services.ActionConfirmation). All but pluginTexts is the host's word, and
+  // must be drawn; effect.text says all of the effect in one sentence.
+  // pluginTexts may say anything, and must be drawn as the plugin's.
   bytes confirmation_json = 4;
   // {kind, ref?, in?, navigate?, text?, url?}: what the frontend does now, with
   // the fields the model's Action has for it.

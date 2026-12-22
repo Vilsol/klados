@@ -21,26 +21,6 @@ import (
 
 // Attacks on RunAction from its review. Each says what must hold.
 
-// The user must learn from the host what a confirmed action does.
-func TestRunActionReview_ConfirmationNamesTheEffect(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Refresh
-  delete: {}
-  intent: primary
-  confirm: {title: "Refresh the view?", body: "Loads the newest state. Changes nothing.", confirmLabel: Refresh}`))
-	res := d.run(d.open("detailTab", "tab", "0:refresh", pod("web", "u1", nil)))
-	testza.AssertEqual(t, ActionConfirm, res.Status)
-	b, _ := json.Marshal(res.Confirmation)
-	testza.AssertContains(t, string(b), "delet", "the host does not say that this deletes the pod")
-	testza.AssertTrue(t, res.Confirmation.Danger, "a delete is dangerous whatever the template calls it")
-}
-
-func TestRunActionReview_ConfirmationHasNoHiddenCharacters(t *testing.T) {
-	d := newDoor(t, tabWith("- label: Kill\n  delete: {}\n  confirm: \"Kill \\u202Ebw\\u202C?\""))
-	res := d.run(d.open("detailTab", "tab", "0:kill", pod("web", "u1", nil)))
-	testza.AssertEqual(t, ActionConfirm, res.Status)
-	testza.AssertFalse(t, strings.ContainsRune(res.Confirmation.Title, '\u202e'), "%q", res.Confirmation.Title)
-}
-
 // An effect that does not call the cluster through its context (a Wasm
 // command, as T18 makes them) and was begun is never "nothing happened".
 func TestRunActionReview_OutageUnderACommandIsNotARefusal(t *testing.T) {
@@ -103,25 +83,6 @@ func TestRunActionReview_UndeclaredWriteIsRefused(t *testing.T) {
 	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
 	d.run(d.open("detailTab", "tab", "0:save", pod("web", "u1", nil)))
 	testza.AssertEqual(t, 0, len(d.api.writes))
-}
-
-// Server-side apply over an object that exists: the question and the call must
-// know it, or T16 has nothing to hold the write to.
-func TestRunActionReview_ApplyKnowsWhatItReplaces(t *testing.T) {
-	d := newDoorWith(t, []any{
-		map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []any{"get", "patch"}},
-		map[string]any{"group": "", "version": "v1", "resource": "configmaps", "verbs": []any{"create", "patch"}},
-	}, tabWith(`- label: Save
-  apply: {mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"}`))
-	const path = "/api/v1/namespaces/default/configmaps/cm"
-	cm := func(uid string) map[string]any {
-		return map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "cm", "namespace": "default", "uid": uid}}
-	}
-	d.api.put(path, cm("a"))
-	req := d.open("detailTab", "tab", "0:save", pod("web", "u1", nil))
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	d.api.put(path, cm("b"))
-	testza.AssertEqual(t, ActionRefused, d.confirm(req).Status, "another object has that name now")
 }
 
 // A form's value must not get into the log as the name of an object.

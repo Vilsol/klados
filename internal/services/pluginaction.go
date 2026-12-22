@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Vilsol/slox"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -163,20 +164,49 @@ type ActionResult struct {
 	Success ui.Success
 }
 
-// ActionConfirmation is what the user must agree to. Plugin, Cluster and
-// Target are the host's words, the rest the template's.
+// ActionConfirmation is the question the user must agree to. Everything but
+// PluginTexts is the host's word, and a renderer must draw all of it.
 type ActionConfirmation struct {
 	// ID names this question; the request that confirms it brings it back.
-	ID            string  `json:"id"`
-	Plugin        string  `json:"plugin"`
-	Cluster       string  `json:"cluster"`
-	Target        *ui.Ref `json:"target,omitzero"`
-	Label         string  `json:"label"`
-	Title         string  `json:"title"`
-	Body          string  `json:"body,omitzero"`
-	ConfirmLabel  string  `json:"confirmLabel,omitzero"`
-	TypeToConfirm string  `json:"typeToConfirm,omitzero"`
-	Danger        bool    `json:"danger,omitzero"`
+	ID      string  `json:"id"`
+	Plugin  string  `json:"plugin"`
+	Cluster string  `json:"cluster"`
+	Target  *ui.Ref `json:"target,omitzero"`
+	// TargetUID is empty for an object that does not exist yet, and for an
+	// action that does not change its target.
+	TargetUID string        `json:"targetUid,omitzero"`
+	Effect    ConfirmEffect `json:"effect"`
+	Danger    bool          `json:"danger,omitzero"`
+	// PluginTexts are the template's: they may say anything, and are to be
+	// drawn as the plugin's.
+	PluginTexts PluginTexts `json:"pluginTexts"`
+}
+
+// ConfirmEffect is what happens when the user agrees. Text says all of it, for
+// a renderer that does not know a field.
+type ConfirmEffect struct {
+	// Kind is the action's: patch, apply, delete, command, ...
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// Count is how many objects it changes, 0 when klados cannot know.
+	Count int `json:"count,omitzero"`
+	// Creates: an apply whose object does not exist yet.
+	Creates bool `json:"creates,omitzero"`
+	// Mode is an apply's (create, serverSide), or a patch's type (merge, json).
+	Mode        string `json:"mode,omitzero"`
+	Subresource string `json:"subresource,omitzero"`
+	// Propagation is a delete's: background, foreground, orphan.
+	Propagation string `json:"propagation,omitzero"`
+	Command     string `json:"command,omitzero"`
+}
+
+type PluginTexts struct {
+	Label        string `json:"label"`
+	Title        string `json:"title"`
+	Body         string `json:"body,omitzero"`
+	ConfirmLabel string `json:"confirmLabel,omitzero"`
+	// TypeToConfirm must be typed, when set.
+	TypeToConfirm string `json:"typeToConfirm,omitzero"`
 }
 
 // actionOffer is what the user was asked to confirm: an action evaluated at
@@ -201,8 +231,10 @@ type checkedAction struct {
 	// runtime is the module of the load the template came with; nil without.
 	runtime *plugin.WasmRuntime
 	// targetUID and targetVersion are the target's, read just now, of an
-	// action that changes the cluster.
+	// action that changes the cluster; empty when creates.
 	targetUID, targetVersion string
+	// creates: an apply whose object does not exist.
+	creates bool
 	// foreign: the target is not what the view, or the row, is about.
 	foreign bool
 	// asked: the model said that it asks first.
@@ -345,7 +377,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	switch {
 	case needs && inv.offer == nil:
 		conf := s.confirmation(req, c)
-		return c, ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.TypeToConfirm}
+		return c, ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm}
 	case inv.offer != nil && inv.offer.token != token:
 		return c, *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
 	case inv.offer != nil && inv.offer.typed != req.Typed:
@@ -400,19 +432,45 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 
 func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *ActionConfirmation {
 	a := c.act
-	out := &ActionConfirmation{ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, Label: a.Label, Title: a.Label + "?", Danger: a.Intent == "danger"}
-	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil && lp.Manifest.DisplayName != "" {
-		out.Plugin = lp.Manifest.DisplayName
+	out := &ActionConfirmation{
+		ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, TargetUID: c.targetUID,
+		Effect: c.effect.asked(c), Danger: a.Intent == "danger" || a.Kind == "delete",
 	}
+	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil {
+		out.Plugin = orWords(plainLine(lp.Manifest.DisplayName, 100), req.Plugin)
+	}
+	label := orWords(plainLine(a.Label, 100), a.ID)
+	t := PluginTexts{Label: label, Title: label + "?"}
 	if q := a.Confirm; q != nil {
-		out.Title, out.Body, out.ConfirmLabel, out.TypeToConfirm = q.Title, q.Body, q.ConfirmLabel, q.TypeToConfirm
+		t.Title = orWords(plainLine(q.Title, 300), t.Title)
+		t.Body, t.ConfirmLabel, t.TypeToConfirm = plainText(q.Body, 4000), plainLine(q.ConfirmLabel, 100), plainLine(q.TypeToConfirm, 300)
 	}
+	out.PluginTexts = t
 	return out
 }
 
+func plainLine(s string, n int) string { return plainText(strings.ReplaceAll(s, "\n", " "), n) }
+
+// plainText is s without what a user cannot see or what turns the text around
+// it, cut after n bytes.
+func plainText(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r != '\n' && hidden(r) {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > n {
+		s = strings.ToValidUTF8(s[:n], "") + "…"
+	}
+	return strings.TrimSpace(s)
+}
+
+func hidden(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) }
+
 // token stands for all that a confirmation is about.
 func (c *checkedAction) token() string {
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID})
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, c.creates})
 	return string(b)
 }
 
@@ -492,7 +550,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				// A template for every kind.
 				t.GVR = shown.Request.Target.GVR
 			}
-			if len(path.IsValidPathSegmentName(t.Name)) > 0 || len(path.IsValidPathSegmentName(t.Namespace)) > 0 {
+			if len(path.IsValidPathSegmentName(t.Name)) > 0 || len(path.IsValidPathSegmentName(t.Namespace)) > 0 || strings.ContainsFunc(t.Name+t.Namespace, hidden) {
 				return nil, refusal(RefusedInvalid, "the action names an object that cannot exist")
 			}
 		}
@@ -641,13 +699,15 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
 			c.foreign = true
 			c.targetUID, c.targetVersion = "", ""
-			if c.act.Effect.Apply == nil {
-				obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
-				if err != nil {
-					return &c, objectError(err, t.Name)
-				}
-				c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
+			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
+			if err != nil && !c.creates {
+				return &c, objectError(err, t.Name)
 			}
+			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+		}
+		if a := c.act.Effect.Apply; a != nil && a.Mode == "create" && !c.creates {
+			return &c, refusal(RefusedObject, "%s exists already", c.act.Target.Name)
 		}
 
 		if c.effect.run == nil {

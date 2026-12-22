@@ -24,6 +24,14 @@ describe("RunAction", () => {
     expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
   });
 
+  it("answers the question it was asked, by its id", async () => {
+    runAction.mockResolvedValue(answer({status: 3, confirmationJson: toJsonBytes({id: "q1", pluginTexts: {typeToConfirm: "web"}})}));
+    const row = {namespace: "default", name: "web", uid: "u1", version: 9n};
+    const {confirmation} = await RunAction({invocation: "i", panel, action: "a", row});
+    await RunAction({invocation: "i", panel, action: "a", row, confirms: confirmation!.id, typed: "web"});
+    expect(runAction).toHaveBeenLastCalledWith(expect.objectContaining({invocationId: "i", row, confirms: "q1", typed: "web"}));
+  });
+
   // The words are the service's (internal/services/pluginaction.go), by the
   // names of the wire's values.
   it("names every status and refusal", async () => {

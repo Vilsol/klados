@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
@@ -15,6 +17,8 @@ type actionEffect struct {
 	// the frontend's to perform.
 	acts    bool
 	mutates func(*ui.ResolvedAction) bool
+	// says tells the user who is asked what will happen, in the host's words.
+	says func(*checkedAction) ConfirmEffect
 	// verbs the plugin must have declared on the target's kind.
 	verbs func(*ui.ResolvedAction) []string
 	// cannot says why klados cannot do this one, "" when it can.
@@ -64,12 +68,12 @@ var actionEffects = map[string]actionEffect{
 	"download":  {what: "downloading"},
 	"command": {
 		what: "running a plugin command", acts: true, cannot: commandLimits, run: runCommand,
-		mutates: func(a *ui.ResolvedAction) bool { return a.Mutates },
+		mutates: func(a *ui.ResolvedAction) bool { return a.Mutates }, says: saysCommand,
 	},
-	"patch":  {what: "patching an object", acts: true, mutates: always, verbs: verbs("patch")},
-	"delete": {what: "deleting an object", acts: true, mutates: always, verbs: verbs("delete")},
+	"patch":  {what: "patching an object", acts: true, mutates: always, says: saysPatch, verbs: verbs("patch")},
+	"delete": {what: "deleting an object", acts: true, mutates: always, says: saysDelete, verbs: verbs("delete")},
 	"apply": {
-		what: "applying an object", acts: true, mutates: always,
+		what: "applying an object", acts: true, mutates: always, says: saysApply,
 		verbs: func(a *ui.ResolvedAction) []string {
 			if a.Effect.Apply != nil && a.Effect.Apply.Mode == "serverSide" {
 				return []string{"create", "patch"}
@@ -81,6 +85,52 @@ var actionEffects = map[string]actionEffect{
 }
 
 func (e actionEffect) changes(a *ui.ResolvedAction) bool { return e.mutates != nil && e.mutates(a) }
+
+// asked is the effect as the question tells it.
+func (e actionEffect) asked(c *checkedAction) ConfirmEffect {
+	out := ConfirmEffect{Text: strings.ToUpper(e.what[:1]) + e.what[1:] + "."}
+	if e.says != nil {
+		out = e.says(c)
+	}
+	out.Kind = c.act.Kind
+	return out
+}
+
+func saysPatch(c *checkedAction) ConfirmEffect {
+	p := c.act.Effect.Patch
+	return ConfirmEffect{
+		Text:  fmt.Sprintf("Changes the %s with a %s patch.", orWords(p.Subresource, "object"), p.Type),
+		Count: 1, Mode: p.Type, Subresource: p.Subresource,
+	}
+}
+
+func saysDelete(c *checkedAction) ConfirmEffect {
+	p := c.act.Effect.Delete.Propagation
+	text := "Deletes the object, and then everything that it owns."
+	switch p {
+	case "foreground":
+		text = "Deletes everything that the object owns, and then the object."
+	case "orphan":
+		text = "Deletes the object, and leaves what it owns."
+	}
+	return ConfirmEffect{Text: text, Count: 1, Propagation: p}
+}
+
+func saysApply(c *checkedAction) ConfirmEffect {
+	text := "Changes the object, which exists, with a server-side apply."
+	if c.creates {
+		text = "Creates the object, which does not exist yet."
+	}
+	return ConfirmEffect{Text: text, Count: 1, Mode: c.act.Effect.Apply.Mode, Creates: c.creates}
+}
+
+func saysCommand(c *checkedAction) ConfirmEffect {
+	text := "Runs the plugin's own code, which cannot change the cluster."
+	if c.mutates {
+		text = "Runs the plugin's own code, which may change whatever the plugin has permission for."
+	}
+	return ConfirmEffect{Text: text, Command: c.act.Effect.Command}
+}
 
 func perform(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
 	p := c.act.Effect.Perform

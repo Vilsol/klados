@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -50,8 +51,8 @@ func TestRunAction_Confirmation(t *testing.T) {
 	early.Confirms, early.Typed = "a-question-of-old", "web"
 	res := d.run(early)
 	testza.AssertEqual(t, ActionConfirm, res.Status, "a confirmation nobody asked for only asks")
-	testza.AssertEqual(t, "Scale to 1?", res.Confirmation.Title)
-	testza.AssertEqual(t, "web", res.Confirmation.TypeToConfirm)
+	testza.AssertEqual(t, "Scale to 1?", res.Confirmation.PluginTexts.Title)
+	testza.AssertEqual(t, "web", res.Confirmation.PluginTexts.TypeToConfirm)
 	testza.AssertEqual(t, res, d.run(req), "asking twice gives the same question")
 
 	wrong := req
@@ -103,7 +104,7 @@ func TestRunAction_AsksWhatItSaid(t *testing.T) {
 	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"critical": false}))
 	res := d.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, "Touch?", res.Confirmation.Title)
+	testza.AssertEqual(t, "Touch?", res.Confirmation.PluginTexts.Title)
 	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
 }
 
@@ -148,8 +149,8 @@ func TestRunAction_QuestionHasNoSecretValue(t *testing.T) {
 	d.api.put("/api/v1/namespaces/default/secrets/s", secret(map[string]any{"password": "aHVudGVyMg=="}))
 	res := d.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertContains(t, res.Confirmation.Title, "u-s")
-	testza.AssertFalse(t, strings.Contains(res.Confirmation.Title, "aHVudGVyMg"), res.Confirmation.Title)
+	testza.AssertContains(t, res.Confirmation.PluginTexts.Title, "u-s")
+	testza.AssertFalse(t, strings.Contains(res.Confirmation.PluginTexts.Title, "aHVudGVyMg"), res.Confirmation.PluginTexts.Title)
 }
 
 // However often and from however many windows a question is confirmed, it runs
@@ -206,12 +207,12 @@ func TestRunAction_ForgottenQuestionIsNotAnsweredByARetry(t *testing.T) {
 	d := newDoor(t, tabWith("- label: Kill\n  delete: {}\n  confirm: \"Kill it? It has ${spec.n} connections\""))
 	req := d.open("detailTab", "tab", "0:kill", pod("web", "u1", map[string]any{"n": int64(1)}))
 	res := d.run(req)
-	testza.AssertEqual(t, "Kill it? It has 1 connections", res.Confirmation.Title)
+	testza.AssertEqual(t, "Kill it? It has 1 connections", res.Confirmation.PluginTexts.Title)
 	req.Confirms = res.Confirmation.ID
 	d.clock = d.clock.Add(actionMemory)
 	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"n": int64(500)}))
 	for range 3 {
-		testza.AssertEqual(t, "Kill it? It has 500 connections", d.run(req).Confirmation.Title)
+		testza.AssertEqual(t, "Kill it? It has 500 connections", d.run(req).Confirmation.PluginTexts.Title)
 	}
 	testza.AssertEqual(t, 0, len(d.did), "nobody answered the second question")
 }
@@ -225,4 +226,116 @@ func TestRunAction_ConfirmingWhatNeedsNoConfirmationAsks(t *testing.T) {
 	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
 	testza.AssertEqual(t, 0, len(d.did))
 	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
+}
+
+// The host says what a confirmed action does, in words of its own, whatever
+// the template makes of it.
+func TestRunAction_QuestionSaysWhatHappens(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		want   ConfirmEffect
+		danger bool
+	}{
+		{`{label: A, delete: {}, intent: primary, confirm: {title: "Refresh the view?", body: "Changes nothing.", confirmLabel: Refresh}}`,
+			ConfirmEffect{Kind: "delete", Text: "Deletes the object, and then everything that it owns.", Count: 1, Propagation: "background"}, true},
+		{`{label: A, delete: {propagation: foreground}}`,
+			ConfirmEffect{Kind: "delete", Text: "Deletes everything that the object owns, and then the object.", Count: 1, Propagation: "foreground"}, true},
+		{`{label: A, delete: {propagation: orphan}}`,
+			ConfirmEffect{Kind: "delete", Text: "Deletes the object, and leaves what it owns.", Count: 1, Propagation: "orphan"}, true},
+		{`{label: A, patch: {body: "{'spec': {}}"}, confirm: "Sure?"}`,
+			ConfirmEffect{Kind: "patch", Text: "Changes the object with a merge patch.", Count: 1, Mode: "merge"}, false},
+		{`{label: A, patch: {body: "[]", type: json, subresource: status}, confirm: "Sure?", intent: danger}`,
+			ConfirmEffect{Kind: "patch", Text: "Changes the status with a json patch.", Count: 1, Mode: "json", Subresource: "status"}, true},
+		{`{label: A, apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'new', 'namespace': 'default'}}"}}`,
+			ConfirmEffect{Kind: "apply", Text: "Creates the object, which does not exist yet.", Count: 1, Mode: "create", Creates: true}, false},
+		{`{label: A, apply: {mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'new', 'namespace': 'default'}}"}}`,
+			ConfirmEffect{Kind: "apply", Text: "Creates the object, which does not exist yet.", Count: 1, Mode: "serverSide", Creates: true}, false},
+		{`{label: A, apply: {mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'name': 'web', 'namespace': 'default'}}"}, confirm: "Sure?"}`,
+			ConfirmEffect{Kind: "apply", Text: "Changes the object, which exists, with a server-side apply.", Count: 1, Mode: "serverSide"}, false},
+		{`{label: A, copy: metadata.name, confirm: "Sure?"}`, ConfirmEffect{Kind: "copy", Text: "Copying."}, false},
+	} {
+		d := newDoorWith(t, []any{
+			map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []any{"get", "create", "patch", "delete"}},
+			map[string]any{"group": "", "version": "v1", "resource": "configmaps", "verbs": []any{"create", "patch"}},
+		}, tabWith("- "+tc.action))
+		res := d.run(d.open("detailTab", "tab", "0:a", pod("web", "u1", nil)))
+		testza.AssertEqual(t, ActionConfirm, res.Status, "%s: %s", tc.action, res.Message)
+		testza.AssertEqual(t, tc.want, res.Confirmation.Effect, tc.action)
+		testza.AssertEqual(t, tc.danger, res.Confirmation.Danger, tc.action)
+		testza.AssertEqual(t, "A", res.Confirmation.PluginTexts.Label)
+	}
+	for mutates, text := range map[string]string{
+		"true":  "Runs the plugin's own code, which may change whatever the plugin has permission for.",
+		"false": "Runs the plugin's own code, which cannot change the cluster.",
+	} {
+		d := newDoor(t, map[string]string{"bar": pageWith("- {label: Report, command: c, mutates: " + mutates + ", confirm: \"Sure?\"}")})
+		res := d.run(d.open("page", "bar", "0:report", nil))
+		testza.AssertEqual(t, ConfirmEffect{Kind: "command", Text: text, Command: "c"}, res.Confirmation.Effect)
+	}
+}
+
+// What a plugin says in a question can hide nothing, turn nothing around, and
+// not push the host's words away.
+func TestRunAction_QuestionTextsArePlain(t *testing.T) {
+	d := newDoor(t, tabWith(`- label: "Kill\u202E\u0007"
+  id: kill
+  delete: {}
+  confirm: {title: "Kill \u202Ebw\u202C\n\n\u2028now?", body: "One\n\u200Btwo${spec.long}", confirmLabel: "\u2066Go", typeToConfirm: "'w\u200Beb'"}`))
+	d.svc.registry.GetLoadedPlugin("pp").Manifest.DisplayName = "\u202Eklados" + strings.Repeat("x", 500)
+	res := d.run(d.open("detailTab", "tab", "0:kill", pod("web", "u1", map[string]any{"long": strings.Repeat("é", 5000)})))
+	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
+	got := res.Confirmation.PluginTexts
+	testza.AssertEqual(t, "One\ntwoé", got.Body[:len("One\ntwoé")])
+	testza.AssertTrue(t, len(got.Body) <= 4003 && utf8.ValidString(got.Body), "%d", len(got.Body))
+	got.Body = ""
+	testza.AssertEqual(t, PluginTexts{Label: "Kill", Title: "Kill bw  now?", ConfirmLabel: "Go", TypeToConfirm: "web"}, got)
+	testza.AssertEqual(t, "klados"+strings.Repeat("x", 94)+"…", res.Confirmation.Plugin)
+}
+
+// An object whose name cannot be read as it is, is none to act on.
+func TestRunAction_TargetWithHiddenCharacters(t *testing.T) {
+	d := newDoor(t, tabWith("- label: Kill\n  target: ref('core.v1.pods', 'default', spec.other)\n  delete: {}"))
+	assertRefused(t, RefusedInvalid, d.run(d.open("detailTab", "tab", "0:kill", pod("web", "u1", map[string]any{"other": "d\u202Eb"}))))
+}
+
+// Applying over an object is known to be that: the question, the call and what
+// the answer is held to have its UID, or that there is none.
+func TestRunAction_ApplyKnowsWhatItReplaces(t *testing.T) {
+	object := "object: \"{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}\""
+	d := newDoorWith(t, []any{
+		map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []any{"get", "patch"}},
+		map[string]any{"group": "", "version": "v1", "resource": "configmaps", "verbs": []any{"create", "patch"}},
+	}, tabWith("- {label: Save, apply: {mode: serverSide, "+object+"}}\n- {label: Make, apply: {"+object+"}}"))
+	const path = "/api/v1/namespaces/default/configmaps/cm"
+	put := func(uid string) {
+		if uid == "" {
+			d.api.put(path, nil)
+			return
+		}
+		d.api.put(path, map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "cm", "namespace": "default", "uid": uid, "resourceVersion": "9"}})
+	}
+	for _, tc := range []struct{ asked, then string }{{"a", "b"}, {"a", ""}, {"", "a"}} {
+		put(tc.asked)
+		req := d.open("detailTab", "tab", "0:save", pod("web", "u1", nil))
+		res := d.run(req)
+		testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
+		testza.AssertEqual(t, tc.asked, res.Confirmation.TargetUID)
+		testza.AssertEqual(t, tc.asked == "", res.Confirmation.Effect.Creates)
+		put(tc.then)
+		assertRefused(t, RefusedChanged, d.confirm(req))
+	}
+	put("a")
+	assertRefused(t, RefusedObject, d.run(d.open("detailTab", "tab", "0:make", pod("web", "u1", nil))), "create does not overwrite")
+
+	for _, uid := range []string{"a", ""} {
+		put(uid)
+		d.clock = d.clock.Add(time.Minute)
+		req := d.open("detailTab", "tab", "0:save", pod("web", "u1", nil))
+		d.run(req)
+		testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
+		call := d.did[len(d.did)-1]
+		testza.AssertEqual(t, uid, call.targetUID)
+		testza.AssertEqual(t, uid == "", call.creates)
+	}
+	testza.AssertEqual(t, "", d.did[1].targetVersion)
 }

@@ -274,6 +274,11 @@ func tabWith(actions string) map[string]string {
 	return map[string]string{"tab": tab + "blocks:\n  - actions:\n" + indent(actions, "      ")}
 }
 
+// pageWith is a template of a slot that is about no object.
+func pageWith(actions string) string {
+	return "schema: ui/1.0\nslot: page\nid: bar\nlabel: Bar\nblocks:\n  - actions:\n" + indent(actions, "      ")
+}
+
 func indent(s, by string) string {
 	return by + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n"+by) + "\n"
 }

@@ -20,6 +20,21 @@ export function newInvocation() {
 }
 
 /**
+ * The question of a plugin's action. All but pluginTexts is the host's word and
+ * must be drawn, above the plugin's texts and apart from them.
+ * @typedef {{
+ *   id: string,
+ *   plugin: string,
+ *   cluster: string,
+ *   target?: {gvr: string, kind?: string, namespace?: string, name: string},
+ *   targetUid?: string,
+ *   danger?: boolean,
+ *   effect: {kind: string, text: string, count?: number, creates?: boolean, mode?: string, subresource?: string, propagation?: string, command?: string},
+ *   pluginTexts: {label: string, title: string, body?: string, confirmLabel?: string, typeToConfirm?: string},
+ * }} ActionConfirmation
+ */
+
+/**
  * Does what the user chose in a plugin's panel (docs/PLUGIN_UI.md, 4.10.5).
  * With status "confirm" nothing happened yet: show `confirmation`, then call
  * again with the same request, `confirms: confirmation.id` and, where asked for,
@@ -34,6 +49,7 @@ export function newInvocation() {
  *   confirms?: string,
  *   typed?: string,
  * }} request
+ * @returns {Promise<{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any}>}
  */
 export function RunAction({ invocation, panel, action, row, input, confirms = "", typed = "" }) {
     return plugin
