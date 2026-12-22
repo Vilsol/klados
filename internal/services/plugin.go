@@ -321,6 +321,12 @@ collect:
 		}
 	}
 	s.announce()
+	if len(pending) == 0 {
+		first.Wait()
+		s.pruneCache()
+		close(ready)
+		return
+	}
 	go func() {
 		first.Wait()
 		close(ready)
