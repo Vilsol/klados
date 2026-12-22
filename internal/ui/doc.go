@@ -21,8 +21,10 @@
 //	                       offers
 //	internal/ui/editor/…   the editor core: text, YAML highlighting, folding,
 //	                       wrapping, selection, search, line diff
-//	internal/ui/yamlview   the YAML of one object, read and compared with its
-//	                       watch
+//	internal/ui/yamlview   the YAML of one object: read, compared with its
+//	                       watch, edited and saved
+//	internal/ui/yamledit   texts of objects: parse, merge, compare, and the
+//	                       lines of what a cluster refuses
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)

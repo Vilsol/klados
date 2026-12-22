@@ -83,7 +83,7 @@ func (e *Editor) next(w *gui.Window, back bool) {
 		e.search(w)
 		e.bar = barFind
 	}
-	if e.find = dontFind; s.Query.Text == "" || (s.Err != nil && s.Version == e.S.Doc.TextVersion()) {
+	if e.find = dontFind; s.Query.Text == "" || s.Failed(e.S.Doc.TextVersion()) {
 		return
 	}
 	if !s.Ready(e.S.Doc.TextVersion()) {

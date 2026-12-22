@@ -217,13 +217,17 @@ func (s *Search) Current(v uint64) bool { return s.Version == v && s.Err == nil 
 // not of the one typed before it.
 func (s *Search) Ready(v uint64) bool { return s.Current(v) && s.found == s.Query }
 
+// Failed reports whether the Query, and not the one typed before it, cannot be
+// looked for in text version v.
+func (s *Search) Failed(v uint64) bool { return s.Err != nil && s.Version == v && s.found == s.Query }
+
 // CountLabel is what the search bar shows: "3 of 12", "10000+", "no
 // matches", or the regexp error.
 func (s *Search) CountLabel(sel Selection, v uint64) string {
 	switch {
 	case s.Query.Text == "":
 		return ""
-	case s.Err != nil:
+	case s.Failed(v):
 		return "invalid: " + s.Err.Error()
 	case !s.Current(v):
 		return "…"

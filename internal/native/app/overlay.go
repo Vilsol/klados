@@ -367,6 +367,9 @@ var keysOfWidgets = [][2]string{
 	{"F5 or Ctrl+R", "Read the YAML again"},
 	{"F3, Shift+F3", "The next and previous match in the YAML"},
 	{"Ctrl+Alt+G", "Go to a line of the YAML"},
+	{"Ctrl+S", "Save the YAML that is edited"},
+	{"F8, Shift+F8", "The next and previous problem in it"},
+	{"Escape, then Tab", "Leave the YAML that is edited; Tab alone indents"},
 	{"Mouse back, forward", "Go back, go forward"},
 }
 
