@@ -67,8 +67,10 @@ func TestDebugLogOfASecretLoad(t *testing.T) {
 	st, release, err := stores.Acquire(ctx, realtime.SourceKey{Context: "c", GVR: "core.v1.secrets", Namespace: "prod"})
 	testza.AssertNoError(t, err)
 	t.Cleanup(release)
-	realtimetest.Eventually(t, "load line", func() bool { return logLine(logs, "rt.load") != "" && logLine(logs, "rt.proj.missing") != "" })
-	testza.AssertEqual(t, realtime.StateLive, st.Status().State)
+	// The load is logged before the Store says that it is live.
+	realtimetest.Eventually(t, "load line", func() bool {
+		return logLine(logs, "rt.load") != "" && logLine(logs, "rt.proj.missing") != "" && st.Status().State == realtime.StateLive
+	})
 
 	load := logLine(logs, "rt.load")
 	testza.AssertContains(t, load, "kind=core.v1.secrets")
