@@ -238,6 +238,8 @@ describe("cards and banners", () => {
     const {container, unmount} = part(PluginBanners, {context: "k1", gvr: NODES});
     await waitFor(() => expect(opened("hint")).toHaveLength(1));
     expect(container.querySelector("[data-plugin-banner]")).toBeNull();
+    await show("hint", {blocks: []});
+    expect(container.querySelector("[data-plugin-banner]")).toBeNull();
     await show("hint", text("two nodes are cordoned"));
     await screen.findByText("two nodes are cordoned");
     expect(opened("hint")[0].target).toMatchObject({gvr: NODES, name: ""});
@@ -269,6 +271,19 @@ describe("commands in the palette", () => {
     await waitFor(() => expect(RunAction).toHaveBeenCalledTimes(1));
     expect(RunAction.mock.calls[0][0]).toMatchObject({panel: {pluginName: "p", slot: "command", templateId: "report", context: "k1"}, action: "action"});
     await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  });
+
+  it("run once they are there when they were chosen before", async () => {
+    RunAction.mockResolvedValue({status: "ok"});
+    slotRegistry.templates = [entry("command", "report", {label: "Report"})];
+    part(CommandPalette, {open: true});
+    await tick();
+    await type("report");
+    await fireEvent.keyDown(search(), {key: "Enter"});
+    await tick();
+    expect(RunAction).not.toHaveBeenCalled();
+    await show("report", {action: action({label: "Report"})});
+    await waitFor(() => expect(RunAction).toHaveBeenCalledTimes(1));
   });
 
   it("say why they are off, and go when they do not apply", async () => {

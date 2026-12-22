@@ -51,7 +51,8 @@
 
   /** Commands that their panels say are not for this cluster. */
   const absent = new SvelteSet<string>();
-  const rows: Record<string, {run: () => void} | undefined> = {};
+  /** The command that the user has chosen, until it runs or says why it does not. */
+  let wanted = $state.raw<string | null>(null);
   /** The command whose object the user picks, those on offer, and the one picked. */
   let picking = $state.raw<TemplateEntry | null>(null);
   let objects = $state.raw<{namespace: string; name: string}[]>([]);
@@ -68,13 +69,16 @@
       category: "Plugins",
       keywords: entry.keywords,
       command: {entry, at},
-      action: () => rows[id]?.run(),
+      action: () => {
+        wanted = id;
+      },
     };
   }
 
   function pick(entry: TemplateEntry | null) {
     picking = entry;
     picked = null;
+    wanted = null;
     objects = [];
     query = "";
     inputEl?.focus();
@@ -93,6 +97,7 @@
       category: `${kindOf(entry.gvr)} for “${entry.label || entry.id}”`,
       action: () => {
         picked = {context, gvr: entry.gvr, namespace, name};
+        commandItem(entry, picked).action();
       },
     });
     const others = objects.filter((o) => !(inView && o.name === inView.name && o.namespace === inView.namespace));
@@ -263,6 +268,7 @@
       pinned = untrack(clusterOnScreen);
       picking = null;
       picked = null;
+      wanted = null;
       absent.clear();
       query = "";
       selectedIndex = 0;
@@ -400,12 +406,13 @@
                   {/snippet}
                   {#if r}
                     <r.CommandPanel
-                      bind:this={rows[item.id]}
                       {entry}
                       {at}
                       {row}
-                      onrun={() => {
-                        open = false;
+                      wanted={wanted === item.id}
+                      onanswer={(runs) => {
+                        wanted = null;
+                        open &&= !runs;
                       }}
                       onabsent={() => absent.add(item.id)}
                     />

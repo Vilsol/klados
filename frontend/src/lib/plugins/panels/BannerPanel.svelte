@@ -12,16 +12,17 @@
   let {entry, at, onclose}: {entry: TemplateEntry; at: PanelAt; onclose: () => void} = $props();
   const panel = usePanel(() => ({entry, at, shown: true}));
   const {store} = panel;
+  const filled = $derived((store.model?.blocks?.length ?? 0) > 0);
   const failed = $derived(["error", "failed", "unavailable"].includes(store.status.phase));
 </script>
 
-{#if store.model || failed}
+{#if filled || failed}
   <aside
-    class="shrink-0 border-b border-border px-4 py-2 flex items-start gap-3 max-h-32 overflow-auto"
+    class="shrink-0 border-b border-border px-4 py-2 flex items-center gap-3 max-h-32 overflow-auto"
     aria-label={store.model?.label || entry.label || entry.id}
     data-plugin-banner={entry.key}
   >
-    <span class="py-1 flex"><PluginMark plugin={entry.plugin} /></span>
+    <PluginMark plugin={entry.plugin} />
     <div class="flex-1 min-w-0">
       {#if !store.model}<PanelNote {panel} small />{/if}
       <PanelBody {panel} plugin={entry.plugin} level={2} />

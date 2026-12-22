@@ -6,19 +6,23 @@
   import {runDetached} from "./run-detached";
   import {usePanel} from "./use-panel.svelte";
 
-  // A command template, as the palette's row draws it. One that is shown for
-  // the object the user just picked runs as soon as it can.
+  // A command template, as the palette's row draws it. One that is chosen
+  // before its panel is there runs then.
   let {
     entry,
     at,
     row,
-    onrun,
+    wanted,
+    onanswer,
     onabsent,
   }: {
     entry: TemplateEntry;
     at: PanelAt;
     row: Snippet<[{label: string; off?: string; busy: boolean}]>;
-    onrun: () => void;
+    /** The user has chosen it. */
+    wanted: boolean;
+    /** What came of that: it runs, or it is off and the row says why. */
+    onanswer: (runs: boolean) => void;
     /** Its when is false here. */
     onabsent: () => void;
   } = $props();
@@ -38,22 +42,20 @@
   });
   const absent = $derived(phase === "live" && !action);
 
-  export function run(): void {
-    if (action && !off) {
-      runDetached(panel, entry.plugin, action);
-      onrun();
-    }
-  }
   $effect(() => {
     if (absent && !at.name) {
       untrack(onabsent);
     }
   });
-  let ran = false;
   $effect(() => {
-    if (at.name && action && !off && !ran) {
-      ran = true;
-      untrack(run);
+    if (wanted && !busy) {
+      const now = off ? undefined : action;
+      untrack(() => {
+        if (now) {
+          runDetached(panel, entry.plugin, now);
+        }
+        onanswer(now !== undefined);
+      });
     }
   });
 </script>

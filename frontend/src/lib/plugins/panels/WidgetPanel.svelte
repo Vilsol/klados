@@ -35,6 +35,9 @@
   /* Whatever the value is, it is one line of the box's. */
   .plugin-widget :global([data-plugin-ui]) {
     min-height: 0;
+    width: auto;
+    /* A container query's root is as wide as it is told to be, not as its text. */
+    container-type: normal;
   }
   .plugin-widget :global([data-plugin-ui] > div:first-child),
   .plugin-widget :global([data-plugin-ui] > div:first-child *) {

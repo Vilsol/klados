@@ -12,7 +12,7 @@ The output is visible only to expressions that the server evaluates, which read 
 
 ### Templates
 
-`ui/*.yaml` are UI templates (docs/PLUGIN_UI.md): data that klados draws itself. Four of them have the id of a component in the manifest and take its place; the components in `ui/src` are what they replace. The header, the status bar and the cluster health command are still components.
+`ui/*.yaml` are UI templates (docs/PLUGIN_UI.md): data that klados draws itself. Those with the id of a component in the manifest take its place; the components in `ui/src` are what they replace.
 
 ### List columns (Nodes view)
 
@@ -40,6 +40,14 @@ Opens an **Annotations** tab on any node's detail drawer showing:
 ### Mark checked (node drawer, row menu)
 
 `ui/node-check.yaml` and `ui/node-menu.yaml` set the annotation `klados.io/checked-at` with a patch that klados itself makes, which is why the manifest asks for `patch` on nodes. The button asks first. The row menu also has **Copy Node Name**.
+
+### In the window
+
+- **Header** — how many nodes are ready, which leads to the page below. **Status bar** — the plugin's version
+- **Sidebar → Fleet → Node overview** — a page of the plugin, with the number of nodes as the entry's badge. `?checked=never` in its address shows the nodes that nobody has marked
+- **Cluster overview** — a card with the nodes that were marked as checked and those that were not
+- **Nodes list** — a notice above it as long as a node is cordoned, which the user can put away
+- **Command palette** — **Cluster Health** opens a dialog with the readiness and the taints of all nodes, **Mark a node as checked** asks which one, and **Taint Report** writes to the log in the plugin's Wasm module
 
 ### Metric charts (node drawer → "Metrics")
 

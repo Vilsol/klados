@@ -1,0 +1,59 @@
+# A page of its own, at /c/<cluster>/p/node-annotator/nodes. "?checked=never"
+# in its address shows only the nodes that nobody marked as checked.
+schema: ui/1.0
+slot: page
+id: nodes
+label: Node overview
+icon: server
+views:
+  nodes: {gvr: core.v1.nodes}
+  ready: {gvr: core.v1.nodes, filter: "isTrue(self, 'Ready')"}
+  cordoned: {gvr: core.v1.nodes, filter: "spec.?unschedulable.orValue(false)"}
+  unchecked:
+    gvr: core.v1.nodes
+    filter: "!('klados.io/checked-at' in metadata.?annotations.orValue({}))"
+blocks:
+  - stats:
+      items:
+        - label: Ready
+          value: {number: views.ready.count}
+          sub: "of ${views.nodes.count}"
+          tone: "views.ready.count == views.nodes.count ? 'ok' : 'error'"
+        - {label: Cordoned, value: {number: views.cordoned.count}}
+        - label: Never checked
+          value: {number: views.unchecked.count}
+          onClick: {label: Show them, navigate: {to: page, page: nodes, params: {checked: "'never'"}}}
+  - when: "params.?checked.orValue('') == 'never'"
+    table:
+      title: "Never checked (${total})"
+      view: unchecked
+      columns:
+        - {label: Name, value: {text: metadata.name}}
+        - {label: Age, value: {time: metadata.creationTimestamp}}
+      empty: Every node was checked
+      rowActions:
+        - label: Mark checked
+          icon: check
+          patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
+          onSuccess: {toast: "Marked ${row.metadata.name} as checked"}
+  - when: "params.?checked.orValue('') != 'never'"
+    tabs:
+      - id: nodes
+        label: Nodes
+        blocks:
+          - table:
+              view: nodes
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - {label: Readiness, value: {badge: plugins.nodeAnnotator.readinessSummary, tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"}}
+                - {label: Taints, value: {number: plugins.nodeAnnotator.taintCount}}
+                - {label: Checked, value: {time: "metadata.?annotations['klados.io/checked-at'].orValue('')", empty: never}}
+      - id: capacity
+        label: Capacity
+        blocks:
+          - table:
+              view: nodes
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - {label: CPU, value: {quantity: "status.?capacity.cpu.orValue('')"}}
+                - {label: Memory, value: {quantity: "status.?capacity.memory.orValue('')"}}

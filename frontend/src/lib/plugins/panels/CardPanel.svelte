@@ -12,7 +12,7 @@
   const panel = usePanel(() => ({entry, at, shown: true}));
   const {store} = panel;
   const phase = $derived(store.status.phase);
-  const absent = $derived(!store.model && (phase === "live" || (entry.depends && phase !== "error" && phase !== "failed")));
+  const absent = $derived(store.model ? !store.model.blocks?.length : (phase === "live" || (entry.depends && phase !== "error" && phase !== "failed")));
 </script>
 
 {#if !absent}
