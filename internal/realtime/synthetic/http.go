@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -239,6 +240,37 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(stored)
+	case r.Method == http.MethodPatch && name != "" && r.Header.Get("Content-Type") == string(types.MergePatchType):
+		o, found := c.get(kind, namespace, name)
+		if !found {
+			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
+			return
+		}
+		current, ok := c.replacement(o)
+		if !ok {
+			current = c.render(nil, o, false, nil)
+		}
+		var body, patch map[string]any
+		if err := errors.Join(json.Unmarshal(current, &body), json.NewDecoder(r.Body).Decode(&patch)); err != nil {
+			writeStatus(w, apierrors.NewBadRequest(err.Error()))
+			return
+		}
+		if meta, _ := patch["metadata"].(map[string]any); meta["uid"] != nil && meta["uid"] != uid(kind, o.index, int(o.inc)) {
+			writeStatus(w, apierrors.NewConflict(schemaGR(k.resource), name, errors.New("the UID in the patch does not match")))
+			return
+		}
+		mergePatch(body, patch)
+		if q.Get("dryRun") != "" {
+			writeJSON(w, http.StatusOK, body)
+			return
+		}
+		stored, err := c.replace(o, name, body)
+		if err != nil {
+			writeStatus(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(stored)
 	case r.Method == http.MethodDelete && name != "":
 		o, found := c.get(kind, namespace, name)
 		if !found {
@@ -268,6 +300,26 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		_ = l.writeTo(w)
 	default:
 		writeStatus(w, apierrors.NewMethodNotSupported(schemaGR(k.resource), r.Method))
+	}
+}
+
+// mergePatch changes obj as a JSON merge patch says.
+func mergePatch(obj, patch map[string]any) {
+	for k, v := range patch {
+		m, ok := v.(map[string]any)
+		switch {
+		case v == nil:
+			delete(obj, k)
+		case ok:
+			sub, _ := obj[k].(map[string]any)
+			if sub == nil {
+				sub = map[string]any{}
+			}
+			mergePatch(sub, m)
+			obj[k] = sub
+		default:
+			obj[k] = v
+		}
 	}
 }
 

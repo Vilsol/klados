@@ -69,6 +69,7 @@ gvr: core.v1.pods
 blocks:
   - actions:
       - {label: Name, copy: metadata.name}
+      - {label: Pause, confirm: "Pause ${metadata.name}?", patch: {body: "{'spec': {'paused': true}}", undo: {body: "{'spec': {'paused': null}}"}}}
       - {label: Touch, patch: {body: "{'metadata': {}}"}, confirm: "Touch ${metadata.name}?"}
       - {label: Ask, copy: metadata.name, confirm: "Copy ${metadata.name}?"}
 `
@@ -143,9 +144,45 @@ func TestRunAction_OverTheWire(t *testing.T) {
 		testza.AssertContains(t, res.GetMessage(), why)
 	}
 
-	// No patches yet (T16); nobody is asked to confirm what cannot be done.
-	res = run("3", "0:touch")
-	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_REFUSAL_UNSUPPORTED, res.GetRefusal(), res.GetMessage())
+	// A write: the question, what it would change, the write, its undo and what
+	// is remembered of them.
+	paused := func() any {
+		t.Helper()
+		got, err := p.c.resource.GetResource(ctx, &kladosv1.GetResourceRequest{Context: p.second, Gvr: synthetic.GVRPods, Namespace: ns, Name: name})
+		testza.AssertNoError(t, err)
+		var o map[string]any
+		testza.AssertNoError(t, json.Unmarshal(got.GetResultJson(), &o))
+		return o["spec"].(map[string]any)["paused"]
+	}
+	res = run("3", "0:pause")
+	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_CONFIRM, res.GetStatus(), res.GetMessage())
+	testza.AssertNoError(t, json.Unmarshal(res.GetConfirmationJson(), &question))
+	testza.AssertEqual(t, "offer", question.Preview)
+	agree := &kladosv1.PluginRunActionRequest{
+		InvocationId: "invocation-over-wire-3", Action: "0:pause", Confirms: question.ID,
+		Panel: &kladosv1.PluginPanelState{PluginName: "action-test", Slot: "detailTab", TemplateId: "tab", Context: p.second, Revision: 7, TargetUid: uid},
+	}
+	res, err = p.c.plugin.PreviewAction(ctx, agree)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, `{"outcome":"checked","changes":[{"path":"spec.paused","op":"add","after":"true"}]}`, string(res.GetPreviewJson()), res.GetMessage())
+	testza.AssertEqual(t, 0, len(res.GetSuccessJson()))
+	testza.AssertNil(t, paused())
+	res, err = p.c.plugin.RunAction(ctx, agree)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_OK, res.GetStatus(), res.GetMessage())
+	testza.AssertEqual(t, uint32(10), res.GetUndoSeconds())
+	testza.AssertEqual(t, true, paused())
+	res, err = p.c.plugin.RunAction(ctx, &kladosv1.PluginRunActionRequest{InvocationId: "invocation-over-wire-8", Undoes: "invocation-over-wire-3"})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_OK, res.GetStatus(), res.GetMessage())
+	testza.AssertNil(t, paused())
+	recent, err := p.c.plugin.ListRecentActions(ctx, &kladosv1.PluginNameRequest{Name: "action-test"})
+	testza.AssertNoError(t, err)
+	var actions []services.RecentAction
+	testza.AssertNoError(t, json.Unmarshal(recent.GetResultJson(), &actions))
+	testza.AssertEqual(t, 2, len(actions))
+	testza.AssertTrue(t, actions[0].Undo)
+	testza.AssertEqual(t, "pause", actions[1].Action)
 
 	_, err = p.c.config.UpdateClusterSettings(ctx, &kladosv1.ConfigUpdateClusterSettingsRequest{Context: p.second, PatchJson: []byte(`{"readOnly":true}`)})
 	testza.AssertNoError(t, err)

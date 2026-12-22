@@ -92,8 +92,20 @@ type ActionRequest struct {
 	// Confirms is the ID of the question the user agreed to, "" for a click;
 	// Typed is what they typed to do so.
 	Confirms, Typed string
+	// Undoes is the invocation to revert, when its answer had an Undo. What the
+	// request says besides the invocation, the confirmation and the client is
+	// not used then.
+	Undoes string
 	// Client says who asks, for the log.
 	Client string
+}
+
+// named is the request without what it does not use.
+func (r ActionRequest) named() ActionRequest {
+	if r.Undoes == "" {
+		return r
+	}
+	return ActionRequest{Invocation: r.Invocation, Undoes: r.Undoes, Confirms: r.Confirms, Typed: r.Typed, Client: r.Client}
 }
 
 type ActionStatus string
@@ -165,6 +177,10 @@ type ActionResult struct {
 	// Success says what follows; Toast is always set when there is
 	// something to tell.
 	Success ui.Success
+	// Undo is set while what was done can be reverted.
+	Undo *ActionUndo
+	// Preview is PreviewAction's answer.
+	Preview *ActionPreview
 }
 
 // ActionConfirmation is the question the user must agree to. Everything but
@@ -181,6 +197,9 @@ type ActionConfirmation struct {
 	TargetUID string        `json:"targetUid,omitzero"`
 	Effect    ConfirmEffect `json:"effect"`
 	Danger    bool          `json:"danger,omitzero"`
+	// Preview: PreviewAction tells what would change. "show" when the template
+	// wants the user to see it, else "offer"; "" when there is none.
+	Preview string `json:"preview,omitzero"`
 	// PluginTexts are the template's: they may say anything, and are to be
 	// drawn as the plugin's.
 	PluginTexts PluginTexts `json:"pluginTexts"`
@@ -221,6 +240,10 @@ type actionOffer struct {
 	shown ShownPanel
 	token string
 	typed string
+	// undo: the question is about undoing this.
+	undo *patchUndo
+	// held is what a preview showed.
+	held []heldValue
 }
 
 // checkedAction is an action that passed the checks.
@@ -236,8 +259,10 @@ type checkedAction struct {
 	runtime *plugin.WasmRuntime
 	// allowed: the plugin's manifest declares the verb on the kind.
 	allowed func(gvr, verb string) bool
-	// targetUID and targetVersion are the target's, read just now, of an
-	// action that changes the cluster; empty when creates.
+	// current is the target of an action that changes the cluster, read just
+	// now, with targetUID and targetVersion; empty when creates. It holds what
+	// a template may not see.
+	current                  map[string]any
 	targetUID, targetVersion string
 	// creates: an apply whose object does not exist.
 	creates bool
@@ -245,6 +270,10 @@ type checkedAction struct {
 	foreign bool
 	// asked: the model said that it asks first.
 	asked bool
+	// undoOf: it reverts this.
+	undoOf *patchUndo
+	// submitted has the strings of the form.
+	submitted []string
 }
 
 const (
@@ -277,7 +306,7 @@ func (r *ActionRequest) digest() string {
 }
 
 func (r *ActionRequest) subject() string {
-	b, _ := json.Marshal([]any{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Row})
+	b, _ := json.Marshal([]any{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Row, r.Undoes})
 	return string(b)
 }
 
@@ -285,7 +314,7 @@ func (r *ActionRequest) check() error {
 	if n := len(r.Invocation); n < 16 || n > 64 || strings.Trim(r.Invocation, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
 		return refusal(RefusedInvalid, "the invocation id must be 16 to 64 letters, digits, - and _")
 	}
-	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed}
+	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed, r.Undoes}
 	if r.Row != nil {
 		fields = append(fields, r.Row.Namespace, r.Row.Name, r.Row.UID)
 	}
@@ -295,6 +324,8 @@ func (r *ActionRequest) check() error {
 		}
 	}
 	switch {
+	case r.Undoes != "":
+		return nil
 	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" || r.Revision == 0 || r.Action == "":
 		return refusal(RefusedInvalid, "the request must name the plugin, slot, template, context, revision and action")
 	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || r.Row.Version == 0 || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
@@ -344,6 +375,7 @@ func plainNumbers(v any) any {
 // error: whatever happened is in the result.
 func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) ActionResult {
 	began := time.Now()
+	req = req.named()
 	if err := req.check(); err != nil {
 		// What it names is not worth a line of the log.
 		slox.Info(ctx, "plugin action refused: malformed request", "client", req.Client)
@@ -363,15 +395,29 @@ func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) Action
 		s.logAction(ctx, &req, c, res, began)
 	}()
 
-	c, err := s.checkAction(ctx, &req, inv.offer)
+	c, err := s.check(ctx, &req, inv.offer)
 	if err != nil {
-		if res = failure(err); res.Status != ActionRefused {
-			// Nothing but reads so far.
-			res = *refused(RefusedUnavailable, res.Message)
-		}
+		res = checkFailure(err)
 		return res
 	}
 	res, offer = s.runAction(ctx, &req, inv, c)
+	return res
+}
+
+func (s *PluginService) check(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
+	if req.Undoes != "" {
+		return s.checkUndo(ctx, req, asked)
+	}
+	return s.checkAction(ctx, req, asked)
+}
+
+// checkFailure is the result of a check's error: there were nothing but reads
+// so far.
+func checkFailure(err error) ActionResult {
+	res := failure(err)
+	if res.Status != ActionRefused {
+		res = *refused(RefusedUnavailable, res.Message)
+	}
 	return res
 }
 
@@ -384,7 +430,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	switch {
 	case needs && inv.offer == nil:
 		conf := s.confirmation(req, c)
-		return ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm}
+		return ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm, undo: c.undoOf}
 	case inv.offer != nil && inv.offer.token != token:
 		return *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
 	case inv.offer != nil && inv.offer.typed != req.Typed:
@@ -392,6 +438,8 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		res := inv.result
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
 		return res, inv.offer
+	case inv.offer != nil && !inv.offer.holds(c.current):
+		return *refused(RefusedChanged, c.act.Target.Name+" is not as the preview showed it any more; nothing was done"), nil
 	}
 
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
@@ -414,7 +462,11 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	})
 	switch {
 	case err == nil:
-		return s.succeeded(ctx, c, out), nil
+		res := s.succeeded(ctx, c, out)
+		if inv.undo = c.undo(req, out.Data, s.actions.now()); inv.undo != nil {
+			res.Undo = &ActionUndo{Seconds: int(undoTime / time.Second)}
+		}
+		return res, nil
 	case !begun.Swap(true):
 		res := failure(err)
 		if res.Status != ActionRefused {
@@ -487,6 +539,7 @@ func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *Acti
 	out := &ActionConfirmation{
 		ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, TargetUID: c.targetUID,
 		Effect: c.effect.asked(c), Danger: a.Intent == "danger" || a.Kind == "delete",
+		Preview: c.previews(),
 	}
 	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil {
 		out.Plugin = orWords(plainLine(lp.Manifest.DisplayName, 100), req.Plugin)
@@ -522,8 +575,17 @@ func hidden(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Z
 
 // token stands for all that a confirmation is about.
 func (c *checkedAction) token() string {
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, c.creates})
+	version := ""
+	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged {
+		version = c.targetVersion
+	}
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates})
 	return string(b)
+}
+
+// found notes the target as the cluster has it.
+func (c *checkedAction) found(obj map[string]any) {
+	c.current, c.targetUID, c.targetVersion = obj, meta(obj, "uid"), meta(obj, "resourceVersion")
 }
 
 func (s *PluginService) clusterName(id string) string {
@@ -582,7 +644,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	if shown.Template != tmpl {
 		return nil, refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin)
 	}
-	if shown.TargetUID != req.TargetUID {
+	if shown.TargetUID != req.TargetUID || shown.Then.Object != nil && meta(shown.Then.Object, "uid") != shown.TargetUID {
 		return nil, refusal(RefusedObject, "the view was about another object")
 	}
 
@@ -628,6 +690,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		return nil, refusal(RefusedRevision, "the view was closed")
 	}
 	cur := bindings(newest, at)
+	submitted := submittedText(cur.Input)
 	act, err := resolve(cur, nil)
 	if err != nil {
 		return nil, err
@@ -650,7 +713,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		return c.checkVerbs()
 	}
 
-	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil}
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
 	if c.effect, ok = actionEffects[act.Kind]; !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
@@ -659,13 +722,8 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	}
 	c.mutates = c.effect.changes(act)
 
-	if cid, ok := s.appService.ContextID(req.Context); !ok || cid != req.Context {
-		return c, &UnknownContextError{Ref: req.Context}
-	}
-	if mgr := s.appService.ClusterManager(); mgr != nil {
-		if _, err := mgr.GetConnection(req.Context); err != nil {
-			return c, refusal(RefusedUnavailable, "%s", err)
-		}
+	if err := s.connected(req.Context); err != nil {
+		return c, err
 	}
 	// A read as far as the cluster is concerned; what changes something waits
 	// for a cluster that answers. No check may change anything.
@@ -720,7 +778,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			} else {
 				cur.Object = ui.StripObject(subject.GVR, obj)
 			}
-			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			c.found(obj)
 			if c.targetUID != subject.uid {
 				return &c, sameNameRefusal(subject.Name)
 			}
@@ -756,28 +814,53 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		// The object it acts on, when that is not the one the view is about.
 		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
 			c.foreign = true
-			c.targetUID, c.targetVersion = "", ""
+			c.found(nil)
 			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
 			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
 			if err != nil && !c.creates {
 				return &c, objectError(err, t.Name)
 			}
-			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			c.found(obj)
 		}
 		if a := c.act.Effect.Apply; a != nil && a.Mode == "create" && !c.creates {
 			return &c, refusal(RefusedObject, "%s exists already", c.act.Target.Name)
+		}
+		if c.effect.verbs != nil && c.targetUID == "" && !c.creates {
+			return &c, refusal(RefusedUnsupported, "klados cannot tell %s from another object of its name", c.act.Target.Name)
+		}
+		if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && !c.foreign {
+			was := meta(shown.Then.Object, "resourceVersion")
+			if seen != nil {
+				was = meta(seen.Object, "resourceVersion")
+			}
+			if was != c.targetVersion || seen != nil && seen.Version != req.Row.Version {
+				return &c, refusal(RefusedChanged, "%s changed since you saw it; nothing was done", c.act.Target.Name)
+			}
 		}
 
 		if c.effect.run == nil {
 			return &c, refusal(RefusedUnsupported, "%s from a plugin's view is not supported yet", c.effect.what)
 		}
 		if c.effect.cannot != nil {
-			if why := c.effect.cannot(c.act); why != "" {
-				return &c, refusal(RefusedUnsupported, "%s", why)
+			if err := c.effect.cannot(&c); err != nil {
+				return &c, err
 			}
 		}
 		return &c, nil
 	})
+}
+
+// connected: the id is that of a loaded context, which has a connection.
+func (s *PluginService) connected(id string) error {
+	if cid, ok := s.appService.ContextID(id); !ok || cid != id {
+		return &UnknownContextError{Ref: id}
+	}
+	if mgr := s.appService.ClusterManager(); mgr != nil {
+		if _, err := mgr.GetConnection(id); err != nil {
+			return refusal(RefusedUnavailable, "%s", err)
+		}
+	}
+	return nil
 }
 
 // runningPlugin is the load of a plugin that is installed, enabled and
@@ -927,13 +1010,28 @@ func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *ch
 	}
 	log := slox.Info
 	if c != nil {
-		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates, "confirmed", req.Confirms != "")
+		r := RecentAction{
+			Time: began, Action: c.act.ID, Kind: c.act.Kind, Context: req.Context, Cluster: s.clusterName(req.Context), Changes: c.changes(),
+			Confirmed: req.Confirms != "", Undo: c.undoOf != nil, Status: res.Status, Refusal: res.Refusal,
+		}
+		args = append(args, "action", r.Action, "kind", r.Kind, "mutates", c.mutates, "confirmed", r.Confirmed)
 		if t := c.act.Target; t != nil {
+			r.GVR = t.GVR
 			args = append(args, "gvr", t.GVR)
 			sent := c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
 			if c.targetUID != "" || c.act.OwnTarget() || sent {
+				r.Namespace, r.Name, r.UID = t.Namespace, t.Name, c.targetUID
 				args = append(args, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
 			}
+		}
+		if len(r.Changes) > 0 {
+			args = append(args, "changes", r.Changes)
+		}
+		if r.Undo {
+			args = append(args, "undoes", req.Undoes)
+		}
+		if c.mutates && res.Status != ActionConfirm {
+			s.recent.add(req.Plugin, r)
 		}
 		if !c.effect.acts {
 			log = slox.Debug
