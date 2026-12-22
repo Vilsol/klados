@@ -567,7 +567,7 @@ func (in *inputs) answer(e *evaluation, on bool) {
 		case e.bindings != nil:
 			b = given(e.bindings)
 		case on:
-			b = &ui.Bindings{Host: in.host, Params: in.params, Missing: in.req.Caps.Missing, Kinds: in.m.cfg.Clusters.Kinds(in.req.Context), Input: e.own.Load().values()}
+			b = &ui.Bindings{Host: in.host, Params: in.params, Missing: in.req.Caps.Missing, Kinds: in.m.cfg.Clusters.Kinds(in.req.Context), Forms: e.own.Load().values()}
 			b.Host.Now = time.Now()
 		}
 		a.answer <- b

@@ -86,8 +86,24 @@ type PanelHost struct {
 	Hidden bool
 }
 
+// PanelInput is an update of a form.
+type PanelInput struct {
+	// The form's id; empty for the inputs of a dialog or a flow.
+	Form string
+	// The window's count of the form's updates.
+	Rev uint32
+	// The values that changed, by input id, as JSON values whose whole numbers
+	// are int64; the gate adds the others before it passes them on. nil: the
+	// window closed the form, and what its model does not give back to one that
+	// is drawn anew is forgotten, sensitive values above all.
+	Values map[string]any
+}
+
 // Bounds the gate enforces on a window's part of a request.
 const (
+	// MaxPanelInputBytes bounds the values of a panel's forms, about as JSON. A
+	// submit takes as much.
+	MaxPanelInputBytes = 8 << 20
 	MaxPanelNamespaces = 5000
 	MaxPanelMissing    = 256
 	MaxPanelMissingLen = 128
@@ -119,6 +135,13 @@ type Panel interface {
 	// another evaluation. The gate ends the panel for a host it would refuse
 	// at Open.
 	Update(host PanelHost)
+	// SetInput takes what the user has put into a form in this window. Nobody
+	// else sees it. It never waits. Every input gets a state whose model has its
+	// Rev as the form's inputRev, also when it changed nothing, unless a later
+	// one overtakes it or the panel has nothing to evaluate over. A form the
+	// panel does not have is ignored; the gate ends the panel for more values
+	// than MaxPanelInputBytes.
+	SetInput(in PanelInput)
 	// Close ends this window's interest. Idempotent.
 	Close()
 }
@@ -137,9 +160,6 @@ type PanelState struct {
 	// The UID of the target object the state is about; empty while there is
 	// none.
 	TargetUID string
-	// InputRev says which input of this window's form the state is for, 0
-	// before any. Every input gets a state, unless a later one overtakes it.
-	InputRev uint32
 	// Set when the panel can no longer be served (its context was
 	// disconnected or left the kubeconfig files, its plugin or template went
 	// away); an *Error says how, and it stays set. Whoever opened the panel

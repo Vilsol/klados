@@ -11,6 +11,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -19,13 +20,13 @@ const echoForm = `  - form:
       id: f
       inputs:
         - {id: q, type: text, label: Q}
-        - {id: echo, type: select, label: Echo, options: "[{'value': 'typed ' + input.?q.orValue('nothing'), 'label': 'Echo'}]"}
+        - {id: echo, type: select, label: Echo, options: "[{'value': 'typed ' + (input.q == '' ? 'nothing' : input.q), 'label': 'Echo'}]"}
       submit: {label: Send, command: stats, mutates: false}
 `
 
 // input makes values those of the window's form.
 func (win *window) input(rev uint32, values map[string]any) {
-	win.Panel.(*handle).SetInput(rev, values)
+	win.SetInput(realtime.PanelInput{Form: "f", Rev: rev, Values: values})
 }
 
 func typed(q string) map[string]any { return map[string]any{"q": q} }
@@ -37,7 +38,14 @@ func (win *window) echo() string {
 	st := win.Current()
 	_, rest, _ := strings.Cut(string(st.Model), `"value":"typed `)
 	q, _, _ := strings.Cut(rest, `"`)
-	return fmt.Sprintf("%s %d: %s", statusNames[st.Status], st.InputRev, q)
+	return fmt.Sprintf("%s %d: %s", statusNames[st.Status], inputRev(st), q)
+}
+
+// inputRev is the input that the form of the state's model answers, 0 for none.
+func inputRev(st realtime.PanelState) (rev int) {
+	_, rest, _ := strings.Cut(string(st.Model), `"inputRev":`)
+	_, _ = fmt.Sscanf(rest, "%d", &rev)
+	return rev
 }
 
 // What a window types is its own; what the panel reads stays shared, followed
@@ -73,7 +81,7 @@ func TestInputIsTheWindowsOwn(t *testing.T) {
 		was := a.Current()
 		a.input(3, typed("xy"))
 		testza.AssertEqual(t, "live 3: xy", a.echo())
-		testza.AssertEqual(t, string(was.Model), string(a.Current().Model))
+		testza.AssertEqual(t, strings.Replace(string(was.Model), `"inputRev":2`, `"inputRev":3`, 1), string(a.Current().Model))
 		testza.AssertNotEqual(t, was.Revision, a.Current().Revision)
 
 		// Of a burst the last is.
@@ -105,15 +113,15 @@ func TestInputIsTheWindowsOwn(t *testing.T) {
 		// An action has the values its window drew.
 		shown, ok := w.m.Shown(a.Current().Revision)
 		testza.AssertTrue(t, ok)
-		testza.AssertEqual(t, typed("39"), shown.Then.Input)
+		testza.AssertEqual(t, map[string]ui.FormValues{"f": {Rev: 39, Values: typed("39")}}, shown.Then.Forms)
 		a.input(40, typed("newest"))
 		now, ok := shown.Live.Now()
 		testza.AssertTrue(t, ok)
-		testza.AssertEqual(t, typed("newest"), now.Input)
+		testza.AssertEqual(t, typed("newest"), now.Forms["f"].Values)
 		other, _ := w.m.Shown(b.Current().Revision)
 		now, ok = other.Live.Now()
 		testza.AssertTrue(t, ok)
-		testza.AssertNil(t, now.Input)
+		testza.AssertNil(t, now.Forms)
 
 		// Another window of the same request sees nothing of it, and what the
 		// window contributes elsewhere takes its input along.
@@ -161,16 +169,17 @@ func TestInputWindowsCloseInAnyOrder(t *testing.T) {
 	})
 }
 
-// Every input is answered, also while there is nothing to evaluate over.
-func TestInputIsAnsweredWithoutAModel(t *testing.T) {
+// While there is nothing to evaluate over an input has no answer, and nothing of
+// it is lost.
+func TestInputWaitsForAModel(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + refTab + echoForm}, func(t *testing.T, w *world) {
 		win := w.open(tab("t", "web"))
 		win.input(1, typed("a"))
-		testza.AssertEqual(t, "loading 1: ", win.echo())
+		testza.AssertEqual(t, "loading 0: ", win.echo())
 		w.set(pod("web"), nil, realtime.StateLive, "")
 		win.input(2, typed("b"))
 		time.Sleep(Interval)
-		testza.AssertEqual(t, "error 2: ", win.echo())
+		testza.AssertEqual(t, "error 0: ", win.echo())
 		w.put(pod("web"), "u1", phase("Running"))
 		time.Sleep(Interval)
 		testza.AssertEqual(t, "live 2: b", win.echo())
@@ -191,7 +200,7 @@ func TestInputIsAnsweredWithoutAModel(t *testing.T) {
 		w.m.switchOff(tab("t", "web"), "ui/t.yaml")
 		win.input(4, typed("d"))
 		time.Sleep(Interval)
-		testza.AssertEqual(t, "error 4: ", win.echo())
+		testza.AssertEqual(t, "error 0: ", win.echo())
 	})
 }
 
@@ -256,44 +265,78 @@ func TestWindowClosesWhileItReadsForOthers(t *testing.T) {
 // costlyForm costs more than a panel may once somebody types x.
 func costlyForm() string {
 	var b strings.Builder
-	b.WriteString("blocks:\n  - form:\n      id: f\n      submit: {label: Send, command: stats, mutates: false}\n      inputs:\n")
-	for i := range 40 {
-		fmt.Fprintf(&b, "        - {id: s%d, type: select, label: S, options: \"input.?q.orValue('') == 'x' ? lists.range(10000).filter(i, i < 0 || i < -1).map(i, {'value': string(i), 'label': 'x'}) : []\"}\n", i)
+	b.WriteString("blocks:\n  - form:\n      id: f\n      submit: {label: Send, command: stats, mutates: false}\n      inputs:\n        - {id: q, type: text, label: Q}\n")
+	for i := range 39 {
+		fmt.Fprintf(&b, "        - {id: s%d, type: select, label: S, options: \"input.q == 'x' ? lists.range(10000).filter(i, i < 0 || i < -1).map(i, {'value': string(i), 'label': 'x'}) : []\"}\n", i)
 	}
 	return b.String()
 }
 
-// Keystrokes do not wash strikes away: a form that is expensive for what was
-// typed is switched off after three, those before the first input included.
-func TestStrikesSurviveInput(t *testing.T) {
+// A form that is too expensive for what one window typed is no reason to take
+// the template from the others, nor from that window for good.
+func TestExpensiveInputIsTheWindowsOwnTrouble(t *testing.T) {
 	scene(t, map[string]string{"t": costlyForm()}, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("Running"))
 		win, other := w.open(tab("t", "web")), w.open(tab("t", "web"))
 		synctest.Wait()
-		for rev := range uint32(maxStrikes) {
-			testza.AssertEqual(t, 0, len(w.warnings))
+		for rev := range uint32(2 * maxStrikes) {
 			time.Sleep(Interval)
 			win.input(rev+1, typed("x"))
 			synctest.Wait()
 			testza.AssertContains(t, win.Current().Message, "too expensive")
-			testza.AssertEqual(t, rev+1, win.Current().InputRev)
+			testza.AssertGreater(t, len(win.Current().Model), 0, "the form stays")
+		}
+		testza.AssertEqual(t, 0, len(w.warnings))
+		testza.AssertEqual(t, realtime.PanelLive, other.Current().Status)
+		time.Sleep(Interval)
+		win.input(50, typed("y"))
+		time.Sleep(Interval)
+		synctest.Wait()
+		testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+		testza.AssertEqual(t, 50, inputRev(win.Current()))
+	})
+	// One that is too expensive for everybody goes off for the window too.
+	scene(t, map[string]string{"bad": expensive}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"hostile": true}})
+		win := w.open(tab("bad", "web"))
+		win.input(1, typed("x"))
+		w.open(tab("bad", "web"))
+		for i := range maxStrikes {
+			time.Sleep(Interval)
+			w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"hostile": true, "n": i}})
 		}
 		time.Sleep(Interval)
 		synctest.Wait()
 		testza.AssertEqual(t, 1, len(w.warnings))
-		testza.AssertContains(t, other.Current().Message, "switched off")
+		testza.AssertContains(t, win.Current().Message, "switched off")
 	})
-	scene(t, map[string]string{"bad": expensive}, func(t *testing.T, w *world) {
-		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"hostile": true}})
-		win := w.open(tab("bad", "web"))
-		w.open(tab("bad", "web"))
+}
+
+const secretForm = `  - form:
+      id: f
+      inputs:
+        - {id: pw, type: text, label: Password, sensitive: true, validate: [{rule: "input.pw != 'hunter2'", message: Taken}]}
+        - {id: note, type: text, label: Note}
+      submit: {label: Send, command: stats, mutates: false}
+`
+
+// Of a sensitive input nothing is in a model, nor in what is remembered of one.
+func TestSensitiveInputIsNotKept(t *testing.T) {
+	scene(t, map[string]string{"t": "blocks:\n" + secretForm}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		win := w.open(tab("t", "web"))
+		win.input(1, map[string]any{"pw": "hunter2", "note": "seen"})
 		synctest.Wait()
-		for rev := range uint32(maxStrikes - 1) {
-			testza.AssertEqual(t, 0, len(w.warnings))
-			time.Sleep(Interval)
-			win.input(rev+1, typed("x"))
-			synctest.Wait()
+		st := win.Current()
+		testza.AssertContains(t, string(st.Model), "Taken")
+		testza.AssertNotContains(t, string(st.Model), "hunter2")
+		shown, ok := w.m.Shown(st.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, map[string]any{"note": "seen"}, shown.Then.Forms["f"].Values)
+		win.Close()
+		synctest.Wait()
+		for _, s := range w.m.shown.states {
+			testza.AssertNotContains(t, fmt.Sprintf("%+v", s.panel.Then), "hunter2")
 		}
-		testza.AssertEqual(t, 1, len(w.warnings))
 	})
 }

@@ -23,18 +23,17 @@ const (
 	slowAfter = 3
 )
 
-// own is what one window adds to the inputs: the values of its form (task T27
-// sends them; the window, sort and search of a paged table are T14's).
+// own is what one window adds to the inputs: the values of its forms, by form
+// id (the window, sort and search of a paged table are T14's).
 type own struct {
-	rev   uint32
-	input map[string]any
+	forms map[string]ui.FormValues
 }
 
-func (o *own) values() map[string]any {
+func (o *own) values() map[string]ui.FormValues {
 	if o == nil {
 		return nil
 	}
-	return o.input
+	return o.forms
 }
 
 // evaluation is the template drawn over a panel's inputs, for all windows that
@@ -56,11 +55,10 @@ type evaluation struct {
 	// The evaluation its window had before, until it is adopted.
 	from *evaluation
 	// Which inputs it was last made with, rev 0 for none.
-	saw     uint64
-	sawOwn  *own
-	answers uint32            // the rev of the window's input that the state is for
-	tables  map[string]string // the views of its tables that it counts
-	uid     string
+	saw    uint64
+	sawOwn *own
+	tables map[string]string // the views of its tables that it counts
+	uid    string
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
 	bindings *ui.Bindings
@@ -134,9 +132,6 @@ func (e *evaluation) turnTo(uid string) {
 // none makes s the state of a panel that has nothing to evaluate over.
 func (e *evaluation) none(s realtime.PanelState) {
 	e.bindings, e.result, e.drawn, e.saw = nil, nil, nil, 0
-	if o := e.own.Load(); o != nil {
-		s.InputRev = o.rev
-	}
 	e.publish(s)
 }
 
@@ -152,7 +147,8 @@ func (e *evaluation) step() (retry time.Time) {
 				return time.Time{}
 			}
 			in.trim()
-			if e.strikes >= maxStrikes {
+			// What one window typed must not take the template from the others.
+			if e.strikes >= maxStrikes && o == nil {
 				in.m.switchOff(in.req, in.tmpl.File)
 			}
 		}
@@ -175,7 +171,7 @@ func (e *evaluation) evaluate(o *own) bool {
 	e.saw, e.sawOwn = in.rev, o
 	shared, ok := in.bind(e)
 	b := *shared.b
-	b.Host.Now, b.Input = in.last, o.values()
+	b.Host.Now, b.Forms = in.last, o.values()
 	var res *ui.Result
 	switch {
 	case shared.failed != nil:
@@ -199,10 +195,7 @@ func (e *evaluation) evaluate(o *own) bool {
 		e.strikes = 0
 	}
 	m.logFailures(in.req, res.Diagnostics)
-	e.result, e.drawn, e.answers = res, &b, 0
-	if o != nil {
-		e.answers = o.rev
-	}
+	e.result, e.drawn = res, &b
 	e.tablesOf.Store(&res.Tables)
 	return true
 }
@@ -249,7 +242,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 
 // show is the state for the last result.
 func (e *evaluation) show() realtime.PanelState {
-	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, InputRev: e.answers, Model: e.model}
+	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, Model: e.model}
 	switch r := e.result; {
 	case r == nil && e.late < slowAfter:
 		s.Status = realtime.PanelLoading
@@ -302,11 +295,11 @@ func (e *evaluation) behind() string {
 }
 
 // publish makes s the panel's state and tells the windows, if it is another.
-// An answer to a window's input is another, also when it changed nothing.
+// An answer to a window's input is, by the inputRev in its model.
 func (e *evaluation) publish(s realtime.PanelState) {
 	old := e.state.Load()
 	same := bytes.Equal(old.Model, s.Model)
-	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID && old.InputRev == s.InputRev {
+	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID {
 		return
 	}
 	if same {

@@ -19,7 +19,7 @@ import (
 type FormValues struct {
 	// Rev is the window's count of its updates; the form's inputRev.
 	Rev uint32
-	// Values by input id, as ReadForm gives them. An input that is not here has
+	// Values by input id, as UpdateForm gives them. An input that is not here has
 	// its default; null is a value.
 	Values map[string]any
 }
@@ -38,20 +38,27 @@ type FormCheck struct {
 
 func (c *FormCheck) OK() bool { return len(c.Fields) == 0 && len(c.Errors) == 0 }
 
-// ReadForm gives those of values that form id of the panel (a dialog's, when
-// given) takes: a value of no input or of another type than its input's is left
-// out. false: there is no such form.
-func (t *Template) ReadForm(dialog, id string, values map[string]any) (map[string]any, bool) {
+// UpdateForm is what a window has in form id of the panel (a dialog's, when
+// given) after values were added to was. A value of no input, or of another type
+// than its input's, is left out. No values, not even an empty map, say that the
+// window has closed the form: what the model does not give back to one that is
+// drawn anew is forgotten. false: there is no such form.
+func (t *Template) UpdateForm(dialog, id string, was FormValues, rev uint32, values map[string]any) (FormValues, bool) {
 	inputs := t.getPlan().formInputs(dialog, id)
 	if inputs == nil {
-		return nil, false
+		return FormValues{}, false
 	}
-	out := map[string]any{}
+	out := FormValues{Rev: rev, Values: map[string]any{}}
+	maps.Copy(out.Values, was.Values)
 	for _, n := range inputs {
-		if v, given := values[n.litString("id")]; given {
+		id := n.litString("id")
+		if v, given := values[id]; given {
 			if v, ok := typedValue(n, v); ok {
-				out[n.litString("id")] = v
+				out.Values[id] = v
 			}
+		}
+		if values == nil && (n.litBool("sensitive", false) || !echoes(out.Values[id])) {
+			delete(out.Values, id)
 		}
 	}
 	return out, true

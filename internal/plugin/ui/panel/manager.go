@@ -15,6 +15,7 @@ package panel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -293,11 +294,10 @@ func (h *handle) Update(host realtime.PanelHost) {
 	h.refused = h.joinLocked(in)
 }
 
-// SetInput replaces the values of the form in h's window. Nobody else sees
-// them: from the first on the window has an evaluation of its own, over the
-// inputs it goes on sharing. The state for them has rev as its InputRev, also
-// when they change nothing; of several in a row only the last may get one.
-func (h *handle) SetInput(rev uint32, values map[string]any) {
+// SetInput replaces the values of a form in h's window, which the gate has
+// checked against the template. From the first on the window has an evaluation of
+// its own, over the inputs it goes on sharing.
+func (h *handle) SetInput(in realtime.PanelInput) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	was := h.ev
@@ -305,7 +305,10 @@ func (h *handle) SetInput(rev uint32, values map[string]any) {
 		return
 	}
 	first := h.own == nil
-	h.own = &own{rev: rev, input: values}
+	forms := map[string]ui.FormValues{}
+	maps.Copy(forms, h.own.values())
+	forms[in.Form] = ui.FormValues{Rev: in.Rev, Values: in.Values}
+	h.own = &own{forms: forms}
 	if !first {
 		was.own.Store(h.own)
 		was.in.poke(changedWindow)

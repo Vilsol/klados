@@ -131,8 +131,8 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	e.remembered = nil
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input), secret: in.deps.Output && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
-			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: given(e.drawn), Live: e},
+			revision: s.Revision, size: in.size() + formsSize(e.drawn.Forms), secret: in.deps.Output && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Live: e},
 		}
 		in.m.shown.add(e.remembered)
 	}
@@ -148,6 +148,24 @@ func given(b *ui.Bindings) *ui.Bindings {
 		out.Kinds = k.Kinds
 	}
 	return &out
+}
+
+// withoutSecrets takes the values of sensitive inputs out of b, which is kept a
+// while: a submit brings its values itself.
+func withoutSecrets(in *inputs, b *ui.Bindings) *ui.Bindings {
+	forms := make(map[string]ui.FormValues, len(b.Forms))
+	for id, f := range b.Forms {
+		forms[id] = ui.FormValues{Rev: f.Rev, Values: in.tmpl.WithoutSecrets(in.dialog, id, f.Values)}
+	}
+	b.Forms = forms
+	return b
+}
+
+func formsSize(forms map[string]ui.FormValues) (n int) {
+	for _, f := range forms {
+		n += valueSize(f.Values)
+	}
+	return n
 }
 
 // size is about how much memory the inputs take. States share most of

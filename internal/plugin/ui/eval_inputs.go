@@ -335,12 +335,14 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 // anew. A long text is left out: the window has it, and it would come back with
 // every keystroke.
 func (ev *ev) echo(v any) any {
-	if n := celenv.SizeOf(v, MaxStringBytes); n > MaxStringBytes || ev.bytes+int(n) > MaxModelBytes/2 {
+	if !echoes(v) || ev.bytes > MaxModelBytes/2 {
 		return nil
 	}
 	v, _ = ev.jsonValue(v)
 	return v
 }
+
+func echoes(v any) bool { return celenv.SizeOf(v, MaxStringBytes) <= MaxStringBytes }
 
 // problem is what is wrong with the value of an input, or "". The template's
 // rules are asked last, of a value that reads as its type; of none at all,

@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/validation/path"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -38,6 +39,8 @@ type PanelGate struct {
 
 	mu   deadlock.Mutex
 	open map[*gatedPanel]struct{}
+	// inputs is about how many bytes the forms of all panels hold.
+	inputs atomic.Int64
 }
 
 // panelContexts is what the gate needs of the cluster Manager.
@@ -104,12 +107,12 @@ func (g *PanelGate) Open(ctx context.Context, req realtime.PanelRequest, notify 
 	if err != nil {
 		return nil, err
 	}
-	load, err := g.check(req)
+	load, tmpl, err := g.check(req)
 	if err != nil {
 		return nil, err
 	}
-	p := &gatedPanel{g: g, ctx: context.WithoutCancel(ctx), req: req, host: req.Host, notify: notify}
-	if err := p.open(load); err != nil {
+	p := &gatedPanel{g: g, ctx: context.WithoutCancel(ctx), req: req, host: req.Host, notify: notify, forms: map[string]ui.FormValues{}}
+	if err := p.open(load, tmpl); err != nil {
 		return nil, err
 	}
 	g.mu.Lock()
@@ -117,7 +120,7 @@ func (g *PanelGate) Open(ctx context.Context, req realtime.PanelRequest, notify 
 	g.mu.Unlock()
 	// A disconnect or plugin change between the check and the line above
 	// did not see p.
-	switch load, err = g.check(req); {
+	switch load, _, err = g.check(req); {
 	case err == nil:
 		p.reload(load)
 	case err != errReloading:
@@ -132,43 +135,43 @@ func (g *PanelGate) Open(ctx context.Context, req realtime.PanelRequest, notify 
 var errReloading = realtime.Errorf(realtime.CodeUnavailable, "the plugin is being reloaded; try again")
 
 // check refuses what can never be served as asked, and returns the load of
-// the plugin that serves the rest.
-func (g *PanelGate) check(req realtime.PanelRequest) (load uint64, err error) {
+// the plugin that serves the rest, with its template.
+func (g *PanelGate) check(req realtime.PanelRequest) (load uint64, tmpl *ui.Template, err error) {
 	if !g.contexts.known(req.Context) {
-		return 0, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", req.Context)
+		return 0, nil, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", req.Context)
 	}
 	if !g.contexts.connected(req.Context) {
-		return 0, realtime.Errorf(realtime.CodeUnavailable, "cluster %s is not connected", g.contexts.displayName(req.Context))
+		return 0, nil, realtime.Errorf(realtime.CodeUnavailable, "cluster %s is not connected", g.contexts.displayName(req.Context))
 	}
 	return g.checkTemplate(req)
 }
 
-func (g *PanelGate) checkTemplate(req realtime.PanelRequest) (load uint64, err error) {
+func (g *PanelGate) checkTemplate(req realtime.PanelRequest) (load uint64, tmpl *ui.Template, err error) {
 	plugins := g.plugins()
 	i := slices.IndexFunc(plugins, func(p plugin.PluginInfo) bool { return p.Name == req.Plugin })
 	if i < 0 {
-		return 0, realtime.Errorf(realtime.CodeNotFound, "plugin %q is not installed", req.Plugin)
+		return 0, nil, realtime.Errorf(realtime.CodeNotFound, "plugin %q is not installed", req.Plugin)
 	}
 	if plugins[i].Reloading {
-		return 0, errReloading
+		return 0, nil, errReloading
 	}
 	switch info := plugins[i]; plugin.PluginStatus(info.Status) {
 	case plugin.StatusActive:
 	case plugin.StatusDisabled:
-		return 0, realtime.Errorf(realtime.CodePermissionDenied, "plugin %q is disabled", req.Plugin)
+		return 0, nil, realtime.Errorf(realtime.CodePermissionDenied, "plugin %q is disabled", req.Plugin)
 	default:
-		return 0, realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
+		return 0, nil, realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
 	}
 	if req.Slot == "listColumn" {
-		return 0, realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
+		return 0, nil, realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
 	}
 	// A template's dialog is a panel of its own, "<template>#<dialog>".
 	id, dialog, isDialog := strings.Cut(req.TemplateID, "#")
-	tmpl := plugins[i].UI.Template(req.Slot, id)
+	tmpl = plugins[i].UI.Template(req.Slot, id)
 	if tmpl == nil || (isDialog && !hasDialog(tmpl, dialog)) {
-		return 0, realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
+		return 0, nil, realtime.Errorf(realtime.CodeNotFound, "plugin %q has no %s template %q", req.Plugin, req.Slot, req.TemplateID)
 	}
-	return plugins[i].Load, checkShape(req, tmpl.GVR, isDialog)
+	return plugins[i].Load, tmpl, checkShape(req, tmpl.GVR, isDialog)
 }
 
 func hasDialog(t *ui.Template, id string) bool {
@@ -264,7 +267,7 @@ func (g *PanelGate) recheck() {
 			p.end(realtime.Errorf(realtime.CodeNotFound, "cluster context %q is no longer in the kubeconfig files", p.req.Context))
 			continue
 		}
-		switch load, err := g.checkTemplate(p.req); err {
+		switch load, _, err := g.checkTemplate(p.req); err {
 		case nil:
 			p.reload(load)
 		case errReloading:
@@ -303,11 +306,17 @@ type gatedPanel struct {
 	// The consumer's goroutine only.
 	host  realtime.PanelHost
 	inner realtime.Panel
+	tmpl  *ui.Template
+	// What the user has put into the forms, by form id: a panel that is opened
+	// again for another load gets it. size is its part of PanelGate.inputs.
+	forms map[string]ui.FormValues
+	size  int64
 }
 
-// open opens the manager's panel for load, then closes the one before. It
-// returns errReloading for a refusal of a load that is no longer the newest.
-func (p *gatedPanel) open(load uint64) error {
+// open opens the manager's panel for load, whose template is tmpl, then closes
+// the one before. It returns errReloading for a refusal of a load that is no
+// longer the newest.
+func (p *gatedPanel) open(load uint64, tmpl *ui.Template) error {
 	req := p.req
 	req.PluginLoad, req.Host = load, p.host
 	inner, err := p.g.next.Open(p.ctx, req, func() {
@@ -316,14 +325,20 @@ func (p *gatedPanel) open(load uint64) error {
 		}
 	})
 	if err != nil {
-		if now, gone := p.g.check(p.req); gone == errReloading || gone == nil && now != load {
+		if now, _, gone := p.g.check(p.req); gone == errReloading || gone == nil && now != load {
 			return errReloading
 		}
 		return err
 	}
 	old := p.inner
-	p.inner = inner
+	p.inner, p.tmpl = inner, tmpl
 	p.load.Store(load)
+	was := p.forms
+	p.g.inputs.Add(-p.size)
+	p.forms, p.size = map[string]ui.FormValues{}, 0
+	for id, f := range was {
+		p.setForm(id, f.Rev, f.Values)
+	}
 	if old != nil {
 		old.Close()
 	}
@@ -343,9 +358,9 @@ func (p *gatedPanel) reload(load uint64) {
 
 func (p *gatedPanel) Current() realtime.PanelState {
 	if p.ended.Load() == nil && p.stale.Swap(false) {
-		load, err := p.g.check(p.req)
+		load, tmpl, err := p.g.check(p.req)
 		if err == nil && load != p.load.Load() {
-			err = p.open(load)
+			err = p.open(load, tmpl)
 		}
 		if err != nil && err != errReloading {
 			p.ended.CompareAndSwap(nil, &err)
@@ -369,6 +384,40 @@ func (p *gatedPanel) Update(host realtime.PanelHost) {
 	p.inner.Update(host)
 }
 
+// maxPanelInputs bounds what the forms of all panels hold.
+const maxPanelInputs = 64 << 20
+
+func (p *gatedPanel) SetInput(in realtime.PanelInput) {
+	if p.ended.Load() == nil && !p.closed.Load() {
+		p.setForm(in.Form, in.Rev, in.Values)
+	}
+}
+
+// setForm adds what a window put into a form to what it holds already, as the
+// template takes it, and passes the whole on.
+func (p *gatedPanel) setForm(id string, rev uint32, values map[string]any) {
+	_, dialog, _ := strings.Cut(p.req.TemplateID, "#")
+	f, ok := p.tmpl.UpdateForm(dialog, id, p.forms[id], rev, values)
+	if !ok {
+		return
+	}
+	p.forms[id] = f
+	size := int64(0)
+	for _, f := range p.forms {
+		size += celenv.SizeOf(f.Values, realtime.MaxPanelInputBytes+1)
+	}
+	total := p.g.inputs.Add(size - p.size)
+	p.size = size
+	switch {
+	case size > realtime.MaxPanelInputBytes:
+		p.end(realtime.Errorf(realtime.CodeInvalidArgument, "the forms' values are larger than %d MiB", realtime.MaxPanelInputBytes>>20))
+	case total > maxPanelInputs:
+		p.end(realtime.Errorf(realtime.CodeResourceExhausted, "the forms of all open views hold more than %d MiB", maxPanelInputs>>20))
+	default:
+		p.inner.SetInput(realtime.PanelInput{Form: id, Rev: rev, Values: f.Values})
+	}
+}
+
 func (p *gatedPanel) end(err error) {
 	if p.ended.CompareAndSwap(nil, &err) && !p.closed.Load() {
 		p.notify()
@@ -381,6 +430,8 @@ func (p *gatedPanel) Close() {
 		p.g.mu.Lock()
 		delete(p.g.open, p)
 		p.g.mu.Unlock()
+		p.g.inputs.Add(-p.size)
+		p.forms, p.size = nil, 0
 		p.inner.Close()
 	})
 }

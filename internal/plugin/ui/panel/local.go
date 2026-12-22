@@ -82,15 +82,25 @@ func (l *Local) Open(ctx context.Context, req realtime.PanelRequest, fn func(rea
 // SetHost replaces what the window contributes: its namespaces, its locale and
 // whether it shows the panel now. A hidden panel is not evaluated.
 func (p *LocalPanel) SetHost(host realtime.PanelHost) {
+	p.ask(func() { p.panel.Update(host) })
+}
+
+func (p *LocalPanel) ask(fn func()) {
 	if p.panel == nil || p.ctx.Err() != nil {
 		return
 	}
-	if err := p.guard("update", func() error { p.panel.Update(host); return nil }); err != nil {
+	if err := p.guard("update", func() error { fn(); return nil }); err != nil {
 		p.close()
 		p.l.post(func() { p.give(realtime.PanelState{Ended: err}) })
 		return
 	}
 	p.changed()
+}
+
+// SetInput takes what the user has put into a form (realtime.Panel). The form's
+// inputRev in a later model says that it is the answer.
+func (p *LocalPanel) SetInput(in realtime.PanelInput) {
+	p.ask(func() { p.panel.SetInput(in) })
 }
 
 // changed may run on any goroutine.

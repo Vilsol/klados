@@ -799,9 +799,11 @@ message UpdatePanelHost {
 // What the user has put into a form of the panel. Nobody else sees it: the panel
 // is evaluated with it for this window alone. Each update is answered by a
 // PanelState whose model carries input_rev as that form's inputRev, also when
-// nothing else changed, unless a later update overtakes it. The answer never
-// holds a value sent here. The server forgets the values with the panel: after a
-// reconnect the client sends them again. A plugin that is loaded anew keeps them.
+// nothing else changed, unless a later update overtakes it or the panel has
+// nothing to evaluate over. The model gives the values back, for a form that is
+// drawn anew, but no sensitive one and none over 64 KiB. The server forgets the
+// values with the panel: after a reconnect the client sends them again. A plugin
+// that is loaded anew keeps them.
 //
 // Values may be large (a file) and the user keeps typing beside them, so an
 // update holds only what changed, and one that is larger than
@@ -815,9 +817,9 @@ message UpdatePanelInput {
   uint32 input_rev = 3;
   // A JSON object with the values that changed since the last update, by input
   // id; those left out stay as they were. A value of another type than its input
-  // takes, or of no input, is ignored. Empty: the form was closed and its values
-  // are forgotten. All values of a panel may take at most 8 MiB; more ends the
-  // panel, INVALID_ARGUMENT.
+  // takes, or of no input, is ignored. Empty: the form is not drawn any more, and
+  // the values that its model does not give back are forgotten. All values of a
+  // panel may take at most 8 MiB; more ends the panel, INVALID_ARGUMENT.
   bytes values_json = 4;
   // values_json goes on in the next message, which is for the same form and
   // input_rev.

@@ -26,6 +26,7 @@ type Panels struct {
 	onOpen   func()
 	opens    int
 	closes   int
+	inputs   []realtime.PanelInput
 }
 
 type scriptedPanel struct {
@@ -161,6 +162,12 @@ func (h *panelHandle) Update(host realtime.PanelHost) {
 	h.join()
 }
 
+func (h *panelHandle) SetInput(in realtime.PanelInput) {
+	h.p.mu.Lock()
+	defer h.p.mu.Unlock()
+	h.p.inputs = append(h.p.inputs, in)
+}
+
 func (h *panelHandle) Close() {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
@@ -264,6 +271,13 @@ func (p *Panels) Hidden(key string) bool {
 		}
 	}
 	return true
+}
+
+// Inputs are what the windows have put into forms, in order.
+func (p *Panels) Inputs() []realtime.PanelInput {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.inputs)
 }
 
 // Counts are the Opens that succeeded and the Closes, over the fake's life.

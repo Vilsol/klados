@@ -80,7 +80,7 @@ func panelKey(plugin, template string) string {
 func TestWelcomeAnnouncesPanels(t *testing.T) {
 	c := dialWS(t, realtime.Backend{Panels: realtimetest.NewPanels()}, testConfig())
 	w := c.hello(0)
-	for _, f := range []string{session.FeaturePanels, "model/1.0", "ui/1.0"} {
+	for _, f := range []string{session.FeaturePanels, session.FeaturePanelInput, "model/1.0", "ui/1.0"} {
 		testza.AssertContains(t, w.GetFeatures(), f)
 	}
 	testza.AssertEqual(t, uint32(128), w.GetLimits().GetMaxPanels())
@@ -435,4 +435,79 @@ func TestPanelStateNamesItsObject(t *testing.T) {
 	second := c.next().GetPanelState()
 	testza.AssertEqual(t, "uid-2", second.GetTargetUid())
 	testza.AssertTrue(t, loading.GetRevision() < first.GetRevision() && first.GetRevision() < second.GetRevision())
+}
+
+func panelInput(id uint32, form string, rev uint32, values string, more bool) *kladosv1.ClientMessage {
+	return &kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdatePanelInput{UpdatePanelInput: &kladosv1.UpdatePanelInput{
+		PanelId: id, Form: form, InputRev: rev, ValuesJson: []byte(values), More: more,
+	}}}
+}
+
+// What a window puts into a form reaches the provider as it was sent, in parts
+// or in one piece.
+func TestPanelInput(t *testing.T) {
+	panels := realtimetest.NewPanels()
+	c := dialWS(t, realtime.Backend{Panels: panels}, testConfig())
+	c.hello(0)
+	c.send(openPanel(1, "p", "t"))
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, c.next().GetPanelState().GetStatus())
+
+	file := strings.Repeat("x", 3<<20)
+	c.send(panelInput(1, "f", 1, `{"n":5,"d":1.5,"on":true,"none":null}`, false))
+	whole := `{"file":"` + file + `"}`
+	for len(whole) > 1<<19 {
+		c.send(panelInput(1, "f", 2, whole[:1<<19], true))
+		whole = whole[1<<19:]
+	}
+	c.send(panelInput(1, "f", 2, whole, false))
+	c.send(panelInput(9, "f", 1, `{}`, false)) // not open
+	c.send(panelInput(1, "", 3, "", false))
+	realtimetest.Eventually(t, "the inputs arrive", func() bool { return len(panels.Inputs()) == 3 })
+	testza.AssertEqual(t, []realtime.PanelInput{
+		{Form: "f", Rev: 1, Values: map[string]any{"n": int64(5), "d": 1.5, "on": true, "none": nil}},
+		{Form: "f", Rev: 2, Values: map[string]any{"file": file}},
+		{Rev: 3},
+	}, panels.Inputs())
+	c.quiet(30 * time.Millisecond)
+}
+
+// A client that sends no values, or too many, loses that panel and no other;
+// what it sent is not repeated.
+func TestPanelInputRefusals(t *testing.T) {
+	panels := realtimetest.NewPanels()
+	c := dialWS(t, realtime.Backend{Panels: panels}, testConfig())
+	c.hello(0)
+	part := strings.Repeat("h", 1<<19)
+	for i, send := range []func(id uint32){
+		func(id uint32) { c.send(panelInput(id, "f", 1, `{"pw":"hunter2"`, false)) },
+		func(id uint32) { c.send(panelInput(id, "f", 1, `["hunter2"]`, false)) },
+		func(id uint32) { c.send(panelInput(id, "f", 1, `null`, false)) },
+		func(id uint32) {
+			for range realtime.MaxPanelInputBytes/len(part) + 1 {
+				c.send(panelInput(id, "f", 1, part, true))
+			}
+		},
+	} {
+		id := uint32(i + 1)
+		c.send(openPanel(id, "p", "t"))
+		testza.AssertNotNil(t, c.next().GetPanelState())
+		send(id)
+		e := c.next().GetSubError()
+		testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, e.GetCode())
+		testza.AssertEqual(t, id, e.GetId())
+		testza.AssertNotContains(t, e.GetMessage(), "hunter2")
+	}
+	testza.AssertEqual(t, 0, panels.Holders(panelKey("p", "t")))
+	testza.AssertEqual(t, 0, len(panels.Inputs()))
+
+	// A part that was left over belongs to nobody.
+	c.send(openPanel(7, "p", "t"))
+	testza.AssertNotNil(t, c.next().GetPanelState())
+	c.send(panelInput(7, "f", 1, `{"a":`, true))
+	c.send(closePanel(7))
+	c.send(openPanel(7, "p", "t"))
+	testza.AssertNotNil(t, c.next().GetPanelState())
+	c.send(panelInput(7, "f", 1, `{"b":1}`, false))
+	realtimetest.Eventually(t, "the input arrives", func() bool { return len(panels.Inputs()) == 1 })
+	testza.AssertEqual(t, map[string]any{"b": int64(1)}, panels.Inputs()[0].Values)
 }

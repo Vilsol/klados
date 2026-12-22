@@ -143,7 +143,7 @@ func benchObjectChange(b *testing.B, panels int, kind string) {
 		testza.AssertNoError(b, err)
 		p.Store(&opened)
 		if kind == "typing" {
-			opened.(*handle).SetInput(1, map[string]any{"q": i})
+			opened.SetInput(realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"q": fmt.Sprint(i)}})
 		}
 	}
 	time.Sleep(200 * time.Millisecond)

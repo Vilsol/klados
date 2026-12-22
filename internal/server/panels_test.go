@@ -671,3 +671,91 @@ func TestPanelsOpenedWhileThePluginReloads(t *testing.T) {
 	testza.AssertEqual(t, 0, len(g.snapshot()))
 	testza.AssertEqual(t, 0, len(fake.Keys()))
 }
+
+// formSet is a plugin whose tab has a form of these inputs.
+func formSet(inputs ...any) *ui.Set {
+	return &ui.Set{Templates: []*ui.Template{{Slot: "detailTab", ID: "tab", GVR: "core.v1.nodes", Raw: map[string]any{
+		"blocks": []any{map[string]any{"form": map[string]any{"id": "f", "inputs": inputs}}},
+	}}}}
+}
+
+func formInput(id, typ string) map[string]any {
+	return map[string]any{"id": id, "label": id, "type": typ}
+}
+
+func (p *gatePlugins) load(name string, load uint64, set *ui.Set) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.list {
+		if p.list[i].Name == name {
+			p.list[i].Load, p.list[i].UI = load, set
+		}
+	}
+}
+
+// The gate passes on what the template's form takes, all of it each time, and
+// gives a plugin that was loaded anew what the user had typed, where its form
+// still has the field.
+func TestPanelGateKeepsWhatWasTyped(t *testing.T) {
+	g, fake, _, plugins := gateFixture()
+	secret := formInput("pw", "text")
+	secret["sensitive"] = true
+	plugins.load("p", 1, formSet(formInput("name", "text"), formInput("size", "number"), formInput("old", "text"), secret))
+	p, err := g.Open(context.Background(), nodeTab("p", "k1"), func() {})
+	testza.AssertNoError(t, err)
+	last := func() realtime.PanelInput {
+		in := fake.Inputs()
+		return in[len(in)-1]
+	}
+
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"name": "a", "size": 5.0, "old": "x", "pw": "hunter2", "extra": "x"}})
+	testza.AssertEqual(t, realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"name": "a", "size": int64(5), "old": "x", "pw": "hunter2"}}, last())
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 2, Values: map[string]any{"name": "ab", "size": "five"}})
+	testza.AssertEqual(t, realtime.PanelInput{Form: "f", Rev: 2, Values: map[string]any{"name": "ab", "size": int64(5), "old": "x", "pw": "hunter2"}}, last())
+	p.SetInput(realtime.PanelInput{Form: "other", Rev: 1, Values: map[string]any{"name": "a"}})
+	testza.AssertEqual(t, 2, len(fake.Inputs()))
+
+	plugins.load("p", 2, formSet(formInput("name", "text"), formInput("size", "text"), secret))
+	g.recheck()
+	p.Current()
+	testza.AssertEqual(t, realtime.PanelInput{Form: "f", Rev: 2, Values: map[string]any{"name": "ab", "pw": "hunter2"}}, last())
+
+	// The window closed the form: of what it cannot be given back nothing stays.
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 3})
+	testza.AssertEqual(t, realtime.PanelInput{Form: "f", Rev: 3, Values: map[string]any{"name": "ab"}}, last())
+
+	p.Close()
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 4, Values: map[string]any{"name": "late"}})
+	testza.AssertEqual(t, uint32(3), last().Rev)
+	testza.AssertEqual(t, int64(0), g.inputs.Load())
+}
+
+// One panel may hold 8 MiB, and all of them 64: the one that asks for more ends.
+func TestPanelGateBoundsWhatWasTyped(t *testing.T) {
+	g, fake, _, plugins := gateFixture()
+	plugins.load("p", 1, formSet(formInput("a", "code"), formInput("b", "code")))
+	open := func() realtime.Panel {
+		p, err := g.Open(context.Background(), nodeTab("p", "k1"), func() {})
+		testza.AssertNoError(t, err)
+		return p
+	}
+	half := strings.Repeat("x", realtime.MaxPanelInputBytes/2+1)
+	p := open()
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"a": half}})
+	testza.AssertNil(t, p.Current().Ended)
+	p.SetInput(realtime.PanelInput{Form: "f", Rev: 2, Values: map[string]any{"b": half}})
+	testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(p.Current().Ended))
+	testza.AssertEqual(t, 1, len(fake.Inputs()))
+	p.Close()
+
+	for i := range 16 {
+		p := open()
+		defer p.Close()
+		p.SetInput(realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"a": half}})
+		if i < 15 {
+			testza.AssertNil(t, p.Current().Ended)
+			continue
+		}
+		testza.AssertEqual(t, realtime.CodeResourceExhausted, realtime.CodeOf(p.Current().Ended))
+	}
+}
