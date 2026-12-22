@@ -49,6 +49,10 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			return map[string]any{"type": "Pods", "pods": map[string]any{"metric": map[string]any{"name": fmt.Sprintf("metric_%04d", i)}, key: value}}
 		}
 	}
+	names := make([]any, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("a-rather-long-name-of-an-object-in-a-cluster-%04d", i)
+	}
 	objects := map[string]map[string]any{
 		"sc-parameters": {"parameters": quantities},
 		"conditions":    {"status": map[string]any{"conditions": conditions}},
@@ -59,6 +63,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"pdb": {"spec": map[string]any{"selector": map[string]any{"matchLabels": quantities}}, "status": map[string]any{"conditions": conditions}},
 		"hpa": {"spec": map[string]any{"metrics": list(100, metric("target", map[string]any{"type": "AverageValue", "averageValue": "1"}))},
 			"status": map[string]any{"currentMetrics": list(100, metric("current", map[string]any{"averageValue": "1"})), "conditions": conditions}},
+		"node": {"spec": map[string]any{"taints": list(n, func(i int) map[string]any { return map[string]any{"key": names[i], "effect": "NoSchedule"} })}, "status": map[string]any{"conditions": conditions}},
 	}
 	set := Load(Input{App: os.DirFS("builtin")})
 	for _, tmpl := range set.Templates {
@@ -72,6 +77,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			}
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
+			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
 			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)), "nothing says that there is more")
 		})
 	}

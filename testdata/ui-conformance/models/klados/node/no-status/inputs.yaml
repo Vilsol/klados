@@ -1,0 +1,2 @@
+object: klados/node.json
+patch: {spec: null, status: null}

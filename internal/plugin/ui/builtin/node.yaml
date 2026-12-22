@@ -1,0 +1,26 @@
+schema: ui/1.0
+slot: detailTab
+id: node
+gvr: core.v1.nodes
+label: Conditions
+blocks:
+  - conditions: "self.?status.?conditions.orValue([])"
+    # What node-problem-detector reports: a problem when it is True.
+    polarity:
+      KernelDeadlock: negative
+      ReadonlyFilesystem: negative
+      CorruptDockerOverlay2: negative
+      FrequentUnregisterNetDevice: negative
+      FrequentKubeletRestart: negative
+      FrequentDockerRestart: negative
+      FrequentContainerdRestart: negative
+      KubeletUnhealthy: negative
+      ContainerRuntimeUnhealthy: negative
+  - table:
+      title: Taints
+      rows: "self.?spec.?taints.orValue([])"
+      empty: No taints
+      columns:
+        - {label: Key, value: {text: row.key, maxLines: 0}}
+        - {label: Value, value: {text: row.value, maxLines: 0}}
+        - {label: Effect, value: {badge: row.effect, tone: neutral}}

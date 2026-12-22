@@ -1,0 +1,131 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "node",
+  "label": "Conditions",
+  "blocks": [
+    {
+      "t": "conditions",
+      "k": "0",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "MemoryPressure",
+          "status": "True",
+          "reason": "KubeletHasInsufficientMemory",
+          "message": "kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "error"
+        },
+        {
+          "type": "DiskPressure",
+          "status": "False",
+          "reason": "KubeletHasNoDiskPressure",
+          "message": "kubelet has no disk pressure",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "KernelDeadlock",
+          "status": "False",
+          "reason": "KernelHasNoDeadlock",
+          "message": "kernel has no deadlock",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Ready",
+          "status": "Unknown",
+          "reason": "NodeStatusUnknown",
+          "message": "Kubelet stopped posting node status.",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Taints",
+      "total": 2,
+      "columns": [
+        {
+          "id": "key",
+          "label": "Key",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "value",
+          "label": "Value",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "effect",
+          "label": "Effect",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "dedicated",
+              "maxLines": 0,
+              "sort": "dedicated"
+            },
+            {
+              "t": "text",
+              "text": "gpu",
+              "maxLines": 0,
+              "sort": "gpu"
+            },
+            {
+              "t": "badge",
+              "text": "NoSchedule",
+              "tone": "neutral",
+              "sort": "NoSchedule"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "node.kubernetes.io/memory-pressure",
+              "maxLines": 0,
+              "sort": "node.kubernetes.io/memory-pressure"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "badge",
+              "text": "NoExecute",
+              "tone": "neutral",
+              "sort": "NoExecute"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No taints"
+    }
+  ]
+}
