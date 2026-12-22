@@ -27,6 +27,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/search"
 )
 
 // Source has the rows. A realtime.View is one. A source that answers for the
@@ -45,6 +46,9 @@ const (
 	// pace is the least time between two reads for changes: rows that change
 	// all the time are read as often as the web client gets them.
 	pace = 50 * time.Millisecond
+	// typing is how long a filter has to stay before it is asked for, as in the
+	// web client.
+	typing = 150 * time.Millisecond
 )
 
 // Options of a Table.
@@ -71,7 +75,9 @@ type Table struct {
 
 	lay        Layout
 	filterText string
+	filterAt   time.Time // when to ask for it; zero: that is done
 	filter     realtime.Filter
+	refused    string
 
 	spans          []Span
 	pinnedW, mainW float32
@@ -184,11 +190,25 @@ func (t *Table) SortBy(id string, descending bool) {
 // Filter is the text of the filter box.
 func (t *Table) Filter() string { return t.filterText }
 
-// SetFilter filters by what the user typed (ParseFilter).
+// SetFilter filters by what the user typed (package search), once no more came
+// for a moment.
 func (t *Table) SetFilter(text string) {
 	t.version++
-	t.filterText = text
-	if f := ParseFilter(text); !reflect.DeepEqual(f, t.filter) {
+	t.filterText, t.filterAt = text, t.clock().Add(typing)
+}
+
+// Refused is why the text of the filter box cannot be asked for, "" if it can.
+// The rows are still those of the last filter that could.
+func (t *Table) Refused() string { return t.refused }
+
+func (t *Table) askFilter() {
+	t.filterAt = time.Time{}
+	f, refused := search.Filter(search.Read(t.filterText))
+	if refused != t.refused {
+		t.refused = refused
+		t.version++
+	}
+	if refused == "" && !reflect.DeepEqual(f, t.filter) {
 		t.filter = f
 		if t.picks.all {
 			t.Unpick() // they were all of another query
@@ -223,6 +243,9 @@ func (t *Table) Changed() { t.dirty = true }
 func (t *Table) Poll() bool {
 	before := t.version
 	t.now = t.clock()
+	if !t.filterAt.IsZero() && !t.now.Before(t.filterAt) {
+		t.askFilter()
+	}
 	t.settle()
 	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
 		t.read()
@@ -262,6 +285,9 @@ func (t *Table) Wake() time.Time {
 	}
 	if t.picks.stale {
 		sooner(t.lookAt())
+	}
+	if !t.filterAt.IsZero() {
+		sooner(t.filterAt)
 	}
 	if t.coming.Label != "" {
 		sooner(t.comingAt)

@@ -28,6 +28,10 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 		a.sh.Say("Nothing was changed: " + why)
 		return
 	}
+	if len(objects) == 0 {
+		a.sh.Say("Nothing was changed: no object is selected, or the list is still being filtered")
+		return
+	}
 	c := a.sh.Ask(op, objects)
 	if c == nil {
 		return
@@ -204,7 +208,7 @@ func (a *App) propagation(c *look.Colors, ch *shell.Change) []gui.View {
 		{metav1.DeletePropagationForeground, "Foreground", "What it owns is deleted first; this stays until that is gone."},
 		{metav1.DeletePropagationOrphan, "Orphan", "What it owns stays, without an owner."},
 	}
-	row := []gui.View{wrappedFit("What it owns", c.Fg, 12)}
+	row := []gui.View{look.Text("What it owns", c.Fg, 12)}
 	text := ""
 	for _, o := range choices {
 		if ch.Propagation == o.is {
@@ -233,8 +237,6 @@ func wrappedStrong(s string, color gui.Color, size float32) gui.View {
 	style := look.StrongStyle(color, size)
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})
 }
-
-func wrappedFit(s string, color gui.Color, size float32) gui.View { return look.Text(s, color, size) }
 
 // picksBar stands in place of the title of the list while something is picked:
 // how much, and what can be done to it.

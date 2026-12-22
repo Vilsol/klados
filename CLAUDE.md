@@ -42,6 +42,8 @@ buf generate
 # Native client preview, read-only without --allow-writes (see "Native client"); binary in bin/klados-native:
 mise run native:run
 mise run native:run -- --fake-cluster pods=1000,churn=10
+# ...as a Nix package with its libraries and fonts (`mise run native:startup` times it):
+nix run .#native
 
 # Regenerate plugin types from JSON Schemas (required after editing schemas/;
 # no output is hand-edited, function signatures are `tsType` in the schema):

@@ -1,0 +1,126 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+const filter = "Filter Pods"
+
+func TestTheFilterBox(t *testing.T) {
+	u := start(t, uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(90)}))
+	u.click("item", "prod")
+	u.counts(90)
+
+	u.check("a qualifier and a value, by the keys", func(u *user) {
+		u.press("Ctrl+F")
+		u.isAt("textbox", filter)
+		u.reads("item", "namespace:", "Filter by namespace")
+		u.types("ns")
+		u.misses("item", "label:")
+		u.press("Tab")
+		u.reads("item", "ns-001", "30 objects")
+		u.press("Down", "Enter")
+		u.sees("button", "Remove ns:ns-001")
+		u.counts(30)
+		u.isAt("textbox", filter)
+	})
+
+	u.check("a label by the mouse", func(u *user) {
+		u.click("item", "label:")
+		u.click("item", "tier")
+		u.click("item", "backend")
+		u.sees("button", "Remove l:tier=backend")
+		u.isAt("textbox", filter)
+		u.counts(30)
+		u.types("-l:team")
+		u.press("Escape")
+		u.misses("group", "Suggestions")
+		u.counts(0)
+	})
+
+	u.check("Backspace takes a letter, then a word", func(u *user) {
+		u.press(strings.Fields(strings.Repeat("Backspace ", len("-l:team")))...)
+		u.counts(30)
+		u.sees("button", "Remove l:tier=backend")
+		u.press("Backspace")
+		u.misses("button", "Remove l:tier=backend")
+		u.sees("button", "Remove ns:ns-001")
+	})
+
+	u.check("what cannot be asked for says so and leaves the rows", func(u *user) {
+		u.types("web OR db ")
+		u.sees("group", "OR is not supported…")
+		u.counts(30)
+		u.click("button", "Remove OR")
+		u.misses("group", "OR is not supported…")
+		u.counts(0)
+	})
+
+	u.check("Escape closes the suggestions, clears the filter and leaves the box", func(u *user) {
+		u.sees("group", "Suggestions")
+		u.press("Escape")
+		u.misses("group", "Suggestions")
+		u.sees("button", "Remove web")
+		u.press("Escape")
+		u.misses("button", "Remove web")
+		u.counts(90)
+		u.isAt("textbox", filter)
+		u.press("Escape")
+		u.isAt("grid", "Pods")
+	})
+
+	u.check("Enter goes to the rows, which keep the filter", func(u *user) {
+		u.types("/a b")
+		u.press("Enter")
+		u.isAt("grid", "Pods")
+		u.misses("group", "Suggestions")
+		u.press("Backspace")
+		u.sees("button", "Remove a")
+		u.click("button", "Clear")
+		u.counts(90)
+	})
+}
+
+// TestTheFilterBox_Pictures leaves pictures in NATIVE_SCREENSHOTS, if set.
+func TestTheFilterBox_Pictures(t *testing.T) {
+	out := os.Getenv("NATIVE_SCREENSHOTS")
+	if out == "" {
+		t.Skip("NATIVE_SCREENSHOTS is not set")
+	}
+	u := start(t, uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(300)}))
+	u.click("item", "prod")
+	u.counts(300)
+	shoot := func(name string) {
+		u.settle()
+		for theme, th := range map[string]gui.Theme{"light": look.ThemeLight, "dark": look.ThemeDark} {
+			u.w.SetTheme(th)
+			u.settle()
+			for size, scale := range map[string]float32{"1280": 1, "4k": 3} {
+				testza.AssertNoError(t, soft.RenderToPNG(u.w, scale, filepath.Join(out, "filter-"+name+"-"+theme+"-"+size+".png")))
+			}
+		}
+	}
+	u.press("Ctrl+F")
+	shoot("empty")
+	u.types("ns:ns-001 l:")
+	u.sees("item", "tier")
+	u.press("Down")
+	shoot("keys")
+	u.press("Escape")
+	u.types("tier=backend -ann:prometheus.io/port=80 n:pod web or -\"a b\" ")
+	u.sees("group", "OR is not supported…")
+	shoot("refused")
+	u.press("Escape")
+	shoot("refused-only")
+}

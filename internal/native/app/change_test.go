@@ -125,12 +125,15 @@ func TestDeleteUnderChurn(t *testing.T) {
 	u, prod := writer(t, map[string]synthetic.Config{"prod": churn})
 	prod.API.Start(t.Context())
 	u.types("/ns:ns-001")
-	u.reads("grid", "Pods", "items, Live")
-	u.press("Enter")
-	u.press("Ctrl+A", "Delete")
+	u.press("Escape", "Enter")
+	u.isAt("grid", "Pods")
+	u.press("Ctrl+A")
+	u.until("the filter", func() bool { u.look(); return len(u.client.sh.List().Chosen()) > 0 })
+	u.press("Delete")
 	c := u.client.change
 	var named, uids []string
 	for _, o := range c.Objects {
+		testza.AssertEqual(t, "ns-001", o.Namespace)
 		named, uids = append(named, o.Name), append(uids, o.UID)
 	}
 	slices.Sort(named)

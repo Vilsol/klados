@@ -120,6 +120,11 @@ func (l *List) DetailsToLoad() bool {
 	return d.OnDemand && d.Pending > 0
 }
 
+// Facets has the values that the filter box offers.
+func (l *List) Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult)) {
+	l.src.Facets(reqs, fn)
+}
+
 // LoadDetails asks for it.
 func (l *List) LoadDetails() { l.src.LoadDetails() }
 

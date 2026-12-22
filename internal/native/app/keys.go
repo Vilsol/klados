@@ -55,6 +55,7 @@ func (a *App) commandList() []command {
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
+		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
 		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: func(w *gui.Window) { w.Close() }},
 	}
 }

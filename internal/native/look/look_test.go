@@ -26,7 +26,7 @@ func TestContrast(t *testing.T) {
 		for on, under := range bg {
 			check("fg on "+on, c.Fg, under)
 			check("muted on "+on, c.Muted, under)
-			for i, tone := range c.Tones {
+			for i, tone := range append(c.Tones[:], c.Violet) {
 				check(fmt.Sprint("tone ", i, " on ", on), tone.Text, Over(tone.Fill, under))
 			}
 		}
