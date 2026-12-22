@@ -124,6 +124,15 @@ type Backend interface {
 	// no more targets are begun, and done tells which were not.
 	Change(ctx context.Context, op services.BulkOp, req services.BulkRequest, progress func([]services.BulkResult), done func([]services.BulkResult, error)) (stop func())
 
+	// SaveYAML replaces the object by the one that text describes, which was
+	// edited from base, and gives it as the cluster keeps it, or why not, once.
+	// It is sent as the version that base is, whatever the text says, so that
+	// the cluster refuses it if the object is another one by now
+	// (apierrors.IsConflict). Nothing is sent of a text that is no object, or
+	// not this one (*yamledit.Error). *yamledit.Refused says what the cluster
+	// found fault with, by line. ctx is that of the window (see above).
+	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.

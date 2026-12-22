@@ -55,6 +55,16 @@ func Locate(text string, err error) error {
 	return out
 }
 
+// LineOf is the line of a field, named as in Refused, or of the nearest one
+// around it that is there; 0 if there is none.
+func LineOf(text, field string) int {
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
+		return 0
+	}
+	return lineOf(doc.Content[0], field)
+}
+
 // lineOf finds a field as the API server names it:
 // spec.containers[0].image, data[a.b].
 func lineOf(n *yaml.Node, field string) int {
