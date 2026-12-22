@@ -217,3 +217,32 @@ func TestReacquireInsideDetachKeepsLiveOutput(t *testing.T) {
 		})
 	}
 }
+
+// A plugin whose module starts after its columns are in the set, as a slow one
+// does: the cells of objects it has not been called for yet are pending, not
+// blank.
+func TestCellsOfAPluginThatStartsLateArePending(t *testing.T) {
+	const n = 20
+	r := newRetainRig(t, time.Minute, echoColumns)
+	release := make(chan struct{})
+	defer close(release)
+	plugin.OnEnrichCall(r.e, func(string, plugin.ObjectID) { <-release })
+	all := func(st realtime.Store, kind realtime.CellKind) func() bool {
+		return func() bool {
+			for i := range n {
+				rec := st.Get(uid(i))
+				if rec == nil {
+					return false
+				}
+				if c, _ := rec.Cell("guest-echo/out"); c.Kind() != kind {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	st, _ := r.acquire(t, podsKey, 0, n, "1")
+	waitFor(t, 5*time.Second, "loaded without the plugin", all(st, realtime.CellNull))
+	r.plugin(t, "echo", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	waitFor(t, 5*time.Second, "every cell pending", all(st, realtime.CellPending))
+}
