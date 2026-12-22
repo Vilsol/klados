@@ -43,6 +43,9 @@ import (
 type Services struct {
 	server.Deps
 	// Hub has the UI topics (Hub.On): kubeconfigs:updated, status:<id>:…, ….
+	// A handler runs on the goroutine that emits, maybe under its lock
+	// (config:updated is emitted under the config's), once per event: it must
+	// not call a service, only pass the news on. plugins:loaded never comes.
 	Hub *server.Hub
 	// Settings is config.json as it was at the start (detached).
 	Settings *config.Config

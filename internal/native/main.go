@@ -1,0 +1,55 @@
+// Command klados-native is the native desktop client of klados, a preview:
+// read-only, and made to run beside the desktop app (internal/ui/boot says
+// what they share). docs/NATIVE_PORT_PLAN.md is the plan.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/sasha-s/go-deadlock"
+
+	"github.com/Vilsol/klados/internal/fakecluster"
+	"github.com/Vilsol/klados/internal/logging"
+	"github.com/Vilsol/klados/internal/native/app"
+	"github.com/Vilsol/klados/internal/ui/boot"
+)
+
+func main() {
+	fake := flag.String("fake-cluster", "", fakecluster.Usage)
+	state := flag.String("fake-cluster-state", "", fakecluster.StateUsage)
+	flag.Parse()
+	// As in klados' own main.
+	deadlock.Opts.Disable = os.Getenv("KLADOS_DEADLOCK_DETECT") != "1"
+	if err := run(*fake, *state); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(fake, state string) error {
+	ctx, stop := signal.NotifyContext(logging.Setup(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	title := app.Title
+	if fake != "" {
+		// Before boot.Start: it moves the config and state directories.
+		stopFake, err := fakecluster.Start(ctx, fake, state)
+		if err != nil {
+			return err
+		}
+		defer stopFake()
+		title += " - FAKE CLUSTER (synthetic objects)"
+	}
+	// Not ctx: a signal closes the window, and only then do the services stop.
+	svc, err := boot.Start(context.WithoutCancel(ctx))
+	if err != nil {
+		return err
+	}
+	defer svc.Close()
+	app.Run(ctx, svc, title)
+	return nil
+}

@@ -446,7 +446,9 @@ What this means for each piece:
   `internal/realtime/view.go`]. The Session is not involved.
 - **Events.** UI topics (`status:`, `cluster:`, `discovery:`, `portforward:`,
   `config:updated`, `plugins:loaded`) come from `server.Hub.On` in process
-  [code `internal/server/hub.go`]; the Hub already coalesces bursts.
+  [code `internal/server/hub.go`]. `Hub.On` does not coalesce (only the
+  streams to browsers do), and its handlers run on the emitting goroutine,
+  some under a lock, so they may only pass the news on (found in N1.1).
 - **Plugin panels.** The panel manager (plugin UI T11) must offer an
   in-process subscription next to its Session adapter. This is cheap if
   written that way now and expensive later, so it is a request to the plugin
@@ -489,7 +491,21 @@ capabilities (fixed to desktop), volume browser flow, dialog state, toasts.
 
 ### 3.4 Where the code lives [proposed]
 
-One Go module, as today. A build tag selects the frontend.
+**As built in N1.1: two modules and no build tag.** `internal/native` is a Go
+module of its own, with the binary's `main.go` in it (no `cmd/native.go`);
+`internal/ui` stays in the main module and gains `boot/`, which starts the
+services. Why: go-gui in the main `go.mod`, even behind a tag, would raise the
+versions of `golang.org/x/sys`, `text`, `sync` and more for the shipped app,
+change Nix's `vendorHash` and add its modules to every download, for a client
+that may still be a no-go. And the patches need a generated modfile until the
+fork exists, which the main module must not depend on. The price:
+`internal/native/go.mod` repeats the main module's requirements and wants a
+`go mod tidy` after they change (`native:check` fails until then). The fork
+later is one `replace` line in that file (`internal/native/gogui.sh` then
+patches nothing); merging the modules at the cut-over is deleting the file.
+
+The proposal was one Go module, as today, with a build tag that selects the
+frontend:
 
 ```
 internal/ui/                 toolkit-free: no go-gui import (a test enforces it)
@@ -783,6 +799,13 @@ the plugin UI plan and can run while it proceeds.
 
 ### 7.3 Coexistence until the cut-over
 
+- **As built in N1.1** (`internal/ui/boot`, whose package comment lists what
+  the two apps share): the binary is `bin/klados-native` from its own module
+  (3.4), not a tag. `config.json` is read and, in stage 1, never written, since
+  each app saves the whole file as it knows it. No plugin is loaded (their
+  storage and data have one owner, and a start prunes the shared Wasm cache)
+  and no port-forward is made. Every cluster is read-only in the backend,
+  whatever the settings say.
 - **A second binary.** `go build -tags native .` gives the native desktop
   app; the default build stays the Wails app. Nix gets `packages.native`;
   mise gets `native:build`, `native:run`, `native:test`. A runtime flag in
@@ -805,7 +828,7 @@ safe on real clusters before the read-only guard moves (3.2).
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N1.1 | Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
+| N1.1 | **Done**, with the differences 3.4 and 7.3 give. Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
 | N1.2 | Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
 | N1.3 | Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
 | N1.4 | List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
