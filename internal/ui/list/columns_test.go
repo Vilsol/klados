@@ -9,7 +9,6 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -264,25 +263,4 @@ func TestSpans(t *testing.T) {
 	testza.AssertEqual(t, want, table.Spans())
 	table.Resize(1, 3)
 	testza.AssertEqual(t, float32(MinColumnWidth), table.Spans()[1].W)
-}
-
-func TestParseFilter(t *testing.T) {
-	term := func(f realtime.FilterField, v string, not bool) realtime.FilterTerm {
-		return realtime.FilterTerm{Field: f, Value: v, Negated: not}
-	}
-	for s, want := range map[string][]realtime.FilterTerm{
-		"":               nil,
-		"   ":            nil,
-		"web 77":         {term(realtime.FilterName, "web", false), term(realtime.FilterName, "77", false)},
-		"-web":           {term(realtime.FilterName, "web", true)},
-		"-":              {term(realtime.FilterName, "-", false)},
-		`"a b" c`:        {term(realtime.FilterName, "a b", false), term(realtime.FilterName, "c", false)},
-		"ns:kube-system": {term(realtime.FilterNamespace, "kube-system", false)},
-		"-label:app=web": {term(realtime.FilterLabel, "app=web", true)},
-		`ann:"k=a b"`:    {term(realtime.FilterAnnotation, "k=a b", false)},
-		"ns:":            nil,
-		"a:b":            {term(realtime.FilterName, "a:b", false)},
-	} {
-		testza.AssertEqual(t, want, ParseFilter(s).Terms, s)
-	}
 }

@@ -337,7 +337,8 @@ func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {
 // keysOfWidgets are those that a part of the window has for itself.
 var keysOfWidgets = [][2]string{
 	{"/ or Ctrl+F", "Filter what is listed; in the YAML, Ctrl+F searches"},
-	{"Escape", "Close what is on top"},
+	{"Up, Down, Tab, Enter", "Go through what the filter offers, and take it"},
+	{"Escape", "Close what is on top; clear the filter"},
 	{"Up, Down, Page Up, Page Down, Home, End", "Go through the rows"},
 	{"Enter", "Open the row; again, go to its YAML"},
 	{"Left, Right", "Scroll the columns; close and open in the sidebar"},
