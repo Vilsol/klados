@@ -468,13 +468,13 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 		}
 		return ui.Evaluate(ctx, e.tmpl, b)
 	}
-	declared := map[string]string{}
+	declared, now := map[string]string{}, map[string]bool{}
 	views := ui.Views(ctx, e.tmpl, b, e.deps.Views)
 	if ctx.Err() != nil {
 		return nil
 	}
 	for _, v := range views {
-		if key := e.count(v.Query); key != "" {
+		if key := e.count(v.Query, now); key != "" {
 			declared[v.Name] = key
 		}
 	}
@@ -483,7 +483,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 	tables := map[string]string{}
 	for table, v := range res.Tables {
 		if v.Total {
-			if key := e.count(v.Query); key != "" {
+			if key := e.count(v.Query, now); key != "" {
 				tables[table] = key
 			}
 		}
@@ -494,14 +494,12 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 		b.Tables = t
 		res = evaluate()
 	}
-	e.counts.keep(func(key string) bool {
-		return containsValue(declared, key) || containsValue(e.counts.tables, key)
-	})
+	e.counts.keep(now)
 	return res
 }
 
-func (e *evaluation) count(query map[string]any) (key string) {
-	return e.counts.open(e.m.ctx, e.m.cfg.Views, query, e.pokes(changedViews))
+func (e *evaluation) count(query map[string]any, now map[string]bool) (key string) {
+	return e.counts.open(e.m.ctx, e.m.cfg.Views, query, now, e.pokes(changedViews))
 }
 
 // readData follows what the data sources that the template reads name now, and

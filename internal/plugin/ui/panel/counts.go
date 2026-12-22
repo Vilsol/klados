@@ -41,19 +41,22 @@ func (c *counts) look() (differs bool) {
 	return differs
 }
 
-// open counts what query selects, and returns its key; "" when it cannot.
-func (c *counts) open(ctx context.Context, views realtime.Views, query map[string]any, changed func()) (key string) {
+// open counts what query selects, and returns its key; "" when it cannot. now
+// are the views this evaluation shows: only they count against maxViews, not
+// those of the last one, which keep then lets go.
+func (c *counts) open(ctx context.Context, views realtime.Views, query map[string]any, now map[string]bool, changed func()) (key string) {
 	if query == nil {
 		return ""
 	}
 	q := viewQuery(query)
 	id, _ := json.Marshal(q)
 	key = string(id)
-	if c.views[key] != nil {
-		return key
-	}
-	if len(c.views) >= maxViews {
+	if !now[key] && len(now) >= maxViews {
 		return ""
+	}
+	if c.views[key] != nil {
+		now[key] = true
+		return key
 	}
 	v, release, err := views.Acquire(ctx, q)
 	if err != nil {
@@ -65,14 +68,14 @@ func (c *counts) open(ctx context.Context, views realtime.Views, query map[strin
 	if c.views == nil {
 		c.views = map[string]*counted{}
 	}
-	c.views[key] = n
+	c.views[key], now[key] = n, true
 	return key
 }
 
-// keep lets go of the views that needed does not accept; nil accepts none.
-func (c *counts) keep(needed func(key string) bool) {
+// keep lets go of the views but those with these keys.
+func (c *counts) keep(now map[string]bool) {
 	for key, v := range c.views {
-		if needed == nil || !needed(key) {
+		if !now[key] {
 			v.stop()
 			delete(c.views, key)
 		}
@@ -132,15 +135,6 @@ func viewQuery(m map[string]any) realtime.Query {
 		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value")})
 	}
 	return q
-}
-
-func containsValue(m map[string]string, v string) bool {
-	for _, x := range m {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 // askedKinds is the cluster's discovery, noting what the template asked of it:
