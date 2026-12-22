@@ -1,0 +1,403 @@
+package panelview
+
+import (
+	"bytes"
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+
+	"github.com/Vilsol/klados/internal/plugin/ui/model"
+)
+
+// Names gives n siblings a name each that is unique among them and can be a
+// part of an ID: that of the model, cut, with a number when one before has it.
+func Names(n int, name func(int) string) []string {
+	out, seen, next := make([]string, n), make(map[string]bool, n), map[string]int{}
+	for i := range out {
+		base := strings.ReplaceAll(Head(Plain(name(i)), 80), ":", ".")
+		id := base
+		for k := max(next[base], 2); seen[id]; k++ {
+			id = base + "~" + strconv.Itoa(k)
+			next[base] = k + 1
+		}
+		out[i], seen[id] = id, true
+	}
+	return out
+}
+
+// Rows are those of a table whose rows are in the model: their order, search
+// and names, decided as the web app does (rows.ts).
+type Rows struct {
+	Table *model.BlockTable
+	// Names of the rows, and of the columns, each unique.
+	Names, Columns []string
+	// Sortable says of each column whether any row has something to sort by.
+	Sortable  []bool
+	at        map[string]int
+	positions bool
+}
+
+// NewRows reads a table.
+func NewRows(t *model.BlockTable) *Rows {
+	r := &Rows{
+		Table:   t,
+		Names:   Names(len(t.Rows), func(i int) string { return string(t.Rows[i].K) }),
+		Columns: Names(len(t.Columns), func(i int) string { return t.Columns[i].Id }),
+		at:      make(map[string]int, len(t.Rows)), Sortable: make([]bool, len(t.Columns)), positions: true,
+	}
+	for i, name := range r.Names {
+		r.at[name] = i
+		r.positions = r.positions && string(t.Rows[i].K) == strconv.Itoa(i)
+		for c := range r.Sortable {
+			r.Sortable[c] = r.Sortable[c] || r.sortOf(i, c) != nil
+		}
+	}
+	return r
+}
+
+// Find is the row of that name, -1 for none.
+func (r *Rows) Find(name string) int {
+	if i, ok := r.at[name]; ok {
+		return i
+	}
+	return -1
+}
+
+// Cell is a value of a row, nil where it has none.
+func (r *Rows) Cell(row, column int) *Value {
+	if cells := r.Table.Rows[row].Cells; column < len(cells) {
+		v, _ := cells[column].(*Value)
+		return v
+	}
+	return nil
+}
+
+func (r *Rows) sortOf(row, column int) any {
+	if v := r.Cell(row, column); v != nil {
+		return v.Sort
+	}
+	return nil
+}
+
+// Missing is how many rows the host left out.
+func (r *Rows) Missing() int { return max(Or(r.Table.Total, 0)-len(r.Table.Rows), 0) }
+
+// identity is what a selected row is remembered by next to its name. Without a
+// rowKey the names are positions, and after an update another row may stand at
+// one: it must not be selected in the first one's place.
+func (r *Rows) identity(row int) string {
+	if !r.positions {
+		return ""
+	}
+	return r.text(row)
+}
+
+func (r *Rows) text(row int) string {
+	parts := make([]string, len(r.Table.Rows[row].Cells))
+	for c := range parts {
+		parts[c] = ValueText(r.Cell(row, c))
+	}
+	return strings.Join(parts, "\n")
+}
+
+// TableSort is by which column a table is sorted, "" for none.
+type TableSort struct {
+	Column string
+	Desc   bool
+}
+
+// SortOf is the order the user chose, else the template's.
+func (r *Rows) SortOf(m Memory, k string) TableSort {
+	if chosen, ok := m.s.chosen[m.of("sort", k)].(TableSort); ok {
+		return chosen
+	}
+	if d := r.Table.DefaultSort; d != nil {
+		return TableSort{d.Column, Or(d.Desc, false)}
+	}
+	return TableSort{}
+}
+
+// SetSort is a click on the title of a column of table k: up first, then down.
+func (r *Rows) SetSort(m Memory, k, column string) {
+	now := r.SortOf(m, k)
+	m.s.chosen[m.of("sort", k)] = TableSort{column, now.Column == column && !now.Desc}
+}
+
+// Order has the rows that have every word of search in some cell, sorted.
+// Those with nothing in the column come last, whichever way it goes, and equal
+// ones as they were given.
+func (r *Rows) Order(search string, sort TableSort) []int {
+	wanted := strings.Fields(strings.ToLower(search))
+	out := make([]int, 0, len(r.Names))
+	for i := range r.Names {
+		text := ""
+		if len(wanted) > 0 {
+			text = strings.ToLower(r.text(i))
+		}
+		if !slices.ContainsFunc(wanted, func(w string) bool { return !strings.Contains(text, w) }) {
+			out = append(out, i)
+		}
+	}
+	column := slices.IndexFunc(r.Table.Columns, func(c model.TableColumn) bool { return c.Id == sort.Column })
+	if column < 0 {
+		return out
+	}
+	// As words, with the numbers in them read as numbers.
+	words, buf := collate.New(language.Und, collate.Loose, collate.Numeric), &collate.Buffer{}
+	keys := make([]sortKey, len(r.Names))
+	for _, i := range out {
+		keys[i] = keyOf(r.sortOf(i, column), func(s string) []byte { return words.KeyFromString(buf, Head(s, 1000)) })
+	}
+	slices.SortStableFunc(out, func(i, j int) int {
+		a, b := keys[i], keys[j]
+		if a.kind == nothing || b.kind == nothing {
+			return cmp.Compare(b.kind, a.kind)
+		}
+		if sort.Desc {
+			a, b = b, a
+		}
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.number, b.number), bytes.Compare(a.words, b.words))
+	})
+	return out
+}
+
+// sortKey is something to sort by, mixed kinds by kind.
+type sortKey struct {
+	kind   int
+	number float64
+	words  []byte
+}
+
+const (
+	nothing = iota
+	aBool
+	aNumber
+	aText
+)
+
+func keyOf(v any, words func(string) []byte) sortKey {
+	switch v := v.(type) {
+	case bool:
+		if v {
+			return sortKey{kind: aBool, number: 1}
+		}
+		return sortKey{kind: aBool}
+	case float64:
+		return sortKey{kind: aNumber, number: v}
+	case string:
+		return sortKey{kind: aText, words: words(v)}
+	}
+	return sortKey{}
+}
+
+// ValueText is a value in words, as the search of a table reads it.
+func ValueText(v *Value) string {
+	if v == nil || v.State != "" && v.State != Stale {
+		return ""
+	}
+	switch d := v.V.(type) {
+	case *model.ValueText:
+		return Or(d.Text, "")
+	case *model.ValueBadge:
+		return Or(d.Text, "")
+	case *model.ValueNumber:
+		return Or(d.Text, "")
+	case *model.ValueQuantity:
+		return Or(d.Text, "")
+	case *model.ValueDuration:
+		return Or(d.Text, "")
+	case *model.ValueBool:
+		return Or(d.Text, "")
+	case *model.ValueRef:
+		if d.Text == nil && d.Ref != nil {
+			return d.Ref.Name
+		}
+		return Or(d.Text, "")
+	case *model.ValueLink:
+		return Or(d.Text, "") + " " + Or(d.Url, "")
+	case *model.ValueChips:
+		parts := make([]string, len(d.Items))
+		for i := range d.Items {
+			parts[i] = d.Items[i].Text
+		}
+		return strings.Join(parts, " ")
+	case *model.ValueLabels:
+		parts := make([]string, len(d.Items))
+		for i := range d.Items {
+			parts[i] = d.Items[i].Key + "=" + d.Items[i].Value
+		}
+		return strings.Join(parts, " ")
+	case *model.ValueProgress:
+		return Or(d.Label, "")
+	case *model.ValueMeter:
+		return Or(d.Label, "")
+	case *model.ValueIcon:
+		return Or(d.Label, "")
+	case *model.ValueTime:
+		if d.At != nil {
+			return d.At.UTC().Format(time.RFC3339)
+		}
+	case *model.ValueImage:
+		return Or(d.Alt, "")
+	case *model.ValueSecret:
+		return Or(d.Key, "")
+	}
+	return ""
+}
+
+// TableState is what the user did to a table, until its panel closes: by the
+// names of its rows and columns, so it outlives an update.
+type TableState struct {
+	Search   string
+	columns  map[string]bool
+	selected map[string]string
+	open     map[string]bool
+	// Row and Column are where the keyboard is or was, Index the place of that
+	// row on the screen.
+	Row, Column string
+	Index       int
+}
+
+// NewTableState is that of a table as the template has it.
+func NewTableState() *TableState {
+	return &TableState{columns: map[string]bool{}, selected: map[string]string{}, open: map[string]bool{}}
+}
+
+// Shown says whether a column is on.
+func (s *TableState) Shown(r *Rows, column int) bool {
+	if on, ok := s.columns[r.Columns[column]]; ok {
+		return on
+	}
+	return !Or(r.Table.Columns[column].Hidden, false)
+}
+
+// Show turns a column on or off.
+func (s *TableState) Show(r *Rows, column int, on bool) { s.columns[r.Columns[column]] = on }
+
+// Selected says whether a row is.
+func (s *TableState) Selected(r *Rows, row int) bool {
+	was, ok := s.selected[r.Names[row]]
+	return ok && was == r.identity(row)
+}
+
+// Toggle selects a row, or no longer; a table for one has no other one then.
+func (s *TableState) Toggle(r *Rows, row int) {
+	on := s.Selected(r, row)
+	if Or(r.Table.Select, "") == model.BlockTableSelectSingle {
+		clear(s.selected)
+	}
+	if delete(s.selected, r.Names[row]); !on {
+		s.selected[r.Names[row]] = r.identity(row)
+	}
+}
+
+// SelectedOf are the rows of order that are selected: never one that the
+// search hides.
+func (s *TableState) SelectedOf(r *Rows, order []int) []int {
+	if len(s.selected) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(order), func(row int) bool { return !s.Selected(r, row) })
+}
+
+// SelectAll selects the rows of order, or none if all of them are.
+func (s *TableState) SelectAll(r *Rows, order []int) {
+	if len(s.SelectedOf(r, order)) == len(order) {
+		s.Unselect()
+		return
+	}
+	for _, row := range order {
+		s.selected[r.Names[row]] = r.identity(row)
+	}
+}
+
+// Unselect selects no row.
+func (s *TableState) Unselect() { clear(s.selected) }
+
+// CanOpen says whether a row has blocks to show under it.
+func (r *Rows) CanOpen(row int) bool {
+	d := &r.Table.Rows[row]
+	return Or(d.Expandable, false) && d.Expanded != nil
+}
+
+// Open says whether they are shown: from the start, as the host makes only
+// those of open rows.
+func (s *TableState) Open(r *Rows, row int) bool {
+	open, ok := s.open[r.Names[row]]
+	return r.CanOpen(row) && (open || !ok)
+}
+
+// SetOpen shows or hides them.
+func (s *TableState) SetOpen(r *Rows, row int, open bool) { s.open[r.Names[row]] = open }
+
+var conditionLabels = map[model.BlockConditionsColumnsElem]string{
+	"type": "Type", "status": "Status", "reason": "Reason", "message": "Message", "lastTransitionTime": "Last transition",
+	"lastUpdateTime": "Last update", "observedGeneration": "Generation",
+}
+
+// Conditions are a table, in the order the object has them.
+func Conditions(b *model.BlockConditions) *model.BlockTable {
+	columns := b.Columns
+	if columns == nil {
+		columns = []model.BlockConditionsColumnsElem{"type", "status", "reason", "message", "lastTransitionTime"}
+	}
+	t := &model.BlockTable{Empty: "No conditions"}
+	for _, c := range columns {
+		align := model.TableColumnAlignStart
+		if c == "observedGeneration" {
+			align = model.TableColumnAlignEnd
+		}
+		label := conditionLabels[c]
+		if label == "" {
+			label = string(c)
+		}
+		t.Columns = append(t.Columns, model.TableColumn{Id: string(c), Label: label, Align: &align})
+	}
+	for i := range b.Rows {
+		c := &b.Rows[i]
+		row := model.TableRow{K: model.Key(c.Type)}
+		for _, column := range columns {
+			row.Cells = append(row.Cells, conditionCell(c, column))
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	return t
+}
+
+func conditionCell(c *model.BlockConditionsRowsElem, column model.BlockConditionsColumnsElem) *Value {
+	text, isTime := "", false
+	switch column {
+	case "type":
+		text = c.Type
+	case "status":
+		text = c.Status
+	case "reason":
+		text = Or(c.Reason, "")
+	case "message":
+		text = Or(c.Message, "")
+	case "lastTransitionTime":
+		text, isTime = Or(c.LastTransitionTime, ""), true
+	case "lastUpdateTime":
+		text, isTime = Or(c.LastUpdateTime, ""), true
+	case "observedGeneration":
+		if n := c.ObservedGeneration; n != nil {
+			return &Value{Type: "text", Sort: float64(*n), V: &model.ValueText{Text: new(strconv.Itoa(*n))}}
+		}
+	}
+	switch {
+	case text == "":
+		return &Value{Type: "text", State: Empty, Empty: "—"}
+	case column == "status":
+		return &Value{Type: "badge", Tone: string(Or(c.Tone, "")), Sort: text, V: &model.ValueBadge{Text: &text}}
+	case isTime:
+		if at, err := time.Parse(time.RFC3339, text); err == nil {
+			return &Value{Type: "time", Sort: text, V: &model.ValueTime{At: &at}}
+		}
+	}
+	return &Value{Type: "text", Sort: text, V: &model.ValueText{Text: &text}}
+}

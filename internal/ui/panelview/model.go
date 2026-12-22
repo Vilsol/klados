@@ -39,6 +39,9 @@ type Value struct {
 	// Copy is what the copy button takes, if there is one.
 	Copy    *string
 	OnClick *model.Action
+	// Sort is what a cell of a table is sorted by: a bool, a float64, a string,
+	// or nil.
+	Sort any
 	// V is the *model.ValueText (…) of the Type, nil for one that the schema
 	// does not have.
 	V any
@@ -158,7 +161,8 @@ func fill(dst reflect.Value, src any, depth int) {
 			out := reflect.MakeSlice(dst.Type(), len(list), len(list))
 			n := 0
 			for _, v := range list {
-				if fits(dst.Type().Elem(), v) {
+				// The place of a value among others may be its column.
+				if fits(dst.Type().Elem(), v) || dst.Type().Elem() == valueSlot {
 					fill(out.Index(n), v, depth+1)
 					n++
 				}
@@ -253,6 +257,10 @@ func toValue(src any, depth int) *Value {
 	}
 	if s, ok := m["copy"].(string); ok {
 		v.Copy = &s
+	}
+	switch by := m["sort"].(type) {
+	case bool, float64, string:
+		v.Sort = by
 	}
 	fill(reflect.ValueOf(&v.OnClick).Elem(), m["onClick"], depth+1)
 	if t, ok := valueTypes[v.Type]; ok && depth <= maxDepth*4 {
