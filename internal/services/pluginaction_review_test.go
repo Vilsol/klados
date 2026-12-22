@@ -127,3 +127,31 @@ func TestRunAction_TargetNameIsNoSentence(t *testing.T) {
 	res := d.click("0:a", pod("web", "u1", nil))
 	testza.AssertFalse(t, strings.HasPrefix(res.Message, "Your login expired"), res.Message)
 }
+
+// What a preview did not list as a change does not change either: also what was
+// as the patch wants it when the user looked.
+func TestPreview_HoldsWhatItSaidStays(t *testing.T) {
+	for name, was := range map[string]map[string]any{
+		"nothing changes":      {"suspend": true, "n": int64(1)},
+		"one of the two stays": {"suspend": true, "n": int64(5)},
+	} {
+		d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'suspend': true, 'n': 1}}"}}`)
+		req := d.asks(pod("web", "u1", was))
+		p := d.preview(req)
+		testza.AssertFalse(t, strings.Contains(strings.Join(lines(p), "\n"), "suspend"), name)
+		d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": false, "n": was["n"]}))
+		assertRefused(t, RefusedChanged, d.run(req), name)
+		testza.AssertEqual(t, 0, len(d.api.changed), name)
+	}
+}
+
+// Without a dry run the preview says what the action does: all of it.
+func TestPreview_WithoutADryRunListsEveryOperation(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {type: json, body: "[{'op': 'add', 'path': '/spec/a', 'value': 1}, {'op': 'copy', 'from': '/spec/evil', 'path': '/spec/image'}, {'op': 'move', 'from': '/spec/keep', 'path': '/spec/gone'}]"}}`)
+	d.api.answer = func(w sentWrite) map[string]any {
+		return apiStatus(400, "BadRequest", `admission webhook "x" does not support dry run`)
+	}
+	p := d.preview(d.asks(pod("web", "u1", map[string]any{"evil": "x", "keep": "y", "image": "good"})))
+	testza.AssertEqual(t, PreviewUnchecked, p.Outcome)
+	testza.AssertEqual(t, 4, len(p.Changes)+p.More, strings.Join(lines(p), "\n"))
+}
