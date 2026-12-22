@@ -9,6 +9,8 @@
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import OwnerChain from "./OwnerChain.svelte";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import {placed, type TemplateEntry} from "$lib/plugins/template-entry";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
   import {GetResourceRaw, UpdateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
@@ -42,6 +44,14 @@
 
   const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
   const live = liveDetail();
+
+  // The app's fields, and the templates among them.
+  const fields = $derived(
+    placed<{field?: OverviewFieldDef; template?: TemplateEntry}>(
+      descriptor.overviewFields.map((field) => ({field})),
+      slotRegistry.getTemplates("overviewField", gvr).map((template) => ({order: template.order, entry: {template}})),
+    ),
+  );
 
   function getRawValue(field: OverviewFieldDef): string {
     const raw = live.overview(field);
@@ -151,21 +161,30 @@
     <SectionHeader class="mb-3">Details</SectionHeader>
     <OwnerChain contextName={ctxName} {obj} {onopenresource} />
     <div class="grid grid-cols-3 gap-x-6 gap-y-3">
-      {#each descriptor.overviewFields as field}
-        <div class="min-w-0">
-          <div class="text-xs text-muted mb-0.5">{field.label}</div>
-          {#if field.renderType === 'badge'}
-            <CopyableValue value={renderValue(field)} rawValue={getRawValue(field)} class="text-xs font-mono">
-              <span class="bg-bg border border-border rounded px-2 py-0.5 inline-block"> {renderValue(field)} </span>
-            </CopyableValue>
+      {#each fields as {field, template}}
+        {#if template}
+          {@const r = renderer.use()}
+          {#if r}
+            <r.FieldPanel entry={template} at={{context: ctxName, gvr, namespace, name, onopenresource}} />
           {:else}
-            <CopyableValue
-              value={renderValue(field)}
-              rawValue={field.renderType === 'age' ? getRawValue(field) : undefined}
-              class="text-xs font-mono"
-            />
+            <div class="min-w-0" aria-busy="true"><div class="text-xs text-muted mb-0.5">{template.label || " "}</div><div class="min-h-6"></div></div>
           {/if}
-        </div>
+        {:else if field}
+          <div class="min-w-0">
+            <div class="text-xs text-muted mb-0.5">{field.label}</div>
+            {#if field.renderType === 'badge'}
+              <CopyableValue value={renderValue(field)} rawValue={getRawValue(field)} class="text-xs font-mono">
+                <span class="bg-bg border border-border rounded px-2 py-0.5 inline-block"> {renderValue(field)} </span>
+              </CopyableValue>
+            {:else}
+              <CopyableValue
+                value={renderValue(field)}
+                rawValue={field.renderType === 'age' ? getRawValue(field) : undefined}
+                class="text-xs font-mono"
+              />
+            {/if}
+          </div>
+        {/if}
       {/each}
       {#if controllerRef}
         <div class="min-w-0">

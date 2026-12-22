@@ -2,11 +2,14 @@
   import {Check, Columns3, Download, Eye, Minus, Trash2} from "lucide-svelte";
   import {create, toJsonString} from "@bufbuild/protobuf";
   import {onDestroy, onMount, untrack} from "svelte";
+  import {push} from "svelte-spa-router";
   import {copyText} from "@klados/ui";
   import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
   import {ObjectFidelity, type Row, ViewQuerySchema} from "../../../gen/klados/v1/realtime_pb";
   import {DeleteResource, GetResource, GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {paths} from "$lib/paths";
   import {serverMessage} from "$lib/utils/errors";
+  import {openLink} from "$lib/utils/links";
   import ColumnPicker from "$lib/components/ColumnPicker.svelte";
   import SavedFilterDropdown from "$lib/components/SavedFilterDropdown.svelte";
   import SmartSearch from "$lib/components/SmartSearch.svelte";
@@ -14,6 +17,7 @@
   import Sparkline from "$lib/components/charts/Sparkline.svelte";
   import type {MetricResult} from "$lib/components/charts/types";
   import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
+  import PluginMenuTemplates from "$lib/plugins/PluginMenuTemplates.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {descriptorRegistry} from "$lib/registry/index";
   import {rowActionsTrack} from "$lib/components/rowActions";
@@ -32,9 +36,10 @@
   import {markCached} from "../cache-marks";
   import type {RealtimeClient, Scheduler} from "../client";
   import {contextClient} from "../index";
+  import {takeSearch} from "../list-search";
   import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
-  import {NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
+  import {cellIds, NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
   import {showSelection, ViewSelection} from "../view-selection.svelte";
   import {type ListQuery, toViewQuery, ViewStore} from "../view-store.svelte";
   import ViewBulkBar from "./ViewBulkBar.svelte";
@@ -55,6 +60,7 @@
     selectedUid = null,
     onselect,
     onopenowner,
+    onopenresource,
     sparklineGvrs = [],
     sparklineData = {},
     sparklineColumns = [],
@@ -75,6 +81,7 @@
     selectedUid?: string | null;
     onselect?: (row: Row, fetchObject: () => Promise<K8sObject | undefined>, preview: RowPreview) => void;
     onopenowner?: (ref: {apiVersion: string; kind: string; name: string; uid: string}, namespace: string) => void;
+    onopenresource?: (gvr: string, namespace: string, name: string) => void;
     sparklineGvrs?: string[];
     sparklineData?: Record<string, MetricResult[]>;
     sparklineColumns?: string[];
@@ -100,12 +107,13 @@
   const selection = new ViewSelection(store);
   export const view = {store, selection, columns};
 
-  let searchQuery = $state("");
+  let searchQuery = $state(untrack(() => takeSearch(contextName, gvr)));
   let searchTerms = $state<SearchTerm[]>([]);
   let appliedTerms = $state<FilterTermInit[]>([]);
   let now = $state(Date.now());
   let ctxMenu = $state<{x: number; y: number; row: Row} | null>(null);
   let ctxMenuEl = $state<HTMLDivElement | null>(null);
+  let ctxMenuHeight = $state(0);
   let columnMenuOpen = $state(false);
   let viewMenuOpen = $state(false);
   let exportMenuOpen = $state(false);
@@ -146,7 +154,9 @@
     return () => clearInterval(id);
   });
 
-  const pluginColumnKey = $derived(slotRegistry.getListColumns(gvr).map((c) => c.columnId).join("\n"));
+  const pluginColumnKey = $derived(
+    JSON.stringify([slotRegistry.getListColumns(gvr).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", gvr).map((t) => [t.key, t.column])]),
+  );
   $effect(() => {
     void pluginColumnKey;
     untrack(() => void columns.load(gvr));
@@ -163,14 +173,11 @@
   });
 
   const columnIds = $derived.by(() => {
-    const ids = columns.visible.map((c) => c.id).sort();
-    if (ids.includes(NAME_COLUMN)) {
-      ids.push(`${NAME_COLUMN}:health`);
+    const ids = new Set(columns.visible.flatMap(cellIds).sort());
+    if (ids.has(NAME_COLUMN)) {
+      ids.add(`${NAME_COLUMN}:health`);
     }
-    for (const c of columns.visible) {
-      ids.push(...Object.keys(c.plugin?.inputs ?? {}).map((name) => `${c.id}:${name}`));
-    }
-    return ids;
+    return [...ids];
   });
 
   const query = $derived<ListQuery | undefined>(
@@ -180,7 +187,7 @@
           gvr,
           namespaces: clusterScoped ? [] : [...namespaces],
           terms: appliedTerms,
-          sort: columns.sort,
+          sort: columns.viewSort,
           columnIds,
         }
       : undefined,
@@ -255,6 +262,7 @@
     if (!(ctxMenu && ctxMenuEl)) {
       return;
     }
+    void ctxMenuHeight;
     const rect = ctxMenuEl.getBoundingClientRect();
     const maxX = window.innerWidth - rect.width - 8;
     const maxY = window.innerHeight - rect.height - 8;
@@ -367,7 +375,7 @@
       namespace: row.namespace,
       name: row.name,
       cells: columns.visible
-        .filter((c) => !c.plugin)
+        .filter((c) => !c.plugin && !c.template)
         .map((c) => ({
           column: $state.snapshot(c),
           cell: store.cell(row, c.id),
@@ -375,6 +383,24 @@
         })),
     };
   }
+
+  const objectOf = (row: Row) => ({context: contextName, gvr, namespace: row.namespace, name: row.name, onopenresource});
+
+  // What a ref, a link or a label in a template column does.
+  const valueHandlers = {
+    onopen: ({gvr: kind = "", namespace = "", name = ""}: {gvr?: string; namespace?: string; name?: string}, e: MouseEvent) => {
+      if (onopenresource && !(e.ctrlKey || e.metaKey)) {
+        onopenresource(kind, namespace, name);
+      } else {
+        push(paths.detail(contextName, kind, namespace, name));
+      }
+    },
+    onexternal: (url: string) => void openLink(url),
+    oncopy: copyText,
+    onfilter: (_gvr: string, key: string, value: string) => {
+      searchQuery = `label:${key}=${value} `;
+    },
+  };
 
   // menuRow derives from ctxMenu, so a menu action reads its row before closing the menu.
   function fromMenu(action: (row: Row, e: MouseEvent) => void): (e: MouseEvent) => void {
@@ -649,7 +675,8 @@
       onowner={onopenowner ? (ref) => onOwner(row, ref) : undefined}
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
-      pluginHost={column.plugin ? {row, store, gvr, context: contextName} : undefined}
+      pluginHost={column.plugin || column.template ? {row, store, gvr, context: contextName} : undefined}
+      valueHandlers={column.template && valueHandlers}
       details={row.fidelity === ObjectFidelity.METADATA ? cellDetails : undefined}
     />
   {/snippet}
@@ -691,6 +718,7 @@
   {@const menuRow = ctxMenu.row}
   <div
     bind:this={ctxMenuEl}
+    bind:offsetHeight={ctxMenuHeight}
     class="fixed z-50 bg-surface border border-border rounded shadow-lg py-1 min-w-36"
     style="left:{ctxMenu.x}px; top:{ctxMenu.y}px"
     role="menu"
@@ -733,6 +761,7 @@
       <div class="border-t border-border my-1"></div>
       <button type="button" role="menuitem" class="w-full text-left px-3 py-1.5 text-sm text-destructive hover:bg-surface-hover" onclick={fromMenu((row) => requestDelete(row))}>Delete</button>
     {/if}
+    <PluginMenuTemplates at={objectOf(menuRow)} {client} onclose={() => { ctxMenu = null }} />
   </div>
 {/if}
 

@@ -38,4 +38,20 @@ describe("TemplateProblems", () => {
     });
     expect(screen.getByText("1 template loaded without problems.")).toBeTruthy();
   });
+
+  it("lists what failed while it was shown, with a count", () => {
+    render(TemplateProblems, {
+      props: {
+        ui: {vocabulary: "ui/1.0", files: [{file: "ui/tab.yaml", loaded: true, errors: 0, warnings: 0}], problems: null},
+        failures: [
+          {file: "ui/tab.yaml", line: 5, column: 20, expr: "int(status.phase)", kind: "error", count: 12},
+          {file: "ui/tab.yaml", line: 9, column: 3, expr: "spec.x", kind: "type", count: 1},
+        ],
+      },
+    });
+    expect([...screen.getByRole("list", {name: "Failed while shown"}).children].map((li) => li.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "ui/tab.yaml:5:20 12 times int(status.phase) failed for the object",
+      "ui/tab.yaml:9:3 1 time spec.x gave a value of the wrong type",
+    ]);
+  });
 });

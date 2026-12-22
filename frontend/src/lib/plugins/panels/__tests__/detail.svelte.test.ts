@@ -1,0 +1,226 @@
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
+import {ErrorCode, PanelStatus, SubKind} from "../../../../gen/klados/v1/realtime_pb";
+import {FakeScheduler, type FakeSession, FakeServer, tick} from "$lib/realtime/__tests__/fake";
+import {RealtimeClient} from "$lib/realtime/client";
+import type {TemplateEntry} from "../../template-entry";
+import type {PanelModel} from "../../ui/model";
+
+const {RunAction} = vi.hoisted(() => ({RunAction: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  RunAction,
+  ListPlugins: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource: vi.fn(), ListResources: vi.fn(), GetResourceRaw: vi.fn(), UpdateResource: vi.fn()}));
+
+import {slotRegistry} from "../../slots.svelte.js";
+import {renderer} from "../renderer.svelte";
+import DetailHarness from "./DetailHarness.svelte";
+
+const NODES = "core.v1.nodes";
+
+function entry(slot: string, id: string, over: Partial<TemplateEntry> = {}): TemplateEntry {
+  return {key: `template:p/${slot}/${id}`, plugin: "p", slot, id, gvr: NODES, label: id, order: 100, depends: false, ...over};
+}
+
+// The chunk that the app loads with the first panel.
+beforeAll(() => import("../index"), 120_000);
+
+let client: RealtimeClient;
+let session: FakeSession;
+let revision = 0n;
+
+beforeEach(async () => {
+  const server = new FakeServer();
+  client = new RealtimeClient({transport: server.transport, scheduler: new FakeScheduler(), random: () => 1});
+  client.start();
+  session = await server.session(0);
+  session.welcome(45, ["panels", "model/1.0"]);
+  await tick();
+});
+
+afterEach(() => {
+  client.close();
+  slotRegistry.templates = [];
+  vi.restoreAllMocks();
+  RunAction.mockReset();
+});
+
+const node = (name: string) => ({metadata: {name, uid: name}, spec: {}, status: {}});
+const opened = (id: string) => session.of("openPanel").filter((m) => m.templateId === id);
+const closed = () => session.of("closePanel").map((m) => m.panelId);
+const hosts = (id: string) => session.of("updatePanelHost").filter((m) => opened(id).some((o) => o.panelId === m.panelId)).map((m) => m.host);
+
+async function show(id: string, model: Partial<PanelModel> | null): Promise<void> {
+  await waitFor(() => expect(opened(id).length).toBeGreaterThan(0));
+  const at = opened(id).at(-1);
+  const modelJson = model ? new TextEncoder().encode(JSON.stringify({model: "model/1.0", slot: at?.slot, template: id, ...model})) : new Uint8Array();
+  revision++;
+  session.send({case: "panelState", value: {panelId: at?.panelId ?? 0, revision, status: PanelStatus.LIVE, targetUid: "u1", modelJson}});
+  await tick();
+}
+
+const text = (t: string): Partial<PanelModel> => ({blocks: [{t: "text", k: "0", text: t}]});
+const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "CRD", "one", "two", "Named"].includes(t ?? ""));
+const tab = (name: string) => screen.getByRole("button", {name});
+
+describe("template tabs", () => {
+  it("stand among the app's by order, for their kind only, and cost nothing until one is shown", async () => {
+    const use = vi.spyOn(renderer, "use");
+    slotRegistry.templates = [entry("detailTab", "one", {order: 150}), entry("detailTab", "two", {order: 900}), entry("detailTab", "pods", {gvr: "core.v1.pods"})];
+    render(DetailHarness, {client, node: node("a")});
+    expect(tabNames()).toEqual(["Overview", "one", "Conditions", "CRD", "two"]);
+    await tick();
+    expect(session.of("openPanel")).toHaveLength(0);
+    expect(use).not.toHaveBeenCalled();
+  });
+
+  it("open when shown, are hidden behind another tab with what they hold, and close with the page", async () => {
+    slotRegistry.templates = [entry("detailTab", "one")];
+    const page = render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    await show("one", text("hello"));
+    const el = await screen.findByText("hello");
+    expect(opened("one")[0]).toMatchObject({plugin: "p", slot: "detailTab", context: "k1", target: {gvr: NODES, name: "a"}, host: {hidden: false}});
+
+    await fireEvent.click(tab("Overview"));
+    await waitFor(() => expect(hosts("one").at(-1)?.hidden).toBe(true));
+    await fireEvent.click(tab("one"));
+    await waitFor(() => expect(hosts("one").at(-1)?.hidden).toBe(false));
+    expect(screen.getByText("hello")).toBe(el);
+    expect(opened("one")).toHaveLength(1);
+
+    page.unmount();
+    await waitFor(() => expect(closed()).toEqual([opened("one")[0].panelId]));
+  });
+
+  it("one that depends on the object appears once its panel says so, and goes when it no longer applies", async () => {
+    slotRegistry.templates = [entry("detailTab", "one", {depends: true, label: ""})];
+    render(DetailHarness, {client, node: node("a")});
+    await show("one", null);
+    expect(opened("one")[0].host?.hidden).toBe(false);
+    expect(tabNames()).toEqual(["Overview", "Conditions", "CRD"]);
+
+    await show("one", {label: "Named", ...text("hello")});
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Named", "Conditions", "CRD"]));
+    await fireEvent.click(tab("Named"));
+    await screen.findByText("hello");
+
+    await show("one", null);
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Conditions", "CRD"]));
+    expect(tab("Overview").className).toContain("text-accent");
+  });
+
+  it("ask for the content of the tab chosen inside them", async () => {
+    slotRegistry.templates = [entry("detailTab", "one")];
+    render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    const tabs = (chosen: string) => ({
+      blocks: [{t: "tabs" as const, k: "0", tabs: ["x", "y"].map((id) => ({id, label: id, ...(id === chosen ? {blocks: [{t: "text" as const, k: id, text: `in ${id}`}]} : {state: "pending" as const})}))}],
+    });
+    await show("one", tabs("x"));
+    await screen.findByText("in x");
+    await fireEvent.click(screen.getByRole("tab", {name: "y"}));
+    await waitFor(() => expect(hosts("one").at(-1)?.tabs).toEqual({"0": "y"}));
+    await show("one", tabs("y"));
+    await screen.findByText("in y");
+  });
+
+  it("follow the page to another object", async () => {
+    slotRegistry.templates = [entry("detailTab", "one")];
+    const page = render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    await show("one", text("of a"));
+    await page.rerender({client, node: node("b")});
+    await waitFor(() => expect(opened("one").at(-1)?.target?.name).toBe("b"));
+    expect(closed()).toEqual([opened("one")[0].panelId]);
+    expect(screen.queryByText("of a")).toBeNull();
+    await show("one", text("of b"));
+    await screen.findByText("of b");
+  });
+
+  it("say why the server ended them, and open again", async () => {
+    slotRegistry.templates = [entry("detailTab", "one")];
+    render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    await waitFor(() => expect(opened("one")).toHaveLength(1));
+    session.send({case: "subError", value: {kind: SubKind.PANEL, id: opened("one")[0].panelId, code: ErrorCode.UNAVAILABLE, message: "the plugin is not running"}});
+    await screen.findByText("the plugin is not running");
+    await fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+    await waitFor(() => expect(opened("one")).toHaveLength(2));
+    await show("one", text("hello"));
+    await screen.findByText("hello");
+    expect(screen.queryByText("the plugin is not running")).toBeNull();
+  });
+
+  it("stay while their plugin is loaded anew, and go with it", async () => {
+    slotRegistry.templates = [entry("detailTab", "one")];
+    render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    await show("one", text("hello"));
+    slotRegistry.unregisterPlugin("p");
+    slotRegistry.templates = [entry("detailTab", "one", {label: "one"})];
+    await tick();
+    await screen.findByText("hello");
+    expect(opened("one")).toHaveLength(1);
+
+    slotRegistry.templates = [];
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Conditions", "CRD"]));
+    await waitFor(() => expect(closed()).toHaveLength(1));
+  });
+});
+
+describe("template fields", () => {
+  it("keep their place in the overview from the start, and leave it when they do not apply", async () => {
+    slotRegistry.templates = [entry("overviewField", "one", {order: 150}), entry("overviewField", "two", {order: 150, depends: true})];
+    render(DetailHarness, {client, node: node("a")});
+    const labels = () => [...document.querySelectorAll(".grid-cols-3 > div > div:first-child")].map((d) => d.textContent?.trim());
+    await waitFor(() => expect(document.querySelectorAll("[data-template-field]")).toHaveLength(2));
+    expect(labels()).toEqual(["Status", "one", "two", "Kernel"]);
+    await waitFor(() => expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["one", "two"]));
+
+    await show("one", {label: "Taints", value: {t: "badge", text: "2 taints"}});
+    await screen.findByText("2 taints");
+    await show("two", null);
+    await waitFor(() => expect(labels()).toEqual(["Status", "Taints", "Kernel"]));
+  });
+});
+
+describe("template actions", () => {
+  const cordon = {t: "action" as const, k: "action", id: "cordon", label: "Cordon", kind: "patch" as const, mutates: true};
+
+  it("ask, run and tell, by what is on screen", async () => {
+    slotRegistry.templates = [entry("objectAction", "one", {label: "Cordon"})];
+    render(DetailHarness, {client, node: node("a")});
+    expect(screen.getByRole("button", {name: "Cordon"})).toHaveProperty("disabled", true);
+    await show("one", {action: cordon});
+    await waitFor(() => expect(screen.getByRole("button", {name: "Cordon"})).toHaveProperty("disabled", false));
+
+    RunAction.mockResolvedValueOnce({
+      status: "confirm",
+      confirmation: {id: "q1", plugin: "P", cluster: "prod", effect: {text: "Patches the node."}, pluginTexts: {label: "Cordon", title: "Cordon a?"}},
+    });
+    await fireEvent.click(screen.getByRole("button", {name: "Cordon"}));
+    await screen.findByText("Cordon a?");
+    screen.getByText("Patches the node.");
+    expect(RunAction.mock.lastCall?.[0]).toMatchObject({panel: {pluginName: "p", slot: "objectAction", templateId: "one", context: "k1", revision, targetUid: "u1"}, action: "action"});
+    RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Cordoned"}});
+    await fireEvent.click(screen.getAllByRole("button", {name: "Cordon"}).at(-1) as HTMLElement);
+    await waitFor(() => expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q1"}));
+  });
+
+  it("are off with the reason, and gone when they do not apply", async () => {
+    slotRegistry.templates = [entry("objectAction", "one", {label: "Cordon", depends: true})];
+    render(DetailHarness, {client, node: node("a")});
+    expect(screen.queryByRole("button", {name: "Cordon"})).toBeNull();
+    await show("one", {action: {...cordon, disabled: true, disabledReason: "Read-only mode is on for prod"}});
+    const button = await screen.findByRole("button", {name: "Cordon"});
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.title).toBe("Read-only mode is on for prod");
+    await fireEvent.click(button);
+    expect(RunAction).not.toHaveBeenCalled();
+    await show("one", {});
+    await waitFor(() => expect(screen.queryByRole("button", {name: "Cordon"})).toBeNull());
+  });
+});

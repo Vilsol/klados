@@ -28,6 +28,8 @@
   import type {ViewColumn} from "../view-columns.svelte";
   import CellContainers from "./CellContainers.svelte";
   import PluginCell, {type PluginCellStore} from "$lib/plugins/PluginCell.svelte";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import type {ValueHandlers} from "$lib/plugins/ui/values/handlers";
   import {absoluteTime, relativeTime, relativeWords} from "$lib/plugins/ui/values/format";
   import {TONE_BADGE} from "$lib/plugins/ui/values/tones";
 
@@ -41,6 +43,7 @@
     ownerResolvable,
     onlogs,
     pluginHost,
+    valueHandlers,
     details,
   }: {
     cell: Cell | undefined;
@@ -61,6 +64,8 @@
     onlogs?: (container: string) => void;
     /** What a plugin column's component needs besides the cell. */
     pluginHost?: {row: Row; store: PluginCellStore; gvr: string; context: string};
+    /** What the values of a template column do. */
+    valueHandlers?: ValueHandlers;
   } = $props();
 
   const cs = $derived(cellState(cell));
@@ -71,7 +76,13 @@
   // checks that both draw the same element.
 </script>
 
-{#if cs === CellState.PENDING && details === "loading"}
+{#if column.template}
+  {@const r = renderer.use()}
+  {#if r && pluginHost}
+    {@const {store, row} = pluginHost}
+    <r.Cell column={column.template} cell={(id) => store.cell(row, id)} {now} notLoaded={details === "not-loaded"} {...valueHandlers} />
+  {/if}
+{:else if cs === CellState.PENDING && details === "loading"}
   <span
     class="inline-block align-middle h-3 w-16 max-w-full rounded bg-surface-hover animate-pulse"
     title="Loading details…"
