@@ -154,6 +154,8 @@ message PluginActionRow {
   string namespace = 1;
   string name = 2;
   string uid = 3;
+  // The row's version in the view's window as the user saw it (Row.version).
+  uint64 version = 4;
 }
 
 message PluginRunActionResponse {

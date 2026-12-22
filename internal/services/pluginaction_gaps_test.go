@@ -38,12 +38,12 @@ func TestRunAction_ReadOnlyBetweenTheCheckAndTheWrite(t *testing.T) {
 	d := newDoor(t, map[string]string{"tab": viewTab})
 	db := pod("db", "u-db", map[string]any{"suspend": true})
 	d.api.put(podPath("db"), db)
-	d.panels.rows["0 db"] = ui.Row{Object: db}
+	d.panels.rows["0 db"] = ui.Row{Object: db, Version: 7}
 	d.svc.SetActionPanels(togglingPanels{d.panels, func() {
 		testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
 	}})
 	req := d.open("detailTab", "tab", "0:row:suspend", pod("web", "u1", nil))
-	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db"}
+	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
 	res := d.run(req)
 	testza.AssertEqual(t, 0, len(d.did), "it ran on a read-only cluster")
 	assertRefused(t, RefusedReadOnly, res)

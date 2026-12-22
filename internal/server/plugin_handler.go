@@ -75,7 +75,7 @@ func (h *PluginHandler) RunAction(ctx context.Context, req *kladosv1.PluginRunAc
 		in.Client = "rpc " + info.PeerAddr
 	}
 	if r := req.GetRow(); r != nil {
-		in.Row = &services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid()}
+		in.Row = &services.ActionRow{Namespace: r.GetNamespace(), Name: r.GetName(), UID: r.GetUid(), Version: r.GetVersion()}
 	}
 	res := h.svc.RunAction(ctx, in)
 	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message}

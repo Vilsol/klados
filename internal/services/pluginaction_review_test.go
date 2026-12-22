@@ -21,20 +21,6 @@ import (
 
 // Attacks on RunAction from its review. Each says what must hold.
 
-// What a row action does must be what the row showed, as for the panel's object.
-func TestRunActionReview_RowActionIsWhatTheRowShowed(t *testing.T) {
-	d := newDoor(t, map[string]string{"tab": viewTab})
-	d.panels.rows["0 db"] = ui.Row{Object: pod("db", "u-db", map[string]any{"suspend": false})}
-	d.api.put(podPath("db"), pod("db", "u-db", map[string]any{"suspend": true}))
-	req := d.open("detailTab", "tab", "0:row:suspend", pod("web", "u1", nil))
-	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db"}
-	res := d.run(req)
-	if len(d.did) > 0 {
-		t.Fatalf("%s: the row showed suspend: false, and the click sent %v", res.Status, d.did[0].act.Effect.Patch.Body)
-	}
-	assertRefused(t, RefusedChanged, res)
-}
-
 // The user must learn from the host what a confirmed action does.
 func TestRunActionReview_ConfirmationNamesTheEffect(t *testing.T) {
 	d := newDoor(t, tabWith(`- label: Refresh

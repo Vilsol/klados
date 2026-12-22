@@ -29,7 +29,7 @@ export function newInvocation() {
  *   invocation: string,
  *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
  *   action: string,
- *   row?: {namespace?: string, name: string, uid: string},
+ *   row?: {namespace?: string, name: string, uid: string, version: bigint},
  *   input?: Record<string, unknown>,
  *   confirms?: string,
  *   typed?: string,

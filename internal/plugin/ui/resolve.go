@@ -51,6 +51,8 @@ type foundAction struct {
 type Row struct {
 	Object map[string]any
 	Output Output
+	// Version is that of the view's Record the row was read from.
+	Version uint64
 }
 
 // Effect is what an action does. Perform is the frontend's part; the rest
@@ -197,6 +199,24 @@ func (ev *ev) fresh() {
 
 // OwnTarget: it acts on the object the panel is about, or on its row.
 func (r *ResolvedAction) OwnTarget() bool { return r.Target != nil && r.Target.own }
+
+// ReadsRow: what it does may depend on more of its row than which object it is.
+func (r *ResolvedAction) ReadsRow() bool { return r.ForRow && effectReadsRow(r.n) }
+
+func effectReadsRow(n *pnode) bool {
+	for k, f := range n.f {
+		switch k {
+		case "when", "disabledWhen", "disabledReason", "confirm", "onSuccess":
+			// They decide whether it runs, and what is said of it.
+			continue
+		}
+		// A table's let may read the row, and plugins is the row's.
+		if textReads(f, nRow) || textReads(f, nPlugins) || textReads(f, nLet) || f.node != nil && effectReadsRow(f.node) {
+			return true
+		}
+	}
+	return false
+}
 
 var errTooLarge = errors.New("the action carries more than one action may")
 

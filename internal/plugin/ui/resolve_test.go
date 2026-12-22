@@ -176,3 +176,26 @@ func TestResolveAction_Budget(t *testing.T) {
 	testza.AssertNotNil(t, err)
 	testza.AssertFalse(t, errors.Is(err, ErrNoAction))
 }
+
+// An action whose effect cannot depend on the row does the same whatever the
+// window showed of it; every way in which it can is known.
+func TestResolvedAction_ReadsRow(t *testing.T) {
+	for action, want := range map[string]bool{
+		`{label: A, patch: {body: "{'a': 1}"}}`: false,
+		`{label: A, delete: {}}`:                false,
+		`{label: A, patch: {body: "{'a': spec.x}"}, when: row.spec.on, disabledWhen: row.spec.off, disabledReason: "${row.spec.why}", confirm: "Sure of ${row.spec.x}?", onSuccess: {toast: "${row.metadata.name}"}}`: false,
+		`{label: A, patch: {body: "{'a': row.spec.x}"}}`:                                      true,
+		`{label: A, patch: {body: "{'a': plugins.pp.x}"}}`:                                    true,
+		`{label: A, patch: {body: "{'a': let.x}"}}`:                                           true,
+		`{label: A, patch: {body: "{'a': 1}", undo: {body: "{'a': row.spec.x}"}}}`:            true,
+		`{label: A, target: "ref('core.v1.pods', 'default', row.spec.x)", delete: {}}`:        true,
+		`{label: A, command: x, mutates: true, args: {n: row.spec.x}}`:                        true,
+		`{label: A, copy: row.spec.x}`:                                                        true,
+		`{label: A, navigate: {to: list, gvr: core.v1.pods, namespaces: "[row.metadata.x]"}}`: true,
+		`{label: A, download: {content: "'x'", filename: "${row.metadata.name}.txt"}}`:        true,
+	} {
+		tmpl := resolveTemplate(t, "let: {x: metadata.name}\nviews:\n  pods: {gvr: core.v1.pods}\nblocks:\n  - table:\n      view: pods\n      columns: [{label: Name, value: metadata.name}]\n      rowActions:\n        - "+action+"\n")
+		testza.AssertEqual(t, want, resolveIt(t, tmpl, podInputs(nil), "0:row:a", nil).ReadsRow(), action)
+	}
+	testza.AssertFalse(t, resolveIt(t, resolveTemplate(t, "blocks:\n  - actions:\n      - {label: A, patch: {body: \"{'a': let.x}\"}}\nlet: {x: metadata.name}\n"), podInputs(nil), "0:a", nil).ReadsRow(), "it has no row")
+}

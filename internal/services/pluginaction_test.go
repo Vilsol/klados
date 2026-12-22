@@ -356,8 +356,9 @@ func TestRunAction_MalformedRequests(t *testing.T) {
 		"list input":    func(r *ActionRequest) { r.Input = []byte(`[1]`) },
 		"null input":    func(r *ActionRequest) { r.Input = []byte(`null`) },
 		"two inputs":    func(r *ActionRequest) { r.Input = []byte(`{}{}`) },
-		"row, none":     func(r *ActionRequest) { r.Row = &ActionRow{Name: "x", UID: "y"} },
-		"row path":      func(r *ActionRequest) { r.Row = &ActionRow{Name: "../x", UID: "y"} },
+		"row, none":     func(r *ActionRequest) { r.Row = &ActionRow{Name: "x", UID: "y", Version: 1} },
+		"row path":      func(r *ActionRequest) { r.Row = &ActionRow{Name: "../x", UID: "y", Version: 1} },
+		"row, unseen":   func(r *ActionRequest) { r.Row, r.Action = &ActionRow{Name: "x", UID: "y"}, "0:none" },
 		"other panel":   func(r *ActionRequest) { r.Context = "k0000000000" },
 	} {
 		req := good
@@ -762,6 +763,7 @@ blocks:
       onRowClick: {label: Go, copy: row.metadata.name}
       rowActions:
         - {label: Suspend, patch: {body: "{'spec': {'suspend': !row.spec.suspend}}"}, when: "row.spec.?kind.orValue('') != 'x'"}
+        - {label: Pause, patch: {body: "{'spec': {'suspend': true}}"}, disabledWhen: row.spec.suspend == 'never', disabledReason: "${row.spec.suspend}"}
         - {label: Peer, target: "ref('core.v1.pods', 'default', row.spec.peer)", patch: {body: "{'spec': {}}"}}
       bulkActions:
         - {label: Kill, delete: {}}
@@ -772,10 +774,10 @@ func TestRunAction_ViewRows(t *testing.T) {
 	d := newDoor(t, map[string]string{"tab": viewTab})
 	db := pod("db", "u-db", map[string]any{"suspend": true, "peer": "web"})
 	d.api.put(podPath("db"), db)
-	d.panels.rows["0 db"] = ui.Row{Object: db}
+	d.panels.rows["0 db"] = ui.Row{Object: db, Version: 7}
 	req := d.open("detailTab", "tab", "0:row:suspend", pod("web", "u1", nil))
 	assertRefused(t, RefusedInvalid, d.run(req), "which row?")
-	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db"}
+	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
 	req.Invocation = d.invocation()
 	res := d.run(req)
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
@@ -800,7 +802,7 @@ func TestRunAction_ViewRows(t *testing.T) {
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
 	testza.AssertEqual(t, "web", res.Confirmation.Target.Name)
 
-	d.panels.rows["0 db"] = ui.Row{Object: pod("db", "u-db", map[string]any{"kind": "x"})}
+	d.panels.rows["0 db"] = ui.Row{Object: pod("db", "u-db", map[string]any{"kind": "x"}), Version: 7}
 	assertRefused(t, RefusedNoAction, again(func(*ActionRequest) {}))
 	testza.AssertEqual(t, 1, len(d.did))
 }
@@ -933,4 +935,53 @@ func TestRunAction_Log(t *testing.T) {
 			testza.AssertFalse(t, strings.Contains(text, secret), text)
 		}
 	}
+}
+
+// What a row action does is what the row showed, as for the panel's object.
+func TestRunAction_RowActionIsWhatTheRowShowed(t *testing.T) {
+	d := newDoor(t, map[string]string{"tab": viewTab})
+	db := func(suspended bool) map[string]any { return pod("db", "u-db", map[string]any{"suspend": suspended}) }
+	click := func(action string, seen, view uint64, inView, live bool) ActionResult {
+		t.Helper()
+		d.panels.rows["0 db"] = ui.Row{Object: db(inView), Version: view}
+		d.api.put(podPath("db"), db(live))
+		d.clock = d.clock.Add(time.Minute)
+		req := d.open("detailTab", "tab", action, pod("web", "u1", nil))
+		req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: seen}
+		return d.run(req)
+	}
+	assertRefused(t, RefusedChanged, click("0:row:suspend", 7, 7, false, true), "the view lags behind the cluster")
+	assertRefused(t, RefusedChanged, click("0:row:suspend", 7, 8, true, true), "the window lags behind the view")
+	testza.AssertEqual(t, 0, len(d.did))
+	testza.AssertEqual(t, ActionDone, click("0:row:suspend", 8, 8, true, true).Status)
+	testza.AssertEqual(t, map[string]any{"spec": map[string]any{"suspend": false}}, d.did[0].act.Effect.Patch.Body)
+
+	res := click("0:row:pause", 7, 8, true, true)
+	testza.AssertEqual(t, ActionDone, res.Status, "it does the same whatever the row says: %s", res.Message)
+	testza.AssertEqual(t, "db", click("0:onRowClick:go", 7, 8, true, true).Perform.Text, "it changes nothing")
+}
+
+// The answer to a question about a row is held to the question, however often
+// the row changed since the click.
+func TestRunAction_ConfirmedRowActionIsWhatWasAsked(t *testing.T) {
+	d := newDoor(t, map[string]string{"tab": viewTab})
+	put := func(version uint64, peer, other string) {
+		db := pod("db", "u-db", map[string]any{"peer": peer, "other": other})
+		d.panels.rows["0 db"] = ui.Row{Object: db, Version: version}
+		d.api.put(podPath("db"), db)
+	}
+	put(7, "web", "1")
+	req := d.open("detailTab", "tab", "0:row:peer", pod("web", "u1", nil))
+	d.api.put(podPath("api"), pod("api", "u-api", nil))
+	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
+	testza.AssertEqual(t, "web", d.run(req).Confirmation.Target.Name)
+	put(8, "api", "1")
+	assertRefused(t, RefusedChanged, d.confirm(req))
+	testza.AssertEqual(t, 0, len(d.did))
+
+	req.Row, req.Invocation = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 8}, d.invocation()
+	testza.AssertEqual(t, "api", d.run(req).Confirmation.Target.Name)
+	put(9, "api", "2")
+	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
+	testza.AssertEqual(t, "api", d.did[0].act.Target.Name)
 }

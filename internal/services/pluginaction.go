@@ -56,15 +56,19 @@ type LivePanel interface {
 	// Now gives the newest inputs; false once no window has the panel open.
 	Now() (*ui.Bindings, bool)
 	// Row reads the object, and this plugin's output for it, of a row of the
-	// view table with that key; false for an object that is not a row of that
-	// table.
+	// view table with that key, as the view has it now, with the version of its
+	// Record; false for an object that is not a row of that table.
 	Row(ctx context.Context, table string, row ActionRow) (ui.Row, bool, error)
 	// Refresh runs the data sources again, all when none is named.
 	Refresh(sources []string)
 }
 
-// ActionRow names a row of a view table.
-type ActionRow struct{ Namespace, Name, UID string }
+// ActionRow names a row of a view table, and by the version the view's window
+// had for it (Row.version), what the user saw of it.
+type ActionRow struct {
+	Namespace, Name, UID string
+	Version              uint64
+}
 
 // ActionRequest is a click.
 type ActionRequest struct {
@@ -255,8 +259,8 @@ func (r *ActionRequest) check() error {
 	switch {
 	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" || r.Revision == 0 || r.Action == "":
 		return refusal(RefusedInvalid, "the request must name the plugin, slot, template, context, revision and action")
-	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
-		return refusal(RefusedInvalid, "the row must have its object's name and uid")
+	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || r.Row.Version == 0 || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
+		return refusal(RefusedInvalid, "the row must have its object's name and uid, and its version")
 	case len(r.Input) > maxActionInput:
 		return refusal(RefusedInvalid, "the form's values are larger than %d MiB", maxActionInput>>20)
 	}
@@ -562,7 +566,8 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 		cur.Host.ReadOnly = s.appService.ReadOnly(cid)
 
-		var row *ui.Row
+		// seen is the row as the view has it, row as the cluster does.
+		var seen, row *ui.Row
 		if req.Row != nil {
 			r, ok, err := shown.Live.Row(ctx, c.act.Table, *req.Row)
 			if err != nil {
@@ -571,12 +576,17 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			if !ok {
 				return &c, refusal(RefusedObject, "%s is not in the table any more", req.Row.Name)
 			}
-			row = &r
+			seen, row = &r, &r
 		}
 		if row != nil || cur.Host.ReadOnly != newest.Host.ReadOnly {
 			if err := again(&c, row); err != nil {
 				return &c, err
 			}
+		}
+		// What the window showed is not known any more, only that it was
+		// something else. A question that was asked says what it is about.
+		if seen != nil && asked == nil && c.effect.acts && seen.Version != req.Row.Version && c.act.ReadsRow() {
+			return &c, refusal(RefusedChanged, "%s changed just before you clicked; nothing was done", req.Row.Name)
 		}
 
 		subject := subjectOf(&shown, req, c.act.RowGVR)
@@ -619,7 +629,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				return &c, refusal(RefusedDisabled, "%s", orWords(a.DisabledReason, "the action is not ready yet"))
 			}
 		}
-		then, err := resolve(bindings(shown.Then, at), row)
+		then, err := resolve(bindings(shown.Then, at), seen)
 		if err != nil {
 			return &c, err
 		}
