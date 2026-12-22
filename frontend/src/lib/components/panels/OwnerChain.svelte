@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {untrack} from "svelte";
   import {ChevronRight, Link2} from "lucide-svelte";
   import {getOwnerReferences, gvrFromAPIVersion} from "$lib/kubernetes/owners";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -21,9 +22,14 @@
 
   let chain = $state<ChainNode[]>([]);
 
+  // Read again when the owners change, not with every version of the object.
+  const owned = $derived(JSON.stringify([getOwnerReferences(obj), (obj as any)?.metadata?.namespace]));
+
   $effect(() => {
-    const currentObj = obj;
+    void owned;
+    const currentObj = untrack(() => obj);
     const ctx = contextName;
+    let stale = false;
     (async () => {
       const result: ChainNode[] = [];
       let current: Record<string, unknown> | null = currentObj;
@@ -40,8 +46,11 @@
           break;
         }
       }
-      chain = result;
+      if (!stale) chain = result;
     })();
+    return () => {
+      stale = true;
+    };
   });
 
   function navigate(n: ChainNode) {

@@ -475,6 +475,7 @@
       bind:value={searchQuery}
       onkeydown={onSearchKey}
       placeholder="Search…"
+      aria-label="Search the log"
       class="flex-1 min-w-0 text-xs bg-surface-hover border rounded px-2 py-1 focus:outline-none {regexInvalid ? 'border-destructive focus:border-destructive' : 'border-border focus:border-accent'}"
     />
     <button
@@ -525,7 +526,11 @@
     onwheel={onWheel}
     oncopy={onCopy}
     use:textRegion
-    class="flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
+    role="log"
+    aria-live="off"
+    aria-label="Log lines"
+    tabindex="0"
+    class="dark flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
     style:font-size="{fontSize}px"
     class:overflow-x-hidden={wrap}
   >

@@ -5,8 +5,13 @@
     LAST_APPLIED_ANNOTATION,
   } from "../../kubernetes/metadata";
 
-  interface Props { obj: Record<string, unknown>; }
-  let { obj }: Props = $props();
+  interface Props {
+    obj: Record<string, unknown>;
+    /** Of its headings. */
+    level?: number;
+  }
+  let { obj, level = 3 }: Props = $props();
+  const finalizers = $derived((obj.metadata as {finalizers?: string[]} | undefined)?.finalizers ?? []);
 
   let labels = $derived(getLabels(obj));
   let annotations = $derived.by(() => {
@@ -22,13 +27,13 @@
 
 <div class="p-4 space-y-6 text-sm">
   <section>
-    <h3 class="font-semibold mb-2">Labels</h3>
+    <svelte:element this={`h${level}`} class="font-semibold mb-2">Labels</svelte:element>
     {#if Object.keys(labels).length === 0}
       <div class="text-muted">No labels.</div>
     {:else}
       <div class="flex flex-wrap gap-2">
         {#each Object.entries(labels) as [k, v]}
-          <span class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs">
+          <span class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">
             {k}={v}
           </span>
         {/each}
@@ -37,7 +42,7 @@
   </section>
 
   <section>
-    <h3 class="font-semibold mb-2">Annotations</h3>
+    <svelte:element this={`h${level}`} class="font-semibold mb-2">Annotations</svelte:element>
     {#if Object.keys(annotations).length === 0}
       <div class="text-muted">No annotations.</div>
     {:else}
@@ -50,10 +55,10 @@
                 {#if isLong(v)}
                   {#if expanded[k]}
                     <span class="whitespace-pre-wrap">{v}</span>
-                    <button class="ml-2 text-accent text-xs" onclick={() => toggle(k)}>collapse</button>
+                    <button class="ml-2 text-accent text-xs" aria-expanded="true" onclick={() => toggle(k)}>collapse</button>
                   {:else}
                     <span>{v.slice(0, 120)}…</span>
-                    <button class="ml-2 text-accent text-xs" onclick={() => toggle(k)}>expand</button>
+                    <button class="ml-2 text-accent text-xs" aria-expanded="false" onclick={() => toggle(k)}>expand</button>
                   {/if}
                 {:else}
                   <span>{v}</span>
@@ -65,4 +70,15 @@
       </table>
     {/if}
   </section>
+
+  {#if finalizers.length > 0}
+    <section>
+      <svelte:element this={`h${level}`} class="font-semibold mb-2">Finalizers</svelte:element>
+      <div class="flex flex-wrap gap-2">
+        {#each finalizers as f (f)}
+          <span class="rounded bg-surface border border-border px-2 py-0.5 font-mono text-xs break-all">{f}</span>
+        {/each}
+      </div>
+    </section>
+  {/if}
 </div>

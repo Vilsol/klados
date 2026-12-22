@@ -18,12 +18,21 @@
     uid,
     onopenresource,
     client = contextClient(),
+    types,
+    limit,
+    compact = false,
   }: {
     ctxName: string;
     namespace: string;
     uid: string;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     client?: RealtimeClient;
+    /** Only events of these types. */
+    types?: ("Normal" | "Warning")[];
+    /** The newest so many. */
+    limit?: number;
+    /** A short list instead of the table. */
+    compact?: boolean;
   } = $props();
 
   const store = untrack(() => new ViewObjects<EventItem>({client}));
@@ -39,10 +48,11 @@
   let warningsOnly = $state(false);
 
   const status = $derived(store.listStatus);
-  const events = $derived(store.items);
+  const events = $derived(types ? store.items.filter((e) => types.includes(classifySeverity(e))) : store.items);
   const sorted = $derived(newestFirst(events));
   const warningCount = $derived(events.filter((e) => classifySeverity(e) === "Warning").length);
-  const visible = $derived(warningsOnly ? sorted.filter((e) => classifySeverity(e) === "Warning") : sorted);
+  const chosen = $derived(warningsOnly ? sorted.filter((e) => classifySeverity(e) === "Warning") : sorted);
+  const visible = $derived(chosen.slice(0, limit ?? chosen.length));
 
   function messageSegments(message: string): Array<{text: string; ref?: MessageRef}> {
     const refs = extractMessageRefs(message);
@@ -80,9 +90,22 @@
     <div class="p-4 text-sm text-muted">Loading events...</div>
   {:else if events.length === 0}
     <div class="p-4 text-sm text-muted">No events found.</div>
+  {:else if compact}
+    <ul class="flex flex-col gap-1.5 text-xs {status.stale ? 'opacity-60' : ''}">
+      {#each visible as ev (ev.metadata?.uid ?? `${ev.reason}/${ev.metadata?.name}`)}
+        {@const ts = eventTimestamp(ev)}
+        <li class="flex flex-wrap items-baseline gap-x-2 min-w-0">
+          <EventTypeBadge severity={classifySeverity(ev)} />
+          <span class="font-mono">{ev.reason ?? ''}</span>
+          <span class="min-w-0 text-muted break-words">{ev.message ?? ''}</span>
+          {#if ts}<time class="text-muted whitespace-nowrap" datetime={ts} title={absoluteTime(ts)}>{formatAge(ts)}</time>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if events.length > visible.length}<p class="text-xs text-muted">{events.length - visible.length} older not shown</p>{/if}
   {:else}
     <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border text-xs">
-      <span class="text-muted">{store.total} event{store.total === 1 ? '' : 's'}</span>
+      <span class="text-muted">{types ? events.length : store.total} event{(types ? events.length : store.total) === 1 ? '' : 's'}{visible.length < chosen.length ? `, the newest ${visible.length} shown` : ''}</span>
       {#if warningCount > 0}
         <button
           class="px-2 py-0.5 rounded border transition-colors {warningsOnly ? 'border-amber-500 bg-amber-500/10 text-amber-500' : 'border-border text-muted hover:bg-surface-hover'}"

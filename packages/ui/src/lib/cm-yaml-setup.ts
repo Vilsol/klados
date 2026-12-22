@@ -9,7 +9,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from '@codemirror/commands'
 import { yaml as yamlLang } from '@codemirror/lang-yaml'
 import { searchKeymap, search } from '@codemirror/search'
-import { syntaxHighlighting, foldGutter, foldKeymap } from '@codemirror/language'
+import { defaultHighlightStyle, syntaxHighlighting, foldGutter, foldKeymap } from '@codemirror/language'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { type Extension, Prec } from '@codemirror/state'
@@ -47,6 +47,11 @@ export const cmEditorTheme = EditorView.theme({
   '.cm-completionDetail': { fontSize: '11px', color: 'var(--color-muted)', fontStyle: 'normal', marginLeft: '8px' },
 })
 
+function darkTheme(): boolean {
+  const { classList } = document.documentElement
+  return !classList.contains('light') && (classList.contains('dark') || window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+
 export function cmYamlExtensions(opts?: {
   lang?: Extension
   lineWrapping?: boolean
@@ -60,13 +65,23 @@ export function cmYamlExtensions(opts?: {
     history(),
     closeBrackets(),
     autocompletion(),
-    syntaxHighlighting(oneDarkHighlightStyle),
+    syntaxHighlighting(darkTheme() ? oneDarkHighlightStyle : defaultHighlightStyle),
     opts?.lang ?? yamlLang(),
     search({ top: true }),
     keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]),
     ViewPlugin.define((view) => {
+      // Tab indents while editing; after Escape the next one leaves the editor.
+      let leaves = false
       const handler = (e: KeyboardEvent) => {
-        if (e.key === 'Tab' && view.hasFocus) {
+        if (!view.hasFocus || !view.state.facet(EditorView.editable)) return
+        if (e.key === 'Escape') {
+          leaves = true
+        } else if (e.key !== 'Tab' && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+          leaves = false
+        }
+        if (e.key === 'Tab' && leaves) {
+          leaves = false
+        } else if (e.key === 'Tab') {
           e.preventDefault()
           e.stopImmediatePropagation()
           if (e.shiftKey) {
