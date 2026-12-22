@@ -16,6 +16,8 @@
   import {unwrapError} from "$lib/utils/async.js";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
+  import PluginSidebarGroup, {type SidebarLink} from "$lib/plugins/PluginSidebarGroup.svelte";
+  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {buildCRDTree} from "$lib/utils/crdTree";
   import CRDTreeNode from "./CRDTreeNode.svelte";
   import {getLogger} from "$lib/logger";
@@ -145,6 +147,15 @@
   }
 
   let pluginEntries = $state<PluginSidebarEntry[]>([]);
+  const pluginGroups = $derived.by(() => {
+    const declared = pluginEntries.map((e, i): SidebarLink => ({key: `${e.plugin}:${i}`, plugin: e.plugin, group: e.category, label: e.label, order: 100, to: {gvr: e.gvr}}));
+    const templates = slotRegistry.getTemplates("sidebarEntry").map((t): SidebarLink => ({...t, group: t.group ?? "", to: t.to ?? {}, template: t}));
+    const groups = new Map<string, SidebarLink[]>();
+    for (const link of [...declared, ...templates].sort((a, b) => a.order - b.order)) {
+      groups.set(link.group, [...(groups.get(link.group) ?? []), link]);
+    }
+    return [...groups];
+  });
 
   async function loadPluginEntries() {
     try {
@@ -368,34 +379,9 @@
           {/if}
         </div>
       {/if}
-      {#if pluginEntries.length > 0}
-        {@const pluginCategories = [...new Set(pluginEntries.map((e) => e.category))]}
-        {#each pluginCategories as category}
-          <div>
-            <button
-              type="button"
-              onclick={() => toggleGroup(`plugin:${category}`)}
-              class="w-full flex items-center gap-1 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted hover:bg-surface-hover transition-colors"
-            >
-              <ChevronRight size={12} class="transition-transform {expandedGroups[`plugin:${category}`] ? 'rotate-90' : ''}" />
-              {category}
-            </button>
-            {#if expandedGroups[`plugin:${category}`]}
-              <div class="ml-4">
-                {#each pluginEntries.filter((e) => e.category === category) as entry}
-                  <button
-                    type="button"
-                    onclick={() => navigate(entry.gvr)}
-                    class="w-full text-left px-3 py-1 text-sm transition-colors rounded-sm {isGVRActive(entry.gvr) ? 'bg-surface-hover text-accent font-medium' : 'hover:bg-surface-hover'}"
-                  >
-                    {entry.label}
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/each}
-      {/if}
+      {#each pluginGroups as [ category, entries ] (category)}
+        <PluginSidebarGroup {category} {entries} {ctx} {activePath} expanded={expandedGroups[`plugin:${category}`] ?? false} ontoggle={() => toggleGroup(`plugin:${category}`)} />
+      {/each}
 
       {#if ctx}
         <div class="border-t border-border mt-1 pt-1">

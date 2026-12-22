@@ -21,7 +21,7 @@ vi.mock("svelte-spa-router", () => ({
 const pluginAction = vi.hoisted(() => vi.fn());
 
 vi.mock("$lib/plugins/slots.svelte.js", () => ({
-  slotRegistry: {getCommands: vi.fn().mockReturnValue([{pluginName: "certs", id: "renew", label: "Renew Certificates", perms: {}, action: pluginAction}])},
+  slotRegistry: {getCommands: vi.fn().mockReturnValue([{pluginName: "certs", id: "renew", label: "Renew Certificates", perms: {}, action: pluginAction}]), getTemplates: () => []},
 }));
 
 vi.mock("$lib/stores/createResource.svelte", () => ({
