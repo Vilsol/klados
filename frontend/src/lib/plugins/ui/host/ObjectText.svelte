@@ -37,6 +37,6 @@
 {:else if text.text === undefined}
   <p class="text-xs text-muted">{shown.target.name} has nothing at {path}.</p>
 {:else}
-  <CodeBlock block={{language: text.language, ...block, t: "code", text: text.text, truncated: text.truncated}} />
+  <CodeBlock block={{...block, language: text.language === "base64" ? text.language : (block.language ?? text.language), t: "code", text: text.text, truncated: text.truncated}} />
   {#if text.hidden}<p class="text-xs text-muted">The values of a Secret are not shown here.</p>{/if}
 {/if}
