@@ -2264,8 +2264,9 @@ panel is evaluated. Where `let` reads them and they read `let`, a form sees what
 and the values stay; when it is gone the last model stays, with the error; another
 object of the name gets what was typed too, and RunAction refuses a click that was
 meant for the first. When the cluster turns read-only the form is, with
-everything in it. A panel that is refused (403) loses its model, and the form with
-it.
+everything in it. Two things take the form off the screen until there is a model
+again: a refusal (403), and a plugin that is loaded anew while the object is gone.
+Then it comes back with what the model gives back.
 
 **Cost** (`BenchmarkTyping`: a pod tab as in 14.2.4 and a form of ten inputs with
 three rules, `GOMAXPROCS=3`, load average 13 to 22): a keystroke costs 0.16 to 0.18

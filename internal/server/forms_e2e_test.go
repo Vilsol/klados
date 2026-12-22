@@ -72,7 +72,8 @@ func fieldOf(t *testing.T, st realtime.PanelState, id string) *ui.FormInput {
 
 // A form in a browser and one in this process at the same time: the host
 // answers what each user types, and nothing that happens to the cluster, the
-// object or the plugin meanwhile takes it from them.
+// object or the plugin meanwhile takes it from them. (TestInputOutlivesTheObject
+// has the object that goes away.)
 func TestFormEndToEnd(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Cleanup(xdg.Reload)
@@ -84,7 +85,7 @@ func TestFormEndToEnd(t *testing.T) {
 	net := clustertest.Serve(t, served)
 	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": net.URL()}))
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
@@ -205,7 +206,8 @@ func TestFormEndToEnd(t *testing.T) {
 	testza.AssertTrue(t, act.Form.OK())
 	testza.AssertEqual(t, map[string]any{"metadata": map[string]any{"annotations": map[string]any{"note": "n", "names": nil}}}, act.Effect.Patch.Body)
 
-	// The plugin comes back with another form: what it still has is as typed.
+	// The plugin comes back with another form: what it still has is as typed. klados
+	// may load it once more by itself, as its files changed.
 	installForm(t, strings.Replace(formTab, "- {id: scope, label: Scope, type: select, options: [all, some], default: \"'all'\"}", "- {id: scope, label: What, type: text}", 1))
 	testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
 	for _, v := range views {
@@ -220,11 +222,4 @@ func TestFormEndToEnd(t *testing.T) {
 	each(realtime.PanelLive, func(string) map[string]any { return nil }, func(who string, st realtime.PanelState) {
 		testza.AssertEqual(t, "typed "+who, fieldOf(t, st, "note").Value)
 	})
-
-	// The object is gone: the form stays, as it was typed.
-	testza.AssertNoError(t, api.Delete(synthetic.GVRNodes, 1))
-	for _, v := range views {
-		st := v.until(realtime.PanelError, "typed "+v.name)
-		testza.AssertContains(t, st.Message, "does not exist")
-	}
 }

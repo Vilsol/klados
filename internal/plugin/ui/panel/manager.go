@@ -325,6 +325,7 @@ func (h *handle) Close() {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	h.leaveLocked()
+	h.own = nil
 }
 
 func (m *Manager) dropLocked(in *inputs) {
