@@ -313,3 +313,37 @@ func TestRefuseWrites_OnlyReadsReachTheCluster(t *testing.T) {
 	testza.AssertEqual(t, int32(0), writes.Load())
 	testza.AssertTrue(t, reviews.Load() > 0)
 }
+
+// Under ReadsOnly a write is refused on a cluster that takes them, also when
+// Serve runs it; the same call without the mark goes through.
+func TestReadsOnly_RefusesTheWritesOfItsCallsAlone(t *testing.T) {
+	outage := clustertest.Serve(t, syntheticAPI())
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+	remove := func(ctx context.Context) error {
+		return conn.Clientset.CoreV1().Pods("ns-000").Delete(ctx, "pod-0000000", metav1.DeleteOptions{})
+	}
+	read := func(ctx context.Context) error {
+		_, err := conn.Clientset.CoreV1().Pods("ns-000").Get(ctx, "pod-0000000", metav1.GetOptions{})
+		return err
+	}
+
+	marked := ReadsOnly(context.Background())
+	for name, ctx := range map[string]context.Context{"plain": marked, "FailFast": FailFast(marked), "ThroughOutages": ThroughOutages(marked)} {
+		_, refused := errors.AsType[*WriteRefusedError](remove(ctx))
+		testza.AssertTrue(t, refused, name)
+		testza.AssertNoError(t, read(ctx), name)
+	}
+	for _, write := range []string{"", "deleting a resource"} {
+		_, refused := errors.AsType[*WriteRefusedError](m.Serve(marked, Request{Context: id, Write: write}, remove))
+		testza.AssertTrue(t, refused, "write %q", write)
+	}
+	testza.AssertNoError(t, m.Serve(context.Background(), Request{Context: id, Write: "deleting a resource"}, remove))
+}

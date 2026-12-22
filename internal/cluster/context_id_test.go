@@ -1009,6 +1009,24 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 	testza.AssertTrue(t, conn.Config.BearerToken == "token-b")
 }
 
+// While Connect builds the connection, whoever reads the state is told what
+// the event said.
+func TestConnect_IsConnectingFromTheStart(t *testing.T) {
+	a := writeKubeconfigFile(t, t.TempDir(), "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	m := newIDManager(t, nil, "", a)
+	id := string(contextsNamed(m, "shared")[0].ID)
+	dialled := false
+	m.afterDial = func() {
+		dialled = true
+		status, problem := m.ConnectionState(id)
+		testza.AssertEqual(t, StatusConnecting, status)
+		testza.AssertNil(t, problem)
+		testza.AssertEqual(t, StatusConnecting, m.ListContexts()[0].Status)
+	}
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	testza.AssertTrue(t, dialled)
+}
+
 // A file the user empties and then deletes held deleted contexts, not moved
 // ones: they are retired, and a matching context in another file later is a
 // new context (review N5).
