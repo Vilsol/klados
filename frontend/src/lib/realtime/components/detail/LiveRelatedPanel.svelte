@@ -17,17 +17,23 @@
     obj,
     onopenresource,
     client = contextClient(),
+    gvr,
+    level = 3,
   }: {
     contextName: string;
     obj: K8sObject;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     client?: RealtimeClient;
+    /** The object's kind; else discovery of the active cluster tells. */
+    gvr?: string;
+    /** Of its headings. */
+    level?: number;
   } = $props();
 
   const uid = $derived(obj.metadata?.uid ?? "");
   const namespace = $derived(obj.metadata?.namespace ?? "");
   const ownerGvr = $derived(
-    typeof obj.apiVersion === "string" && typeof obj.kind === "string" ? (clusterStore.resolveOwnerGVR(obj.apiVersion, obj.kind) ?? "") : "",
+    gvr ? gvr : typeof obj.apiVersion === "string" && typeof obj.kind === "string" ? (clusterStore.resolveOwnerGVR(obj.apiVersion, obj.kind) ?? "") : "",
   );
   const kinds = $derived(childKinds(ownerGvr));
 
@@ -86,12 +92,12 @@
     <div class="p-4 space-y-4">
       {#each found as g (g.gvr)}
         <section>
-          <h3 class="text-xs font-semibold uppercase text-muted mb-2 flex items-center gap-2">
+          <svelte:element this={`h${level}`} class="text-xs font-semibold uppercase text-muted mb-2 flex items-center gap-2">
             {g.gvr} ({g.store.total})
             {#if g.store.listStatus.phase !== 'live'}
               <ViewStatusChip status={g.store.listStatus} />
             {/if}
-          </h3>
+          </svelte:element>
           <ul class="space-y-1">
             {#each g.store.rows as row (row.uid)}
               <li>

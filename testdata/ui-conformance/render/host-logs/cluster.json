@@ -1,0 +1,83 @@
+{
+  "place": {
+    "context": "host-logs",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.pods",
+      "namespace": "shop",
+      "name": "web-1"
+    }
+  },
+  "objects": {
+    "core.v1.pods": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "uid": "u-web-1",
+          "name": "web-1",
+          "namespace": "shop",
+          "resourceVersion": "1",
+          "labels": {
+            "app": "web",
+            "app.kubernetes.io/part-of": "a-shop-with-a-long-name-that-does-not-fit-everywhere"
+          },
+          "annotations": {
+            "example.com/note": "short",
+            "example.com/long": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          "finalizers": [
+            "example.com/drain"
+          ],
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "kind": "ReplicaSet",
+              "name": "web-7c9",
+              "uid": "u-rs",
+              "controller": true
+            }
+          ]
+        },
+        "spec": {
+          "nodeName": "worker-1",
+          "containers": [
+            {
+              "name": "app",
+              "image": "shop/web:1.4"
+            },
+            {
+              "name": "proxy",
+              "image": "envoy:1.32"
+            }
+          ]
+        },
+        "status": {
+          "phase": "Running",
+          "containerStatuses": [
+            {
+              "name": "app",
+              "restartCount": 0,
+              "ready": true,
+              "state": {
+                "running": {}
+              }
+            },
+            {
+              "name": "proxy",
+              "restartCount": 0,
+              "ready": true,
+              "state": {
+                "running": {}
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "logs": {
+    "shop/web-1/app": "2026-12-20T11:59:00.000Z listening on :8080\n2026-12-20T11:59:01.000Z {\"level\":\"info\",\"msg\":\"request\",\"path\":\"/cart\",\"ms\":12}\n2026-12-20T11:59:02.000Z WARN slow query 812ms\n2026-12-20T11:59:03.000Z ERROR upstream reset by peer\n2026-12-20T11:59:04.000Z DEBUG cache miss key=cart:42\n2026-12-20T11:59:05.000Z I1220 11:59:05.000000 1 main.go:42] \"done\" n=3\n",
+    "shop/web-1/": "[app] listening on :8080\n"
+  }
+}

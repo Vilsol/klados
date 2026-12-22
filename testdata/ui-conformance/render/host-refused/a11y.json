@@ -1,0 +1,18 @@
+[
+  "Not available: plugin \"example\" is not permitted to read logs",
+  "Not available: plugin \"example\" is not permitted to read logs",
+  "Not available: plugin \"example\" is not permitted to open shells",
+  "Not available: plugin \"example\" is not permitted to list core.v1.events",
+  "Not available: plugin \"example\" is not permitted to get core.v1.secrets",
+  "Not available: a related block shows only the panel's own object",
+  "Not available: a metadata block shows only the panel's own object",
+  "Not available: plugin \"example\" is not permitted to get core.v1.configmaps",
+  "Not available: this cluster does not serve example.com.v1.widgets",
+  {"role":"region","name":"YAML of web-1","children":[
+    "Not editable: plugin \"example\" is not permitted to update core.v1.pods",
+    {"role":"group","name":"Code (yaml)","children":[
+      {"role":"code","name":"apiVersion: v1\nkind: Pod\nmetadata:\n  annotations:\n    example.com/long: \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\n    example.com/note: short\n  finalizers:\n    - example.com/drain\n  labels:\n    app: web\n    app.kubernetes.io/part-of: a-shop-with-a-long-name-that-does-not-fit-everywhere\n  name: web-1\n  namespace: shop\n  ownerReferences:\n    - apiVersion: apps/v1\n      controller: true\n      kind: ReplicaSet\n      name: web-7c9\n      uid: u-rs\n  resourceVersion: \"1\"\n  uid: u-web-1\nspec:\n  containers:\n    - image: shop/web:1.4\n      name: app\n    - image: envoy:1.32\n      name: proxy\n  nodeName: worker-1\nstatus:\n  containerStatuses:"}
+    ]},
+    {"role":"button","name":"Show all 41 lines"}
+  ]}
+]

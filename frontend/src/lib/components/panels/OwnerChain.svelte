@@ -21,9 +21,18 @@
 
   let chain = $state<ChainNode[]>([]);
 
+  // The owners the chain was read for: it is read again when they change or
+  // when a read failed, not with every version of the object.
+  let readFor = "";
+  let seq = 0;
+
   $effect(() => {
     const currentObj = obj;
     const ctx = contextName;
+    const key = JSON.stringify([ctx, (obj as any)?.metadata?.namespace, getOwnerReferences(obj)]);
+    if (key === readFor) return;
+    readFor = key;
+    const mine = ++seq;
     (async () => {
       const result: ChainNode[] = [];
       let current: Record<string, unknown> | null = currentObj;
@@ -37,10 +46,11 @@
         try {
           current = await GetResource(ctx, parentGvr, parentNs, controller.name) as Record<string, unknown>;
         } catch {
+          if (mine === seq) readFor = "";
           break;
         }
       }
-      chain = result;
+      if (mine === seq) chain = result;
     })();
   });
 
@@ -57,7 +67,7 @@
   <div class="flex items-center gap-1 mb-3 text-xs min-w-0 overflow-hidden">
     <Link2 size={11} class="text-muted shrink-0" />
     <span class="text-muted shrink-0 mr-1">Owners</span>
-    <div class="flex items-center gap-1 min-w-0 overflow-hidden">
+    <div class="flex flex-wrap items-center gap-1 min-w-0 overflow-hidden">
       {#each chain as n, i}
         {#if i > 0}
           <ChevronRight size={11} class="text-muted shrink-0" />

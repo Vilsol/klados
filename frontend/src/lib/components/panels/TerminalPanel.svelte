@@ -19,6 +19,9 @@
     managedId,
     initialContainer = "",
     clusterGone = false,
+    command = "",
+    refused = "",
+    onsessions,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -30,6 +33,12 @@
     initialContainer?: string;
     /** The context left the list: no shell is opened and no input is sent. */
     clusterGone?: boolean;
+    /** Runs this instead of a shell the user picks. */
+    command?: string;
+    /** Why no shell may be opened now. */
+    refused?: string;
+    /** How many shells are shown, ended ones too. */
+    onsessions?: (n: number) => void;
   } = $props();
 
   // ---- terminal-pending (volume browser) lifecycle ----
@@ -141,9 +150,19 @@
       selectedContainer = initialContainer;
     }
   });
-  let selectedShell = $state("bash");
+  // svelte-ignore state_referenced_locally
+  let selectedShell = $state(command || "bash");
+  let destroyed = false;
+  // Shells open on the server. Not state: a teardown reads the state as it was before the change that caused it.
+  const live = new Set<string>();
+  function closeSession(id: string) {
+    if (live.delete(id)) {
+      CloseExecSession(id);
+    }
+  }
   let sessions = $state<TermSession[]>([]);
   let activeIdx = $state(0);
+  $effect(() => onsessions?.(sessions.length));
   let error = $state<string | null>(null);
   let loading = $state(false);
 
@@ -159,10 +178,8 @@
     const _ns = namespace;
     const _name = name;
     return () => {
-      for (const s of sessions) {
-        if (!s.closedMessage) {
-          CloseExecSession(s.id);
-        }
+      for (const id of live) {
+        closeSession(id);
       }
       sessions = [];
       activeIdx = 0;
@@ -179,13 +196,18 @@
   );
 
   async function connect() {
-    if (clusterGone) {
+    if (clusterGone || refused) {
       return;
     }
     error = null;
     loading = true;
     try {
       const id = await OpenExecSession(ctxName, namespace, name, selectedContainer, selectedShell);
+      if (destroyed) {
+        CloseExecSession(id);
+        return;
+      }
+      live.add(id);
       sessions = [...sessions, {id, container: selectedContainer, shell: selectedShell}];
       activeIdx = sessions.length - 1;
     } catch (e: unknown) {
@@ -207,9 +229,7 @@
     if (idx < 0) {
       return;
     }
-    if (!sessions[idx].closedMessage) {
-      CloseExecSession(id);
-    }
+    closeSession(id);
     sessions = sessions.filter((s) => s.id !== id);
     if (activeIdx >= sessions.length) {
       activeIdx = Math.max(0, sessions.length - 1);
@@ -227,21 +247,22 @@
     if (info.reason) {
       message += ` (${info.reason})`;
     }
-    CloseExecSession(id);
+    closeSession(id);
     sessions[idx] = {...sessions[idx], closedMessage: message};
   }
 
   onDestroy(() => {
-    for (const s of sessions) {
-      if (!s.closedMessage) {
-        CloseExecSession(s.id);
-      }
+    destroyed = true;
+    for (const id of live) {
+      closeSession(id);
     }
   });
 </script>
 
 {#if clusterGone && sessions.length === 0}
   <p class="p-4 text-sm text-muted" data-terminal-cluster-gone>{CONTEXT_GONE_MESSAGE}: no shell is opened on it.</p>
+{:else if refused && sessions.length === 0}
+  <p class="p-4 text-sm text-muted">{refused}</p>
 {:else if tabKind === "terminal-pending"}
   <div class="flex flex-col gap-4 p-4 overflow-auto h-full">
     {#if isStuck}
@@ -288,11 +309,12 @@
       <div class="w-36"><Combobox bind:value={selectedContainer} options={containerOptions} placeholder="Container" size="xs" /></div>
 
       <!-- Shell selector (compact) -->
-      <div class="flex gap-1">
+      {#if !command}<div class="flex gap-1">
         {#each shells as shell}
           <button
             type="button"
             onclick={() => selectedShell = shell}
+            aria-pressed={selectedShell === shell}
             class="px-2 py-0.5 text-xs rounded border transition-colors
               {selectedShell === shell
                 ? 'border-accent text-accent bg-accent/10'
@@ -301,7 +323,7 @@
             {shell}
           </button>
         {/each}
-      </div>
+      </div>{/if}
 
       <!-- Session tabs -->
       <div class="flex items-center gap-1 flex-1 overflow-x-auto">
@@ -331,9 +353,9 @@
       <button
         type="button"
         onclick={connect}
-        disabled={loading || !selectedContainer || clusterGone}
+        disabled={loading || !selectedContainer || clusterGone || !!refused}
         class="shrink-0 px-2 py-0.5 text-xs border border-border rounded hover:bg-surface-hover disabled:opacity-50 transition-colors"
-        title="New session"
+        title={refused || "New session"}
         aria-label="New terminal session"
       >
         +
@@ -410,7 +432,9 @@
       </div>
 
       <!-- Shell selector -->
-      <div class="flex flex-col gap-1">
+      {#if command}
+        <p class="text-sm text-muted">Runs <code class="font-mono text-fg break-all">{command}</code></p>
+      {:else}<div class="flex flex-col gap-1">
         <!-- svelte-ignore a11y_label_has_associated_control -->
         <label class="text-xs font-medium text-muted uppercase tracking-wide">Shell</label>
         <div class="flex gap-2">
@@ -418,6 +442,7 @@
             <button
               type="button"
               onclick={() => selectedShell = shell}
+            aria-pressed={selectedShell === shell}
               class="px-3 py-1.5 text-sm rounded border transition-colors
                 {selectedShell === shell
                   ? 'border-accent text-accent bg-accent/10'
@@ -427,7 +452,7 @@
             </button>
           {/each}
         </div>
-      </div>
+      </div>{/if}
 
       {#if error}
         <p class="text-sm text-destructive">{error}</p>
@@ -437,7 +462,7 @@
         type="button"
         onclick={connect}
         disabled={loading || !selectedContainer}
-        class="self-start px-4 py-2 text-sm bg-accent text-white rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
+        class="self-start px-4 py-2 text-sm bg-accent text-accent-fg rounded hover:opacity-90 disabled:opacity-50 transition-opacity"
       >
         {loading ? 'Connecting…' : 'Connect'}
       </button>

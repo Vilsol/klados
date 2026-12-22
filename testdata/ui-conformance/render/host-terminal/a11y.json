@@ -1,0 +1,32 @@
+[
+  {"role":"region","name":"Terminal of web-1","children":[
+    "Terminal of web-1",
+    "Container",
+    {"role":"combobox","name":"Select container","expanded":false},
+    "app",
+    {"role":"button","name":"Show the options"},
+    "Shell",
+    {"role":"button","name":"bash","pressed":true},
+    {"role":"button","name":"sh","pressed":false},
+    {"role":"button","name":"zsh","pressed":false},
+    {"role":"button","name":"Connect"}
+  ]},
+  {"role":"region","name":"Terminal of web-1","children":[
+    "Terminal of web-1",
+    "Container",
+    {"role":"combobox","name":"Select container","expanded":false},
+    "app",
+    {"role":"button","name":"Show the options"},
+    "Runs",
+    {"role":"code","name":"psql"},
+    {"role":"button","name":"Connect"}
+  ]},
+  {"role":"region","name":"Terminal of web-1","children":[
+    "Terminal of web-1",
+    "This version of klados cannot start a command with arguments here."
+  ]},
+  {"role":"region","name":"Terminal of web-1","children":[
+    "Terminal of web-1",
+    "Read-only mode is on for prod"
+  ]}
+]

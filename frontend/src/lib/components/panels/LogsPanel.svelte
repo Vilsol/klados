@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {onDestroy, untrack} from "svelte";
+  import {onDestroy, type Snippet, untrack} from "svelte";
   import {StartLogStream, StopLogStream} from "$api/github.com/Vilsol/klados/internal/services/logservice.js";
   import {LogOptions} from "$api/github.com/Vilsol/klados/internal/logs/models.js";
   import {streamingStore} from "$lib/stores/streaming.svelte";
@@ -22,6 +22,12 @@
     name,
     initialContainer = "",
     clusterGone = false,
+    follow = true,
+    initialTail = 200,
+    initialPrevious = false,
+    initialTimestamps = false,
+    recoveries = 0,
+    tools,
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -30,6 +36,15 @@
     initialContainer?: string;
     /** The context left the list: no stream is started on it. */
     clusterGone?: boolean;
+    follow?: boolean;
+    /** Lines loaded at first. */
+    initialTail?: number;
+    initialPrevious?: boolean;
+    initialTimestamps?: boolean;
+    /** Counts the cluster's returns from an outage: a stream that broke since the last one is started again. */
+    recoveries?: number;
+    /** More controls for the bar. */
+    tools?: Snippet;
   } = $props();
 
   // Ephemeral (debug) containers stream logs like any other, and the containers
@@ -47,8 +62,10 @@
   // with [container].
   let selectedContainer = $state("");
 
-  let timestamps = $state(false);
-  let previous = $state(false);
+  // svelte-ignore state_referenced_locally
+  let timestamps = $state(initialTimestamps);
+  // svelte-ignore state_referenced_locally
+  let previous = $state(initialPrevious);
 
   const showTimestamps = $derived(timestamps);
   let streamID = $state<string | null>(null);
@@ -93,7 +110,12 @@
       .reduce((n, s) => n + (s.restartCount ?? 0), 0);
   });
 
-  let tailLines = $state<number | undefined>(200);
+  // svelte-ignore state_referenced_locally
+  let tailLines = $state<number | undefined>(initialTail);
+  let failure = $state("");
+  let ended = $state(false);
+  let attempt = $state(0);
+  let startedAfter = 0;
   let scrollToTopOnLoad = $state(false);
 
   // Default to the pod's first container (or the explicitly requested one) and
@@ -116,7 +138,7 @@
       }
       lastTarget = target;
       selectedContainer = initialContainer || first;
-      tailLines = 200;
+      tailLines = initialTail;
       scrollToTopOnLoad = false;
     });
   });
@@ -130,8 +152,10 @@
     const _tail = tailLines;
     const ready = containerReady;
     const _containers = containerKey;
+    const _follow = follow;
     void uid;
     void restarts;
+    void attempt;
     // container === "" is the All selection, not "nothing selected" — testing
     // it for truthiness would skip the multi-container stream entirely.
     if (_containers === "" || !streamingStore.config || !ready || clusterGone) {
@@ -141,6 +165,9 @@
     let cancelled = false;
     let myID: string | null = null;
     starting = true;
+    failure = "";
+    ended = false;
+    startedAfter = untrack(() => recoveries);
 
     StartLogStream(
       _ctx,
@@ -148,7 +175,7 @@
       _name,
       new LogOptions({
         container,
-        follow: true,
+        follow: _follow,
         tailLines: _tail,
         timestamps: true,
         previous: prev,
@@ -165,7 +192,11 @@
       })
       .catch((e) => {
         log.warn("Log stream start failed", {error: String(e)});
+        if (cancelled) {
+          return;
+        }
         starting = false;
+        failure = serverMessage(e);
       });
 
     return () => {
@@ -176,6 +207,12 @@
         StopLogStream(myID);
       }
     };
+  });
+
+  $effect(() => {
+    if ((ended || failure) && recoveries > startedAfter) {
+      untrack(() => attempt++);
+    }
   });
 
   function handleClickOutside(e: MouseEvent) {
@@ -315,6 +352,7 @@
         {/if}
       </div>
 
+      {@render tools?.()}
       {#if starting}
         <span class="text-xs text-muted italic">Connecting…</span>
       {/if}
@@ -334,10 +372,16 @@
           {showTimestamps}
           {scrollToTopOnLoad}
           fontSize={sessionStore.terminalFontSize}
+          onended={() => (ended = true)}
         />
       {:else if !containerReady}
         <div class="flex items-center justify-center h-full text-sm text-muted">
           {previous ? "No previous logs available — container has not terminated yet." : "Waiting for container to start…"}
+        </div>
+      {:else if failure}
+        <div role="alert" class="flex flex-col items-center justify-center gap-2 h-full p-4 text-sm text-destructive text-center break-words">
+          The logs could not be opened: {failure}
+          <button type="button" class="px-2.5 py-1 text-xs text-fg rounded border border-border hover:bg-surface-hover" onclick={() => attempt++}>Retry</button>
         </div>
       {:else}
         <div class="flex items-center justify-center h-full text-sm text-muted">Loading…</div>

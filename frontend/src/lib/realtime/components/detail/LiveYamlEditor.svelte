@@ -27,6 +27,7 @@
     name,
     kind = "",
     clusterGone = false,
+    saveDisabledReason = "",
   }: {
     obj?: Obj;
     ctxName: string;
@@ -36,6 +37,8 @@
     kind?: string;
     /** The context left the list: saves are refused. */
     clusterGone?: boolean;
+    /** Why saves are refused now. */
+    saveDisabledReason?: string;
   } = $props();
 
   let full = $state.raw<Obj | undefined>(undefined);
@@ -111,7 +114,7 @@
         onGetSchema={(c: string, g: string, k: string) => GetSchema(c, g, k)}
         onSetEditorMode={(mode: string) => shortcutStore.setMode(mode as "normal" | "editor")}
         onExport={exportText}
-        saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : ""}
+        saveDisabledReason={clusterGone ? `${CONTEXT_GONE_MESSAGE}: changes cannot be saved` : saveDisabledReason}
         onNotify={(msg: string, type: "info" | "success" | "error") => {
           if (type === "success") {
             notificationStore.success(msg);

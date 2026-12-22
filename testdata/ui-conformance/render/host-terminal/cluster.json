@@ -1,0 +1,79 @@
+{
+  "place": {
+    "context": "host-terminal",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.pods",
+      "namespace": "shop",
+      "name": "web-1"
+    }
+  },
+  "objects": {
+    "core.v1.pods": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "uid": "u-web-1",
+          "name": "web-1",
+          "namespace": "shop",
+          "resourceVersion": "1",
+          "labels": {
+            "app": "web",
+            "app.kubernetes.io/part-of": "a-shop-with-a-long-name-that-does-not-fit-everywhere"
+          },
+          "annotations": {
+            "example.com/note": "short",
+            "example.com/long": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+          },
+          "finalizers": [
+            "example.com/drain"
+          ],
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "kind": "ReplicaSet",
+              "name": "web-7c9",
+              "uid": "u-rs",
+              "controller": true
+            }
+          ]
+        },
+        "spec": {
+          "nodeName": "worker-1",
+          "containers": [
+            {
+              "name": "app",
+              "image": "shop/web:1.4"
+            },
+            {
+              "name": "proxy",
+              "image": "envoy:1.32"
+            }
+          ]
+        },
+        "status": {
+          "phase": "Running",
+          "containerStatuses": [
+            {
+              "name": "app",
+              "restartCount": 0,
+              "ready": true,
+              "state": {
+                "running": {}
+              }
+            },
+            {
+              "name": "proxy",
+              "restartCount": 0,
+              "ready": true,
+              "state": {
+                "running": {}
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -13,6 +13,7 @@
       "svelte": "./src/lib/index.ts",
       "default": "./src/lib/index.ts"
     },
+    "./notification": "./src/lib/stores/notification.svelte.ts",
     "./theme.css": "./src/lib/theme.css"
   },
   "peerDependencies": {

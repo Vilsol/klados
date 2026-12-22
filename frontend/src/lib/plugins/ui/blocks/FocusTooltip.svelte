@@ -13,6 +13,15 @@
     const hide = () => {
       tip = undefined;
     };
+    // Also when the focused element is taken away while Svelte updates the page, in which no state may be set.
+    const leave = () => {
+      const left = tip;
+      queueMicrotask(() => {
+        if (tip === left) {
+          tip = undefined;
+        }
+      });
+    };
     const showFor = (el: HTMLElement) => {
       const text = el.title || (el.hasAttribute("data-more") ? el.querySelector<HTMLElement>("[title]")?.title : undefined);
       if (!text) {
@@ -41,13 +50,13 @@
     };
     root.addEventListener("focusin", focus);
     root.addEventListener("click", click);
-    root.addEventListener("focusout", hide);
+    root.addEventListener("focusout", leave);
     root.addEventListener("keydown", key);
     window.addEventListener("scroll", hide, true);
     return () => {
       root.removeEventListener("focusin", focus);
       root.removeEventListener("click", click);
-      root.removeEventListener("focusout", hide);
+      root.removeEventListener("focusout", leave);
       root.removeEventListener("keydown", key);
       window.removeEventListener("scroll", hide, true);
     };

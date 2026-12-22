@@ -66,6 +66,8 @@
   --color-accent: #1d4ed8;
   --color-destructive: #ab1a1a;
   --color-muted: #52607a;
+  /* The warning colour of the app's own panels, which stand here too. */
+  --color-amber-500: var(--color-warning);
 }
 
 .dark .plugin-ui {

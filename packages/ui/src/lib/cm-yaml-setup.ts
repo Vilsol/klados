@@ -9,7 +9,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from '@codemirror/commands'
 import { yaml as yamlLang } from '@codemirror/lang-yaml'
 import { searchKeymap, search } from '@codemirror/search'
-import { syntaxHighlighting, foldGutter, foldKeymap } from '@codemirror/language'
+import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting, foldGutter, foldKeymap } from '@codemirror/language'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { type Extension, Prec } from '@codemirror/state'
@@ -23,7 +23,7 @@ export const cmEditorTheme = EditorView.theme({
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px', minWidth: '2.5rem' },
   '.cm-foldGutter .cm-gutterElement': { padding: '0 2px', cursor: 'pointer' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--color-surface-hover)', color: 'var(--color-fg)' },
-  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--color-surface-hover) 60%, transparent)' },
+  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--color-surface-hover) 40%, transparent)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--color-accent)' },
   '.cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--color-accent) 20%, transparent)' },
   '&.cm-focused .cm-selectionBackground': { backgroundColor: 'color-mix(in srgb, var(--color-accent) 30%, transparent)' },
@@ -47,6 +47,14 @@ export const cmEditorTheme = EditorView.theme({
   '.cm-completionDetail': { fontSize: '11px', color: 'var(--color-muted)', fontStyle: 'normal', marginLeft: '8px' },
 })
 
+// Its orange is 3.8:1 on white.
+const lightHighlightStyle = HighlightStyle.define(defaultHighlightStyle.specs.map((s) => (s.color === '#e40' ? { ...s, color: '#b33000' } : s)))
+
+function darkTheme(): boolean {
+  const { classList } = document.documentElement
+  return !classList.contains('light') && (classList.contains('dark') || window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+
 export function cmYamlExtensions(opts?: {
   lang?: Extension
   lineWrapping?: boolean
@@ -60,13 +68,23 @@ export function cmYamlExtensions(opts?: {
     history(),
     closeBrackets(),
     autocompletion(),
-    syntaxHighlighting(oneDarkHighlightStyle),
+    syntaxHighlighting(darkTheme() ? oneDarkHighlightStyle : lightHighlightStyle),
     opts?.lang ?? yamlLang(),
     search({ top: true }),
     keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]),
     ViewPlugin.define((view) => {
+      // Tab indents while editing; after Escape the next one leaves the editor.
+      let leaves = false
       const handler = (e: KeyboardEvent) => {
-        if (e.key === 'Tab' && view.hasFocus) {
+        if (!view.hasFocus || !view.state.facet(EditorView.editable)) return
+        if (e.key === 'Escape') {
+          leaves = true
+        } else if (e.key !== 'Tab' && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+          leaves = false
+        }
+        if (e.key === 'Tab' && leaves) {
+          leaves = false
+        } else if (e.key === 'Tab') {
           e.preventDefault()
           e.stopImmediatePropagation()
           if (e.shiftKey) {
