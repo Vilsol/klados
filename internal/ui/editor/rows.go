@@ -40,8 +40,8 @@ type Row struct {
 	Line     int
 	Text     string
 	From, To int
-	// Folded: the lines under it are hidden.
-	Folded bool
+	// Hides is how many lines under it are folded.
+	Hides int
 }
 
 // String is what the row shows.
@@ -164,7 +164,10 @@ func (l *Rows) Each(first, last int, fn func(row int, r Row)) {
 		if l.hidden(line) {
 			continue
 		}
-		r := Row{Line: line, Text: l.line(line), Folded: l.folded(line) >= 0}
+		r := Row{Line: line, Text: l.line(line)}
+		if i := l.folded(line); i >= 0 {
+			r.Hides = l.folds[i].last - line
+		}
 		ends := l.wrap(line)
 		if len(ends) == 0 {
 			r.To = len(r.Text)

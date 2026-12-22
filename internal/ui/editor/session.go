@@ -158,6 +158,17 @@ func (s *Session) RevealPrimary() {
 	s.View.Reveal(row, r.String(), i, s.Doc.Tab)
 }
 
+// CenterPrimary scrolls so that the primary caret is in the middle, unless it
+// shows already some rows away from the edges.
+func (s *Session) CenterPrimary() {
+	v := &s.View
+	row, _ := s.Caret(s.Doc.Primary().Head)
+	if y, near := v.LineY(row), 2*v.LineHeight; y < near || y+near > v.Height-near {
+		v.ScrollY = (float64(row)+0.5)*float64(v.LineHeight) - float64(v.Height)/2
+		v.Clamp(s.Rows.Count())
+	}
+}
+
 // locate is the row that shows off, and off's place in it.
 func (s *Session) locate(off int) (row int, r Row, i int) {
 	line, col := s.Doc.Text().Pos(off)

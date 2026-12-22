@@ -45,7 +45,7 @@ func shown(s *Session) []string {
 			panic(fmt.Sprintf("row %d comes as number %d", row, len(out)))
 		}
 		t := r.String()
-		if r.Folded && r.Last() {
+		if r.Hides > 0 && r.Last() {
 			t += " …"
 		}
 		out = append(out, t)
@@ -71,6 +71,7 @@ func TestFold(t *testing.T) {
 	testza.AssertEqual(t, []string{"metadata:", "  labels: …", "  name: web-1"}, shown(s)[2:5])
 	testza.AssertTrue(t, s.Fold(line(s, "metadata"), true))
 	testza.AssertEqual(t, []string{"metadata: …", "spec:"}, shown(s)[2:4])
+	testza.AssertEqual(t, 4, s.Rows.At(2).Hides)
 	// The inner fold is still there when the outer one opens.
 	testza.AssertTrue(t, s.Fold(line(s, "metadata"), false))
 	testza.AssertEqual(t, []string{"metadata:", "  labels: …", "  name: web-1"}, shown(s)[2:5])
