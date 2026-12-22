@@ -40,6 +40,7 @@ type AppService struct {
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
+	forcedReadOnly       bool
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
 	// merged are the parked entries merged by themselves in this run, for
@@ -64,6 +65,15 @@ func (a *AppService) DisablePortForwarding() {
 	a.noPortForwarding = true
 }
 
+// ForceReadOnly makes every cluster read-only for the whole run, whatever the
+// settings say, in the two places every write passes: ReadOnly, so each is
+// refused with its ReadOnlyError, and the gate of every connection
+// (cluster.Manager.RefuseWrites), for code that never asks. It must be called
+// before Startup.
+func (a *AppService) ForceReadOnly() {
+	a.forcedReadOnly = true
+}
+
 // Emit publishes an event on the hub this service graph is wired to.
 func (a *AppService) Emit(name string, data any) {
 	if a.emit != nil {
@@ -84,6 +94,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	a.ctx = slox.Into(ctx, slog.Default())
 
 	a.clusterMgr = cluster.NewManager(a.Emit, a.config, a.ctx)
+	if a.forcedReadOnly {
+		a.clusterMgr.RefuseWrites()
+	}
 	a.logStreamer = logs.NewStreamer(a.clusterMgr, a.ctx)
 	a.execManager = exec.NewManager(a.clusterMgr, a.ctx)
 	a.execManager.SetGuard(a.execGuard)

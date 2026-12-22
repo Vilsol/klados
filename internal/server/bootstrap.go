@@ -11,11 +11,15 @@ import (
 
 // Bootstrap wires the full service graph against a Hub, mirroring the
 // construction order the Wails registration previously guaranteed, and runs
-// every Startup hook. It is shared by `klados serve` and the desktop shell.
+// every Startup hook. It is shared by `klados serve`, the desktop shell and the
+// native client (internal/ui/boot), which runs it without a Server.
 func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.Session, caps Capabilities) (Deps, error) {
 	appSvc := services.NewAppService(cfg, sess, ctx, hub.Emit, hub.On)
 	if !caps.PortForwarding {
 		appSvc.DisablePortForwarding()
+	}
+	if caps.ReadOnly {
+		appSvc.ForceReadOnly()
 	}
 	clusterSvc := services.NewClusterService(appSvc, sess)
 	configSvc := services.NewConfigService(ctx, cfg)
@@ -31,6 +35,9 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 	appSvc.SetVolumeBrowserService(volumeBrowserSvc)
 	metricsSvc := services.NewMetricsService(appSvc)
 	pluginSvc := services.NewPluginService(appSvc, resourceSvc)
+	if caps.NoPlugins {
+		pluginSvc.Disable()
+	}
 	helmSvc := services.NewHelmService(appSvc, resourceSvc)
 	clusterSvc.SetHelmService(helmSvc)
 	appSvc.SetPluginService(pluginSvc)

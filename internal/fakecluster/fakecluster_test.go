@@ -1,4 +1,4 @@
-package cmd
+package fakecluster
 
 import (
 	"encoding/json"
@@ -20,7 +20,7 @@ import (
 
 func TestFakeClusterControl(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1})
-	srv := httptest.NewServer(fakeClusterHandler(c))
+	srv := httptest.NewServer(handler(c))
 	defer srv.Close()
 
 	post := func(op, gvr, index string) int {
@@ -73,7 +73,7 @@ func TestFakeClusterControl(t *testing.T) {
 // kind, for browser checks.
 func TestFakeClusterStats(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRSecrets: 4}, HelmSecrets: 2, HelmPayloadBytes: 1024, Namespaces: 1})
-	srv := httptest.NewServer(fakeClusterHandler(c))
+	srv := httptest.NewServer(handler(c))
 	defer srv.Close()
 	res, err := http.Get(srv.URL + "/api/v1/secrets")
 	testza.AssertNoError(t, err)
@@ -100,12 +100,9 @@ func TestFakeClusterStateDirIsKeptAndKeepsTheConfig(t *testing.T) {
 	}
 	t.Cleanup(xdg.Reload)
 	dir := t.TempDir()
-	spec, state := fakeClusterSpec, fakeClusterState
-	fakeClusterSpec, fakeClusterState = "pods=10", dir
-	t.Cleanup(func() { fakeClusterSpec, fakeClusterState = spec, state })
 
 	run := func() bool {
-		stop, err := startFakeCluster(t.Context())
+		stop, err := Start(t.Context(), "pods=10", dir)
 		testza.AssertNoError(t, err)
 		defer stop()
 		testza.AssertEqual(t, filepath.Join(dir, "config"), os.Getenv("XDG_CONFIG_HOME"))
@@ -131,11 +128,8 @@ func TestFakeClusterTwinKubeconfig(t *testing.T) {
 	}
 	t.Cleanup(xdg.Reload)
 	dir := t.TempDir()
-	spec, state := fakeClusterSpec, fakeClusterState
-	fakeClusterSpec, fakeClusterState = "pods=10,twin_kubeconfig=true", dir
-	t.Cleanup(func() { fakeClusterSpec, fakeClusterState = spec, state })
 
-	stop, err := startFakeCluster(t.Context())
+	stop, err := Start(t.Context(), "pods=10,twin_kubeconfig=true", dir)
 	testza.AssertNoError(t, err)
 	defer stop()
 	first, twin := filepath.Join(dir, "kubeconfig"), filepath.Join(dir, "work.yaml")
@@ -146,10 +140,10 @@ func TestFakeClusterTwinKubeconfig(t *testing.T) {
 		cfg, err := clientcmd.LoadFromFile(path)
 		testza.AssertNoError(t, err)
 		for name, c := range cfg.Contexts {
-			testza.AssertEqual(t, cfg.Clusters[FakeContext].Server, cfg.Clusters[c.Cluster].Server, "a file's contexts share its API server")
+			testza.AssertEqual(t, cfg.Clusters[Context].Server, cfg.Clusters[c.Cluster].Server, "a file's contexts share its API server")
 			contexts = append(contexts, name)
 		}
-		servers[path] = cfg.Clusters[FakeContext].Server
+		servers[path] = cfg.Clusters[Context].Server
 	}
 	slices.Sort(contexts)
 	testza.AssertNotEqual(t, servers[first], servers[twin])
@@ -163,5 +157,5 @@ func TestFakeClusterTwinKubeconfig(t *testing.T) {
 	}
 	testza.AssertEqual(t, 10, pods(servers[first]))
 	testza.AssertEqual(t, 11, pods(servers[twin]))
-	testza.AssertEqual(t, []string{synthetic.TwinContext, FakeContext, FakeContext}, contexts)
+	testza.AssertEqual(t, []string{synthetic.TwinContext, Context, Context}, contexts)
 }

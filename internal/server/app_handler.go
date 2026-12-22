@@ -19,6 +19,10 @@ type Capabilities struct {
 	OSWindows      bool
 	NativeDialogs  bool
 	Mode           string // "desktop" | "server"
+	// ReadOnly makes every cluster read-only (services.AppService.ForceReadOnly).
+	ReadOnly bool
+	// NoPlugins loads none (services.PluginService.Disable).
+	NoPlugins bool
 }
 
 type AppHandler struct {

@@ -13,8 +13,8 @@ func (e *ReadOnlyError) Error() string {
 // Is makes every refusal errors.Is ErrReadOnly.
 func (e *ReadOnlyError) Is(target error) bool { return target == ErrReadOnly }
 
-// ReadOnly reports whether the context is in read-only mode: its own
-// setting, else the global one, or, while its name is held, the parked
+// ReadOnly reports whether the context is in read-only mode: always after
+// ForceReadOnly, else by its own setting, else the global one, or, while its name is held, the parked
 // settings of that name (config.Config.HeldReadOnly), whichever file the
 // context comes from. Nothing else changes it.
 func (a *AppService) ReadOnly(ref string) bool {
@@ -26,7 +26,7 @@ func (a *AppService) ReadOnly(ref string) bool {
 
 // readOnlyIn is ReadOnly over cfg (*config.Config).
 func (a *AppService) readOnlyIn(cfg configResolver, ref string) bool {
-	if cfg.ResolveForCluster(ref).ReadOnly {
+	if a != nil && a.forcedReadOnly || cfg.ResolveForCluster(ref).ReadOnly {
 		return true
 	}
 	held, ok := cfg.(interface{ HeldReadOnly(name string) bool })

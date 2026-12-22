@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/logging"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/session"
@@ -32,7 +33,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := logging.Setup()
 			if fakeClusterSpec != "" {
-				stop, err := startFakeCluster(ctx)
+				stop, err := fakecluster.Start(ctx, fakeClusterSpec, fakeClusterState)
 				if err != nil {
 					return err
 				}

@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
 // The entry point of every frontend: a context that is not loaded, a write on
@@ -66,4 +67,33 @@ func TestServe_RefusesBeforeItStarts(t *testing.T) {
 	_, down := cluster.Unavailable(err)
 	testza.AssertTrue(t, down, "%v", err)
 	testza.AssertEqual(t, 3, ran)
+}
+
+// ForceReadOnly holds against every setting that says otherwise, is what the
+// settings report, and reaches the gate, for code that never asks.
+func TestForceReadOnly(t *testing.T) {
+	for _, forced := range []bool{false, true} {
+		outage := clustertest.Serve(t, &drainAPI{evictions: map[string]int{}})
+		t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+		ctx, cancel := context.WithCancel(context.Background())
+		app := NewAppService(config.DefaultConfig(), sessiontest.New(t), ctx, func(string, any) {}, nil)
+		if forced {
+			app.ForceReadOnly()
+		}
+		testza.AssertNoError(t, app.Startup(ctx))
+		id := string(app.ClusterManager().ListContexts()[0].ID)
+		testza.AssertNoError(t, app.config.UpdateClusterSettings(id, config.ClusterSettingsPatch{ReadOnly: config.Optional[bool]{Set: true, Value: new(false)}}))
+		testza.AssertNoError(t, app.ClusterManager().Connect(ctx, id))
+
+		cfgSvc := &ConfigService{config: app.config, appSvc: app}
+		testza.AssertEqual(t, forced, app.ReadOnly(id))
+		testza.AssertEqual(t, forced, cfgSvc.GetResolvedPrefs(id).ReadOnly)
+		err := app.Serve(ctx, cluster.Request{Context: id, Write: "scaling"}, func(context.Context, string) error { return nil })
+		testza.AssertEqual(t, forced, errors.Is(err, ErrReadOnly), "%v", err)
+
+		_, refused := errors.AsType[*cluster.WriteRefusedError](app.ClusterManager().DeleteNamespace(ctx, id, "x"))
+		testza.AssertEqual(t, forced, refused)
+		testza.AssertNoError(t, app.Shutdown())
+		cancel()
+	}
 }
