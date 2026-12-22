@@ -12,6 +12,15 @@ service PluginService {
   // that fails tells nothing about what happened, and may be sent again with
   // the same invocation id.
   rpc RunAction(PluginRunActionRequest) returns (PluginRunActionResponse);
+  // PreviewAction tells, in preview_json, what the action would change that the
+  // same request would confirm now, with the question's id as confirms. It
+  // changes nothing and leaves the question open. It asks the cluster and may
+  // take seconds, so the question is shown without waiting for it. A client has
+  // four at a time (REFUSAL_BUSY).
+  rpc PreviewAction(PluginRunActionRequest) returns (PluginRunActionResponse);
+  // The newest 100 actions of a plugin that changed a cluster, or were to, the
+  // newest first (services.RecentAction).
+  rpc ListRecentActions(PluginNameRequest) returns (JsonResponse);
   rpc ReloadPluginManual(PluginNameRequest) returns (EmptyResponse);
   rpc EnablePlugin(PluginNameRequest) returns (EmptyResponse);
   rpc DisablePlugin(PluginNameRequest) returns (EmptyResponse);
@@ -136,6 +145,9 @@ message PluginRunActionRequest {
   // waits on now runs nothing: it gets the question.
   string confirms = 7;
   string typed = 8;
+  // Reverts the invocation of that id, for as long as its answer's undo_seconds
+  // say. Then only invocation_id, a new one, and confirms are read besides.
+  string undoes = 9;
 }
 
 // PluginPanelState is one state of a panel: what OpenPanel asked for, and the
@@ -210,17 +222,27 @@ message PluginRunActionResponse {
   Refusal refusal = 2;
   // For the user, unless the status is OK, SENT or CONFIRM.
   string message = 3;
-  // {id, plugin, cluster, target?, targetUid?, danger?,
+  // {id, plugin, cluster, target?, targetUid?, danger?, preview?,
   //  effect: {kind, text, count?, creates?, mode?, subresource?, propagation?, command?},
   //  pluginTexts: {label, title, body?, confirmLabel?, typeToConfirm?}}
   // (services.ActionConfirmation). All but pluginTexts is the host's word, and
   // must be drawn; effect.text says all of the effect in one sentence.
-  // pluginTexts may say anything, and must be drawn as the plugin's.
+  // pluginTexts may say anything, and must be drawn as the plugin's. preview is
+  // "show" (ask PreviewAction at once), "offer" (when the user wants it), or
+  // missing (there is none).
   bytes confirmation_json = 4;
   // {kind, ref?, in?, navigate?, text?, url?}: what the frontend does now, with
   // the fields the model's Action has for it.
   bytes perform_json = 5;
   // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
-  // refreshed the data sources; then is a perform.
+  // refreshed the data sources; then is a perform. The toast of what changed the
+  // cluster begins with the host's words, and is drawn as it comes.
   bytes success_json = 6;
+  // For how many seconds what was done can be reverted (undoes), 0 for never.
+  uint32 undo_seconds = 7;
+  // PreviewAction's: {outcome: checked, refused or unchecked, why?,
+  //  changes?: [{path, op: add, remove or change, before?, after?, hidden?}],
+  //  more?, object?, cut?} (services.ActionPreview). before and after are JSON;
+  // object is YAML of what would be made, instead of changes.
+  bytes preview_json = 8;
 }

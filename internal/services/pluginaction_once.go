@@ -22,6 +22,8 @@ const (
 	maxActions   = 4096
 	maxPerClient = 1024
 	maxOffers    = 64
+	// maxPreviews is how many a client may have made at a time.
+	maxPreviews = 4
 )
 
 type invocationState int
@@ -46,6 +48,8 @@ type invocation struct {
 	// subject is set once it acts.
 	subject string
 	started time.Time
+	// undo reverts what it did; set before it is done, nil when nothing does.
+	undo *patchUndo
 }
 
 type invocations struct {
@@ -53,10 +57,12 @@ type invocations struct {
 
 	mu   sync.Mutex
 	byID map[string]*invocation
+	// previews counts those under way, by client.
+	previews map[string]int
 }
 
 func newInvocations(now func() time.Time) *invocations {
-	return &invocations{now: now, byID: map[string]*invocation{}}
+	return &invocations{now: now, byID: map[string]*invocation{}, previews: map[string]int{}}
 }
 
 // begin claims the invocation for its caller, who must end it, or answers it.
@@ -139,6 +145,60 @@ func (v *invocations) forget() {
 		if inv.state != invocationRunning && now.Sub(inv.since) >= actionMemory {
 			delete(v.byID, id)
 		}
+		if inv.state == invocationDone && inv.undo != nil && now.After(inv.undo.until) {
+			inv.undo = nil
+		}
+	}
+}
+
+// undoable is what reverts the invocation that req undoes, while it may be, for
+// the client that did it.
+func (v *invocations) undoable(req *ActionRequest) *patchUndo {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.forget()
+	if inv := v.byID[req.Undoes]; inv != nil && inv.state == invocationDone && inv.client == req.Client {
+		return inv.undo
+	}
+	return nil
+}
+
+// question is the one that req confirms, if it still waits for its answer.
+func (v *invocations) question(req *ActionRequest) *actionOffer {
+	what := req.digest()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.forget()
+	if inv := v.byID[req.Invocation]; inv != nil && inv.what == what && inv.state == invocationOffered && inv.offer.id == req.Confirms {
+		return inv.offer
+	}
+	return nil
+}
+
+// previewed holds the question to what the user was shown of it.
+func (v *invocations) previewed(req *ActionRequest, offer *actionOffer, held []heldValue) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if inv := v.byID[req.Invocation]; inv != nil && inv.state == invocationOffered && inv.offer == offer {
+		offer.held, offer.previewed = held, true
+	}
+}
+
+func (v *invocations) beginPreview(client string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.previews[client] >= maxPreviews {
+		return false
+	}
+	v.previews[client]++
+	return true
+}
+
+func (v *invocations) endPreview(client string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.previews[client]--; v.previews[client] == 0 {
+		delete(v.previews, client)
 	}
 }
 

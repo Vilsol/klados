@@ -29,10 +29,53 @@ export function newInvocation() {
  *   target?: {gvr: string, kind?: string, namespace?: string, name: string},
  *   targetUid?: string,
  *   danger?: boolean,
+ *   preview?: "show" | "offer",
  *   effect: {kind: string, text: string, count?: number, creates?: boolean, mode?: string, subresource?: string, propagation?: string, command?: string},
  *   pluginTexts: {label: string, title: string, body?: string, confirmLabel?: string, typeToConfirm?: string},
  * }} ActionConfirmation
  */
+
+/**
+ * What an action would change, for the user alone. `changes` are those to an
+ * object that exists (none: nothing changes), `object` is the YAML of one that
+ * would be made. `why` explains any outcome but "checked"; with "unchecked" the
+ * cluster did not tell, and the change is what klados computed. Confirming
+ * after a preview is refused ("changed") once anything it told of is not so.
+ * @typedef {{
+ *   outcome: "checked" | "refused" | "unchecked",
+ *   why?: string,
+ *   changes?: {path: string, op: "add" | "remove" | "change", before?: string, after?: string, hidden?: boolean}[],
+ *   more?: number,
+ *   object?: string,
+ *   cut?: boolean,
+ * }} ActionPreview
+ */
+
+/**
+ * @typedef {{
+ *   time: string, action: string, kind: string, context: string, cluster: string,
+ *   gvr?: string, namespace?: string, name?: string, uid?: string,
+ *   changes?: string[], confirmed?: boolean, undo?: boolean, status: string, refusal?: string,
+ * }} RecentAction
+ */
+
+/** @typedef {{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any, undoSeconds: number}} ActionAnswer */
+
+function actionAnswer(r) {
+    return {
+        status: actionStatuses[r.status] || "uncertain",
+        refusal: actionRefusals[r.refusal] ?? "",
+        message: r.message,
+        confirmation: fromJsonBytes(r.confirmationJson),
+        perform: fromJsonBytes(r.performJson),
+        success: fromJsonBytes(r.successJson),
+        undoSeconds: r.undoSeconds,
+    };
+}
+
+function actionRequest({ invocation, panel, action, row, input, confirms = "", typed = "" }) {
+    return { invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirms, typed };
+}
 
 /**
  * Does what the user chose in a plugin's panel (docs/PLUGIN_UI.md, 4.10.5).
@@ -40,6 +83,8 @@ export function newInvocation() {
  * again with the same request, `confirms: confirmation.id` and, where asked for,
  * `typed`. The answer may be another question, with an id of its own. If the
  * call itself fails, the action may have run: the same request again tells.
+ * With `undoSeconds`, what was done can be reverted for so long (UndoAction).
+ * `success.toast` says first, in klados' words, what changed on the cluster.
  * @param {{
  *   invocation: string,
  *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
@@ -49,19 +94,45 @@ export function newInvocation() {
  *   confirms?: string,
  *   typed?: string,
  * }} request
- * @returns {Promise<{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any}>}
+ * @returns {Promise<ActionAnswer>}
  */
-export function RunAction({ invocation, panel, action, row, input, confirms = "", typed = "" }) {
+export function RunAction(request) {
+    return plugin.runAction(actionRequest(request)).then(actionAnswer);
+}
+
+/**
+ * Reverts the invocation `undoes`, as an action of its own: `invocation` is a
+ * new id, and the answer is RunAction's, a question included: klados asks when
+ * what the plugin calls undo does not bring back what was there.
+ * @param {{invocation: string, undoes: string, confirms?: string}} request
+ * @returns {Promise<ActionAnswer>}
+ */
+export function UndoAction({ invocation, undoes, confirms = "" }) {
+    return plugin.runAction({ invocationId: invocation, undoes, confirms }).then(actionAnswer);
+}
+
+/**
+ * What confirming would change, for a question whose `preview` is set: the
+ * request that confirms it, or UndoAction's. Changes nothing. It may take
+ * seconds: show the question first, and ask for a preview only for one that is
+ * shown. With a status other than "ok" there is no
+ * preview, and `message` says why.
+ * @param {Parameters<typeof RunAction>[0] | Parameters<typeof UndoAction>[0]} request
+ * @returns {Promise<ActionAnswer & {preview: ActionPreview | null}>}
+ */
+export function PreviewAction(request) {
+    const { invocation, undoes, confirms } = request;
     return plugin
-        .runAction({ invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirms, typed })
-        .then((r) => ({
-            status: actionStatuses[r.status] || "uncertain",
-            refusal: actionRefusals[r.refusal] ?? "",
-            message: r.message,
-            confirmation: fromJsonBytes(r.confirmationJson),
-            perform: fromJsonBytes(r.performJson),
-            success: fromJsonBytes(r.successJson),
-        }));
+        .previewAction(undoes ? { invocationId: invocation, undoes, confirms } : actionRequest(request))
+        .then((r) => ({ ...actionAnswer(r), preview: fromJsonBytes(r.previewJson) }));
+}
+
+/**
+ * A plugin's newest 100 actions that changed a cluster, or were to, the newest first.
+ * @returns {Promise<RecentAction[]>}
+ */
+export function ListRecentActions(name) {
+    return plugin.listRecentActions({ name }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
 export function ReloadPlugin(name) {
