@@ -80,6 +80,7 @@ type Cluster struct {
 	Net  *clustertest.Outage
 
 	mu   sync.Mutex
+	wrap http.Handler
 	hold func(*http.Request) bool
 	free chan struct{}
 	// held has the path of every request that hold stopped.
@@ -115,8 +116,22 @@ func (c *Cluster) serve(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r)
+		c.mu.Lock()
+		handler := next
+		if c.wrap != nil {
+			handler = c.wrap
+		}
+		c.mu.Unlock()
+		handler.ServeHTTP(w, r)
 	})
+}
+
+// Wrap puts a handler before the API server, which wrap is given: for what a
+// synthetic cluster does not do.
+func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wrap = wrap(c.API.Handler())
 }
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the

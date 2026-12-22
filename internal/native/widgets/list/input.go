@@ -154,15 +154,6 @@ func (l *List) follow(w *gui.Window, at func(x, y float32), done func()) {
 	})
 }
 
-func (l *List) vThumb() (at, length float64, ok bool) {
-	return core.Thumb(float64(l.height), float64(l.height), float64(l.T.Total())*float64(l.T.RowHeight()), l.T.Top())
-}
-
-func (l *List) hThumb() (at, length float64, ok bool) {
-	size, content := l.across()
-	return core.Thumb(float64(l.width), size, content, float64(l.T.Left()))
-}
-
 // across is how much of the columns that scroll sideways is in view, and how
 // wide they are.
 func (l *List) across() (size, content float64) {
@@ -173,63 +164,6 @@ func (l *List) across() (size, content float64) {
 		}
 	}
 	return float64(l.width - l.T.PinnedWidth()), content
-}
-
-func (l *List) onVBarPress(ctx gui.EventCtx) {
-	ctx.Consume()
-	at, length, ok := l.vThumb()
-	if !ok {
-		return
-	}
-	y := float64(ctx.Event.MouseY)
-	if y < at || y > at+length {
-		l.T.ScrollBy(float64(l.height)*sign(y-at), true) // a page towards it
-		l.again(ctx.Window)
-		return
-	}
-	size, content, grip := float64(l.height), float64(l.T.Total())*float64(l.T.RowHeight()), y-at
-	l.follow(ctx.Window, func(_, wy float32) {
-		l.T.ScrollTo(core.Dragged(size, size, content, float64(wy-l.bodyY)-grip))
-	}, nil)
-}
-
-func (l *List) onHBarPress(ctx gui.EventCtx) {
-	ctx.Consume()
-	at, length, ok := l.hThumb()
-	if !ok {
-		return
-	}
-	x := float64(ctx.Event.MouseX)
-	size, content := l.across()
-	if x < at || x > at+length {
-		l.T.ScrollLeft(float32(size * sign(x-at)))
-		l.version++
-		l.again(ctx.Window)
-		return
-	}
-	left, grip := ctx.Layout.Shape.X, x-at
-	l.follow(ctx.Window, func(wx, _ float32) {
-		l.T.ScrollLeft(float32(core.Dragged(float64(l.width), size, content, float64(wx-left)-grip)) - l.T.Left())
-	}, nil)
-}
-
-func sign(f float64) float64 {
-	if f < 0 {
-		return -1
-	}
-	return 1
-}
-
-func (l *List) onBarMove(ctx gui.EventCtx) { l.setBarOver(true, ctx.Window) }
-
-func (l *List) onBarLeave(ctx gui.EventCtx) { l.setBarOver(false, ctx.Window) }
-
-func (l *List) setBarOver(over bool, w *gui.Window) {
-	if l.barOver != over {
-		l.barOver = over
-		l.version++
-		w.InvalidateLayout()
-	}
 }
 
 // columnAt is the column under x, which is where in the header canvas of ctx

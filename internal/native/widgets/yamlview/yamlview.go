@@ -27,6 +27,9 @@ import (
 // copied is how long the button says that the text was copied.
 const copied = 2 * time.Second
 
+// twoLines is the width from which the bar has everything in one.
+const twoLines = 760
+
 // Options of a View.
 type Options struct {
 	// ID is unique in the window, and the start of the IDs in it.
@@ -38,6 +41,9 @@ type Options struct {
 // View is the widget. It belongs to the UI goroutine.
 type View struct {
 	Model *core.View
+	// Width is the room there will be, 0 for enough: the bar takes two lines
+	// where one is too short.
+	Width float32
 	opt   Options
 	ctx   context.Context
 
@@ -72,6 +78,9 @@ func (v *View) changed(w *gui.Window) {
 	}
 	w.InvalidateLayout()
 }
+
+// HasText says whether there is something to give the keyboard to.
+func (v *View) HasText() bool { return v.text != nil }
 
 // Focus gives the text the keyboard, now or as soon as it is there.
 func (v *View) Focus(w *gui.Window) {
@@ -150,18 +159,26 @@ func (v *View) toolbar(c *look.Colors) gui.View {
 			})},
 		})
 	}
-	return look.Strip(v.id("bar"), c,
+	toggles := []gui.View{
+		toggle("managed", "Hide managedFields", !v.Model.ManagedFields(), func(_ *gui.Window, hide bool) { v.Model.SetManagedFields(!hide) }),
+		toggle("guides", "Indent guides", v.text.Guides(), v.text.SetGuides),
+		toggle("wrap", "Word wrap", v.text.Wrap(), v.text.SetWrap),
+	}
+	first := []gui.View{
 		refresh.View(c),
 		gui.Row(gui.ContainerCfg{
 			ID: v.id("notice"), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Clip: true,
 			A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},
 			Content: []gui.View{look.Small(n.Text, color)},
 		}),
-		toggle("managed", "Hide managedFields", !v.Model.ManagedFields(), func(_ *gui.Window, hide bool) { v.Model.SetManagedFields(!hide) }),
-		toggle("guides", "Indent guides", v.text.Guides(), v.text.SetGuides),
-		toggle("wrap", "Word wrap", v.text.Wrap(), v.text.SetWrap),
-		copyText.View(c),
-	)
+	}
+	if v.Width == 0 || v.Width >= twoLines {
+		return look.Strip(v.id("bar"), c, append(append(first, toggles...), copyText.View(c))...)
+	}
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+		Content: []gui.View{look.Strip(v.id("bar"), c, append(first, copyText.View(c))...), look.Strip(v.id("bar-2"), c, toggles...)},
+	})
 }
 
 // copy takes all of the text, and says so for a moment.

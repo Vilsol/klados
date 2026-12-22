@@ -1,0 +1,321 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/shell"
+)
+
+// IDs of what can have the keyboard.
+const (
+	listID     = "list:kind"
+	yamlID     = "object:yaml"
+	sideID     = "side:rows"
+	sideFilter = "side:filter"
+	clusterID  = "clusters:rows"
+	clusterBox = "clusters:filter"
+	pageButton = "page:connect"
+	pageID     = "page:message"
+	objectPane = "object:pane"
+	inputID    = "over:input"
+	helpID     = "over:help"
+)
+
+// command is something the window does, from a key, the palette or both.
+type command struct {
+	title string
+	keys  string // as the help writes them
+	key   gui.Shortcut
+	do    func(*gui.Window)
+	// when says whether there is something to do; nil is always.
+	when func() bool
+	// anywhere: also while a picker is open.
+	anywhere bool
+}
+
+func ctrl(k gui.KeyCode) gui.Shortcut { return gui.Shortcut{Key: k, Modifiers: gui.ModCtrl} }
+func alt(k gui.KeyCode) gui.Shortcut  { return gui.Shortcut{Key: k, Modifiers: gui.ModAlt} }
+
+func (a *App) commandList() []command {
+	inCluster := func() bool { return a.sh.Place().Context != "" }
+	return []command{
+		{title: "Find a kind, a cluster or a command", keys: "Ctrl+K", key: ctrl(gui.KeyK), anywhere: true, do: a.togglePalette},
+		{title: "Switch cluster", keys: "Alt+C", key: alt(gui.KeyC), do: a.openSwitcher},
+		{title: "Choose namespaces", keys: "Alt+N", key: alt(gui.KeyN), when: inCluster, do: a.openNamespaces},
+		{title: "Show the list of clusters", keys: "Alt+Home", key: alt(gui.KeyHome), do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
+		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
+		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
+		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
+		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
+		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
+		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
+		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: func(w *gui.Window) { w.Close() }},
+	}
+}
+
+// commands registers the keys that work wherever the keyboard is: go-gui asks
+// for them before it asks the widget.
+func (a *App) commands(w *gui.Window) {
+	for _, c := range a.commandList() {
+		err := w.RegisterCommand(gui.Command{
+			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
+			CanExecute: func(*gui.Window) bool {
+				return (c.anywhere || a.overlay.kind == noOverlay) && (c.when == nil || c.when())
+			},
+			Execute: func(_ *gui.Event, w *gui.Window) {
+				c.do(w)
+				w.InvalidateLayout()
+			},
+		})
+		if err != nil {
+			panic(err) // two commands with one key
+		}
+	}
+}
+
+// offered are the commands that the palette has: also those without a key.
+func (a *App) offered(w *gui.Window) []shell.Command {
+	var out []shell.Command
+	add := func(title, keys string, do func(*gui.Window)) {
+		out = append(out, shell.Command{Title: title, Keys: keys, Kind: "Command", Do: func() { do(w) }})
+	}
+	snap := a.sh.Snapshot()
+	if kc, ok := snap.Context(snap.Active); ok {
+		if len(snap.Selected) > 0 {
+			add("Show all namespaces", "", func(*gui.Window) { a.sh.SelectNamespaces() })
+		}
+		c := shell.ConnectionOf(kc)
+		if !c.Up || c.Retry {
+			add("Connect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Connect(kc.ID) })
+		}
+		if c.Up {
+			add("Disconnect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) })
+		}
+	}
+	for _, c := range a.commandList()[1:] {
+		if c.when == nil || c.when() {
+			add(c.title, c.keys, c.do)
+		}
+	}
+	if look.Current().Dark {
+		add("Use light colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeLight) })
+	} else {
+		add("Use dark colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeDark) })
+	}
+	add("Show the keys", "?", a.openHelp)
+	return out
+}
+
+// onEvent has what nothing else took.
+func (a *App) onEvent(e *gui.Event, w *gui.Window) {
+	if e.IsHandled || a.sh == nil {
+		return
+	}
+	switch e.Type {
+	case gui.EventMouseDown:
+		switch e.MouseButton {
+		case gui.MouseBack:
+			a.away(w, a.sh.Back)
+		case gui.MouseForward:
+			a.away(w, a.sh.Forward)
+		default:
+			// The press took the keyboard from where it was.
+			a.home = a.home || w.FocusID() == ""
+		}
+	case gui.EventKeyDown:
+		if a.overlay.kind != noOverlay {
+			if e.KeyCode == gui.KeyEscape {
+				a.closeOverlay(w)
+				e.IsHandled = true
+			}
+			return
+		}
+		e.IsHandled = a.onKey(e, w)
+	case gui.EventChar:
+		if a.overlay.kind != noOverlay || a.inText(w) {
+			return
+		}
+		switch e.CharCode {
+		case '?':
+			a.openHelp(w)
+			e.IsHandled = true
+		case '/':
+			a.focusFilter(w)
+			e.IsHandled = true
+		}
+	}
+}
+
+// away closes what is open over the window, and goes.
+func (a *App) away(w *gui.Window, to func()) {
+	if a.overlay.kind != noOverlay {
+		a.closeOverlay(w)
+		return
+	}
+	to()
+}
+
+func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
+	if e.KeyCode == gui.KeyEscape && e.Modifiers == 0 {
+		return a.escape(w)
+	}
+	inYAML := a.yaml != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
+	if inYAML && a.yaml.Shortcut(e, w) {
+		return true
+	}
+	if e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl {
+		a.focusFilter(w)
+		return true
+	}
+	// Read the object again also from beside it.
+	return a.yaml != nil && a.yaml.Shortcut(e, w)
+}
+
+// escape closes what is on top: the sidebar over a narrow window, a filter,
+// the object.
+func (a *App) escape(w *gui.Window) bool {
+	switch id := w.FocusID(); {
+	case a.overThere:
+		a.overThere, a.home = false, true
+	case id == sideID && a.sh.Sidebar.Filter != "":
+		a.sh.Sidebar.Filter = ""
+	case id == sideID:
+		a.home = true
+	case a.sh.Object() != nil:
+		a.sh.CloseObject()
+	case a.sh.Place().Context == "" && a.clusters.filter != "":
+		a.clusters.filter = ""
+	default:
+		return false
+	}
+	w.InvalidateLayout()
+	return true
+}
+
+func (a *App) inText(w *gui.Window) bool {
+	switch id := w.FocusID(); id {
+	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line":
+		return true
+	}
+	return false
+}
+
+func (a *App) focusFilter(w *gui.Window) {
+	switch {
+	case w.FocusID() == sideID:
+		w.SetFocus(sideFilter)
+	case a.sh.Place().Context == "":
+		w.SetFocus(clusterBox)
+	case a.listShown():
+		a.list.FocusFilter(w)
+	}
+}
+
+// openRow opens an object of the list; the one that is open gets the keyboard.
+func (a *App) openRow(w *gui.Window, key realtime.ObjectKey) {
+	l := a.sh.List()
+	if l == nil {
+		return
+	}
+	id := shell.ObjectID{GVR: l.GVR, Namespace: key.Namespace, Name: key.Name}
+	if o := a.sh.Object(); o != nil && o.ID == id && a.yaml != nil {
+		a.yaml.Focus(w)
+		return
+	}
+	a.sh.OpenObject(id)
+}
+
+// arrived gives the keyboard to what the user came to see. The list keeps it
+// while they go through its rows.
+func (a *App) arrived(w *gui.Window, from, to shell.Place) {
+	inList := strings.HasPrefix(w.FocusID(), listID)
+	if inList && from.Context == to.Context && from.GVR == to.GVR && a.beside() {
+		return
+	}
+	a.home = true
+}
+
+// homeID is what gets the keyboard on this screen. It is always there: while
+// something is on its way, what stands in for it has the keyboard.
+func (a *App) homeID() string {
+	p := a.sh.Place()
+	switch {
+	case a.overlay.kind == overHelp:
+		return helpID
+	case a.overlay.kind != noOverlay:
+		return inputID
+	case p.Context == "":
+		return clusterID
+	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
+		if a.yaml.HasText() {
+			return yamlID + ":text"
+		}
+		return objectPane
+	case a.listShown():
+		return listID + ":rows"
+	}
+	if page, ok := a.sh.Page(); ok && page.Connect != "" {
+		return pageButton
+	}
+	return pageID
+}
+
+// keepFocus has the keyboard somewhere: where the user came to, or, if what
+// had it is gone, there too.
+func (a *App) keepFocus(w *gui.Window) {
+	id, to := w.FocusID(), a.homeID()
+	if to != a.lastHome && a.wasHome {
+		// What the user came to has changed: a list took the place of the
+		// button that connects.
+		a.home = true
+	}
+	a.lastHome, a.wasHome = to, id == to || a.home || a.sent
+	if id != "" && !a.home {
+		return
+	}
+	a.home = false
+	if id != to {
+		a.sent = true
+		w.QueueCommand(func(w *gui.Window) {
+			a.sent = false
+			w.SetFocus(to)
+			w.InvalidateLayout()
+		})
+	}
+}
+
+// nextPane goes to the sidebar, the list and the object in turn.
+func (a *App) nextPane(w *gui.Window, by int) {
+	var panes []string
+	if a.sh.Place().Context == "" {
+		panes = []string{clusterBox, clusterID}
+	} else {
+		if a.sideShown(w) {
+			panes = append(panes, sideID)
+		}
+		if a.listShown() && (a.yaml == nil || a.beside()) {
+			panes = append(panes, listID+":rows")
+		}
+		if a.yaml != nil && a.yaml.HasText() {
+			panes = append(panes, yamlID+":text")
+		}
+	}
+	if len(panes) == 0 {
+		return
+	}
+	at := -1
+	for i, id := range panes {
+		prefix, _, _ := strings.Cut(id, ":")
+		if strings.HasPrefix(w.FocusID(), prefix+":") {
+			at = i
+		}
+	}
+	if at < 0 && by < 0 {
+		at = 0
+	}
+	w.SetFocus(panes[(at+by+len(panes))%len(panes)])
+}

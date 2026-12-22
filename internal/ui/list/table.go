@@ -93,6 +93,7 @@ type Table struct {
 	byUID, old  map[string]*Row
 	anchors     []realtime.Anchor
 	version     uint64
+	body        Body // the one version is of
 	seen        []*Row
 
 	top      float64
@@ -198,16 +199,22 @@ func (t *Table) Changed() { t.dirty = true }
 func (t *Table) Poll() bool {
 	before := t.version
 	t.now = t.clock()
-	body := t.Body()
 	t.settle()
 	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
 		t.read()
 	}
 	t.tick()
-	if t.Body() != body {
+	t.noteBody()
+	return t.version != before
+}
+
+// noteBody has the body drawn when it is another one, which time alone can
+// make it.
+func (t *Table) noteBody() {
+	if b := t.Body(); b != t.body {
+		t.body = b
 		t.version++
 	}
-	return t.version != before
 }
 
 func (t *Table) settle() {
@@ -277,6 +284,7 @@ func (t *Table) Frame(width, height float32) bool {
 		t.read()
 	}
 	t.tick()
+	t.noteBody()
 	return t.easing
 }
 
@@ -485,10 +493,10 @@ func (t *Table) take(w realtime.WindowResult) {
 	rows := make([]*Row, len(w.Records))
 	for i, rec := range w.Records {
 		r := t.old[rec.UID]
-		if r == nil || r.rec != rec {
+		if r == nil || r.rec != rec || r.cols != rec.Columns.Latest() {
 			n := t.format.row(rec, t.cols)
 			if r != nil && r.looksLike(n) {
-				r.rec = rec
+				r.rec, r.cols = n.rec, n.cols
 			} else {
 				r = n
 			}

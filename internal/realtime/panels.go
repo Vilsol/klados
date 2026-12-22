@@ -7,10 +7,11 @@ import (
 )
 
 // Panels serves plugin UI panels on the Session (Welcome feature "panels",
-// docs/PLUGIN_UI.md 3.6 and 3.11). The panel manager implements it (task
-// T11); the server puts a gate in front that refuses what the user has not
-// installed, enabled or loaded, and ends panels whose plugin, template or
-// context goes away.
+// docs/PLUGIN_UI.md 3.6 and 3.11) and to a client in the same process. The
+// panel manager implements it (task T11); both reach it only through the gate
+// (server.GatePanels), which brings requests into canonical form, refuses what
+// the user has not installed, enabled or loaded, and ends panels whose plugin,
+// template or context goes away.
 //
 // Unlike Views and Objects (package rule 8), Open refuses with an *Error
 // whatever can never be served as asked, as ObjectStreams.Open does:
@@ -23,12 +24,18 @@ type Panels interface {
 	// the newest minor of each resolved-model major it produces, and
 	// "ui/1.N", the template vocabulary it loads. At least one "model/".
 	Versions() []string
-	// Open starts the panel or joins the one other windows share. It never
-	// waits for an evaluation (package rule 7): Current may say
-	// PanelLoading until the first model. notify runs whenever Current has
-	// changed, under the callback rules (2 to 5); a notify after Close is
-	// possible once. The Session calls Open and every method of the Panel it
-	// returns from one goroutine, and stops a panic in them at that panel.
+	// Open starts the panel or joins the one other windows share. It must
+	// not wait, neither for an evaluation (package rule 7) nor for a cluster
+	// or the plugin's module: Current says PanelLoading until the first
+	// model. The gate also calls it from within Current, when the plugin was
+	// loaded anew, and a client in process does that on its UI goroutine. A
+	// PluginLoad that is not the newest may be refused; the gate then asks
+	// again with the one that is.
+	//
+	// notify runs whenever Current has changed, under the callback rules (2
+	// to 5); a notify after Close is possible once. Open and every method of
+	// the Panel it returns are called from one goroutine. The Session stops a
+	// panic in them at that panel; a client in process does so itself.
 	// Goroutines of the provider's own must recover theirs: nothing else can.
 	Open(ctx context.Context, req PanelRequest, notify func()) (Panel, error)
 }
@@ -55,7 +62,7 @@ type PanelRequest struct {
 // ShareKey identifies the evaluation r needs: requests with equal keys may
 // share one. It covers every input of the request but Host.Hidden, which the
 // provider combines over the windows sharing a panel: it is hidden while all
-// of them are. The Session passes requests in canonical form (namespaces and
+// of them are. The gate passes requests in canonical form (namespaces and
 // Caps.Missing sorted without repeats, a locale always set).
 func (r PanelRequest) ShareKey() string {
 	var b strings.Builder
@@ -78,7 +85,7 @@ type PanelHost struct {
 	Hidden bool
 }
 
-// Bounds the Session enforces on a window's part of a request.
+// Bounds the gate enforces on a window's part of a request.
 const (
 	MaxPanelNamespaces = 5000
 	MaxPanelMissing    = 256
@@ -99,15 +106,17 @@ type RendererCaps struct {
 
 // Panel is one window's handle on a panel.
 type Panel interface {
-	// Current is the newest state. It never waits for an evaluation, and
-	// the Session calls it only when it may send, so a slow window holds
-	// nothing: only the newest model of a panel is kept, by the panel.
+	// Current is the newest state. It never waits. The Session calls it only
+	// when it may send, so a slow window holds nothing: only the newest model
+	// of a panel is kept, by the panel. A client in process may call it for
+	// every frame.
 	Current() PanelState
 	// Update replaces the window's PanelHost. It never waits: from when it
 	// returns, Current is the state for the new inputs, PanelLoading when
 	// they are not evaluated yet, and notify runs when it changes. A change
 	// of namespaces or locale changes the ShareKey, so the window may move to
-	// another evaluation.
+	// another evaluation. The gate ends the panel for a host it would refuse
+	// at Open.
 	Update(host PanelHost)
 	// Close ends this window's interest. Idempotent.
 	Close()
@@ -128,8 +137,9 @@ type PanelState struct {
 	TargetUID string
 	// Set when the panel can no longer be served (its context was
 	// disconnected or left the kubeconfig files, its plugin or template went
-	// away); an *Error says how. The Session then closes the panel and sends
-	// SubError; the other fields are ignored.
+	// away); an *Error says how, and it stays set. Whoever opened the panel
+	// then closes it, the Session with a SubError; the other fields are
+	// ignored.
 	Ended error
 }
 
