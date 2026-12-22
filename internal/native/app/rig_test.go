@@ -63,7 +63,11 @@ func (r *rig) close() {
 // until draws frames until done.
 func (r *rig) until(what string, done func() bool) {
 	r.Helper()
-	late := time.Now().Add(patience)
+	wait := patience
+	if _, bench := r.TB.(*testing.B); bench {
+		wait *= 8 // 100,000 pods on a machine that does other things too
+	}
+	late := time.Now().Add(wait)
 	for r.w.FrameFn(); !done(); r.w.FrameFn() {
 		if time.Now().After(late) {
 			r.Fatalf("waited in vain for %s; on screen: %q", what, r.texts()[7:])
