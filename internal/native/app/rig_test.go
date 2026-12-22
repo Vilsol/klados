@@ -51,12 +51,15 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 	return r
 }
 
-// close ends the client as main does.
+// close ends the client as main does. In all it did, it changed no cluster.
 func (r *rig) close() {
 	if !r.closed {
 		r.closed = true
 		r.App.Close(r.w)
 		r.svc.Close()
+		for _, c := range r.m.Clusters {
+			testza.AssertLen(r, c.Writes(), 0, c.Name)
+		}
 	}
 }
 

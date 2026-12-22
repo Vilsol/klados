@@ -366,6 +366,7 @@ exec nix develop "path:$PWD/spikes/nativeui#gogui" -c bin/klados-native "$@"
 
 # NATIVE_SCREENSHOTS=<dir> keeps the windows as the CPU renderer draws them,
 # which needs fonts on XDG_DATA_DIRS (nix develop "path:$PWD/spikes/nativeui#gogui").
+# So does the picture that a failed check leaves in bin/native-checks, for its text.
 [tasks."native:test"]
 description = "Test the native client: internal/ui and, headless, internal/native (race detector, sandboxed)"
 depends = ["generate:proto"]
@@ -381,6 +382,9 @@ sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFI
 sb go test -race -timeout 10m ./internal/ui/...
 cd internal/native
 sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
+# 100,000 pods, which would take the race detector minutes; as native:build
+# does it, without cgo, so little is compiled again.
+CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
 '''
 
 # Needs the fonts of the nix shell, as the pictures above do. Build times are

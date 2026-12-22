@@ -221,7 +221,7 @@ The resource list is `internal/ui/list` (rows, columns, scroll position, selecti
 
 The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`, whose `commandList` has the keys. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast. klados' own patches of go-gui are in `internal/native/patches`, beside those of the spikes. The last cluster, the kind of each cluster (`openTabs`) and the window's size are in `session-native.json`.
 
-Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
+Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)
 
