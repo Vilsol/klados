@@ -595,8 +595,8 @@ func SumsOf(records []*realtime.Record, ids []string) []realtime.SumResult {
 				x.SetFloat64(f)
 				double = true
 			default:
-				q, err := celenv.ParseQuantity(c.Str())
-				if err != nil || c.Kind() != realtime.CellString {
+				q, err := celenv.ParseQuantity(strings.Trim(c.Str(), `"`))
+				if err != nil || (c.Kind() != realtime.CellString && c.Kind() != realtime.CellJSON) {
 					res.Rest.Other++
 					continue
 				}

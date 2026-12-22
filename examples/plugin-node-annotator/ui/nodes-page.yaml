@@ -6,23 +6,34 @@ id: nodes
 label: Node overview
 icon: server
 views:
-  nodes: {gvr: core.v1.nodes}
-  ready: {gvr: core.v1.nodes, filter: "isTrue(self, 'Ready')"}
-  cordoned: {gvr: core.v1.nodes, filter: "spec.?unschedulable.orValue(false)"}
+  # One list, counted by the values of three cells, with two cells added up.
+  nodes:
+    gvr: core.v1.nodes
+    facets:
+      ready: "isTrue(self, 'Ready')"
+      cordoned: "spec.?unschedulable.orValue(false)"
+      checked: "'klados.io/checked-at' in metadata.?annotations.orValue({})"
+    sums:
+      cpu: "status.?capacity.cpu.orValue('')"
+      memory: "status.?capacity.memory.orValue('')"
   unchecked:
     gvr: core.v1.nodes
     filter: "!('klados.io/checked-at' in metadata.?annotations.orValue({}))"
+let:
+  ready: "views.nodes.facets.ready[?'true'].orValue(0)"
 blocks:
   - stats:
       items:
         - label: Ready
-          value: {number: views.ready.count}
+          value: {number: let.ready}
           sub: "of ${views.nodes.count}"
-          tone: "views.ready.count == views.nodes.count ? 'ok' : 'error'"
-        - {label: Cordoned, value: {number: views.cordoned.count}}
+          tone: "let.ready == views.nodes.count ? 'ok' : 'error'"
+        - {label: Cordoned, value: {number: "views.nodes.facets.cordoned[?'true'].orValue(0)"}}
         - label: Never checked
-          value: {number: views.unchecked.count}
+          value: {number: "views.nodes.facets.checked[?'false'].orValue(0)"}
           onClick: {label: Show them, navigate: {to: page, page: nodes, params: {checked: "'never'"}}}
+        - {label: CPU, value: {quantity: views.nodes.sums.cpu, unit: cpu}}
+        - {label: Memory, value: {quantity: views.nodes.sums.memory, unit: bytes}}
   - when: "params.?checked.orValue('') == 'never'"
     table:
       title: "Never checked (${total})"

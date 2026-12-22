@@ -35,7 +35,7 @@ var sizeCells = []realtime.Cell{
 	realtime.IntCell(1), realtime.IntCell(math.MaxInt64), realtime.IntCell(-5), realtime.DoubleCell(0.1), realtime.DoubleCell(1e300),
 	realtime.DoubleCell(math.NaN()), realtime.DoubleCell(math.Inf(1)), realtime.DoubleCell(5e-324), realtime.DoubleCell(-2.5), {},
 	realtime.StringCell(""), realtime.StringCell("much"), realtime.StringCell("1e30000000"), realtime.BoolCell(true),
-	realtime.StateCell(realtime.CellPending), realtime.StateCell(realtime.CellError),
+	realtime.StateCell(realtime.CellPending), realtime.StateCell(realtime.CellError), realtime.JSONCell([]byte(`"2Gi"`)), realtime.JSONCell([]byte(`[1]`)),
 }
 
 func cellOf(field string, cells []realtime.Cell) func(*unstructured.Unstructured) realtime.Cell {

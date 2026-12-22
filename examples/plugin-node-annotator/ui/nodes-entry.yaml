@@ -2,10 +2,14 @@ schema: ui/1.0
 slot: sidebarEntry
 id: nodes
 views:
-  nodes: {gvr: core.v1.nodes}
+  nodes: {gvr: core.v1.nodes, facets: {ready: "isTrue(self, 'Ready')"}}
+let:
+  ready: "views.nodes.facets.ready[?'true'].orValue(0)"
 entry:
   category: Fleet
   label: Node overview
   icon: server
   to: {page: nodes}
-  badge: {number: views.nodes.count}
+  badge:
+    badge: "string(let.ready) + '/' + string(views.nodes.count)"
+    tone: "let.ready == views.nodes.count ? 'neutral' : 'error'"
