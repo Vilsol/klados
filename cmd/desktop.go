@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/logging"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/session"
@@ -138,7 +139,7 @@ func desktopMain(assets embed.FS) error {
 	ctx := logging.Setup()
 	title := "Klados"
 	if fakeClusterSpec != "" {
-		stop, err := startFakeCluster(ctx)
+		stop, err := fakecluster.Start(ctx, fakeClusterSpec, fakeClusterState)
 		if err != nil {
 			return err
 		}
