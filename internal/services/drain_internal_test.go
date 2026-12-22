@@ -224,7 +224,13 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 	cfg := config.DefaultConfig()
 	podsGVR := corev1.SchemeGroupVersion.WithResource("pods")
 	var mu sync.Mutex
-	accepted := 0
+	accepted, refused := 0, false
+	// Once every pod was asked for: "b" says why it stays only if it was.
+	stopWhenAsked := func() {
+		if accepted == 3 && refused {
+			cfg.Read(func(c *config.Config) { c.ReadOnly = true })
+		}
+	}
 	cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		create := action.(k8stesting.CreateAction)
 		if create.GetSubresource() != "eviction" {
@@ -232,6 +238,10 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 		}
 		eviction := create.GetObject().(*policyv1.Eviction)
 		if eviction.Name == "b" {
+			mu.Lock()
+			defer mu.Unlock()
+			refused = true
+			stopWhenAsked()
 			return true, nil, apierrors.NewTooManyRequests("disruption budget", 0)
 		}
 		var err error
@@ -244,9 +254,8 @@ func TestDrainService_StopReportTellsTerminatingFromNotEvicted(t *testing.T) {
 			err = cs.Tracker().Delete(podsGVR, "default", "c")
 		}
 		mu.Lock()
-		if accepted++; accepted == 3 {
-			cfg.Read(func(c *config.Config) { c.ReadOnly = true })
-		}
+		accepted++
+		stopWhenAsked()
 		mu.Unlock()
 		return true, nil, err
 	})
