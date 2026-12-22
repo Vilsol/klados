@@ -23,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // RunAction is the one way in which what a plugin's template offers happens
@@ -897,6 +898,9 @@ func (c *checkedAction) checkVerbs() error {
 	}
 	if t == nil {
 		return refusal(RefusedPermission, "the action has no object to act on")
+	}
+	if _, err := resource.ParseGVR(t.GVR); err != nil && t.GVR != "" {
+		return refusal(RefusedPermission, "plugin %q names an object of %q, which is no kind", c.plugin, plainLine(t.GVR, 100))
 	}
 	for _, v := range c.effect.verbs(c.act) {
 		if t.GVR == "" || !c.allowed(t.GVR, v) {

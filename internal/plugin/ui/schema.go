@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,8 @@ type schemas struct {
 	template, fragment *jsonschema.Schema
 	doc                map[string]any
 	defs               map[string]map[string]any
+	// gvr is the pattern of Gvr, for a kind inside an expression.
+	gvr *regexp.Regexp
 	// vocabulary is the newest x-since of the schema: the minor version of
 	// ui/1 this host knows.
 	vocabulary int
@@ -59,7 +62,8 @@ var loadSchemas = sync.OnceValues(func() (*schemas, error) {
 			}
 		}
 	}
-	return s, nil
+	s.gvr, err = regexp.Compile(s.defs["Gvr"]["pattern"].(string))
+	return s, err
 })
 
 // unions are the definitions whose elements have definitions of their own:

@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
 // newWriter is a door whose patch, apply and delete are klados's own. The tab is
@@ -298,6 +299,34 @@ func TestWriteTarget_IfUnchanged(t *testing.T) {
 			d.run(req)
 			check(d, d.confirm(req))
 		}
+	}
+}
+
+// The loader refuses a constant kind that is not written as kinds are. RunAction
+// does not rely on it, nor on the manifest: a kind that could lead somewhere
+// else, a subresource included, is refused, and a Secret is one in any version.
+func TestRunAction_KindInAnotherSpelling(t *testing.T) {
+	copies := []any{map[string]any{"op": "copy", "from": "/data/password", "path": "/metadata/annotations"}}
+	for _, gvr := range append(realtimetest.SecretSpellings, "core.v1.namespaces/default/secrets", "x/../../api.v1.secrets", "core.v1.pods/db-0", "core.v1.pods/status") {
+		c := &checkedAction{
+			plugin: "pp", effect: actionEffects["patch"], allowed: func(string, string) bool { return true },
+			act: &ui.ResolvedAction{Action: &ui.Action{Target: &ui.Ref{GVR: gvr, Namespace: "default", Name: "s"}}, Effect: ui.Effect{Patch: &ui.PatchEffect{Type: "json", Body: copies}}},
+		}
+		err := c.checkVerbs()
+		switch gvr {
+		case "core.v1.secret":
+			// Another resource, which no cluster has.
+			testza.AssertNoError(t, err)
+			continue
+		case "core.v1.secrets", "core.v1beta1.secrets":
+			testza.AssertNoError(t, err, gvr)
+			err = patchLimits(c)
+		default:
+			testza.AssertContains(t, err.Error(), "which is no kind")
+		}
+		refused, ok := errors.AsType[*ActionRefusal](err)
+		testza.AssertTrue(t, ok, gvr)
+		testza.AssertEqual(t, RefusedPermission, refused.Code, gvr)
 	}
 }
 

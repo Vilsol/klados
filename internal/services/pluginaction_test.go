@@ -27,9 +27,10 @@ import (
 )
 
 const (
-	podsGVR = "core.v1.pods"
-	cmGVR   = "core.v1.configmaps"
-	crbGVR  = "rbac.authorization.k8s.io.v1.clusterrolebindings"
+	podsGVR    = "core.v1.pods"
+	cmGVR      = "core.v1.configmaps"
+	secretsGVR = "core.v1.secrets"
+	crbGVR     = "rbac.authorization.k8s.io.v1.clusterrolebindings"
 )
 
 func pod(name, uid string, spec map[string]any) map[string]any {

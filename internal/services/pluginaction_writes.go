@@ -16,18 +16,18 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/validation"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
 // What patch, apply and delete actions send (docs/PLUGIN_UI.md, 4.10.6): one
 // call, which the API server holds to the object that the user saw.
-
-const secretsGVR = "core.v1.secrets"
 
 // neverVersion is a resourceVersion that no object has: etcd's first write gives
 // 2. A server-side apply with it can only create.
@@ -50,13 +50,9 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 		return nil, err
 	}
 	t := c.act.Target
-	gvr, err := resource.ParseGVR(t.GVR)
-	if err != nil {
-		return nil, err
-	}
-	objects := dynamic.ResourceInterface(conn.Dynamic.Resource(gvr))
+	objects := dynamic.ResourceInterface(conn.Dynamic.Resource(c.kind()))
 	if t.Namespace != "" {
-		objects = conn.Dynamic.Resource(gvr).Namespace(t.Namespace)
+		objects = conn.Dynamic.Resource(c.kind()).Namespace(t.Namespace)
 	}
 	manager := "klados-plugin-" + c.plugin
 	manager = manager[:min(len(manager), validation.FieldManagerMaxLength)]
@@ -162,7 +158,7 @@ func patchLimits(c *checkedAction) error {
 			return errBlank
 		}
 		// It could copy what the plugin may not read to where it may, or guess it.
-		if gvr := c.act.Target.GVR; reads && (gvr == secretsGVR || !c.allowed(gvr, "get")) {
+		if reads && (c.secret() || !c.allowed(c.act.Target.GVR, "get")) {
 			return refusal(RefusedPermission, "a plugin's action may not copy, move or test what the plugin may not read")
 		}
 	}
@@ -171,13 +167,21 @@ func patchLimits(c *checkedAction) error {
 
 var errBlank = refusal(RefusedPermission, "the action would empty a value that klados hides from plugins")
 
-// blanked are the fields whose values a template sees as "" (ui.StripObject).
-var blanked = map[string][]string{secretsGVR: {"data", "stringData"}, "core.v1.configmaps": {"binaryData"}}
+// kind is the target's, as checkVerbs let it through. What klados decides by a
+// kind it decides by this, not by how the template wrote it.
+func (c *checkedAction) kind() schema.GroupVersionResource {
+	gvr, _ := resource.ParseGVR(c.act.Target.GVR)
+	return gvr
+}
+
+func (c *checkedAction) secret() bool {
+	return c.kind().GroupResource() == schema.GroupResource{Resource: "secrets"}
+}
 
 // writesBlank: the body has an empty value where a template reads nothing else.
 // An action that copies the object it sees would wipe the real one.
 func writesBlank(gvr, kind string, body any) bool {
-	fields := blanked[gvr]
+	fields := ui.Blanked(gvr)
 	empty := func(v any) bool {
 		m, _ := v.(map[string]any)
 		return v == "" || slices.Contains(slices.Collect(maps.Values(m)), any(""))
@@ -355,8 +359,7 @@ func (c *checkedAction) explain(err error) error {
 		return err
 	}
 	t, status := c.act.Target, st.ErrStatus
-	secret := t.GVR == secretsGVR
-	kind := t.GVR[strings.LastIndex(t.GVR, ".")+1:]
+	secret, kind := c.secret(), c.kind().Resource
 	say := func(format string, args ...any) error {
 		return &writeError{msg: fmt.Sprintf(format, args...), err: err}
 	}

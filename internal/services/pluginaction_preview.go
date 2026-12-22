@@ -153,7 +153,7 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 			return
 		}
 		held = append(held, heldValue{path, digestOf(valueAt(c.current, path))})
-		ch := PreviewChange{Path: plainLine(pathName(path), maxChangeText), Op: "change", Hidden: slices.Contains(blanked[c.act.Target.GVR], path[0])}
+		ch := PreviewChange{Path: plainLine(pathName(path), maxChangeText), Op: "change", Hidden: slices.Contains(ui.Blanked(c.act.Target.GVR), path[0])}
 		if before == (absent{}) {
 			ch.Op = "add"
 		} else if !ch.Hidden {
@@ -199,7 +199,7 @@ func compared(gvr, subresource string, obj map[string]any) any {
 	}
 	out := ui.StripObject(gvr, obj)
 	// Their values are blank by now, and are compared as they are.
-	for _, f := range blanked[gvr] {
+	for _, f := range ui.Blanked(gvr) {
 		if v, ok := obj[f]; ok {
 			out[f] = v
 		}
@@ -292,7 +292,7 @@ func merged(obj, patch map[string]any) map[string]any {
 // objectText is an object as YAML, without the values klados hides.
 func objectText(gvr string, obj map[string]any) (text string, cut bool) {
 	out, _ := compared(gvr, "", obj).(map[string]any)
-	for _, f := range blanked[gvr] {
+	for _, f := range ui.Blanked(gvr) {
 		if out[f] == nil {
 			continue
 		}

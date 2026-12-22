@@ -92,6 +92,31 @@ func TestLoaderMissingRequiredField(t *testing.T) {
 	testza.AssertEqual(t, filepath.Join(dir, "myplugin"), le.Dir)
 }
 
+// What a manifest declares a permission for is a kind: a slash would make it a
+// path of the API, or a subresource, which no permission covers.
+func TestLoaderRefusesWhatIsNoKind(t *testing.T) {
+	loader, dir := makeLoader(t)
+	for i, p := range [][3]string{
+		{"", "v1", "namespaces/default/secrets"}, {"", "v1", "pods/exec"}, {"", "v1", "Secrets"}, {"", "v1", ""}, {"x/../../api", "v1", "secrets"},
+		{"", "v1/../v1", "secrets"}, {"", "", "secrets"}, {".", "v1", "secrets"}, {"Apps", "v1", "deployments"}, {"apps", "v1", "*"},
+	} {
+		m := validManifest()
+		m["permissions"] = map[string]any{"resources": []any{map[string]any{"group": p[0], "version": p[1], "resource": p[2], "verbs": []any{"get"}}}}
+		writeManifest(t, dir, "myplugin", m)
+		plugins, errs := loader.Load()
+		testza.AssertLen(t, plugins, 0, i, p)
+		testza.AssertLen(t, errs, 1, i, p)
+	}
+	m := validManifest()
+	m["permissions"] = map[string]any{"resources": []any{
+		map[string]any{"group": "", "version": "v1", "resource": "secrets", "verbs": []any{"get"}},
+		map[string]any{"group": "rbac.authorization.k8s.io", "version": "v1beta1", "resource": "clusterrolebindings", "verbs": []any{"get"}},
+	}}
+	writeManifest(t, dir, "myplugin", m)
+	_, errs := loader.Load()
+	testza.AssertLen(t, errs, 0)
+}
+
 func TestLoaderWrongSchemaVersion(t *testing.T) {
 	loader, dir := makeLoader(t)
 	m := validManifest()

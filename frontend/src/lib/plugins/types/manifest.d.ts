@@ -40,8 +40,14 @@ export interface Permissions {
   wasi?: WasiPermissions;
 }
 export interface ResourcePermission {
+  /**
+   * The API group, empty for the core group
+   */
   group: string;
   version: string;
+  /**
+   * The resource's plural name, as pods. A subresource cannot be named: the verb patch covers status and scale, which only a template's patch reaches
+   */
   resource: string;
   /**
    * @minItems 1
