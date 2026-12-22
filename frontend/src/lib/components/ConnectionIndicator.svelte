@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type {ConnectionStatusType} from "$lib/stores/cluster.svelte";
+  import type {ConnectionProblem, ConnectionStatusType} from "$lib/stores/cluster.svelte";
 
-  let {status, clusterName}: {status: ConnectionStatusType; clusterName: string} = $props();
+  let {status, clusterName, problem = null}: {status: ConnectionStatusType; clusterName: string; problem?: ConnectionProblem | null} = $props();
 
   function getDotClass(s: ConnectionStatusType): string {
     if (s === "connected") {
-      return "bg-green-500";
+      return problem ? "bg-amber-500" : "bg-green-500";
     }
     if (s === "connecting") {
       return "bg-yellow-500 animate-pulse";
@@ -30,7 +30,7 @@
   }
 
   let dotClass = $derived(getDotClass(status));
-  let label = $derived(getLabel(status, clusterName));
+  let label = $derived(getLabel(status, clusterName) + (problem ? `: ${problem.message}` : ""));
 </script>
 
 <span class="relative inline-flex items-center" title={label}>

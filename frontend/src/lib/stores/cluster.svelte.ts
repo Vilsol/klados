@@ -80,12 +80,25 @@ export interface KubeconfigIssues {
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
 
+// What is wrong with a connection (cluster.Problem). A connected cluster can
+// have one: it answers, but rejects the credentials, for one.
+export interface ConnectionProblem {
+  kind: "unreachable" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
+  message: string;
+}
+
+const CONNECTING_POLL_MS = 2000;
+
 const statusToString: Record<number, ConnectionStatusType> = {
   [ConnectionStatus.StatusDisconnected]: "disconnected",
   [ConnectionStatus.StatusConnecting]: "connecting",
   [ConnectionStatus.StatusConnected]: "connected",
   [ConnectionStatus.StatusError]: "error",
 };
+
+function contextProblem(ctx: KubeContext): ConnectionProblem | null {
+  return (ctx as unknown as {problem?: ConnectionProblem}).problem ?? null;
+}
 
 class ClusterStore {
   contexts = $state<KubeContext[]>([]);
@@ -100,6 +113,7 @@ class ClusterStore {
   selectedNamespaces = $state<Record<string, string[]>>({});
   namespaces = $state<Record<string, string[]>>({});
   connectionStatus = $state<Record<string, ConnectionStatusType>>({});
+  connectionProblem = $state<Record<string, ConnectionProblem | null>>({});
   permissions = $state<Record<string, PermissionSet>>({});
   isReadOnly = $state<boolean>(false);
   kindGVRMap = $state<Map<string, string>>(new Map());
@@ -131,6 +145,7 @@ class ClusterStore {
   // Bumped by every setActiveContext; a call that is superseded while it
   // awaits stops, so a quick A -> B -> C leaves only C activated.
   private activeGen = 0;
+  private connectingTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The listed context with this id. */
   byId(id: string | null | undefined): KubeContext | undefined {
@@ -342,20 +357,19 @@ class ClusterStore {
       for (const ctx of this.contexts) {
         const id = ctx.id;
         this.connectionStatus[id] = statusToString[ctx.status] ?? "disconnected";
+        this.connectionProblem[id] = contextProblem(ctx);
         const unsub = Events.On(`status:${id}:connection`, (wailsEvent: unknown) => {
           const status = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as string;
-          const prev = this.connectionStatus[id];
-          this.connectionStatus[id] = (status as ConnectionStatusType) ?? "disconnected";
-          if (status !== "connected") return;
-          if (!this.activeContext && this.autoRestore) {
-            this.restoreContext(id);
-          } else if (this.activeContext === id && prev !== "connected") {
-            // Recovered or replaced connection: namespaces may have changed and
-            // the old watch is gone — restart it unconditionally.
-            this.startNamespaceWatch(id, true);
+          this.applyStatus(id, (status as ConnectionStatusType) ?? "disconnected");
+          if (status === "connected" && !this.activeContext && this.autoRestore) {
+            void this.restoreContext(id);
           }
         });
         this.statusUnsubs.push(unsub);
+        const problemUnsub = Events.On(`status:${id}:problem`, (wailsEvent: unknown) => {
+          this.connectionProblem[id] = (wailsEvent as {data?: ConnectionProblem | null})?.data ?? null;
+        });
+        this.statusUnsubs.push(problemUnsub);
         const metaUnsub = Events.On(`metadata:${id}:cluster`, () => {
           this.loadContexts();
         });
@@ -370,8 +384,10 @@ class ClusterStore {
       for (const id of Object.keys(this.connectionStatus)) {
         if (!this.byId(id)) {
           delete this.connectionStatus[id];
+          delete this.connectionProblem[id];
         }
       }
+      this.followConnecting();
 
       // A context that left the list (its file changed or went away) is no
       // longer the one being viewed; its route shows that it is gone.
@@ -418,23 +434,69 @@ class ClusterStore {
     }
   }
 
+  /**
+   * Connects the context, or has the server try an unreachable one again now.
+   * Connect answers before the cluster does; the status follows.
+   */
   async connect(ctxName: string) {
-    this.connectionStatus[ctxName] = "connecting";
+    if ((this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
+      this.connectionStatus[ctxName] = "connecting";
+    }
     try {
       await Connect(ctxName);
-      this.connectionStatus[ctxName] = "connected";
-      log.info("Cluster connected", {ctxName});
-      await this.loadNamespaces(ctxName);
     } catch (e) {
       log.error("Cluster connect failed", {ctxName, error: String(e)});
       this.connectionStatus[ctxName] = "error";
+      this.connectionProblem[ctxName] = {kind: "kubeconfig", message: serverMessage(e)};
+      return;
     }
+    await this.refreshStatuses();
+  }
+
+  private applyStatus(id: string, status: ConnectionStatusType) {
+    const prev = this.connectionStatus[id];
+    this.connectionStatus[id] = status;
+    this.followConnecting();
+    if (status === "connected" && this.activeContext === id && prev !== "connected") {
+      // Recovered or replaced connection: namespaces may have changed and
+      // the old watch is gone — restart it unconditionally.
+      this.startNamespaceWatch(id, true);
+    }
+  }
+
+  private async refreshStatuses() {
+    try {
+      for (const ctx of (await ListContexts()) ?? []) {
+        if (!this.byId(ctx.id)) continue;
+        this.connectionProblem[ctx.id] = contextProblem(ctx);
+        const status = statusToString[ctx.status] ?? "disconnected";
+        if (this.connectionStatus[ctx.id] !== status) {
+          this.applyStatus(ctx.id, status);
+        }
+      }
+    } catch (e) {
+      log.debug("Reading the connection statuses failed", {error: String(e)});
+    }
+    this.followConnecting();
+  }
+
+  // Connecting ends within seconds, by an event that can fall into the gap
+  // between a list and its subscriptions; read the statuses until it has.
+  private followConnecting() {
+    if (this.connectingTimer || !Object.values(this.connectionStatus).includes("connecting")) {
+      return;
+    }
+    this.connectingTimer = setTimeout(() => {
+      this.connectingTimer = undefined;
+      void this.refreshStatuses();
+    }, CONNECTING_POLL_MS);
   }
 
   async disconnect(ctxName: string) {
     try {
       await Disconnect(ctxName);
       this.connectionStatus[ctxName] = "disconnected";
+      this.connectionProblem[ctxName] = null;
       log.info("Cluster disconnected", {ctxName});
       delete this.namespaces[ctxName];
       delete this.selectedNamespaces[ctxName];

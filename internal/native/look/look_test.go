@@ -1,0 +1,96 @@
+package look
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
+)
+
+func TestContrast(t *testing.T) {
+	testza.AssertTrue(t, Contrast(gui.Hex(0x000000), gui.Hex(0xffffff)) > 20.9)
+	for name, c := range map[string]*Colors{"dark": &Dark, "light": &Light} {
+		for what, text := range map[string]gui.Color{"fg": c.Fg, "muted": c.Muted, "info": c.Info, "warn": c.Warn, "bad": c.Bad} {
+			for under, bg := range map[string]gui.Color{"bg": c.Bg, "surface": c.Surface} {
+				if got := Contrast(text, bg); got < 4.5 {
+					t.Errorf("%s: %s on %s has %.2f", name, what, under, got)
+				}
+			}
+		}
+	}
+}
+
+func TestCurrent(t *testing.T) {
+	t.Cleanup(func() { gui.SetTheme(gui.ThemeDark) })
+	gui.SetTheme(gui.ThemeLight)
+	testza.AssertFalse(t, Current().Dark)
+	gui.SetTheme(gui.ThemeDark)
+	testza.AssertTrue(t, Current().Dark)
+}
+
+func TestThumb(t *testing.T) {
+	_, _, ok := Thumb(100, 50, 50, 0)
+	testza.AssertFalse(t, ok, "all is in view")
+	for _, c := range []struct{ track, size, content, pos, at, length float64 }{
+		{100, 100, 200, 0, 0, 50},
+		{100, 100, 200, 100, 50, 50},
+		{100, 100, 200, 150, 50, 50}, // never off the track
+		{100, 100, 1e7, 0, 0, minThumb},
+		{100, 100, 1e7, 1e7 - 100, 100 - minThumb, minThumb},
+	} {
+		at, length, ok := Thumb(c.track, c.size, c.content, c.pos)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, [2]float64{c.at, c.length}, [2]float64{at, length})
+	}
+}
+
+// The thumb follows the pointer, and beside it a press turns a page.
+func TestBar(t *testing.T) {
+	for _, across := range []bool{false, true} {
+		t.Run(fmt.Sprint("across ", across), func(t *testing.T) {
+			pos, version := 0.0, uint64(0)
+			b := Bar{
+				ID: "bar", Across: across,
+				Range: func() (float64, float64, float64) { return 100, 1000, pos },
+			}
+			b.Scroll = func(w *gui.Window, to float64) {
+				pos = min(max(to, 0), 900)
+				version++
+				w.InvalidateLayout()
+			}
+			w := gui.NewTestWindow(t, gui.WindowCfg{Width: 300, Height: 300, OnInit: func(w *gui.Window) {
+				w.SetView(func(*gui.Window) gui.View {
+					return gui.Column(gui.ContainerCfg{
+						Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+						Content: []gui.View{b.View(&Dark, func() uint64 { return version })},
+					})
+				})
+			}})
+			w.TestRender(nil)
+			send := func(kind gui.EventType, along float32) {
+				e := gui.Event{Type: kind, MouseX: 6, MouseY: along}
+				if across {
+					e.MouseX, e.MouseY = along, 6
+				}
+				w.EventFn(&e)
+				w.FrameFn()
+			}
+			// A track of 300 with a thumb of 32: 268 to go for 900.
+			send(gui.EventMouseDown, 16)
+			send(gui.EventMouseMove, 16+134)
+			testza.AssertEqual(t, 450.0, pos)
+			send(gui.EventMouseMove, 5000)
+			testza.AssertEqual(t, 900.0, pos)
+			send(gui.EventMouseUp, 5000)
+			send(gui.EventMouseMove, 10)
+			testza.AssertEqual(t, 900.0, pos, "let go of")
+			send(gui.EventMouseDown, 20)
+			send(gui.EventMouseUp, 20)
+			testza.AssertEqual(t, 800.0, pos)
+			send(gui.EventMouseDown, 295)
+			send(gui.EventMouseUp, 295)
+			testza.AssertEqual(t, 900.0, pos)
+		})
+	}
+}

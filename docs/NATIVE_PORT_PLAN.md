@@ -232,7 +232,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
 | A06 | Secret data with reveal and copy | 3 | 254 | `GetResource` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
 | A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
-| A08 | Node drain progress | 1 | 135 | `IsActive`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
+| A08 | Node drain progress | 1 | 135 | `GetReport`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
 | A09 | RBAC rules | 1 | 40 | object only | Template |
 | A10 | Role binding | 1 | 70 | object only | Template |
 | A11 | ServiceAccount tokens and secrets | 1 | 127 | `ListResources` | Template with `lookupAll` |
@@ -437,6 +437,18 @@ remote adapter would be asynchronous. Only the in-process adapter is
 built. A remote adapter is built only if decision 2 picks the WebAssembly
 route. Hand-written ports, no generic framework.
 
+**As built in N1.2** (the package comment of `internal/ui/backend` is the
+reference). Two rules cover everything. Every method is called on the UI
+goroutine and every callback runs on it, posted by a function the window
+supplies, so screens and state need no locks. And whatever a call starts ends
+with the `context.Context` it was given, with nothing else to close: the ctx is
+checked on the UI goroutine right before a callback runs, so a cancelled one
+never hears a late result. A list keeps its context and kind for life
+(`SetQuery` changes namespaces, filter and sort), and answers `Window` and
+`Status` at once from memory. Reads run under `cluster.ReadsOnly`, which has
+the connection's gate refuse any write, on every cluster: a write that is not
+named as one never works. Writes (N2.1 on) get a function of their own.
+
 What this means for each piece:
 
 - **Realtime.** In process the client acquires a `realtime.View`, reads
@@ -446,7 +458,9 @@ What this means for each piece:
   `internal/realtime/view.go`]. The Session is not involved.
 - **Events.** UI topics (`status:`, `cluster:`, `discovery:`, `portforward:`,
   `config:updated`, `plugins:loaded`) come from `server.Hub.On` in process
-  [code `internal/server/hub.go`]; the Hub already coalesces bursts.
+  [code `internal/server/hub.go`]. `Hub.On` does not coalesce (only the
+  streams to browsers do), and its handlers run on the emitting goroutine,
+  some under a lock, so they may only pass the news on (found in N1.1).
 - **Plugin panels.** The panel manager (plugin UI T11) must offer an
   in-process subscription next to its Session adapter. This is cheap if
   written that way now and expensive later, so it is a request to the plugin
@@ -482,6 +496,16 @@ Read in `internal/server/` [code]:
 - It is tested headless with the fake cluster in process (the spikes' core
   tests show the pattern).
 
+**As built in N1.3**: one `state.Store` with an immutable `Snapshot`, which a
+view function takes once per frame, and one notification for all changes that
+came together. The Snapshot's `Scope` is a ctx that ends with the active
+context; a screen belongs to the Scope it was opened with. It differs from the
+web app in three ways: disconnecting the context on screen puts none on screen
+(the web app goes on to another connected cluster), the last context comes back
+at the start before its cluster answers, and a selection of several namespaces
+is kept (`selectedNamespaces` in the session file). The sidebar's groups are a
+table in Go that a test compares with `Sidebar.svelte`.
+
 Stores, from E04: contexts (with connection state, display names, held names),
 active context and selected namespaces, preferences, column prefs, session
 tabs, shortcut registry with focus modes, bottom-panel tabs, port-forwards,
@@ -489,7 +513,21 @@ capabilities (fixed to desktop), volume browser flow, dialog state, toasts.
 
 ### 3.4 Where the code lives [proposed]
 
-One Go module, as today. A build tag selects the frontend.
+**As built in N1.1: two modules and no build tag.** `internal/native` is a Go
+module of its own, with the binary's `main.go` in it (no `cmd/native.go`);
+`internal/ui` stays in the main module and gains `boot/`, which starts the
+services. Why: go-gui in the main `go.mod`, even behind a tag, would raise the
+versions of `golang.org/x/sys`, `text`, `sync` and more for the shipped app,
+change Nix's `vendorHash` and add its modules to every download, for a client
+that may still be a no-go. And the patches need a generated modfile until the
+fork exists, which the main module must not depend on. The price:
+`internal/native/go.mod` repeats the main module's requirements and wants a
+`go mod tidy` after they change (`native:check` fails until then). The fork
+later is one `replace` line in that file (`internal/native/gogui.sh` then
+patches nothing); merging the modules at the cut-over is deleting the file.
+
+The proposal was one Go module, as today, with a build tag that selects the
+frontend:
 
 ```
 internal/ui/                 toolkit-free: no go-gui import (a test enforces it)
@@ -783,6 +821,13 @@ the plugin UI plan and can run while it proceeds.
 
 ### 7.3 Coexistence until the cut-over
 
+- **As built in N1.1** (`internal/ui/boot`, whose package comment lists what
+  the two apps share): the binary is `bin/klados-native` from its own module
+  (3.4), not a tag. `config.json` is read and, in stage 1, never written, since
+  each app saves the whole file as it knows it. No plugin is loaded (their
+  storage and data have one owner, and a start prunes the shared Wasm cache)
+  and no port-forward is made. Every cluster is read-only in the backend,
+  whatever the settings say.
 - **A second binary.** `go build -tags native .` gives the native desktop
   app; the default build stays the Wails app. Nix gets `packages.native`;
   mise gets `native:build`, `native:run`, `native:test`. A runtime flag in
@@ -805,12 +850,12 @@ safe on real clusters before the read-only guard moves (3.2).
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N1.1 | Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
-| N1.2 | Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
-| N1.3 | Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
-| N1.4 | List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
-| N1.5 | List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
-| N1.6 | Editor core moved unchanged; widget in read-only mode for YAML | `internal/ui/editor/…`, `internal/native/widgets/editor/` | N1.1 |
+| N1.1 | **Done**, with the differences 3.4 and 7.3 give. Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
+| N1.2 | **Done** (3.1). Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
+| N1.3 | **Done** (3.3). Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
+| N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
+| N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
+| N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar | `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
 | N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
@@ -855,8 +900,8 @@ of 8.5.
 | Task | What | Files | Depends on |
 |---|---|---|---|
 | N3.1 | Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamledit/`, app | N2.1 |
-| N3.2 | Folding and indent guides | `internal/ui/editor/`, widget | 1 |
-| N3.3 | Word wrap (the viewport assumes one row per line today) | editor core, widget | N3.2 |
+| N3.2 | **Done in N1.6.** Left: folds carried through an edit (`Rows` drops them). Folding and indent guides | `internal/ui/editor/`, widget | 1 |
+| N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
 | N3.4 | Unified diff; the Drift tab; copy and export buttons | editor, app | N3.1 |
 | N3.5 | Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |

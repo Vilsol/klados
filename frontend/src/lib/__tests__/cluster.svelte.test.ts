@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {clusterStore, ConnectionStatus} from "$lib/stores/cluster.svelte";
+import {connectionLabel} from "$lib/utils/connection";
 
 // Mock the binding module
 vi.mock("$api/github.com/Vilsol/klados/internal/services/clusterservice.js", () => ({
@@ -90,6 +91,8 @@ describe("clusterStore", () => {
     clusterStore.selectedNamespaces = {};
     clusterStore.namespaces = {};
     clusterStore.connectionStatus = {};
+    clearTimeout((clusterStore as unknown as {connectingTimer: ReturnType<typeof setTimeout> | undefined}).connectingTimer);
+    (clusterStore as unknown as {connectingTimer: unknown}).connectingTimer = undefined;
     (clusterStore as unknown as {autoRestore: boolean}).autoRestore = true;
     (clusterStore as unknown as {popout: boolean}).popout = false;
   });
@@ -287,8 +290,10 @@ describe("clusterStore", () => {
   });
 
   it("connect updates status without auto-setting active context", async () => {
+    const contexts = [{id: "ctx1", name: "ctx1", status: ConnectionStatus.StatusConnected}] as never;
+    clusterStore.contexts = contexts;
+    mockedListContexts.mockResolvedValue(contexts);
     mockedConnect.mockResolvedValue(undefined);
-    mockedListNamespaces.mockResolvedValue(["default", "kube-system"] as never);
 
     await clusterStore.connect("ctx1");
 
@@ -296,13 +301,14 @@ describe("clusterStore", () => {
     expect(clusterStore.connectionStatus.ctx1).toBe("connected");
     expect(clusterStore.activeContext).toBeNull();
     expect(mockedActivate).not.toHaveBeenCalled();
-    expect(clusterStore.getNamespaces("ctx1")).toEqual(["default", "kube-system"]);
   });
 
   it("connect does not override activeContext when already set", async () => {
     clusterStore.activeContext = "ctx1";
+    const contexts = [{id: "ctx2", name: "ctx2", status: ConnectionStatus.StatusConnected}] as never;
+    clusterStore.contexts = contexts;
+    mockedListContexts.mockResolvedValue(contexts);
     mockedConnect.mockResolvedValue(undefined);
-    mockedListNamespaces.mockResolvedValue([] as never);
 
     await clusterStore.connect("ctx2");
 
@@ -347,6 +353,59 @@ describe("clusterStore", () => {
     await clusterStore.connect("ctx1");
 
     expect(clusterStore.connectionStatus.ctx1).toBe("error");
+    expect(clusterStore.connectionProblem.ctx1).toEqual({kind: "kubeconfig", message: "fail"});
+  });
+
+  // Connect answers before the cluster does: the status stays "connecting"
+  // until the server says what became of it, and never says "connected" for a
+  // cluster that is down.
+  it("shows a dead cluster as unreachable with its cause, until it is back", async () => {
+    mockedConnect.mockResolvedValue(undefined);
+    const at = (status: number, problem?: unknown) => [{id: "k1", name: "prod", status, problem}] as never;
+    mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusDisconnected));
+    await clusterStore.loadContexts();
+    mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusConnecting));
+    await clusterStore.connect("k1");
+    expect(clusterStore.connectionStatus.k1).toBe("connecting");
+
+    const handler = (topic: string) => mockedEventsOn.mock.calls.findLast((c) => c[0] === topic)?.[1] as (e: unknown) => void;
+    const problem = {kind: "unreachable", message: "10.0.0.1:6443: connection refused"};
+    handler("status:k1:problem")({data: problem});
+    handler("status:k1:connection")({data: "error"});
+    expect(clusterStore.connectionStatus.k1).toBe("error");
+    expect(clusterStore.connectionProblem.k1).toEqual(problem);
+    expect(connectionLabel("error", clusterStore.connectionProblem.k1)).toBe("unreachable");
+
+    // Trying again does not hide what is known.
+    mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusError, problem));
+    await clusterStore.connect("k1");
+    expect(clusterStore.connectionStatus.k1).toBe("error");
+    expect(clusterStore.connectionProblem.k1).toEqual(problem);
+
+    handler("status:k1:problem")({data: null});
+    handler("status:k1:connection")({data: "connected"});
+    expect(clusterStore.connectionStatus.k1).toBe("connected");
+    expect(clusterStore.connectionProblem.k1).toBeNull();
+  });
+
+  // The status event of a connect can fall into the gap between a list and
+  // the subscriptions made from it.
+  it("does not stay connecting when the event was missed", async () => {
+    vi.useFakeTimers();
+    try {
+      const at = (status: number) => [{id: "k1", name: "prod", status}] as never;
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusConnecting));
+      await clusterStore.loadContexts();
+      expect(clusterStore.connectionStatus.k1).toBe("connecting");
+      mockedListContexts.mockResolvedValue(at(ConnectionStatus.StatusConnected));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(clusterStore.connectionStatus.k1).toBe("connected");
+      const calls = mockedListContexts.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mockedListContexts.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("disconnect clears active context", async () => {

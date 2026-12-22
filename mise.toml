@@ -210,12 +210,12 @@ depends = [
 # after another (e2e:browser builds frontend/dist too, and its checks are
 # timed), and a failure stops neither its group nor the next one.
 [tasks.gate]
-description = "Run ci, the spike checks and the end-to-end checks, and report every failure"
+description = "Run ci, the spike checks, the native client's checks and the end-to-end checks, and report every failure"
 run = '''
 #!/usr/bin/env bash
 trap 'exit 130' INT
 failed=
-for t in ci spike:check e2e:migration e2e:browser; do
+for t in ci spike:check native:check e2e:migration e2e:browser; do
   mise run --continue-on-error "$t" || failed+=" $t"
 done
 if [ -n "$failed" ]; then
@@ -305,6 +305,74 @@ description = "Production frontend build"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
 run = "pnpm build"
+
+# The native client (CLAUDE.md, "Native client"): internal/ui in the main
+# module, which ci tests, and internal/native, a module of its own on go-gui.
+# Not in ci; native:check is a part of the merge gate. gogui.sh prints the
+# modfile with the patched go-gui.
+[tasks."native:check"]
+description = "Build, vet and test the native client, headless (not in ci)"
+depends = ["native:build", "native:test"]
+dir = "internal/native"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+go vet -modfile "$(./gogui.sh)" ./...
+go mod tidy -diff || { echo "internal/native/go.mod is behind; run: (cd internal/native && go mod tidy)" >&2; exit 1; }
+'''
+
+[tasks."native:build"]
+description = "Build the native client into bin/klados-native (no cgo, go-gui patches applied)"
+depends = ["generate:proto"]
+dir = "internal/native"
+run = 'CGO_ENABLED=0 go build -modfile "$(./gogui.sh)" -o ../../bin/klados-native .'
+
+[tasks."native:run"]
+description = "Run the native client beside the desktop app: your clusters, read-only (mise run native:run -- --fake-cluster pods=1000,churn=10 for synthetic ones)"
+depends = ["native:build"]
+raw = true
+run = '''
+#!/usr/bin/env bash
+exec nix develop "path:$PWD/spikes/nativeui#gogui" -c bin/klados-native "$@"
+'''
+
+# NATIVE_SCREENSHOTS=<dir> keeps the windows as the CPU renderer draws them,
+# which needs fonts on XDG_DATA_DIRS (nix develop "path:$PWD/spikes/nativeui#gogui").
+[tasks."native:test"]
+description = "Test the native client: internal/ui and, headless, internal/native (race detector, sandboxed)"
+depends = ["generate:proto"]
+wait_for = ["native:build"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}" CGO_ENABLED=1
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
+  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
+sb go test -race -timeout 10m ./internal/ui/...
+cd internal/native
+sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
+'''
+
+# Needs the fonts of the nix shell, as the pictures above do. Build times are
+# those of the CPU; what a GPU does with a frame is not in them.
+[tasks."native:bench"]
+description = "Benchmark the native list at 4K over 100,000 synthetic pods, headless (about 3 minutes, not in ci)"
+depends = ["generate:proto"]
+dir = "internal/native"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}"
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+modfile="$(./gogui.sh)"
+env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
+  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=warn \
+  nix develop "path:$PWD/../../spikes/nativeui#gogui" -c \
+  go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list
+'''
 
 # Native UI spikes (spikes/nativeui/README.md): nested Go modules that use the
 # realtime engine in process. Not part of ci or the shipped binary.

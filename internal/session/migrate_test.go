@@ -35,7 +35,7 @@ func readFixture(t *testing.T) []byte {
 func loadFile(t *testing.T, data []byte) (*Session, string) {
 	t.Helper()
 	withTempXDG(t)
-	p, err := sessionPath()
+	p, err := sessionPath(file)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 	if data != nil {

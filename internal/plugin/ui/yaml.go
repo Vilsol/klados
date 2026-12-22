@@ -148,7 +148,9 @@ func parseYAML(src []byte) (*node, *parseError) {
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		return nil, yamlError(err)
+		perr := yamlError(err)
+		perr.line = mistakeLine(src, perr.line)
+		return nil, perr
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err == nil {
@@ -253,6 +255,26 @@ func resolve11(n *yaml.Node) any {
 		}
 	}
 	return v
+}
+
+// mistakeLine is the line a syntax error is on. The parser names the line
+// where the list or map it was reading starts; the mistake is on the first
+// line with which the text up to there does not parse.
+func mistakeLine(src []byte, from int) int {
+	lines := bytes.SplitAfter(src, []byte("\n"))
+	parses := func(n int) bool {
+		var doc yaml.Node
+		return yaml.Unmarshal(bytes.Join(lines[:n], nil), &doc) == nil
+	}
+	good, bad := from-1, len(lines)
+	for good+1 < bad {
+		if mid := (good + bad) / 2; parses(mid) {
+			good = mid
+		} else {
+			bad = mid
+		}
+	}
+	return bad
 }
 
 func yamlError(err error) *parseError {

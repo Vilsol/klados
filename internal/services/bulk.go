@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -128,6 +129,9 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 		return nil, err
 	}
 	ri := dyn.Resource(gvr)
+	// Every item stands on its own: one that is refused is reported, and the
+	// user can run it again.
+	ctx = cluster.FailFast(ctx)
 
 	results := make([]BulkResult, len(req.Targets))
 	next := make(chan int)

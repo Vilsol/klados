@@ -1,12 +1,21 @@
 <script lang="ts">
   import {Events} from "@wailsio/runtime";
-  import {IsActive, CancelDrain} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+  import {GetReport, CancelDrain} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+  import type {DrainOutcome, DrainReport} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {getLogger} from "$lib/logger";
   import type {KubernetesResource} from "$lib/types";
   import {serverMessage} from "$lib/utils/errors";
 
   const log = getLogger("drain");
+
+  const badges: Record<DrainOutcome, {label: string; class: string}> = {
+    succeeded: {label: "Completed", class: "bg-green-500/20 text-green-400"},
+    failed: {label: "Failed", class: "bg-red-500/20 text-red-400"},
+    cancelled: {label: "Cancelled", class: "bg-muted/30 text-muted"},
+    "read-only": {label: "Stopped: read-only", class: "bg-amber-500/20 text-amber-400"},
+    disconnected: {label: "Stopped: disconnected", class: "bg-amber-500/20 text-amber-400"},
+  };
 
   let {
     ctxName,
@@ -18,72 +27,53 @@
     obj: Record<string, KubernetesResource>;
   } = $props();
 
-  let lines = $state<string[]>([]);
-  let terminalState = $state<"active" | "complete" | "error" | "cancelled">("active");
-  let isActive = $state(false);
+  // The server keeps the log and the result; events only say to read them.
+  let report = $state.raw<DrainReport | null>(null);
+  const badge = $derived(report?.outcome ? badges[report.outcome] : null);
   let logEl = $state<HTMLPreElement | null>(null);
 
   $effect(() => {
-    const eventName = `drain:${ctxName}:${name}`;
+    const ctx = ctxName;
+    const node = name;
+    report = null;
+    let closed = false;
+    let loading = false;
+    let again = false;
 
-    IsActive(ctxName, name).then(
-      (active: boolean) => {
-        isActive = active;
-        if (active) {
-          terminalState = "active";
-        }
-      },
-      (e: unknown) => {
-        log.warn("IsActive failed", {ctxName, name, error: String(e)});
-        isActive = false;
-      },
-    );
-
-    const unsub = Events.On(eventName, (wailsEvent: KubernetesResource) => {
-      const msg = wailsEvent.data;
-      if (!msg) {
+    async function load() {
+      if (loading) {
+        again = true;
         return;
       }
-      switch (msg.type) {
-        case "log":
-          lines = [...lines, msg.message];
-          break;
-        case "error":
-          lines = [...lines, `ERROR: ${msg.message}`];
-          break;
-        case "complete":
-          isActive = false;
-          if (terminalState === "active") {
-            terminalState = "complete";
+      loading = true;
+      do {
+        again = false;
+        try {
+          const next = await GetReport(ctx, node);
+          if (!closed) {
+            report = next;
           }
-          break;
-        case "cancelled":
-          isActive = false;
-          terminalState = "cancelled";
-          break;
-      }
-    });
+        } catch (e: unknown) {
+          // It says nothing about the drain: the last report stays.
+          log.warn("GetReport failed", {ctxName: ctx, name: node, error: String(e)});
+        }
+      } while (again && !closed);
+      loading = false;
+    }
 
-    const unsubUpdated = Events.On(`drain:${ctxName}:updated`, () => {
-      IsActive(ctxName, name).then(
-        (active: boolean) => {
-          isActive = active;
-        },
-        (e: unknown) => {
-          log.warn("IsActive failed", {ctxName, name, error: String(e)});
-          isActive = false;
-        },
-      );
-    });
+    const unsub = Events.On(`drain:${ctx}:${node}`, load);
+    const unsubUpdated = Events.On(`drain:${ctx}:updated`, load);
+    void load();
 
     return () => {
+      closed = true;
       unsub();
       unsubUpdated();
     };
   });
 
   $effect(() => {
-    if (lines.length > 0 && logEl) {
+    if (report?.log.length && logEl) {
       logEl.scrollTop = logEl.scrollHeight;
     }
   });
@@ -91,7 +81,6 @@
   async function cancelDrain() {
     try {
       await CancelDrain(ctxName, name);
-      terminalState = "cancelled";
     } catch (e: unknown) {
       notificationStore.push(e instanceof Error ? serverMessage(e) : "Cancel failed", "error");
     }
@@ -101,7 +90,7 @@
 <div class="flex flex-col h-full overflow-hidden p-4 gap-3">
   <div class="flex items-center justify-between">
     <h3 class="text-sm font-medium text-fg">Drain Log</h3>
-    {#if isActive}
+    {#if report?.active}
       <button
         type="button"
         onclick={cancelDrain}
@@ -109,27 +98,28 @@
       >
         Cancel Drain
       </button>
-    {:else if terminalState !== 'active'}
-      <span
-        class="text-xs px-2 py-0.5 rounded font-medium {terminalState === 'complete' ? 'bg-green-500/20 text-green-400' : terminalState === 'error' ? 'bg-red-500/20 text-red-400' : 'bg-muted/30 text-muted'}"
-      >
-        {#if terminalState === 'complete'}
-          Completed
-        {:else if terminalState === 'error'}
-          Failed
-        {:else}
-          Cancelled
-        {/if}
-      </span>
+    {:else if badge}
+      <span class="text-xs px-2 py-0.5 rounded font-medium {badge.class}">{badge.label}</span>
     {/if}
   </div>
 
-  {#if lines.length === 0 && !isActive}
+  {#if !report}
     <p class="text-xs text-muted">No drain activity. Use the Drain action to start draining this node.</p>
   {:else}
+    {#if report.message}
+      <p class="text-xs text-fg">{report.message}</p>
+    {/if}
+    {#if report.podsLeft.length > 0}
+      <ul aria-label="Pods left" class="text-xs max-h-40 overflow-auto shrink-0 flex flex-col gap-1">
+        {#each report.podsLeft as pod (`${pod.namespace}/${pod.name}`)}
+          <li><span class="font-mono text-fg">{pod.namespace}/{pod.name}</span> <span class="text-muted">{pod.reason}</span></li>
+        {/each}
+      </ul>
+    {/if}
     <pre
       bind:this={logEl}
       class="flex-1 overflow-auto text-xs font-mono bg-bg border border-border rounded p-3 whitespace-pre-wrap"
-    >{lines.join('\n')}</pre>
+    >{#if report.droppedLines > 0}({report.droppedLines} older lines are not kept)
+{/if}{report.log.join('\n')}</pre>
   {/if}
 </div>

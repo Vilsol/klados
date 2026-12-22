@@ -1,0 +1,203 @@
+// Package backend is all that the native client's screens and state know of
+// klados: contexts and their connections, namespaces, kinds, lists, objects.
+// internal/ui/backend/inproc implements it over the services of this process.
+// It grows with the screens: a method is added when one needs it.
+//
+// # For the author of a screen
+//
+// Two rules hold for everything here.
+//
+//  1. The UI goroutine. Call every method, of Backend and of List, on it, and
+//     every function you pass runs on it too, later, never inside the call.
+//     So what a screen keeps needs no lock. No method waits for a cluster, the
+//     disk or another goroutine's work: call them while drawing or handling an
+//     event.
+//  2. The context.Context. What a call starts ends when its ctx does, and only
+//     then; there is nothing else to close. Once the ctx was cancelled on the
+//     UI goroutine, no function passed with it runs again, not even for a
+//     result that was already on its way. Cancelling returns at once; what
+//     was held is let go of in the background.
+//
+// So a screen makes a ctx for itself, from the one of what it belongs to
+// (state.Snapshot.Scope for what shows the active cluster), and cancels it when it
+// closes. Results never have to be checked for being late. What replaces
+// something else, the YAML of the object selected now, say, takes a ctx of its
+// own, and the one before is cancelled first.
+//
+// Whatever is watched is given as a whole each time, first as it is now, and
+// again after changes. Changes that come faster than the UI goroutine takes
+// them are skipped, not queued: the newest arrives. What is given is shared
+// with others: never modify it.
+//
+// Contexts are named by id (cluster.ContextID); KubeContext.DisplayName is
+// what a user reads. Errors are those of services.AppService.Serve, whose text
+// is for the user: *services.UnknownContextError, *cluster.UnavailableError
+// (the cluster is down, or went down meanwhile), *services.ReadOnlyError.
+//
+// # For who adds a method
+//
+// A read goes through inproc's read, under which the gate of the connection
+// refuses writes on every cluster, read-only or not. So a write cannot be
+// passed off as a read, or forgotten to be named: it never works. Writes
+// (stage 2) get a function of their own there, which takes the name of the
+// write that the read-only check and its message need.
+package backend
+
+import (
+	"context"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+// Post runs fn on the UI goroutine, soon, after what was posted before. It may
+// be called from any goroutine, never waits, and never runs fn itself. After
+// the window is gone it may drop fn.
+type Post func(fn func())
+
+// Backend is klados as the native client sees it. The package comment has the
+// rules for calling it.
+type Backend interface {
+	// WatchContexts gives every context of the kubeconfigs in load order, with
+	// the state of its connection and what is wrong with it (Status, Problem).
+	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
+
+	// Connect connects the context, or, if it has a connection, asks its
+	// cluster again now ("Retry now"). Disconnect ends the connection. What
+	// comes of them shows in WatchContexts; a connection that could not even
+	// be made has the ProblemKubeconfig. Of several calls for one context the
+	// last counts.
+	Connect(id cluster.ContextID)
+	Disconnect(id cluster.ContextID)
+
+	// Activate makes the context the one on screen, "" for none: klados finds
+	// out what its cluster serves while it is, whenever it has a connection.
+	// WatchKinds, WatchNamespaces and OpenList have nothing before that. It
+	// does not connect. Of several calls the last counts.
+	Activate(id cluster.ContextID)
+
+	// WatchNamespaces gives the names of the cluster's namespaces.
+	WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(Namespaces))
+
+	// WatchKinds gives what the cluster serves, in its order; nothing until
+	// that was found out, once the context has been active.
+	WatchKinds(ctx context.Context, id cluster.ContextID, fn func([]Kind))
+
+	// OpenList opens a list of the objects of one kind. changed runs whenever
+	// something List returns may have changed; draw again then. The list is
+	// there at once, empty, and ends with ctx: it then returns nothing.
+	// The kind is a GVR as in Kind.
+	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q Query, changed func()) List
+
+	// WatchObject follows one object by its name, from the cache a list of
+	// its kind shares: large and secret values are missing (see
+	// realtime.Redacted). For what a user reads or edits use ReadYAML.
+	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(Object))
+
+	// ReadYAML reads the object from the cluster as it is there, and gives its
+	// YAML, or why not, once. managedFields says whether to keep
+	// metadata.managedFields.
+	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
+
+	// OnTopics gives every event published from now on on the named topics
+	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
+	// that no other method gives.
+	OnTopics(ctx context.Context, topics []string, fn func(realtime.TopicEvent))
+
+	// Saved is what SaveActive and SaveNamespaces kept in the last run of the
+	// client. klados connects the active context by itself at the start if it
+	// was connected.
+	Saved() Saved
+	SaveActive(id cluster.ContextID)
+	SaveNamespaces(id cluster.ContextID, namespaces []string)
+}
+
+// ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
+// be used: Connect failed without asking the cluster.
+const ProblemKubeconfig cluster.ProblemKind = "kubeconfig"
+
+// Namespaces is what is known of the namespaces of a cluster.
+type Namespaces struct {
+	// Names is sorted.
+	Names []string
+	// Status says how good Names is: StateUnspecified or StateSyncing until
+	// they are known, StateForbidden for a user who may not list them.
+	Status realtime.Status
+}
+
+// Kind is a resource the API server serves.
+type Kind struct {
+	// GVR as klados writes it: "apps.v1.deployments", "core.v1.pods".
+	GVR        string
+	Kind       string
+	Namespaced bool
+}
+
+// Object is one object as a watch sees it.
+type Object struct {
+	// Nil while there is none: not loaded yet, or not in the cluster; Status
+	// tells which.
+	Record *realtime.Record
+	Status realtime.Status
+}
+
+// YAML is an object as a user reads and edits it, all values in it.
+type YAML struct {
+	Text string
+	// UID and ResourceVersion of the object read, to tell whether a
+	// realtime.Record is a newer version, or another object of that name.
+	UID, ResourceVersion string
+}
+
+// Query is what a List shows and in which order.
+type Query struct {
+	// Namespaces selects; none means all. Ignored for a kind without them.
+	Namespaces []string
+	Filter     realtime.Filter
+	Sort       realtime.Sort
+}
+
+// List is an open list of the objects of one kind in one context, sorted and
+// filtered by the realtime engine. It ends with the ctx of Backend.OpenList.
+//
+// All its methods answer at once from memory, about one version within one
+// frame: nothing it returns changes between two methods of one event handler
+// or view function, but for rows that move while it runs (Window's Version).
+type List interface {
+	// SetQuery asks for another query. The rows of the one before stay, with
+	// their status, until the new one has an answer, and then change at once
+	// (Pending). Of several calls the last counts.
+	SetQuery(q Query)
+	// Query is the last one asked for.
+	Query() Query
+	// Pending: Window, Status and Facets still answer for the query before
+	// Query, or, while a new list opens, for none.
+	Pending() bool
+	// Descriptor has the columns to show, in order (Columns; the Hidden ones
+	// are off until the user wants them). Nil for the first moment. A cell is
+	// Record.Cell(column.ColumnID()).
+	Descriptor() *resource.Descriptor
+	// Window returns rows of the current order, as realtime.View.Window: ask
+	// each frame for what the frame shows. An anchor keeps a row in its place
+	// while others come and go.
+	Window(req realtime.WindowRequest) realtime.WindowResult
+	// Status is how good the rows are, with the progress of a load and, for
+	// kinds loaded in two steps, of their details (Status.Details).
+	Status() realtime.Status
+	// LoadDetails loads what the rows lack while Status().Details.OnDemand.
+	LoadDetails()
+	// Facets counts label keys, namespaces and so on over the list without
+	// its filter, for suggestions, and gives one result per request. A newer
+	// call replaces one that was not answered yet.
+	Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult))
+}
+
+// Saved is what the client remembers of its last run.
+type Saved struct {
+	// Active is the context that was on screen, "" for none. It may not be
+	// loaded any more.
+	Active cluster.ContextID
+	// Namespaces has the selected ones of every context that had not all.
+	Namespaces map[cluster.ContextID][]string
+}

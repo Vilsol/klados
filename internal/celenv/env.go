@@ -15,6 +15,7 @@ package celenv
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -26,7 +27,7 @@ import (
 )
 
 // Cost limits (docs/PLUGIN_UI.md, section 5.6). A cost unit is cel-go's: about
-// 40 ns of evaluation.
+// 40 ns of evaluation. Work (meter.go) is counted in units of about 1 ns.
 const (
 	// CellCostLimit bounds one expression that can be a cell: every
 	// expression the Projector evaluates (its DefaultCostLimit).
@@ -40,6 +41,13 @@ const (
 	PagedRowsCostLimit = 1_000_000
 	// PanelCostBudget bounds one whole panel evaluation.
 	PanelCostBudget = 2_000_000
+	// CellWorkLimit bounds the data one cell expression handles, about 1 ms,
+	// and PanelWorkLimit that of one panel expression, about 30 ms.
+	CellWorkLimit  = 1 << 20
+	PanelWorkLimit = 32 << 20
+	// WorkPerCost is how many work units make a cost unit, where both are
+	// added up: a panel's budget, a plugin's cells.
+	WorkPerCost = 40
 )
 
 // Parser limits of template expressions (section 5.6). The Projector keeps
@@ -73,6 +81,7 @@ type Env struct {
 	// fullOnly holds the functions only the full environment declares, or
 	// declares with more overloads.
 	fullOnly map[string]bool
+	checking map[string]checking
 	let      bool
 }
 
@@ -119,20 +128,26 @@ func New(opts Options) (*Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core environment: %w", err)
 	}
-	if core, err = core.Extend(orderedLib()); err != nil {
+	if core, err = core.Extend(plannedNodes()...); err != nil {
 		return nil, fmt.Errorf("core environment order: %w", err)
 	}
-	if core, err = core.Extend(cel.Lib(boundsLib{env: core, guards: coreGuards})); err != nil {
-		return nil, fmt.Errorf("core environment bounds: %w", err)
+	impls := implementations{}
+	if core, err = core.Extend(cel.Lib(workLib{impls}), cel.Macros(optionalMacros()...)); err != nil {
+		return nil, fmt.Errorf("core environment metering: %w", err)
 	}
 	full, err := core.Extend(fullOptions()...)
 	if err != nil {
 		return nil, fmt.Errorf("full environment: %w", err)
 	}
-	if full, err = full.Extend(cel.Lib(boundsLib{env: full, guards: fullGuards, rangeBound: true})); err != nil {
-		return nil, fmt.Errorf("full environment bounds: %w", err)
+	if err := checkWorks(full); err != nil {
+		return nil, err
 	}
-	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, let: opts.Let}
+	all, err := implementationsOf(full)
+	if err != nil {
+		return nil, fmt.Errorf("full environment: %w", err)
+	}
+	maps.Copy(impls, all)
+	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, checking: checkingOf(full), let: opts.Let}
 	coreFns := core.Functions()
 	for name, fn := range full.Functions() {
 		if c, ok := coreFns[name]; ok && slices.Equal(overloadIDs(c.OverloadDecls()), overloadIDs(fn.OverloadDecls())) {
@@ -209,18 +224,35 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
 	}
+	if err := e.checkParsed(parsed); err != nil {
+		return nil, fail(err)
+	}
 	free, core := e.analyse(parsed)
 	if core {
-		orderComprehensions(parsed)
+		prepare(parsed)
 		return &Parsed{Ast: parsed, Env: e.core, Free: free, Text: text, shifts: shifts}, nil
 	}
 	parsed, iss = e.full.Parse(text)
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
 	}
+	if err := e.checkParsed(parsed); err != nil {
+		return nil, fail(err)
+	}
 	free, _ = e.analyse(parsed)
-	orderComprehensions(parsed)
+	prepare(parsed)
 	return &Parsed{Ast: parsed, Env: e.full, Free: free, Text: text, shifts: shifts}, nil
+}
+
+// checkParsed refuses an expression that would take long to check.
+func (e *Env) checkParsed(parsed *cel.Ast) error {
+	if err := checkSize(parsed); err != nil {
+		return err
+	}
+	if e.checkWork(parsed) > MaxCheckWork {
+		return fmt.Errorf("the expression has too many comparisons, calls, and empty lists and maps for its types to be checked")
+	}
+	return nil
 }
 
 // analyse walks parsed once for its free identifiers and for whether every

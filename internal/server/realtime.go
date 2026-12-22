@@ -30,7 +30,13 @@ type Realtime struct {
 	// The Stores' load plans, refreshed on config:updated, plugins:loaded
 	// and every kubeconfig load.
 	Plans *engine.Plans
-	stop  func()
+	// Info is what discovery found on each cluster, from memory.
+	Info *cluster.RealtimeInfo
+	// Descriptor is the descriptor a kind's columns are computed from: the
+	// built-in one, or the one derived from discovery, with plugin columns;
+	// nil while no cluster is known to have the kind. Shared: never modify it.
+	Descriptor func(gvr string) *resource.Descriptor
+	stop       func()
 }
 
 // Close stops the engine; Sessions still open see their Stores go away.
@@ -144,7 +150,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		close(done)
 		wg.Wait()
 	})
-	return &Realtime{Engine: eng, Plans: plans, stop: stop}
+	return &Realtime{Engine: eng, Plans: plans, Info: info, Descriptor: descriptor, stop: stop}
 }
 
 func userColumns(cols []config.UserColumn) []resource.Column {

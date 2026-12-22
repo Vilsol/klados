@@ -1,4 +1,6 @@
-package cmd
+// Package fakecluster is --fake-cluster: it points this process at a synthetic
+// API server alone, for the web build, the desktop app and the native client.
+package fakecluster
 
 import (
 	"context"
@@ -17,19 +19,11 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
-// FakeContext is the only context klados sees with --fake-cluster.
-const FakeContext = "FAKE-synthetic-cluster"
+// Context is the only context klados sees with --fake-cluster.
+const Context = "FAKE-synthetic-cluster"
 
-// fakeClusterSpec is --fake-cluster. It is a flag only, never read from
-// config or the environment, and needs an explicit size, so it cannot be on
-// by accident.
-var fakeClusterSpec string
-
-// fakeClusterState is --fake-cluster-state: a directory that keeps config
-// and state across runs, so tests can restart with the same settings.
-var fakeClusterState string
-
-const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
+// Usage is the help of --fake-cluster, which sets Start's spec.
+const Usage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods=100000,churn=1000" ` +
 	`(keys: pods, deployments, configmaps, events, nodes, namespaces, churn per second, history; ` +
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
@@ -38,21 +32,24 @@ const fakeClusterUsage = `serve a synthetic cluster instead of your kubeconfigs,
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
 	`Config and state go to a temporary directory and no real cluster is reachable`
 
-const fakeClusterStateUsage = `with --fake-cluster: keep config, state, data and cache in this directory ` +
+// StateUsage is the help of --fake-cluster-state, which sets Start's dir.
+const StateUsage = `with --fake-cluster: keep config, state, data and cache in this directory ` +
 	`instead of a temporary one`
 
-// startFakeCluster runs a synthetic API server on loopback and points this
+// Start runs a synthetic API server on loopback and points this
 // process at it alone: KUBECONFIG names only its context, and config and
 // session state move to a fresh temporary directory, so the user's
 // kubeconfigs, extra kubeconfig paths and settings are never read or
-// written. With --fake-cluster-state that directory is used and kept
-// instead. It must run before config.Load.
-func startFakeCluster(ctx context.Context) (stop func(), err error) {
-	spec, err := synthetic.ParseSpec(fakeClusterSpec)
+// written. With a dir (--fake-cluster-state) that directory is used and kept
+// instead. It must run before config.Load. The spec comes from a flag only,
+// never from config or the environment, and needs an explicit size, so a fake
+// cluster cannot be on by accident.
+func Start(ctx context.Context, specText, dir string) (stop func(), err error) {
+	spec, err := synthetic.ParseSpec(specText)
 	if err != nil {
 		return nil, err
 	}
-	dir, cleanup := fakeClusterState, func() {}
+	cleanup := func() {}
 	if dir == "" {
 		if dir, err = os.MkdirTemp("", "klados-fake-cluster-"); err != nil {
 			return nil, err
@@ -72,7 +69,7 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	_ = os.Unsetenv("KUBERNETES_SERVICE_HOST")
 	xdg.Reload()
 
-	api, stopAPI, err := serveFakeAPI(ctx, spec)
+	api, stopAPI, err := serve(ctx, spec)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -86,7 +83,7 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 	}
 
 	kubeconfig := filepath.Join(dir, "kubeconfig")
-	if err := synthetic.WriteKubeconfig(kubeconfig, FakeContext, api); err != nil {
+	if err := synthetic.WriteKubeconfig(kubeconfig, Context, api); err != nil {
 		stop()
 		return nil, err
 	}
@@ -95,14 +92,14 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 		// The twin's contexts are a cluster of their own, one pod more, so a
 		// view served from the wrong twin shows.
 		var stopTwin func()
-		twinAPI, stopTwin, err = serveFakeAPI(ctx, spec.Twin())
+		twinAPI, stopTwin, err = serve(ctx, spec.Twin())
 		if err != nil {
 			stop()
 			return nil, err
 		}
 		stops = append(stops, stopTwin)
 		twin := filepath.Join(dir, "work.yaml")
-		if err := synthetic.WriteTwinKubeconfig(twin, FakeContext, twinAPI); err != nil {
+		if err := synthetic.WriteTwinKubeconfig(twin, Context, twinAPI); err != nil {
 			stop()
 			return nil, err
 		}
@@ -113,18 +110,18 @@ func startFakeCluster(ctx context.Context) (stop func(), err error) {
 		return nil, err
 	}
 	slox.Warn(ctx, "FAKE CLUSTER: serving synthetic objects; your kubeconfigs and settings are not used",
-		"context", FakeContext, "objects", spec.String(), "api", api, "twin_api", twinAPI, "dir", dir)
+		"context", Context, "objects", spec.String(), "api", api, "twin_api", twinAPI, "dir", dir)
 	return stop, nil
 }
 
-// serveFakeAPI serves a synthetic cluster of spec on loopback until stop.
-func serveFakeAPI(ctx context.Context, spec synthetic.Config) (url string, stop func(), err error) {
+// serve serves a synthetic cluster of spec on loopback until stop.
+func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(), err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
 	}
 	c := synthetic.New(spec)
-	srv := &http.Server{Handler: fakeClusterHandler(c), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: handler(c), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)
@@ -138,12 +135,12 @@ func serveFakeAPI(ctx context.Context, spec synthetic.Config) (url string, stop 
 	}, nil
 }
 
-// fakeClusterHandler is the fake API server plus POST
+// handler is the fake API server plus POST
 // /klados-fake/{update,delete,delete-unseen,create}?gvr=&index=, which change the
 // synthetic objects at the source for tests, POST /klados-fake/release-full,
 // which ends hold_full, and GET /klados-fake/stats, what the server served by
 // request kind (synthetic.RequestStats).
-func fakeClusterHandler(c *synthetic.Cluster) http.Handler {
+func handler(c *synthetic.Cluster) http.Handler {
 	ops := map[string]func(string, int) error{"update": c.Update, "delete": c.Delete, "delete-unseen": c.DeleteUnseen, "create": c.Create}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /klados-fake/stats", func(w http.ResponseWriter, _ *http.Request) {

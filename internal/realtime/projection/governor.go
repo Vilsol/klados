@@ -10,12 +10,15 @@ import (
 )
 
 // What plugin template cells may cost per object of a kind, on average, in
-// cel-go cost units (about 40 ns each; one expression stops at
-// DefaultCostLimit). The cells of a plugin over TemplateCellBudget, or the
+// cost units of about 40 ns: cel-go's, and the work of an expression's calls
+// (celenv.Usage.Total). The cells of a plugin over TemplateCellBudget, or the
 // costliest plugin while all of them together are over
 // TemplateCellTotalBudget, are switched off for that kind until the plugin
 // loads again: they leave the column set, so they read CELL_STATE_UNAVAILABLE
-// and cost nothing. Measured over windows of governorWindow objects.
+// and cost nothing. Measured over windows of governorWindow objects; a window
+// ends early once what is spent is over the budget of a whole one, so the
+// most cells cost before they are switched off is that, some 80 ms of CPU,
+// however much one object may cost.
 const (
 	TemplateCellBudget      = 1_000
 	TemplateCellTotalBudget = 2_000
@@ -39,6 +42,8 @@ type governor struct {
 	calls atomic.Int64
 	// owners by plugin, created under Projector.mu.
 	owners map[string]*ownerCost
+	// spent is the cost of all owners in the window.
+	spent atomic.Int64
 	// mu guards the window starts (TryLock: one judge at a time).
 	mu     sync.Mutex
 	calls0 int64
@@ -48,6 +53,8 @@ type ownerCost struct {
 	plugin          string
 	cost, objects   atomic.Int64
 	cost0, objects0 int64
+	// spent is the cost in the window.
+	spent atomic.Int64
 }
 
 // cost returns plugin's counters; Projector.mu held.
@@ -109,18 +116,26 @@ func (p *Projector) projectTemplates(gvr string, e *gvrEntry, st *state, cols *r
 	if !ran {
 		return
 	}
+	// crossed reports the one Add that takes a counter over limit.
+	crossed := func(n *atomic.Int64, c, limit int64) bool {
+		now := n.Add(c)
+		return now > limit && now-c <= limit
+	}
+	over := false
 	for o, c := range spent {
 		if c > 0 {
 			st.costs[o].cost.Add(c)
 			st.costs[o].objects.Add(1)
+			over = crossed(&st.costs[o].spent, c, cellBudget.Load()*governorWindow) || over
+			over = crossed(&e.gov.spent, c, totalBudget.Load()*governorWindow) || over
 		}
 	}
-	if e.gov.calls.Add(1)%governorWindow == 0 {
+	if e.gov.calls.Add(1)%governorWindow == 0 || over {
 		p.judge(gvr, e, st)
 	}
 }
 
-// judge closes a window: a plugin over budget, or the costliest one while
+// judge closes a window, full or over budget already: a plugin over budget, or the costliest one while
 // all are, is switched off for gvr.
 func (p *Projector) judge(gvr string, e *gvrEntry, st *state) {
 	g := &e.gov
@@ -130,6 +145,7 @@ func (p *Projector) judge(gvr string, e *gvrEntry, st *state) {
 	calls := g.calls.Load()
 	window := calls - g.calls0
 	g.calls0 = calls
+	g.spent.Store(0)
 	var total int64
 	var worst *ownerCost
 	var worstCost int64
@@ -138,16 +154,17 @@ func (p *Projector) judge(gvr string, e *gvrEntry, st *state) {
 		cost, objects := c.cost.Load(), c.objects.Load()
 		dc, do := cost-c.cost0, objects-c.objects0
 		c.cost0, c.objects0 = cost, objects
+		c.spent.Store(0)
 		total += dc
 		if dc > worstCost {
 			worst, worstCost = c, dc
 		}
-		if do >= governorMinObjects && dc/do > cellBudget.Load() {
-			over[c.plugin] = dc / do
+		if do >= governorMinObjects && dc/do > cellBudget.Load() || dc > cellBudget.Load()*governorWindow {
+			over[c.plugin] = dc / max(do, 1)
 		}
 	}
 	g.mu.Unlock()
-	if len(over) == 0 && window > 0 && total/window > totalBudget.Load() && worst != nil {
+	if len(over) == 0 && window > 0 && (window >= governorMinObjects && total/window > totalBudget.Load() || total > totalBudget.Load()*governorWindow) && worst != nil {
 		over[worst.plugin] = total / window
 	}
 	for plugin, avg := range over {

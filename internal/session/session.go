@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Vilsol/klados/internal/statefile"
@@ -17,16 +18,22 @@ import (
 type Session struct {
 	// SchemaVersion is CurrentSchemaVersion once per-context state is keyed by
 	// context id (migrate.go); a file without one predates ids.
-	SchemaVersion     int               `json:"schemaVersion"`
-	ConnectedClusters []string          `json:"connectedClusters"`
-	LastActiveContext string            `json:"lastActiveContext,omitempty"`
-	ActiveNamespaces  map[string]string `json:"activeNamespaces"`
-	OpenTabs          []TabState        `json:"openTabs"`
-	ActiveTab         int               `json:"activeTab"`
-	SidebarCollapsed  bool              `json:"sidebarCollapsed"`
-	TerminalFontSize  int               `json:"terminalFontSize"`
-	SidebarWidth      int               `json:"sidebarWidth,omitempty"`
-	Window            WindowState       `json:"window"`
+	SchemaVersion     int      `json:"schemaVersion"`
+	ConnectedClusters []string `json:"connectedClusters"`
+	LastActiveContext string   `json:"lastActiveContext,omitempty"`
+	// ActiveNamespaces has the selected namespace of a context if it is
+	// exactly one, else "".
+	ActiveNamespaces map[string]string `json:"activeNamespaces"`
+	// SelectedNamespaces has the selection of a context if it is several.
+	// Only the native client keeps these, always with an ActiveNamespaces
+	// entry.
+	SelectedNamespaces map[string][]string `json:"selectedNamespaces,omitempty"`
+	OpenTabs           []TabState          `json:"openTabs"`
+	ActiveTab          int                 `json:"activeTab"`
+	SidebarCollapsed   bool                `json:"sidebarCollapsed"`
+	TerminalFontSize   int                 `json:"terminalFontSize"`
+	SidebarWidth       int                 `json:"sidebarWidth,omitempty"`
+	Window             WindowState         `json:"window"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
@@ -81,12 +88,24 @@ func defaultSession() *Session {
 	}
 }
 
-func sessionPath() (string, error) {
-	return xdg.StateFile(filepath.Join("klados", "session.json"))
+func sessionPath(name string) (string, error) {
+	return xdg.StateFile(filepath.Join("klados", name))
 }
 
-func Load() (*Session, error) {
-	p, err := sessionPath()
+const (
+	file       = "session.json"
+	nativeFile = "session-native.json"
+)
+
+// Load reads session.json, the state of the desktop app and `klados serve`.
+func Load() (*Session, error) { return load(file) }
+
+// LoadNative reads session-native.json, the native client's own state: both
+// clients may run at once, and each saves its whole session.
+func LoadNative() (*Session, error) { return load(nativeFile) }
+
+func load(name string) (*Session, error) {
+	p, err := sessionPath(name)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +200,44 @@ func (s *Session) Read(fn func(*Session)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fn(s)
+}
+
+// SelectNamespaces keeps the namespaces selected in the context id, none for
+// all of them, for NamespaceSelections.
+func (s *Session) SelectNamespaces(id string, namespaces []string) {
+	s.Update(func(s *Session) {
+		one := ""
+		delete(s.SelectedNamespaces, id)
+		switch {
+		case len(namespaces) == 1:
+			one = namespaces[0]
+		case len(namespaces) > 1:
+			if s.SelectedNamespaces == nil {
+				s.SelectedNamespaces = map[string][]string{}
+			}
+			s.SelectedNamespaces[id] = slices.Clone(namespaces)
+		}
+		if s.ActiveNamespaces == nil {
+			s.ActiveNamespaces = map[string]string{}
+		}
+		s.ActiveNamespaces[id] = one
+	})
+}
+
+// NamespaceSelections is the selected namespaces by context id, without the
+// contexts that have all selected.
+func (s *Session) NamespaceSelections() map[string][]string {
+	out := map[string][]string{}
+	s.Read(func(s *Session) {
+		for id, one := range s.ActiveNamespaces {
+			if one != "" {
+				out[id] = []string{one}
+			} else if several := s.SelectedNamespaces[id]; len(several) > 0 {
+				out[id] = slices.Clone(several)
+			}
+		}
+	})
+	return out
 }
 
 // Snapshot is a deep copy of a Session for readers. It has none of Session's

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
-	"github.com/google/cel-go/cel"
 )
 
 // The point of the helpers: the experiment's densest template expressions
@@ -148,23 +147,11 @@ func TestRewrittenSpikeExpressions(t *testing.T) {
 
 func evalCost(t *testing.T, expr string, vars map[string]any) (any, uint64) {
 	t.Helper()
-	p, err := Default().Parse(expr)
+	prg, err := program(Default(), expr, CellLimits(CellCostLimit))
 	testza.AssertNoError(t, err, expr)
-	opts := make([]cel.EnvOption, len(p.Free))
-	for i, name := range p.Free {
-		opts[i] = cel.Variable(name, cel.DynType)
-	}
-	env, err := p.Env.Extend(opts...)
-	testza.AssertNoError(t, err)
-	checked, iss := env.Check(p.Ast)
-	if iss != nil && iss.Err() != nil {
-		t.Fatal(expr, iss.Err())
-	}
-	prg, err := env.Program(checked, cel.EvalOptions(cel.OptTrackCost), cel.CostLimit(CellCostLimit))
-	testza.AssertNoError(t, err)
-	val, det, err := prg.Eval(vars)
+	val, used, err := run(prg, vars)
 	testza.AssertNoError(t, err, expr)
 	native, err := toNative(val)
 	testza.AssertNoError(t, err, expr)
-	return native, *det.ActualCost()
+	return native, used.Cost
 }

@@ -6,11 +6,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Vilsol/klados/internal/fakecluster"
 )
 
 // runDesktop is provided by desktop.go (default build) and desktop_stub.go
 // (-tags headless), so server images build without CGO/GTK/Wails.
 var runDesktop func(assets embed.FS) error
+
+// fakeClusterSpec and fakeClusterState are --fake-cluster and
+// --fake-cluster-state (internal/fakecluster).
+var fakeClusterSpec, fakeClusterState string
 
 func Execute(assets embed.FS) {
 	root := &cobra.Command{
@@ -26,8 +32,8 @@ func Execute(assets embed.FS) {
 		},
 	}
 
-	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakeClusterUsage)
-	root.PersistentFlags().StringVar(&fakeClusterState, "fake-cluster-state", "", fakeClusterStateUsage)
+	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakecluster.Usage)
+	root.PersistentFlags().StringVar(&fakeClusterState, "fake-cluster-state", "", fakecluster.StateUsage)
 	root.AddCommand(pluginCmd)
 	root.AddCommand(newServeCmd(assets))
 

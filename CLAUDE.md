@@ -39,6 +39,10 @@ docker build -t klados .        # see deploy/kubernetes/klados.yaml
 # proto/klados/v1/*.proto; outputs gen/ and frontend/src/gen/, both gitignored):
 buf generate
 
+# Native client preview, read-only (see "Native client"); binary in bin/klados-native:
+mise run native:run
+mise run native:run -- --fake-cluster pods=1000,churn=10
+
 # Regenerate plugin types from JSON Schemas (required after editing schemas/;
 # no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
@@ -58,12 +62,14 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
-# The merge gate: ci, spike:check, e2e:migration and e2e:browser one after
-# another, reporting every failure. Run it before merging to main.
+# The merge gate: ci, spike:check, native:check, e2e:migration and e2e:browser
+# one after another, reporting every failure. Run it before merging to main.
 mise run gate
 # Its parts that ci leaves out (each also runs alone):
 mise run spike:check     # builds the go-gui spikes, tests spike:core and
                          # spike:pluginui: they import internal/
+mise run native:check    # builds, vets and tests the native client, headless
+mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
 
@@ -139,7 +145,7 @@ API same-origin.
 | `logging/` | `Setup()` returns `context.Context` with tint-backed slog logger via slox. Use `slox.Info(ctx, ...)` everywhere — never pass `*slog.Logger` directly. |
 | `config/` | JSON config at `$XDG_CONFIG_HOME/klados/config.json`; per-context entries keyed by context id (see "Context ids") |
 | `session/` | State at `$XDG_STATE_HOME/klados/session.json`, debounced 500ms save |
-| `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, health monitor (15s), `DiscoverResources()` emits `discovery:{ctx}:resources` on connect (`{ctx}` is the context id) |
+| `cluster/` | `Manager`: kubeconfig loading, context ids, connect/disconnect, one monitored state per connection (see "Connection state"); discovery emits `discovery:{ctx}:resources` on activation, recovery and CRD changes (`{ctx}` is the context id) |
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
 | `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans); `api.go` is the contract |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
@@ -148,6 +154,8 @@ API same-origin.
 | `portforward/` | `Manager`: port-forward lifecycle, emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |
 | `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
+| `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
+| `ui/`, `native/` | The native client, see "Native client" |
 | `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
@@ -170,6 +178,23 @@ Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias r
 
 Every kubeconfig context has an opaque id (`k` + 10 hex digits of sha256(file, name), `cluster.ContextID`; spec and decisions in `docs/KUBECONFIG_IDENTITY.md`), and the kubeconfig name is for display only: two files may both define `prod` (shown as `prod · work.yaml`, `KubeContext.displayName`). Every context reference is an id: RPC `context` fields, Manager methods, routes (`/c/<id>/…`), topics (`status:<id>:connection`, `portforward:<id>:…`, …), realtime views, `config.json` and `session.json` keys. A context name is no reference (`CodeNotFound`), and nothing is keyed by name at runtime. State a file keeps under a name (from before ids, or an older build's write) is **parked** in `legacyContexts` and applies to no context, causing no connection, forward, tab, startup cluster or setting (`internal/services/parked.go`). The one exception only protects: while a name is **held** (a listed kubeconfig that did not load comes before the name's first context; `heldContextNames`), every loaded context of that name is read-only when its own settings or the parked ones say so (`AppService.ReadOnly`, `config.Config.HeldReadOnly`). When a name is parked as held, the context its state belongs to is recorded if known (`heldContexts`: its context in the first listed file known to define it, plus the failed files before it the id memory never knew, the doubt). Parked state leaves the park only by a conservative merge (the context's own values win, forwards join disabled): by itself only into that recorded context, once it is loaded and every doubtful file loaded without the name (never into whichever context has the name now; the user is told); by Apply to…/Discard in the kubeconfig problems panel, which first say what they will do; by decision 4 for legacy state; or it is discarded when the user removes the recorded context's file with nothing in doubt. A merge or discard is decided in one `config.json` write (`parkedOutcomes`), so a crash never splits it. Exceptions: plugins may pass an unambiguous name for one release, with a warning; an old `/c/<name>/…` URL redirects while one listed context has the name. User-facing errors name a context by its display name (`Manager.DisplayName`).
 
+### Connection state
+
+`Manager.Connect` gives a context a connection and returns without waiting for the cluster; it fails only for a kubeconfig entry that cannot be used. From then until Disconnect the connection's `monitor` (`internal/cluster/monitor.go`) probes `/version` and is the only thing that changes its state, on screen or not: `connecting`, `connected` or `error`, plus a `Problem` with the cause (`status:<id>:connection`, `status:<id>:problem`, `KubeContext.problem`). Any HTTP answer means connected; 401, 403 and server errors are a `Problem` of a connected cluster. A cluster that was fine is down only after two unanswered questions, the second on a TCP connection of its own, with nothing heard by any call; if only the second is answered, the old TCP connections were dead and calls move to the new one (`pool.go`). Anything a call hears makes the cluster reachable again at once. A recovery runs `OnRecovery` (Sources relist, forwards redial) and discovery, and waits for an answered question: traffic may be on connections older than the outage. Exec credential plugins are kept away from periodic probes, which go without credentials there.
+
+Every call passes the connection's gate (`link.go`), which sits in `conn.Config` as its rate limiter and transport wrapper, so build clients from `conn.Config` and add no checks to services. While the cluster is down, what a call does depends on its context (`serve.go`):
+
+- unmarked: it waits for the cluster, at most 5 minutes. The default, because it may be a step of something longer in a library that knows nothing of the gate (Helm, kubectl).
+- `cluster.FailFast(ctx)`: refused at once with a `*cluster.UnavailableError`. For polls, pages and whatever is asked again.
+- `cluster.ThroughOutages(ctx)`: one operation of several calls. Refused at once until it has begun, then it waits.
+- `cluster.ReadsOnly(ctx)`, together with either: a write is refused, whatever the cluster allows.
+
+A read whose connection broke is sent again after the monitor's next verdict. A write is never sent twice; one that never got a connection (`wireTrace`: `GotConn` was not called) was not sent, and is treated like a read. Libraries that take no context get the marks through `Manager.ResolvedClient(ctx, …)`.
+
+What a user asks for of a cluster comes in through `AppService.Serve` (`services.Ask` with a result; `internal/services/serve.go`), whichever frontend asks: it resolves the context reference, refuses a write on a read-only cluster (`cluster.Request.Write` names the write), and runs the request with `Manager.Serve`: refused before it starts while the cluster is down, answered as soon as the cluster goes down under it. That cancels a read and abandons a write that sent nothing; a write that was sent runs on, and the answer says that it may take effect. `clusterInterceptor` (`internal/server`) does this for every RPC with a `context` field, because a browser has six connections and hung RPCs would stall every cluster's pages; an RPC that klados answers without the cluster belongs in its `localProcedures` (`TestAvailability_RPCsThatNeedNoClusterAreLocal`). An in-process frontend calls `Serve` itself. Service methods must use the context they are given for their calls (`ResourceService.For(ctx)`), or the marks are lost (`TestWrites_EveryCallCarriesTheRequestsContext`).
+
+To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; test timing on `testing/synctest` (`monitor_test.go`).
+
 ### Bindings facade
 
 `frontend/src/api/.../services/*.js` (imported as `$api/...`) keep their original module paths and export names but are hand-written facades over the generated connect-web clients (`frontend/src/gen/`, from `buf generate`). Structured results ride as `bytes *_json` proto fields decoded with `fromJsonBytes` — byte-identical to the old Wails JSON shapes. After changing a proto, run `buf generate`; after changing a service signature, update the proto + handler + facade.
@@ -181,6 +206,18 @@ Every kubeconfig context has an opaque id (`k` + 10 hex digits of sha256(file, n
 ### Load plans (realtime engine)
 
 `internal/realtime` loads each kind by a **load plan** (`docs/REALTIME_REDESIGN.md` section 22; the package comment of `internal/realtime/api.go` is the spec): steps that partition the kind by field selector, each a list-and-watch in full or as metadata only (`Accept: …;as=PartialObjectMetadataList`), all inside one Store, plus an optional metadata-only first sweep that retires once the steps have loaded. `engine.Plans` builds them from the descriptor's `loadPlan` (built-in Secrets: Helm release Secrets as metadata only, Keys a constant 1; Events opt out of metadata first) and the `realtime.loading` settings (`metadataFirst`, off by default; `fullSweep` `always` (default) / `onDemand` / `auto`), global with a per-cluster override in `ClusterPrefs.realtime.loading`. Metadata Records show detail cells as `PENDING`; on demand the full sweep starts on "Load details", a sort or CEL filter on a detail column, or an export, never on opening the drawer (that fetches the one object). A change of a warm Store's steps restarts it, which publishes deletes for live objects to every listener. End-to-end tests over the fake cluster's HTTP API: `internal/realtime/engine/loadplans_*_test.go`.
+
+### Native client
+
+A read-only preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 1), which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui is patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
+
+`internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), its state is `session-native.json`, and it has no port-forwards and no plugins.
+
+Screens and state reach klados only through `internal/ui/backend` (its package comment has the rules; `backend/inproc` is the adapter): call it on the UI goroutine, callbacks run there too, and what a call starts ends with its `ctx`, after which no late result arrives. Reads go through `inproc`'s `read`, under `cluster.ReadsOnly`: the connection's gate refuses a write there on every cluster, so one that is not named as a write never works. `internal/ui/state` is what screens share: take one `Store.Snapshot()` per frame, and make a screen's ctx from its `Scope`, which ends when the active context changes. The sidebar's groups are copied from `Sidebar.svelte` (`TestSidebar_IsTheWebApps`): change both. Test against clusters with `internal/ui/uitest`.
+
+The resource list is `internal/ui/list` (rows, columns, scroll position, selection, all by object and not by row number; sorting and filtering stay the View's) drawn by `internal/native/widgets/list` on canvases, with an empty shape behind each row that carries its ID, role and label for tests and screen readers. It draws only when something on screen changed or an age turned.
+
+Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)
 

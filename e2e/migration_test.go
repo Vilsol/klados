@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	testenv.Main(m)
 }
 
-// The fake cluster's context (cmd.FakeContext).
+// The fake cluster's context (fakecluster.Context).
 const fakeContext = "FAKE-synthetic-cluster"
 
 const oldConfig = `{

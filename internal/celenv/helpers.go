@@ -2,12 +2,14 @@ package celenv
 
 import (
 	"math"
+	"sync"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/checker"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
+	"github.com/google/cel-go/interpreter"
 )
 
 // The klados helper library (docs/PLUGIN_UI.md, section 5.3). Every helper
@@ -16,6 +18,9 @@ import (
 // the element (or the cell) in its error state, and names itself in the
 // message. A helper that reads an absent thing says so in its result
 // instead: an empty optional, "", false, or the Unknown state.
+//
+// A helper has a cost, below, and a bound of its work in works (work.go);
+// without the bound the environment does not build.
 
 // cost is a helper's declared cost: base plus per for every unit of the size
 // of argument arg (string characters, list items, map entries), or of the
@@ -117,6 +122,7 @@ func helpers() []helper {
 		{"toTime", []overload{{"klados_toTime_dyn", []*cel.Type{dyn}, optStamp, unary(toTime), fixed(2)}}},
 		{"t", []overload{{"klados_t_dyn", []*cel.Type{dyn}, cel.TimestampType, unary(toTimestamp), fixed(2)}}},
 		{"fraction", []overload{{"klados_fraction_dyn_dyn_dyn", []*cel.Type{dyn, dyn, dyn}, cel.DoubleType, func(a ...ref.Val) ref.Val { return fraction(a[0], a[1], a[2]) }, fixed(6)}}},
+		{"seconds", []overload{{"klados_seconds_dyn", []*cel.Type{dyn}, cel.DoubleType, unary(seconds), fixed(2)}}},
 		{"formatDuration", []overload{
 			{"klados_formatDuration_duration", []*cel.Type{cel.DurationType}, str, unary(func(d ref.Val) ref.Val { return formatDuration(d, types.Int(2)) }), fixed(2)},
 			{"klados_formatDuration_duration_int", []*cel.Type{cel.DurationType, cel.IntType}, str, binary(formatDuration), fixed(2)},
@@ -145,7 +151,7 @@ func helpers() []helper {
 			{"klados_plural_dyn_string", []*cel.Type{dyn, str}, str, binary(func(n, one ref.Val) ref.Val { return plural(n, one, one.(types.String)+"s") }), fixed(2)},
 			{"klados_plural_dyn_string_string", []*cel.Type{dyn, str, str}, str, func(a ...ref.Val) ref.Val { return plural(a[0], a[1], a[2]) }, fixed(2)},
 		}},
-		{"truncate", []overload{{"klados_truncate_string_int", []*cel.Type{str, cel.IntType}, str, binary(truncate), linear(1, 0.1, 0)}}},
+		{"truncate", []overload{{"klados_truncate_string_int", []*cel.Type{str, cel.IntType}, str, binary(truncate), fixed(2)}}},
 		{"humanize", []overload{{"klados_humanize_dyn", []*cel.Type{dyn}, str, unary(humanize), fixed(2)}}},
 		// Kubernetes
 		{"ref", []overload{{"klados_ref_string_string_string", []*cel.Type{str, str, str}, strMap, func(a ...ref.Val) ref.Val { return objectRef(a[0], a[1], a[2]) }, fixed(1)}}},
@@ -190,8 +196,34 @@ func (helperLib) CompileOptions() []cel.EnvOption {
 }
 
 // ProgramOptions is empty: the helpers' actual costs are charged by the
-// environment's one cost estimator (costs, bounds.go).
+// environment's one cost estimator (costs).
 func (helperLib) ProgramOptions() []cel.ProgramOption { return nil }
+
+// estimator charges the actual cost of every klados helper. One shared estimator, not cost tracker options: cel-go builds a
+// tracker for each evaluation and applies its options to a fresh map, which
+// cost a template panel about a quarter of its time with one option per
+// helper overload.
+type estimator map[string]interpreter.FunctionTracker
+
+func (e estimator) CallCost(function, overloadID string, args []ref.Val, result ref.Val) *uint64 {
+	if f, ok := e[overloadID]; ok {
+		return f(args, result)
+	}
+	if function == stepFn {
+		return new(uint64)
+	}
+	return nil
+}
+
+var costs = sync.OnceValue(func() estimator {
+	e := estimator{}
+	for _, h := range helpers() {
+		for _, o := range h.overloads {
+			e[o.id] = o.cost.actual
+		}
+	}
+	return e
+})
 
 // unopt reads through an optional: an empty one is null.
 func unopt(v ref.Val) ref.Val {

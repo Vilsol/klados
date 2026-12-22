@@ -326,7 +326,7 @@
             <div class="text-xs text-destructive">{e.error}</div>
           {/each}
         </dd>
-        <dt class="text-muted">Status</dt><dd class="text-fg">{statusLabel(info.context.status)}</dd>
+        <dt class="text-muted">Status</dt><dd class="text-fg">{statusLabel(info.context.status)}{#if clusterStore.connectionProblem[ctxName]}<div class="text-xs text-destructive">{clusterStore.connectionProblem[ctxName]?.message}</div>{/if}</dd>
         <dt class="text-muted">metrics-server</dt><dd class="text-fg">{info.metricsServer}</dd>
         <dt class="text-muted">Prometheus</dt>
         <dd class="text-fg break-all">

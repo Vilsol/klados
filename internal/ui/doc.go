@@ -1,0 +1,30 @@
+// Package ui is the native client without its toolkit: everything that is not
+// drawing or mapping of window events. docs/NATIVE_PORT_PLAN.md section 3 is
+// the design.
+//
+// What belongs where (the task that adds it, for what does not exist yet):
+//
+//	internal/ui/boot       starts klados' services in this process, and makes
+//	                       them harmless beside a running desktop app
+//	internal/ui/backend    the interface screens and state use, with the rules
+//	                       for calling it; backend/inproc is its adapter over
+//	                       boot.Services. Every request to a cluster goes
+//	                       through services.AppService.Serve or services.Ask
+//	internal/ui/state      client state, fed by backend only
+//	internal/ui/uitest     for tests: the services on synthetic clusters whose
+//	                       network can fail, and a UI goroutine
+//	internal/ui/list       the list core: rows, columns, scroll, selection
+//	internal/ui/editor/…   the editor core: text, YAML highlighting, folding,
+//	                       wrapping, selection, search, line diff
+//	internal/ui/yamlview   the YAML of one object, read and compared with its
+//	                       watch
+//	internal/native        a Go module of its own: the go-gui half and the
+//	                       binary (app/ has the window and screens, widgets/ the
+//	                       widgets, look/ what those share)
+//
+// Started in the order boot, inproc, state, and ended in the other: cancel the
+// ctx of the state and screens, close the backend, then the services.
+//
+// Nothing under internal/ui may depend on go-gui, so that all of it can be
+// tested anywhere and outlives the toolkit (TestToolkitFree).
+package ui

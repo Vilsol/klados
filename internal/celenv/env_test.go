@@ -1,6 +1,7 @@
 package celenv
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,20 +19,28 @@ import (
 // variables) and evaluates it on vars.
 func eval(t *testing.T, e *Env, expr string, vars map[string]any) (ref.Val, error) {
 	t.Helper()
-	prg, err := program(e, expr)
+	prg, err := program(e, expr, PanelLimits(PanelScalarCostLimit))
 	if err != nil {
 		return nil, err
 	}
+	val, _, err := run(prg, vars)
+	return val, err
+}
+
+func run(prg *Program, vars map[string]any) (ref.Val, Usage, error) {
 	if vars == nil {
 		vars = map[string]any{}
 	}
-	val, _, err := prg.Eval(vars)
-	return val, err
+	act, err := cel.NewActivation(vars)
+	if err != nil {
+		return nil, Usage{}, err
+	}
+	return prg.Eval(context.Background(), act)
 }
 
 // program compiles expr as the Projector and templates do, with its free
 // names declared.
-func program(e *Env, expr string) (cel.Program, error) {
+func program(e *Env, expr string, lim Limits) (*Program, error) {
 	p, err := e.Parse(expr)
 	if err != nil {
 		return nil, err
@@ -48,7 +57,7 @@ func program(e *Env, expr string) (cel.Program, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, iss.Err()
 	}
-	return env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(PanelScalarCostLimit))
+	return Plan(env, checked, lim)
 }
 
 func mustEval(t *testing.T, e *Env, expr string, vars map[string]any) any {
@@ -230,7 +239,7 @@ func TestLayersAgree(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	deep := strings.Repeat("[", 40) + "1" + strings.Repeat("]", 40)
+	deep := strings.Repeat("(", 40) + "1" + strings.Repeat(")", 40)
 	long := "'" + strings.Repeat("x", TemplateExpressionLength) + "'"
 	tmpl, err := New(TemplateOptions)
 	testza.AssertNoError(t, err)
@@ -285,7 +294,7 @@ func BenchmarkCompile(b *testing.B) {
 				if iss != nil && iss.Err() != nil {
 					b.Fatal(iss.Err())
 				}
-				if _, err := env.Program(checked, cel.EvalOptions(cel.OptOptimize), cel.CostLimit(CellCostLimit)); err != nil {
+				if _, err := Plan(env, checked, CellLimits(CellCostLimit)); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -306,6 +315,19 @@ func TestParseReadsLetInTemplates(t *testing.T) {
 	testza.AssertEqual(t, 0, p.SourceOffset(0))
 	testza.AssertEqual(t, 3, p.SourceOffset(7))
 	testza.AssertEqual(t, len("let.p[0] + 'let' + spec.let + "), p.SourceOffset(len("__let__.p[0] + 'let' + spec.let + ")))
+
+	for in, want := range map[string]string{
+		`'''it's let''' + let.a`:       `'''it's let''' + __let__.a`,
+		`"""a "let" b""" + let.a`:      `"""a "let" b""" + __let__.a`,
+		`r'\' + let.a`:                 `r'\' + __let__.a`,
+		`br'\' == b'' || let.a`:        `br'\' == b'' || __let__.a`,
+		`'\'let' + let.a`:              `'\'let' + __let__.a`,
+		"let.a // don't let\n + let.b": "__let__.a // don't let\n + __let__.b",
+		`bar'let' + let.a`:             `bar'let' + __let__.a`,
+	} {
+		got, _ := rewriteLet(in)
+		testza.AssertEqual(t, want, got)
+	}
 
 	_, err = env.Parse("let.p +")
 	var se *SyntaxError

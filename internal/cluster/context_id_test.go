@@ -123,7 +123,7 @@ func TestContextID_TwoFilesSameNameBothUsable(t *testing.T) {
 		testza.AssertEqual(t, want[kc.SourcePath].host, conn.Config.Host)
 		testza.AssertTrue(t, conn.Config.BearerToken == want[kc.SourcePath].token, "each context uses its own file's credentials")
 		testza.AssertEqual(t, want[kc.SourcePath].host, m.ServerURL(string(kc.ID)))
-		cfg, loader, err := m.ResolvedClient(string(kc.ID), "")
+		cfg, loader, err := m.ResolvedClient(context.Background(), string(kc.ID), "")
 		testza.AssertNoError(t, err)
 		testza.AssertEqual(t, want[kc.SourcePath].host, cfg.Host)
 		raw, err := loader.RawConfig()
@@ -1007,6 +1007,24 @@ func TestContextID_ConnectDuringReload(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, fromB, conn.ID)
 	testza.AssertTrue(t, conn.Config.BearerToken == "token-b")
+}
+
+// While Connect builds the connection, whoever reads the state is told what
+// the event said.
+func TestConnect_IsConnectingFromTheStart(t *testing.T) {
+	a := writeKubeconfigFile(t, t.TempDir(), "a.yaml", tokenKubeconfig("shared", "c", "https://a.invalid", "u", "token-a"))
+	m := newIDManager(t, nil, "", a)
+	id := string(contextsNamed(m, "shared")[0].ID)
+	dialled := false
+	m.afterDial = func() {
+		dialled = true
+		status, problem := m.ConnectionState(id)
+		testza.AssertEqual(t, StatusConnecting, status)
+		testza.AssertNil(t, problem)
+		testza.AssertEqual(t, StatusConnecting, m.ListContexts()[0].Status)
+	}
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	testza.AssertTrue(t, dialled)
 }
 
 // A file the user empties and then deletes held deleted contexts, not moved

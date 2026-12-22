@@ -1,0 +1,48 @@
+apiVersion: v1
+  key:"apiVersion"  punct:":"  plain:"v1"
+kind: Pod
+  key:"kind"  punct:":"  plain:"Pod"
+metadata:
+  key:"metadata"  punct:":"
+  name: debug-日本
+  key:"name"  punct:":"  plain:"debug-日本"
+  labels: {app: debug, "team": 'platform'}
+  key:"labels"  punct:":"  punct:"{"  key:"app"  punct:":"  plain:"debug"  punct:","  key:"\"team\""  punct:":"  string:"'platform'"  punct:"}"
+spec:
+  key:"spec"  punct:":"
+  restartPolicy: Never
+  key:"restartPolicy"  punct:":"  plain:"Never"
+  hostNetwork: false
+  key:"hostNetwork"  punct:":"  bool:"false"
+  containers:
+  key:"containers"  punct:":"
+  - name: shell
+  punct:"-"  key:"name"  punct:":"  plain:"shell"
+    image: busybox:1.36
+  key:"image"  punct:":"  plain:"busybox:1.36"
+    command: ["sh", "-c", 'echo "hi"; sleep 3600']
+  key:"command"  punct:":"  punct:"["  string:"\"sh\""  punct:","  string:"\"-c\""  punct:","  string:"'echo \"hi\"; sleep 3600'"  punct:"]"
+    stdin: yes
+  key:"stdin"  punct:":"  bool:"yes"
+    tty: on
+  key:"tty"  punct:":"  bool:"on"
+    securityContext:
+  key:"securityContext"  punct:":"
+      runAsUser: 0
+  key:"runAsUser"  punct:":"  number:"0"
+      privileged: null
+  key:"privileged"  punct:":"  null:"null"
+  nodeSelector: ~
+  key:"nodeSelector"  punct:":"  null:"~"
+  tolerations:
+  key:"tolerations"  punct:":"
+  - key: node.kubernetes.io/not-ready
+  punct:"-"  key:"key"  punct:":"  plain:"node.kubernetes.io/not-ready"
+    operator: Exists
+  key:"operator"  punct:":"  plain:"Exists"
+    effect: NoExecute
+  key:"effect"  punct:":"  plain:"NoExecute"
+    tolerationSeconds: 300
+  key:"tolerationSeconds"  punct:":"  number:"300"
+
+

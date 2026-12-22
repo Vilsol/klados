@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -25,7 +26,8 @@ func NewSchemaService(appSvc *AppService) *SchemaService {
 }
 
 func (s *SchemaService) Startup(ctx context.Context) error {
-	s.ctx = ctx
+	// It only reads, for a user who can ask again.
+	s.ctx = cluster.FailFast(ctx)
 	return nil
 }
 

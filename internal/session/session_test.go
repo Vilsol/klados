@@ -111,7 +111,7 @@ func TestLoad_ExistingFile_RestoresState(t *testing.T) {
 	initial.SidebarCollapsed = true
 	initial.OpenTabs = []TabState{{ClusterContext: "my-ctx", GVR: "core.v1.pods", ScrollPosition: 99.5}}
 
-	p, err := sessionPath()
+	p, err := sessionPath(file)
 	testza.AssertNoError(t, err)
 	initial.path = p
 	testza.AssertNoError(t, initial.Save())
@@ -127,7 +127,7 @@ func TestLoad_ExistingFile_RestoresState(t *testing.T) {
 func TestLoad_CorruptFile_SetAsideAndDefaults(t *testing.T) {
 	withTempXDG(t)
 
-	p, err := sessionPath()
+	p, err := sessionPath(file)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 	testza.AssertNoError(t, os.WriteFile(p, []byte(`{"lastActiveContext": "a", bad json`), 0o644))
@@ -324,4 +324,51 @@ func TestSave_FileMode(t *testing.T) {
 	fi, err = os.Stat(p)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, os.FileMode(0o640), fi.Mode().Perm())
+}
+
+// The native client runs beside the desktop app, and each saves its whole
+// session: they never share a file.
+func TestLoadNative_IsAFileOfItsOwn(t *testing.T) {
+	app, err := Load()
+	testza.AssertNoError(t, err)
+	app.SidebarWidth = 300
+	testza.AssertNoError(t, app.Save())
+
+	native, err := LoadNative()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0, native.SidebarWidth)
+	native.SidebarWidth = 200
+	testza.AssertNoError(t, native.Save())
+
+	app, err = Load()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 300, app.SidebarWidth)
+	native, err = LoadNative()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 200, native.SidebarWidth)
+
+	for _, name := range []string{file, nativeFile} {
+		p, err := sessionPath(name)
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, os.Remove(p))
+	}
+}
+
+func TestNamespaceSelections_SurviveARestart(t *testing.T) {
+	withTempXDG(t)
+	s, err := LoadNative()
+	testza.AssertNoError(t, err)
+	s.SelectNamespaces("one", []string{"a"})
+	s.SelectNamespaces("several", []string{"b", "a"})
+	s.SelectNamespaces("all", []string{"a", "b"})
+	s.SelectNamespaces("all", nil)
+	s.SelectNamespaces("fewer", []string{"a", "b"})
+	s.SelectNamespaces("fewer", []string{"b"})
+	testza.AssertNoError(t, s.Close())
+
+	next, err := LoadNative()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string][]string{"one": {"a"}, "several": {"b", "a"}, "fewer": {"b"}}, next.NamespaceSelections())
+	// Every context has the entry that older code and the id memory go by.
+	testza.AssertEqual(t, map[string]string{"one": "a", "several": "", "all": "", "fewer": "b"}, next.ActiveNamespaces)
 }

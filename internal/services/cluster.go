@@ -55,6 +55,14 @@ func (c *ClusterService) Startup(ctx context.Context) error {
 	return nil
 }
 
+// For is the service with ctx as the context of its calls to clusters
+// (ResourceService.For). Connect and Activate use their own.
+func (c *ClusterService) For(ctx context.Context) *ClusterService {
+	bound := *c
+	bound.ctx = ctx
+	return &bound
+}
+
 func (c *ClusterService) Shutdown() error {
 	return nil
 }
@@ -161,11 +169,8 @@ func (c *ClusterService) GetActiveNamespace(contextName string) string {
 }
 
 func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus {
-	conn, err := c.manager().GetConnection(contextName)
-	if err != nil {
-		return cluster.StatusDisconnected
-	}
-	return conn.Status
+	status, _ := c.manager().ConnectionState(contextName)
+	return status
 }
 
 func (c *ClusterService) CreateNamespace(contextName, name string) error {
@@ -543,6 +548,7 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 		for _, id := range ids {
 			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
 			delete(s.ActiveNamespaces, string(id))
+			delete(s.SelectedNamespaces, string(id))
 			if s.LastActiveContext == string(id) {
 				s.LastActiveContext = ""
 			}
@@ -584,7 +590,7 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 	}
 
 	conn, err := c.manager().GetConnection(ctxName)
-	if err == nil && conn.Status == cluster.StatusConnected {
+	if status, _ := c.manager().ConnectionState(ctxName); err == nil && status == cluster.StatusConnected {
 		cap := conn.MetricsCapability
 		if cap.HasMetricsServer {
 			info.MetricsServer = CapabilityAvailable

@@ -137,7 +137,7 @@ func (c *ConfigService) GetResolvedPrefs(ctxName string) config.ResolvedPrefs {
 	if c.appSvc != nil && c.appSvc.clusterMgr != nil {
 		resolved.HeldReadOnly = c.config.HeldReadOnly(c.appSvc.clusterMgr.NameOf(ctxName))
 	}
-	resolved.ReadOnly = resolved.ReadOnly || resolved.HeldReadOnly
+	resolved.ReadOnly = resolved.ReadOnly || resolved.HeldReadOnly || c.appSvc != nil && c.appSvc.forcedReadOnly
 	return resolved
 }
 

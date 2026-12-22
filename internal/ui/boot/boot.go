@@ -1,0 +1,89 @@
+// Package boot starts klados' services in this process for the native client:
+// the same services as the desktop app, without its HTTP server.
+//
+// The desktop app may be running on the same machine with the same settings.
+// What the two would share, and why this one does no harm there:
+//
+//   - The clusters. Every cluster is read-only here, whatever the settings
+//     say. server.Capabilities.ReadOnly is the one switch: AppService refuses
+//     each write by name, and the gate of every connection refuses whatever is
+//     not a read, so nothing that forgets to ask gets through either.
+//   - config.json is read once and never written (config.LoadDetached): each
+//     process saves the whole file, so the older one would undo the other's
+//     changes. A change made here lasts until exit, and one made in the
+//     desktop app shows after a restart.
+//   - session.json is not used; the state of this client is in
+//     session-native.json (session.LoadNative). So the clusters it connects
+//     to by itself at start are those it was left with, not the desktop app's.
+//   - Port-forwards: none is made (they start by themselves on connect, and
+//     would fight for the local ports).
+//   - Plugins: none is loaded. A plugin's storage is saved whole, its data
+//     directory has one owner, and a start prunes the compilation cache.
+//   - Volume browser pods: this client makes none. Its scan for orphans sees
+//     the desktop app's live pods, which carry another session's label;
+//     orphanCleanupOnStartup "auto" would delete them, and does not on a
+//     read-only cluster.
+//   - The schema cache ($XDG_CACHE_HOME/klados/schemas) is shared: a file has
+//     the same content whoever writes it, and one cut short is fetched again.
+//   - The kubeconfigs are only read, but for client-go's own legacy OIDC
+//     provider, which keeps a rotated token in the file as kubectl does.
+package boot
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/server"
+	"github.com/Vilsol/klados/internal/session"
+)
+
+// Services is klados' service graph, running. The adapter of
+// internal/ui/backend is the one that calls it.
+type Services struct {
+	server.Deps
+	// Hub has the UI topics (Hub.On): kubeconfigs:updated, status:<id>:…, ….
+	// A handler runs on the goroutine that emits, maybe under its lock
+	// (config:updated is emitted under the config's), once per event: it must
+	// not call a service, only pass the news on. plugins:loaded never comes.
+	Hub *server.Hub
+	// Settings is config.json as it was at the start (detached).
+	Settings *config.Config
+	// Session is session-native.json.
+	Session *session.Session
+
+	cancel context.CancelFunc
+}
+
+// Start boots the services. Close stops them.
+func Start(ctx context.Context) (*Services, error) {
+	cfg, err := config.LoadDetached()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	sess, err := session.LoadNative()
+	if err != nil {
+		return nil, fmt.Errorf("loading session: %w", err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	hub := server.NewHub(ctx)
+	deps, err := server.Bootstrap(ctx, hub, cfg, sess, server.Capabilities{
+		Mode:           "desktop",
+		PortForwarding: false,
+		ReadOnly:       true,
+		NoPlugins:      true,
+	})
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return &Services{Deps: deps, Hub: hub, Settings: cfg, Session: sess, cancel: cancel}, nil
+}
+
+// Close stops the services in reverse start order, which disconnects every
+// cluster and saves the session, then what still runs on their context. The
+// caller must have stopped using them.
+func (s *Services) Close() {
+	s.Shutdown()
+	s.cancel()
+}
