@@ -31,11 +31,16 @@ func TestFolds_GoThroughEdits(t *testing.T) {
 			s.Doc.AddCursor(at(s, "Running", 7))
 			s.Doc.Type("x")
 		}, []string{labels, args}},
-		{"inside one", func(s *Session) { s.Doc.ReplaceMany([][2]int{{at(s, "web\n", 0), at(s, "web\n", 3)}}, []string{"a\n    b: c"}, "replace") }, []string{labels, args}},
+		{"inside one", func(s *Session) {
+			s.Doc.ReplaceMany([][2]int{{at(s, "web\n", 0), at(s, "web\n", 3)}}, []string{"a\n    b: c"}, "replace")
+		}, []string{labels, args}},
 		// What is under the line is not the same any more.
 		{"a new line at its end", func(s *Session) { s.Doc.SetCursor(at(s, "labels:", 7), false); s.Doc.Type("\n") }, []string{args}},
 		{"its end gone", func(s *Session) { s.Doc.SelectRange(at(s, "team", 0), at(s, "spec", 0)); s.Doc.Backspace() }, []string{args}},
-		{"all of it gone", func(s *Session) { s.Doc.SelectRange(at(s, "  labels", 0), at(s, "  name: web-1", 0)); s.Doc.Backspace() }, []string{args}},
+		{"all of it gone", func(s *Session) {
+			s.Doc.SelectRange(at(s, "  labels", 0), at(s, "  name: web-1", 0))
+			s.Doc.Backspace()
+		}, []string{args}},
 	} {
 		s := folded()
 		hidden := s.Rows.Count()
