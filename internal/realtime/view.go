@@ -262,6 +262,8 @@ type View interface {
 	// Version increases only when the View's result changes: the order, the
 	// total, or any matching Record. Batches that touch no matching Record
 	// (another namespace of a shared cluster-wide Store) leave it alone.
+	// A change of the kind's column set increases it too: the same Records
+	// may show other cells (Record.Cell).
 	Version() uint64
 	Status() Status
 	// Window returns a slice of the current order. See WindowRequest.

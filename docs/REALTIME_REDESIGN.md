@@ -399,9 +399,26 @@ its newest set (`LatestColumns`):
   retired generation is never issued again, so a cell labelled with a
   generation always holds that definition's value.
 
-**The pass.** On `OnColumnsChanged` a Store sorts its entries (pointer
-compares under its read lock) into those that need a cell computed and those
-that only drop cells.
+**The pass.** One loop per Store serves column-set changes and `OnReproject`,
+and holds this whatever interleaves: *once a column set, or the state outside
+the objects (a plugin's output or load, drain state), has changed and the
+Store has settled, every entry was projected against the newest set and after
+the last such change, and every entry brought up to date has a new Record
+version, so every row a client holds is sent again.* It is kept by reading off
+each entry whether it is behind, not by remembering what a pass did:
+
+- an entry is behind when its `ColumnSet` is not the newest, when its
+  `Record.Epoch` is not the Store's (counted up by an `OnReproject` of
+  everything; four bytes that fit where the struct had padding), or when its
+  UID is in the step's redo set (an `OnReproject` by key);
+- the loop queues a barrier before it scans: what was queued before the change
+  is then committed and visible, what is queued later is projected after it;
+- it scans again after its last chunk until nothing is behind;
+- a relist treats an object at an unchanged resourceVersion whose entry is
+  behind as changed.
+
+The scan (pointer compares under the read lock) sorts the entries into those
+that need cells and those that only drop cells.
 
 - Computing runs in chunks of 512 (`store.Config.BackfillChunk`). A chunk is
   jobs on the ingest queues followed by a barrier, and the next chunk starts
@@ -410,16 +427,24 @@ that only drop cells.
   calls `Project` with a set of only the missing ids; every other cell is
   carried over. Go enrichers still run, since a new expression may read what
   they write.
+- An entry behind on state outside its object gets every cell again, one only
+  behind on columns the missing ones.
 - Focus first: a View that serves a window holding Records behind the newest
   set, or whose set changed under its last window, calls
   `BackfillFocus.FocusBackfill` with those UIDs, and the next chunk takes
-  them first.
+  them first. Keyed reprojections come next, in at most half of a chunk while
+  a pass has work left, so a plugin whose output keeps coming cannot hold it
+  up.
 - Records that only drop cells are remapped (no decode, no `Project`) after
   `ShrinkDelay`, 30 s. `Record.Cell` hides the dropped cells meanwhile, and a
   set that grows back first costs nothing.
-- A newer change, an `OnReproject` or a restart ends a pass at the next chunk;
-  the next pass scans again and goes on from where each Record is. A Store
-  that stops ends its pass. A rows-only Store relists, as before.
+- A newer change ends a pass at the next chunk, whatever started the pass;
+  the next one scans again and goes on from where each Record is. A Store that
+  stops ends its pass.
+- A rows-only Store has no stored objects: a step with entries that need cells
+  relists, one relist at a time, and the end of its list asks for another
+  scan, because a change during the list leaves the objects already delivered
+  behind. Steps relist independently.
 - Memory: between chunks, when the heap holds more than a quarter of the
   cache budget (at least 64 MiB) above what the last collection found live,
   the pass collects (`runtime.GC`). Go lets the heap grow to twice the live
@@ -429,12 +454,18 @@ that only drop cells.
 **What Views see.** The contract of `realtime.View` is unchanged. A sort or
 CEL filter cell a Record lacks is pending for a backfill: the Record sorts
 last or does not match, and the View reports `SYNCING` "computing N rows"
-until none is left. Cells pending for details are still told apart by
+until none is left. A cell whose definition changed under the same id counts
+too: the Record keeps its old place until it is redone, and the View says
+`SYNCING` meanwhile. Cells pending for details are still told apart by
 `Record.MetadataOnly` and the Record's own cell. A Session sends
 `CELL_STATE_PENDING` for a cell a backfill is computing (`Record.Cell`) in
 rows it sends during the pass. Rows a client already holds keep what they
-showed until their Record changes, because the Session resends rows by
-Record version.
+showed until their Record changes. One case has no new Record: rows sent
+between a plugin's unload and its load lack its cells, and when the set then
+returns to the earlier one the Records are current as they are. The Session
+therefore remembers the newest set each row and watched object was sent by,
+and sends it again when it now has a value the client was not sent; Views and
+object watches announce every change of the set.
 
 **Measured** (`mise run load:columns`, `TestLoadColumns`): 100,000 synthetic
 pods over loopback HTTP, built-in descriptors, 1 GiB budget, `taskset -c

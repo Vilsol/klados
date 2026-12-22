@@ -1,9 +1,6 @@
 package session
 
 import (
-	"maps"
-	"slices"
-
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -62,7 +59,7 @@ func (s *session) unwatchObjects(id uint32) {
 }
 
 func (s *session) flushStreams() (blocked bool, err error) {
-	for _, id := range slices.Sorted(maps.Keys(s.streams)) {
+	for _, id := range s.turn.order(classStreams, keys(s.streams)) {
 		sub := s.streams[id]
 		for sub.held != nil || sub.dirty {
 			msg := sub.held
@@ -93,6 +90,7 @@ func (s *session) flushStreams() (blocked bool, err error) {
 				sub.held = msg
 				return true, nil
 			}
+			s.turn.sent(classStreams, id)
 			sub.held = nil
 		}
 	}

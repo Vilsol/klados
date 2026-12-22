@@ -555,18 +555,38 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
 - **Messages.** `OpenPanel` (client 18) carries `slot` and `template_id` as
   two fields, `target {gvr, namespace, name}`, `params_json` and
   `caps {model, missing}`; `ClosePanel` (19); `PanelState` (server 15)
-  carries `revision`, `status`, `message`, `model_json`. Per window:
-  `Limits.max_panels` 128 and `max_panels_per_plugin` 32.
+  carries `revision`, `status`, `message`, `model_json` and `target_uid`.
+  Per window: `Limits.max_panels` 128 and `max_panels_per_plugin` 32.
+- **The window's own inputs.** Expressions read `host.namespaces` and
+  `host.locale`, and `tick` runs only while a panel is visible. None of that
+  is the plugin's, the cluster's or the target's, so `OpenPanel.host`
+  (`PanelHost {namespaces, locale, hidden}`) carries it and
+  `UpdatePanelHost` (client 22) replaces the whole of it. The Session checks
+  it and brings it into one form (namespaces sorted without repeats, `en`
+  for no locale), so windows with equal inputs share. After an update the
+  window gets the state for the new inputs, `LOADING` when there is none
+  yet. The rest of `host` (3.3) the server knows by itself.
+- **What windows share.** `realtime.PanelRequest.ShareKey()` is the identity
+  of an evaluation: plugin and its load, slot, template, context, target,
+  params, renderer caps, namespaces and locale. Visibility is not part of
+  it: a panel is hidden while every window showing it hides it. A test walks
+  the request's fields, so a new one must be decided on.
 - **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
   recovers by itself. What can never be served as asked is a `SubError`
   (kind `PANEL`), after which the server holds nothing: unknown context,
   plugin or template `NOT_FOUND`, disabled plugin `PERMISSION_DENIED`,
-  context not connected or plugin failed to load `UNAVAILABLE`, a malformed
+  context not connected or plugin not running `UNAVAILABLE`, a malformed
   request or a target that does not fit `INVALID_ARGUMENT`. An open panel
   ends the same way when its context is disconnected (`UNAVAILABLE`) or
   leaves the kubeconfig files, or its plugin or template goes away
-  (`NOT_FOUND`, `PERMISSION_DENIED`); the client does not reopen it.
-  "Unavailable" (an older server) is a client-side state only.
+  (`NOT_FOUND`, `PERMISSION_DENIED`) or its plugin degrades
+  (`UNAVAILABLE`); the client does not reopen it. "Unavailable" (an older
+  server) is a client-side state only.
+- **A bug in the provider** ends the one panel it hit, `INTERNAL`; a panic
+  anywhere else in a Session ends that Session, never the process. The log
+  gets the stack and the panic's type, not its value, which may quote an
+  object. The Session calls the provider from one goroutine, which it guards;
+  goroutines of the provider's own must recover theirs.
 - **The model travels as JSON bytes**, like every structured payload here.
   Both renderers read it with the types generated from
   `schemas/ui-model.v1.json`; proto messages for the recursive vocabulary
@@ -594,9 +614,15 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   acks. Paged rows (T14) keep larger tables out of the model; should serve
   mode over a slow link need more, the additive form is replacing blocks by
   their `k`, behind a feature of its own.
-- **Revision** belongs to the server's panel, which windows share; a window
-  may see gaps, and it restarts at 1 when the panel is created anew. RunAction
-  (T15) names it.
+- **Revision names a state**, not a position: every change of any panel
+  takes one from `realtime.NextVersion`, so a number is never used for two
+  states while the server runs, also not after the panel was closed and
+  opened again or its plugin reloaded. Within one evaluation it increases,
+  with gaps; a window that changes its `PanelHost` may join an evaluation
+  whose state is older, so clients compare for equality only. A panel follows
+  its target's name, and `target_uid` says which object the state is about.
+  RunAction (T15) names both, so an action chosen from one model or for one
+  object never runs against another.
 - **Negotiation.** `Welcome.features` lists "panels" with "model/1.N" (the
   newest minor of each model major the host produces) and "ui/1.N" (the
   template vocabulary). Clients announce nothing: opening a panel is the
@@ -624,18 +650,34 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   revision the window has seen. A slow window costs an id, a revision and
   two flags per panel, and receives only the newest state once it acks. An
   ended panel is closed and reported (a control message) in every flush,
-  out of credit too, so it frees its evaluation at once.
+  out of credit too, so it frees its evaluation at once. The credit an ack
+  frees goes round: over the six classes of data (views, object watches,
+  topics, requests, object streams, panels), and in each class over its
+  subscriptions (`session/rotation.go`). The turn passes only when a message
+  went out, so neither the rhythm of flushes and acks nor a panel that
+  changes before every ack keeps another subscription waiting for more than
+  one round.
 - **Provider.** The panel manager (T11) implements `realtime.Panels`
   (`Versions`, `Open(ctx, req, notify)` returning `Current` and `Close`) and
   is wired as `server.Deps.Panels`; until then it is nil and the Session has
   no "panels". The server puts `panelGate` in front: the plugin is installed
-  and active, `(slot, id)` is a template it declares (not `listColumn`), the
-  target fits the template's `gvr` (`*` any kind; a global template takes at
-  most a `gvr`, for `host.gvr`), and the context is known and connected. It
-  ends panels on a disconnect and re-checks them on kubeconfig loads and
-  `plugins:loaded`. Tests and the contract server use
+  and active, `(slot, id)` is a template it declares (not `listColumn`; a
+  dialog is `<id>#<dialog>`), the context is known and connected, and the
+  request has the shape of its slot: object slots name an object of the
+  template's `gvr` (`*` any kind), `listBanner` and `createForm` only the
+  kind, global slots nothing but at most a `gvr`, a `command` optionally the
+  object the user picked; kind and names are well formed; `params_json` comes
+  only with a page or a dialog and is a JSON object of at most 64 KiB. It
+  ends panels on a disconnect and re-checks them on kubeconfig loads,
+  `plugins:loaded` and `plugin:error`. A plugin loaded anew that still has
+  the template keeps its panels: the gate opens each again with the new
+  `PanelRequest.PluginLoad`, on the Session's goroutine, and then closes the
+  old one, so the manager never has to notice a reload. Tests and the
+  contract server use
   `realtimetest.Panels`, a scripted provider that shares panels as the
   manager will.
+- **Client.** `PanelHandle.setHost` and `PanelStore.setHost` send
+  `UpdatePanelHost`; a reconnect opens the panel with the newest inputs.
 - **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
   client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
   across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
@@ -3909,7 +3951,7 @@ server's wiring. Reference: `PLUGIN_ARCHITECTURE.md`, "Retained output" and
   charged 1.01 to 1.14 times that). Output is now keyed by context id too:
   two contexts on one cluster used to share it.
 - **For T11.** `Enrichment.Output(OutputRef{Context, GVR, UID, Plugin})`
-  gives `plugins.<key>` and its state without a column requirement
+  (the plugin's name, not its key) gives `plugins.<key>` and its state without a column requirement
   (`TestOutputReadAddsNoColumnRequirement`: no `Project` or `Require`
   call); `WatchOutput(ref, fn)` notifies and focuses; `Focus(ObjectID)`
   puts an object ahead of every plugin's queue while held. A panel marks a
@@ -4036,6 +4078,25 @@ visible rows first, and stays within the memory budget.
   plugin, which the registry has.
 - Unavailable cells, from an unloaded plugin, a switched-off one or one over
   its count, arrive as `CELL_STATE_UNAVAILABLE`.
+- **Stale needs a timer.** `Enrichment.Output` answers `stale` with
+  `StaleSince` as soon as the object changed, and a panel marks the value
+  once that is 2 s old (3.10). Nothing notifies when the 2 s pass, so the
+  manager evaluates again then, unless the new output came first.
+- **A failed enrichment is not retried** until the object changes (or the
+  plugin is reloaded): `OutputError` is a lasting state, not a pending one,
+  and the panel should say so rather than wait.
+- **Sharing**: key evaluations by `PanelRequest.ShareKey()`. Tick only while
+  some window's `PanelHost.Hidden` is false, and evaluate at once when the
+  first one shows the panel again.
+- **Take each state's `Revision` from `realtime.NextVersion`** and set
+  `TargetUID` from the Record evaluated. RunAction must refuse a revision
+  that is not the current state of the panel, and one whose status is
+  `LOADING` (it has no model of its own), and must check the UID of the
+  object it changes.
+- **Panics**: the Session guards `Open`, `Current`, `Update` and `Close`. The
+  evaluation and data-source goroutines are the manager's own and need a
+  recover that ends their panel.
+- Keep whole models and latest-wins delivery (3.11).
 
 **For T13 (facets on cells).** A view's facet expressions are cells from the
 plugin's load, so counting them costs no pass. Count them by

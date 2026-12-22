@@ -148,15 +148,6 @@ func (q *topicQueue) remove(id uint32) {
 	}
 }
 
-func (q *topicQueue) closeAll() {
-	q.mu.Lock()
-	ids := slices.Collect(maps.Keys(q.subs))
-	q.mu.Unlock()
-	for _, id := range ids {
-		q.remove(id)
-	}
-}
-
 // overflows returns the subscriptions that overflowed since the client was
 // last told, and marks them told.
 func (q *topicQueue) overflows() []uint32 {
@@ -221,7 +212,7 @@ func (q *topicQueue) ids() []uint32 {
 }
 
 func (s *session) flushTopics() (blocked bool, err error) {
-	for _, id := range s.topics.ids() {
+	for _, id := range s.turn.order(classTopics, s.topics.ids()) {
 		for {
 			events := s.topics.take(id, topicBatchBytes)
 			if len(events) == 0 {
@@ -239,6 +230,7 @@ func (s *session) flushTopics() (blocked bool, err error) {
 				s.topics.putBack(id, events)
 				return true, nil
 			}
+			s.turn.sent(classTopics, id)
 		}
 	}
 	return false, nil

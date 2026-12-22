@@ -10,7 +10,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -140,7 +142,10 @@ func (h *Handler) leave(peer string) {
 	}
 }
 
-func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) error {
+func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeServiceSessionServerStream) (err error) {
+	// The transports run each call on a goroutine of their own, so a panic
+	// here would end the process. It ends the Session; the client reconnects.
+	defer h.contain("session", func(e error) { err = e })
 	peer := peerOf(ctx)
 	if !h.admit(peer) {
 		return protocolError(connect.CodeResourceExhausted, "too many realtime sessions from this address")
@@ -152,6 +157,7 @@ func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeSe
 	in := make(chan *kladosv1.ClientMessage, 16)
 	recvErr := make(chan error, 1)
 	go func() {
+		defer h.contain("receive", func(e error) { recvErr <- e })
 		for {
 			msg, err := stream.Receive()
 			if err != nil {
@@ -168,7 +174,7 @@ func (h *Handler) Session(ctx context.Context, stream kladosv1connect.RealtimeSe
 
 	s := newSession(ctx, h, stream)
 	defer s.closeAll()
-	err := s.run(in, recvErr)
+	err = s.run(in, recvErr)
 	slox.Debug(h.ctx, "realtime session ended", "session", s.id, "label", s.label, "error", err)
 	if d := s.d; d != nil {
 		slox.Debug(h.ctx, "rt.session.close", "session", s.id, "label", s.label, "duration_ms", realtime.Ms(time.Since(d.opened)),
@@ -207,9 +213,9 @@ type session struct {
 	// Debug logging only; nil otherwise.
 	d *sessionDiag
 
-	views      map[uint32]*viewSub
-	viewCursor uint32
-	classTurn  int
+	views map[uint32]*viewSub
+	// Whose turn the credit is (rotation.go).
+	turn rotation
 
 	unknownLogged bool
 	watches       map[uint32]*watchSub
@@ -464,6 +470,8 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.openPanel(m.OpenPanel)
 	case *kladosv1.ClientMessage_ClosePanel:
 		s.closePanel(m.ClosePanel.GetPanelId())
+	case *kladosv1.ClientMessage_UpdatePanelHost:
+		s.updatePanelHost(m.UpdatePanelHost)
 	default:
 		if !s.unknownLogged {
 			s.unknownLogged = true
@@ -566,12 +574,13 @@ func (s *session) flushData() error {
 		}
 		return nil
 	}
-	// The class that goes first rotates, so a busy view cannot starve object
-	// watches, topics, requests or streams of the credit an Ack frees.
-	classes := []func() (bool, error){s.flushViews, s.flushWatches, s.flushTopics, s.flushRequests, s.flushStreams, s.flushPanels}
-	s.classTurn = (s.classTurn + 1) % len(classes)
-	for i := range classes {
-		blocked, err := classes[(s.classTurn+i)%len(classes)]()
+	classes := [classCount]func() (bool, error){
+		classViews: s.flushViews, classWatches: s.flushWatches, classTopics: s.flushTopics,
+		classRequests: s.flushRequests, classStreams: s.flushStreams, classPanels: s.flushPanels,
+	}
+	first := s.turn.class
+	for i := range classCount {
+		blocked, err := classes[(first+i)%classCount]()
 		if err != nil || blocked {
 			if s.d != nil && err == nil {
 				s.flushBlocked(true)
@@ -595,18 +604,20 @@ func (s *session) viewsDirty() bool {
 	return false
 }
 
+// closeAll closes every subscription, each on its own: one whose backend
+// panics must not keep the others open.
 func (s *session) closeAll() {
-	for id := range s.views {
-		s.closeView(id)
+	each := func(ids []uint32, fn func(uint32)) {
+		for _, id := range ids {
+			func() {
+				defer s.h.contain("close", nil)
+				fn(id)
+			}()
+		}
 	}
-	for id := range s.watches {
-		s.unwatch(id)
-	}
-	for id := range s.streams {
-		s.unwatchObjects(id)
-	}
-	for id := range s.panels {
-		s.closePanel(id)
-	}
-	s.topics.closeAll()
+	each(slices.Collect(maps.Keys(s.views)), s.closeView)
+	each(slices.Collect(maps.Keys(s.watches)), s.unwatch)
+	each(slices.Collect(maps.Keys(s.streams)), s.unwatchObjects)
+	each(slices.Collect(maps.Keys(s.panels)), s.closePanel)
+	each(s.topics.ids(), s.topics.remove)
 }
