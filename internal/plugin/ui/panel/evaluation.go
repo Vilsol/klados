@@ -90,6 +90,7 @@ type evaluation struct {
 	result   *ui.Result
 	drawn    *ui.Bindings
 	last     time.Time
+	left     time.Duration // of the evaluation's Deadline
 	// The last model that could be drawn, and of which object it is.
 	model    []byte
 	modelUID string
@@ -417,11 +418,11 @@ func (e *evaluation) evaluate() bool {
 	}
 	defer done()
 	e.m.evaluations.Add(1)
-	e.last, e.differs = time.Now(), false
+	e.last, e.differs, e.left = time.Now(), false, Deadline
 	b := &ui.Bindings{Host: e.host, Output: e.output, Params: e.params, Missing: e.req.Caps.Missing}
 	b.Host.Now = e.last
 	if e.object != nil {
-		objs, err := e.object.src.objects(e.object.recs)
+		objs, err := e.object.src.objects(e.ctx, e.object.recs)
 		if err != nil {
 			e.bindings, e.drawn, e.result = nil, nil, &ui.Result{Status: ui.StatusError, Message: err.Error()}
 			return true
@@ -431,9 +432,10 @@ func (e *evaluation) evaluate() bool {
 	if e.kinds = askKinds(e.m.cfg.Clusters.Kinds(e.req.Context)); e.kinds != nil {
 		b.Kinds = e.kinds
 	}
-	ctx, cancel := context.WithDeadline(e.ctx, e.last.Add(Deadline))
-	defer cancel()
-	res := e.draw(ctx, b)
+	var res *ui.Result
+	if len(e.deps.Data) == 0 || e.readData(b) {
+		e.compute(func(ctx context.Context) { res = e.draw(ctx, b) })
+	}
 	if e.ctx.Err() != nil {
 		return false
 	}
@@ -454,6 +456,24 @@ func (e *evaluation) evaluate() bool {
 	return true
 }
 
+// compute runs fn, which evaluates something of the template, in one of the
+// turns that all plugins share, for what is left of Deadline. false: that was
+// too short, or the panel is closed.
+func (e *evaluation) compute(fn func(ctx context.Context)) bool {
+	select {
+	case e.m.turns <- struct{}{}:
+	case <-e.ctx.Done():
+		return false
+	}
+	defer func() { <-e.m.turns }()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(e.ctx, e.left)
+	defer cancel()
+	fn(ctx)
+	e.left -= time.Since(start)
+	return ctx.Err() == nil
+}
+
 func (e *evaluation) wasLate() {
 	now := time.Now()
 	if now.Before(e.retry) {
@@ -463,14 +483,9 @@ func (e *evaluation) wasLate() {
 	e.late++
 }
 
-// draw evaluates the template, with its data and the sizes of the views it
-// shows; nil when the time was over before that.
+// draw evaluates the template, with the sizes of the views it shows; nil when
+// the time was over before that.
 func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
-	if len(e.deps.Data) > 0 {
-		if b.Data = e.readData(ctx, b); b.Data == nil {
-			return nil
-		}
-	}
 	evaluate := func() *ui.Result {
 		if e.dialog != "" {
 			return ui.EvaluateDialog(ctx, e.tmpl, e.dialog, b)
@@ -512,11 +527,12 @@ func (e *evaluation) count(query map[string]any, now map[string]bool) (key strin
 }
 
 // readData follows what the data sources that the template reads name now, and
-// gives their results; nil when there was no time to find out.
-func (e *evaluation) readData(ctx context.Context, b *ui.Bindings) map[string]ui.DataResult {
-	reqs := ui.Sources(ctx, e.tmpl, b)
-	if ctx.Err() != nil {
-		return nil
+// binds their results; false when there was no time to find out. Decoding what
+// they read may take long, and holds up no other plugin.
+func (e *evaluation) readData(b *ui.Bindings) bool {
+	var reqs []ui.SourceRequest
+	if !e.compute(func(ctx context.Context) { reqs = ui.Sources(ctx, e.tmpl, b) }) {
+		return false
 	}
 	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(e.deps.Data, r.Name) })
 	was, lookups := e.data, 0
@@ -544,7 +560,7 @@ func (e *evaluation) readData(ctx context.Context, b *ui.Bindings) map[string]ui
 			e.m.sources.stop(r)
 		}
 	}
-	out := ui.ResolveSources(ctx, reqs, readings(e.data), e.plugin.Allows)
+	out := ui.ResolveSources(e.ctx, reqs, readings(e.data), e.plugin.Allows)
 	for _, r := range reqs {
 		if r.Kind == "fn" || r.Kind == "metric" {
 			out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no " + r.Kind + " sources yet"}
@@ -554,7 +570,8 @@ func (e *evaluation) readData(ctx context.Context, b *ui.Bindings) map[string]ui
 			out[r.Name] = res
 		}
 	}
-	return out
+	b.Data = out
+	return true
 }
 
 // mayRead tells whether r is worth following; ui.ResolveSources says why not.

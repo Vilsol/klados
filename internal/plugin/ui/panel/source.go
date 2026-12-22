@@ -126,9 +126,9 @@ func (s *sources) drop(src *source) {
 	}
 }
 
-// objects decodes recs, each version once for all panels. The result is
-// shared.
-func (s *source) objects(recs []*realtime.Record) ([]map[string]any, error) {
+// objects decodes recs, each version once for all panels, unless ctx ends
+// before. The result is shared.
+func (s *source) objects(ctx context.Context, recs []*realtime.Record) ([]map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]map[string]any, len(recs))
@@ -136,6 +136,9 @@ func (s *source) objects(recs []*realtime.Record) ([]map[string]any, error) {
 	for i, rec := range recs {
 		d := s.decoded[rec.UID]
 		if d.value == nil || !bytes.Equal(d.raw, rec.Object) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			v, err := decode(rec.Object)
 			if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", rec.Name, err)
@@ -251,19 +254,19 @@ func unreadable(st realtime.Status) error {
 // key.
 type readings map[string]*reading
 
-func (rs readings) Get(_ context.Context, ref ui.ObjectRef) (map[string]any, error) {
-	objs, err := rs.objects(objectKey(ref), ref.GVR)
+func (rs readings) Get(ctx context.Context, ref ui.ObjectRef) (map[string]any, error) {
+	objs, err := rs.objects(ctx, objectKey(ref), ref.GVR)
 	if err != nil || len(objs) == 0 {
 		return nil, err
 	}
 	return objs[0], nil
 }
 
-func (rs readings) List(_ context.Context, q ui.ListQuery) ([]map[string]any, error) {
-	return rs.objects(ui.SourceRequest{Kind: "lookupAll", List: q}.Identity(), q.GVR)
+func (rs readings) List(ctx context.Context, q ui.ListQuery) ([]map[string]any, error) {
+	return rs.objects(ctx, ui.SourceRequest{Kind: "lookupAll", List: q}.Identity(), q.GVR)
 }
 
-func (rs readings) objects(key, gvr string) ([]map[string]any, error) {
+func (rs readings) objects(ctx context.Context, key, gvr string) ([]map[string]any, error) {
 	r := rs[key]
 	if r == nil {
 		return nil, ui.ErrPending
@@ -271,5 +274,5 @@ func (rs readings) objects(key, gvr string) ([]map[string]any, error) {
 	if err := r.failure(gvr); err != nil {
 		return nil, err
 	}
-	return r.src.objects(r.recs)
+	return r.src.objects(ctx, r.recs)
 }

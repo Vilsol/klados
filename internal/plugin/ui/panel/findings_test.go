@@ -14,6 +14,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
 
 // heldUp is a world where opening a watch of a Secret takes longer than an
@@ -484,4 +485,49 @@ func TestWarningHoldsUpNoOtherPanel(t *testing.T) {
 		w.open(tab("t", "good")).expect("live: Running | good")
 		close(busy)
 	})
+}
+
+// Decoding what a plugin's lookups list may take seconds. Another plugin's
+// panels do not wait for it.
+func TestLongDecodeHoldsUpNoOtherPlugin(t *testing.T) {
+	w := newWorld(t)
+	defer w.m.Close()
+	w.m.turns = make(chan struct{}, 1)
+	w.install("test-plugin", map[string]string{"t": "data: {sets: {lookupAll: {gvr: apps.v1.deployments}}}\nblocks: [{text: \"${size(data.sets)}\"}]\n"})
+	w.install("other", phaseTab)
+	w.put(pod("web"), "u1", phase("Running"))
+	win := w.open(tab("t", "web"))
+	shows := func(win *window, want string) {
+		t.Helper()
+		for range 5000 {
+			if describe(t, win.Current()) == want {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Errorf("want %s, got %s", want, describe(t, win.Current()))
+	}
+	shows(win, "live: 0")
+	w.m.sources.mu.Lock()
+	var list *source
+	for _, src := range w.m.sources.held {
+		if src.list {
+			list = src
+		}
+	}
+	w.m.sources.mu.Unlock()
+	// Whoever decodes the list takes as long as this test holds it.
+	list.mu.Lock()
+	before := w.m.evaluations.Load()
+	w.views.View("apps.v1.deployments").Set(realtimetest.Rec("d1", "one", 1, 1))
+	for w.m.evaluations.Load() == before {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	req := tab("t", "web")
+	req.Plugin = "other"
+	shows(w.open(req), "live: Running | web")
+	testza.AssertEqual(t, "live: 0", describe(t, win.Current()))
+	list.mu.Unlock()
+	shows(win, "live: 1")
 }

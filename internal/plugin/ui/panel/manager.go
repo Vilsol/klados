@@ -107,8 +107,8 @@ type Manager struct {
 	wg      sync.WaitGroup
 	sources sources
 	shown   shown
-	// turns bounds the evaluations that run at once, so that the lists keep
-	// processors whatever templates do.
+	// turns bounds the templates that compute at once, so that the lists keep
+	// processors whatever they do.
 	turns       chan struct{}
 	evaluations atomic.Uint64
 
@@ -313,14 +313,8 @@ func (m *Manager) takeTurn(ctx context.Context, req realtime.PanelRequest) (done
 	m.mu.Unlock()
 	select {
 	case turn <- struct{}{}:
+		return func() { <-turn }, true
 	case <-ctx.Done():
-		return nil, false
-	}
-	select {
-	case m.turns <- struct{}{}:
-		return func() { <-m.turns; <-turn }, true
-	case <-ctx.Done():
-		<-turn
 		return nil, false
 	}
 }
