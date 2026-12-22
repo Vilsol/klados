@@ -240,7 +240,7 @@ Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of 
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |
 | `lib/realtime/` | Session client, view/object/topic stores, `ViewListPage`, `ViewEventStreamPage`, `LiveResourceDetailPage` and the drawer |
-| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`; `:ctx` is the context id (`ContextGate`) |
+| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`, `/c/:ctx/p/:plugin/:page → PluginPage`; `:ctx` is the context id (`ContextGate`) |
 
 ### Namespace selection
 

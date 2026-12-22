@@ -2865,7 +2865,7 @@ first; an Undo in it for
 
 | Slot | Where | Content | Scope | Allowed | Today |
 |---|---|---|---|---|---|
-| `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view | global | values: number, badge | `sidebar` (declarative) |
+| `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view; `category` is plain text | global | values: number, badge | `sidebar` (declarative) |
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
 | `overviewCard` **(new)** | Cluster overview page | `blocks` | global | text, callout, fields, stats, chart, list, table (view or rows; 10 rows then "Open"), actions (non-mutating and `dialog`) | none |
 | `detailTab` | Detail page and drawer tab bar | `blocks` | object | every block | `detailTabs` (component) |
@@ -3146,8 +3146,8 @@ The browser checks of the `plugins` group run all five slots with
    of it the parts of menus and dialogs that both use. A minimised window hides
    its panels.
 6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
-   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1). Pages (T31) and
-   port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
+   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1).
+   Port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
    has `=` and `!=` but no sets.
 
 **One by one**
@@ -3177,6 +3177,79 @@ The browser checks of the `plugins` group run all five slots with
    place rather than beside the menu. The question and the toast outlive the
    menu.
 5. **`objectAction`** stands after the app's own actions that destroy nothing.
+
+### 4.18 Slots about no object in the web app (T31)
+
+Code: `PluginSidebarGroup`, `PluginWidgets`, `PluginCards` and `PluginBanners.svelte` in
+`frontend/src/lib/plugins/`, `routes/PluginPage.svelte`, `CommandPalette.svelte`, and
+what they draw in `panels/`. `ui.Slot` tells a frontend a command's `keywords` and
+`picker`, and where a sidebar entry leads (`to`) and whether it has a `badge`. The
+browser checks of the `plugins` group run all seven slots with
+`examples/plugin-node-annotator`.
+
+**All seven**
+
+1. **For the cluster on screen.** Their panels have the active context and no object, a
+   `listBanner`'s the kind. klados does not ask before that cluster has a connection, and
+   opens a panel again that was refused or ended for the want of one.
+2. **Replacing, order and plugins that change** are as in 4.17. A command, header widget or
+   status bar component is replaced by a template of its id. What a plugin has in these
+   slots goes when the plugin does, and comes back with it, without a reload.
+3. **Cost.** A window without such templates asks for nothing and loads no further script.
+   What it loads at start grew by 0.4% (23 KB of 5.6 MB before compression), the
+   renderer's chunk by 16 KB. A minimised window hides these panels too, a collapsed
+   sidebar its badges.
+
+**Whose it is.** Each of them may say anything: a page may be called "Settings", a widget
+"Read-only". So klados puts a mark at each that the plugin has no part in, a puzzle piece
+with "From the plugin `<name>`": by name on pages and cards, else in the tooltip and
+for screen readers. However long the text beside it is, it stays in view.
+
+- The **sidebar's** groups of plugins stand below klados' own, also one that is called
+  "Workloads", and have the mark in their heading.
+- The **header** gives plugins what is left between klados' own on the left and the
+  read-only lock on the right. A widget is one line, 24 px high and at most 224 px wide,
+  whatever its value is, and gets narrower before anything of klados' does. One that does not
+  fit any more is not shown.
+- The **status bar** is the plugins' alone, of the same measure. It is there as long as a plugin
+  has something for it, also when its value is absent, so that the page does not jump.
+- The **palette** lists commands in the group "Plugins", with the plugin's name and the
+  cluster.
+
+**One by one**
+
+1. **`page`** is at `/c/<context>/p/<plugin>/<id>`, one for each cluster; there is none about
+   all clusters, because every panel is about one. Its params are the address's query:
+   text as it is (`?zone=eu`), everything else, and text that would read as something
+   else, as JSON (`?max=3`, `?code="3"`). So links, back, forward and reload keep them, and
+   new params are a new panel. The tab chosen in it is kept for the window, not in the
+   address. When the plugin does not have the page, is turned off or not installed, the page says so, and
+   shows itself once that changes. An object opened from a page opens on its own page:
+   there is no drawer beside one.
+2. **`sidebarEntry`** needs a panel only for a `badge`, a `when` or a `${}` in its label,
+   and only while its group is open. One for a kind that the cluster does not serve is
+   off, like klados' own. The declarative entries of the manifest are in the same groups.
+3. **`command`** is found by its label, its `keywords`, the plugin and the cluster; one
+   whose label has a `${}` by its id until its panel is there. Only the commands listed have a panel open. It tells the
+   label, whether the command applies, and why it is off, which stands under it. One that
+   is chosen before the panel is there runs then. The palette is gone when a question or a
+   dialog comes. With `target: picker` the palette lists the objects of the kind, in the selected
+   namespaces, that in view first (the one of the detail page, or selected in the list),
+   and the command runs for the one that is picked. Without `picker` a command
+   is about the cluster only: the object in view is not told to it.
+4. **`statusBar`, `headerWidget`**: a value that fails is a "!" with the reason. The `onClick` of the
+   template is that of its value.
+5. **`overviewCard`** stands under "From plugins", below what klados says of the cluster, in
+   a grid of cards of at least 22 rem, each up to 24 rem high and then scrolled.
+6. **`listBanner`** appears when there is something in it, up to 112 px high. The user can
+   put it away, for that cluster and kind, until the window is loaded again; its panel is
+   closed then.
+
+A card and a banner whose blocks are all absent are not drawn: a template's own `when`
+cannot read a view, a block's can.
+
+**Not there yet:** the counts of the examples are filtered views, because a view's
+`facets` need T13.
 
 ---
 
@@ -4276,6 +4349,9 @@ templates, one mistake each with the exact message, is
   form; `input.<id>` must name one of its inputs. `contextMenu` and
   `objectAction` are per-object; a `command` with `target: picker` reads
   the picked object. A listColumn declares no `data`, `views` or `let`.
+- **A `sidebarEntry`** leads to a page that the plugin has, its `badge` is a
+  number or a badge, and its `category` has no `${}`: an entry stands in the
+  same group on every cluster, and the group is there before its panel is.
 - **`host.now`** needs `tick` only where an expression is evaluated on
   update. Action effects (`patch`, `apply`, `args`, `params`, `copy`,
   `open`, `target`, `onSuccess` …) and an input's `default` are evaluated
@@ -5327,7 +5403,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
-| T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
+| T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner. **Done** (4.18) | `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/`, frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
 | T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
 | T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
