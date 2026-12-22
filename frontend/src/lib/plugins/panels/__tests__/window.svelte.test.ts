@@ -51,7 +51,7 @@ beforeEach(async () => {
   clusterStore.contexts = [{id: "k1", name: "prod", displayName: "prod", status: 0}] as unknown as KubeContext[];
   clusterStore.activeContext = "k1";
   clusterStore.connectionStatus = {k1: "connected"};
-  slotRegistry.statuses = {p: "active"};
+  slotRegistry.statuses = {p: {status: "active"}};
   await push("/c/k1");
   await tick();
 });
@@ -210,11 +210,11 @@ describe("a page", () => {
     await screen.findByText("Loading plugins…");
     slotRegistry.statuses = {};
     await screen.findByText("The plugin p is not installed.");
-    slotRegistry.statuses = {p: "disabled"};
+    slotRegistry.statuses = {p: {status: "disabled"}};
     await screen.findByText("The plugin p is turned off.");
-    slotRegistry.statuses = {p: "errored"};
-    await screen.findByText("The plugin p does not run now.");
-    slotRegistry.statuses = {p: "active"};
+    slotRegistry.statuses = {p: {status: "errored", error: "still loading"}};
+    await screen.findByText("The plugin p does not run now: still loading");
+    slotRegistry.statuses = {p: {status: "active"}};
     await screen.findByText("The plugin p has no page “fleet”.");
     slotRegistry.templates = [entry("page", "fleet")];
     await show("fleet", text("hello"));

@@ -119,8 +119,8 @@ class SlotRegistry {
   perms = $state<Record<string, PermsSummary>>({});
   /** The templates of every slot. They stay while their plugin is loaded anew, as its open panels do. */
   templates = $state.raw<TemplateEntry[]>([]);
-  /** The status of each installed plugin; undefined until they are known. */
-  statuses = $state.raw<Record<string, string> | undefined>(undefined);
+  /** The status of each installed plugin, with its error; undefined until they are known. */
+  statuses = $state.raw<Record<string, {status: string; error?: string}> | undefined>(undefined);
   readonly #contexts = new Map<string, Readonly<PluginContext>>();
 
   getDetailTabs(gvr: string): RegisteredDetailTab[] {
@@ -188,7 +188,7 @@ class SlotRegistry {
     try {
       const plugins: PluginInfo[] = (await ListPlugins()) ?? [];
       this.templates = templateEntries(plugins as unknown as WirePlugin[]);
-      this.statuses = Object.fromEntries(plugins.map((p) => [p.name, p.status]));
+      this.statuses = Object.fromEntries(plugins.map((p) => [p.name, {status: p.status, error: p.error}]));
       this.perms = Object.fromEntries(plugins.map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
       this.#contexts.clear();
     } catch {

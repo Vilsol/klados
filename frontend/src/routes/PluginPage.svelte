@@ -11,15 +11,15 @@
   const ctx = $derived(params.ctx ?? "");
   const plugin = $derived(params.plugin ?? "");
   const entry = $derived(slotRegistry.getTemplates("page").find((t) => t.plugin === plugin && t.id === params.page));
-  const status = $derived(slotRegistry.statuses?.[plugin]);
+  const installed = $derived(slotRegistry.statuses?.[plugin]);
   const gone = $derived.by(() => {
-    if (status === undefined) {
+    if (!installed) {
       return `The plugin ${plugin} is not installed.`;
     }
-    if (status === "disabled") {
+    if (installed.status === "disabled") {
       return `The plugin ${plugin} is turned off.`;
     }
-    return status === "active" ? `The plugin ${plugin} has no page “${params.page}”.` : `The plugin ${plugin} does not run now.`;
+    return installed.status === "active" ? `The plugin ${plugin} has no page “${params.page}”.` : `The plugin ${plugin} does not run now: ${installed.error || installed.status}`;
   });
 
   // On the way to another route the address is that one's already.
@@ -47,7 +47,7 @@
       The page could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
     </p>
   {/if}
-{:else if !slotRegistry.statuses || status === "loading"}
+{:else if !slotRegistry.statuses}
   <div role="status" class="p-6 text-sm text-muted">Loading plugins…</div>
 {:else}
   <div class="p-6 max-w-xl flex flex-col gap-3" data-plugin-page="gone">
