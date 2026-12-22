@@ -1,0 +1,14 @@
+[
+  {"role":"region","name":"This Node","children":[
+    {"role":"heading","name":"This Node","level":3},
+    {"role":"field","name":"Readiness","children":[
+      "Ready",
+      {"role":"button","name":"Copy Ready"}
+    ]},
+    {"role":"field","name":"Taint Count","children":[
+      "0",
+      {"role":"button","name":"Copy 0"}
+    ]}
+  ]},
+  {"role":"missing","missing":"table"}
+]

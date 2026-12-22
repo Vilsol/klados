@@ -1,0 +1,38 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "code",
+  "blocks": [
+    {
+      "t": "code",
+      "k": "0",
+      "language": "yaml",
+      "text": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app # the app's\ndata:\n  replicas: 3\n  debug: true\n  greeting: \"hello: world\"\n  script: |\n    echo hi\n"
+    },
+    {
+      "t": "code",
+      "k": "1",
+      "language": "json",
+      "text": "{\n  \"port\": 8080,\n  \"tls\": null,\n  \"host\": \"x\"\n}"
+    },
+    {
+      "t": "code",
+      "k": "2",
+      "language": "shell",
+      "maxLines": 3,
+      "wrap": true,
+      "truncated": true,
+      "text": "#!/bin/sh\n# wait\nfor i in 1 2 3; do\n  curl -s \"http://localhost:$i\"\ndone\n"
+    },
+    {
+      "t": "code",
+      "k": "3",
+      "language": "yaml",
+      "source": {
+        "gvr": "core.v1.configmaps",
+        "namespace": "shop",
+        "name": "app"
+      }
+    }
+  ]
+}

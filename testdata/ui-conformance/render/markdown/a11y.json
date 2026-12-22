@@ -1,0 +1,65 @@
+[
+  {"role":"region","name":"About","children":[
+    {"role":"heading","name":"About","level":3},
+    {"role":"heading","name":"Certificate expired","level":4},
+    "The certificate is no longer valid. Renew it with",
+    {"role":"code","name":"cmctl renew web-tls"},
+    ".",
+    {"role":"heading","name":"What to check","level":5},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "The issuer is ready"
+      ]},
+      {"role":"listitem","children":[
+        "The DNS name resolves",
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "shop.example.com"
+          ]}
+        ]}
+      ]}
+    ]},
+    "See the",
+    {"role":"link","name":"documentation","description":"https://cert-manager.io/docs/"},
+    "(cert-manager.io),",
+    {"role":"link","name":"https://bank.example.com","description":"https://evil.example.net/login"},
+    "(evil.example.net) or this (javascript:alert(1)).",
+    "<img src=x onerror=alert(1)> stays text",
+    {"role":"group","name":"Code","children":[
+      {"role":"code","name":"renewBefore: 360h # 15 days"}
+    ]},
+    {"role":"blockquote","children":[
+      "Renewal starts by itself."
+    ]},
+    {"role":"separator"},
+    {"role":"group","name":"Table","children":[
+      {"role":"table","children":[
+        {"role":"row","children":[
+          {"role":"columnheader","children":[
+            "Severity"
+          ]},
+          {"role":"columnheader","children":[
+            "After"
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"cell","children":[
+            "warning"
+          ]},
+          {"role":"cell","children":[
+            "21 days"
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"cell","children":[
+            "critical"
+          ]},
+          {"role":"cell","children":[
+            "7 days"
+          ]}
+        ]}
+      ]}
+    ]},
+    "The text is longer than shown here."
+  ]}
+]

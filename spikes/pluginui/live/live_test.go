@@ -67,6 +67,10 @@ func openTab(t testing.TB, mode Mode) (*Tab, chan struct{}) {
 	return tab, changed
 }
 
+// loadTime is how long the guest may take to load: compiling it takes 8 s on
+// an idle machine with -race, and more than a minute on a busy one.
+const loadTime = 5 * time.Minute
+
 // waitFor waits until cond holds for the tab's view, at most d.
 func waitFor(t testing.TB, tab *Tab, changed chan struct{}, d time.Duration, what string, cond func(tmpl.View) bool) tmpl.View {
 	t.Helper()
@@ -143,7 +147,7 @@ func TestTabFollowsTheObject(t *testing.T) {
 	for _, mode := range []Mode{ModeEvaluate, ModeCells} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			tab, changed := openTab(t, mode)
-			waitFor(t, tab, changed, 60*time.Second, "the plugin's state Ready", func(v tmpl.View) bool { return state(v) == "Ready" })
+			waitFor(t, tab, changed, loadTime, "the plugin's state Ready", func(v tmpl.View) bool { return state(v) == "Ready" })
 
 			var toAny, toPlugin []time.Duration
 			for i := range 10 {
@@ -180,7 +184,7 @@ func p50(ds []time.Duration) time.Duration {
 func TestRenewHonoursReadOnly(t *testing.T) {
 	setReady(t, true, 7)
 	tab, changed := openTab(t, ModeEvaluate)
-	waitFor(t, tab, changed, 60*time.Second, "state Ready", func(v tmpl.View) bool { return state(v) == "Ready" && field(v, "Revision").Text == "7" })
+	waitFor(t, tab, changed, loadTime, "state Ready", func(v tmpl.View) bool { return state(v) == "Ready" && field(v, "Revision").Text == "7" })
 
 	testza.AssertNoError(t, eng.SetReadOnly(true))
 	tab.Refresh()
@@ -237,7 +241,7 @@ func BenchmarkLiveUpdate(b *testing.B) {
 		b.Run(fmt.Sprint(map[Mode]string{ModeEvaluate: "evaluate", ModeCells: "cells"}[mode]), func(b *testing.B) {
 			tab, changed := openTab(b, mode)
 			setReady(b, true, 1)
-			waitFor(b, tab, changed, 60*time.Second, "Ready", func(v tmpl.View) bool { return state(v) == "Ready" })
+			waitFor(b, tab, changed, loadTime, "Ready", func(v tmpl.View) bool { return state(v) == "Ready" })
 			before := tab.Stats()
 			i := 0
 			for b.Loop() {

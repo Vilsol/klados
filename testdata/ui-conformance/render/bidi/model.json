@@ -1,0 +1,52 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "bidi",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "الشهادة",
+      "description": "وصف قصير للقسم",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "0.0",
+          "text": "انتهت صلاحية الشهادة web-tls في 1 ديسمبر."
+        },
+        {
+          "t": "fields",
+          "k": "0.1",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "الحالة",
+              "value": {
+                "t": "badge",
+                "text": "جاهز",
+                "tone": "ok"
+              }
+            },
+            {
+              "label": "Owner",
+              "value": {
+                "t": "text",
+                "text": "فريق المتجر (shop-team)"
+              }
+            },
+            {
+              "label": "Name",
+              "value": {
+                "t": "text",
+                "text": "web-tls-‮reversed"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "notices": [
+    "Content was cut at 512 KiB"
+  ]
+}

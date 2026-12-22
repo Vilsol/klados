@@ -1,0 +1,51 @@
+[
+  {"role":"field","name":"Ready","children":[
+    "Suspended",
+    {"role":"button","name":"Copy Suspended"}
+  ]},
+  {"role":"field","name":"Suspended","children":[
+    "Suspended",
+    {"role":"button","name":"Copy Suspended"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4",
+    {"role":"button","name":"Copy main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4"}
+  ]},
+  {"role":"field","name":"Source","children":[
+    {"role":"link","name":"GitRepository/flux-system"},
+    {"role":"button","name":"Copy GitRepository/flux-system"}
+  ]},
+  {"role":"field","name":"Interval","children":[
+    "10m",
+    {"role":"button","name":"Copy 10m"}
+  ]},
+  {"role":"field","name":"Path","children":[
+    "./clusters/prod/apps",
+    {"role":"button","name":"Copy ./clusters/prod/apps"}
+  ]},
+  {"role":"field","name":"Prune","children":[
+    "Yes",
+    {"role":"button","name":"Copy Yes"}
+  ]},
+  {"role":"field","name":"Target namespace","children":[
+    "shop",
+    {"role":"button","name":"Copy shop"}
+  ]},
+  {"role":"field","name":"Depends on","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "flux-system/infrastructure"
+      ]},
+      {"role":"listitem","children":[
+        "cert-manager/cert-manager"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Last reconciled","children":[
+    {"role":"time","at":"2026-12-15T11:52:10Z"},
+    {"role":"button","name":"Copy 2026-12-15T11:52:10Z"}
+  ]},
+  {"role":"missing","missing":"conditions"},
+  {"role":"missing","missing":"table"},
+  {"role":"missing","missing":"actions"}
+]

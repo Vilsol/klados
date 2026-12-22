@@ -1,0 +1,32 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "diff",
+  "blocks": [
+    {
+      "t": "diff",
+      "k": "0",
+      "language": "yaml",
+      "left": "spec:\n  key0: 0\n  key1: 1\n  key2: 2\n  key3: 3\n  key4: 4\n  key5: 5\n  key6: 6\n  key7: 7\n  key8: 8\n  key9: 9\n  key10: 10\n  key11: 11\n  key12: 12\n  key13: 13\n  key14: 14\n  key15: 15\n  key16: 16\n  key17: 17\n  key18: 18\n  key19: 19\n  image: app:1\n  end: 1\n",
+      "right": "spec:\n  key0: 0\n  key1: 1\n  key2: 2\n  key3: 3\n  key4: 4\n  key5: 5\n  key6: 6\n  key7: 7\n  key8: 8\n  key9: 9\n  key10: 10\n  key11: 11\n  key12: 12\n  key13: 13\n  key14: 14\n  key15: 15\n  key16: 16\n  key17: 17\n  key18: 18\n  key19: 19\n  image: app:2\n  extra: true\n  end: 1\n",
+      "mode": "split"
+    },
+    {
+      "t": "diff",
+      "k": "1",
+      "language": "yaml",
+      "left": "a: 1\nb: 2",
+      "right": "a: 1",
+      "mode": "unified",
+      "leftLabel": "Last applied",
+      "rightLabel": "Live"
+    },
+    {
+      "t": "diff",
+      "k": "2",
+      "left": "same\n",
+      "right": "same",
+      "mode": "split"
+    }
+  ]
+}

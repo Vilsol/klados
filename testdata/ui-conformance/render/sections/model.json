@@ -1,0 +1,89 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "sections",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "Before the sections"
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Spec",
+      "description": "What was asked for.",
+      "actions": [
+        {
+          "t": "action",
+          "k": "1:reload",
+          "id": "reload",
+          "label": "Reload",
+          "kind": "refresh",
+          "mutates": false
+        }
+      ],
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.0",
+          "text": "Outer"
+        },
+        {
+          "t": "section",
+          "k": "1.1",
+          "title": "Template",
+          "collapsible": true,
+          "blocks": [
+            {
+              "t": "text",
+              "k": "1.1.0",
+              "text": "Open from the start"
+            }
+          ]
+        },
+        {
+          "t": "section",
+          "k": "1.2",
+          "title": "Raw",
+          "collapsible": true,
+          "collapsed": true,
+          "blocks": [
+            {
+              "t": "text",
+              "k": "1.2.0",
+              "text": "Not in sight"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "2.0",
+          "text": "A section without a title"
+        }
+      ]
+    },
+    {
+      "t": "group",
+      "k": "3",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "3.0",
+          "text": "In a group"
+        },
+        {
+          "t": "text",
+          "k": "3.1",
+          "text": "And this, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "states-unavailable",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "markdown",
+      "k": "1",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "callout",
+      "k": "2",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "emptyState",
+      "k": "3",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "fields",
+      "k": "4",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "stats",
+      "k": "5",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "code",
+      "k": "6",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "diff",
+      "k": "7",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "section",
+      "k": "8",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "group",
+      "k": "9",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "tabs",
+      "k": "10",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "columns",
+      "k": "11",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "grid",
+      "k": "12",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "card",
+      "k": "13",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    },
+    {
+      "t": "repeat",
+      "k": "14",
+      "state": "unavailable",
+      "error": "plugin cert-manager-ui is disabled"
+    }
+  ]
+}

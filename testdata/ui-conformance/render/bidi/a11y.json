@@ -1,0 +1,19 @@
+[
+  {"role":"region","name":"الشهادة","description":"وصف قصير للقسم","children":[
+    {"role":"heading","name":"الشهادة","level":3},
+    "وصف قصير للقسم",
+    "انتهت صلاحية الشهادة web-tls في 1 ديسمبر.",
+    {"role":"field","name":"الحالة","children":[
+      "جاهز"
+    ]},
+    {"role":"field","name":"Owner","children":[
+      "فريق المتجر (shop-team)"
+    ]},
+    {"role":"field","name":"Name","children":[
+      "web-tls-‮reversed"
+    ]}
+  ]},
+  {"role":"note","children":[
+    "Content was cut at 512 KiB"
+  ]}
+]

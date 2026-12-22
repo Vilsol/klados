@@ -1431,7 +1431,8 @@ Stat tiles, like the deployment panel and the cluster overview.
       - {label: Cordoned, value: {number: "views.nodes.facets.cordoned[?'true'].orValue(0)"}, tone: warn}
 ```
 
-- **Accessibility:** a group; each tile's name is "label: value, sub".
+- **Accessibility:** a group; each tile's name is its label, value and sub
+  ("Ready 2 of 4").
 - **go-gui:** `Row` of `Column`.
 
 #### 4.4.7 `code`
@@ -1448,7 +1449,7 @@ Read-only code or YAML.
 
 - **Limits:** at most 1 MiB; a longer text is truncated with a notice. A
   `source` needs `get` on that kind.
-- **Web:** `CodeBlock` (CodeMirror, read-only). **go-gui:** the editor
+- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** the editor
   spike in read-only mode.
 
 #### 4.4.8 `diff`
@@ -1466,7 +1467,8 @@ Read-only code or YAML.
   rightLabel: Live
 ```
 
-- **Web:** `DiffView`. **go-gui:** the editor spike's diff.
+- **Web:** static lines, matched by `@codemirror/merge` (4.14). **go-gui:** the
+  editor spike's diff.
 
 #### 4.4.9 `picture` **(1.1)**
 
@@ -1962,8 +1964,8 @@ the owner chain, finalizers. Only `self` is allowed.
 **How values flow:**
 
 1. **In the renderer.** It checks the declarative constraints (`required`,
-   `min`, `max`, `minLength`, `maxLength`, `pattern`, `format`) on every
-   change, with no round trip.
+   `min`, `max`, `minLength`, `maxLength`, `format`; not `pattern`, see
+   4.8.4) on every change, with no round trip.
 2. **On the server.** On change, the renderer sends `UpdatePanelInput`:
    after 300 ms for typing, at once for selects and toggles. The host
    re-evaluates `when`, `options`, `disabledWhen` and `validate`, and
@@ -2047,6 +2049,111 @@ blocks:
              'spec': {'includedNamespaces': input.scope == 'ns' ? input.namespaces : ['*'],
                       'ttl': input.ttl, 'snapshotVolumes': input.snapshots}}
 ```
+
+#### 4.8.4 Renderer notes (web inputs, T28)
+
+Code: `frontend/src/lib/plugins/ui/inputs/`. `Form.svelte` draws a `form`
+block; `FormState` (`form.svelte.ts`) and `Fields.svelte` are what a dialog or
+a flow (T29) builds on. What 4.8.1 and 4.8.2 left open is decided here, for
+every renderer unless it says web.
+
+**The values are the user's.** A new model changes what a field looks like and
+what is wrong with it, never what is in it, nor the caret, the focus or an
+open menu.
+
+1. **First value.** A field takes its value from the first model that resolves
+   it and never again. An untouched value goes back to the host exactly as it
+   came (`"1e3"` stays `"1e3"`). If the object changes underneath, the form
+   still shows, and submits, what the user saw.
+2. **Hidden.** A field that `when` hides leaves the submitted values. Its text
+   is kept while the form is open and is there again when the field returns.
+   If it had the focus, the focus moves to the wrapper of the next field, which
+   takes no keystrokes; Tab goes on from there.
+3. **A choice that disappeared** stays chosen, is marked "no longer
+   available", and is an error at once that stops the submit, unless
+   `allowCustom` is set. The form never chooses another value. If the option
+   comes back, the error goes. A namespace that is not in the list is only
+   marked: the list may be incomplete.
+4. **Pending options.** The field keeps its last options and an open menu, is
+   busy, and takes no change. Nothing is judged against options that are
+   loading. A field that was never resolved draws a skeleton and stops the
+   submit.
+5. **Closed.** All values are dropped. Leaving nothing behind is what a
+   `sensitive` input needs; it holds for all.
+
+**Telling the host.** One function, `FormHost.send({form, rev, values})`,
+which T27 maps to `UpdatePanelInput`. It is called 300 ms after the last
+keystroke and at once for a choice, a toggle or a row; one call carries all
+values.
+
+- `rev` counts up from the model's `inputRev`. A model with a lower `inputRev`
+  than the last update answers older values: the renderer takes only
+  `readOnly` from it. **So the host must answer every update with a model that
+  carries its `inputRev`, also when nothing else changed.**
+- `values` holds every input the form has shown, hidden ones too: the host
+  decides which count, so it must treat a hidden input as null for the other
+  expressions. (Leaving them out would make `when: "input.a == ''"` on `a`
+  itself flip for ever.) The submit carries only the fields shown.
+- An empty number, quantity, duration, datetime, file or single object has no
+  value and is `null`, and so is text that does not read as its type; empty
+  text and an empty single choice are `""`, then `[]`, `{}` and `false`. The
+  host must not put the `default` in place of a `null`.
+- After the panel was opened again (a reconnect), the host calls `resend`,
+  registered through `FormHost.onreopen`.
+- `send` may throw when the values are too large for a message. The form goes
+  on with the renderer's checks, and the submit checks everything.
+
+**Checks.** The renderer reports only what the host would refuse too, and only
+its own findings stop a submit; the host's last errors do not, because the
+submit asks it again.
+
+- `pattern` is checked by the host alone. It is RE2, which cannot blow up; the
+  browser's engine backtracks, and a pattern from an untrusted plugin could
+  freeze the window.
+- Lengths count code points. A length limit never cuts what is typed.
+- An error shows once the user has left the field they changed, and on all
+  fields after a submit was tried; then it follows every keystroke. An error of
+  the host shows only on the value it judged and goes with the next change.
+- After a refused submit the focus goes to the first wrong control and one
+  alert names all of them.
+
+**Types.**
+
+- `quantity`: a unit typed with the number wins and moves to the unit control
+  when the focus leaves. `cpu` and `bytes` refuse negative values, `cpu`
+  anything finer than `1m`, `bytes` the suffixes `m`, `u` and `n` (`512m` is
+  half a byte, never what was meant). Bounds compare exactly.
+- `duration`: Go's syntax. `1d` is refused with "Write 24h".
+- `datetime`: entered in the user's time zone, which is shown, and sent in UTC.
+  A `dateOnly` date is midnight UTC, so that `timestamp()` reads both. A local
+  time that the clock skips is an error.
+- `number`: text, not the browser's number control, which hides what it cannot
+  read and changes with the mouse wheel. Whole numbers past 2^53 are refused.
+- `select`: `radio`, `segmented` and `checkboxes` become a searchable menu
+  above 20 options or with `allowCustom`.
+- `namespacePicker`: a user who may not list namespaces types the name.
+- `keyValue`, `stringList`: an empty row is nothing. Enter goes to the next
+  control or a new row; pasted lines become rows. Ctrl+Enter submits from
+  anywhere.
+- `code`: Tab indents; Escape, then Tab leaves the editor.
+- `file`: `maxSize` counts the file's bytes, not its base64. A file that is
+  refused leaves the one chosen before.
+- An unknown type draws a placeholder with its label; its value goes back
+  unchanged.
+
+**Sensitive.** Text is masked, with a button that shows it for at most 60 s. A
+choice, a toggle, a date and a file have nothing to mask. No error quotes the
+value and no control has a `name`. The value is in `send` and in the submit,
+as `validate` needs it: **the host must not log it, echo it or keep it after
+the panel closes.**
+
+**Disabled** controls stay in the tab order (`aria-disabled`), so that their
+reason can be read. A read-only form shows its reason once, above the fields,
+and as each control's description.
+
+**Colours.** `destructive` as text, and white on `accent` and `destructive`,
+are below 4.5:1 in the app's theme. Inputs mix them darker or lighter; the
+tokens themselves are the owner's call (4.13, 4).
 
 ### 4.9 Dialogs and flows
 
@@ -2255,6 +2362,66 @@ Where 4.2 and 4.3 left the web renderer a choice, `frontend/src/lib/plugins/ui/v
 15. **Icons** are the schema's 123 names, generated from lucide-svelte 1.0.1 (ISC; the Feather-derived ones MIT) into `icons.ts` (about 21 KB, 6 KB gzipped). A name the renderer lacks draws a dashed box with the icon's name in its tooltip. Sizes: xs 12 px, s 14, m 16, l 20, xl 24.
 16. **Numbers** align to the end in tables; the table (T23) does that, not the value.
 17. **Schema.** `chips` and `labels` carry `more` but neither `max` nor the items past it, so "+N more" cannot expand in the renderer: it is drawn as text. The fix is `max` (integer) on both, with every item sent up to the host's list cap. Text said 124 icon names; the schema lists 123.
+
+### 4.14 Renderer notes (web blocks, T22)
+
+Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
+
+1. **Entry.** `Panel.svelte` takes the model, the plugin's name, the handlers
+   of the values plus `onselecttab(k, id)`, the first heading's level (3, as
+   the app's panels) and a `scope` (`kind`: plugin, template and kind;
+   `object`: context, namespace and name) under which the session keeps the
+   user's choices. Without a scope they end with the panel.
+2. **Others register.** `registerBlocks({table: TableBlock})` in
+   `blocks/registry.ts`, called once from the module of a folder that
+   `ui/index.ts` imports. A component gets `{block}`; `getPanel()` and
+   `getPlacement()` give the handlers, the clock, the heading level and the
+   background. It never sees the states pending, error and unavailable:
+   `Block.svelte` draws them. A component that throws is replaced by the error
+   state until the block's next model.
+3. **Actions** of callouts, sections, cards and empty states are drawn as an
+   `actions` block (`<k>:actions`), so T23 registers one component for all.
+   A code block with `source` is the registry's `codeSource` (T24).
+4. **Updates.** `share()` compares a new model with the one shown and gives
+   equal parts their old identity, matching siblings by `k`, `id` or `label`;
+   Svelte then does nothing for an unchanged block. Lists are keyed the same
+   way. Focus that the browser drops when an element moves is put back. What
+   the user chose lives in the panel's memory, by `k`, so it also survives a
+   time in which the block could not be drawn.
+5. **Tabs** draw the chosen tab, else the first, as the host does. When the
+   chosen one has no blocks the panel calls `onselecttab`, also on opening
+   with a choice from earlier in the session.
+6. **Boxes.** A section that stands in no other is a surface card, as in
+   `OverviewPanel`; one inside it has only a heading. Cards and tiles take
+   the background their surroundings do not have.
+7. **Headings.** Sections and cards count up from the panel's level. A
+   Markdown text's levels are closed up and put below the heading it stands
+   under. Callout and empty state titles are not headings.
+8. **Code and diff are static lines**, not CodeMirror views: a view keeps only
+   the lines on screen in the document, so find-in-page, screen readers and
+   selection miss the rest; a new text resets its scroll; and its theme is
+   under AA in light mode. The colours come from the same parsers, up to
+   100,000 characters; over 5,000 lines the text is one piece. Lines around a
+   change keep their elements. A diff is split from 640 px of its own width.
+9. **Callouts** with a tone have its sign (a shape named "Warning"), so the
+   colour is not the only signal. `live` is `role="status"`.
+10. **Copy buttons** in fields and tiles show on hover and focus. Values with
+    a tooltip or an error are a keyboard stop, and focus shows the tooltip of
+    any element (`FocusTooltip`), as 4.2 asks.
+11. **Links** in Markdown show the host they lead to unless their text does.
+12. **Direction.** Texts take their own direction (`dir="auto"`) and the
+    page's alignment; code is always left-to-right.
+13. **Colours.** Inside a panel the accent, destructive and muted tokens are
+    raised to AA on the page, on a surface and on their own tint
+    (`.plugin-ui` in `theme.css`), so a panel's blue and red differ slightly
+    from the rest of the app until its own tokens are raised.
+14. **Not there yet.** The app has no density setting and no translations;
+    11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
+15. **Schema gaps.** An error block does not say whether a data source
+    failed, so Retry (4.2) cannot be offered. `repeat` says how many more
+    there are, but no message asks for them: "N more not shown" is text. No
+    message carries the chosen tab to the host either. `fields` and `stats`
+    items have no `k`; the label stands in for it.
 
 ---
 
@@ -2960,8 +3127,9 @@ time-boxed. C deferred.**
   substitutes a generic one: a block becomes a muted callout ("This part
   needs a newer version of this klados window"); a value becomes its text.
 - So a lagging native renderer never receives a node it cannot draw.
-- A renderer that meets an unknown node anyway draws nothing for it and
-  logs it once.
+- A renderer that meets an unknown node anyway draws a visible placeholder
+  that names the type, and logs the type once. Drawing nothing would read as
+  "there is nothing here".
 
 **Unknown fields** are load errors, except `x-*`. This catches typos, which
 matter more than forward tolerance because the version check covers the
@@ -4208,12 +4376,15 @@ T2 → T7 → T8 feeding T11.
 One suite checks the host and both renderers against the same fixtures.
 
 ```
-testdata/ui-conformance/<element>/<case>/
-├── template.yaml           the smallest template that shows the case
-├── inputs/                 object.yaml, data.json, host.json, input.json
-├── model.golden.json       what the host must produce
-├── a11y.golden.json        what every renderer must expose
-└── keys.golden.txt         optional: a keyboard script and the focus it must reach
+testdata/ui-conformance/
+├── templates/, fixtures/            what the models are made from
+├── models/<set>/<template>/<case>/
+│   ├── inputs.yaml                  object, data, host, input
+│   ├── model.json                   what the host must produce
+│   ├── a11y.json                    what every renderer must expose
+│   └── keys.txt                     optional: a keyboard script and the focus it must reach
+└── render/<case>/                   model.json written by hand, and a11y.json: elements
+                                     and states that no template of the suite produces
 ```
 
 1. **Host.** Template plus inputs must give the model. Go test,
@@ -4222,7 +4393,7 @@ testdata/ui-conformance/<element>/<case>/
    `@testing-library/svelte`. A small walker turns the DOM's roles, names,
    values, states (`aria-expanded`, `-checked`, `-disabled`, `-current`,
    `-invalid`, `-busy`) and child order into the projection, which must
-   match `a11y.golden.json`. Keyboard scripts (`Tab`, `ArrowDown`,
+   match `a11y.json`. Keyboard scripts (`Tab`, `ArrowDown`,
    `Enter` …) must reach the named element.
 3. **Native renderer**, once one exists. The same model is drawn headless
    in go-gui. The same projection comes from go-gui's accessibility tree
@@ -4236,7 +4407,43 @@ testdata/ui-conformance/<element>/<case>/
    never compared pixel by pixel: two toolkits never match exactly, and
    such tests only produce noise.
 
-An element enters a release only when all its cases pass (2.5).
+An element enters a release only when all its cases pass (2.5), with no
+`missing` node left in them.
+
+**`a11y.json`** is an array in reading order. An entry is a string, which is
+text a user reads, or a node:
+
+| Field | Meaning |
+|---|---|
+| `role` | An ARIA role, or one of three of the suite's own: `field` (a label and its value; `name` is the label), `text` (a text with a description) and `missing` |
+| `name` | The accessible name. For `code`, `insertion` and `deletion`, the text with its line breaks |
+| `description` | The accessible description (tooltip, error, why disabled), left out when the name already says it |
+| `level`, `value`, `checked`, `expanded`, `selected`, `disabled`, `busy` | Level of a heading, number of a bar, states; only where they apply |
+| `at` | A `time` has the moment and no words: those are the locale's, and each renderer's own tests check them |
+| `missing` | The type of an element this suite has no renderer for yet; the task that draws it replaces the node |
+| `children` | What it holds |
+
+- Boxes that mean nothing to a user leave no trace: their content stands in
+  their place. Nothing records markup, classes, colours or sizes.
+- Pieces of one line are one string. White space is reduced to single spaces,
+  except in `code`, `insertion` and `deletion`.
+- `button`, `link`, `img`, `tab`, `progressbar` and `meter` have a name and no
+  children. Rows and cells have children and no name.
+- Everything is drawn at `host.now` 2026-12-20T12:00:00Z, with every handler
+  present (so copy buttons and links are there), for the plugin "example", in
+  a renderer that has not measured its width (a split diff is unified).
+- go-gui has fewer roles. `region`, `article`, `note`, `status`, `tabpanel`,
+  `field` and `blockquote` are its Group, `text` its StaticText, `tablist` its
+  Tab, `tab` its TabItem, `meter` its ProgressBar, `table` its Grid. The
+  native walker compares after this mapping, not by names go-gui lacks.
+
+The web walker is `frontend/src/lib/plugins/ui/blocks/__tests__/projection.ts`.
+`pnpm exec vitest run src/lib/plugins/ui -u` rewrites the files; the
+difference is what users will be told, so review it as such. jsdom has no
+layout: `mise run ui:gallery` draws the same models in headless Chromium at
+280, 1,280 and 1,600 px, dark and light, left-to-right and right-to-left,
+fails on text under 4.5:1, content that leaves its panel, targets under 24 px
+and stops without a focus ring, and takes the screenshots of point 5.
 
 ---
 
