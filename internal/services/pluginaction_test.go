@@ -455,6 +455,9 @@ func TestRunAction_ShownIsDone(t *testing.T) {
 			d.api.put(podPath("web"), web("u2", false))
 			d.update(func(b *ui.Bindings) { b.Object = web("u2", false) })
 		}, RefusedObject},
+		{"the panel shows its successor, and nothing is changed", "- label: Name\n  copy: metadata.name", "0:name", func(d *door, _ *ActionRequest) {
+			d.update(func(b *ui.Bindings) { b.Object = web("u2", false) })
+		}, RefusedObject},
 		{"the client names the successor", suspend, "", func(_ *door, r *ActionRequest) { r.TargetUID = "u2" }, RefusedObject},
 		{"the object is gone", suspend, "", func(d *door, _ *ActionRequest) { d.api.put(podPath("web"), nil) }, RefusedObject},
 		{"the patch would be the opposite now", suspend, "", func(d *door, _ *ActionRequest) {
