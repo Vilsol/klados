@@ -57,6 +57,7 @@ var actionRefusals = map[services.RefusalCode]kladosv1.PluginRunActionResponse_R
 	services.RefusedTyped:       kladosv1.PluginRunActionResponse_REFUSAL_TYPED,
 	services.RefusedUnsupported: kladosv1.PluginRunActionResponse_REFUSAL_UNSUPPORTED,
 	services.RefusedBusy:        kladosv1.PluginRunActionResponse_REFUSAL_BUSY,
+	services.RefusedEvaluation:  kladosv1.PluginRunActionResponse_REFUSAL_EVALUATION,
 }
 
 // RunAction only translates: PluginService.RunAction, which a frontend in the

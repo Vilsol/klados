@@ -28,6 +28,8 @@ var (
 	ErrNeedsRow        = errors.New("the action needs the row it runs on")
 	ErrTakesNoRow      = errors.New("the action takes no row")
 	ErrBulkAction      = errors.New("the action runs on selected rows")
+	// ErrLoading: something it reads is still loading.
+	ErrLoading = errors.New("the action is still loading")
 )
 
 // maxEffectWork bounds what one action sends or gives, in celenv's work
@@ -138,7 +140,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	case res.Hidden:
 		return nil, ErrNoAction
 	case res.Model == nil && res.Message == "":
-		return nil, errors.New("the view is still loading")
+		return nil, ErrLoading
 	case res.Model == nil:
 		return nil, errors.New(res.Message)
 	}
@@ -301,8 +303,10 @@ func (r *ResolvedAction) resolveEffect() error {
 		eff.Download = map[string]any{"content": raw(d.get("content")), "data": d.litString("data"), "filename": r.Filename, "mime": r.Mime}
 	}
 	switch {
+	case e.st == stPending:
+		return ErrLoading
 	case e.failed():
-		return errors.New(orText(e.msg, "the action is still loading"))
+		return errors.New(orText(e.msg, "the action could not be evaluated"))
 	case ev.stopMsg != "":
 		return errors.New(ev.stopMsg)
 	case ev.cut || len(ev.notices) > 0:

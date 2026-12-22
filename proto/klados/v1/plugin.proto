@@ -202,6 +202,9 @@ message PluginRunActionResponse {
     REFUSAL_UNSUPPORTED = 16;
     // The same action was started just before.
     REFUSAL_BUSY = 17;
+    // The template could not be evaluated: it failed, or took too long. Nothing
+    // tells that it is about to change.
+    REFUSAL_EVALUATION = 18;
   }
   Status status = 1;
   Refusal refusal = 2;

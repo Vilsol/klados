@@ -131,6 +131,7 @@ const (
 	RefusedTyped       RefusalCode = "typed"   // what was typed to confirm does not match
 	RefusedUnsupported RefusalCode = "unsupported"
 	RefusedBusy        RefusalCode = "busy"
+	RefusedEvaluation  RefusalCode = "evaluation" // the template failed, or took too long
 )
 
 // ActionRefusal is why nothing happened.
@@ -683,7 +684,10 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 
 		for _, a := range []*ui.ResolvedAction{drawn, c.act} {
-			if a.State != "" || a.Disabled {
+			switch {
+			case a.State == "error":
+				return &c, refusal(RefusedEvaluation, "%s", orWords(a.Error, "the action could not be evaluated"))
+			case a.State != "" || a.Disabled:
 				return &c, refusal(RefusedDisabled, "%s", orWords(a.DisabledReason, "the action is not ready yet"))
 			}
 		}
@@ -829,7 +833,10 @@ func resolveRefusal(err error) error {
 	case errors.Is(err, ui.ErrBulkAction):
 		return refusal(RefusedUnsupported, "actions on several rows are not supported yet")
 	}
-	return refusal(RefusedDisabled, "%s", err)
+	if errors.Is(err, ui.ErrLoading) {
+		return refusal(RefusedDisabled, "%s", err)
+	}
+	return refusal(RefusedEvaluation, "%s", err)
 }
 
 // failure is the result an error stands for. Only an *ActionRefusal and what

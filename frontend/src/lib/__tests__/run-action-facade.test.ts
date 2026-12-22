@@ -51,7 +51,7 @@ describe("RunAction", () => {
     for (const [name, word] of Object.entries(refusals)) {
       expect(word).toBe(name.toLowerCase().replace(/_(.)/g, (_, c: string) => c.toUpperCase()));
     }
-    expect(Object.keys(refusals)).toHaveLength(17);
+    expect(Object.keys(refusals)).toHaveLength(18);
   });
 
   it("does not take an answer it does not know for a success", async () => {

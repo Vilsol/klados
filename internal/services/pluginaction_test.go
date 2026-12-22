@@ -990,3 +990,19 @@ func TestRunAction_ConfirmedRowActionIsWhatWasAsked(t *testing.T) {
 	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
 	testza.AssertEqual(t, "api", d.did[0].act.Target.Name)
 }
+
+// What a template cannot compute is not "out of date, already updating".
+func TestRunAction_EvaluationFails(t *testing.T) {
+	d := newDoor(t, tabWith("- label: Set\n  patch: {body: \"{'spec': {'n': 1 / spec.n}}\"}\n- label: \"Go ${1 / spec.n}\"\n  id: go\n  copy: metadata.name\n- label: Out\n  copy: plugins.pp.x"))
+	run := func(action string, n int64) ActionResult {
+		return d.run(d.open("detailTab", "tab", action, pod("web", "u1", map[string]any{"n": n})))
+	}
+	testza.AssertEqual(t, ActionDone, run("0:set", 1).Status)
+	assertRefused(t, RefusedEvaluation, run("0:set", 0), "its effect")
+	assertRefused(t, RefusedEvaluation, run("0:go", 0), "its label")
+	assertRefused(t, RefusedDisabled, run("0:out", 0), "the plugin's output is still to come")
+
+	left, cancel := context.WithCancel(context.Background())
+	cancel()
+	testza.AssertEqual(t, RefusedEvaluation, d.svc.RunAction(left, d.open("detailTab", "tab", "0:set", pod("web", "u1", map[string]any{"n": int64(1)}))).Refusal, "out of time")
+}

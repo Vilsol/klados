@@ -10,7 +10,7 @@ export function InvokeCommand(context, pluginName, commandID) {
 const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain"];
 const actionRefusals = [
     "", "invalid", "plugin", "reloaded", "template", "revision", "gone", "ambiguous", "context", "unavailable",
-    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy",
+    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy", "evaluation",
 ];
 
 /** An id for one click: the same for a retry of it and for its confirmation. */
