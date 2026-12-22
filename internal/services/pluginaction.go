@@ -147,12 +147,15 @@ const (
 	RefusedUnsupported RefusalCode = "unsupported"
 	RefusedBusy        RefusalCode = "busy"
 	RefusedEvaluation  RefusalCode = "evaluation" // the template failed, or took too long
+	RefusedInput       RefusalCode = "input"      // the form is not in order (FieldErrors)
 )
 
 // ActionRefusal is why nothing happened.
 type ActionRefusal struct {
 	Code    RefusalCode
 	Message string
+	// Fields: see ActionResult.FieldErrors.
+	Fields map[string]string
 }
 
 func (e *ActionRefusal) Error() string { return e.Message }
@@ -171,6 +174,9 @@ type ActionResult struct {
 	Refusal RefusalCode
 	// Message explains anything but success.
 	Message string
+	// FieldErrors say what is wrong with the form that was submitted, by the id
+	// of the input.
+	FieldErrors map[string]string
 	// Confirmation is set with ActionConfirm.
 	Confirmation *ActionConfirmation
 	// Perform is what the frontend must do now.
@@ -558,7 +564,8 @@ func (c *checkedAction) result(data map[string]any) map[string]any {
 		return data
 	}
 	if gvr := c.act.Target.GVR; c.allowed(gvr, "get") {
-		return ui.StripObject(gvr, data)
+		out, _ := concealed(ui.StripObject(gvr, data), c.secrets()).(map[string]any)
+		return out
 	}
 	return nil
 }
@@ -637,8 +644,8 @@ func (s *PluginService) clusterName(id string) string {
 //  5. the context is loaded and connected
 //  6. the cluster is writable, if the action's effect changes something
 //  7. the plugin declared the verb on the kind of the resolved target
-//  8. the object is still the one shown, and the action still offered and
-//     the same
+//  8. the object is still the one shown, the form that the action submits is in
+//     order, and the action is still offered and the same
 //
 // Confirmation comes after them (runAction).
 func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
@@ -834,6 +841,9 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				return &c, refusal(RefusedDisabled, "%s", orWords(a.DisabledReason, "the action is not ready yet"))
 			}
 		}
+		if !c.act.Form.OK() {
+			return &c, formRefusal(c.act.Form)
+		}
 		then, err := resolve(bindings(shown.Then, at), seen)
 		if err != nil {
 			return &c, err
@@ -923,7 +933,7 @@ func (s *PluginService) runningPlugin(name string) (*plugin.LoadedPlugin, error)
 // kind of the target it resolved to, whatever the loader concluded.
 func (c *checkedAction) checkVerbs() error {
 	t := c.act.Target
-	if c.effect.verbs == nil || t == nil && c.act.Disabled {
+	if c.effect.verbs == nil || t == nil && (c.act.Disabled || !c.act.Form.OK()) {
 		return nil
 	}
 	if t == nil {
@@ -991,6 +1001,18 @@ func objectError(err error, name string) error {
 	return refusal(RefusedUnavailable, "%s could not be checked: %s", name, err)
 }
 
+// formRefusal says what is wrong with a form, in the template's words.
+func formRefusal(f *ui.FormCheck) error {
+	e := &ActionRefusal{Code: RefusedInput, Message: "Some fields are not in order. Nothing was done.", Fields: map[string]string{}}
+	if len(f.Errors) > 0 {
+		e.Message = plainText(strings.Join(f.Errors, "\n"), 2000)
+	}
+	for id, why := range f.Fields {
+		e.Fields[id] = plainText(why, 500)
+	}
+	return e
+}
+
 func resolveRefusal(err error) error {
 	switch {
 	case err == nil:
@@ -1017,7 +1039,9 @@ func failure(err error) ActionResult {
 		return ActionResult{Status: ActionUncertain, Message: e.Error()}
 	}
 	if e, ok := errors.AsType[*ActionRefusal](err); ok {
-		return *refused(e.Code, e.Message)
+		res := refused(e.Code, e.Message)
+		res.FieldErrors = e.Fields
+		return *res
 	}
 	if e, ok := errors.AsType[*UnknownContextError](err); ok {
 		return *refused(RefusedContext, e.Error())

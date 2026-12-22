@@ -217,6 +217,8 @@ message PluginRunActionResponse {
     // The template could not be evaluated: it failed, or took too long. Nothing
     // tells that it is about to change.
     REFUSAL_EVALUATION = 18;
+    // The form that was submitted is not in order: see field_errors.
+    REFUSAL_INPUT = 19;
   }
   Status status = 1;
   Refusal refusal = 2;
@@ -245,4 +247,7 @@ message PluginRunActionResponse {
   //  more?, object?, cut?} (services.ActionPreview). before and after are JSON;
   // object is YAML of what would be made, instead of changes.
   bytes preview_json = 8;
+  // With REFUSAL_INPUT, what is wrong with the form's values, by the id of the
+  // input. message has what is wrong with the form as a whole.
+  map<string, string> field_errors = 9;
 }

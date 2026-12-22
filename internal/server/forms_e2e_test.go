@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
@@ -188,23 +189,22 @@ func TestFormEndToEnd(t *testing.T) {
 	})
 	each(realtime.PanelLive, func(who string) map[string]any { return map[string]any{"note": "typed " + who} }, typed)
 
-	// What RunAction does with a submit: the same check, over the newest inputs.
-	shown, ok := deps.panels.Shown(views[0].last.Revision)
-	testza.AssertTrue(t, ok)
-	now, ok := shown.Live.Now()
-	testza.AssertTrue(t, ok)
-	submit := *now
-	submit.Input = map[string]any{"scope": "some", "names": []any{}, "taint": "c", "note": "n", "token": secret}
-	act, err := ui.ResolveAction(ctx, shown.Template, "", &submit, "0:submit:apply", nil)
-	testza.AssertNoError(t, err)
+	// The submit is checked over the newest inputs, whatever a client sends with it.
+	submit := func(values string) services.ActionResult {
+		t.Helper()
+		st := views[0].last
+		return deps.Plugin.RunAction(ctx, services.ActionRequest{
+			Invocation: fmt.Sprintf("form-e2e-%08d", len(values)), Plugin: req.Plugin, Slot: req.Slot, Template: req.TemplateID, Context: id,
+			Revision: st.Revision, TargetUID: st.TargetUID, Action: "0:submit:apply", Input: []byte(values),
+		})
+	}
+	res := submit(`{"scope": "some", "names": [], "taint": "c", "note": "n", "token": "hunter2"}`)
+	testza.AssertEqual(t, services.RefusedInput, res.Refusal, res.Message)
 	testza.AssertEqual(t, map[string]string{
 		"names": "This field is required.", "taint": "“c” is no longer available. Choose again.", "token": "Not a token",
-	}, act.Form.Fields)
-	submit.Input = map[string]any{"scope": "all", "names": []any{"smuggled"}, "taint": "a", "note": "n", "token": "t-1"}
-	act, err = ui.ResolveAction(ctx, shown.Template, "", &submit, "0:submit:apply", nil)
-	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, act.Form.OK())
-	testza.AssertEqual(t, map[string]any{"metadata": map[string]any{"annotations": map[string]any{"note": "n", "names": nil}}}, act.Effect.Patch.Body)
+	}, res.FieldErrors)
+	res = submit(`{"scope": "all", "names": ["smuggled"], "taint": "a", "note": "n", "token": "t-1"}`)
+	testza.AssertEqual(t, services.ActionDone, res.Status, res.Message)
 
 	// The plugin comes back with another form: what it still has is as typed. klados
 	// may load it once more by itself, as its files changed.

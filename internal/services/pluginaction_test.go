@@ -909,7 +909,7 @@ func TestRunAction_LogNamesOnlyWhatIsOnTheCluster(t *testing.T) {
 	d := newDoor(t, map[string]string{"tab": tab + `blocks:
   - form:
       id: f
-      inputs: [{id: pw, type: text, label: Password, sensitive: true}]
+      inputs: [{id: pw, type: text, label: Password}]
       submit:
         label: Save
         apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': input.pw, 'namespace': 'default'}}"}

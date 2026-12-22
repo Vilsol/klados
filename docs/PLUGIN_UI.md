@@ -2242,11 +2242,13 @@ the form's own `validate`, whose messages are the form's `errors`.
 **The submit.** `ui.ResolveAction`, with the submitted values as `Bindings.Input`,
 gives `ResolvedAction.Form`: `Fields` and `Errors`, which RunAction must answer
 with instead of running anything unless `Form.OK()`, and `Values`, those that count,
-for `saveSettings` and a command's arguments. It is the evaluation that made the
+for `saveSettings` and a command's arguments. RunAction refuses it as `input`, with
+`field_errors` by input id and the form's own errors as its message, and checks it
+again when the user confirms. It is checked over the newest inputs, so a value that
+was wrong when the form was drawn may be right by now, and the other way round. It is the evaluation that made the
 `Effect`, so nothing can be sent that was not checked. A value of another type is an
 error there, and so is a field that the user was not shown. `Form` is nil for
-every other action. The answer needs `fieldErrors`, by input id, beside its message;
-the web puts them at the fields already (`ActionRunner.submit`).
+every other action.
 
 **Sensitive inputs.** The value is in the memory of the gate and the manager while
 the form is open, and nowhere else.
@@ -2255,6 +2257,11 @@ the form is open, and nowhere else.
 - What a template shows cannot either: every expression reads `•••` in its place,
   but for `when`, `disabledWhen`, `required` and the `rule` of a `validate`, which
   give a yes or a no, and the `patch`, `apply` and `args` that are sent.
+- klados shows nothing of what is sent. It finds where the value went by evaluating
+  the body once more over `•••`: what differs is hidden in the preview, the undo's
+  included, and in the `result` that `onSuccess` reads, and is `*` in the log's
+  paths. Then a policy's own text is not shown either. The name or namespace of an
+  object to apply may not come from a sensitive input: names are shown everywhere.
 - An error of an expression that reads one does not quote it. Refusals of the
   Session and the gate name no value, and no log line has one.
 
@@ -2477,7 +2484,8 @@ model.
    let through, and the manifest declares the verb on it (`permission`);
 8. the object is the one shown, by UID (`object`), and the action is offered,
    can be evaluated (`evaluation`), is enabled (`disabled`) and the same
-   (`changed`). For an action that changes something the object is read from
+   (`changed`), and the form it submits is in order (`input`, before `changed`).
+   For an action that changes something the object is read from
    the cluster first, and the effect is computed from that; so is another
    target, and the object of an `apply`, which may not exist yet (`create` is
    refused when it does);
@@ -2637,9 +2645,7 @@ their preconditions:
 
 **Where the rest goes.** T18 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
 host, which refuses the writes. T29 gives dialog a `run`. T24, T26
-and T32 have openPanel, download and saveSettings. A form's values are checked by
-the evaluation that resolves the action: `ResolvedAction.Form` (4.8.5) has what is
-wrong, and belongs between 8 and 9. Bulk
+and T32 have openPanel, download and saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -5109,7 +5115,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff. **Done** (4.15) | `frontend/src/lib/plugins/ui/host/` | T22 |
 | T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
-| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5): RunAction has still to ask `ResolvedAction.Form` | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
+| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5) | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |

@@ -36,7 +36,8 @@ type FormCheck struct {
 	Errors []string
 }
 
-func (c *FormCheck) OK() bool { return len(c.Fields) == 0 && len(c.Errors) == 0 }
+// OK: it may be submitted, as what is no form's submit may.
+func (c *FormCheck) OK() bool { return c == nil || len(c.Fields) == 0 && len(c.Errors) == 0 }
 
 // UpdateForm is what a window has in form id of the panel (a dialog's, when
 // given) after values were added to was. A value of no input, or of another type

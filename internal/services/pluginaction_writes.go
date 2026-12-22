@@ -434,7 +434,14 @@ func (c *checkedAction) explain(err error) error {
 		return err
 	}
 	t, status := c.act.Target, st.ErrStatus
-	secret, kind := c.secret(), c.kind().Resource
+	secret, kind := c.secret() || len(c.secrets()) > 0, c.kind().Resource
+	// place is a field of the object, whose name may be what the user typed.
+	place := func(field string) string {
+		if field == "" || secret && c.quotes(field) {
+			return "the object"
+		}
+		return called(strings.TrimPrefix(field, "."))
+	}
 	say := func(format string, args ...any) error {
 		return &writeError{msg: fmt.Sprintf(format, args...), err: err}
 	}
@@ -470,7 +477,7 @@ func (c *checkedAction) explain(err error) error {
 		for _, x := range conflicts[:min(len(conflicts), 10)] {
 			_, by, _ := strings.Cut(x.Message, "conflict with ")
 			by, _ = strconv.QuotedPrefix(by)
-			list = append(list, called(strings.TrimPrefix(x.Field, "."))+" ("+called(strings.Trim(by, `"`))+")")
+			list = append(list, place(x.Field)+" ("+called(strings.Trim(by, `"`))+")")
 		}
 		return say("others manage what this would change, and klados does not take it from them: %s", strings.Join(list, ", "))
 	case apierrors.IsAlreadyExists(err), conflict && c.creates:
@@ -510,10 +517,7 @@ func (c *checkedAction) explain(err error) error {
 		var list []string
 		all := causes("")
 		for _, x := range all[:min(len(all), 10)] {
-			line := "the object"
-			if x.Field != "" {
-				line = called(x.Field)
-			}
+			line := place(x.Field)
 			if why := withoutValue(x); why != "" && !secret {
 				line += ": " + why
 			}

@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Vilsol/klados/internal/celenv"
@@ -120,8 +123,13 @@ type ResolvedAction struct {
 	Table, RowGVR string
 	// Form is the check of the form that the action submits, with the values it
 	// is resolved with; nil for every other action. Nothing may run unless
-	// Form.OK. The Effect is made of Form.Values.
+	// Form.OK. The Effect is made of Form.Values; of those that are not in order
+	// there may be none.
 	Form *FormCheck
+	// Secret are the places in the patch's body, or in the object to apply, that
+	// hold something of a sensitive input, and SecretUndo those in the undo's body.
+	// What is at and below them must be shown nowhere.
+	Secret, SecretUndo [][]string
 
 	ev *ev
 	n  *pnode
@@ -193,7 +201,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	if r.State != "" || r.Disabled {
 		return r, nil
 	}
-	if err := r.resolveEffect(); err != nil {
+	if err := r.resolveEffect(); err != nil && r.Form.OK() {
 		return nil, err
 	}
 	return r, nil
@@ -275,8 +283,10 @@ func (r *ResolvedAction) resolveEffect() error {
 	case "patch":
 		p := n.child("patch")
 		eff.Patch = &PatchEffect{Body: raw(p.get("body")), Type: orText(p.litString("type"), "merge"), Subresource: p.litString("subresource"), IfUnchanged: p.litBool("ifUnchanged", false)}
+		r.Secret = r.secretIn(p.get("body"), eff.Patch.Body)
 		if u := p.child("undo"); u != nil {
 			eff.Patch.Undo = raw(u.get("body"))
+			r.SecretUndo = r.secretIn(u.get("body"), eff.Patch.Undo)
 		}
 	case "apply":
 		f := n.child("apply").get("object")
@@ -288,6 +298,12 @@ func (r *ResolvedAction) resolveEffect() error {
 		default:
 			if err := f.expr.CheckObject(obj); err != nil {
 				return err
+			}
+			r.Secret = r.secretIn(f, obj)
+			for _, at := range r.Secret {
+				if len(at) == 0 || at[0] == "metadata" && (len(at) == 1 || at[1] == "name" || at[1] == "namespace") {
+					return errors.New("the name of the object to apply may not come from a sensitive field")
+				}
 			}
 			meta, _ := obj["metadata"].(map[string]any)
 			name, _ := meta["name"].(string)
@@ -319,6 +335,42 @@ func (r *ResolvedAction) resolveEffect() error {
 	}
 	r.Effect = eff
 	return nil
+}
+
+// secretIn finds where v, the value of f, depends on a sensitive input: where it
+// is another one when that reads as templates show it.
+func (r *ResolvedAction) secretIn(f *field, v any) [][]string {
+	if f == nil || f.expr == nil || !f.expr.Secret {
+		return nil
+	}
+	x := r.ev.eval(f.expr, r.s.blind())
+	if !x.ok() {
+		return [][]string{{}}
+	}
+	return unequal(v, x.v, nil)
+}
+
+func unequal(a, b any, at []string) (out [][]string) {
+	switch x := a.(type) {
+	case map[string]any:
+		if y, ok := b.(map[string]any); ok && maps.EqualFunc(x, y, func(any, any) bool { return true }) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
+				out = append(out, unequal(x[k], y[k], append(slices.Clone(at), k))...)
+			}
+			return out
+		}
+	case []any:
+		if y, ok := b.([]any); ok && len(x) == len(y) {
+			for i := range x {
+				out = append(out, unequal(x[i], y[i], append(slices.Clone(at), strconv.Itoa(i)))...)
+			}
+			return out
+		}
+	}
+	if !reflect.DeepEqual(a, b) {
+		out = [][]string{append([]string{}, at...)}
+	}
+	return out
 }
 
 func (n *pnode) keys() []string {
