@@ -107,8 +107,7 @@ type Manager struct {
 	sources sources
 	// turns bounds the evaluations that run at once, so that the lists keep
 	// processors whatever templates do.
-	turns chan struct{}
-	// evaluations counts them, for tests and measurements.
+	turns       chan struct{}
 	evaluations atomic.Uint64
 
 	mu      sync.Mutex
@@ -143,6 +142,18 @@ func (m *Manager) Close() {
 	m.cancel()
 	m.mu.Unlock()
 	m.wg.Wait()
+}
+
+// Stats are counted for tests and measurements.
+type Stats struct {
+	// Panels are being evaluated now, Evaluations were made ever.
+	Panels, Evaluations uint64
+}
+
+func (m *Manager) Stats() Stats {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return Stats{uint64(len(m.evals)), m.evaluations.Load()}
 }
 
 func (m *Manager) Versions() []string { return []string{ui.ModelVersion, ui.Vocabulary} }

@@ -18,7 +18,12 @@ type PluginStorage struct {
 	path     string
 	dmu      deadlock.Mutex
 	debounce *time.Timer
+	onSet    func(key string)
 }
+
+// OnSet has fn called after each Set with its key. Call it before others use
+// the storage.
+func (s *PluginStorage) OnSet(fn func(key string)) { s.onSet = fn }
 
 func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", pluginName)
@@ -52,6 +57,9 @@ func (s *PluginStorage) Set(key, value string) {
 	s.data[key] = value
 	s.mu.Unlock()
 	s.saveDebounced()
+	if s.onSet != nil {
+		s.onSet(key)
+	}
 }
 
 func (s *PluginStorage) Delete(key string) {

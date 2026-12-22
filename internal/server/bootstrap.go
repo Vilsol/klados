@@ -81,6 +81,11 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 			deps.Realtime = newRealtime(ctx, hub, cfg, deps)
 			return nil
 		}},
+		{"panels", func(ctx context.Context) error {
+			deps.panels = newPanelManager(ctx, hub, deps, caps)
+			deps.Panels = GatePanels(ctx, hub, deps.panels, appSvc.ClusterManager(), pluginSvc.ListPlugins)
+			return nil
+		}},
 		{"plugin", pluginSvc.Startup},
 		{"helm", helmSvc.Startup},
 	} {
@@ -91,9 +96,12 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 	return deps, nil
 }
 
-// Shutdown tears services down in reverse startup order, the realtime engine
-// that reads from them first.
+// Shutdown tears services down in reverse startup order, first the panels, which
+// read from all of them, and the realtime engine.
 func (d Deps) Shutdown() {
+	if d.panels != nil {
+		d.panels.Close()
+	}
 	if d.Realtime != nil {
 		d.Realtime.Close()
 	}
