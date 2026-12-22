@@ -371,6 +371,57 @@ func TestReadsOnly_RefusesTheWritesOfItsCallsAlone(t *testing.T) {
 	testza.AssertNoError(t, m.Serve(context.Background(), Request{Context: id, Write: "deleting a resource"}, remove))
 }
 
+// A write that nobody named goes to no cluster, whoever sends it: a service
+// that calls a client itself, one that a read passes through, or a library.
+func TestGate_AWriteMustBeNamed(t *testing.T) {
+	var writes atomic.Int32
+	outage := clustertest.Serve(t, &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		if r.Method != http.MethodGet || strings.HasSuffix(r.URL.Path, "/exec") {
+			writes.Add(1)
+		}
+	}})
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	bg := context.Background()
+	testza.AssertNoError(t, m.Connect(bg, id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+	remove := func(ctx context.Context) error {
+		return conn.Clientset.CoreV1().Pods("ns-000").Delete(ctx, "pod-0000000", metav1.DeleteOptions{})
+	}
+	shell := func(ctx context.Context) error {
+		return conn.Clientset.CoreV1().RESTClient().Get().Namespace("ns-000").Resource("pods").Name("pod-0000000").SubResource("exec").Do(ctx).Error()
+	}
+	library := func(ctx context.Context) error {
+		cfg, _, err := m.ResolvedClient(ctx, id, "")
+		testza.AssertNoError(t, err)
+		helm, err := kubernetes.NewForConfig(cfg)
+		testza.AssertNoError(t, err)
+		return helm.CoreV1().Pods("ns-000").Delete(bg, "pod-0000001", metav1.DeleteOptions{})
+	}
+	refused := func(err error) bool {
+		_, ok := errors.AsType[*WriteRefusedError](err)
+		return ok
+	}
+
+	for name, call := range map[string]func(context.Context) error{"write": remove, "shell": shell, "library": library} {
+		for how, ctx := range map[string]context.Context{"plain": bg, "FailFast": FailFast(bg), "ThroughOutages": ThroughOutages(bg)} {
+			testza.AssertTrue(t, refused(call(ctx)), "%s, %s", name, how)
+		}
+		testza.AssertTrue(t, refused(m.Serve(bg, Request{Context: id}, call)), "%s, served as a read", name)
+	}
+	testza.AssertEqual(t, int32(0), writes.Load())
+
+	testza.AssertNoError(t, m.Serve(bg, Request{Context: id, Write: "deleting a resource"}, remove))
+	testza.AssertNoError(t, library(Writing(bg, nil)))
+	testza.AssertFalse(t, refused(shell(FailFast(ThroughOutages(Writing(bg, nil))))), "the mark survives the others")
+	testza.AssertEqual(t, int32(3), writes.Load())
+}
+
 // What allows a write is asked right before each goes out, also after it
 // waited for the cluster.
 func TestGate_AsksAgainBeforeEachWrite(t *testing.T) {
