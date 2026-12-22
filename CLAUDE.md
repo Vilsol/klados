@@ -69,6 +69,7 @@ mise run gate
 mise run spike:check     # builds the go-gui spikes, tests spike:core and
                          # spike:pluginui: they import internal/
 mise run native:check    # builds, vets and tests the native client, headless
+mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
 
@@ -213,6 +214,8 @@ A read-only preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`
 `internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), its state is `session-native.json`, and it has no port-forwards and no plugins.
 
 Screens and state reach klados only through `internal/ui/backend` (its package comment has the rules; `backend/inproc` is the adapter): call it on the UI goroutine, callbacks run there too, and what a call starts ends with its `ctx`, after which no late result arrives. Reads go through `inproc`'s `read`, under `cluster.ReadsOnly`: the connection's gate refuses a write there on every cluster, so one that is not named as a write never works. `internal/ui/state` is what screens share: take one `Store.Snapshot()` per frame, and make a screen's ctx from its `Scope`, which ends when the active context changes. The sidebar's groups are copied from `Sidebar.svelte` (`TestSidebar_IsTheWebApps`): change both. Test against clusters with `internal/ui/uitest`.
+
+The resource list is `internal/ui/list` (rows, columns, scroll position, selection, all by object and not by row number; sorting and filtering stay the View's) drawn by `internal/native/widgets/list` on canvases, with an empty shape behind each row that carries its ID, role and label for tests and screen readers. It draws only when something on screen changed or an age turned.
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
 

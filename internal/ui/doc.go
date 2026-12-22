@@ -13,7 +13,7 @@
 //	internal/ui/state      client state, fed by backend only
 //	internal/ui/uitest     for tests: the services on synthetic clusters whose
 //	                       network can fail, and a UI goroutine
-//	internal/ui/list       N1.4: the list core, from spikes/nativeui/core
+//	internal/ui/list       the list core: rows, columns, scroll, selection
 //	internal/ui/editor/…   the editor core: text, YAML highlighting, folding,
 //	                       wrapping, selection, search, line diff
 //	internal/ui/yamlview   the YAML of one object, read and compared with its
