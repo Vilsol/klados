@@ -686,11 +686,16 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   `realtimetest.Panels`, a scripted provider that shares panels as the
   manager does.
 - **Client.** `PanelHandle.setHost` and `PanelStore.setHost` send
-  `UpdatePanelHost`; a reconnect opens the panel with the newest inputs.
+  `UpdatePanelHost`; a reconnect opens the panel with the newest inputs. A
+  state that is `LOADING` without a model leaves the store's model as it is, so
+  a form is not thrown away with what was typed.
+- **Forms** (T27, feature `panel_input`): `UpdatePanelInput` (client 21)
+  `{panel_id, form, input_rev, values_json, more}`, described in 4.8.5. The
+  answer's revision is `inputRev` in the form of the model and not a field of
+  `PanelState`, because a panel may hold several forms; so field 6 of it and
+  field 9 of `OpenPanel` are not used.
 - **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
-  client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
-  across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
-  `PanelActionResult`, only if an action's outcome must reach the window
+  server 17 `PanelActionResult`, only if an action's outcome must reach the window
   rather than RunAction's caller (T15, T19).
 - **Trust.** The frontend store parses `model_json` with `JSON.parse` into
   plain data and checks it names its model version, slot and template; a
@@ -795,9 +800,9 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   until T25. Host blocks carry their target (default the panel's object)
   and options; their data is T24's. Forms carry inputs with their values
   (given values, else `default` evaluated), `when`, `required`,
-  `disabledWhen`, options, constraints with the defaults of 4.8.2 and a
-  resource picker's query; `validate` and field errors are T27's, flows
-  (the step index) T29's. Actions carry what the renderer performs (open,
+  `disabledWhen`, options, constraints with the defaults of 4.8.2, a
+  resource picker's query and what is wrong with them (4.8.5); flows
+  (the step index) are T29's. Actions carry what the renderer performs (open,
   navigate, copy, external, refresh, dialog, openPanel) and never an
   effect; read-only mode disables a mutating action before `disabledWhen`;
   `delete` confirms with "Delete <name>?" by default.
@@ -1960,6 +1965,7 @@ the owner chain, finalizers. Only `self` is allowed.
 | `submit` | action (`patch`, `apply`, `command` or `saveSettings`) | required unless `live` |
 | `submitLabel` | text | "Apply" |
 | `live` | bool | `false`. A live form has no submit; its values are bound as `input.<id>` for the other blocks of the panel. Use it for a "Warnings only" toggle or a version selector |
+| `validate` | list of `{rule: CEL<bool>, message: text}` over several inputs; asked once every input is in order | none |
 | `layout` | `stack`, `grid` | `stack` |
 
 **How values flow:**
@@ -1975,8 +1981,8 @@ the owner chain, finalizers. Only `self` is allowed.
 3. **On submit.** The host validates everything again (it does not trust
    the client) and runs the action. The action's `fieldErrors` map back to
    the inputs.
-4. **Hidden inputs.** An input that becomes hidden is dropped from the
-   submitted values.
+4. **Hidden and disabled inputs.** An input that becomes hidden is dropped from
+   the submitted values. A disabled one counts as its `default`.
 
 **Fields on every input:**
 
@@ -1991,7 +1997,7 @@ the owner chain, finalizers. Only `self` is allowed.
 | `when` | `CEL<bool>` | `true` |
 | `disabledWhen`, `disabledReason` | `CEL<bool>`, text | none |
 | `validate` | list of `{rule: CEL<bool>, message: text}` reading `input` and `self` | none |
-| `sensitive` | bool | `false`; masked, and never logged or kept in session state |
+| `sensitive` | bool | `false`; masked, never logged, never sent back and shown nowhere (4.8.5). Its `default` is not used |
 
 **Accessibility, for every input:** a visible label tied to the control,
 `help` as its description, and `aria-invalid` plus the error text when
@@ -2063,7 +2069,9 @@ what is wrong with it, never what is in it, nor the caret, the focus or an
 open menu.
 
 1. **First value.** A field takes its value from the first model that resolves
-   it and never again. An untouched value goes back to the host exactly as it
+   it and never again. A field that the host disables shows the value of the
+   model instead, its default, because that is what counts; the user's is back
+   when it is enabled again. On a read-only cluster what was typed stays in view. An untouched value goes back to the host exactly as it
    came (`"1e3"` stays `"1e3"`). If the object changes underneath, the form
    still shows, and submits, what the user saw.
 2. **Hidden.** A field that `when` hides leaves the submitted values. Its text
@@ -2083,7 +2091,8 @@ open menu.
    `sensitive` input needs; it holds for all.
 
 **Telling the host.** One function, `FormHost.send({form, rev, values})`,
-which T27 maps to `UpdatePanelInput`. It is called 300 ms after the last
+which `panelForms(store)` (`panel-host.ts`) maps to `UpdatePanelInput`. It is
+called 300 ms after the last
 keystroke and at once for a choice, a toggle or a row; one call carries all
 values.
 
@@ -2100,7 +2109,8 @@ values.
   text and an empty single choice are `""`, then `[]`, `{}` and `false`. The
   host must not put the `default` in place of a `null`.
 - After the panel was opened again (a reconnect), the host calls `resend`,
-  registered through `FormHost.onreopen`.
+  registered through `FormHost.onreopen`. `FormHost.closed` tells that the form is
+  not drawn any more.
 - `send` may throw when the values are too large for a message. The form goes
   on with the renderer's checks, and the submit checks everything.
 
@@ -2155,6 +2165,128 @@ and as each control's description.
 **Colours.** `destructive` as text, and white on `accent` and `destructive`,
 are below 4.5:1 in the app's theme. Inputs mix them darker or lighter; the
 tokens themselves are the owner's call (4.13, 4).
+
+#### 4.8.5 Host evaluation (T27, as built)
+
+Code: `internal/plugin/ui/eval_forms.go` (which values count, the rules) and
+`eval_inputs.go` (the types and their checks), `gatedPanel.SetInput`
+(`internal/server/panels.go`), `handle.SetInput` (`panel/manager.go`),
+`PanelHandle.setInput` (`client.ts`), `panelForms` and `FormBlock.svelte`
+(`inputs/`). End to end over a Session and in process: `TestFormEndToEnd`; the
+web's half: `panel-host.svelte.test.ts`. Models: the `scaler` set (14.5).
+
+**The way of a value.**
+
+- An update holds what changed since the last one, by input id. The window
+  counts updates per form; the form of the model that answers one has its count
+  as `inputRev`, 0 before any. Every update is answered so, also when nothing
+  else changed, unless a later one overtakes it. While there is nothing to
+  evaluate over (no object yet, a switched-off template) there is no answer; it
+  comes with the next model.
+- The gate reads each value by the declared type (below), completes the update
+  with what it has, and gives the manager the whole form. It keeps that for as
+  long as the panel is open: a plugin that is loaded anew gets it again, as far as
+  its new form has the input with that type.
+- **Large values travel in parts** on the same Session (`more`), and only when they
+  changed: a file goes up once, not with every keystroke beside it. A bound under
+  the message size (1 MiB) would refuse a file that the vocabulary allows (1 MiB,
+  1.4 as base64), or leave `when` and `validate` without it. An upload beside the
+  socket would need its own order against the keystrokes, its own authorisation
+  and an end of its own for a secret file, and a client in process has none. All
+  forms of a panel hold at most 8 MiB, which is what a submit takes, and those of
+  all panels 64 MiB; the panel that asks for more ends. The web stops at 7 MiB
+  before it sends, and the form goes on without answers.
+- The model gives the values back, for a form that is drawn anew, but no
+  sensitive one, none over 64 KiB, and none once half of the model is full: what
+  was typed never costs the form its fields. A `default` that does not fit is an
+  error of its field, not an empty field that would be submitted.
+- When the window closes the form (an update without values), the gate forgets
+  what the model does not give back.
+
+**Which values count.** The same for a keystroke and for the submit, a function
+of the values alone:
+
+1. Each value is read by its input's type. Text stays text, a whole number is an
+   int only where `integer` is, a list and a map hold only text (at most 10,000
+   entries), a picked object has the declared `gvr` and nothing but a name and a
+   namespace. A value of another type, or of no input, is as if it had not been
+   sent.
+2. An input with no value has its `default`; `null` is a value. Nothing at all is
+   `""`, `[]`, `{}`, `false`, or null for the types that have no empty value.
+3. `when` and `disabledWhen` are asked after those of the inputs they read. An input
+   that is hidden is null for everything else, a disabled one has its default. In
+   a circle the input written first sees what was sent, so nothing flips.
+
+**Checks**, the first that fails: `required`; the type's own constraints, `pattern`
+and `format`; the rules of `validate` in order. Then, if every input is in order,
+the form's own `validate`, whose messages are the form's `errors`.
+
+- `pattern` is not anchored, as `matches()` is not: write `^…$`.
+- Rules are not asked of a value that is null. They are asked of empty text and
+  empty lists: write `input.a == '' || …` for an optional one.
+- A rule that fails to run is a no, with the reason. One that reads something still
+  loading says nothing while the user types, and stops the submit.
+- A disabled input is not checked. A field in state pending or error stops the
+  submit.
+- YAML or JSON in a `code` input is not parsed, and its `schema` only helps the
+  editor. A picked object is not looked up.
+- All of it is paid for from the panel's budget; a rule may cost 1,000,000, so that
+  it can look through a file. A form that is too expensive for what one window typed
+  says so there, and does not switch the template off for the others (5.6).
+- Two forms of one id in a panel (a form in a `repeat`, a fragment included twice)
+  are refused: the second is an error.
+
+**The submit.** `ui.ResolveAction`, with the submitted values as `Bindings.Input`,
+gives `ResolvedAction.Form`: `Fields` and `Errors`, which RunAction must answer
+with instead of running anything unless `Form.OK()`, and `Values`, those that count,
+for `saveSettings` and a command's arguments. It is the evaluation that made the
+`Effect`, so nothing can be sent that was not checked. A value of another type is an
+error there, and so is a field that the user was not shown. `Form` is nil for
+every other action. The answer needs `fieldErrors`, by input id, beside its message;
+the web puts them at the fields already (`ActionRunner.submit`).
+
+**Sensitive inputs.** The value is in the memory of the gate and the manager while
+the form is open, and nowhere else.
+
+- The model does not have it, nor do the states that are remembered for actions.
+- What a template shows cannot either: every expression reads `•••` in its place,
+  but for `when`, `disabledWhen`, `required` and the `rule` of a `validate`, which
+  give a yes or a no, and the `patch`, `apply` and `args` that are sent.
+- An error of an expression that reads one does not quote it. Refusals of the
+  Session and the gate name no value, and no log line has one.
+
+**Live forms.** Their values, defaults included, are bound before the rest of the
+panel is evaluated. Where `let` reads them and they read `let`, a form sees what
+`let` makes of the values as they were sent.
+
+**What happens meanwhile.** Typing needs no cluster: during an outage the panel is
+`STALE` and still answers. When the object changes, the options and checks follow
+and the values stay; when it is gone the last model stays, with the error; another
+object of the name gets what was typed too, and RunAction refuses a click that was
+meant for the first. When the cluster turns read-only the form is, with
+everything in it. A panel that is refused (403) loses its model, and the form with
+it.
+
+**Cost** (`BenchmarkTyping`: a pod tab as in 14.2.4 and a form of ten inputs with
+three rules, `GOMAXPROCS=3`, load average 13 to 22): a keystroke costs 0.16 to 0.18
+ms of CPU, 0.48 with one window alone; the answer is there after 0.4 ms, and after
+17 ms when 100 windows send one at the same moment. 100 people who never stop
+typing send 330 a second, so 5% of a core. An object's change costs 100 windows
+with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
+
+**What T29 has to add.**
+
+- `Block.svelte` has no `dialog`: draw it with `FormState` and `Fields`, with
+  `panelForms(store)` of the dialog's own panel; its form is `""`.
+- `EvaluateDialog` resolves and checks the inputs of `form` and of all `steps` as
+  one form already, and `ResolvedAction.Form` works for its submit. Missing: the
+  inputs of a step whose `when` is false must count as hidden (they are not drawn,
+  but have their values); `validate` of a step and of a dialog's form, with a place
+  for the latter's messages in the model (`Dialog.errors`); which step is shown
+  (`step` is always 0), which the window sends or keeps for itself; and Next,
+  which needs the answer to the newest values before it goes on
+  (`FormState.settled`).
+- "Discard changes?" is `FormState.dirty`.
 
 ### 4.9 Dialogs and flows
 
@@ -2495,8 +2627,9 @@ their preconditions:
 preview to the question and to what is compared (`checkedAction.token`). T18
 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
 host, which refuses the writes. T29 gives dialog a `run`. T24, T26
-and T32 have openPanel, download and saveSettings. A form's constraints are
-checked by its renderer only until T27, which belongs between 8 and 9. Bulk
+and T32 have openPanel, download and saveSettings. A form's values are checked by
+the evaluation that resolves the action: `ResolvedAction.Form` (4.8.5) has what is
+wrong, and belongs between 8 and 9. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -3334,6 +3467,7 @@ On top of the expression limits in 5.6:
 | Open panels per window | 32 (the oldest hidden ones are closed first) |
 | Views opened by templates, per window | 16 |
 | Lookups per panel | 32 objects |
+| Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
 | `lookupAll` items | 500 per source |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
@@ -4645,12 +4779,9 @@ over a synthetic cluster, a Session and a client in process at once:
   costs one evaluation of the template, and nothing else: the arguments of the
   sources are evaluated once per change of the inputs, for all windows, and
   nothing is opened or closed. A model equal to the last one is no new state,
-  unless it answers another input: `PanelState.InputRev` names the input a state
-  is for, so every input gets one, or a later one's. An evaluation that was late
-  answers nothing until it was made.
-  - *What T27 adds:* the message and the fields that 3.11 reserves, a method of
-    `realtime.Panel` for `SetInput` with the bounds of the gate, `InputRev` in
-    the Session's `PanelState` and the model's `inputRev`, and `validate`.
+  and an answer to an input always is one, because the form in it has the input's
+  `inputRev` (4.8.5). An evaluation that was late answers nothing until it was
+  made.
   - *What T14 adds:* the window, sort and search of each paged table in `own`,
     bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
     evaluation keeps the list it evaluated and counts it in `shownState.size`,
@@ -4676,7 +4807,8 @@ over a synthetic cluster, a Session and a client in process at once:
   resolves the plugin first, `Update` takes it from the panel the window has,
   and `Registry.Register` parses a plugin's expressions before it locks.
 - **Too expensive** is a matter of cost (5.6), never of time. Three in a row of
-  one evaluation switch the template of that load off for every window; the
+  one evaluation switch the template of that load off for every window, unless it
+  was made with what one window typed; the
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
   always late to 20 ms a minute. An action has the newest inputs all the same.
@@ -4764,7 +4896,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff. **Done** (4.15) | `frontend/src/lib/plugins/ui/host/` | T22 |
 | T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
-| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when` | `internal/plugin/ui/` | T11 |
+| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5): RunAction has still to ask `ResolvedAction.Form` | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction | `internal/plugin/columns.go`, `frontend/src/lib/plugins/slots…`, `ResourceDetail.svelte` | T11, T23 |
@@ -4858,7 +4990,7 @@ text a user reads, or a node:
 | `role` | An ARIA role, or one of three of the suite's own: `field` (a label and its value; `name` is the label), `text` (a text with a description) and `missing` |
 | `name` | The accessible name. For `code`, `insertion` and `deletion`, the text with its line breaks |
 | `description` | The accessible description (tooltip, error, why disabled), left out when the name already says it |
-| `level`, `value`, `sort`, `checked`, `expanded`, `selected`, `current`, `disabled`, `busy`, `pressed` | Level of a heading, number of a bar, order of a column, states; only where they apply |
+| `level`, `value`, `sort`, `checked`, `expanded`, `selected`, `current`, `disabled`, `busy`, `pressed`, `required`, `invalid` | Level of a heading, number of a bar or what a text box holds (never a masked one), order of a column, states; only where they apply |
 | `at` | A `time` has the moment and no words: those are the locale's, and each renderer's own tests check them |
 | `missing` | The type of an element this suite has no renderer for yet; the task that draws it replaces the node |
 | `children` | What it holds |
