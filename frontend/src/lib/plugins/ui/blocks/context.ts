@@ -13,6 +13,8 @@ export interface PanelHandlers extends ValueHandlers {
   onexpandrows?: (k: string, rows: string[]) => void;
   /** Runs what needs the server; without it those actions are not drawn. */
   actionHost?: ActionHost;
+  /** An action was done that closes the dialog it stands in. */
+  onclose?: () => void;
   /** What the forms tell the host (panelForms), and the cluster data their inputs read. */
   forms?: FormHandlers;
 }

@@ -782,7 +782,7 @@ func TestRunAction_FormValues(t *testing.T) {
 	req.Input = []byte(`{"name": "cm", "count": 3}`)
 	res := d.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, ui.Ref{GVR: cmGVR, Namespace: "default", Name: "cm"}, *res.Confirmation.Target)
+	testza.AssertEqual(t, ui.Ref{GVR: cmGVR, Kind: "ConfigMap", Namespace: "default", Name: "cm"}, *res.Confirmation.Target)
 
 	other := req
 	other.Confirms, other.Input = res.Confirmation.ID, []byte(`{"name": "kube-root-ca.crt", "count": 3}`)

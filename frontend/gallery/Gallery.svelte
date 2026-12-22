@@ -37,6 +37,7 @@
                 plugin: "example",
                 cluster: "prod-eu",
                 target: {kind: "Kustomization", namespace: "flux-system", name: "apps"},
+                kind: "delete",
                 effect: "Deletes the object, and then everything that it owns.",
                 danger: true,
               },
@@ -44,8 +45,18 @@
               title: "Delete apps and everything that it made?",
               body: "The objects of its inventory are deleted with it.",
               typeToConfirm: action.endsWith("delete") ? "apps" : undefined,
+              preview: "show",
             },
           },
+    preview: async () => ({
+      outcome: "checked",
+      changes: [
+        {path: "metadata.labels.mark", op: "add", after: '"yes"'},
+        {path: "spec.suspend", op: "change", before: "false", after: "true"},
+        {path: "data.password", op: "change", hidden: true},
+      ],
+      more: 3,
+    }),
   };
 </script>
 

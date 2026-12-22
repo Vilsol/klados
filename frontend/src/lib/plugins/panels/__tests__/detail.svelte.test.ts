@@ -210,14 +210,14 @@ describe("template actions", () => {
 
     RunAction.mockResolvedValueOnce({
       status: "confirm",
-      confirmation: {id: "q1", plugin: "P", cluster: "prod", effect: {text: "Patches the node."}, pluginTexts: {label: "Cordon", title: "Cordon a?"}},
+      confirmation: {id: "q1", plugin: "P", cluster: "prod", effect: {kind: "patch", text: "Patches the node."}, pluginTexts: {label: "Cordon", title: "Cordon a?"}},
     });
     await fireEvent.click(screen.getByRole("button", {name: "Cordon"}));
     await screen.findByText("Cordon a?");
     screen.getByText("Patches the node.");
     expect(RunAction.mock.lastCall?.[0]).toMatchObject({panel: {pluginName: "p", slot: "objectAction", templateId: "one", context: "k1", revision, targetUid: "u1"}, action: "action"});
     RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Cordoned"}});
-    await fireEvent.click(screen.getAllByRole("button", {name: "Cordon"}).at(-1) as HTMLElement);
+    await fireEvent.click(screen.getByRole("button", {name: "Change"}));
     await waitFor(() => expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q1"}));
   });
 

@@ -7,7 +7,7 @@
   let {block}: {block: BlockForm} = $props();
 
   const panel = getPanel();
-  const host: FormHost = $derived({submit: ({action, values}) => panel.runner.submit(action, values), ...panel.on.forms?.host});
+  const host: FormHost = $derived({submit: ({action, values}) => panel.runner.submit(action, values).then((end) => end.refusal), ...panel.on.forms?.host});
 </script>
 
 <Form {block} {host} sources={panel.on.forms?.sources} />

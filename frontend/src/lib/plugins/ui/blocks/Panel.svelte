@@ -105,7 +105,7 @@
   {/each}
   <FocusTooltip {root} />
   {#if runner.asking}
-    {#key runner.asking}<ConfirmAction asking={runner.asking} />{/key}
+    {#key runner.asking}<ConfirmAction asking={runner.asking} onanswer={(typed) => runner.answer(typed)} />{/key}
   {/if}
 </div>
 

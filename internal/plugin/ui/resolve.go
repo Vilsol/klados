@@ -315,7 +315,8 @@ func (r *ResolvedAction) resolveEffect() error {
 			if err := checkNames("apply", ns, name); err != nil {
 				return err
 			}
-			r.Target = &Ref{GVR: f.expr.Target, Namespace: ns, Name: name}
+			kind, _ := obj["kind"].(string)
+			r.Target = &Ref{GVR: f.expr.Target, Kind: kind, Namespace: ns, Name: name}
 			eff.Apply = &ApplyEffect{Object: obj, Mode: orText(n.child("apply").litString("mode"), "create")}
 		}
 	case "delete":

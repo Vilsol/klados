@@ -4,7 +4,8 @@ import {notificationStore} from "$lib/stores/notification.svelte";
 import type {Action} from "../model";
 import type {ValueHandlers} from "../values";
 import type {FormRefusal} from "../inputs/host";
-import type {ActionAnswer, ActionHost, ActionPerform, ActionQuestion, ActionRequest} from "./host";
+import type {ActionAnswer, ActionHost, ActionPerform, ActionPreview, ActionQuestion, ActionRequest} from "./host";
+import {askApart} from "./question-apart";
 import {needsHost, whyOff} from "./state";
 
 const STILL_RUNNING_MS = 15_000;
@@ -12,15 +13,36 @@ const LONG_TOAST_MS = 10_000;
 /** The waits before an unanswered click is sent again, which runs nothing twice. */
 const RETRY_MS = [1000, 3000];
 
-export type RunnerHandlers = Pick<ValueHandlers, "onaction" | "oncopy"> & {actionHost?: ActionHost};
+export type RunnerHandlers = Pick<ValueHandlers, "onaction" | "oncopy"> & {
+  actionHost?: ActionHost;
+  /** An action that was done wants its dialog closed (onSuccess.close). */
+  onclose?: () => void;
+};
 
 type Rows = Pick<ActionRequest, "row" | "rows">;
-type Report = (action: Action, answer: ActionAnswer | undefined, again: () => void) => void;
+/** What the user can do about an answer. */
+interface Ways {
+  again: () => void;
+  undo: () => void;
+}
+type Report = (action: Action, answer: ActionAnswer | undefined, ways: Ways) => void;
 
 export interface Asking {
   question: ActionQuestion;
   /** Why the last answer to it was not taken. */
   problem?: string;
+  /** Asks what would change, once however often it is called; undefined when there is no telling. */
+  preview?: () => Promise<ActionPreview>;
+  /** The user has seen that already, with the question before. */
+  previewed?: boolean;
+}
+
+/** How a submit ended. None of the three: the user said no. */
+export interface SubmitEnd {
+  done?: NonNullable<ActionAnswer["success"]>;
+  refusal?: FormRefusal;
+  /** It may have taken effect: what is known of it. */
+  uncertain?: string;
 }
 
 const runKey = (action: Action, rows?: Rows): string => JSON.stringify([action.k, rows?.row?.uid]);
@@ -68,23 +90,30 @@ export class ActionRunner {
   }
 
   /** Submits a form's values. What the server has against them is the form's to show, not a toast's. */
-  async submit(action: Action, input: Record<string, unknown>): Promise<FormRefusal | undefined> {
+  async submit(action: Action, input: Record<string, unknown>): Promise<SubmitEnd> {
     const why = whyOff(action) ?? (this.#on().actionHost?.shown() ? undefined : "There is no connection to klados now. Nothing was sent.");
     if (why) {
-      return {message: why};
+      return {refusal: {message: why}};
     }
-    let refusal: FormRefusal | undefined;
-    await this.#run(action, {input}, (of, answer, again) => {
+    let end: SubmitEnd = {};
+    await this.#run(action, {input}, (of, answer, ways) => {
       if (answer?.status === "refused" || answer?.status === "error") {
-        refusal = {
-          message: answer.message || (answer.fieldErrors ? undefined : `${of.label}: not done`),
-          fieldErrors: answer.fieldErrors ?? undefined,
+        end = {
+          refusal: {
+            message: answer.message || (answer.fieldErrors ? undefined : `${of.label}: not done`),
+            fieldErrors: answer.fieldErrors ?? undefined,
+          },
         };
-      } else {
-        this.#report(of, answer, again);
+        return;
       }
+      if (answer?.status === "ok" || answer?.status === "sent") {
+        end = {done: answer.success ?? {}};
+      } else if (answer?.status !== "confirm") {
+        end = {uncertain: answer?.message || "No answer came."};
+      }
+      this.#report(of, answer, ways);
     });
-    return refusal;
+    return end;
   }
 
   async #run(action: Action, rows: Rows & Pick<ActionRequest, "input">, report: Report): Promise<void> {
@@ -92,7 +121,7 @@ export class ActionRunner {
     if (whyOff(action) || this.#running.has(key)) {
       return;
     }
-    if (!needsHost(action)) {
+    if (!needsHost(action, rows.row !== undefined)) {
       await this.#perform(action);
       return;
     }
@@ -110,20 +139,39 @@ export class ActionRunner {
   }
 
   /** One click to its end: the request, the server's questions, and what came of it. */
-  async #send(action: Action, host: ActionHost, first: ActionRequest, report: Report): Promise<void> {
+  async #send(
+    action: Action,
+    host: ActionHost,
+    first: ActionRequest,
+    report: Report,
+    ask = (asking: Asking) => this.#ask(asking),
+  ): Promise<void> {
     let request = first;
     let question: ActionQuestion | undefined;
+    let shown: Promise<ActionPreview> | undefined;
     for (;;) {
       const slow = setTimeout(() => notificationStore.push(`${action.label} is still running (${first.invocation})`), STILL_RUNNING_MS);
       const answer = await this.#answered(host, request).finally(() => clearTimeout(slow));
       const mistyped = answer?.status === "refused" && answer.refusal === "typed";
       if (answer?.status === "confirm" && answer.question) {
         question = answer.question;
+        shown = undefined;
       } else if (!(mistyped && question)) {
-        report(action, answer, () => this.#send(action, host, request, (...ended) => this.#report(...ended)));
+        const toasts: Report = (...ended) => this.#report(...ended);
+        report(action, answer, {
+          again: () => this.#send(action, host, request, toasts),
+          // Its toast outlives the panel, so its question may not be the panel's.
+          undo: () => this.#send({...action, label: `Undo: ${action.label}`}, host, {...first, invocation: newInvocation(), undoes: first.invocation}, toasts, askApart),
+        });
         return;
       }
-      const typed = await this.#ask({question, problem: mistyped ? answer?.message : undefined});
+      const {id, preview} = question;
+      const typed = await ask({
+        question,
+        problem: mistyped ? answer?.message : undefined,
+        preview: preview && host.preview && (() => (shown ??= host.preview?.({...first, agreed: {question: id, typed: ""}}) as Promise<ActionPreview>)),
+        previewed: shown && true,
+      });
       if (typed === undefined) {
         return;
       }
@@ -151,19 +199,30 @@ export class ActionRunner {
     });
   }
 
-  #report(action: Action, answer: ActionAnswer | undefined, again: () => void): void {
+  #report(action: Action, answer: ActionAnswer | undefined, {again, undo}: Ways): void {
     const {label} = action;
     switch (answer?.status) {
       case "ok": {
-        const {perform, success} = answer;
+        const {perform, success, undoSeconds} = answer;
         if (perform) {
           this.#perform({...action, ...perform});
         }
         if (success?.toast || !perform) {
-          notificationStore.success(success?.toast ?? `${label}: done`);
+          const onClick = () => {
+            notificationStore.dismiss(toast);
+            undo();
+          };
+          const toast = notificationStore.push(
+            success?.toast ?? `${label}: done`,
+            "success",
+            undoSeconds ? {duration: undoSeconds * 1000, actions: [{label: "Undo", onClick}]} : undefined,
+          );
         }
         if (success?.then) {
           this.#perform({...action, ...success.then});
+        }
+        if (success?.close) {
+          this.#on().onclose?.();
         }
         return;
       }

@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
-const RunAction = vi.hoisted(() => vi.fn());
-vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({RunAction}));
+const {RunAction, UndoAction, PreviewAction} = vi.hoisted(() => ({RunAction: vi.fn(), UndoAction: vi.fn(), PreviewAction: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({RunAction, UndoAction, PreviewAction}));
 
 import type {PanelState} from "../../../../../gen/klados/v1/realtime_pb";
 import {panelActions} from "../panel-host";
@@ -26,10 +26,28 @@ describe("panelActions", () => {
     RunAction.mockResolvedValue({status: "confirm", refusal: "", message: "", perform: null, success: null, confirmation: {id: "q1", plugin: "flux-ui", cluster: "prod", target: {name: "apps"}, targetUid: "u1", danger: true, effect: {kind: "delete", text: "Deletes the object.", count: 1}, pluginTexts: {label: "Delete", title: "Delete apps?"}}});
     const {status, question} = await host.run(request);
     expect(status).toBe("confirm");
-    expect(question).toEqual({id: "q1", facts: {plugin: "flux-ui", cluster: "prod", target: {name: "apps"}, danger: true, effect: "Deletes the object.", count: 1}, label: "Delete", title: "Delete apps?"});
+    expect(question).toEqual({id: "q1", facts: {plugin: "flux-ui", cluster: "prod", target: {name: "apps"}, danger: true, kind: "delete", effect: "Deletes the object.", count: 1}, label: "Delete", title: "Delete apps?"});
     expect(RunAction).toHaveBeenLastCalledWith(expect.objectContaining({confirms: undefined}));
     RunAction.mockResolvedValue({status: "ok", refusal: "", message: "", perform: null, success: {toast: "Gone"}, confirmation: null});
     expect(await host.run({...request, agreed: {question: "q1", typed: "apps"}})).toMatchObject({status: "ok", success: {toast: "Gone"}});
     expect(RunAction).toHaveBeenLastCalledWith({...request, row: undefined, input: undefined, confirms: "q1", typed: "apps"});
+  });
+
+  it("holds a dialog to the object it was opened for", () => {
+    const store = {state: {revision: 7n, targetUid: "u2"} as PanelState};
+    expect(panelActions(store, target, "u1").shown()?.targetUid).toBe("u1");
+  });
+
+  it("sends an undo and a preview, and says why there is none", async () => {
+    const host = panelActions({state: undefined}, target);
+    const request = {invocation: "i2", panel, action: "a", undoes: "i1", agreed: {question: "q1", typed: ""}};
+    UndoAction.mockResolvedValue({status: "ok", success: {toast: "Back"}, confirmation: null});
+    expect(await host.run(request)).toMatchObject({status: "ok"});
+    expect(UndoAction).toHaveBeenCalledWith({invocation: "i2", undoes: "i1", confirms: "q1"});
+    PreviewAction.mockResolvedValueOnce({status: "ok", message: "", preview: {outcome: "checked"}});
+    expect(await host.preview?.(request)).toEqual({outcome: "checked"});
+    expect(PreviewAction).toHaveBeenCalledWith({invocation: "i2", undoes: "i1", confirms: "q1"});
+    PreviewAction.mockResolvedValueOnce({status: "refused", message: "other previews are still being made", preview: null});
+    await expect(host.preview?.({...request, undoes: undefined})).rejects.toThrow("other previews are still being made");
   });
 });
