@@ -20,6 +20,9 @@
     role="listbox"
   >
     {#each suggestions as suggestion, i}
+      {#if suggestion.note}
+        <p class="px-3 py-1.5 text-xs text-muted">{suggestion.value}</p>
+      {:else}
       <button
         type="button"
         class="w-full flex items-center justify-between gap-4 px-3 py-1.5 text-sm text-left hover:bg-surface-hover {i === selectedIndex ? 'bg-surface-hover' : ''}"
@@ -37,6 +40,7 @@
           {/if}
         </span>
       </button>
+      {/if}
     {/each}
   </div>
 {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {X} from "lucide-svelte";
-  import {parseSearch, type SearchTerm} from "$lib/search/parser";
+  import {parseSearch, quoted, type SearchTerm} from "$lib/search/parser";
   import {getSuggestions, type Suggestion} from "$lib/search/autocomplete";
   import {filterItems} from "$lib/search/filter";
   import {onShortcutAction} from "$lib/stores/shortcutActions";
@@ -134,7 +134,9 @@
 
     let replacement: string;
 
-    if (colonIdx === -1) {
+    if (suggestion.word !== undefined) {
+      replacement = suggestion.word;
+    } else if (colonIdx === -1) {
       replacement = negPrefix + suggestion.value;
     } else {
       const qualifier = stripped.slice(0, colonIdx + 1);
@@ -172,17 +174,19 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (showAutocomplete && suggestions.length > 0) {
-      if (e.key === "ArrowDown") {
+      // Notes are at the end.
+      const choices = suggestions.filter((s) => !s.note).length;
+      if (e.key === "ArrowDown" && choices > 0) {
         e.preventDefault();
-        selectedIndex = (selectedIndex + 1) % suggestions.length;
+        selectedIndex = (selectedIndex + 1) % choices;
         return;
       }
-      if (e.key === "ArrowUp") {
+      if (e.key === "ArrowUp" && choices > 0) {
         e.preventDefault();
-        selectedIndex = (selectedIndex - 1 + suggestions.length) % suggestions.length;
+        selectedIndex = (selectedIndex - 1 + choices) % choices;
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if ((e.key === "Enter" || e.key === "Tab") && choices > 0) {
         e.preventDefault();
         applySuggestion(suggestions[selectedIndex]);
         return;
@@ -216,7 +220,7 @@
     if (t.type === "phrase") {
       return `${neg}"${t.value}"`;
     }
-    return `${neg}${t.type}:${t.value}`;
+    return `${neg}${t.type}:${quoted(t.value)}`;
   }
 
   function clearAll() {
@@ -235,6 +239,8 @@
         return "bg-purple-500/15 text-purple-400 border-purple-500/30";
       case "namespace":
         return "bg-green-500/15 text-green-400 border-green-500/30";
+      case "column":
+        return "bg-teal-500/15 text-teal-400 border-teal-500/30";
       case "name":
         return "bg-orange-500/15 text-orange-400 border-orange-500/30";
       default:
@@ -247,7 +253,7 @@
     if (term.type === "text" || term.type === "phrase") {
       return `${neg}${term.value}`;
     }
-    const short: Record<string, string> = {label: "l", annotation: "ann", namespace: "ns", name: "n"};
+    const short: Record<string, string> = {label: "l", annotation: "ann", namespace: "ns", name: "n", column: "col"};
     return `${neg}${short[term.type] ?? term.type}:${term.value}`;
   }
 </script>
@@ -272,7 +278,7 @@
       onblur={handleBlur}
       onkeydown={handleKeydown}
       class="flex-1 min-w-24 bg-transparent outline-none text-fg placeholder:text-muted"
-      placeholder={chips.length === 0 ? 'Filter resources... (label:key=value, name:..., ns:...)' : ''}
+      placeholder={chips.length === 0 ? 'Filter resources... (label:key=value, name:..., ns:..., column:...)' : ''}
     >
     {#if value.trim()}
       <button

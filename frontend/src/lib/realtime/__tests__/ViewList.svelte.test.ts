@@ -348,6 +348,42 @@ describe("ViewList", () => {
     expect(env.container.textContent).toContain("41");
   });
 
+  it("filters by the values of a column, chosen from their counts", async () => {
+    const env = await mount(10);
+    const input = env.container.querySelector<HTMLInputElement>("input") as HTMLInputElement;
+    input.focus();
+    input.value = "column:namespace=";
+    await fireEvent.input(input);
+    await env.session.waitFor("getFacets");
+    const req = env.session.of("getFacets")[0];
+    expect(req?.facets[0]).toMatchObject({kind: FacetRequest_Kind.CELL, key: "Namespace", prefix: ""});
+    env.session.send({
+      case: "facets",
+      value: {
+        requestId: req?.requestId ?? 0,
+        last: true,
+        results: [{kind: FacetRequest_Kind.CELL, key: "Namespace", rows: 12, values: [{value: "Not Ready", count: 7}, {value: "Running", count: 3}], rest: {pending: 2}}],
+      },
+    });
+    await flush(env.scheduler);
+    expect(env.container.textContent).toContain("2 rows not loaded yet");
+    expect([...env.container.querySelectorAll("[role=option]")].map((o) => o.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Not Ready 7", "Running 3"]);
+
+    // Up from the first is the last value, not the note below it.
+    await fireEvent.keyDown(input, {key: "ArrowUp"});
+    await fireEvent.keyDown(input, {key: "Enter"});
+    input.value = 'column:"namespace=Not Ready" ';
+    await fireEvent.input(input);
+    await flush(env.scheduler);
+    expect(env.session.of("updateView").at(-1)?.query?.filter?.terms).toEqual([
+      expect.objectContaining({field: FilterTerm_Field.CELL, key: "Namespace", values: ["Running", "Not Ready"], negated: false}),
+    ]);
+    // Taking one of the words away leaves the other whole.
+    await fireEvent.click(env.container.querySelector("span.inline-flex button") as HTMLElement);
+    await flush(env.scheduler);
+    expect(env.session.of("updateView").at(-1)?.query?.filter?.terms).toEqual([expect.objectContaining({key: "Namespace", values: ["Not Ready"]})]);
+  });
+
   it("scrolls a million rows inside the browser's height limit", async () => {
     const env = await mount(1_000_000);
     const content = env.container.querySelector<HTMLElement>("[data-dimmed]");

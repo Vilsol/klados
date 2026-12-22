@@ -20,6 +20,7 @@
     {"input": "annotation:helm.sh/chart=myapp", "terms": ["annotation helm.sh/chart=myapp"], "sent": ["ANNOTATION helm.sh/chart=myapp"]},
     {"input": "ann:owner=team-a", "terms": ["annotation owner=team-a"], "sent": ["ANNOTATION owner=team-a"]},
     {"input": "name:nginx", "terms": ["name nginx"], "sent": ["NAME nginx"]},
+    {"input": "column:status=Running", "terms": ["column status=Running"], "sent": ["CELL "], "native": {"terms": ["text column:status=Running"], "why": "it has no filter by a column's values yet"}},
     {"input": "n:nginx", "terms": ["name nginx"], "sent": ["NAME nginx"]},
     {"input": "namespace:kube-system", "terms": ["namespace kube-system"], "sent": ["NAMESPACE kube-system"]},
     {"input": "ns:default", "terms": ["namespace default"], "sent": ["NAMESPACE default"]},
