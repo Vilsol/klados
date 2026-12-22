@@ -354,6 +354,10 @@ func TestScreenshots(t *testing.T) {
 					r.w.FrameFn()
 				}
 			})
+			shoot("edit-menu", 500, func(r *rig) {
+				edit(r)
+				testza.AssertNoError(t, r.w.TestKey("yaml::text", gui.KeyF10, gui.ModShift))
+			})
 			shoot("edit-changed", 700, func(r *rig) {
 				changed(r)
 			})

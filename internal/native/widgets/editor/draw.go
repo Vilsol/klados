@@ -95,7 +95,11 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 		if r.Line != of {
 			toks, of = e.tokensOf(r), r.Line
 		}
-		e.drawText(dc, r, toks, look.Snap(dc, y+(v.LineHeight-e.fontH)/2))
+		if textY := look.Snap(dc, y+(v.LineHeight-e.fontH)/2); e.preedit != "" && p.Head >= start+r.From && p.Head <= start+r.To {
+			e.drawPreedit(dc, r, p.Head-start-r.From, textY)
+		} else {
+			e.drawText(dc, r, toks, textY)
+		}
 		if x, w, ok := e.foldMark(r); ok {
 			dc.FilledRoundedRect(x, y+3, w, v.LineHeight-6, 3, e.c.Surface)
 			dc.RoundedRect(x+0.5, y+3.5, w-1, v.LineHeight-7, 3, e.c.Border, 1)
@@ -186,6 +190,20 @@ func (e *Editor) drawText(dc *gui.DrawContext, r core.Row, toks []yamlsyn.Token,
 			dc.Text(e.left()+x(a), y, part, style)
 		}
 	}
+}
+
+// drawPreedit draws a row with what an input method composes at byte i of it,
+// underlined, in one colour.
+func (e *Editor) drawPreedit(dc *gui.DrawContext, r core.Row, i int, y float32) {
+	v, tab, t := &e.S.View, e.S.Doc.Tab, r.String()
+	from := min(v.OffsetInLine(t, -e.left()-2*v.CharWidth, tab), i)
+	to := max(v.OffsetInLine(t, v.Width+2*v.CharWidth, tab), i)
+	at := e.left() + v.X(t, i, tab)
+	width := v.LineWidth(e.preedit, tab)
+	dc.Text(e.left()+v.X(t, from, tab), y, spaces(t, from, i, tab), e.style)
+	dc.Text(at, y, e.preedit, e.style)
+	dc.Text(at+width, y, spaces(t, i, to, tab), e.style)
+	dc.FilledRect(at, y+e.fontH, width, 1, e.c.Fg)
 }
 
 func isPlain(s string) bool {

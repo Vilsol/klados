@@ -180,6 +180,15 @@ func (e *Editor) withMenu(w *gui.Window, text gui.View) gui.View {
 	})
 }
 
+// openMenu opens the menu where a press of the right button on the caret would.
+func (e *Editor) openMenu(w *gui.Window) {
+	row, x := e.S.Caret(e.S.Doc.Primary().Head)
+	ev := gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseRight, MouseX: e.x + e.left() + x, MouseY: e.y + e.S.View.LineY(row) + e.S.View.LineHeight/2}
+	w.EventFn(&ev)
+	ev.Type, ev.IsHandled = gui.EventMouseUp, false
+	w.EventFn(&ev)
+}
+
 // pressedRight puts the caret where the menu opens, unless that is in the
 // selection.
 func (e *Editor) pressedRight(ctx gui.EventCtx) {

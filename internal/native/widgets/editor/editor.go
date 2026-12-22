@@ -17,6 +17,7 @@
 //	Ctrl+Shift+[ and ]                     fold and unfold where the caret is
 //	Ctrl+Alt+[ and ]                       fold and unfold everything
 //	F8, with Shift                         the next problem, and the one before
+//	Menu, Shift+F10, the right button      the menu
 //
 // and to change the text:
 //
@@ -73,6 +74,8 @@ type Editor struct {
 	// leaves: Escape came last, so Tab goes on to the next control.
 	leaves bool
 	blink  int // the caret is off while it is odd
+	// preedit is what an input method composes at the caret.
+	preedit string
 	// Marks make the lines those of a comparison.
 	Marks []Mark
 
@@ -243,6 +246,14 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		e.focused = f
 		e.version++
 		e.solid(w)
+	}
+	preedit := ""
+	if e.focused && e.editable && w.IMEComposing() {
+		preedit = w.IMECompText()
+	}
+	if preedit != e.preedit {
+		e.preedit = preedit
+		e.version++
 	}
 	canvas := func(cfg gui.DrawCanvasCfg, version func() uint64) gui.View {
 		cfg.ID, cfg.VersionFn, cfg.Clip, cfg.OnMouseScroll = e.id(cfg.ID), version, true, e.onWheel

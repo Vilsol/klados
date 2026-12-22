@@ -201,6 +201,10 @@ func TestEdit_Menu(t *testing.T) {
 	testza.AssertEqual(t, "a: 1", r.clip)
 	choose(0, "undo")
 	testza.AssertEqual(t, "a: 1\nb: 2pasted\n", r.text())
+	r.key(gui.KeyF10, gui.ModShift)
+	r.w.FrameFn()
+	testza.AssertNoError(t, r.w.TestClick(gui.ScopeID(gui.ScopeID("ed:it:menu", "popup"), "all")))
+	testza.AssertEqual(t, r.text(), r.e.S.Doc.SelectedText())
 }
 
 func TestEdit_CaretBlinks(t *testing.T) {
@@ -249,4 +253,25 @@ func TestEdit_CaretStaysInView(t *testing.T) {
 	r.w.TestRender(nil)
 	row, _ := r.e.S.Caret(r.e.S.Doc.Primary().Head)
 	testza.AssertTrue(t, v.LineY(row) >= 0 && v.LineY(row)+v.LineHeight <= v.Height+0.5, "%v of %v", v.LineY(row), v.Height)
+}
+
+// What an input method composes shows in the text, and is in it once it is
+// done. Until then the keys are the input method's.
+func TestEdit_InputMethod(t *testing.T) {
+	r := newEdit(t, "a: xy\n")
+	r.put("y", 0)
+	compose := func(text string) {
+		r.w.EventFn(&gui.Event{Type: gui.EventIMEComposition, IMEText: text})
+		r.w.FrameFn()
+		r.w.TestRender(nil)
+	}
+	compose("にほ")
+	testza.AssertEqual(t, "a: xにほ  y", r.rows()[0], "each of them two columns wide")
+	testza.AssertEqual(t, "a: xy\n", r.text())
+	r.key(gui.KeyBackspace, 0)
+	testza.AssertEqual(t, "a: xy\n", r.text())
+	compose("")
+	r.w.EventFn(&gui.Event{Type: gui.EventChar, CharCode: 'に', IMEText: "にほん"})
+	r.w.FrameFn()
+	testza.AssertEqual(t, "a: xにほんy\n", r.text())
 }

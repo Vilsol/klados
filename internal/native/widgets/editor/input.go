@@ -75,6 +75,9 @@ func (e *Editor) key(ev *gui.Event, w *gui.Window) bool {
 	}
 	head := d.Primary().Head
 	switch k := ev.KeyCode; {
+	case k == gui.KeyMenu, k == gui.KeyF10 && shift && !ctrl && !alt:
+		e.S.RevealPrimary()
+		w.QueueCommand(e.openMenu)
 	case k == gui.KeyEscape && e.bar != noBar:
 		e.closeBar(w)
 	case k == gui.KeyEscape && (len(d.Selections()) > 1 || !d.Primary().Empty()):
