@@ -10,7 +10,9 @@ import (
 	"github.com/tetratelabs/wazero/api"
 )
 
-const HostVersion = "2.0.0"
+// HostVersion is what a manifest's minHostVersion asks for. 2.1.0 has data
+// functions and actions (plugin_data, plugin_action, ui.invalidate, k8s.patch).
+const HostVersion = "2.1.0"
 
 // ABIVersion is the Wasm ABI this host speaks: the exports, their payloads
 // and the klados_host imports (docs/PLUGIN_ARCHITECTURE.md, Calling
@@ -22,7 +24,9 @@ const HostVersion = "2.0.0"
 //   - 1: plugin_enrich(gvr_ptr, gvr_len, obj_ptr, obj_len) returning the
 //     enriched object, a four-parameter plugin_on_event, host_alloc and
 //     host_free imports. Never exported plugin_abi_version.
-//   - 2: one JSON request per export, output stored as plugins.<key>.
+//   - 2: one JSON request per export, output stored as plugins.<key>. Since
+//     host 2.1.0 also plugin_data and plugin_action, which a module may leave
+//     out.
 const ABIVersion = 2
 
 const abiExport = "plugin_abi_version"

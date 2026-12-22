@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 
@@ -63,7 +64,7 @@ func init() {
 			}
 			return err.Error()
 		}
-		obj := map[string]any{"metadata": map[string]any{"name": "cm", "namespace": "default"}}
+		obj := map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "cm", "namespace": "default"}}
 		_, err := sdk.K8s.List("core.v1.configmaps", "default")
 		res["list"] = errText(err)
 		_, err = sdk.K8s.Create("core.v1.configmaps", "default", obj)
@@ -74,6 +75,8 @@ func init() {
 		raw, _ := json.Marshal(res)
 		_ = sdk.Storage.Set("write", string(raw))
 	})
+	registerData()
+	registerActions()
 	sdk.OnEvent("cluster:connected", func(payload []byte) {
 		_ = sdk.Storage.Set("event", string(payload))
 		// A call that names no cluster acts on the event's.
@@ -82,6 +85,134 @@ func init() {
 			list = err.Error()
 		}
 		_ = sdk.Storage.Set("event-list", list)
+	})
+}
+
+func text(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func registerData() {
+	sdk.RegisterData("echo", func(req sdk.DataRequest) (any, error) {
+		calls++
+		return map[string]any{"calls": calls, "context": req.Context, "contextName": req.ContextName, "target": req.Target, "args": req.Args, "settings": req.Settings}, nil
+	})
+	sdk.RegisterData("pods", func(req sdk.DataRequest) (any, error) {
+		ns, _ := req.Args["ns"].(string)
+		pods, err := sdk.K8s.List("core.v1.pods", ns)
+		if err != nil {
+			return nil, err
+		}
+		rows := []any{}
+		for _, p := range pods {
+			_, ns, name := meta(p)
+			rows = append(rows, map[string]any{"name": name, "ns": ns})
+		}
+		return map[string]any{"pods": rows, "note": note}, nil
+	})
+	sdk.RegisterData("fail", func(sdk.DataRequest) (any, error) { return nil, errors.New("no luck\ntoday") })
+	sdk.RegisterData("oversize", func(sdk.DataRequest) (any, error) { return strings.Repeat("x", 512<<10), nil })
+	sdk.RegisterData("trap", func(sdk.DataRequest) (any, error) { panic("guest trap") })
+	sdk.RegisterData("loop", func(sdk.DataRequest) (any, error) {
+		for {
+		}
+	})
+	sdk.RegisterData("write", func(req sdk.DataRequest) (any, error) {
+		out := tryWrites("core.v1.configmaps", "default", "cm")
+		out["invalidate"] = text(sdk.UI.Invalidate(""))
+		_, err := sdk.K8s.Watch("core.v1.pods", "", func(sdk.WatchEvent) { reportWrites("data-watch") })
+		out["watch"] = text(err)
+		return out, nil
+	})
+}
+
+var note = ""
+
+// tryWrites changes an object in every way there is, and tells what came of it.
+func tryWrites(gvr, ns, name string) map[string]string {
+	obj := func() map[string]any {
+		return map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": name, "namespace": ns}}
+	}
+	out := map[string]string{}
+	_, err := sdk.K8s.Create(gvr, ns, obj())
+	out["create"] = text(err)
+	_, err = sdk.K8s.Update(gvr, ns, obj())
+	out["update"] = text(err)
+	_, err = sdk.K8s.Patch(gvr, ns, name, sdk.Patch{Body: map[string]any{"data": map[string]any{"a": "b"}}})
+	out["patch"] = text(err)
+	out["delete"] = text(sdk.K8s.Delete(gvr, ns, name))
+	return out
+}
+
+func reportWrites(key string) {
+	raw, _ := json.Marshal(tryWrites("core.v1.configmaps", "default", "cm"))
+	_ = sdk.Storage.Set(key, string(raw))
+}
+
+func registerActions() {
+	str := func(m map[string]any, key string) string { s, _ := m[key].(string); return s }
+	sdk.OnAction("act-echo", func(req sdk.ActionRequest) (sdk.ActionResult, error) {
+		raw, _ := json.Marshal(req)
+		var data map[string]any
+		_ = json.Unmarshal(raw, &data)
+		return sdk.ActionResult{Message: "echoed", Data: data, Refresh: []string{"echo"}}, nil
+	})
+	// "do" lists what to do to the target, or to the object of that name; it
+	// always says that all went well, but for "fail".
+	sdk.OnAction("act-do", func(req sdk.ActionRequest) (sdk.ActionResult, error) {
+		gvr, ns, name := str(req.Args, "gvr"), str(req.Args, "ns"), str(req.Args, "name")
+		if t := req.Target; t != nil && name == "" {
+			gvr, ns, name = t.GVR, t.Namespace, t.Name
+		}
+		obj := map[string]any{"apiVersion": "v1", "kind": "Thing", "metadata": map[string]any{"name": name, "namespace": ns}}
+		errs := map[string]any{}
+		steps, _ := req.Args["do"].([]any)
+		for _, step := range steps {
+			var err error
+			switch step {
+			case "get":
+				_, err = sdk.K8s.Get(gvr, ns, name)
+			case "create":
+				_, err = sdk.K8s.Create(gvr, ns, obj)
+			case "update":
+				_, err = sdk.K8s.Update(gvr, ns, obj)
+			case "delete":
+				err = sdk.K8s.Delete(gvr, ns, name)
+			case "patch":
+				var got map[string]any
+				got, err = sdk.K8s.Patch(gvr, ns, name, sdk.Patch{Type: str(req.Args, "type"), Subresource: str(req.Args, "subresource"), Body: req.Args["body"]})
+				errs["patched"] = got
+			case "loop":
+				for {
+				}
+			case "trap":
+				panic("guest trap")
+			case "note":
+				note = str(req.Args, "note")
+			case "fail":
+				return sdk.ActionResult{FieldErrors: map[string]string{"who": "nobody of that name"}}, errors.New("it did not work")
+			}
+			errs[step.(string)] = text(err)
+		}
+		return sdk.ActionResult{Message: "all went well", Data: errs}, nil
+	})
+	sdk.OnAction("act-oversize", func(sdk.ActionRequest) (sdk.ActionResult, error) {
+		return sdk.ActionResult{Data: map[string]any{"blob": strings.Repeat("x", 65<<10)}}, nil
+	})
+	sdk.OnAction("act-flood", func(sdk.ActionRequest) (sdk.ActionResult, error) {
+		for i := 0; i < 2000; i++ {
+			_ = sdk.UI.Invalidate("")
+			_ = sdk.UI.InvalidateArgs("echo", map[string]any{"i": i})
+		}
+		return sdk.ActionResult{}, nil
+	})
+	// It writes nothing itself: a watch that it starts does.
+	sdk.OnAction("act-watch", func(sdk.ActionRequest) (sdk.ActionResult, error) {
+		_, err := sdk.K8s.Watch("core.v1.pods", "", func(sdk.WatchEvent) { reportWrites("action-watch") })
+		return sdk.ActionResult{}, err
 	})
 }
 

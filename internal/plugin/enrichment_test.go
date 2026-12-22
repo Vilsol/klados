@@ -487,6 +487,10 @@ func (f *fakeK8s) Update(context.Context, string, string, string, map[string]any
 	return nil, errors.New("not supported")
 }
 
-func (f *fakeK8s) Delete(context.Context, string, string, string, string) error {
+func (f *fakeK8s) Patch(context.Context, string, plugin.PatchRequest) (map[string]any, error) {
+	return nil, nil
+}
+
+func (f *fakeK8s) Delete(context.Context, string, string, string, string, string) error {
 	return errors.New("not supported")
 }

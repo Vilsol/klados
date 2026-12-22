@@ -1,5 +1,7 @@
 package plugin
 
+import "context"
+
 // Test access to the output cache.
 
 type CacheLimits = cacheLimits
@@ -62,3 +64,6 @@ func ValueCost(raw string) int64 {
 	}
 	return valueCost(v)
 }
+
+// NewWithoutExports is a module that exports neither plugin_data nor plugin_action.
+func NewWithoutExports(ctx context.Context) *WasmRuntime { return &WasmRuntime{name: "old", ctx: ctx} }

@@ -16,7 +16,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
@@ -60,8 +59,7 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 	if t.Namespace != "" {
 		objects = conn.Dynamic.Resource(c.kind()).Namespace(t.Namespace)
 	}
-	manager := "klados-plugin-" + c.plugin
-	manager = manager[:min(len(manager), validation.FieldManagerMaxLength)]
+	manager := pluginManager(c.plugin)
 
 	var out *unstructured.Unstructured
 	switch e := c.act.Effect; {

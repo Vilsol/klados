@@ -92,7 +92,7 @@ func CheckPermission(perms PermissionSet, method, gvr, verb string) error {
 			return fmt.Errorf("method not available: %s", method)
 		}
 	case method == "k8s.list" || method == "k8s.get" || method == "k8s.create" ||
-		method == "k8s.update" || method == "k8s.delete" || method == "k8s.watch":
+		method == "k8s.update" || method == "k8s.patch" || method == "k8s.delete" || method == "k8s.watch":
 		if !perms.AllowsResource(gvr, verb) {
 			return fmt.Errorf("permission denied: %s on %s", verb, gvr)
 		}

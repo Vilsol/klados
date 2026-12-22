@@ -19,13 +19,12 @@ type pluginWatch struct {
 	id      int64
 	context string // the watched cluster's id
 	// command is the cluster of the command that started the watch, if one
-	// did: its handlers write only there (writeBinding), or nowhere when it
-	// is readOnly.
-	command  string
-	readOnly bool
-	rt       *WasmRuntime
-	store    realtime.Store
-	release  func()
+	// did: its handlers write only there (writeBinding), or nowhere when
+	// readOnly says why.
+	command, readOnly string
+	rt                *WasmRuntime
+	store             realtime.Store
+	release           func()
 
 	mu     sync.Mutex
 	gen    uint64

@@ -1,10 +1,12 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -28,7 +30,11 @@ type K8sAPI interface {
 	GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error)
 	Create(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error)
 	Update(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error)
-	Delete(ctx context.Context, contextName, gvr, namespace, name string) error
+	// Delete and Patch change only the object with the uid, unless that is "".
+	// So does Update with the one in the object.
+	Delete(ctx context.Context, contextName, gvr, namespace, name, uid string) error
+	// Patch answers with the object, or nil when the plugin may not get it.
+	Patch(ctx context.Context, contextName string, p PatchRequest) (map[string]any, error)
 }
 
 // HostAPIDeps holds the services a plugin's host API may reach.
@@ -43,6 +49,9 @@ type HostAPIDeps struct {
 	// Contexts resolves context references and holds the read-only setting.
 	// Without it references pass as they are and every write is refused.
 	Contexts Contexts
+	// Invalidate is ui.invalidate: results of the plugin's data functions are out
+	// of date, those of fn (all when "") with args (any when nil).
+	Invalidate func(fn string, args json.RawMessage) error
 }
 
 // lifecycleEvents are the only events plugins may subscribe to (audit H8:
@@ -69,7 +78,9 @@ type hostAPI struct {
 	// response the guest has not read yet.
 	scope string
 	// bound limits the writes of the command or watch handler in progress.
-	bound       writeBinding
+	bound writeBinding
+	// waited is set while somebody waits for what the call in progress answers.
+	waited      *waited
 	pendingResp []byte
 
 	mu          sync.Mutex
@@ -91,7 +102,10 @@ func (h *hostAPI) setScope(id string) { h.scope = id }
 // setCommand sets the scope of a command, which also bounds its writes to
 // that cluster (refuseWrite), or to none; "" ends it.
 func (h *hostAPI) setCommand(id string, readOnly bool) {
-	h.scope, h.bound = id, writeBinding{command: id, readOnly: readOnly}
+	h.scope, h.bound = id, writeBinding{command: id}
+	if readOnly {
+		h.bound.readOnly = commandReads
+	}
 }
 
 // enterEvent sets the scope of an event handler: a k8s.watch event's
@@ -240,19 +254,32 @@ type request struct {
 	// register_template
 	Description string `json:"description"`
 	Content     string `json:"content"`
+	// k8s.patch
+	Type        string          `json:"type"`
+	Body        json.RawMessage `json:"body"`
+	Subresource string          `json:"subresource"`
+	// ui.invalidate
+	Fn   string          `json:"fn"`
+	Args json.RawMessage `json:"args"`
 }
 
 func (h *hostAPI) dispatch(ctx context.Context, name string, reqBytes []byte) []byte {
-	m, ok := h.methods[name]
-	if !ok {
-		return errorJSON("method not available: " + name)
-	}
 	var req request
 	if len(reqBytes) > 0 {
 		if err := json.Unmarshal(reqBytes, &req); err != nil {
 			return errorJSON("malformed request: " + err.Error())
 		}
 	}
+	m, ok := h.methods[name]
+	if !ok {
+		err := errors.New("method not available: " + name)
+		if writeMethods[name] {
+			h.refused(name, h.scope, req, err)
+		}
+		return errorJSON(err.Error())
+	}
+	ctx, done := h.callContext(ctx)
+	defer done()
 	b, err := json.Marshal(m(ctx, req))
 	if err != nil {
 		return errorJSON(err.Error())
@@ -277,18 +304,20 @@ func (h *hostAPI) buildMethods() map[string]method {
 			return
 		}
 		m[name] = func(ctx context.Context, req request) any {
+			var err error
 			if !h.perms.AllowsResource(req.GVR, verb) {
 				slox.Warn(h.ctx, "plugin k8s call denied", "plugin", h.rt.name, "method", name, "gvr", req.GVR)
-				return errResp(fmt.Errorf("permission denied: %s on %s", verb, req.GVR))
+				err = fmt.Errorf("permission denied: %s on %s", verb, req.GVR)
 			}
-			id, err := h.contextFor(req)
-			if err != nil {
+			id := h.scope
+			if err == nil {
+				id, err = h.contextFor(req)
+			}
+			switch {
+			case err != nil && writeMethods[name]:
+				return h.refused(name, id, req, err)
+			case err != nil:
 				return errResp(err)
-			}
-			if writeVerbs[verb] {
-				if err := h.refuseWrite(name, id); err != nil {
-					return errResp(err)
-				}
 			}
 			return fn(ctx, id, req)
 		}
@@ -309,24 +338,34 @@ func (h *hostAPI) buildMethods() map[string]method {
 			return map[string]any{"object": obj}
 		})
 		k8s("k8s.create", "create", func(ctx context.Context, c string, req request) any {
-			obj, err := h.deps.K8s.Create(ctx, c, req.GVR, req.Namespace, req.Object)
-			if err != nil {
-				return errResp(err)
-			}
-			return map[string]any{"object": obj}
+			return h.write("k8s.create", c, req, func() (map[string]any, error) {
+				return h.deps.K8s.Create(ctx, c, req.GVR, req.Namespace, req.Object)
+			})
 		})
 		k8s("k8s.update", "update", func(ctx context.Context, c string, req request) any {
-			obj, err := h.deps.K8s.Update(ctx, c, req.GVR, req.Namespace, req.Object)
-			if err != nil {
-				return errResp(err)
+			var err error
+			if req.Object, err = heldObject(req.Object, h.held(c, req.GVR, req.Namespace, req.name())); err != nil {
+				return h.refused("k8s.update", c, req, err)
 			}
-			return map[string]any{"object": obj}
+			return h.write("k8s.update", c, req, func() (map[string]any, error) {
+				return h.deps.K8s.Update(ctx, c, req.GVR, req.Namespace, req.Object)
+			})
 		})
 		k8s("k8s.delete", "delete", func(ctx context.Context, c string, req request) any {
-			if err := h.deps.K8s.Delete(ctx, c, req.GVR, req.Namespace, req.Name); err != nil {
-				return errResp(err)
+			return h.write("k8s.delete", c, req, func() (map[string]any, error) {
+				return nil, h.deps.K8s.Delete(ctx, c, req.GVR, req.Namespace, req.Name, h.held(c, req.GVR, req.Namespace, req.Name))
+			})
+		})
+		k8s("k8s.patch", "patch", func(ctx context.Context, c string, req request) any {
+			body, err := decodeOutput(req.Body)
+			if err != nil {
+				return errResp(fmt.Errorf("k8s.patch: the body is no JSON: %w", err))
 			}
-			return map[string]any{"ok": true}
+			p := PatchRequest{
+				GVR: req.GVR, Namespace: req.Namespace, Name: req.Name, UID: h.held(c, req.GVR, req.Namespace, req.Name),
+				Type: cmp.Or(req.Type, "merge"), Subresource: req.Subresource, Body: body, Allows: h.perms.AllowsResource,
+			}
+			return h.write("k8s.patch", c, req, func() (map[string]any, error) { return h.deps.K8s.Patch(ctx, c, p) })
 		})
 	}
 	k8s("k8s.watch", "watch", func(ctx context.Context, c string, req request) any {
@@ -369,25 +408,42 @@ func (h *hostAPI) buildMethods() map[string]method {
 		}
 	}
 	if h.perms.AllowsExec() && h.deps.ExecManager != nil {
-		m["exec.open"] = func(_ context.Context, req request) any {
+		m["exec.open"] = func(ctx context.Context, req request) any {
+			req.GVR, req.Name = "core.v1.pods", req.Pod
 			c, err := h.contextFor(req)
 			if err != nil {
-				return errResp(err)
+				return h.refused("exec.open", h.scope, req, err)
 			}
-			// An exec session can change the pod: the UI offers no terminal on
-			// a read-only cluster either.
-			if err := h.refuseWrite("exec.open", c); err != nil {
-				return errResp(err)
+			if err := h.samePod(ctx, c, req); err != nil {
+				return h.refused("exec.open", c, req, err)
 			}
 			shell := ""
 			if len(req.Command) > 0 {
 				shell = req.Command[0]
 			}
-			id, err := h.deps.ExecManager.OpenSession(c, req.Namespace, req.Pod, req.Container, shell)
-			if err != nil {
-				return errResp(err)
+			// An exec session can change the pod: the UI offers no terminal on
+			// a read-only cluster either.
+			id := ""
+			out := h.write("exec.open", c, req, func() (_ map[string]any, err error) {
+				id, err = h.deps.ExecManager.OpenSession(c, req.Namespace, req.Pod, req.Container, shell)
+				return nil, err
+			})
+			if id == "" {
+				return out
 			}
 			return map[string]any{"sessionId": id}
+		}
+	}
+	if h.deps.Invalidate != nil {
+		m["ui.invalidate"] = func(_ context.Context, req request) any {
+			if h.waited != nil && h.waited.data {
+				// It would have itself run again, for good.
+				return errResp(errors.New("ui.invalidate refused: " + dataReads))
+			}
+			if err := h.deps.Invalidate(req.Fn, req.Args); err != nil {
+				return errResp(err)
+			}
+			return map[string]any{"ok": true}
 		}
 	}
 	if h.perms.AllowsEvents() {
@@ -436,8 +492,103 @@ func (h *hostAPI) buildMethods() map[string]method {
 	return m
 }
 
-// writeVerbs change a cluster; the read-only setting refuses them.
-var writeVerbs = map[string]bool{"create": true, "update": true, "delete": true}
+// writeMethods change a cluster; the read-only setting refuses them.
+var writeMethods = map[string]bool{"k8s.create": true, "k8s.update": true, "k8s.delete": true, "k8s.patch": true, "exec.open": true}
+
+// write makes a call of the guest that changes the cluster id, unless something
+// forbids it, and notes what became of it.
+func (h *hostAPI) write(method, id string, req request, fn func() (map[string]any, error)) any {
+	if err := h.refuseWrite(method, id); err != nil {
+		return h.refused(method, id, req, err)
+	}
+	what := req.write(method, id)
+	end, ok := h.writes().add(what)
+	if !ok {
+		return errResp(fmt.Errorf("%s refused: %w", method, errTooManyWrites))
+	}
+	// Noted first: whoever was answered early finds it, or it finds that they
+	// were.
+	if h.waited != nil && h.waited.ctx.Err() != nil {
+		err := fmt.Errorf("%s refused: nobody waits for the command any more", method)
+		end(true, err)
+		return errResp(err)
+	}
+	obj, err := fn()
+	end(false, err)
+	result := "ok"
+	if err != nil {
+		result = "error"
+	}
+	// Not the error: it may quote what was sent.
+	slox.Info(h.ctx, "plugin write", "plugin", h.rt.name, "method", method, "context", id, "gvr", what.GVR, "namespace", what.Namespace, "name", what.Name, "result", result)
+	switch {
+	case err != nil:
+		return errResp(err)
+	case obj == nil:
+		return map[string]any{"ok": true}
+	}
+	return map[string]any{"object": obj}
+}
+
+func (h *hostAPI) refused(method, id string, req request, err error) any {
+	what := req.write(method, id)
+	what.Refused, what.Ended, what.Err = true, true, err
+	_, _ = h.writes().add(what)
+	return errResp(err)
+}
+
+func (h *hostAPI) writes() *Writes {
+	if h.waited == nil {
+		return nil
+	}
+	return h.waited.writes
+}
+
+func (r request) write(method, id string) HostWrite {
+	return HostWrite{Method: method, Context: id, GVR: r.GVR, Namespace: r.Namespace, Name: r.name()}
+}
+
+// name is that of the object a call is about, which may be in the object.
+func (r request) name() string {
+	if r.Object == nil {
+		return r.Name
+	}
+	m, _ := r.Object["metadata"].(map[string]any)
+	name, _ := m["name"].(string)
+	return name
+}
+
+var errOtherObject = errors.New("it is not the object that the command was run for: another one may have its name by now")
+
+// heldObject is obj, to update only the object with uid.
+func heldObject(obj map[string]any, uid string) (map[string]any, error) {
+	if uid == "" {
+		return obj, nil
+	}
+	m, _ := obj["metadata"].(map[string]any)
+	if has, ok := m["uid"]; ok && has != uid {
+		return obj, fmt.Errorf("k8s.update refused: %w", errOtherObject)
+	}
+	obj, m = maps.Clone(obj), maps.Clone(m)
+	m["uid"], obj["metadata"] = uid, m
+	return obj, nil
+}
+
+// samePod: a shell cannot be held to a UID, so the pod is looked at just before.
+func (h *hostAPI) samePod(ctx context.Context, id string, req request) error {
+	uid := h.held(id, req.GVR, req.Namespace, req.Pod)
+	if uid == "" || h.deps.K8s == nil {
+		return nil
+	}
+	pod, err := h.deps.K8s.GetRaw(ctx, id, req.GVR, req.Namespace, req.Pod)
+	if err != nil {
+		return fmt.Errorf("exec.open refused: %w", err)
+	}
+	if m, _ := pod["metadata"].(map[string]any); m["uid"] != uid {
+		return fmt.Errorf("exec.open refused: %w", errOtherObject)
+	}
+	return nil
+}
 
 // contextFor is the id of the cluster a call acts on: the one it names, else
 // the one of the enricher, command, event or watch callback in progress.
